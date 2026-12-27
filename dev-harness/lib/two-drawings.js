@@ -6,13 +6,17 @@
 //
 //   const two = await openTwoDrawings();
 //   const { live, stored, message } = await two.turn([D('Hello.'), U('a', 'file_read'), R('a')], { end: 'ok' });   // lists of lines
+//   live: the row of the turn once the page has read the thread at its end (by the real session-experience.js); before: a moment earlier;
+//   sameRow: it is the row in which the turn ran
 //
 // An event may carry `after`: how many milliseconds later than the one before it comes (1200 without it). {type:'STOP'} is where the
 // person presses Stop and {type:'CUT'} where the connection breaks: the page hears nothing after that, the server goes on to its end.
 // {type:'AWAY'}: the person opens another thread and comes back, so the page plays the turn again from what it remembers.
+// {type:'HERE', does(row)}: at this moment the person does something with the row of the turn.
 // The clock stands still between two events, so the seconds on the cards do not depend on how busy the computer is.
 //
 //   const run = await two.begin(D('Hel'));  await run.hear(D('lo.'));  run.lines();  await run.end();   // the page only, by the real clock
+//   end(messages): what stands in the thread then; without it the answer does not, and its row stays
 //
 // openTwoDrawings({ toast, … }): what a test wants to hear of or to bring itself, in place of the stand-ins below. `given`: the same for
 // the drawing from the thread.
@@ -87,7 +91,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const load = name => page.load(name + '.js'), i18n = await load('i18n'), { t, tCount } = i18n;
   await i18n.setLocale('zh-CN');
   const { $, el, fmtTokens, escapeHtml } = await load('util'), { state } = await load('state'), narrative = await load('turn-narrative'), { turnErrorView } = await load('turn-error');
-  const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), { createTurnActivity, describeTurnActivity } = await load('turn-activity');
+  const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), X = await load('session-experience'), { createTurnActivity, describeTurnActivity } = await load('turn-activity');
   Object.assign(state, { config: { providers: [], subagentMaxPerTurn: 0 }, streaming: false, attachments: [], sessions: [] });
   let chosen = 'fake';   // the provider the page would use now
   icon ||= name => el('i', 'icon-' + name);
@@ -100,11 +104,11 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     return el('div', 'error-card', [view?.kind || cls || 'error', 'of ' + (providerId || meta().providerId), view ? view.detail : raw, progressed && 'goes on', noFiles && 'no files changed'].filter(Boolean).join(' | '));
   };
   const cliMissingCard = (name = 'Claude Code') => el('div', 'cli-missing-card', 'no program ' + name);
-  const calls = { drawnAgain: 0 };
+  const calls = { before: null };
 
   const prims = P.createChatRenderPrimitives({ $, el, t, tCount, state, icon, escapeHtml, fmtTime: () => 'time', fmtTokens, humanizeToolName: name => name, engineVisual: () => ({ label: 'E', colorVar: '' }),
     currentEngineMeta: meta, currentModelId: () => '', isProviderMode: () => true, privacyFailure, toast: nothing, api: async () => ({}), openThreadBatch });
-  let live;
+  let live, thread;
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure,
     turnSummaryCard, errorCard, cliMissingCard, ...given, humanizeToolName: name => name, bindMermaidDocument });
   const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, maybeScrollToBottom: own.maybeScrollToBottom, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
@@ -115,7 +119,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     openThreadBatch, cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
     expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, isUntitledTitle: () => false, latestUsage: () => null, loadAutonomyGrants: nothing,
     activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
-    renderCurrentSession: () => { calls.drawnAgain += 1; }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,
+    renderCurrentSession: () => thread.renderCurrentSession(), turnCut: (id, turn) => { calls.before ||= outline(turn.main); return thread.turnCut(id, turn); }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,
     showAskUserModal: nothing, switchSettingsTab: nothing, toast: nothing, autoGrow: nothing, appendToolOutput: nothing, openModal: nothing, wbNativeClaudeFinalize: nothing, wbNativeClaudeOnSubagent: nothing, newSession: nothing, words: none,
     sayToThread: async (_, { signal }) => { feed.signal = signal; return { stream: { body: feed.rows } }; },
     readNdjsonStream: async (rows, hear) => {
@@ -125,10 +129,14 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
         if (event.type === 'STOP') { await live.stopTurn(); throw Object.assign(new Error('stopped'), { name: 'AbortError' }); }
         if (event.type === 'CUT') throw new Error('the connection broke');
         if (event.type === 'AWAY') { feed.away(); continue; }
+        if (event.type === 'HERE') { await event.does(live.activeTurns.get(feed.session.id).main.closest('.message')); continue; }
         hear(JSON.stringify(event)); feed.hearing();
         if (event.type === 'result') { await tick(2); feed.ended(); }
       }
     }, ...own });
+
+  thread = X.createSessionExperienceDomain({ activeTurns: live.activeTurns, renderStaticMessage: statics.renderStaticMessage, renderRunningTurn: statics.renderRunningTurn, messageShell: prims.messageShell, highlightIn, currentEngineMeta: meta, latestUsage: () => null,
+    renderContextMeter: own.renderContextMeter, syncStreamingUi: () => live.syncStreamingUi(), sendPrompt: nothing, ...(own.restoreMemoryProposalCard ? { restoreMemoryProposalCard: own.restoreMemoryProposalCard } : {}), ...(own.keepPlace ? { keepPlace: own.keepPlace } : {}) });
 
   // The time as both sides see it, while they work on a turn.
   async function atOwnTime(work) {
@@ -150,7 +158,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     const toolCalls = [], say = type => script.filter(e => e.type === type).map(e => e.text).join('');
     for (const { after = LATER, ...event } of script) {
       clock += after;
-      if (['STOP', 'CUT', 'AWAY'].includes(event.type)) { toPage(event); cut ||= event.type !== 'AWAY'; continue; }
+      if (['STOP', 'CUT', 'AWAY', 'HERE'].includes(event.type)) { toPage(event); cut ||= ['STOP', 'CUT'].includes(event.type); continue; }
       onEvent(event);
       if (event.subagentId) continue;
       if (event.type === 'tool_use') toolCalls.push({ id: event.id, name: event.name, input: event.input });
@@ -172,12 +180,14 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     return withoutNote(builder.snapshot());
   }
   function drawStored(message, options = {}) { return statics.renderStaticMessage(message, 'key', 'signature', { sessionId: 'x', messageIndex: 1, ...options }); }
+  // A turn that is seen as a snapshot, as a row.
+  function drawRunning(message) { const { row, main: host } = prims.messageShell('assistant', undefined, meta()); statics.renderRunningTurn(host, { role: 'assistant', ...message }); return row; }
   const main = row => row.querySelector('.msg-main');
 
   // `read`: what a screen reader would say from the moment the turn has ended (nodes that come into a list that is spoken).
   async function turn(script, options = {}) {
     return atOwnTime(async () => {
-      const { rows, session } = await onTheServer(script, options);
+      const { rows, session } = await onTheServer(script, options); options.stored?.(session);   // what the page reads at the end
       const read = []; let watch = false;
       const insert = box.constructor.prototype.insertBefore;
       let shell = null;   // what the page keeps of the turn while it runs
@@ -186,14 +196,15 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
         state.currentSession = { id: 'elsewhere', messages: [], turnSeq: 0 }; box.replaceChildren();
         state.currentSession = held; live.mountActiveTurn(id);
       } };
-      state.currentSession = { id: session.id, messages: [], turnSeq: 0 }; calls.drawnAgain = 0; chosen = 'fake';
+      const asked = page.api; page.api = path => (path.startsWith('/api/sessions/' + session.id) ? { ok: true, session, resumable: null } : { ok: true });   // what the page reads once its stream has broken off
+      state.currentSession = { id: session.id, messages: [], turnSeq: 0 }; calls.before = null; chosen = 'fake';
       box.setAttribute('aria-live', 'polite'); box.replaceChildren();
       box.constructor.prototype.insertBefore = function (node, before) { const put = insert.call(this, node, before); if (watch && box.contains(this) && (node.closest ? node : this).closest('[aria-live]').getAttribute('aria-live') !== 'off' && words(node)) read.push((node.className || 'text').split(' ')[0]); return put; };
-      try { await live.sendPrompt('Go.', { attachments: [] }); await tick(4); } finally { box.constructor.prototype.insertBefore = insert; }
+      try { await live.sendPrompt('Go.', { attachments: [] }); await tick(12); } finally { box.constructor.prototype.insertBefore = insert; page.api = asked; }
       const message = session.messages.findLast(row => row.role === 'assistant'), row = box.children.filter(node => node.matches('.assistant')).at(-1);
       const atEnd = outline(main(row));
       chosen = 'another';   // the thread is opened again, and the person has changed the provider since
-      return { live: atEnd, stored: outline(main(drawStored(message))), message, session, rows, folds: [...(shell?.folds || [])].map(([traceId, fold]) => [traceId, withoutNote(fold.snapshot())]), read, drawnAgain: calls.drawnAgain, row };
+      return { live: atEnd, stored: outline(main(drawStored(message))), message, session, rows, folds: [...(shell?.folds || [])].map(([traceId, fold]) => [traceId, withoutNote(fold.snapshot())]), read, before: calls.before, sameRow: row === shell?.main.closest('.message'), row };
     });
   }
   // A turn that still runs. The page has heard `events` and hears more with `hear` (or `now`, without waiting for the next picture);
@@ -203,16 +214,16 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
     await running?.end();   // of a test that broke off
     let over; const session = { id: 'sess_runs', messages: [], turnSeq: 0 };
     feed = { session, over: new Promise(done => { over = done; }) };
-    state.currentSession = { ...session }; calls.drawnAgain = 0; chosen = 'fake'; box.replaceChildren();
+    state.currentSession = { ...session }; chosen = 'fake'; box.replaceChildren();
     const sent = live.sendPrompt('Go.', { attachments: [] }); await tick(2);
     const turn = live.activeTurns.get(session.id), now = (...more) => { for (const event of more) feed.hear(JSON.stringify(event)); };
     const hear = async (...more) => { now(...more); await tick(2); };
-    running = { turn, now, hear, box, get row() { return turn.main; }, lines: () => outline(turn.main), end: async () => { running = null; over(); await sent; } };
+    running = { turn, now, hear, box, get row() { return turn.main; }, lines: () => outline(turn.main), end: async (messages = [{ role: 'user', content: 'Go.', turnSeq: 1 }]) => { running = null; feed.session = { ...session, turnSeq: 1, messages }; over(); await sent; } };   // its answer is not in the thread, so its row stays
     await hear(...events);
     return running;
   }
   async function close() { await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
-  return { turn, begin, close, folded, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, renderStaticMessage: statics.renderStaticMessage, messageShell: prims.messageShell, state, page, app, t };
+  return { turn, begin, close, folded, runtime: live, drawStored: (message, options) => outline(main(drawStored(message, options))), rowOf: drawStored, renderStaticMessage: statics.renderStaticMessage, renderRunningTurn: statics.renderRunningTurn, drawRunning, messageShell: prims.messageShell, state, page, app, t };
 }
 
 module.exports = { openTwoDrawings, outline, shape, difference, withoutNote };

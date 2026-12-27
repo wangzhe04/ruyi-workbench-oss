@@ -8,15 +8,17 @@ import { givenTo, namedQuestion } from './direct-question.js';
 import { wasStopped } from './turn-error.js';
 import { createStepFold, foldSteps } from './turn-folds.js';
 import { createStoredCrew } from './turn-crew.js';
-import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
-import { normalizeTurnSegments, steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
+import { createPlanCard, createStatePill, planSays, remarkOf } from './turn-plan.js';
+import { draw } from './turn-row.js';
+import { normalizeTurnSegments, sameWords, steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
 
 // EC-D 56b: 插话在回合里的那一段。在跑的回合（chat-stream-runtime.js renderSteeredMessage）与存下来的用同一个，两边看起来一样。
 // 原文走 textContent（不进 markdown，防 XSS 与引用断裂）。
+const steerFrom = (text, attachments) => `steer ${text}${steerAttachmentKey(attachments)}`;
 export function createSteerSegment({ el, t, attachmentStrip }) {
   return function buildNarrativeSteerSegment(text, attachments = []) {
     const seg = el('div', 'turn-segment narrative-steer');
-    seg.dataset.steerAttachments = steerAttachmentKey(attachments);
+    seg.dataset.steerAttachments = steerAttachmentKey(attachments); seg.madeFrom = steerFrom(text, attachments);
     seg.appendChild(el('span', 'steered-badge', t('chat.steer')));
     const bubble = el('div', 'bubble');
     bubble.textContent = String(text || '');
@@ -122,9 +124,15 @@ export function createStateCards({ el, t, tCount, humanizeToolName, decidePermis
   return { narrativeQuestionCard, narrativeSemanticCard };
 }
 
-// piece: { make() } and, for a step, how it went (`status`, for the folds) and its line in the record of the turn (`record`).
+// How a step went, as far as its card says it. The card of a running turn gets the same mark with its result (chat-stream-runtime.js).
+export const stepFrom = (id, status, what = 'result') => `step ${id} ${status} ${what}`;
+
+// piece: { key, from, make(), stored(node) }. key: its number in the turn. from: what it is drawn from, where that is known beforehand; what
+// says the same is not drawn a second time (turn-row.js), unless its node does not agree with it (`agrees`). stored: what a piece gets that stands on the page already and is now to be found
+// in the thread. renew(node): it takes on the newer state itself, if it can. A step has more: its number (`step`), how it went (`status`), with which others it was asked for (`batch`), and its line in
+// the record of the turn (`record`).
 export function createTurnPieces(deps) {
-  const { el, t, tCount, renderMarkdown, highlightIn, wrapPreWithCopy, toolCard, thinkingPanel, metaFromMessage, writeWords, bindMermaidDocument, questionCard, semanticCard, steerSegment, turnFailureCard, compact } = deps;
+  const { el, t, tCount, renderMarkdown, highlightIn, wrapPreWithCopy, toolCard, thinkingPanel, settleLiveThinking, safeStringify, metaFromMessage, writeWords, bindMermaidDocument, bindDisclosureSource, questionCard, semanticCard, steerSegment, turnFailureCard, compact } = deps;
   const planCard = createPlanCard({ el, t, renderMarkdown, highlightIn }), { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy });
 
   // `source`: where the message lies, for what is copied out of it. over: its turn has ended. Second in the answer: the records of agents of
@@ -132,37 +140,55 @@ export function createTurnPieces(deps) {
   function turnPieces(msg, { idScope = '', source = null, over = true, reading = false } = {}) {
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
     const crew = storedCrew({ segments: normalizeTurnSegments(msg), records: (Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean), tools, over }), segments = crew.flow;
-    const pieces = [], kimiPlans = new Map(), put = make => pieces.push({ make });
-    const from = (slot, segmentIndex) => source && { ...source, slot, segmentIndex };
+    const pieces = [], kimiPlans = new Map(), put = (key, make, more) => pieces.push({ key, make, ...more });
+    const at = (slot, segmentIndex) => source && { ...source, slot, segmentIndex };
     for (let i = 0; i < segments.length;) {
-      const segment = segments[i++], { type } = segment;
-      if (type === 'tool') pieces.push(step(msg, segment, tools, { idScope, source }));
-      else if (type === 'text') put(() => wordsBubble(segment.text, from('segment-text', msg.segments.indexOf(segment))));
-      else if (type === 'steer') put(() => steerSegment(segment.text, segment.attachments || [])); // 刷新后插话与附件同源。
-      else if (type === 'thinking') put(() => { const { d } = thinkingPanel(segment.text || ''); if (segment.id) d.dataset.segment = segment.id; return d; });   // segment: see carryOver
+      const segment = segments[i++], { type } = segment, key = segment.id || i, text = String(segment.text || '');
+      if (type === 'tool') pieces.push({ key, ...step(msg, segment, tools, { idScope, source }) });
+      else if (type === 'text') { const where = at('segment-text', msg.segments.indexOf(segment)); put(key, () => wordsBubble(text, where), { from: `words ${text}`, stored: bubble => where && bindMermaidDocument(bubble, where, text) }); }
+      else if (type === 'steer') put(key, () => steerSegment(segment.text, segment.attachments || []), { from: steerFrom(segment.text, segment.attachments || []), stored: node => { node.querySelector('.steered-badge').textContent = t('chat.steer'); } }); // 刷新后插话与附件同源。
+      else if (type === 'thinking') pieces.push({ key, ...thought(text, segment.id, !over && i === segments.length) });
       else if (type === 'plan') {
         const kimi = segment.readOnly === true && segment.source === 'kimi-acp' && String(segment.planId || ''), before = kimi ? kimiPlans.get(kimi) : null;
         // A removal/update may carry only planId + status. Merge it with the last snapshot so static replay
         // preserves the same markdown/path that live rendering retained when those fields were omitted.
         const plan = before ? { ...before.plan, ...segment } : segment, remark = remarkOf(segment, segments[i]); if (remark) i += 1;
-        const at = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : before?.at, bind = source && Number.isSafeInteger(at) && at >= 0 ? (body, words) => bindMermaidDocument(body, from('segment-markdown', at), words) : undefined;
-        const make = () => planCard(remark ? { ...plan, note: remark } : plan, { who: metaFromMessage(msg) || {}, over, bind }).card;
-        if (before) before.piece.make = make; else put(make);   // the newest state stands where the plan first stood
-        if (kimi) kimiPlans.set(kimi, { piece: before?.piece || pieces.at(-1), plan, at });
+        const index = typeof segment.markdown === 'string' ? msg.segments.indexOf(segment) : before?.index, bind = source && Number.isSafeInteger(index) && index >= 0 ? (body, words) => bindMermaidDocument(body, at('segment-markdown', index), words) : undefined;
+        const said = remark ? { ...plan, note: remark } : plan, who = metaFromMessage(msg) || {}, more = { from: planSays(said, who, over), make: () => planCard(said, { who, over, bind }).card, stored: card => bind?.(card.querySelector('.plan-card-body'), String(said.markdown || '')) };
+        if (before) Object.assign(before.piece, more); else put(key, more.make, more);   // the newest state stands where the plan first stood
+        if (kimi) kimiPlans.set(kimi, { piece: before?.piece || pieces.at(-1), plan, index });
       }
-      else if (type === 'question') put(() => questionCard(segment));
-      else if (type === 'workflow') put(() => crew.team(segment));
-      else if (type === 'permission' || type === 'mission') put(() => semanticCard(segment, reading));
-      else if (type === 'note') put(() => el('div', 'msg-note', t('chat.planNoteContinued', { text: segment.text || '' })));
-      else if (type === 'error') put(() => turnFailureCard(segment, msg) || el('div', 'msg-error', segment.text || ''));
-      else if (type === 'subagent') put(() => crew.helper(segment));
+      else if (type === 'question') put(key, () => questionCard(segment));
+      else if (type === 'workflow') put(key, () => crew.team(segment));
+      else if (type === 'permission' || type === 'mission') put(key, () => semanticCard(segment, reading));
+      else if (type === 'note') put(key, () => el('div', 'msg-note', t('chat.planNoteContinued', { text })));
+      else if (type === 'error') put(key, () => turnFailureCard(segment, msg) || el('div', 'msg-error', text));
+      else if (type === 'subagent') put(key, () => crew.helper(segment));
     }
     return { pieces, agentsLeft: crew.left() };
   }
   function wordsBubble(text, source) {
-    const bubble = el('div', 'bubble'), value = String(text || '');
-    writeWords(bubble, value, source ? () => bindMermaidDocument(bubble, source, value) : undefined);
+    const bubble = el('div', 'bubble');
+    writeWords(bubble, text, source ? () => bindMermaidDocument(bubble, source, text) : undefined);
     return bubble;
+  }
+  // goesOn: nothing stands behind it yet, so it is still being written: open, and it follows its end. The same panel goes on with it (`renew`)
+  // and is shut when it is over, unless he has opened or shut it himself or is at something in it.
+  function thought(text, segment, goesOn) {
+    const atEnd = body => body.scrollHeight - body.scrollTop - body.clientHeight < 36;
+    const make = () => {
+      const panel = thinkingPanel(text, goesOn), { d } = panel; d.panel = panel; if (segment) d.dataset.segment = segment;   // segment: see carryOver
+      if (goesOn) { d.open = true; panel.summary.addEventListener('click', () => { panel.userToggled = true; }); }
+      return d;
+    };
+    const renew = ({ panel }) => {
+      const { body } = panel, said = body.textContent, follows = atEnd(body); if (!text.startsWith(said)) return false;
+      if (text !== said) body.append(text.slice(said.length));
+      if (goesOn) panel.setLive(true); else settleLiveThinking({ thinkingPanelObj: panel });
+      if (goesOn && follows) body.scrollTop = body.scrollHeight;
+      return true;
+    };
+    return { make, renew, from: `${goesOn ? 'thinks' : 'thought'} ${text}` };
   }
   function step(msg, segment, tools, { idScope, source }) {
     const tc = tools.get(String(segment.toolCallId || '')) || { id: segment.toolCallId, name: segment.name || 'tool' };
@@ -170,20 +196,28 @@ export function createTurnPieces(deps) {
     const shown = { ...tc, isError: segment.status === 'error' || tc.isError === true, ...(segment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled', why: t(wasStopped(msg) ? 'chat.stoppedByYou' : 'chat.toolCutOff') } : {}),
       ...(Number.isFinite(segment.durationMs) ? { durationMs: segment.durationMs } : {}) };
     const status = segment.status || (shown.isError ? 'error' : 'done'), id = segment.toolCallId || tc.id, anchorId = turnToolAnchorId(id, `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`);
+    const cut = shown.status === 'cancelled', where = source && { ...source, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name };
     const make = () => {
-      const card = toolCard(shown, source && { ...source, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
-      if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(id || '');   // step, answer: see carryOver
+      const card = toolCard(shown, where).d;
+      if (anchorId !== 'turn-tool-') card.id = anchorId; card.dataset.step = String(id || ''); card.call = tc;   // step, answer: see carryOver
       return card;
     };
-    return { make, status: shown.status === 'cancelled' ? 'error' : status, record: { tc: shown, status, anchorId } };   // 停在半路的不收进「已完成 N 步」
+    const stored = card => {
+      card.id = anchorId; card.call = tc; if (!where) return;
+      const [input, result] = card.querySelectorAll('.tc-detail > .tc-pre-wrap > pre');
+      if (tc.input !== undefined) bindDisclosureSource(input, { ...where, slot: 'tool-input' }, safeStringify(tc.input));
+      if (tc.result !== undefined) bindDisclosureSource(result, { ...where, slot: 'tool-result' }, safeStringify(tc.result));
+    };
+    return { step: String(id || ''), batch: segment.batchId, make, stored, agrees: card => !card.call || sameWords(card.call, tc), status: cut ? 'error' : status, record: { tc: shown, status, anchorId },   // 停在半路的不收进「已完成 N 步」
+      from: cut ? undefined : stepFrom(id, status, tc.result === undefined ? tc.inputPreview || '' : undefined) };
   }
-  // All of them, drawn in one go. finished: the turn is over.
-  function drawPieces(pieces, finished) {
+  // All of them, drawn in one go. finished: the turn is over. take(piece): one that stands on the page and says the same.
+  function drawPieces(pieces, finished, take = () => null) {
     const narrative = el('div', 'turn-narrative');
     for (let i = 0; i < pieces.length;) {
-      if (!pieces[i].record) { narrative.append(pieces[i++].make()); continue; }
+      if (!pieces[i].record) { const piece = pieces[i++]; narrative.append(take(piece) || draw(piece)); continue; }
       const stretch = [];
-      while (pieces[i]?.record) { const piece = pieces[i++]; stretch.push({ card: piece.make(), status: piece.status }); }
+      while (pieces[i]?.record) { const piece = pieces[i++]; stretch.push({ card: take(piece) || draw(piece), status: piece.status }); }
       // A long tool-only stretch stays constant-height. Failures remain outside and split the completed
       // groups, preserving their chronological position instead of being swallowed by the fold.
       for (const { fold, steps } of foldSteps(stretch)) {

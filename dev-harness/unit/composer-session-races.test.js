@@ -1,9 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
-const { appWiring } = require('../lib/app-wiring');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('failed skill save while synchronizing the context window stops send and preserves the draft', async () => {
@@ -373,6 +371,7 @@ class Row {
   append(...rows) { for (const row of rows) { if (row.parent) row.remove(); row.parent = this; this.children.push(row); } } appendChild(row) { this.append(row); return row; }
   replaceChildren(...rows) { for (const row of this.children) row.parent = null; this.children = []; this.append(...rows); }
   replaceWith(row) { this.before(row); this.remove(); }
+  after(row) { const all = this.parent.children; row.parent?.children.splice(row.parent.children.indexOf(row), 1); row.parent = this.parent; all.splice(all.indexOf(this) + 1, 0, row); }
   before(row) { const all = this.parent.children; row.parent = this.parent; all.splice(all.indexOf(this), 0, row); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(row => row !== this); this.parent = null; }
   closest() { return null; } setAttribute() {} removeAttribute() {} addEventListener() {} matches() { return false; } contains(row) { for (let at = row; at; at = at.parent) if (at === this) return true; return false; }
@@ -384,7 +383,6 @@ const page = (more = {}) => {
   const el = (tag, cls, text) => new Row(tag, cls, text), tools = [];
   const fx = fixture({ el, messageShell: () => { const row = el('div', 'message'), main = el('div', 'main'); row.append(main); return { row, main }; },
     renderStaticMessage: message => { const row = el('div', 'message user'); row.append(el('div', 'bubble', message.content), el('div', 'msg-actions', 'old')); return row; },
-    msgActions: message => el('div', 'msg-actions', 'actions of ' + message.role + ': ' + message.content),
     buildNarrativeSteerSegment: (text, files = []) => { const row = el('div', 'narrative-steer'); row.dataset.steerAttachments = files.length ? JSON.stringify(files.map(file => [file.id, file.name])) : ''; row.append(el('div', 'bubble', text)); return row; },
     toolCard: ({ input }) => { tools.push(input.n); return { d: el('details'), status: el('span'), statusbar: el('span'), dur: el('span'), resPre: el('pre') }; }, toolGroupSummaryText: () => '', renderToolResultInto() {}, renderGitDiffInto() {}, safeStringify: String, turnToolIndexCard: () => null, turnSummaryCard: () => null, ...more });
   const box = fx.nodes.messages = new Row('div', 'messages'); box.root = true; fx.nodes.composerHint = new Row('div');
@@ -462,74 +460,13 @@ test('an addition that is drawn again from the list of the server gives its word
   own.choose('B'); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]); await back(own, 0); same(own.offered.at(-1), ['B', 'and see the plan', []]);
 });
 
-test('a turn too long to be replayed whole says so, and is drawn whole when it is done', async () => {
-  const fx = page(); fx.stored = [{ role: 'user', content: 'long work', turnSeq: 1 }, { role: 'assistant', content: 'done', turnSeq: 1 }]; await fx.begin('long work');
+test('a turn too long to be replayed whole says so, and its row is not taken for the whole answer when it is done', async () => {
+  let ended = null; const fx = page({ turnCut: (id, turn) => { ended = turn; } }); fx.stored = [{ role: 'user', content: 'long work', turnSeq: 1 }, { role: 'assistant', content: 'done', turnSeq: 1 }]; await fx.begin('long work');
   const work = async (from, to) => { for (let n = from; n <= to; n++) { await fx.say({ type: 'tool_use', id: 't' + n, name: 'x', input: { n } }); await fx.say({ type: 'tool_result', id: 't' + n, content: 'y'.repeat(300000), isError: true }); } };
   const notes = () => fx.box.querySelectorAll('.msg-note').map(row => row.textContent);
-  await work(1, 3); fx.away(); fx.back(); same(notes(), [], 'still whole');
+  const whole = () => fx.box.children.at(-1).drawn.whole; await work(1, 3); fx.away(); fx.back(); same([notes(), whole()], [[], true], 'still whole');
   await work(4, 9); fx.away(); fx.tools.length = 0; fx.back(); assert.ok(fx.tools[0] > 1); same(notes(), ['chat.liveTurn.truncated']);
-  fx.renders = 0; await fx.end(); assert.equal(fx.renders, 1);
-});
-
-test('an answer that has just arrived has its buttons, also after a stop, and only its own', async () => {
-  const fx = page(); fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }, { role: 'user', content: 'question', turnSeq: 2 }, { role: 'assistant', content: 'the answer', turnSeq: 2 }];
-  await fx.begin('question'); await fx.end();
-  same(fx.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question', 'actions of assistant: the answer']);
-  const stopped = page(); stopped.stored = fx.stored; await stopped.begin('question'); await stopped.end(Promise.reject(Object.assign(new Error('stopped'), { name: 'AbortError' }))); await tick(); await tick();
-  same(stopped.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question', 'actions of assistant: the answer']);
-  const none = page(); none.stored = fx.stored.slice(0, 3); await none.begin('question'); await none.end();
-  same(none.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question'], 'no answer of this turn: not the one before it');
-  // The same words as last time, and the thread that was read does not have them yet.
-  const again = page(); again.stored = fx.stored; const choose = again.choose; again.choose = id => { choose(id); if (id) again.state.currentSession.turnSeq = 2; };
-  await again.begin('question'); await again.end(); assert.ok(!again.box.querySelectorAll('.msg-actions').some(row => row.textContent.includes('the answer')));
-});
-
-// The real copy of a message: privacy-export.js on disclosure-source.js, with a clipboard and a server that answer.
-function copier(state) {
-  const source = ['disclosure-source.js', 'privacy-export.js'].map(name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js', name), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replace(/^'use strict';/, '')).join('\n');
-  const calls = [], said = [], context = { state, calls, structuredClone, TextEncoder, Blob, crypto: require('node:crypto').webcrypto, t: key => key, toast: text => said.push(text), apiErrorInfo: error => ({ code: error.code || '' }),
-    navigator: { clipboard: { write: async ([item]) => { await item.data['text/plain']; } } }, ClipboardItem: class { constructor(data) { this.data = data; } },
-    api: async (_url, options) => { const body = JSON.parse(options.body); if (body.op !== 'validate') calls.push(body); return body.op === 'validate' ? {} : { ok: true, content: 'x', proof: 'p', hash: 'h', protected: true }; } };
-  context.globalThis = context;
-  return Object.assign(vm.runInNewContext(source + '\n({ bindDisclosureSource, disclosureSourceFor, copyDisclosureSource })', context), { calls, said });
-}
-test('with protection on, a fresh answer and its question can be copied at once: the copy names the stored message', async () => {
-  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared), buttons = {};
-  const wired = appWiring('createChatStreamRuntime', { drafts: {}, lines: {}, bindDisclosureSource: copy.bindDisclosureSource, createMemoryBadgeAttacher: () => null, createFolderWait: () => () => {} }).bindDisclosureSource;
-  const el = (tag, cls, text) => new Row(tag, cls, text);
-  const fx = page({ bindDisclosureSource: wired, msgActions: message => { const bar = el('div', 'msg-actions'), button = buttons[message.role] = el('button', '', 'copy'); bar.append(button); button.press = () => copy.copyDisclosureSource(button, { kind: 'message', localText: () => message.content }); return bar; } });
-  fx.state.config = { privacyModeV1: 'enhanced' };
-  const before = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }], now = { user: { id: 'm3', role: 'user', content: 'question', createdAt: 'c3', turnSeq: 2 }, assistant: { role: 'assistant', content: 'the answer', createdAt: 'c4', turnSeq: 2 } };
-  fx.stored = [...before, now.user, now.assistant]; await fx.begin('question'); await fx.end();
-  for (const [role, messageIndex] of [['user', 2], ['assistant', 3]]) {
-    copy.calls.length = copy.said.length = 0; await buttons[role].press();
-    same(copy.said, ['privacy.copy.protected'], role);
-    const { kind, sessionId, slot, messageIndex: at, messageIdentity } = copy.calls[0];
-    same([kind, sessionId, slot, at, messageIdentity], ['clipboard-source', 'A', 'content', messageIndex, { id: now[role].id || '', role, createdAt: now[role].createdAt, turnSeq: 2 }]);
-  }
-  // A code block of the live answer has no source of its own. It must not be taken for the whole answer: with protection off it is copied as it stands.
-  const block = el('code', '', 'x = 1'); fx.box.children.at(-1).children[0].append(block); assert.equal(copy.disclosureSourceFor(block), null);
-  fx.state.config = { privacyModeV1: 'off' }; copy.calls.length = 0; await copy.copyDisclosureSource(block, { kind: 'code' }); same(copy.calls.map(call => [call.kind, call.text]), [['clipboard-local', 'x = 1']]);
-});
-
-test('with protection on, a code block of a fresh answer can be copied at once too: the copy names the part of the stored message', async () => {
-  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared);
-  const fx = page({ bindDisclosureSource: copy.bindDisclosureSource }), first = 'Run this:\n```\nx = 1\n```', second = 'and that:\n```\ny = 2\n```';
-  const segments = [{ type: 'text', text: first }, { type: 'tool', toolCallId: 't1' }, { type: 'text', text: second }];
-  const old = { role: 'assistant', content: 'old answer', turnSeq: 1 }, now = { role: 'assistant', content: first + second, createdAt: 'c4', turnSeq: 2, segments };
-  fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, old, { role: 'user', content: 'question', turnSeq: 2 }, now];
-  await fx.begin('question'); await fx.say({ type: 'assistant_delta', text: first }); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } }); await fx.say({ type: 'assistant_delta', text: second }); await fx.end();
-  const bubbles = fx.box.children.at(-1).querySelectorAll('.md');
-  same(bubbles.length, 2);
-  same(bubbles.map(bubble => { const { locator, document } = copy.disclosureSourceFor(bubble) || { locator: {} }; return [locator.slot, locator.segmentIndex, locator.messageIndex, document]; }), [['segment-text', 0, 3, first], ['segment-text', 2, 3, second]]);
-  // What was stored otherwise than it was shown has no source: a copy must not take one text for another.
-  const other = page({ bindDisclosureSource: copy.bindDisclosureSource }); other.stored = [...fx.stored.slice(0, 3), { ...now, segments: [{ type: 'text', text: 'shortened' }] }];
-  await other.begin('question'); await other.say({ type: 'assistant_delta', text: first }); await other.end();
-  assert.equal(copy.disclosureSourceFor(other.box.children.at(-1).querySelector('.md')), null);
-  // An answer without parts is its own source.
-  const plain = page({ bindDisclosureSource: copy.bindDisclosureSource }); plain.stored = [...fx.stored.slice(0, 3), { ...now, segments: undefined, content: first }];
-  await plain.begin('question'); await plain.say({ type: 'assistant_delta', text: first }); await plain.end();
-  same(copy.disclosureSourceFor(plain.box.children.at(-1).querySelector('.md'))?.locator.slot, 'content');
+  await fx.end(); same([ended.ended, ended.main === fx.box.children.at(-1).children[0], whole()], [true, true, false], 'the thread view is told, and draws it from the thread (unit/turn-parity.test.js)');
 });
 
 test('while another thread opens nothing stops the turn of the old one: the head says the other name', async () => {

@@ -11,7 +11,7 @@ const told = {}, tell = (name, answer) => (...args) => { (told[name] ||= []).pus
 let two, t, tCount, provider = true;
 const actions = message => { const bar = document.createElement('div'); bar.className = 'msg-actions'; bar.dataset.turn = String(message.turnSeq ?? 'none'); return bar; };
 before(async () => {
-  two = await openTwoDrawings({ openThreadBatch: tell('openThreadBatch'), renderMarkdown: text => { told.parsed?.push(text); return String(text); }, msgActions: actions, isProviderMode: () => provider,
+  two = await openTwoDrawings({ openThreadBatch: tell('openThreadBatch'), renderMarkdown: text => { told.parsed?.push(text); return String(text); }, given: { msgActions: actions }, isProviderMode: () => provider,
     ...Object.fromEntries(['renderContextMeter', 'maybeScrollToBottom', 'scrollMessagesToBottom', 'showAskUserModal', 'refreshToolPane', 'renderStepBar', 'wbNativeClaudeOnSubagent', 'setComposerHint'].map(name => [name, tell(name)])),
     restoreMemoryProposalCard: tell('restoreMemoryProposalCard', Promise.resolve()),
     errorCard: (...args) => { tell('errorCard')(...args); return document.createElement('aside'); } });
@@ -304,7 +304,7 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   const step = (status, more = {}) => ({ segments: [{ id: '1', type: 'thinking', text: '想' }, { id: '2', type: 'tool', toolCallId: 'a', name: 'file_read', status }], toolCalls: [{ id: 'a', name: 'file_read', inputPreview: long, status }], ...more });
   let now = { liveTail: { full: '说到<b>一半', truncated: true, tools: [{ name: 'file_read', status: 'running' }] } };
   two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_far') ? { ok: true, session: head, resumable: { live: true }, ...now } : { ok: true });
-  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), $ = selector => document.querySelector('#messages .live-turn ' + selector), seen = async more => { now = more; await domain.pushLiveTurn('sess_far'); await tick(4); };
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, renderRunningTurn: two.renderRunningTurn, messageShell: two.messageShell, highlightIn() {} }), $ = selector => document.querySelector('#messages .live-turn ' + selector), seen = async more => { now = more; await domain.pushLiveTurn('sess_far'); await tick(4); };
   await domain.openSession('sess_far'); await tick(6);
   assert.deepEqual([$('.live-turn-body').textContent, $('.live-turn-narrative').hidden, $('.live-turn-tool').textContent.includes('file_read')], ['…说到<b>一半', true, true], 'an engine that sends no segments: its words, the beginning is missing');
   await seen({ liveTurn: step('running', { truncated: true }) });
@@ -342,7 +342,7 @@ async function asSnapshots(id, ...events) {
   await snapshotsOver(); let live = true;
   const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), builder = two.app.createTurnSegmentBuilder(), head = { id, title: 'far', turnSeq: 1, messages: [] };
   two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/' + id) ? { ok: true, session: head, resumable: { live }, ...(live ? { liveTurn: JSON.parse(JSON.stringify(builder.liveSnapshot())) } : {}) } : { ok: true });
-  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), hear = more => { for (const event of more) builder.consume(event, 0); };
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, renderRunningTurn: two.renderRunningTurn, messageShell: two.messageShell, highlightIn() {} }), hear = more => { for (const event of more) builder.consume(event, 0); };
   hear(events); await domain.openSession(id); await tick(6); snapshotsOver = async () => { snapshotsOver = async () => {}; live = false; await domain.pushLiveTurn(id); await tick(4); assert.equal(document.querySelector('#messages .live-turn'), null); };
   return { $: selector => document.querySelector('#messages .live-turn ' + selector), seen: async (...more) => { hear(more); await domain.pushLiveTurn(id); await tick(4); } };
 }
@@ -355,17 +355,17 @@ test('seen as snapshots, a very long answer goes on, and so does the count of th
   assert.ok(count().includes(t('narrative.missionProgress', { done: 1, total: 3 }))); await seen(task(2)); assert.ok(count().includes(t('narrative.missionProgress', { done: 2, total: 3 })), count()); await snapshotsOver();
 });
 
-test('seen as snapshots, the focus stays at its step while the row is drawn anew', async () => {
+test('seen as snapshots, the focus stays at its step, and the step in its place', async () => {
   const { $, seen } = await asSnapshots('sess_focus', thinks('想'), uses('a')), at = () => [document.activeElement.parentNode?.className?.split(' ')[0], !!$('.turn-narrative')?.contains(document.activeElement)]; $('.tool-card summary').focus();
-  await seen(gets('a')); assert.deepEqual(at(), ['tool-card', true]); await seen(uses('b'), gets('b')); assert.deepEqual([...at(), $('.tool-group').open], ['tool-group', true, false], 'it lies in a fold now, that has it');
+  await seen(gets('a')); assert.deepEqual(at(), ['tool-card', true]); await seen(...['b', 'c'].flatMap(id => [uses(id), gets(id)])); assert.deepEqual([...at(), $('.tool-group').querySelectorAll('.tool-card').length], ['tool-card', true, 2], 'the others lie in a fold, this one does not');
   $('.thinking summary').focus(); await seen(says('好')); assert.deepEqual(at(), ['thinking', true]); document.activeElement.blur(); await seen(says('。')); assert.equal(at()[1], false, 'nobody had it'); await snapshotsOver();
 });
 
 test('seen as snapshots, what the person has opened or has the focus in is found again by what it is, not by its place', async () => {
   const cards = kind => document.querySelectorAll('#messages .live-turn ' + kind), inSight = node => { for (let up = node.parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS' && !up.open) return false; return true; }, focused = () => document.activeElement;
   let { $, seen } = await asSnapshots('sess_opened', uses('a'), gets('a')); $('.tool-card').open = true; $('.tool-card summary').focus(); await seen(uses('b'), gets('b'));
-  assert.deepEqual([cards('.tool-group').length, $('.tool-card').open, inSight($('.tool-card')), focused() === $('.tool-card summary'), cards('.tool-card')[1].open], [1, true, true, true, false], 'a step that he has opened stays in sight when a fold comes around it');
-  cards('.tool-card')[0].querySelector('.tc-detail').append(Object.assign(document.createElement('button'), { className: 'mine' })); $('.mine').focus(); await seen(says('好')); assert.equal(focused(), $('.tool-card summary'), 'from a button in the step to the step');
+  assert.deepEqual([cards('.tool-group').length, $('.tool-card').open, inSight($('.tool-card')), focused() === $('.tool-card summary'), cards('.tool-card')[1].open], [0, true, true, true, false], 'a step that he has opened stays where it is');
+  cards('.tool-card')[0].querySelector('.tc-detail').append(Object.assign(document.createElement('button'), { className: 'mine' })); $('.mine').focus(); await seen(says('好')); assert.equal(focused(), $('.mine'), 'also at a button in it');
   ({ $, seen } = await asSnapshots('sess_folds', uses('x', 'x'), uses('y', 'y'), says('一'), uses('p'), gets('p'), uses('q'), gets('q'))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(gets('x'), gets('y'));
   assert.deepEqual([[...cards('.tool-group')].map(node => node.open), focused() === cards('.tool-group')[1].querySelector('summary')], [[false, true], true], 'a fold that comes before it is another one');
   ({ $, seen } = await asSnapshots('sess_helpers', helper('one'), helper('two'))); $('.subagent-card summary').click(); $('.subagent-card').open = true; $('.subagent-card summary').focus(); await seen({ type: 'subagent', id: 'one', state: 'end', ok: true, result: 'y' });
@@ -381,7 +381,7 @@ test('seen as snapshots, what the person has opened or has the focus in is found
 test('the thread is drawn anew while a turn runs elsewhere: a thought that is open in its row opens none in the answer before it', async () => {
   const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), thought = [{ id: '1', type: 'thinking', text: '想' }], head = { id: 'sess_both', title: 'both', turnSeq: 2, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: thought }] };
   two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_both') ? { ok: true, session: head, resumable: { live: true }, liveTurn: { segments: thought, toolCalls: [] } } : { ok: true });
-  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), kept = () => document.querySelector('#messages [data-message-key].assistant');
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, renderRunningTurn: two.renderRunningTurn, messageShell: two.messageShell, highlightIn() {} }), kept = () => document.querySelector('#messages [data-message-key].assistant');
   await domain.openSession('sess_both'); await tick(6); const before = kept(); document.querySelector('#messages .live-turn .thinking').open = true;
   two.state.currentSession.messages[1] = { ...head.messages[1], segments: [...thought, { id: '2', type: 'text', text: '好' }] }; domain.renderCurrentSession();
   assert.notEqual(kept(), before, 'the answer was drawn anew'); assert.equal(kept().querySelector('.thinking').open, false);
@@ -393,7 +393,7 @@ test('at the end the rows get what belongs to the thread, whoever answered and h
     const todos = [{ content: '写', status: 'pending' }];
     const { session } = await two.turn([{ type: 'todo', items: todos }, says('好'), ...(options.end ? [{ type: 'STOP' }] : [])], options); await tick(2);
     assert.equal(document.querySelector('#messages .message.user .msg-actions').dataset.turn, '1', 'the buttons under the sentence know its turn: with the row that was only drawn, "back to here" finds nothing');
-    assert.equal(told.restoreMemoryProposalCard?.[0]?.[0], options.end ? undefined : session.id, 'a suggestion for the memory waits on the server');
+    assert.equal(told.restoreMemoryProposalCard?.[0]?.[0], session.id, 'a suggestion for the memory waits on the server');
     if (options.end) assert.deepEqual(told.renderStepBar, [[todos], [todos]], 'the steps are drawn again when the turn is over: nobody works on them any more');
   }
   provider = true;

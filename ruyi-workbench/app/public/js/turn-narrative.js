@@ -119,6 +119,18 @@ export function turnTouched(summary) {
     || (Number(summary?.commands) || 0) > 0;
 }
 
+// What the card of the changes says, whether it is told by the turn at its end or stands in the thread (turn-row.js `madeFrom`).
+export const changesFrom = ({ type, traceId, ...summary }) => 'changes ' + JSON.stringify(summary);
+
+// A thread that is read again brings every message as a new object. Is it the one of before? No copy, no text of a large result written out,
+// and the first difference ends it.
+export function sameWords(a, b) {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameWords(a[key], b[key]));
+}
+
 // What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans, 07 requestPlanApproval). Nobody
 // turned it down, and its card says so (turn-plan.js).
 export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended|plan approval timed out)$/.test(String(note || ''));
@@ -169,9 +181,10 @@ export function steerAttachmentKey(attachments) {
   return attachments.length ? JSON.stringify(attachments.map(a => [a.id || '', a.name || ''])) : '';
 }
 
-export function captureScrollAnchor(container) {
+// follows: the person follows the end. Whoever has turned up a little is near it, and is not taken there.
+export function captureScrollAnchor(container, follows = true) {
   if (!container) return null;
-  const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
+  const atBottom = follows && container.scrollHeight - container.scrollTop - container.clientHeight < 120;
   if (atBottom) return { atBottom: true };
   const top = container.getBoundingClientRect().top;
   const rows = container.querySelectorAll('[data-message-key]');

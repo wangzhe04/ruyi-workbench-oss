@@ -30,13 +30,18 @@ export function createStatePill({ el, t }) {
 // How a plan stands. Nobody decided it and its turn is over: it is void, and nobody turned it down.
 const standing = (status, note, over = false) => (status === 'rejected' && planEndedWithTurn(note) || status === 'pending' && over ? 'cancelled' : String(status || 'pending'));
 
+// What a card says is known before it is drawn (turn-row.js `madeFrom`).
+const planFrom = (plan, status, said, by) => ['plan', plan.planId, status, by, said || '', plan.markdown || ''].join(' ');
+const nameOf = who => who?.providerLabel || who?.agentCliLabel || '';
+export const planSays = (plan, who, over) => (plan.readOnly === true ? undefined : planFrom(plan, standing(plan.status, plan.note, over), plan.note, nameOf(who)));
+
 export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn }), statePill = createStatePill({ el, t });
   // who: the message of the plan, or what is known of its engine while the turn runs. over: its turn has ended. bind(body, words): where
   // the words are stored, for the charts in them. answer(decision, remark): what the buttons do; without it there are none. grown(): the
   // card has become higher.
   return function planCard(plan, { who = {}, over = false, bind = () => {}, answer = null, grown = () => {} } = {}) {
-    const kimi = plan.readOnly === true && plan.source === 'kimi-acp', by = who.providerLabel || who.agentCliLabel || '';   // kimi: to be read only, left in old threads by Kimi Code
+    const kimi = plan.readOnly === true && plan.source === 'kimi-acp', by = nameOf(who);   // kimi: to be read only, left in old threads by Kimi Code
     const card = el('div', `plan-card narrative-plan${kimi ? ' kimi-plan-snapshot' : ''}`), text = el('details', 'plan-card-text'), head = el('summary', 'plan-card-head'), body = el('div', 'plan-card-body');
     const words = String(plan.markdown || ''); let pill = el('span'), remark = null, buttons = null;
     card.dataset.planId = String(plan.planId || '');
@@ -46,7 +51,7 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
     text.append(head, body); card.append(text); ownCard(text, 'plan:' + card.dataset.planId);
 
     function show(status, said = '') {
-      const waits = status === 'pending', fresh = statePill(status), asks = buttons?.contains(document.activeElement);
+      const waits = status === 'pending', fresh = statePill(status), asks = buttons?.contains(document.activeElement); card.madeFrom = planFrom(plan, status, said, by);
       pill.replaceWith(fresh); pill = fresh; card.dataset.status = status;
       card.classList.toggle('decided', !waits && !kimi); card.classList.toggle('plan-expired', status === 'cancelled');
       // Whoever has marked words in it or stands in it with the keyboard reads on.
@@ -72,7 +77,7 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
       return host;
     }
     show(kimi ? plan.status === 'removed' ? 'removed' : 'snapshot' : standing(plan.status, plan.note, over), plan.note);
-    return { card, body, show };
+    return { card, show };
   };
 }
 
@@ -97,7 +102,7 @@ export function createLivePlans({ planCard, t, toast, apiErrText, decidePlan, se
       if (told?.ok) settle(planId, decision === 'approve' ? 'approved' : 'rejected', remark); else if (told) toast(apiErrText(told.error) || t('plan.expired'), '');
     } });
     for (const [id, other] of waiting) if (!other.card.isConnected) waiting.delete(id);   // of a thread that was left: it is drawn again there
-    waiting.set(planId, plan); live.sealed?.push({ bubble: plan.body, text: markdown, plan: true });
+    waiting.set(planId, plan);
     host.append(plan.card); setComposerHint(t('plan.awaitingApproval')); maybeScrollToBottom();
   }
   // The turn in `root` was stopped or has failed: what still waits there is void, and nobody can press anything any more.

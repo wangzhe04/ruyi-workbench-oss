@@ -13,16 +13,12 @@ export function foldSteps(steps) {
   return parts;
 }
 
-// The fold itself, closed. add(steps) puts them behind those that are in it.
+// The fold itself, closed. add(steps) puts them behind those that are in it. recount(): one was taken out of it.
 export function createStepFold({ el, label }) {
   const node = el('details', 'tool-group narrative-tool-batch'), head = el('summary', 'tool-group-sum'), words = el('span', 'tg-label'), body = el('div', 'tool-group-body');
-  let count = 0;
   head.append(el('span', 'tg-caret', '▸'), words);
-  node.append(head, body);
-  function add(steps) {
-    for (const step of steps) body.append(step.card);
-    count += steps.length; words.textContent = label(count);
-  }
+  node.append(head, body); node.recount = () => { words.textContent = label(body.childElementCount); };
+  function add(steps) { for (const step of steps) body.append(step.card); node.recount(); }
   return { node, add };
 }
 
@@ -75,7 +71,8 @@ export function createLiveSteps(host, { el, label, moving = () => {} }) {
     fold.add(fresh);
     for (const step of fresh) step.fold = fold;
   }
-  return { all, add, settle, close: () => { stretch = []; } };   // close: a round is over, what comes belongs to the next answer
+  function renew(id, card) { const step = byId.get(String(id)); if (step) step.card = card; }   // drawn anew, in the same place
+  return { all, add, settle, renew, close: () => { stretch = []; } };   // close: a round is over, what comes belongs to the next answer
 }
 
 // The record around a longer stretch of thoughts and steps: one line in the row, everything of the stretch in it.
@@ -151,7 +148,7 @@ export function createStretchRecords({ el, t, tCount, icon }) {
         return;
       }
       const stats = narrativeProcessStats(nodes);
-      if (finished ? stats.tools < 3 : (nodes.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
+      if (finished ? stats.tools < 3 : stats.tools + stats.thinking < 6 || stats.thinking < 2) return;   // counted by what lies in them: it does not matter in which order the steps came to an end
       if (narrative.isConnected) moving();
       const marker = document.createComment('narrative-process-stage');
       nodes[0].before(marker);

@@ -42,7 +42,7 @@ import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tr
 import { agentCliMeta } from './js/agent-cli-registry.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
-import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
+import { createChatStaticRenderer } from './js/chat-static-renderer.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { createOwnCopy } from './js/own-copy.js'; import { motionTitle } from './js/motion-card.js';
 async function moved({ sessionId, cwd }, from) {   // a thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it
@@ -340,7 +340,6 @@ const {
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
-  paintSessionMeta,
   createTurnActivity, // 112c: 回合活动状态机(chat-stream-runtime 全篇零 import,按既有纪律由这里注入)
   describeTurnActivity: (snapshot, words, options) => describeTurnActivity(snapshot, words, { ...options, jobLabel: kind => motionTitle(kind, words) }),   // 动作任务说它的名字，不说工具名
   folderWait: createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, openSession: id => openSession(id), waitingId: () => state.currentSession?.id || '', moved }),
@@ -357,15 +356,12 @@ const {
   highlightIn,
   iconTextBtn,
   isProviderMode: () => isProviderMode(),
-  isUntitledTitle: title => isUntitledTitle(title),
   noteDisplayTitle: (...args) => noteDisplayTitle(...args),
-  paintSessionTitle: (...args) => paintSessionTitle(...args),
   latestUsage,
   loadAutonomyGrants: () => loadAutonomyGrants(),
   syncContextWindowManual,
   maybeScrollToBottom, keepPlace,
   messageShell,
-  msgActions: (...args) => msgActions(...args), bindDisclosureSource, offerReadAloud,
   buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args), narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   newSession: (...args) => newSession(...args),
@@ -396,13 +392,11 @@ const {
   showAskUserModal: (...args) => showAskUserModal(...args),
   settlePrompt: (...args) => settlePrompt(...args),
   state,
-  restoreMemoryProposalCard: (...args) => restoreMemoryProposalCard(...args),
   switchSettingsTab: (...args) => switchSettingsTab(...args),
   t,
   thinkingPanel,
   toast,
   toolCard,
-  toolArgSummary,
   toolGroupSummaryText,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
@@ -591,7 +585,7 @@ const {
   compactNarrativeProcessRuns,
   narrativeQuestionCard,
   narrativeSemanticCard,
-  renderStaticMessage, turnFailureCard,
+  renderStaticMessage, renderRunningTurn, turnFailureCard,
   turnToolIndexCard,
   buildNarrativeSteerSegment, messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
@@ -609,7 +603,7 @@ const {
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   t,
   tCount,
-  thinkingPanel,
+  thinkingPanel, settleLiveThinking, safeStringify,
   toolCard,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   usageLine,
@@ -891,7 +885,7 @@ const {
   mountActiveTurn: sessionId => mountActiveTurn(sessionId),
   renderWorkspacePicker: () => renderWorkspacePicker(),
   updateSkillBadge: () => updateSkillBadge(), updateEngineDependentUI: () => updateEngineDependentUI(),
-  renderStaticMessage: (...args) => renderStaticMessage(...args),
+  renderStaticMessage: (...args) => renderStaticMessage(...args), renderRunningTurn: (...args) => renderRunningTurn(...args), keepPlace, followsEnd: () => chatScrollController.isStickyScroll(),
   latestUsage: session => latestUsage(session),
   pickWorkspaceNative: opts => pickWorkspaceNative(opts), setWorkspace: (dir, opts) => setWorkspace(dir, opts),   // 向导：选不了就手填（走查 #8）
   playbookDisplayName,
@@ -901,7 +895,7 @@ const {
   playbookStatusText,
   refreshToolPane: () => refreshToolPane(),   // 128f-⑫（审计 D／E）：撤销之后、切回工作台重读之后右栏页签跟上
   restoreMemoryProposalCard: (...args) => restoreMemoryProposalCard(...args),   // 打开线程后把服务端仍待确认的记忆候选卡画回来
-}); const openFollow = (id, signal) => fetch(`/api/chat/follow?sessionId=${encodeURIComponent(id)}`, { headers: authHeaders(), signal }), threadFollow = createThreadFollow({ state, activeTurns, draw: followed, mount: id => mountActiveTurn(id), render: () => renderCurrentSession(), sync: () => syncStreamingUi(), refresh: id => pushLiveTurn(id), userRow: message => renderStaticMessage(message), read: id => api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`), open: openFollow, lines, remember: rememberMessagesStamp, place: () => chatScrollController.holdPlace(), note: main => main.prepend(Object.assign(document.createElement('div'), { className: 'live-turn-truncated', textContent: t('chat.liveTurn.truncated') })) });   // 看着别处起的回合，逐字
+}); const openFollow = (id, signal) => fetch(`/api/chat/follow?sessionId=${encodeURIComponent(id)}`, { headers: authHeaders(), signal }), threadFollow = createThreadFollow({ state, activeTurns, draw: followed, mount: id => mountActiveTurn(id), render: () => renderCurrentSession(), sync: () => syncStreamingUi(), refresh: id => pushLiveTurn(id), userRow: (message, sessionId) => renderStaticMessage(message, '', '', { sessionId }), read: id => api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`), open: openFollow, lines, remember: rememberMessagesStamp, place: () => chatScrollController.holdPlace(), note: main => main.prepend(Object.assign(document.createElement('div'), { className: 'live-turn-truncated', textContent: t('chat.liveTurn.truncated') })) });   // 看着别处起的回合，逐字
 
 // 121-K1（34 号文 §8.2）：视角模式控制器。applyShellMode 是全仓写 data-shell-mode 的唯一常规入口，
 // 它与管家壳互为注入依赖（控制器问「进得去吗」，管家壳答并在进不去时 fail-closed 回工作台视角）。

@@ -6,8 +6,10 @@ import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
 import { createFailureCard, wasStopped } from './turn-error.js';
-import { createStretchRecords } from './turn-folds.js';
-import { normalizeTurnSegments } from './turn-narrative.js';
+import { createLiveSteps, createStretchRecords } from './turn-folds.js';
+import { growPieces, keepOr, renewPieces, standsFor, takeAlong, takeOver } from './turn-row.js';
+import { getLocale } from './i18n.js';
+import { changesFrom, normalizeTurnSegments } from './turn-narrative.js';
 import { createStateCards, createSteerSegment, createTurnPieces } from './turn-pieces.js';
 import { createWordsWriter } from './turn-words.js';
 import { folderNoteLine } from './folder-wait.js';
@@ -43,7 +45,7 @@ export function createChatStaticRenderer(deps = {}) {
   const buildNarrativeSteerSegment = createSteerSegment({ el, t, attachmentStrip: messageAttachmentStrip }), { narrativeQuestionCard, narrativeSemanticCard } = createStateCards({ el, t, tCount, humanizeToolName, decidePermission, permissionView, openPrompt });
   // 第54波 EC-D: one persisted ordered narrative for both engines (turn-pieces.js). `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
-  const { turnPieces, drawPieces, recordCard } = createTurnPieces({ ...deps, humanizeToolName, writeWords, bindMermaidDocument, turnFailureCard, compact: compactNarrativeProcessRuns,
+  const { turnPieces, drawPieces, recordCard } = createTurnPieces({ ...deps, writeWords, bindMermaidDocument, bindDisclosureSource, turnFailureCard, compact: compactNarrativeProcessRuns,
     questionCard: narrativeQuestionCard, semanticCard: narrativeSemanticCard, steerSegment: buildNarrativeSteerSegment });
 
   function revealNarrativeTarget(target) {
@@ -88,7 +90,7 @@ export function createChatStaticRenderer(deps = {}) {
       }
       body.append(row);
     }
-    details.append(body);
+    details.append(body); details.madeFrom = 'record ' + JSON.stringify(items.map(item => [item.anchorId, item.status, item.tc?.status, item.tc?.name]));
     return details;
   }
 
@@ -212,8 +214,10 @@ export function createChatStaticRenderer(deps = {}) {
     return note;
   }
 
+  // options.row: a row on the page that shows this message already, or that has drawn its answer while it was given. What it has in common
+  // with the message stays as it stands there. If it can take on all of it, it is the one that comes back (turn-row.js).
   function renderStaticMessage(msg, messageKey, renderSignature, options = {}) {
-    const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) && !options.running ? {
+    const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) ? {
       sessionId: options.sessionId, messageIndex: options.messageIndex,
       messageIdentity: { id: msg.id || '', role: msg.role, createdAt: msg.createdAt || '', turnSeq: msg.turnSeq ?? null },
       messageSnapshot: JSON.stringify(msg), shown: options.shown,
@@ -231,11 +235,12 @@ export function createChatStaticRenderer(deps = {}) {
       if (renderSignature) row.dataset.renderSignature = renderSignature;
       return row;
     }
-    const meta = msg.role === 'assistant' ? metaFromMessage(msg) : null;
-    const { row, main } = messageShell(msg.role, msg.createdAt, meta);
+    const meta = msg.role === 'assistant' ? metaFromMessage(msg) : null, spoken = getLocale(), before = options.row?.drawn?.locale === spoken ? options.row : null;
+    const made = msg.role === 'assistant' && normalizeTurnSegments(msg).length ? turnPieces(msg, { idScope: options.idScope, source: sourceLocator, reading: options.reading }) : null;
+    // It has heard only a part of the answer, or several answers: this one is drawn from the thread.
+    const renewed = made && before?.drawn.whole && !(before.answers?.size > 1) && renewPieces(before.querySelector('.turn-narrative'), made.pieces), held = made && !renewed ? null : before;
+    const { row, main } = messageShell(msg.role, msg.createdAt, meta), host = held ? held.querySelector('.msg-main') : main, add = node => { if (node) main.appendChild(node); };
     if (options.sessionId) row.dataset.sessionId = options.sessionId; if (msg.role === 'assistant' && msg.traceId) row.dataset.answer = msg.traceId;
-    if (sourceLocator) bindDisclosureSource(row, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
-    const segments = normalizeTurnSegments(msg);
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)
     //   统一在此加「插话」徽章,与流式期 renderSteeredMessage 同源(后者也传 steered:true 走此路径)。
     // v1.9.1: 同步设 data-steered,让全量重渲染的行也能被 renderSteeredMessage 幂等检查 + steered 事件闪绿匹配覆盖。
@@ -246,22 +251,24 @@ export function createChatStaticRenderer(deps = {}) {
     const visibleToolCalls = Array.isArray(msg.toolCalls)
       ? msg.toolCalls.filter(tc => !nativeAgents.length || !['Agent', 'Task', 'TaskOutput'].includes(tc && tc.name))
       : [];
-    const made = msg.role === 'assistant' && segments.length ? turnPieces(msg, { idScope: options.idScope, source: sourceLocator, over: !options.running, reading: options.reading }) : null;
-    if (made) main.append(drawPieces(made.pieces, !options.running));
+    if (renewed) add(standsFor(host.querySelector('.turn-narrative')));
+    else if (made) add(drawPieces(made.pieces, true, before ? takeAlong(before) : undefined));
     else {
       if (msg.thinking) { const { d } = thinkingPanel(msg.thinking); main.appendChild(d); }
-      const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;
-      if (attachmentStrip) main.appendChild(attachmentStrip);
+      const files = msg.role === 'user' && Array.isArray(msg.attachments) && msg.attachments.some(file => file && (file.name || file.path));
+      if (files) add(keepOr(held, 'files ' + msg.attachments.map(file => file?.name || file?.path).join('\n'), () => messageAttachmentStrip(msg)));
       const content = String(msg.content || '');
       const record = msg.role === 'system' ? compactRecord(msg) || folderNoteLine(msg.folderNote, { el, t }) : null;
       if (record) main.appendChild(record);
-      else if (content || !attachmentStrip) {
-        const bubble = el('div', 'bubble');
-        const silent = msg.role === 'assistant' && !content && !options.running && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
-        if (silent) bubble.textContent = t('chat.noTextOutput');
-        else if (msg.role === 'assistant') writeWords(bubble, content, sourceLocator ? () => bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content) : undefined);
-        else { bubble.classList.add('plain'); bubble.textContent = content; }
-        if (!silent || msg.source !== 'aborted') main.appendChild(bubble);   // stopped before it said a word: the note below says that
+      else if (content || !files) {
+        const silent = msg.role === 'assistant' && !content && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
+        if (!silent || msg.source !== 'aborted') add(keepOr(held, `${msg.role} ${content}`, () => {   // stopped before it said a word: the note below says that
+          const bubble = el('div', 'bubble');
+          if (silent) bubble.textContent = t('chat.noTextOutput');
+          else if (msg.role === 'assistant') writeWords(bubble, content, sourceLocator ? () => bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content) : undefined);
+          else { bubble.classList.add('plain'); bubble.textContent = content; }
+          return bubble;
+        }));
       }
     }
     if (!made && visibleToolCalls.length) {
@@ -272,27 +279,28 @@ export function createChatStaticRenderer(deps = {}) {
       else for (const c of cardEls) main.appendChild(c);
     }
     for (const record of made ? made.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
-    // 137x（用户 2026-09-24）：运行中的回合不出这张「本轮记录 · N 次工具调用」——它读着就是「回合结束」的
-    // 总结语气，管家开的线程在跑的时候(session-experience.js 的 paintLiveTurnNarrative 传 running:true)
-    // 每 3 秒/每条推送重画一次都会把它重画一遍，看着像是回合反复「结束」。回合真结束后(静态重渲染，
-    // options.running 缺省为假)照常显示，不影响历史消息。
-    if (made && !options.running) {
-      const record = turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), main);
-      if (record) main.appendChild(record);
-    }
-    if (msg.turnSummary && !options.readonly) {
-      const changes = turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls);
-      if (changes) main.appendChild(changes);
-    }
-    if (msg.role === 'assistant' && wasStopped(msg) && !options.running) main.appendChild(stoppedNote(msg.stoppedBy));
+    if (made) add(turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), host));
+    if (msg.turnSummary && !options.readonly) add(keepOr(held, changesFrom(msg.turnSummary), () => turnSummaryCard(msg.turnSummary, options.sessionId, visibleToolCalls)));
+    if (msg.role === 'assistant' && wasStopped(msg)) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);
     if (msg.role === 'assistant' && msg.memoryCheck) appendStaticMemoryBadge(main, msg, usageRow, { t });
-    if (!options.readonly) main.appendChild(msg.role === 'assistant' && messageKey && !options.running ? withReadAloud(msgActions(msg), messageKey) : msgActions(msg));
+    if (!options.readonly) main.appendChild(msg.role === 'assistant' && messageKey ? withReadAloud(msgActions(msg), messageKey) : msgActions(msg));
     if (messageKey) row.dataset.messageKey = messageKey;
     if (renderSignature) row.dataset.renderSignature = renderSignature;
-    return row;
+    const now = held ? takeOver(held, row) : row;
+    if (sourceLocator) bindDisclosureSource(now, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
+    now.drawn = { whole: true, locale: spoken, message: msg };
+    return now;
+  }
+  // A turn that runs and is seen as snapshots (session-experience.js): `host` takes on the next one. Its steps lie together as in a turn that
+  // this page hears. false: there is nothing to be seen of it yet.
+  function renderRunningTurn(host, msg, moving) {
+    const { pieces } = turnPieces(msg, { idScope: 'live', over: false }); let narrative = host.querySelector('.turn-narrative');
+    if (!narrative) { narrative = el('div', 'turn-narrative'); narrative.steps = createLiveSteps(narrative, { el, label: count => tCount('tool.group.completed', count), moving }); host.append(narrative); }
+    growPieces(narrative, pieces, { steps: narrative.steps, compact: () => compactNarrativeProcessRuns(narrative, { moving }) });
+    return pieces.length > 0;
   }
 
 
@@ -302,7 +310,7 @@ export function createChatStaticRenderer(deps = {}) {
     compactNarrativeProcessRuns,
     narrativeQuestionCard,
     narrativeSemanticCard,
-    renderStaticMessage, turnFailureCard,
+    renderStaticMessage, renderRunningTurn, turnFailureCard,
     turnToolIndexCard,
   };
 }

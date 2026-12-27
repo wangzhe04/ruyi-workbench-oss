@@ -94,13 +94,13 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       if (!got?.session || activeTurns.has(id)) return false;
       take(got); stored = Number(got.session.turnSeq) >= turn.initialTurnSeq + 1;
       const waits = stored ? [] : got.accepted || [];   // they wait there and are drawn here until they stand in the thread
-      if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) });
+      if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) }, id);
       const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);
       // What this page has added since the first line is not in its list.
       for (const said of draw.takeOwnSaid(begunAt)) if (!waiting.some(other => other.text === said.text)) waiting.push(said);
       const left = waiting.filter(said => { const at = heard.indexOf(said.text); if (at >= 0) heard.splice(at, 1); return at < 0; });
-      render(); mount(id); if (dropped && !turn.redraw) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
+      render(); mount(id); if (dropped && !turn.shortened) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }
     async function adopt() {
@@ -112,7 +112,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       head(first) {
         dropped = Number(first.dropped) || 0; waiting = Array.isArray(first.waiting) ? first.waiting : []; begunAt = Date.now();
         const engine = state.currentSession?.engineRoute?.engine;
-        turn = { following: true, waiting: false, execution: first.execution, startedAt: Date.parse(first.startedAt) || Date.now(), initialTurnSeq: (Number(first.turnSeq) || 1) - 1, message: '', optimisticUserRow: null,
+        turn = { following: true, dropped, waiting: false, execution: first.execution, startedAt: Date.parse(first.startedAt) || Date.now(), initialTurnSeq: (Number(first.turnSeq) || 1) - 1, message: '', optimisticUserRow: null,
           eventLines: [], eventTimes: [], eventHead: 0, eventChars: 0, answeredQuestions: new Set(), queued: [], live: null, main: null, engine: engine && engine !== 'openai' ? 'claude' : 'openai', claudeInteractive: true };
       },
       live() { showing = show(); return showing; },
