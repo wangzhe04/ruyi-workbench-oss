@@ -7,11 +7,13 @@ const path = require('node:path');
 const { startBrowserFixture } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { sampleWork, installPage, sha } = require('./lib/hyperlink-page-fixture');
+const { motionFile } = require('./lib/motion-stage-fixture');
 const suite = createRunner('HYPERLINK MODULES BROWSER');
 const { ok } = suite;
 
 (async () => {
   const work = await sampleWork(), { library, voices, motionRun, voiceRun } = work;
+  const covered = work.clip(9, await motionFile({ frames: 90 }), { frames: 90 });   // in no list, long enough for a cover
   let fx;
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-modules-', config: { stewardEnabledV1: false, uiMode: 'pro' },
@@ -203,6 +205,17 @@ const { ok } = suite;
     const callsBefore = await evaluate('hl.calls.length');
     await click('.hl-findings [data-code=clipping] [data-draft=fix]');
     ok(await wait("!document.querySelector('.hl-dialog')") && await evaluate(`(()=>{const v=document.querySelector('#promptInput').value;return v.includes(${q(library[0].ref)}) && v.includes('4 cm inside') && v.includes('Move the hand') && hl.calls.length===${callsBefore}})()`), 'the wish is a sentence in the message box, nothing was started');
+
+    // ---- a cover, and the theme changes while it is drawn ----------------------------------------------------------------------------
+    // Each theme has a picture of its own, on a tile of its own (motion-stage-poster.js): the corner tells which one it is.
+    ok(await evaluate(`(async()=>{
+      const { takePicture } = await import('/js/hyperlink-look.js'), root=document.documentElement, was=root.dataset.theme, item=${q(covered)};
+      const corner=async url=>{ const image=new Image(); image.src=url; await image.decode(); const c=document.createElement('canvas'); c.width=image.width; c.height=image.height; const p=c.getContext('2d'); p.drawImage(image,0,0); return p.getImageData(1,1,1,1).data[0]>128?'light':'dark'; };
+      hl.slow=300; root.dataset.theme='light'; const first=takePicture(item,${q(fx.sid)},new AbortController().signal);
+      root.dataset.theme='dark'; const early=await first; hl.slow=0;
+      const dark=await takePicture(item,${q(fx.sid)},new AbortController().signal); root.dataset.theme='light'; const light=await takePicture(item,${q(fx.sid)},new AbortController().signal);
+      const got=[await corner(early),await corner(dark),await corner(light)].join(); root.dataset.theme=was; window.coverTones=got; return got==='light,dark,light';
+    })()`), 'a cover keeps the theme for which it was asked: ' + await evaluate('window.coverTones'));
 
     // ---- without the motion component: an ordinary install ---------------------------------------------------------------------------
     await evaluate("hl.modules[0].available=false;hl.modules.find(m=>m.id==='asr').files=0;Object.assign(hl.modules[1],{bundled:true,nameEn:'Stage voice'})");

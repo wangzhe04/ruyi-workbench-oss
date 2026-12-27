@@ -182,44 +182,34 @@
 .memory-proposal-core { padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .memory-proposal-core[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent); }
 
-/* v0.9-S5 (真流程 plan mode): the in-flow plan approval card. Assistant-bubble variant tinted with --accent
-   so it reads as a decision point, not ordinary chat. Greys out once decided. */
+/* A plan (js/turn-plan.js): one card while it waits for the person, once it is decided, and in the thread. Tinted with --accent so it
+   reads as a decision point, not as ordinary chat. Once it is decided one line is left; its words open from there. */
 .plan-card { margin-top: 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 6%, var(--panel)); padding: 10px 12px; }
-.plan-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-md); font-weight: 600; color: var(--accent); margin-bottom: 6px; }
-.plan-card-body { font-size: var(--fs-base); line-height: 1.6; }
+.plan-card-head { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; border-radius: var(--radius-sm); font-size: var(--fs-md); font-weight: 600; color: var(--accent); }
+.plan-card-head::-webkit-details-marker { display: none; }
+.plan-card-caret { flex: none; width: 6px; height: 6px; margin: 0 2px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); }
+.plan-card-text[open] > .plan-card-head > .plan-card-caret { transform: rotate(45deg); }
+.plan-card-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plan-card-body { margin-top: 6px; font-size: var(--fs-base); line-height: 1.6; }
 .plan-card-note { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .plan-card-note textarea { width: 100%; resize: vertical; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); padding: 6px 8px; font: inherit; font-size: var(--fs-md); }
 .plan-card-note textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .plan-card-note button { align-self: flex-start; }
 .plan-card-foot { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-/* v1.0.2 (F1a): 决策后收起为一行紧凑结果。收起态隐藏正文/意见框/操作行,只留头部 + 结果行;
-   点头部或结果行加 .plan-expanded 重新露出原文。不再占半屏。 */
 .plan-card.decided { padding: 8px 12px; }
-.plan-card.decided .plan-card-head { margin-bottom: 0; opacity: 0.7; }
-.plan-card.decided .plan-card-body,
-.plan-card.decided .plan-card-note,
-.plan-card.decided .plan-card-foot { display: none; }
-.plan-card.decided.plan-expanded .plan-card-head { margin-bottom: 6px; }
-.plan-card.decided.plan-expanded .plan-card-body { display: block; }
-.plan-card-result { margin-top: 8px; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
-.plan-card:not(.decided) .plan-card-result { display: none; } /* 未决策不显示结果行 */
-.plan-card.decided .plan-card-result { margin-top: 6px; }
-.plan-card-result.ok { color: var(--accent); }
-.plan-card-result.rej { color: var(--muted); }
 
-/* v0.9-S6: nested 子代理 (sub-agent) card — a collapsed <details> with an accent left bar; its body holds the
-   sub-turn's own (indented) tool cards, routed by subagentId. Head shows 🤖 子任务：<task> + a status that ends
-   ✓/✗ + a short conclusion summary. */
+/* A helper, and a team with the cards of its helpers in it (js/turn-crew.js): a <details> with an accent left bar. The body of a helper
+   holds its own steps while it works, and what it came to. */
 .subagent-card[hidden] { display: none; }
 .subagent-card { margin-top: 8px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
 .subagent-head { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: var(--fs-md); }
 .subagent-head::-webkit-details-marker { display: none; }
 .subagent-head .sa-icon { flex: none; }
-.subagent-head .sa-title { font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-head :is(.sa-title, .crew-title) { font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 第三波 M1：状态句原先 flex:none，而标题有 overflow:hidden 能缩到 0 —— 390 下状态（250–313px）把标题挤成 0 宽、自己被屏幕边缘切掉。
    状态可以省略，标题优先；再窄就整行折到第二行。 */
 .subagent-head { flex-wrap: wrap; }
-.subagent-head .sa-title { flex: 1 1 8em; min-width: 6em; }
+.subagent-head :is(.sa-title, .crew-title) { flex: 1 1 8em; min-width: 6em; }
 .subagent-head .sa-status { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
 .subagent-head .sa-status.ok { color: var(--accent); }
 .subagent-head .sa-status.err { color: var(--danger-fg); }

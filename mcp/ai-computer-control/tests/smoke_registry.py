@@ -41,6 +41,8 @@ _EXPECTED = {
     "sequential_thinking",
     # v1.9.1 CJK OCR 硬化: 列出已装 OCR 语言包(确认 zh-Hans 是否就位)
     "ocr_available_languages",
+    # find, act, wait and answer with what changed
+    "ui_step",
 }
 
 
@@ -68,8 +70,8 @@ def main() -> int:
     failures = []
 
     # 1) version bumped
-    if server.VERSION != "1.9.1":
-        failures.append(f"VERSION expected 1.9.1, got {server.VERSION}")
+    if server.VERSION != "1.10.0":
+        failures.append(f"VERSION expected 1.10.0, got {server.VERSION}")
 
     # 1b) the package's own __version__ and pyproject.toml say the same thing (__version__ once lagged at 1.8.3)
     import re
@@ -88,9 +90,10 @@ def main() -> int:
     #    v1.8 adds 4 read/image tools = 97; v1.8.1 adds browser tab list/switch = 99;
     #    v1.8.2 adds browser_backend_status = 100; v1.8.3 fixes existing, no new = 100;
     #    v1.9 adds 7 eco tools (edit_file/fetch/memory x4/sequential_thinking) = 107;
-    #    v1.9.1 adds ocr_available_languages (CJK OCR hardening) = 108.)
-    if len(names) != 108:
-        failures.append(f"tool count {len(names)} != expected 108 (v1.9.1 adds ocr_available_languages)")
+    #    v1.9.1 adds ocr_available_languages (CJK OCR hardening) = 108;
+    #    ui_step (one whole step in one call) = 109.)
+    if len(names) != 109:
+        failures.append(f"tool count {len(names)} != expected 109 (the last one added is ui_step)")
 
     # 3) all expected tools present
     missing = sorted(_EXPECTED - names)

@@ -13,21 +13,21 @@ Two locations are scanned, each merging at most 10 entries (10 in total):
 - `<release root>/mcp/*/ruyi-mcp.json` — connectors shipped with the release (this folder).
 - `<data dir>/mcp/*/ruyi-mcp.json` — connectors you install yourself (`RUYI_HOME`, or the default `~/.ruyi-workbench/mcp/`).
 
-## Built-in desktop control
+## Ruyi Computer Control (RCC)
 
-The Full package bundles ai-computer-control, a specially detected 108-tool desktop-control MCP (the exact count lives in the repository's `facts.json` as `accTools`). It is not a normal drop-in
+The Full package bundles RCC (formerly ai-computer-control), a specially detected 109-tool desktop-control MCP (the exact count lives in the repository's `facts.json` as `accTools`). It is not a normal drop-in
 manifest, which avoids double registration. Browser URLs default to a new tab/window in the user's browser, and
 the Workbench tab is never navigated, reused, or closed. See [its README](ai-computer-control/README.md) for
 installation and offline deployment.
 
-Specialized detection verifies that a candidate Python can import ACC before selecting it. A dependency-incomplete
-embedded runtime is skipped in favor of a usable Python, and the installer default at
-`%LOCALAPPDATA%\ai-computer-control\venv\Scripts\python.exe` is recognized. The Full package (packaging switch
+Specialized detection verifies that a candidate Python can import RCC before selecting it. A dependency-incomplete
+embedded runtime is skipped in favor of a usable Python, and detection supports the current
+`%LOCALAPPDATA%\ai-computer-control\runtime\python\python.exe` and the older `venv\Scripts\python.exe` layout. The Full package (packaging switch
 `-IncludeAcc`) carries a verified embedded CPython 3.12, a wheel-only offline dependency cache, Chromium and the OCR
 runtime, with every file listed in a SHA-256 manifest; the packaging script refuses to produce the package if any
 of these is missing. An offline target therefore **needs no Python of its own**: the first start verifies and
-registers ACC, and later starts run a quick check. The Slim package does not include ACC. Only when you use ACC
-directly from the source tree do you need your own Python 3.12 and `pip install -e`, or ACC's own offline package
+registers RCC, and later starts run a quick check. The Slim package does not include RCC. Only when you use RCC
+directly from the source tree do you need your own Python 3.12 and `pip install -e`, or RCC's own offline package
 (built by `installer/build_offline_package.py`).
 
 ## Manifest

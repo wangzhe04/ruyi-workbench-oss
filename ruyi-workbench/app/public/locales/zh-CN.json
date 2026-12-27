@@ -86,7 +86,7 @@
   "ask.title": "模型提问",
   "ask.tooMany": "选得太多，一次发不完：请少选几项",
   "ask.writeAnswer": "自由输入",
-  "audit.desktopUnavailable": "桌面操作审计需要 ai-computer-control 桥接",
+  "audit.desktopUnavailable": "桌面操作审计需要连接桌面控制",
   "audit.empty": "没有记录",
   "audit.loadFailed": "记录没能读出来：{{reason}}",
   "audit.loading": "加载中…",
@@ -125,8 +125,8 @@
   "capability.badge.unknownTitle": "能力矩阵（点击查看）",
   "capability.connected.one": "已连接（{{count}} 个工具）",
   "capability.connected.other": "已连接（{{count}} 个工具）",
-  "capability.desktopControl": "桌面操控",
-  "capability.desktopMcp": "桌面 MCP",
+  "capability.desktopControl": "桌面控制（Ruyi Computer Control）",
+  "capability.desktopMcp": "MCP 连接",
   "capability.engine.label": "引擎",
   "capability.engine.providerNative": "Provider（原生）",
   "capability.localTools": "本地工具",
@@ -162,7 +162,7 @@
   "changes.diffSkipped": "这次改动前的内容没有留底（太大，或由命令改动），无法比对。",
   "changes.diffUnavailable": "无法读取改动:{{err}}",
   "changes.empty": "本次未改动任何文件",
-  "changes.emptyHint": "本线程还没有可回撤的文件变更。AI 用文件工具或 ACC 写文件后会出现在这里。",
+  "changes.emptyHint": "本线程还没有可回撤的文件变更。AI 通过文件工具或桌面控制（Ruyi Computer Control）写入的文件会显示在这里。",
   "changes.fileCount.one": "{{count}} 个文件",
   "changes.fileCount.other": "{{count}} 个文件",
   "changes.loadFailed": "加载变更记录失败：",
@@ -485,7 +485,7 @@
   "health.item.desktop-control.hint.python-missing": "桌面控制组件在，但缺少运行环境，暂时用不了。不影响主功能。",
   "health.item.desktop-control.hint.ready": "已就绪，AI 可以用 {{count}} 个桌面工具替你操作电脑。",
   "health.item.desktop-control.hint.unreachable": "已经配置了桌面控制，但连不上，AI 现在用不了桌面工具。",
-  "health.item.desktop-control.label": "桌面控制",
+  "health.item.desktop-control.label": "桌面控制（Ruyi Computer Control）",
   "health.item.desktop-control.next.disabled": "打开「集成与 MCP」页，把桌面控制重新打开。",
   "health.item.desktop-control.next.not-installed": "打开「集成与 MCP」页，按页面上的说明装好桌面控制组件。",
   "health.item.desktop-control.next.preparing": "先做别的，过一会儿回到这一页再看一次。",
@@ -973,16 +973,12 @@
   "plan.card.amend": "修改意见",
   "plan.card.approve": "批准执行",
   "plan.card.approveWithNote": "带意见批准",
-  "plan.card.heading": "{{engine}} 提出了执行计划，待你批准",
+  "plan.card.heading": "{{engine}} 提出的执行计划",
   "plan.card.notePlaceholder": "补充你的修改意见，然后批准执行",
   "plan.card.reject": "放弃",
   "plan.decision.failed": "计划决策失败：{{reason}}",
   "plan.expired": "该计划已失效",
-  "plan.result.approved": "✓ 计划已批准",
-  "plan.result.approvedWithNote": "✓ 计划已批准（带修改意见）",
-  "plan.result.expandHint": "（点此展开原文）",
   "plan.result.expired": "计划已失效（回合已结束）",
-  "plan.result.rejected": "✕ 已放弃该计划",
   "plan.kimiSnapshot.heading": "Kimi 计划快照（只读）",
   "plan.kimiSnapshot.path": "来源：{{path}}",
   "playbook.create.action": "存为一键任务",
@@ -1377,7 +1373,7 @@
   "settings.doctor.transcriptDays": "引擎转录保留天数(0=不清)",
   "settings.doctor.webcacheMax": "网页缓存条目上限(0=不限)",
   "settings.doctor.title": "运行环境体检",
-  "settings.enableDesktopMcp": "启用桌面 MCP（ai-computer-control）",
+  "settings.enableDesktopMcp": "启用桌面控制",
   "settings.endpointApiKey": "端点密钥（留空=沿用系统环境变量）",
   "settings.endpointApiKeyPlaceholder": "留空=沿用系统环境变量",
   "settings.endpointBaseUrl": "端点 Base URL（留空=沿用系统环境变量 ANTHROPIC_BASE_URL）",
@@ -1440,9 +1436,9 @@
   "settings.group.integrations": "工具与集成",
   "settings.group.system": "系统",
   "settings.integrations": "集成与 MCP",
-  "settings.integrations.desktopTitle": "桌面控制",
+  "settings.integrations.desktopTitle": "桌面控制（Ruyi Computer Control）",
   "settings.integrations.browserTitle": "浏览器",
-  "settings.integrations.hint": "将桌面控制 MCP（ai-computer-control）接入工作台，可用截图、控窗、OCR 等能力。Claude 引擎由 CLI 自行拉起；原生 Provider 引擎则由工作台内建 MCP 客户端桥接。",
+  "settings.integrations.hint": "接入桌面控制后，AI 可以截图、操作窗口和识别文字。Claude 引擎通过 CLI 启动组件，原生 Provider 引擎通过工作台内置的 MCP 客户端连接。桌面控制原名 ai-computer-control，安装文件夹和 Claude Desktop 中的服务名沿用原名。",
   "migration.title": "迁移中心",
   "migration.hint": "把本机 Claude Code / Codex / Kimi Code 的全局指令、MCP、技能接进如意，并把还指着老版本如意安装包的配置改到当前版本。所有改动先备份、可撤销。",
   "migration.loadFailed": "迁移中心没读到扫描结果，请稍后点「刷新」重试。",
@@ -1736,7 +1732,7 @@
   "skills.builtin.structuredWriting.description": "把零散素材整理成清晰、准确、可直接交付的报告或说明",
   "skills.builtin.structuredWriting.name": "结构化写作",
   "skills.builtin.windowsControl.description": "通过工作台 MCP 操控 Windows 工作站(截图/控窗)",
-  "skills.builtin.windowsControl.name": "Windows 桌面操控",
+  "skills.builtin.windowsControl.name": "桌面控制（Ruyi Computer Control）",
   "skills.button.title": "技能库：启用技能 / 命令 / 一键任务 (/)",
   "skills.details": "查看细则",
   "skills.empty": "未发现技能/命令（可在数据目录 skills/ 或项目 .ruyi/skills/ 放置 SKILL.md）",
@@ -1797,7 +1793,7 @@
   "skills.playbook.start": "开始",
   "skills.playbook.viewGuide": "查看完整执行说明",
   "skills.removeUnavailable": "移除",
-  "skills.requirements.desktopControl": "需要桌面控制（未检测到 ai-computer-control）",
+  "skills.requirements.desktopControl": "未检测到桌面控制（Ruyi Computer Control）",
   "skills.requirements.networkOffline": "需要联网（当前离线）",
   "skills.requirements.vision": "需要视觉模型（当前引擎未开启视觉）",
   "skills.resident": "已常驻",
@@ -2020,7 +2016,7 @@
   "tool.group.count.one": "{{count}} 个工具调用",
   "tool.group.count.other": "{{count}} 个工具调用",
   "tool.revertibleChanges": "可回撤的文件变更",
-  "tool.revertibleChanges.hint": "AI 用文件工具或桌面控制写文件后会出现在这里。撤销整轮请用对话里的「本轮变更」卡。",
+  "tool.revertibleChanges.hint": "AI 通过文件工具或桌面控制写入的文件会显示在这里。撤销整轮请用对话里的「本轮变更」卡。",
   "tool.sessionArtifacts": "本线程产物",
   "tool.workspace": "工作区",
   "tool.workspaceFolder": "工作文件夹",
@@ -4690,7 +4686,6 @@
   "workflow.node.failed": "失败",
   "workflow.node.retry": "重试此节点",
   "workflow.node.retryCascade": "重试及下游",
-  "workflow.node.running": "运行中",
   "workflow.node.status.blocked": "被依赖阻塞",
   "workflow.node.ariaLabel": "节点 {{id}} · {{status}}(点击定位到监控卡)",
   "workflow.node.dependsOn": "← 依赖 {{deps}}",
@@ -4702,6 +4697,7 @@
   "workflow.node.status.paused": "已暂停",
   "workflow.node.status.queued": "等待中",
   "workflow.node.status.rejected": "质量门判否",
+  "workflow.node.status.repeated": "之后又做了一次",
   "workflow.node.status.running": "运行中",
   "workflow.node.status.skipped": "条件跳过",
   "workflow.node.status.stopped": "已停止",
@@ -4711,7 +4707,6 @@
   "workflow.node.succeeded": "已完成",
   "workflow.node.viewError": "查看错误",
   "workflow.node.viewResult": "查看结果",
-  "workflow.node.waiting": "等待中",
   "workflow.nodes": "{{done}}/{{total}} 节点",
   "workflow.pause": "暂停",
   "workflow.pool.approve": "同意添加",
@@ -4899,7 +4894,6 @@
   "narrative.status.background": "后台运行",
   "narrative.mission": "任务进度",
   "narrative.event": "过程事件",
-  "narrative.workflowNodes": "{{count}} 个助手",
   "narrative.missionProgress": "{{done}} / {{total}} 个里程碑",
   "narrative.status.pending": "等待决定",
   "narrative.status.paused": "已暂停",
@@ -5098,10 +5092,10 @@
   "role.claudeNative": "Claude 项目原生角色（只读）",
   "role.customRoles": "自定义角色",
   "mcp.notEnabled": "（未启用）",
-  "mcp.desktopFound": "已发现桌面 MCP: ",
+  "mcp.desktopFound": "已发现桌面控制：",
   "mcp.probed": "已探测: ",
-  "mcp.notFound": "未发现（请填写命令覆盖，或确认 ai-computer-control 已安装）",
-  "mcp.probing": "正在检测桌面控制组件…（完整版首次启动要几秒，好了会自己更新）",
+  "mcp.notFound": "未发现桌面控制。请确认已安装，或填写启动命令。",
+  "mcp.probing": "正在检测桌面控制…（完整版首次启动要几秒，好了会自己更新）",
   "mcp.baseUrl": "Base URL（可选，留空用官方地址）",
   "mcp.external": "外部 MCP",
   "mcp.replace.question": "已经有一个连接器「{{p1}}」（{{p2}}）。用新的这一个替换它？",
@@ -5173,10 +5167,9 @@
   "chat.agentCompacting": "压缩代理上下文…",
   "chat.agentCompacted": "已压缩代理上下文",
   "chat.agentCompactFailed": "代理上下文摘要没做成，已保留原有内容继续",
-  "chat.agentEnvelopeSummary": "代理摘要",
   "chat.agentEnvelopeArtifacts": "产物：{{list}}",
-  "chat.nativeAgentCompleted": "✓ 已完成",
   "chat.helperWentOn": "已转到后台 · 这里没有收到结果",
+  "chat.subagent.blockedBy": "前面的「{{names}}」没有做成，这一步就没有开始。",
   "chat.nativeAgentInterrupted": "⚠ 已中断",
   "workflow.nativeClaude.runTitle": "Claude 原生子代理",
   "workflow.spawnAgent.runTitle": "临时代理",
@@ -5346,7 +5339,7 @@
   "settings.mcp.disabledOk": "连接器「{{p1}}」已停用",
   "settings.mcp.removedOk": "连接器「{{p1}}」已移除",
   "settings.mcp.removeConfirm": "确定移除连接器「{{p1}}」？将从配置中删除，重启后不会恢复。",
-  "settings.mcp.guardDesktop": "内置桌面连接器请在「集成与 MCP」页调整",
+  "settings.mcp.guardDesktop": "请在「集成与 MCP」页调整桌面控制",
   "settings.mcp.guardDropIn": "该连接器由 drop-in 目录提供，请移除对应目录后再操作",
   "settings.mcp.compat": "传输兼容性说明",
   "settings.mcp.capabilities": "能力",
@@ -5357,7 +5350,7 @@
   "settings.mcp.compat.http.limitations": "需可访问 URL;密钥引用连接时才展开(不落盘明文)",
   "settings.mcp.compat.sse.capabilities": "initialize, tools/list, tools/call, tools/list_changed 推送",
   "settings.mcp.compat.sse.limitations": "legacy transport;新建连接器优先 streamable-HTTP",
-  "settings.mcp.desktopControl.label": "桌面控制 (ai-computer-control)",
+  "settings.mcp.desktopControl.label": "桌面控制",
   "settings.update.current": "当前状态",
   "settings.update.notApplied": "未应用任何 overlay",
   "settings.update.noBackups": "无备份",
@@ -6519,8 +6512,8 @@
   ,"settings.catalog.stewardWorkspaceRoot.hint": "管家为新任务开工作文件夹时放在这个目录下面。必须是绝对路径，留空 = 用户目录下的 Ruyi。"
   ,"settings.catalog.allowCommandTools": "允许执行命令"
   ,"settings.catalog.allowCommandTools.hint": "PowerShell、命令行等执行类工具。关掉后模型只能读写文件，不能跑命令；正在跑的活儿从下一步起也一样，接不住时线程里会说明。"
-  ,"settings.componentEntry.missing.one": "Claude Code 里的桌面组件登记少了 {{count}} 个工具（{{names}}）：如意写它的时候，这里有开关关着。"
-  ,"settings.componentEntry.missing.other": "Claude Code 里的桌面组件登记少了 {{count}} 个工具（{{names}}）：如意写它的时候，这里有开关关着。"
+  ,"settings.componentEntry.missing.one": "Claude Code 里的桌面控制（Ruyi Computer Control）登记项少了 {{count}} 个工具（{{names}}）：如意写它的时候，这里有开关关着。"
+  ,"settings.componentEntry.missing.other": "Claude Code 里的桌面控制（Ruyi Computer Control）登记项少了 {{count}} 个工具（{{names}}）：如意写它的时候，这里有开关关着。"
   ,"settings.componentEntry.write": "重新写入"
   ,"settings.componentEntry.done": "已重新写入。Claude Code 下次启动就有这些工具。"
   ,"error.code.componentEntryUnchanged": "没能重新写入，原来的登记还在。请确认 Claude Code 能正常启动，再试一次。"
@@ -8048,7 +8041,7 @@
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
   ,"audit.view.record": "做过什么"
   ,"audit.view.technical": "技术记录"
-  ,"audit.view.desktop": "桌面组件的操作"
+  ,"audit.view.desktop": "桌面控制（Ruyi Computer Control）的操作"
   ,"audit.viewLabel": "看哪一种记录"
   ,"acts.intro": "谁开始了什么，准许了什么、是谁准的，放进来、拿出去、撤回过什么——以如意看得到的为准。这份记录从 3.4 版开始，每条至少保留 {{days}} 天。"
   ,"acts.scope": "这里有什么、没有什么"
@@ -8155,7 +8148,7 @@
   ,"acts.switchName.crew_steps": "班组不问就加几步"
   ,"acts.switchName.roles": "助手的角色和它们的权限"
   ,"acts.switchName.claude_args": "启动 Claude Code 时另加的参数"
-  ,"acts.switchName.component": "桌面组件"
+  ,"acts.switchName.component": "桌面控制"
   ,"acts.folders": "改了工作文件夹：{{list}}。"
   ,"acts.folders.added.one": "加了 {{count}} 个"
   ,"acts.folders.added.other": "加了 {{count}} 个"
@@ -8685,6 +8678,10 @@
   ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
   ,"acts.steward.steward_agreement": "改了「说好的事」。"
+  ,"chat.toolCutOff": "回合结束时这一步还没做完，没有结果。"
+  ,"mission.paused.budget": "已暂停：自动推进的额度用完了（{{done}}/{{max}} 个回合）"
+  ,"mission.paused.stuck": "已暂停：连续 {{count}} 个回合没有进展"
+  ,"workflow.run.wentOn": "已转到后台"
   ,"look.thread.menu": "这个对话的菜单"
   ,"look.thread.rename": "改名"
   ,"look.thread.pin": "置顶"
@@ -8729,12 +8726,12 @@
   ,"look.room.unknown": "还不知道用了多少"
   ,"look.room.tidy": "整理一下"
   ,"look.rights.plan": "先出计划"
-  ,"look.rights.plan.hint": "先看计划；你点头后做到底，不再问"
+  ,"look.rights.plan.hint": "先看计划；你点头后不再问"
   ,"look.rights.plan.self.hint": "先给你看计划，你点头了再动手"
   ,"look.rights.default": "每步都问"
-  ,"look.rights.default.hint": "改文件、跑命令之前，都问"
+  ,"look.rights.default.hint": "改文件、跑命令前都问"
   ,"look.rights.acceptEdits": "改文件不问"
-  ,"look.rights.acceptEdits.hint": "跑命令、往外发，还是问"
+  ,"look.rights.acceptEdits.hint": "跑命令、往外发要问"
   ,"look.rights.auto": "危险的才问"
   ,"look.rights.auto.hint": "认得出的危险命令才问，比如删东西、关机"
   ,"look.rights.auto.you": "危险的才问你"
@@ -8747,22 +8744,31 @@
   ,"look.rights.does": "直接做"
   ,"look.rights.does.what": "改文件、跑命令，做完告诉你"
   ,"look.rights.nods": "替你点头"
-  ,"look.rights.nods.what": "你没在看时，管家按规则点头：删文件、装卸软件、关程序、往外发"
+  ,"look.rights.nods.what": "你没在看时管家按规则点头：删文件、装卸软件、关程序、往外发"
   ,"look.rights.waits": "认出来就等你"
   ,"look.rights.waits.what": "关机、改注册表和计划任务、花钱的生成"
   ,"look.rights.waits.all": "用命令删东西、装卸软件、按名字关程序、往外发、关机、改注册表和计划任务、花钱的生成"
-  ,"look.rights.waits.note": "按命令写法认，会有认不出的；网页和窗口里点的不问"
-  ,"look.rights.nodsOn": "替你点头，在设置里开着"
-  ,"look.rights.nodsOff": "替你点头，在设置里关着"
+  ,"look.rights.waits.note": "按命令写法认，有认不出的；网页和窗口里点的不问"
+  ,"look.rights.nodsOn": "替你点头，设置里开着"
+  ,"look.rights.nodsOff": "替你点头，设置里关着"
   ,"look.rights.change": "去改"
   ,"look.rights.own": "只改这个对话"
   ,"look.rights.follows": "跟新任务一样；改了只改这一个"
   ,"look.rights.everywhere": "新任务也这样…"
   ,"look.rights.everywhere.also": "没有单独定过的对话也跟着变，正在跑的从下一步起。"
-  ,"look.rights.follow": "以后跟着新任务改"
-  ,"look.rights.everywhereDone": "新任务，还有没单独定过的对话，都这样了。设置里可以改回来"
+  ,"look.rights.everywhere.cli": "Claude Code 正在跑的那一轮例外：可能照旧到跑完，也可能把该问你的直接拒绝。"
+  ,"look.rights.everywhere.self": "用 Claude Code 的对话，由它自己判断，不来问你；只有花钱的生成还会问。"
+  ,"look.rights.everywhere.api": "用别的模型的对话，认得出的危险命令会先停下来。"
+  ,"look.rights.running.cli": "正在跑的这一轮可能照旧到跑完，也可能把该问你的直接拒绝。"
+  ,"look.rights.running.other": "模型换了，上面写的从下一轮起算。"
+  ,"look.rights.waived": "你说过不用再问的，照旧不问。"
+  ,"look.rights.next": "{{level}}，下一轮起"
+  ,"look.rights.telling": "{{level}}，正在告诉 Claude Code"
+  ,"look.rights.follow": "跟着新任务：{{level}}"
+  ,"look.rights.everywhereDone": "新任务，还有没单独定过的对话，都定成这样了。设置里可以改回来"
   ,"look.rights.ask": "改成「{{level}}」？"
   ,"look.rights.askAll": "新任务也「{{level}}」？"
+  ,"look.rights.askFollow": "跟着新任务？现在是「{{level}}」"
   ,"look.rights.answers": "它提的问题，你不在时管家可能替你答。"
   ,"look.rights.auto.undo": "跑过的命令、发出去的东西撤不回。"
   ,"look.rights.bypass.ask": "它会直接改文件、跑命令、付款、关机、发邮件，一步都不问你，也没人把关。如意自己的工具改的文件，一般能撤销；命令改的、Claude Code 改的，多半撤不回；付款、发出去的，撤不回。"
@@ -8775,6 +8781,7 @@
   ,"look.rights.auto.self.title": "让 Claude Code 自己判断？"
   ,"look.rights.auto.stops": "认得出的会停下来：关机、改注册表和计划任务、花钱的生成，等你按；删东西、按名字关程序、装卸软件、往外发，管家可以按规则替你点头，读过网页后不替你往外发。按命令的写法认，换个写法就认不出；网页和窗口里点的也不问。"
   ,"look.rights.auto.logged": "每个动作都记账。如意自己的工具改的文件，一般能撤销；命令改的、Claude Code 改的，多半撤不回；发出去的、在桌面上做的，撤不回。"
+  ,"look.rights.bypass.does": "它会直接改文件、跑命令、对外发送，一步都不问你。"
   ,"look.rights.bypass.floor": "付款、关机格式化、改系统设置、发邮件，也不停下来等你。"
   ,"look.rights.bypass.undo": "事前没人把关，只在事后记账。如意自己的工具改的文件，一般能撤销；命令改的、Claude Code 改的，多半撤不回；付款、发出去的，撤不回。"
   ,"look.rights.nodsHint": "只对「危险的才问」的线程有用，你此刻正看着的、按过「别盯了」的除外；Claude Code 的线程不来问，也就用不上。付款、关机格式化、改注册表、发邮件，管家从不替你点头；线程读过网页后，不替你推送或外发；每小时最多 20 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"

@@ -211,7 +211,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'workbench_memory_relation_revoke',
-    description: 'Propose removing a memory relation for user confirmation.',
+    description: 'Propose removing a relation shown by workbench_memory_read.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['relationId'],
       properties: {

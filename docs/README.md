@@ -60,7 +60,7 @@
 | 本地配音 | [使用说明](architecture/ruyi-voice.md)（[English](architecture/ruyi-voice_EN.md)） · [口型文件格式](architecture/ruyi-voice-mouth.md) |
 | 参考视频、配音与音效 | [中文](media-reference.md) · [English](media-reference_EN.md) |
 | 子代理协作与媒体工具 | [协作协议](agent-coordination.md)（[English](agent-coordination_EN.md)） · [媒体任务验收](media-harness.md) |
-| MCP 扩展 | [中文](../mcp/README.md) · [English](../mcp/README_EN.md) · [桌面控制 ACC](../mcp/ai-computer-control/README.md) |
+| MCP 扩展 | [中文](../mcp/README.md) · [English](../mcp/README_EN.md) · [桌面控制（Ruyi Computer Control）](../mcp/ai-computer-control/README.md) |
 | 技能与一键任务 | [技能目录](../ruyi-workbench/docs/SKILLS-CATALOG_CN.md)；随包技能正文属于运行时资源，按功能变更维护 |
 | 测试 | [离线 harness](../dev-harness/README.md) · [提示词评测](../dev-harness/prompt-benchmark/README.md) · [语音评测](../dev-harness/bench-voice/README.md) |
 | 多语言 | [中文约定](i18n/README.md) · [English](i18n/README_EN.md) · [字符串目录](i18n/STRING-CATALOG.md) |
