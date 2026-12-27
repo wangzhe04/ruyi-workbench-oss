@@ -34,7 +34,7 @@ export function providerSentence(text) {
 const VIEWS = {
   key: ['fixKey', 'retry'], notFound: ['providers', 'retry'], webpage: ['providers', 'retry'], local: ['retry', 'providers'],
   cut: ['retry'], timeout: ['retry'], network: ['retry'], rate: ['retry'], credit: ['providers'], server: ['retry'],
-  rejected: ['retry', 'providers'], idle: ['retry'], launch: ['retry'], launchNotSaved: ['retry'],
+  rejected: ['retry', 'providers'], declined: ['providers'], idle: ['retry'], launch: ['retry'], launchNotSaved: ['retry'],
 };
 export function turnErrorKind(errorClass, text, { local = false } = {}) {
   const cls = String(errorClass || ''), said = String(text || '');
@@ -54,7 +54,7 @@ export function turnErrorKind(errorClass, text, { local = false } = {}) {
     if (/timed? ?out|ETIMEDOUT|_TIMEOUT/i.test(said)) return 'timeout';
     return 'network';
   }
-  if (cls === 'provider_error') return /^HTTP 5\d\d\b/.test(said) ? 'server' : 'rejected';
+  if (cls === 'provider_error') return /^HTTP 5\d\d\b/.test(said) ? 'server' : /^Anthropic refusal\b/.test(said) ? 'declined' : 'rejected';
   return '';
 }
 
