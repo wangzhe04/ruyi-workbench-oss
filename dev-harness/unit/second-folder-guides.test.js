@@ -59,6 +59,12 @@ test('an empty file there says nothing, and does not hide an AGENTS.md', async (
   put(path.join(t.second, 'AGENTS.md'), 'THEIR-AGENTS'); assert.ok(prompt(await t.memory(), t.config).includes('THEIR-AGENTS'));
 });
 
+test('an empty CLAUDE.md in the own folder does not hide an AGENTS.md either', async () => {
+  const t = await thread(false); put(path.join(t.main, 'AGENTS.md'), 'OWN-AGENTS');
+  for (const empty of ['', ' \t\r\n']) { put(path.join(t.main, 'CLAUDE.md'), empty); assert.deepEqual(await t.memory(), { text: 'OWN-AGENTS', name: 'AGENTS.md', truncated: false }); }
+  put(path.join(t.main, 'CLAUDE.md'), 'OWN'); assert.equal((await t.memory()).text, 'OWN');
+});
+
 test('for Claude Code Ruyi reads the notes of this one folder itself, the same words as for its own engine', async () => {
   const t = await thread(), notes = (config = t.config) => S.secondNotesFor(t.session, config, t.main);
   assert.equal(await notes(), '');

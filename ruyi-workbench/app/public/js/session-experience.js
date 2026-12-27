@@ -192,14 +192,12 @@ export function createSessionExperienceDomain({
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
   eventStream = null,
-  privacyFailure = () => null,
-  openPrivacySettings = () => {},
+  privacyFailure = () => null, openPrivacySettings = () => {},
   openSessionEngine = () => {},
   apiErrText = error => String(error && error.message || error || ''),
   // 118a-fix: 手册正文的落 DOM 与高亮。组合根透进来的就是 chat-render-primitives 那一份已消毒管线,
   // 阅读器不另造解析器,也不自己拼 HTML。
-  renderMarkdownInto = container => container,
-  highlightIn = () => {},
+  renderMarkdownInto = container => container, highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
   // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
