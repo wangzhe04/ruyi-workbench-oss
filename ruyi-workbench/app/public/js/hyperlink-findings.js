@@ -50,14 +50,15 @@ function place(f,timed) {
 }
 // Draws the list. `jump(first,last,at)` shows a place, `draft` and `ref` offer to have it changed: only words for the
 // message box, no job starts. `most` lines are on the page at once, the rest waits behind one button. `named(f)` says which
-// take or file a line is about.
-export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label='',named=()=>''}={}) {
+// take or file a line is about. `say(f)` tells it in the language of the page, where the page has words for the codes of this
+// component: {main, about, own, at} as in hyperlink-sayings.js.
+export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label='',named=()=>'',say=()=>null}={}) {
   const box=el('section','hl-findings'), head=note([label,summary(list)].filter(Boolean).join(' · ')), items=el('ul');
   box.dataset.failed=String(list.failed);
   box.append(head,items);
   const add=f=>{
-    const line=el('li'), sign=el('span','hl-finding-sign'), said=plain(f.text,300), fix=plain(f.fix,300), at=place(f,timed);
-    const where=[named(f),at].filter(Boolean).join(' · ');
+    const line=el('li'), sign=el('span','hl-finding-sign'), told=say(f), own=plain(f.text,300), said=told?told.main:own, fix=plain(f.fix,300), frames=place(f,timed), at=told?.at || frames;
+    const where=[named(f),told?.about,at].filter(Boolean).join(' · ');
     line.dataset.status=weight(f)===2?'warning':f.status;
     line.dataset.code=f.code;
     sign.setAttribute('role','img');
@@ -65,12 +66,14 @@ export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label
     line.append(sign);
     if (at && jump) {
       const go=button(said,()=>jump(f.frames[0],f.frames[1],count(f.at)?f.at:f.frames[0]),'hl-finding-text');
-      go.title=text('findings.show',{place:at});
+      go.title=text('findings.show',{place:at})+(told?'\n'+own:'');
       line.append(go);
     } else line.append(el('span','hl-finding-text',said));
     if (where) line.append(el('span','hl-sub',where));
+    // Our words name only the kind of it. What the engine said about it stands below, as it said it.
+    if (told?.own) line.append(el('span','hl-sub hl-finding-own',told.own));
     if (draft && refRun(ref) && ['failed','warning'].includes(line.dataset.status)) {
-      const ask=button(text('findings.fix'),()=>draft(text('findings.fixDraft',{ref,place:where?text('findings.at',{place:where}):'',what:said,fix:fix && fix!==said?' '+fix:''})),'hl-finding-fix');
+      const ask=button(text('findings.fix'),()=>draft(text('findings.fixDraft',{ref,place:where?text('findings.at',{place:[where,told && frames!==at?frames:''].filter(Boolean).join(' · ')}):'',what:told && own && own!==said?said+' ('+own+')':said,fix:fix && fix!==own?' '+fix:''})),'hl-finding-fix');
       ask.title=fix || text('findings.fixHint');
       ask.dataset.draft='fix';
       line.append(ask);
@@ -92,12 +95,12 @@ export function mountFindings(host,list,{jump,draft,ref,timed=false,most=6,label
     box.append(more);
   }
   if (list.left) box.append(note(text('findings.left',{n:list.left})));
-  for (const said of list.remarks) box.append(note(said));
+  for (const said of list.remarks) box.append(note(say({code:remark})?.main || said));
   host.append(box);
   return box;
 }
 // Under a result in the conversation. The answer holds the first of them, the project window all.
-export function mountAnswer(host,link) {
+export function mountAnswer(host,link,say) {
   const list=conclusions(link);
-  if (list) mountFindings(host,list,{most:3,named:whose(link),timed:link.profile!=='motion' && !rows(link.artifacts,128).some(a=>positive(a?.frames))});
+  if (list) mountFindings(host,list,{most:3,named:whose(link),say,timed:link.profile!=='motion' && !rows(link.artifacts,128).some(a=>positive(a?.frames))});
 }

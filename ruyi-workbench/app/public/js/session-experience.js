@@ -26,18 +26,16 @@ import {
   activeTurnUserIsPersisted,
   captureScrollAnchor,
   messageDomKey,
-  messageRenderSignature,
   restoreScrollAnchor,
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { carryOver, handCards } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
-import { decorateCommissionedFirstMessage } from './thread-transcript.js';
+import { createTranscriptRows, decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
@@ -101,15 +99,17 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     return Number(asked.at(-1)?.turnSeq) === seq && !turnIsStored(session.messages, seq) ? cutOff.turn : null;
   }
   // 回合的流断了（chat-stream-runtime.js settleTurn）。先当它正在收尾，马上去问一声（跟着看的那条自己会问）：完了就换上存好的那份，
-  // 还在说（断的只是网）就接着看。turn 空着 = 自己的下一个回合好好地说完了，手上的线程是新的：前一张还没换的，这时一起换。
+  // 还在说（断的只是网）就接着看。turn.ended = 自己的回合好好地说完了，手上的线程是新的：它那一行当场变成存好的那一行，前一张还没换的也一起换。
   // 那句话还没进线程就断了的不算（归 unsentWords 管），可它在跑的时候推送都不看，前一张可能错过了：替它再问一声。
   function cut(sessionId, turn) {
     if (state.currentSession?.id !== sessionId) return;
-    if (turn && !turn.following && !turn.landed) { if (pending()) ask(sessionId); return; }
-    if (!turn) {
+    if (!turn.ended && !turn.following && !turn.landed) { if (pending()) ask(sessionId); return; }
+    if (turn.ended) {   // 它的回答不在线程里（没能存下）：屏上那张就是仅有的一份，不动它
       const left = pending();
-      if (cutOff) { cutOff = null; assume(sessionId, false); }
-      if (left) draw();
+      cutOff = { id: sessionId, turn, from: null, over: true };
+      assume(sessionId, false);
+      if (!shell(state.currentSession)) cutOff = null;
+      if (left || cutOff || turnIsStored(state.currentSession.messages, turn.initialTurnSeq + 1)) draw();
       return;
     }
     cutOff = { id: sessionId, turn, from: state.currentSession, over: false };
@@ -123,51 +123,14 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     read: session => { if (cutOff) cutOff = shell(session) && { ...cutOff, over: true }; } });   // 回合完了，整份读过了
 }
 
-// perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
-// and makes the engine drop and rebuild its layout). New/moved rows are inserted, stale children removed.
-function reconcileMessageChildren(box, wanted) {
-  const keep = new Set(wanted);
-  let cur = box.firstChild;
-  for (const node of wanted) {
-    while (cur && cur !== node && !keep.has(cur)) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-    if (cur === node) cur = cur.nextSibling; else box.insertBefore(node, cur);
-  }
-  while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-}
-// The rows of turns that this page has drawn itself (`turnOf`) leave it, their stored answers come: see carryOver. (A card that was drawn from
-// a snapshot has no `answers`. While its turn runs a new card comes, and no answer.)
-function putRows(box, nodes, sessionId) {
-  const runs = nodes.some(row => row.dataset.turnOf);
-  const settle = carryOver(Array.from(box.children).filter(row => row.dataset.turnOf === sessionId && !nodes.includes(row) && (row.answers || !runs)), nodes.filter(row => row.matches('.assistant[data-message-key]') && !row.isConnected));
-  reconcileMessageChildren(box, nodes);
-  settle();
-}
-// 展开态的身份：工具卡看是哪一次调用，别的优先用元素自己的 id，思考看是哪一段，收起来的一行看里面的第一步；都没有的按「同类里的第几个」定位。
-// 两个函数用同一套键，配对使用。
-function openDetailsKey(node, seen) {
-  if (node.dataset.step || node.id) return `#${node.dataset.step || node.id}`;
-  const own = node.dataset.segment || (node.matches('.tool-group, .narrative-process-group') && node.querySelector('.tool-card[data-step]')?.dataset.step), cls = node.classList[0] || 'details';
-  if (own) return `${cls}:${own}`;
-  const n = seen.get(cls) || 0;
-  seen.set(cls, n + 1);
-  return `${cls}#${n}`;
-}
-function captureOpenDetails(host) {
-  const open = new Set();
-  if (!host) return open;
-  const seen = new Map();
-  for (const node of host.querySelectorAll('details:not([data-card])')) {   // those: turn-folds.js handCards
-    const key = openDetailsKey(node, seen);
-    if (node.open) open.add(key);
-  }
-  return open;
-}
-function restoreOpenDetails(host, open) {
-  if (!host || !open || !open.size) return;
-  const seen = new Map();
-  for (const node of host.querySelectorAll('details:not([data-card])')) {
-    if (open.has(openDetailsKey(node, seen))) node.open = true;
-  }
+
+// Bound the tail by count and weight, respecting the explicit「加载更早」cursor.
+function windowStartFor(msgs) {
+  const n = Array.isArray(msgs) ? msgs.length : 0;
+  const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
+  const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
+  const tailStart = Math.max(countTailStart, weightedTailStart);
+  return Math.max(0, Math.min(state.msgWindowStart ?? tailStart, tailStart));
 }
 
 function grantTierOf(tool) {
@@ -192,14 +155,12 @@ export function createSessionExperienceDomain({
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
   // 连接时读 ?lens=&sessionId=，所以换会话＝重连，这是唯一的写口）。
   eventStream = null,
-  privacyFailure = () => null,
-  openPrivacySettings = () => {},
+  privacyFailure = () => null, openPrivacySettings = () => {},
   openSessionEngine = () => {},
   apiErrText = error => String(error && error.message || error || ''),
   // 118a-fix: 手册正文的落 DOM 与高亮。组合根透进来的就是 chat-render-primitives 那一份已消毒管线,
   // 阅读器不另造解析器,也不自己拼 HTML。
-  renderMarkdownInto = container => container,
-  highlightIn = () => {},
+  renderMarkdownInto = container => container, highlightIn = () => {},
   openModal = () => {},
   switchSettingsTab = () => {},
   // 「改密钥」：设置开在哪一家上（组合根注入；缺席时只打开服务商那一页）。
@@ -229,7 +190,8 @@ export function createSessionExperienceDomain({
   renderWorkspacePicker = () => {},
   updateSkillBadge = () => {},
   updateEngineDependentUI = () => {},
-  renderStaticMessage = () => null,
+  renderStaticMessage = () => null, renderRunningTurn = () => false,   // renderRunningTurn：别处起的回合，一张一张的快照（chat-static-renderer.js）
+  keepPlace = () => {}, followsEnd = () => true,   // 往上翻着读的人：上面的内容变高变矮，他那一行留在原处（chat-scroll.js）
   latestUsage = () => null,
   pickWorkspaceNative = async () => '',
   setWorkspace = async () => {},
@@ -443,7 +405,7 @@ async function openSession(id, opts = {}) {
     }
     updateEngineDependentUI();
     renderSessions();
-    renderCurrentSession();
+    renderCurrentSession({ resetWindow: true });
     renderResumeBanner();
     syncStreamingUi();
     mountActiveTurn(id);
@@ -1128,8 +1090,6 @@ function renderResumeBanner() {
   box.append(label, btn, dismiss);
 }
 
-// 50-fix:未命名标题的本地化占位显示(后端占位 'New session' / 历史中文占位 '新会话' 均视为未命名)。
-function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v === 'New session' || v === t('chat.newSession'); }
 // 正在建、而且还是用户最后选的那条线程：建好得到它，没建成或被后来的选择取代得到 null。没有就是 null。
 let threadInMaking = null;
 function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? threadInMaking.done : null; }
@@ -1144,9 +1104,7 @@ async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
-  // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
-  // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
-  // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
+  // 标题留空，首轮结束后自动命名。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
@@ -1360,12 +1318,7 @@ const LIVE_TURN_POLL_MS = 3000;
 const liveTurnEmpty = () => t('chat.liveTurn.empty');
 const liveTurnUsing = () => t('chat.liveTurn.using');
 let liveTurnTail = null;      // 最近一次 GET 带回来的 liveTail（服务端没下发就是 null）
-// 117o-A7（用户第七轮，两张截图对照：「为啥这个查看全文，不能像 2.0 那样显示呢？第二张图是 2.0 的」）：
-// A5 那张气泡是一坨纯文本，因为服务端只送了一段拼好的文字。现在服务端在同一个信封上多送一个
-// liveTurn ＝ 在途回合的【有序叙事账本】（02c 的 segments，回合落盘后经典壳重建叙事靠的也是它）。
-// 前端据此把它组装成一条与落盘助手消息【同形】的对象，交给 renderStaticMessage() ——
-// 也就是经典壳画一条落盘助手消息的那个入口 —— 去画，思考块 / 过程记录 / 工具卡 / 完成徽章
-// 全部同源。**不写第二套简版渲染器**：经典壳以后怎么改，在途回合当场跟着改。
+// 快照的有序片段和落盘消息共用 turn-pieces.js。
 let liveTurnNarrative = null; // 最近一次 GET 带回来的 liveTurn（服务端没下发/这条路没有账本就是 null）
 let liveTurnSessionId = '';   // 这份活文本属于哪条会话：切会话立刻作废，别把 A 的正文画到 B 上
 let liveTurnLive = false;     // resumable.live —— 服务端对「这条会话有没有活回合」的判定
@@ -1382,7 +1335,7 @@ function captureLiveTurn(sessionId, res, executionRead) {
   state.sessionExecution = { sessionId, execution: Object.hasOwn(res, 'execution') && validExecutionSnapshot(res.execution) ? res.execution : undefined };
   liveTurnSessionId = String(sessionId || ''); wordsSeen(liveTurnSessionId, res);
   liveTurnTail = res && res.liveTail && typeof res.liveTail === 'object' ? res.liveTail : null;
-  liveTurnNarrative = res && res.liveTurn && typeof res.liveTurn === 'object' ? res.liveTurn : null;
+  liveTurnNarrative = res.liveTurn && typeof res.liveTurn === 'object' ? { ...res.liveTurn, turnSeq: res.session.turnSeq } : null;
   liveTurnLive = Boolean(res && res.resumable && res.resumable.live === true);
   // 117s-G：与 liveTail/liveTurn 同一发 GET 回来的 relay —— 「这条线程此刻该走哪条递话通道」。
   // 服务端空闲时整个键都不下发，这里就归 null（= 走正常回合那条路）。
@@ -1574,21 +1527,24 @@ async function refreshLiveTurn(missed = false) {
   }
   syncLivePolling();
 }
+// 屏上那张还是它的（整份重画时）：接着用，内容当场跟上。
+function standingLiveTurnCard(sessionId) {
+  const els = liveTurnCardEls;
+  return els?.row.isConnected && els.row.dataset.turnOf === sessionId && els.locale === getLocale() && paintLiveTurnCard({ mounted: false }) ? els.row : null;
+}
 function buildLiveTurnCard() {
   const { row, main } = messageShell('assistant', undefined, currentEngineMeta());
   row.classList.add('live-turn');
   row.dataset.live = '1'; row.dataset.turnOf = state.currentSession?.id || '';
   // 117o-A7：截断提示。服务端砍的是【头部】（用户要看的是它现在在说什么），所以这句话在最上面。
   const cut = el('div', 'live-turn-truncated');
-  // 117o-A7：2.0 那套真实渲染落在这里。内容由 renderStaticMessage()（画落盘助手消息的同一个入口）
-  // 生成，本模块只负责把它搬进这张临时壳里，不自己画一个像素级仿制品。
+  row.drawn = { whole: false, locale: getLocale() }; row.turnSeq = liveTurnNarrative?.turnSeq ?? state.currentSession?.turnSeq;
   const narrative = el('div', 'live-turn-narrative');
-  // A5 的纯文本兜底：服务端没送 liveTurn（旧版本/这条引擎路径还没挂账本），或者这一回合还一个段都
-  // 没有（刚起、只挂着一个待决）时，仍然要有话给用户看，不能退回一片空白。
+  // 没有片段的引擎仍用纯文本。
   const body = el('div', 'live-turn-body');
   const tool = el('div', 'live-turn-tool');
   main.append(cut, narrative, body, tool);
-  liveTurnCardEls = { row, cut, narrative, body, tool, narrativeSig: '' };
+  liveTurnCardEls = { row, cut, narrative, body, tool, locale: getLocale() };
   // 117m-A6（审查报回 P2）：这一刻 row 还没被 append 进文档，isConnected 恒为 false。
   // 不带 mounted 地调会被那道守卫直接退回去，于是首帧正文区一片空白（连空态文案都没有），
   // 要等 3 秒后下一拍才自愈。首次填内容明确告诉它「现在还没挂上去」。
@@ -1598,38 +1554,28 @@ function buildLiveTurnCard() {
 // 就地把手上这份活文本写进气泡。返回 false = 气泡不在 DOM 上（调用方据此决定要不要重绘）。
 function paintLiveTurnCard(opts) {
   const els = liveTurnCardEls;
-  if (!els) return false;
+  if (!els || liveTurnNarrative?.turnSeq != null && liveTurnNarrative.turnSeq !== els.row.turnSeq) return false;
   // mounted:false = 调用方自己知道气泡还没挂上去（刚造出来），跳过这道守卫。
   // 守卫本身不能去：它是「气泡被整份重绘换掉了」的判据，返回 false 让调用方去重绘。
   if (!(opts && opts.mounted === false) && !els.row.isConnected) return false;
-  // 117r-D4：这张卡的正文不再有自己的 max-height（那条内滚动条正是用户看到的「窗中窗」），于是
-  // 每 3 秒一拍的重绘会真的改变整页高度 —— 用户滚上去看历史时会被顶得乱跳。用 renderCurrentSession()
-  // 那对现成的原语兜住：换之前记下阅读位置，换完还回去（在底部就继续贴底跟随，不在底部就原地不动）。
-  // 括号开在这一层而不是 paintLiveTurnNarrative 里：本函数还会改 cut/body/tool 三处文本，
-  // 其中 body 的 max-height 也在本刀里撤掉了（没有账本时它就是全部正文），narrative 那一层管不到。
-  // 气泡还没挂进文档时（buildLiveTurnCard 的首帧）不做：那一刻外层 renderCurrentSession 自己正拿着锚点。
+  // 同一拍也会改动截断提示和纯文本，整张卡一起保留阅读位置。
   const box = els.row.isConnected ? $('messages') : null;
-  const scroll = box ? captureScrollAnchor(box) : null;
-  const tail = liveTurnTail;
-  const full = String((tail && tail.full) || '');
-  // 117o-A7：有账本就画 2.0 那一套（同一个渲染器），没有才回落到 A5 的纯文本。两条路互斥，
-  // 屏幕上永远只有一份正文 —— 否则同一段话会出现两遍。
-  const turn = liveTurnNarrative;
-  const segments = Array.isArray(turn && turn.segments) ? turn.segments.filter(Boolean) : [];
-  const narrated = segments.length > 0 && paintLiveTurnNarrative(els, turn, segments);
+  const scroll = box ? captureScrollAnchor(box, followsEnd()) : null;
+  const turn = liveTurnNarrative, segments = Array.isArray(turn?.segments) ? turn.segments.filter(Boolean) : [];
+  if (box) keepPlace();
+  const narrated = segments.length > 0 && renderRunningTurn(els.narrative, { role: 'assistant', ...currentEngineMeta(), segments, toolCalls: turn.toolCalls }, keepPlace);
+  const show = (node, text, hidden = false) => {
+    const was = node.textContent;
+    if (was !== text) { if (was && text.startsWith(was)) node.append(text.slice(was.length)); else node.textContent = text; }
+    node.hidden = hidden || !text;
+  };
   els.narrative.hidden = !narrated;
-  els.body.hidden = narrated;
-  if (!narrated) { els.narrative.replaceChildren(); els.narrativeSig = ''; }
-  els.cut.textContent = (narrated ? Boolean(turn && turn.truncated) : false) ? t('chat.liveTurn.truncated') : '';
-  els.cut.hidden = !els.cut.textContent;
-  // truncated：04 是从【头部】丢弃的（用户要看的是它现在在说什么），所以省略号标在开头。
-  els.body.textContent = full ? ((tail && tail.truncated) ? `…${full}` : full) : liveTurnEmpty();
+  if (!narrated) els.narrative.replaceChildren();
+  show(els.cut, narrated && turn.truncated ? t('chat.liveTurn.truncated') : '');
+  const tail = liveTurnTail, full = tail?.full, last = Array.isArray(tail?.tools) && tail.tools.at(-1);
+  show(els.body, full ? (tail.truncated ? `…${full}` : String(full)) : liveTurnEmpty(), narrated);
   els.body.classList.toggle('is-empty', !full);
-  const tools = Array.isArray(tail && tail.tools) ? tail.tools : [];
-  const last = tools.length ? tools[tools.length - 1] : null;
-  const name = String((last && last.name) || '');
-  els.tool.textContent = name ? `${liveTurnUsing()}${name}${last.status === 'running' ? '' : ' ✓'}` : '';
-  els.tool.hidden = narrated || !name;
+  show(els.tool, last?.name ? `${liveTurnUsing()}${last.name}${last.status === 'running' ? '' : ' ✓'}` : '', narrated);
   // 这张气泡没有 data-message-key，keyed 那条路找不到自己的锚点，会落到「在底部就贴底 / 不在底部
   // 就按数值 scrollTop 复位」两条兜底 —— 本场景（内容只在页尾长出来）够用。
   if (box) restoreScrollAnchor(box, scroll);
@@ -1637,46 +1583,6 @@ function paintLiveTurnCard(opts) {
   // 布局刚被 restoreScrollAnchor 算过,把视口附近的当场高亮,免得每次重画都闪一帧没着色的代码(审查轮)。
   if (box) highlightIn(els.row, { nearView: true });
   return true;
-}
-// 117o-A7：把 liveTurn 画成 2.0 的样子。返回 false = 这一份账本画不出东西（调用方据此回落到纯文本）。
-// 唯一的渲染来源是 renderStaticMessage()：经典壳画一条【落盘助手消息】用的就是它，所以在途回合与
-// 回合结束后的那条真消息在结构上一模一样（思考块、过程记录组、工具卡、完成徽章）。
-// 组装出来的对象与落盘助手消息同形：{ role:'assistant', segments, toolCalls }。
-//   · readonly:true —— 在途回合没有「重跑 / 回退 / 复制这条」这些落盘消息才有的动作，也没有本轮变更；
-//   · idScope:'live' —— 工具卡的锚点 id 与落盘消息的不撞车；
-//   · running:true —— 137x：在途回合不出「本轮记录 · N 次工具调用」那张索引卡(chat-static-renderer.js
-//     的 turnToolIndexCard)——那张卡读着就是回合结束的总结语气，管家开的线程在跑的时候每 3 秒/每条
-//     推送重画一次，看着像回合反复「结束」。回合真结束后走静态重渲染(不传这个键)照常显示。
-//   · 只把它 .msg-main 里的正文搬过来，不搬它自己那一行引擎徽标头（这张卡有自己的标题行）。
-function paintLiveTurnNarrative(els, turn, segments) {
-  const signature = liveTurnNarrativeSignature(turn, segments);
-  if (els.narrativeSig === signature && els.narrative.firstChild) return true;
-  const rendered = renderStaticMessage(
-    { role: 'assistant', ...currentEngineMeta(), segments, toolCalls: Array.isArray(turn.toolCalls) ? turn.toolCalls : [] },
-    '', '', { readonly: true, idScope: 'live', running: true },
-  );
-  const main = rendered && typeof rendered.querySelector === 'function' ? rendered.querySelector('.msg-main') : null;
-  const nodes = main ? Array.from(main.children).filter(node => !node.classList.contains('msg-head')) : [];
-  if (!nodes.length) return false;
-  const settle = carryOver([els.narrative], [main]);   // what he has opened stays in sight, the focus stays at its step
-  // 3 秒一拍地整份换掉正文会把用户刚展开的工具卡/思考块又合上。换之前记下哪些开着，换完照原样开回去。
-  const open = captureOpenDetails(els.narrative), focused = handCards(els.narrative, main);
-  els.narrative.replaceChildren(...nodes);
-  restoreOpenDetails(els.narrative, open); focused?.firstElementChild.focus({ preventScroll: true });
-  els.narrativeSig = signature;
-  settle();
-  return true;
-}
-// 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），
-// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。只有截过的那一段例外：送来的是最后 12,000 字
-// （02c liveSnapshot），写到后来字数不再变，内容在变。账本的「做完几个」也不改状态，所以单独看。
-function liveTurnNarrativeSignature(turn, segments) {
-  const tools = Array.isArray(turn && turn.toolCalls) ? turn.toolCalls : [];
-  return [
-    turn && turn.truncated ? 't' : 'f',
-    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${s.truncated ? s.text || s.markdown : String(s.text || s.markdown || '').length}:${s.completed ?? ''}/${s.total ?? ''}`).join(','),
-    tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
-  ].join('|');
 }
 // 线程头的名字只在这一处写：与左栏、管家抽屉同一个 threadShownTitle（见 thread-facts.js sessionHeadTitle）。
 // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。
@@ -1688,7 +1594,8 @@ function paintSessionTitle(session = state.currentSession) {
   if (node.textContent !== shown) node.textContent = shown;
   node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
-function renderCurrentSession() {
+let mountedTail = null;
+function renderCurrentSession({ fromTop = false, resetWindow = false } = {}) {
   const session = state.currentSession;
   state.shownUsage = null;
   if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
@@ -1699,8 +1606,8 @@ function renderCurrentSession() {
   renderStepBar(session && session.todos); // v0.8-S3: show the task-list bar if this session has todos
   renderMissionBar(session && session.mission); // 第26波b: 会话切换时刷新账本进度条(无账本→隐藏)
   loadAutonomyGrants(); // 第27波: 会话切换时拉取活动授权书(无授权→隐藏抽屉)
-  const box = $('messages');
-  const anchor = captureScrollAnchor(box);
+  const box = $('messages'), following = !fromTop && followsEnd();
+  const anchor = fromTop ? { scrollTop: 0 } : captureScrollAnchor(box, following);
   const previousLive = box.getAttribute('aria-live') || 'polite';
   box.setAttribute('aria-live', 'off'); // static reconciliation must not make a screen reader replay history
   box.setAttribute('aria-busy', 'true');
@@ -1712,16 +1619,18 @@ function renderCurrentSession() {
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
+    mountedTail = null;
     box.replaceChildren(buildEmptyState());
     releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
     renderContextMeter(null);
     return;
   }
-  // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
-  // conversation does not build an unbounded DOM. `start` = index of the first message we render.
+  // A growing answer can move the tail past the scroll anchor. Keep the mounted tail until following resumes.
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const tailStart = windowStartFor(msgs);
+  let tailStart = windowStartFor(msgs);
+  if (!resetWindow && !following && mountedTail && mountedTail.id === session.id) tailStart = Math.min(tailStart, mountedTail.start);
+  mountedTail = msgs.length ? { id: session.id, start: tailStart } : null;
   const history = state.searchMessageWindow?.sessionId === session.id && state.searchMessageWindow.start < tailStart
     ? state.searchMessageWindow : null;
   const start = history ? history.start : tailStart;
@@ -1729,8 +1638,8 @@ function renderCurrentSession() {
   // When windowed (start > 0), prepend a「加载更早的 N 条」button that reveals MSG_WINDOW_STEP more per click
   // (repeatable to full). It sits above the first rendered message so earlier turns become reachable — this
   // is what keeps rewind/checkpoint targets on off-screen messages recoverable (click up until they render).
-  const existing = new Map(Array.from(box.querySelectorAll('[data-message-key]')).map(row => [row.dataset.messageKey, row]));
-  const nodes = [];
+  const heirs = createTranscriptRows(box, session, renderStaticMessage, { running: liveTurnRuns() }), nodes = [];
+  if (heirs.any && !fromTop) keepPlace();
   if (start > 0) nodes.push(buildLoadEarlierButton(start, history));
   // EC-D 56/56b: 插话已作为 segment 内嵌在助手回合 narrative 内时,跳过其独立 user 行防重复。
   //   ① 活动 live turn(已内嵌 live;turn 结束 activeTurns.delete 后 liveForSession 空 -> 此条失效);
@@ -1746,10 +1655,7 @@ function renderCurrentSession() {
   let gapButton = gap && buildSearchHistoryGap(history, gap.end - gap.start);
   for (const { message: m, index: i } of visibleEntries) {
     if (gapButton && i >= gap.end) { nodes.push(gapButton); gapButton = null; }
-    const key = messageDomKey(m, i, session.id);
-    const signature = messageRenderSignature(m, getLocale());
-    let row = existing.get(key);
-    if (!row || row.dataset.renderSignature !== signature) row = renderStaticMessage(m, key, signature, { sessionId: session.id, messageIndex: i });
+    const row = heirs.draw(m, i);
     // 132a（53 号文 §1.2）：委托书线程的【第一条】消息 —— 气泡正文只印用户原话，管家补充收进一个折叠块（见 decorateCommissionedFirstMessage）。
     // 行是按 renderSignature 复用的，所以这一步必须幂等；改的是显示层，消息本身一个字没动。
     decorateCommissionedFirstMessage(row, m, i, session);
@@ -1764,9 +1670,9 @@ function renderCurrentSession() {
   if (activeRow && activeRow.isConnected) nodes.push(activeRow);
   // 117m-A5：在途回合的临时气泡挂在会话末尾。它不是消息，上面那一圈窗口化／签名复用逻辑一个字没改，
   // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnRuns() 转假，它就自己不见了。
-  if (liveTurnRuns() && !follow.pending(session.id)) nodes.push(buildLiveTurnCard());
+  if (liveTurnRuns() && !follow.pending(session.id)) nodes.push(standingLiveTurnCard(session.id) || buildLiveTurnCard());
   else liveTurnCardEls = null;
-  putRows(box, nodes, session.id);
+  heirs.put(nodes);
   settleLog();
   restoreScrollAnchor(box, anchor || { atBottom: true });
   // 新建的行在文档外画好、刚挂上:布局已被 restoreScrollAnchor 算过,视口附近的代码块当场高亮(懒高亮的回调晚一帧,会闪一下)。
@@ -1779,19 +1685,6 @@ function renderCurrentSession() {
     Promise.resolve(restoreMemoryProposalCard(session.id)).catch(() => {});
   }
 }
-// v1.0-S7 (perf): compute the first-rendered-message index for the current window. Returns 0 (render all)
-// for a small session or once the user has expanded to the top. state.msgWindowStart is the persisted
-// expansion cursor: null means "not yet windowed" → default to the tail; a number is an explicit cursor set
-// by「加载更早」(clamped so it can never exceed the tail default or go below 0).
-function windowStartFor(msgs) {
-  const n = Array.isArray(msgs) ? msgs.length : 0;
-  const countTailStart = n <= MSG_WINDOW_THRESHOLD ? 0 : Math.max(0, n - MSG_WINDOW_TAIL);
-  const weightedTailStart = weightedMessageTailStart(msgs, { maxMessages: MSG_WINDOW_TAIL });
-  const tailStart = Math.max(countTailStart, weightedTailStart);
-  if (tailStart === 0) return 0; // small/light session → full render, zero change
-  if (state.msgWindowStart == null) return tailStart; // fresh open → show the tail window
-  return Math.max(0, Math.min(state.msgWindowStart, tailStart));
-}
 // v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals MSG_WINDOW_STEP more
 // (or all remaining, whichever is smaller) by moving the window cursor up and re-rendering, and shows them from their start.
 function buildLoadEarlierButton(start, history) {
@@ -1803,17 +1696,14 @@ function buildLoadEarlierButton(start, history) {
   btn.onclick = () => {
     releaseSticky(); if (history) history.start = start - step;
     else state.msgWindowStart = start - step;
-    renderCurrentSession();
-    // Anchor to the top so the newly-revealed batch reads from its start (don't jump to bottom).
-    const box = $('messages');
-    if (box) box.scrollTop = 0;
+    renderCurrentSession({ fromTop: true });
   };
   wrap.appendChild(btn);
   // 「展开全部」— one-click full expand (also the reachable path exercising expandMessageWindowFully, the
   // designated fallback for any future jump-to-message/search flow that must reach an off-screen message).
   const all = el('button', 'load-earlier load-all', t('chat.expandAll'));
   all.type = 'button';
-  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); const box = $('messages'); if (box) box.scrollTop = 0; };
+  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); };
   wrap.appendChild(all);
   return wrap;
 }
@@ -1835,7 +1725,7 @@ function buildSearchHistoryGap(history, remaining) {
   latest.onclick = () => {
     if (state.searchMessageWindow !== history || state.currentSession?.id !== history.sessionId) return;
     state.searchMessageWindow = null;
-    renderCurrentSession();
+    renderCurrentSession({ resetWindow: true });
     scrollMessagesToBottom();
   };
   wrap.append(more, latest);
@@ -1846,7 +1736,7 @@ function buildSearchHistoryGap(history, remaining) {
 function expandMessageWindowFully() {
   state.msgWindowStart = 0;
   state.searchMessageWindow = null;
-  renderCurrentSession();
+  renderCurrentSession({ fromTop: true });
 }
 // v1.0-S3 (A): 首跑引导触发条件 —— 会话列表为空 && config.recentWorkspaces 为空数组。纯派生状态，无持久化
 // 标记；一旦选了文件夹（recentWorkspaces 非空）或建了会话，条件不再满足，自动回到常规空状态。
@@ -2208,9 +2098,7 @@ function buildEmptyCTA() {
     cliMissingCard,
     errorCard,
     isFirstRun,
-    isUntitledTitle,
     noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
-    paintSessionTitle,
     loadAutonomyGrants,
     newSession,
     threadBeingCreated, threadBeingOpened: threadOpening.waiting,

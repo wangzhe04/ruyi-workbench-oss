@@ -2071,50 +2071,17 @@ const PROXY_MODELS_CACHE_PATH = () => path.join(paths.data, 'proxy-models-cache.
 let proxyModelsCacheMemo = null;
 let proxyModelsCacheMemoState = null;
 const proxyModelsCacheChains = new Map();
-function proxyModelsCacheFailure(error) {
-  if (String(error?.code || '').startsWith('work_data')) return error;
-  return Object.assign(new Error('work_data_store.storage_unavailable'), { code: 'work_data_store.storage_unavailable', apiCode: 'work_data_store.storage_unavailable', statusCode: 503 });
-}
-function proxyModelsCacheStore(onSealed) {
-  return WorkDataStore.createText({
-    file: PROXY_MODELS_CACHE_PATH, purpose: 'cache', schema: 1, scopeId: 'global', recordId: 'proxy-models-cache',
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const value = JSON.parse(text);
-      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['at', 'models'].includes(key))
-        || typeof value.at !== 'string' || !Array.isArray(value.models) || value.models.length > 50
-        || value.models.some(model => !model || typeof model !== 'object' || Array.isArray(model)
-          || Object.keys(model).some(key => !['id', 'label'].includes(key)) || typeof model.id !== 'string' || !model.id
-          || typeof model.label !== 'string')) return false;
-      if (onSealed) onSealed();
-      return true;
-    },
-  });
-}
+const proxyModelsCacheStore = () => WorkDataStore.createText({ file: PROXY_MODELS_CACHE_PATH, passReadError: true, writeJson: atomicWriteJson });
 async function readProxyModelsCache() {
-  let enabled, authority = 'off';
   try {
-    try { enabled = (await readConfig()).workDataEncryptionV1 === true; } catch (error) { throw proxyModelsCacheFailure(error); }
-    // Plain memo can survive enabling, but never bypass current key/instance authority once ON.
-    if (enabled) {
-      const credential = await WorkDataStore.acquireSnapshot();
-      try { authority = 'on:' + credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex'); }
-      finally { await credential.release(); }
-    }
     const file = PROXY_MODELS_CACHE_PATH();
     const stat = await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     const signature = file + ':' + (stat ? [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : 'absent');
-    // Sealed data is deliberately reauthenticated on every use. Its plaintext is never served from
-    // a warm process memo, even if filesystem timestamps and the previously-unlocked key match.
-    if (proxyModelsCacheMemo && proxyModelsCacheMemoState && !proxyModelsCacheMemoState.sealed
-      && proxyModelsCacheMemoState.signature === signature && proxyModelsCacheMemoState.authority === authority) return proxyModelsCacheMemo;
-    let sealed = false, value = { at: '', models: [] };
+    if (proxyModelsCacheMemo && proxyModelsCacheMemoState === signature) return proxyModelsCacheMemo;
+    let value = { at: '', models: [] };
     if (stat) {
       let raw;
-      try { raw = await proxyModelsCacheStore(() => { sealed = true; }).read(); }
+      try { raw = await proxyModelsCacheStore().read(); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (raw !== undefined) {
         let parsed;
@@ -2123,7 +2090,7 @@ async function readProxyModelsCache() {
           models: parsed.models.filter(model => model && model.id).map(model => ({ id: String(model.id), label: String(model.label || model.id) })).slice(0, 50) };
       }
     }
-    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = { signature, authority, sealed };
+    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = signature;
     return value;
   } catch (error) {
     proxyModelsCacheMemo = null; proxyModelsCacheMemoState = null;

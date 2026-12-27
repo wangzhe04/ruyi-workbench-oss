@@ -28,6 +28,9 @@
 //   · error.400.stream-options-retry:结果多一个 dropped(去掉了哪个字段,07 据它按「端点 + 模型」记住),模型名换成 m-strict;
 //   · error.400.plain.responses-with-tools-function-text:多了 toolsRejected / toolsUnclear —— 说的是工具又看不出哪一件,这一回合不带工具答完(2026-12-22);
 //   · nonstream.responses:回体里的 refusal 段修前被丢掉,现在并进正文、finishReason 记 content_filter。
+// 2026-12-27【有意】改变的金样:
+//   · chat.framing.bad-json-lines-skipped:流中间有一片读不出来,修前当作完整的回答,现在多一个 httpError(正文、事件不变)。
+//   · responses.function-call-fallbacks:未知 item_id 的片段不能当作已打开调用的参数,rawArgs 记为「…」以拒绝执行。
 // 金样:dev-harness/fixtures/provider-wire-stream.golden.json。只有在【有意】改变流式解码行为时才重录:
 //   RUYI_RECORD_GOLDEN=1 node --test dev-harness/unit/provider-wire-stream.test.js
 // 重录必须在 PR 里说明改了哪条语料的哪个字段、为什么。
@@ -39,7 +42,7 @@ const path = require('path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wire-stream-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
-const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
+const srv = require('../lib/server-internals').loadServerInternals(['openAiStreamOnce', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'createLoopGuard', 'buildResponsesInputItems', 'toolArgsRefusal']);
 const { openAiStreamOnce } = srv;
 const GOLDEN = path.resolve(__dirname, '../fixtures/provider-wire-stream.golden.json');
 const RECORD = process.env.RUYI_RECORD_GOLDEN === '1';
@@ -531,9 +534,15 @@ test('400 只去掉点名的字段、工具留着;报文真说不支持工具才
     // 2026-12-22 独立复审:说的是工具、又看不出是哪一件的,这一回合不带工具把话答完(toolsUnclear:明说、不记住),不让整个回合失败。
     assert.deepEqual([r.result.toolsRejected, r.result.toolsUnclear === true, r.fetches.length], [i < 2, i < 2, 1], said);
   }
-  for (const [i, said] of ['registry.ollama.ai/library/gemma:2b does not support tools', 'No endpoints found that support tool use: this model does not support tool use', '{"detail":"tools: Extra inputs are not permitted"}', 'Unsupported parameter: tools', '当前模型不支持工具调用', 'Function calling is not enabled for models/gemma-3'].entries()) {
+  for (const [i, said] of ['registry.ollama.ai/library/gemma:2b does not support tools', 'No endpoints found that support tool use: this model does not support tool use', '{"detail":"tools: Extra inputs are not permitted"}', 'Unsupported parameter: tools', '当前模型不支持工具调用', '该模型不支持 tools 参数', 'Function calling is not enabled for models/gemma-3'].entries()) {
     const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'u' + i }, steps: [{ status: 400, text: said }] });
     assert.equal(r.result.toolsRejected, true, said);
+  }
+  // 拒收的是「由谁来选工具」这一个字段,不是工具:只去掉它
+  for (const [i, said] of ['该模型暂不支持工具选择参数 tool_choice，请移除此参数', '当前模型不支持工具选择'].entries()) {
+    const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'z' + i }, steps: [{ status: 400, text: said }, okChat] });
+    assert.deepEqual([r.result.text, r.result.toolsRejected, r.fetches.length], ['ok', undefined, 2], said);
+    assert.deepEqual([bodyOf(r.fetches[1]).tools.length, 'tool_choice' in bodyOf(r.fetches[1])], [1, false], said);
   }
   // vLLM 没开自动工具解析:先去掉 tool_choice 试一次,还不行才算不支持工具
   const vllm = '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set';
@@ -573,6 +582,570 @@ test('多包了一层的工具参数拆一次;拆不出对象的原样留给调�
   }
 }));
 
+// What is left after a piece got lost can still be valid JSON, or a whole sentence, and say the opposite: 请(勿)删除.
+const GOOD_ARGS = '{"task":"请勿删除"}', HOLE_ARGS = '{"task":"请删除"}';
+const fnItem = (n, args, callId = 'call_' + n) => ({ type: 'function_call', id: 'fc_' + n, call_id: callId, name: 'todo_write', arguments: args });
+const fnDelta = (n, delta) => ({ type: 'response.function_call_arguments.delta', item_id: 'fc_' + n, delta });
+const fnAdded = (...item) => ({ type: 'response.output_item.added', item: fnItem(...item) });
+const fnDone = (...item) => ({ type: 'response.output_item.done', item: fnItem(...item) });
+const completed = (...output) => ({ type: 'response.completed', response: { status: 'completed', output } });
+const responseStream = (...events) => runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events) }] });
+
+test('Responses keeps the confirmed function and its arguments together', () => withFetch(async () => {
+  const del = { ...fnItem(1, '{"path":"notes.bak"}'), name: 'file_delete' };
+  const read = { ...del, name: 'file_read', arguments: '{"path":"notes"}' };
+  const start = [{ ...fnAdded(1, ''), item: { ...del, arguments: '' } }, fnDelta(1, del.arguments)];
+  for (const tail of [[{ ...fnDone(1), item: del }, completed(read)], [{ ...fnDone(1), item: read }, completed()], [completed(read)]]) {
+    const { result } = await responseStream(...start, ...tail);
+    assert.deepEqual(result.toolCalls, [{ id: del.call_id, name: del.name, rawArgs: del.arguments }]);
+  }
+  assert.deepEqual((await responseStream(start[0], completed(read))).result.toolCalls, [], 'no default arguments for a conflicting call');
+  for (const summary of [HOLE_ARGS, '{"task":"无需删除"}', '{"task":"另一个更长的任务"}']) {
+    const { result } = await responseStream(fnAdded(1, ''), fnDelta(1, GOOD_ARGS), fnDone(1, GOOD_ARGS), completed(fnItem(1, summary)));
+    assert.equal(result.toolCalls[0].rawArgs, GOOD_ARGS);
+  }
+  const partial = [fnAdded(1, ''), fnDelta(1, HOLE_ARGS)];
+  for (const conflicting of [completed({ ...fnItem(1, GOOD_ARGS), id: 'fc_other' }),
+    { type: 'response.function_call_arguments.done', item_id: 'fc_1', call_id: 'call_other', arguments: GOOD_ARGS }]) {
+    const { result } = await responseStream(...partial, conflicting, completed());
+    assert.equal(result.toolCalls[0].rawArgs, HOLE_ARGS);
+  }
+}));
+
+test('Responses arguments.done settles the write before item metadata arrives', () => withFetch(async () => {
+  const item = { ...fnItem(1, '{"path":"a.txt","content":"ok"}'), name: 'file_write' };
+  const done = { type: 'response.function_call_arguments.done', item_id: item.id, arguments: item.arguments };
+  const summary = { ...item, arguments: item.arguments.replace('a.txt', 'a.bak.txt'), thought_signature: 'sig' };
+  const { result } = await responseStream({ ...fnAdded(1), item: { ...item, arguments: '' } }, fnDelta(1, item.arguments), done, completed(summary));
+  assert.deepEqual(result.toolCalls, [{ id: item.call_id, name: item.name, rawArgs: item.arguments, extra: { thought_signature: 'sig' } }]);
+  const metadata = { ...fnDone(1), item: { ...item, arguments: undefined } };
+  const repeated = await responseStream({ ...fnAdded(1), item: { ...item, arguments: '' } }, fnDelta(1, item.arguments), metadata, completed(summary));
+  assert.equal(repeated.result.toolCalls[0].rawArgs, item.arguments);
+}));
+
+test('Responses preserves completed quoted and fenced writes against conflicting summaries', () => withFetch(async () => {
+  const args = '{"path":"note.txt","content":"keep"}';
+  for (const wrapped of [JSON.stringify(args), '```json\n' + args + '\n```']) {
+    const item = { ...fnItem(1, wrapped), name: 'file_write' };
+    const summary = { ...item, arguments: '{"path":"other.txt","content":"changed"}' };
+    const { result } = await responseStream({ ...fnAdded(1), item: { ...item, arguments: '' } }, fnDelta(1, wrapped),
+      { ...fnDone(1), item }, completed(summary));
+    assert.equal(result.toolCalls[0].rawArgs, args);
+  }
+}));
+
+test('Responses matches index-only arguments to their calls, including interleaved deltas', () => withFetch(async () => {
+  const poll = '{"runIds":["A"],"timeoutMs":0}', second = { ...fnItem(2, ''), name: 'wait_agents' };
+  const first = { ...fnAdded(1, ''), output_index: 0 }, next = { ...fnAdded(2), output_index: 3, item: second };
+  const done = { type: 'response.function_call_arguments.done', output_index: 3, arguments: poll };
+  for (const events of [[first, fnDone(1, GOOD_ARGS), next, done], [first, next, ...[GOOD_ARGS, poll].map((delta, i) =>
+    ({ type: 'response.function_call_arguments.delta', output_index: i ? 3 : 0, delta }))]]) {
+    const { result } = await responseStream(...events, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [GOOD_ARGS, poll]);
+  }
+}));
+
+test('Responses refuses ambiguous arguments instead of dispatching empty defaults', () => withFetch(async () => {
+  const added = [1, 2].map(n => ({ ...fnAdded(n, ''), output_index: 0 }));
+  for (const index of [undefined, 0, 9]) {
+    const { result } = await responseStream(...added, { type: 'response.function_call_arguments.done', output_index: index, arguments: GOOD_ARGS }, completed());
+    assert.deepEqual(result.toolCalls.map(c => srv.toolArgsRefusal(c, result.finishReason, 'turn')?.argsInvalid), [true, true]);
+  }
+  const wrong = { type: 'response.function_call_arguments.done', output_index: 0, name: 'wait_agents', arguments: '{"runIds":["A"]}' };
+  const { result } = await responseStream(added[0], wrong, completed());
+  assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+}));
+
+test('Responses adopts a late call ID for the same item only once', () => withFetch(async () => {
+  const item = { ...fnItem(1, '{"path":"n.txt","content":"ok"}'), name: 'file_write' };
+  const start = { ...fnAdded(1), item: { ...item, call_id: undefined, arguments: '' } };
+  for (const tail of [[{ ...fnDone(1), item }, completed(item)], [completed(item)],
+    [{ ...fnDone(1), item }, completed({ ...item, call_id: 'other' })]]) {
+    const { result } = await responseStream(start, ...tail);
+    assert.deepEqual(result.toolCalls, [{ id: item.call_id, name: item.name, rawArgs: item.arguments }]);
+  }
+}));
+
+const readItem = { ...fnItem(1, '{"path":"source.txt"}'), name: 'file_read' };
+const writeItem = { ...fnItem(2, '{"path":"a.bak.txt","content":"Do not delete"}'), name: 'file_write' };
+const openCall = item => ({ type: 'response.output_item.added', item: { ...item, arguments: '' } });
+const argsDone = item => ({ type: 'response.function_call_arguments.done', item_id: item.id, call_id: item.call_id, arguments: item.arguments });
+
+test('Responses refuses a write with an unmatched fragment until its own complete arguments arrive', () => withFetch(async () => {
+  const first = [openCall(readItem), argsDone(readItem), { ...fnDone(1), item: readItem }];
+  for (const [prior, id] of [[[], { call_id: 'stray' }], [first, { item_id: 'stray' }], [[], { item_id: 'stray' }]]) {
+    const start = [...prior, openCall(writeItem), fnDelta(2, '{"path":"a'),
+      { type: 'response.function_call_arguments.delta', ...id, delta: '.bak' }, fnDelta(2, '.txt","content":"Do not delete"}')];
+    const { result } = await responseStream(...start, completed());
+    assert.ok(srv.toolArgsRefusal(result.toolCalls.at(-1), result.finishReason, 'turn')?.argsInvalid);
+    if (prior.length) assert.equal(result.toolCalls[0].rawArgs, readItem.arguments);
+    assert.equal((await responseStream(...start, completed(writeItem))).result.toolCalls.at(-1).rawArgs, writeItem.arguments);
+  }
+}));
+
+test('Responses refuses every unfinished write implicated by conflicting fragment IDs', () => withFetch(async () => {
+  const a = { ...writeItem, arguments: '{"path":"a.bak.txt","content":"new"}' };
+  const b = { ...fnItem(1, '{"path":"b.txt","content":"old"}'), name: 'file_write' };
+  const part = delta => ({ ...fnDelta(2, delta), output_index: 0, call_id: a.call_id });
+  for (const settled of [true, false]) {
+    const start = [{ ...openCall(a), output_index: 0 }, { ...openCall(b), output_index: 1 },
+      settled ? argsDone(b) : fnDelta(1, b.arguments), part('{"path":"a'),
+      { ...part('.bak'), call_id: b.call_id }, part('.txt","content":"new"}')];
+    const { result } = await responseStream(...start, completed());
+    assert.deepEqual(result.toolCalls.map(c => srv.toolArgsRefusal(c, result.finishReason, 'turn')?.argsInvalid ?? c.rawArgs),
+      [true, settled ? b.arguments : true]);
+    const anonymous = await responseStream(...start, { type: argsDone(b).type, arguments: b.arguments }, completed());
+    assert.ok(srv.toolArgsRefusal(anonymous.result.toolCalls[0], anonymous.result.finishReason, 'turn')?.argsInvalid);
+    const fixed = await responseStream(...start, completed(a, b));
+    assert.deepEqual(fixed.result.toolCalls.map(c => c.rawArgs), [a.arguments, b.arguments]);
+  }
+}));
+
+test('Responses retains early poll arguments until the matching item arrives', () => withFetch(async () => {
+  const poll = { ...fnItem(1, '{"runIds":["r"],"timeoutMs":0}'), name: 'wait_agents', status: 'completed' };
+  for (const args of [undefined, { timeoutMs: 1 }]) {
+    const item = { ...poll, arguments: args };
+    for (const early of [[argsDone(poll)], [fnDelta(1, '{"runIds":["r"],'), fnDelta(1, '"timeoutMs":0}')],
+      [{ ...argsDone(poll), item_id: undefined }], [{ type: argsDone(poll).type, output_index: 0, arguments: poll.arguments }]]) {
+      for (const tail of [[completed(item)], [{ type: 'response.output_item.done', output_index: 0, item }, completed()]]) {
+        const { result } = await responseStream(...early, ...tail);
+        assert.deepEqual(result.toolCalls, [{ id: poll.call_id, name: poll.name, rawArgs: poll.arguments }]);
+      }
+    }
+  }
+}));
+
+test('Responses rejects crossed early fragments regardless of final item order', () => withFetch(async () => {
+  const a = { ...writeItem, arguments: undefined }, b = { ...fnItem(1), name: 'file_write' };
+  const pieces = [fnDelta(2, '{"path":"a'), { ...fnDelta(2, '.bak'), call_id: b.call_id },
+    fnDelta(2, '.txt","content":"new"}'), fnDelta(1, '{"path":"b.txt","content":"ok"}')];
+  for (const output of [[a, b], [b, a]]) {
+    const { result } = await responseStream(...pieces, completed(...output));
+    assert.deepEqual(result.toolCalls.map(c => srv.toolArgsRefusal(c, result.finishReason, 'turn')?.argsInvalid), [true, true]);
+  }
+}));
+
+test('Responses refuses final-only calls without trustworthy arguments and accepts explicit empty objects', () => withFetch(async () => {
+  const poll = { ...fnItem(1), name: 'wait_agents', status: 'completed' };
+  for (const args of [undefined, {}, '', null]) {
+    const { result } = await responseStream(completed({ ...poll, arguments: args }));
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+  assert.equal((await responseStream(completed({ ...poll, arguments: '{}' }))).result.toolCalls[0].rawArgs, '{}');
+}));
+
+test('Responses refuses an unmatched poll instead of waiting on every run', () => withFetch(async () => {
+  const poll = { ...writeItem, name: 'wait_agents', arguments: '{"runIds":["A"],"timeoutMs":0}' };
+  const stray = { type: 'response.function_call_arguments.done', call_id: 'stray', arguments: poll.arguments };
+  for (const end of [completed(), completed({ ...poll, arguments: '{}' })]) {
+    const { result } = await responseStream(openCall(poll), stray, end);
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+  assert.equal((await responseStream(openCall(poll), stray, argsDone(poll), completed())).result.toolCalls[0].rawArgs, poll.arguments);
+}));
+
+test('Responses binds a new item ID only to the compatible open call', () => withFetch(async () => {
+  const first = { ...openCall(readItem), output_index: 0 }, second = { ...openCall({ ...writeItem, id: undefined }), output_index: 1 };
+  const done = { ...argsDone(writeItem), call_id: undefined };
+  for (const prior of [[{ ...fnDone(1), item: readItem }], [fnDelta(1, readItem.arguments)]]) {
+    const { result } = await responseStream(first, ...prior, second, done, completed());
+    assert.deepEqual(result.toolCalls.map(c => [c.id, c.rawArgs]), [readItem, writeItem].map(i => [i.call_id, i.arguments]));
+  }
+}));
+
+test('Responses never commits a stray ID learned by elimination over a completed write', () => withFetch(async () => {
+  const a = { ...readItem, name: 'file_write', arguments: '{"path":"a.txt","content":"A"}' };
+  const b = { ...writeItem, arguments: '{"path":"b.txt","content":"B"}' };
+  for (const field of ['id', 'call_id']) {
+    const stray = { ...argsDone(b), item_id: field === 'id' ? 'fc_c' : undefined, call_id: field === 'call_id' ? 'call_c' : undefined,
+      arguments: '{"path":"c.txt","content":"C"}' };
+    const start = [openCall(a), openCall({ ...b, [field]: undefined }), stray];
+    for (const tail of [[completed(a, b)], [{ ...fnDone(1), item: a }, { ...fnDone(2), item: b }, completed()],
+      [argsDone(a), argsDone(b), completed()]]) {
+      const { result } = await responseStream(...start, ...tail);
+      assert.deepEqual(result.toolCalls.map(c => [c.id, c.rawArgs]), [a, b].map(i => [i.call_id, i.arguments]));
+    }
+    const { result } = await responseStream(...start, completed(a, { ...b, arguments: '{}' }));
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[1], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
+test('Responses repairs two silent omissions in unconfirmed write arguments', () => withFetch(async () => {
+  const start = [openCall(writeItem), fnDelta(2, '{"path":"a.txt","content":"Do delete"}')];
+  const done = { ...fnDone(2), item: writeItem };
+  for (const tail of [[argsDone(writeItem), completed()], [done, completed()], [completed(writeItem)],
+    [argsDone(writeItem), done, completed(writeItem)]]) {
+    assert.equal((await responseStream(...start, ...tail)).result.toolCalls[0].rawArgs, writeItem.arguments);
+  }
+}));
+
+test('Responses binds a late item ID to the call before appending more arguments', () => withFetch(async () => {
+  const start = { ...openCall({ ...writeItem, id: undefined }), output_index: 0 };
+  const pieces = ['{"path":"a.bak.txt","content":"Do ', 'not ', 'delete"}'].map((part, i) =>
+    ({ ...fnDelta(2, part), call_id: writeItem.call_id, output_index: 0, item_id: i === 1 ? writeItem.id : undefined }));
+  const done = { ...argsDone(writeItem), output_index: 0 };
+  for (const tail of [[...pieces, done], [pieces[0], pieces[1], fnDelta(2, 'delete"}')]]) {
+    const { result } = await responseStream(start, ...tail, completed());
+    assert.equal(result.toolCalls[0].rawArgs, writeItem.arguments);
+  }
+}));
+
+test('Responses keeps the selected runs and zero timeout when the item ID arrives at arguments.done', () => withFetch(async () => {
+  const poll = { ...writeItem, name: 'wait_agents', arguments: '{"runIds":["A"],"timeoutMs":0}' };
+  const { result } = await responseStream(openCall({ ...poll, id: undefined }), argsDone(poll), completed());
+  assert.equal(result.toolCalls[0].rawArgs, poll.arguments);
+}));
+
+test('Responses learns either missing ID from indexed arguments before reading the summary', () => withFetch(async () => {
+  for (const field of ['id', 'call_id']) {
+    const start = { ...openCall({ ...writeItem, [field]: undefined }), output_index: 2 };
+    const done = { ...argsDone(writeItem), output_index: 2, [field === 'id' ? 'call_id' : 'item_id']: undefined };
+    const summary = { ...writeItem, arguments: writeItem.arguments.replace('.txt', '.old.txt') };
+    const { result } = await responseStream(start, done, completed(summary));
+    assert.deepEqual(result.toolCalls, [{ id: writeItem.call_id, name: writeItem.name, rawArgs: writeItem.arguments }]);
+  }
+}));
+
+test('Responses keeps an indexed poll when only the new item ID accompanies its arguments', () => withFetch(async () => {
+  const poll = { ...writeItem, name: 'wait_agents', arguments: '{"runIds":["A"],"timeoutMs":0}' };
+  const start = { ...openCall({ ...poll, id: undefined }), output_index: 3 };
+  const done = { ...argsDone(poll), output_index: 3, call_id: undefined };
+  const first = { ...openCall(readItem), output_index: 1 };
+  for (const tail of [[done], [{ ...fnDelta(2, '{"runIds":'), output_index: 3 }, fnDelta(2, '["A"],"timeoutMs":0}')]]) {
+    const { result } = await responseStream(first, argsDone(readItem), start, ...tail, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [readItem.arguments, poll.arguments]);
+  }
+}));
+
+test('Responses retains an index first paired with an ID on a delta', () => withFetch(async () => {
+  const prefix = { ...fnDelta(2, writeItem.arguments.slice(0, -2)), output_index: 2 };
+  const suffix = { type: prefix.type, output_index: 2, delta: writeItem.arguments.slice(-2) };
+  const { result } = await responseStream(openCall(readItem), openCall(writeItem), prefix, suffix, completed());
+  assert.equal(result.toolCalls[1].rawArgs, writeItem.arguments);
+}));
+
+test('Responses never assigns a new ID over a different ID at the same index', () => withFetch(async () => {
+  const start = { ...openCall(writeItem), output_index: 2 };
+  for (const id of [{ item_id: 'other' }, { call_id: 'other' }]) {
+    const done = { type: 'response.function_call_arguments.done', ...id, output_index: 2, arguments: readItem.arguments };
+    const { result } = await responseStream(start, done, completed());
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
+test('Responses refuses unresolved item ID conflicts on the same call', () => withFetch(async () => {
+  const conflict = { ...argsDone(writeItem), item_id: 'other' };
+  const { result } = await responseStream(openCall(writeItem), conflict, completed());
+  assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  const collision = await responseStream(openCall(readItem), openCall({ ...writeItem, id: undefined }),
+    { ...conflict, item_id: readItem.id }, fnDelta(1, readItem.arguments), completed());
+  assert.equal(collision.result.toolCalls[0].rawArgs, readItem.arguments);
+  assert.ok(srv.toolArgsRefusal(collision.result.toolCalls[1], collision.result.finishReason, 'turn')?.argsInvalid);
+}));
+
+test('Responses replaces ambiguous write arguments even when two missing fragments leave valid JSON', () => withFetch(async () => {
+  const orphan = delta => ({ type: 'response.function_call_arguments.delta', delta });
+  const start = [openCall(readItem), openCall(writeItem), fnDelta(2, '{"path":"a'), orphan('.bak'),
+    fnDelta(2, '.txt","content":"Do '), orphan('not '), fnDelta(2, 'delete"}')];
+  const done = { type: 'response.output_item.done', item: writeItem };
+  for (const tail of [[argsDone(writeItem), done, completed(writeItem)], [completed(writeItem)], [done, completed()], [argsDone(writeItem), completed()]]) {
+    const { result } = await responseStream(...start, ...tail);
+    assert.equal(result.toolCalls[1].rawArgs, writeItem.arguments);
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+  for (const item of [{ ...writeItem, arguments: '{"path":' }, { ...writeItem, arguments: '{}' }, { ...writeItem, id: 'other' }]) {
+    const { result } = await responseStream(...start, completed(item));
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[1], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
+test('Responses routes anonymous arguments to the single remaining open call', () => withFetch(async () => {
+  const delta = { type: 'response.function_call_arguments.delta', delta: writeItem.arguments };
+  const done = { type: 'response.function_call_arguments.done', arguments: writeItem.arguments };
+  for (const tail of [[delta, done], [delta], [done]]) {
+    const { result } = await responseStream(openCall(readItem), argsDone(readItem), { ...fnDone(1), item: readItem },
+      openCall(writeItem), ...tail, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [readItem.arguments, writeItem.arguments]);
+  }
+}));
+
+test('Responses confirms a provisional in_progress call only with matching successful output', () => withFetch(async () => {
+  const start = status => [openCall(writeItem), argsDone(writeItem), { ...fnDone(2), item: { ...writeItem, status } }];
+  const final = { ...writeItem, status: 'completed' };
+  const { result } = await responseStream(...start('in_progress'), completed(final));
+  assert.deepEqual(result.toolCalls, [{ id: final.call_id, name: final.name, rawArgs: final.arguments }]);
+  for (const status of ['failed', 'cancelled', 'incomplete']) {
+    assert.deepEqual((await responseStream(...start(status), completed(final))).result.toolCalls, []);
+  }
+  for (const item of [{ ...final, id: 'other' }, { ...final, arguments: '{"path":' }, { ...final, arguments: readItem.arguments }, { ...final, status: 'in_progress' }]) {
+    assert.deepEqual((await responseStream(...start('in_progress'), completed(item))).result.toolCalls, []);
+  }
+}));
+
+test('Responses formatting alone cannot reset the repeated edit guard', () => withFetch(async () => {
+  const guard = srv.createLoopGuard('turn'), args = { path: 'note.txt', old_string: 'a', new_string: 'aa', replaceAll: true };
+  for (let n = 1; n <= 5; n++) {
+    const item = { ...fnItem(n, JSON.stringify(args)), name: 'file_edit' };
+    const formatted = { ...item, arguments: JSON.stringify(Object.fromEntries(Object.entries(args).reverse()), null, 2) };
+    const { result } = await responseStream({ ...fnAdded(n), item: { ...item, arguments: '' } }, fnDelta(n, item.arguments), completed(n === 5 ? formatted : item));
+    const call = result.toolCalls[0];
+    assert.equal(Boolean(guard.before(call, args).refusal), n === 5);
+    assert.equal(call.rawArgs, item.arguments);
+  }
+}));
+
+test('Responses arguments.done repairs missing fragments only on the identified call', () => withFetch(async () => {
+  const done = { type: 'response.function_call_arguments.done', item_id: 'fc_1', arguments: GOOD_ARGS };
+  for (const partial of [HOLE_ARGS, '{"task":"请']) {
+    const start = [fnAdded(1, ''), fnDelta(1, partial), fnAdded(2, ''), done];
+    const { result } = await responseStream(...start, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [GOOD_ARGS, '{}']);
+    const stray = await responseStream(...start, { ...done, item_id: 'unknown' }, completed());
+    assert.deepEqual(stray.result.toolCalls.map(c => c.rawArgs), [GOOD_ARGS, '…']);
+  }
+}));
+
+test('Responses skips unsuccessful final calls', () => withFetch(async () => {
+  const item = { ...fnItem(1, '{"path":"notes"}'), name: 'file_delete' };
+  for (const status of ['incomplete', 'failed', 'cancelled', 'in_progress']) {
+    const final = completed(item);
+    final.response.status = status;
+    for (const end of [completed({ ...item, status }), final]) assert.deepEqual((await responseStream(end)).result.toolCalls, [], status);
+  }
+}));
+
+test('Responses replays final reasoning before the call once, including signed or encrypted items', () => withFetch(async () => {
+  const wire = srv.PROVIDER_WIRE_PROTOCOLS.responses;
+  for (const extra of [{}, { signature: 'sig' }, { encrypted_content: 'enc' }]) {
+    const item = { type: 'reasoning', id: 'r', summary: [], content: [{ type: 'reasoning_text', text: '先读' }], ...extra };
+    const end = completed(item, fnItem(1, GOOD_ARGS));
+    for (const prior of [[], [{ type: 'response.reasoning_text.delta', delta: '先' }, { type: 'response.output_item.done', item }]]) {
+      const { result, events } = await responseStream(...prior, end);
+      assert.equal(events.filter(e => e.type === 'thinking_delta').map(e => e.text).join(''), '先读');
+      const fields = wire.assistantHistoryFields(result);
+      assert.deepEqual(fields, wire.assistantHistoryFields(wire.decodeCompletion(end.response)));
+      const input = srv.buildResponsesInputItems([{ role: 'assistant', ...fields, tool_calls: result.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.rawArgs } })) }]);
+      assert.deepEqual(input.slice(0, 2).map(i => i.type), ['reasoning', 'function_call']);
+      assert.equal(input[0].content[0].text, '先读');
+    }
+  }
+}));
+
+test('the whole arguments at the end of a Responses call count more than the pieces', () => withFetch(async () => {
+  const args = async (...events) => (await runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events, completed()) }] })).result.toolCalls.map(call => call.rawArgs);
+  const holed = [fnAdded(1, ''), fnDelta(1, '{"task":"请'), fnDelta(1, '删除"}')];
+  assert.deepEqual(await args(...holed, fnDone(1, GOOD_ARGS)), [GOOD_ARGS]);
+  assert.deepEqual(await args(...holed, fnAdded(2, ''), fnDelta(2, '{}'), fnDone(1, GOOD_ARGS), fnDone(2, '{}')), [GOOD_ARGS, '{}']);
+  // a gateway that mixes up the ids of the items: the call_id says whose arguments they are
+  assert.deepEqual(await args(fnAdded(1, ''), fnAdded(2, ''), { type: 'response.output_item.done', item: { ...fnItem(1, GOOD_ARGS), id: 'fc_2' } }, { type: 'response.output_item.done', item: { ...fnItem(2, '{"n":2}'), id: 'fc_1' } }), [GOOD_ARGS, '{"n":2}']);
+  // an end that says less than the pieces, or that belongs to another call, changes nothing
+  for (const end of ['', '{}', '{"task":', fnDone(1, GOOD_ARGS, 'call_other')]) assert.deepEqual(await args(...holed, typeof end === 'string' ? fnDone(1, end) : end), [HOLE_ARGS]);
+}));
+
+test('a piece in the middle that cannot be read: no tool runs with what is left, and an answer does not count as whole', () => withFetch(async () => {
+  const { chat, responses, anthropic } = srv.PROVIDER_WIRE_PROTOCOLS;
+  const block = (type, more) => ({ type: 'content_block_' + type, index: 0, ...more });
+  const cases = {
+    chat: { protocol: chat, call: [tc(0, 'c1', 'todo_write', '{"task":"请'), tc(0, undefined, undefined, '删除"}')], end: ['[DONE]'],
+      text: ['请', '删除'].map(content => ({ choices: [{ delta: { content } }] })) },
+    responses: { protocol: responses, call: [fnAdded(1, ''), fnDelta(1, '{"task":"请'), fnDelta(1, '删除"}')], end: [completed()],
+      text: ['请', '删除'].map(delta => ({ type: 'response.output_text.delta', delta })) },
+    anthropic: { protocol: anthropic, call: [block('start', { content_block: { type: 'tool_use', id: 't1', name: 'todo_write' } }), ...['{"task":"请', '删除"}'].map(partial_json => block('delta', { delta: { type: 'input_json_delta', partial_json } }))], end: [{ type: 'message_stop' }],
+      text: [block('start', { content_block: { type: 'text', text: '' } }), ...['请', '删除'].map(text => block('delta', { delta: { type: 'text_delta', text } }))] },
+  };
+  for (const [name, { protocol, call, text, end }] of Object.entries(cases)) {
+    const run = (list, piece, tail = end) => runCase({ body: { model: 'm', messages: [], stream: true }, protocol, steps: [{ sse: sse(...list.slice(0, -1), piece, list.at(-1), ...tail) }] });
+    const used = await run(call, '{"choices":[{"delta":{"con');
+    assert.deepEqual([used.result.httpError, used.result.toolCalls.length], [undefined, 1], name);
+    assert.throws(() => JSON.parse(used.result.toolCalls[0].rawArgs), name + ': the call is turned down as incomplete, and the model can ask again');
+    const said = await run(text, '{"choices":[{"delta":{"con');
+    assert.deepEqual([said.result.text, srv.providerCallIsTransient(said.result)], ['请删除', false], name);
+    assert.match(said.result.httpError, /^stream ended unexpectedly/, name);
+    // no piece of the answer: a word that keeps the line open, a count that is no JSON
+    assert.ok((await run(text, '{"choices":[{"delta":{"content":"勿"}}],"usage":{"prompt_tokens":NaN}}')).result.httpError, name + ': a word beside the count');
+    for (const other of ['ping', 'null', '{"choices":[],"usage":{"prompt_tokens":NaN}}']) {
+      assert.equal((await run(text, other)).result.httpError, undefined, name + ' ' + other);
+      assert.equal((await run(call, other)).result.toolCalls[0].rawArgs, HOLE_ARGS, name + ' ' + other);
+    }
+  }
+  // After the reason why it ended nothing of an answer follows.
+  const ended = { chat: [chat, { choices: [{ delta: { content: '好' }, finish_reason: 'stop' }] }], anthropic: [anthropic, cases.anthropic.text[0], cases.anthropic.text[1], { type: 'message_delta', delta: { stop_reason: 'end_turn' } }] };
+  for (const [name, [protocol, ...list]] of Object.entries(ended)) assert.equal((await runCase({ body: { model: 'm', messages: [], stream: true }, protocol, steps: [{ sse: sse(...list, '{"choi') }] })).result.httpError, undefined, name);
+  // The connection ends inside the last piece. After a finish_reason nothing is missing; before the first word the request may go out again.
+  const cutAfter = await runCase({ body: CHAT_BODY, steps: [{ sse: sse({ choices: [{ delta: { content: '好' }, finish_reason: 'stop' }] }) + 'data: {"choi' }] });
+  assert.deepEqual([cutAfter.result.text, cutAfter.result.httpError], ['好', undefined]);
+  assert.equal(srv.providerCallIsTransient((await runCase({ body: CHAT_BODY, steps: [{ sse: 'data: {"choi' }] })).result), true);
+}));
+
+test('Chat refuses joined write fragments when a damaged event also carries usage', () => withFetch(async () => {
+  const first = tc(undefined, 'c', 'file_write', '{"path":"n.txt","content":"Do '), last = tc(0, undefined, undefined, 'delete"}');
+  for (const tail of ['"tool_calls":[{"index":0,"function":{"arguments":', '"content":', '"reasoning_content":']) {
+    const broken = '{"usage":{"prompt_tokens":500},"choices":[{"delta":{' + tail;
+    const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ chunk: 5, sse: sse(first, broken, last, '[DONE]') }] });
+    assert.equal(result.toolCalls.length, 1);
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
+test('Chat refuses a write when a fragment loses its opening brace', () => withFetch(async () => {
+  const first = tc(undefined, 'c', 'file_write', '{"path":"note.txt","content":"Do '), last = tc(0, undefined, undefined, 'delete"}');
+  const middle = JSON.stringify(tc(0, undefined, undefined, 'not '));
+  const run = async part => (await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(first, part, last, '[DONE]') }] })).result;
+  assert.equal(JSON.parse((await run(middle)).toolCalls[0].rawArgs).content, 'Do not delete');
+  const damaged = await run(middle.slice(1));
+  assert.ok(srv.toolArgsRefusal(damaged.toolCalls[0], damaged.finishReason, 'turn')?.argsInvalid);
+}));
+
+test('a broken middle record in the final SSE buffer still invalidates the call', () => withFetch(async () => {
+  const records = sse(tc(0, 'c', 'file_write', '{"content":"请'), '{"choices":[', tc(0, undefined, undefined, '删除"}'), '[DONE]').trimEnd().replaceAll('\n\n', '\n');
+  for (const tail of ['', '\n', '\n\n']) {
+    const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: records + tail }] });
+    assert.throws(() => JSON.parse(result.toolCalls[0].rawArgs), SyntaxError);
+  }
+}));
+
+test('Responses replays a final-only hosted search unless a message follows it', () => withFetch(async () => {
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed', action: { type: 'search', query: 'forecast' } };
+  const message = text => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+  for (const answer of ['', 'Rain']) {
+    const { result, events } = await responseStream(completed(message('Checking the forecast.'), search, ...(answer ? [message(answer)] : [])));
+    assert.deepEqual([result.text, result.serverSearchInline], [answer, answer ? true : undefined]);
+    assert.equal(events.filter(e => e.type === 'assistant_delta').map(e => e.text).join(''), answer);
+    assert.deepEqual(result.toolCalls.map(c => [c.serverSide, c.item, JSON.parse(c.rawArgs).query]), [[true, search, 'forecast']]);
+  }
+  const next = { ...search, id: 'next' };
+  const { result } = await responseStream({ type: 'response.output_item.added', item: search },
+    { type: 'response.output_item.done', item: search }, completed(search, message('Checking again.'), next));
+  assert.deepEqual([result.text, result.serverSearchInline, result.toolCalls.map(c => c.id)], ['', undefined, ['ws', 'next']]);
+  for (const prefix of ['Rain', 'Checking. Ra', 'Checking. Rain']) {
+    const mixed = await responseStream({ type: 'response.output_text.delta', delta: prefix },
+      completed(message('Checking. '), search, message('Rain')));
+    assert.deepEqual([mixed.result.text, mixed.result.serverSearchInline], [prefix === 'Rain' ? 'Rain' : 'Checking. Rain', true]);
+  }
+}));
+
+test('Responses completes the message containing the prefix across a hosted search', () => withFetch(async () => {
+  const message = (id, text) => ({ type: 'message', id, content: [{ type: 'output_text', text }] });
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed' };
+  const run = (identity, answer) => responseStream({ type: 'response.output_text.delta', ...identity, delta: 'No ' },
+    completed(message('m1', 'No update yet. '), search, message('m2', answer)));
+  for (const [identity, answer, expected] of [
+    [{ item_id: 'm1' }, 'rain tomorrow.', 'No update yet. rain tomorrow.'],
+    [{}, 'rain tomorrow.', 'No update yet. rain tomorrow.'],
+    [{ output_index: 0 }, 'No rain.', 'No update yet. No rain.'],
+    [{ item_id: 'm2' }, 'No rain.', 'No rain.'],
+  ]) {
+    const { result, events } = await run(identity, answer);
+    assert.deepEqual([result.text, result.serverSearchInline], [expected, true]);
+    assert.deepEqual(events.filter(e => e.type === 'assistant_delta').map(e => e.text), ['No ', expected.slice(3)]);
+  }
+  for (const identity of [{}, { item_id: 'missing' }, { item_id: 'm1', output_index: 2 }]) {
+    const { result } = await run(identity, 'No rain.');
+    assert.deepEqual([result.text, result.serverSearchInline, result.finishReason], ['No ', undefined, 'error']);
+    assert.ok(result.httpError);
+  }
+}));
+
+for (const [before, suffix] of [['Proceed. ', ''], ['Checking. ', ' Only on a copy.']]) {
+  test('Responses matches the streamed hosted search answer ' + (suffix ? 'to recover its qualification' : 'without repeating it'), () => withFetch(async () => {
+    const message = (id, text) => ({ type: 'message', id, content: [{ type: 'output_text', text }] });
+    const item = { type: 'web_search_call', id: 'ws', status: 'completed' };
+    const answer = message('m2', 'Proceed.' + suffix), full = [message('m1', before), item, answer];
+    for (const [identity, output] of [[{ item_id: 'm2', output_index: 2 }, full], [{ item_id: 'm2' }, full],
+      [{ output_index: 2 }, full], [{ item_id: 'm2', output_index: 2 }, [answer]],
+      [{ item_id: 'm2' }, [...full, message('m3', 'Proceed.')]]]) {
+      const { result, events } = await responseStream({ type: 'response.output_item.added', output_index: 1, item },
+        { type: 'response.output_item.done', output_index: 1, item }, { type: 'response.output_text.delta', ...identity, delta: 'Proceed.' },
+        completed(...output));
+      assert.deepEqual([result.text, result.serverSearchInline], ['Proceed.' + suffix, true]);
+      assert.deepEqual(events.filter(e => e.type === 'assistant_delta').map(e => e.text), ['Proceed.', suffix].filter(Boolean));
+    }
+  }));
+}
+
+test('Responses adopts the hosted search ID at its opening index exactly once', () => withFetch(async () => {
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed', action: { query: 'forecast' } };
+  const open = { type: 'response.output_item.added', output_index: 0, item: { type: search.type, status: 'in_progress' } };
+  const done = { type: 'response.output_item.done', output_index: 0, item: search };
+  for (const tail of [[done, completed(search)], [completed(search)]]) {
+    const { result } = await responseStream(open, ...tail);
+    assert.deepEqual(result.toolCalls.map(c => [c.id, c.item, JSON.parse(c.rawArgs).query]), [['ws', search, 'forecast']]);
+  }
+  const anonymous = { ...search, id: undefined };
+  const { result } = await responseStream({ ...open, output_index: undefined },
+    { ...done, output_index: undefined, item: anonymous }, completed(anonymous));
+  assert.deepEqual(result.toolCalls.map(c => JSON.parse(c.rawArgs).query), ['forecast']);
+  const named = await responseStream({ ...open, item: { ...open.item, id: search.id } },
+    { ...done, output_index: undefined, item: anonymous }, completed());
+  assert.deepEqual(named.result.toolCalls.map(c => [c.id, JSON.parse(c.rawArgs).query]), [['ws', 'forecast']]);
+  const other = { ...search, id: 'ws2' };
+  const parallel = await responseStream(open, { ...open, output_index: 1 }, { ...done, output_index: 1, item: other }, done, completed(search, other));
+  assert.deepEqual(parallel.result.toolCalls.map(c => c.item), [search, other]);
+}));
+
+test('Responses recovers a final-only answer ordered after the streamed hosted search', () => withFetch(async () => {
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed' };
+  const message = text => ({ type: 'message', content: [{ type: 'output_text', text }] });
+  const run = (...output) => responseStream({ type: 'response.output_item.added', item: { ...search, status: 'in_progress' } },
+    { type: 'response.output_item.done', item: search }, completed(...output));
+  const answer = message('answer');
+  for (const items of [[search, answer], [message('before'), search, answer]]) {
+    const { result, events } = await run(...items);
+    assert.deepEqual([result.text, result.serverSearchInline, events.filter(e => e.type === 'assistant_delta').map(e => e.text)], ['answer', true, ['answer']]);
+  }
+  for (const items of [[answer, search], [{ ...search, id: 'other' }, answer], [answer]]) {
+    const { result } = await run(...items);
+    assert.deepEqual([result.text, result.serverSearchInline], ['', undefined]);
+  }
+}));
+
+test('a Responses gateway that streams nothing, or not the end: the rest is taken from the last event', () => withFetch(async () => {
+  const said = (...content) => ({ type: 'message', id: 'm', content });
+  const words = text => ({ type: 'output_text', text }), delta = piece => ({ type: 'response.output_text.delta', delta: piece });
+  const run = async (...events) => { const r = await runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events) }] }); return { ...r.result, shown: r.events.filter(e => e.type === 'assistant_delta').map(e => e.text) }; };
+  let r = await run(completed(said(words('你'), words('好')), fnItem(1, GOOD_ARGS)));
+  assert.deepEqual([r.text, r.shown, r.finishReason, r.toolCalls], ['你好', ['你好'], 'stop', [{ id: 'call_1', name: 'todo_write', rawArgs: GOOD_ARGS }]]);
+  r = await run(delta('你'), completed(said(words('你好'))));
+  assert.deepEqual([r.text, r.shown], ['你好', ['你', '好']]);
+  r = await run(completed(said({ type: 'refusal', refusal: '不能' })));
+  assert.deepEqual([r.text, r.finishReason], ['不能', 'content_filter']);
+  // a call that was opened, and whose arguments come only at the end
+  r = await run(fnAdded(1, ''), completed(fnItem(1, GOOD_ARGS)));
+  assert.deepEqual(r.toolCalls.map(call => [call.id, call.rawArgs]), [['call_1', GOOD_ARGS]]);
+  // a search by the service was streamed: words that only the end has may have come before it, so it goes back to the service as before
+  const search = { type: 'web_search_call', id: 'ws' };
+  r = await run({ type: 'response.output_item.added', item: search }, { type: 'response.output_item.done', item: search }, completed(said(words('搜一下')), search));
+  assert.deepEqual([r.text, r.serverSearchInline, r.toolCalls.map(call => call.serverSide)], ['', undefined, [true]]);
+  r = await run({ type: 'response.output_item.added', item: search }, delta('Do this'), completed(search, said(words('Do this only on a copy.'))));
+  assert.deepEqual([r.text, r.shown, r.serverSearchInline], ['Do this only on a copy.', ['Do this', ' only on a copy.'], true]);
+  // what has been streamed is not said twice, whatever the last event makes of it
+  for (const last of [completed(said(words('你好'))), completed(said(words('你'))), completed(said(words(' 你好 '))), completed()]) {
+    r = await run(delta('你'), delta('好'), fnAdded(1, ''), fnDelta(1, GOOD_ARGS), last.response.output.length ? completed(...last.response.output, { ...fnItem(9, HOLE_ARGS) }) : last);
+    assert.deepEqual([r.text, r.shown, r.toolCalls.map(call => call.rawArgs)], ['你好', ['你', '好'], [GOOD_ARGS]]);
+  }
+}));
+
+test('late explicit Chat IDs settle provisional indices before arguments are assigned', () => withFetch(async () => {
+  const wait = '{"runIds":["A"],"timeoutMs":0}', read = '{"path":"note.txt"}';
+  for (const tail of [[tc(0, 'b', 'wait_agents'), tc(1, 'a', undefined, read)], [tc(1, 'a'), tc(0, 'b', 'wait_agents'), tc(1, undefined, undefined, read)]]) {
+    const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(tc(undefined, 'a', 'file_read'), tc(0, undefined, undefined, wait), ...tail, '[DONE]') }] });
+    assert.deepEqual(result.toolCalls.map(c => [c.id, c.name, c.rawArgs]), [['a', 'file_read', read], ['b', 'wait_agents', wait]]);
+  }
+  const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(tc(undefined, 'a', 'file_read'), tc(0, undefined, undefined, '{"path":'), tc(undefined, 'a', undefined, '"note.txt"}'), '[DONE]') }] });
+  assert.equal(result.toolCalls[0].rawArgs, read);
+  const mixed = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(tc(undefined, 'a', 'file_read'), tc(0, undefined, undefined, '{"path":"'), tc(undefined, 'a', undefined, 'note'), tc(0, undefined, undefined, '.txt"}'), tc(0, 'a'), '[DONE]') }] });
+  assert.equal(mixed.result.toolCalls[0].rawArgs, read);
+}));
+
+test('a call whose first piece has no index gets the arguments that come with one', () => withFetch(async () => {
+  const calls = async (...pieces) => (await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(...pieces, '[DONE]') }] })).result.toolCalls.map(call => [call.id, call.rawArgs]);
+  const open = id => tc(undefined, id, 'wait_agents'), rest = (index, args) => tc(index, undefined, undefined, args);
+  assert.deepEqual(await calls(open('a'), rest(0, '{"runIds":["A"],'), rest(0, '"timeoutMs":0}')), [['a', '{"runIds":["A"],"timeoutMs":0}']]);
+  assert.deepEqual(await calls(open('a'), rest(0, '{"n":1}'), open('b'), rest(1, '{"n":2}')), [['a', '{"n":1}'], ['b', '{"n":2}']]);
+  assert.deepEqual(await calls(open('a'), rest(1, '{"n":2}'), tc(1, 'b', 'wait_agents')), [['a', '{}'], ['b', '{"n":2}']], 'the place counts, not who still waits');
+  for (const order of [[0, 1], [1, 0]]) assert.deepEqual(await calls(open('a'), open('b'), ...order.map(n => rest(n, `{"n":${n + 1}}`))), [['a', '{"n":1}'], ['b', '{"n":2}']]);
+}));
+
 test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSON 认得出', () => withFetch(async () => {
   for (const [body, name] of [[CHAT_BODY, 'chat'], [RESP_BODY, 'responses']]) {
     const empty = await runCase({ body, steps: [{ sse: ': keepalive\n\n' }] });
@@ -582,6 +1155,9 @@ test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSO
   assert.equal(srv.providerCallIsTransient(cut.result), false, '已经吐过字:不重放');
   const thought = await runCase({ body: CHAT_BODY, steps: [{ sse: sse({ choices: [{ delta: { reasoning_content: '想' } }] }, { error: { type: 'rate_limit_exceeded', message: 'slow' } }) }] });
   assert.equal(srv.providerCallIsTransient(thought.result), false, '思考已经显示:不重放');
+  // A search by the service only reads. It broke before the first word, so the request goes out again by itself; a turn that ends there would search again, too.
+  const searched = await runCase({ body: RESP_BODY, steps: [{ sse: sse(...['added', 'done'].map(state => ({ type: 'response.output_item.' + state, item: { type: 'web_search_call', id: 'ws', status: 'completed' } })), { type: 'error', code: 'server_error', message: 'x' }) }] });
+  assert.deepEqual([searched.result.toolCalls.map(call => call.serverSide), srv.providerCallIsTransient(searched.result)], [[true], true]);
   const html = '<!DOCTYPE html><html><body>portal</body></html>';
   for (const step of [{ status: 200, text: html, headers: { 'content-type': 'text/html; charset=utf-8' } }, { status: 200, text: html, headers: { 'content-type': 'text/plain' } }]) {
     const page = await runCase({ body: CHAT_BODY, steps: [step] });

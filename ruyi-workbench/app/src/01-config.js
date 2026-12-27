@@ -317,9 +317,7 @@ function defaultConfig() {
     sessionSearchIndexV1: true,
     sessionSearchIndexPausedV1: false,
     semanticRetrievalV1: true,
-    // M3-2: 工作数据加密（默认关）。开启后新写入的受管记录写成 WorkDataCrypto v2 容器；关闭时
-    // 落盘字节与既有实现完全一致。它只跟随数据根的实际状态：3.1.0 起不再接受新的启用（155 号文拍板 1），
-    // 已加密的数据根照常可用，也可以转回明文；通用配置补丁一律改不了它（06k）。
+    // 保留工作数据加密标记。启动前要看它（01v DataSigns），打开之后总是 false（01z mode）；设置补丁改不了它（06k）。
     workDataEncryptionV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
@@ -2335,7 +2333,7 @@ function configRecoveryCredentialChoice(raw, lastChoice, hasNonemptyVault) {
 // 做法是一个「CLI 路径暂按开机视图」的作用域(10 runSessionTurn 在探测未落定时开、判出走 CLI 引擎或 provider 回合发出第一次
 // 模型请求时关;关是改共享令牌,作用域里起跑的后台任务也一并跟着关)。作用域内的 readConfig 不等探测:claudePath / kimiPath
 // 先按开机视图(用户手填的路径原样;自动探测的那一格暂为空),其余字段与正常读逐字节相同 —— 回合入口一路上那些只看
-// workDataEncryptionV1 之类字段的读(会话写盘的加密判定、记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
+// 别的字段的读(记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
 // 探测落定后下一次读自然换新。显式参数优先于作用域:readConfig({ cliPaths: 'wait' }) 在作用域内也照旧等(要按 CLI 路径做
 // 决定的那几处,如 02 createSession 的「上一次用的 CLI」);readConfig({ cliPaths: 'provisional' }) 在作用域外也不等。
 // 不传参数且不在作用域内(所有既有调用点)= 修前行为:开机期间等首批探测落定。

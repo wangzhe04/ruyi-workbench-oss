@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 198,
-    "providedSymbols": 6144,
-    "requiredSymbols": 6235,
-    "edges": 1388,
+    "modules": 200,
+    "providedSymbols": 6135,
+    "requiredSymbols": 6263,
+    "edges": 1411,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -1613,128 +1613,37 @@
       ]
     },
     {
-      "file": "01n-work-data-crypto.js",
+      "file": "01p-work-data-store.js",
       "order": 18,
       "layer": "foundation",
-      "note": "M3-1: versioned work-data envelope v2 with purpose-isolated HKDF keys and schema/scope/seq AAD binding; pure module, never creates or persists a key",
+      "note": "whole-file storage preserves plain bytes, handles damaged files and refuses encrypted data",
       "provides": [
-        "WorkDataCrypto"
-      ],
-      "requires": [
-        {
-          "provider": "01h-privacy-core.js",
-          "symbol": "PrivacyCore",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "01o-work-data-keys.js",
-      "order": 19,
-      "layer": "foundation",
-      "note": "M3-2: independent DPAPI-wrapped work-data master key; created only by an explicit enable flow, never by a read or write",
-      "provides": [
-        "WorkDataKeyRewrap",
-        "WorkDataKeys"
+        "WorkDataStore"
       ],
       "requires": []
     },
     {
-      "file": "01r-work-data-chunks.js",
-      "order": 20,
-      "layer": "foundation",
-      "note": "M3-2: opt-in authenticated manifest and bounded UTF-8 chunks for large managed text records",
-      "provides": [
-        "WorkDataChunks"
-      ],
-      "requires": [
-        {
-          "provider": "01n-work-data-crypto.js",
-          "symbol": "WorkDataCrypto",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "01p-work-data-store.js",
-      "order": 21,
-      "layer": "foundation",
-      "note": "M3-2: managed whole-record store (plain JSON when disabled, WorkDataCrypto v2 container when enabled); the key set and atomic writer are injected by the caller so it stays outside the dependency cycle",
-      "provides": [
-        "WorkDataStore"
-      ],
-      "requires": [
-        {
-          "provider": "01n-work-data-crypto.js",
-          "symbol": "WorkDataCrypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01r-work-data-chunks.js",
-          "symbol": "WorkDataChunks",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
       "file": "01q-work-data-records.js",
-      "order": 22,
+      "order": 19,
       "layer": "foundation",
-      "note": "M3-2: frozen v2 session records and fixed-purpose auxiliary journal rows with authenticated physical ordinals; chunked large rows reuse WorkDataChunks",
+      "note": "detect encrypted rows, including incomplete ones",
       "provides": [
         "WorkDataRecords"
       ],
-      "requires": [
-        {
-          "provider": "01n-work-data-crypto.js",
-          "symbol": "WorkDataCrypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01r-work-data-chunks.js",
-          "symbol": "WorkDataChunks",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
+      "requires": []
     },
     {
       "file": "01s-work-data-journals.js",
-      "order": 23,
+      "order": 20,
       "layer": "foundation",
-      "note": "M3-2: shared NDJSON file owner for authenticated ordinal scanning, logical windows, short operation leases and failed-append recovery; domain policy and writer chains stay with their owners",
+      "note": "shared NDJSON file owner: whole rows, logical windows, half last rows and failed appends; domain policy and writer chains stay with their owners",
       "provides": [
         "WorkDataJournals"
       ],
       "requires": [
         {
-          "provider": "01p-work-data-store.js",
-          "symbol": "WorkDataStore",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "01q-work-data-records.js",
           "symbol": "WorkDataRecords",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01r-work-data-chunks.js",
-          "symbol": "WorkDataChunks",
           "kinds": [
             "read"
           ]
@@ -1743,7 +1652,7 @@
     },
     {
       "file": "01v-data-signs.js",
-      "order": 24,
+      "order": 21,
       "layer": "foundation",
       "note": "3.3: a look at the data folder before anything opens it; signs of the withdrawn encryption; reads only",
       "provides": [
@@ -1753,7 +1662,7 @@
     },
     {
       "file": "01v-work-data-manifest.js",
-      "order": 25,
+      "order": 22,
       "layer": "foundation",
       "note": "M3-3: exact previous-byte authority manifest and isolated shadow directory IO; platform publication and complete migration remain lifecycle responsibilities",
       "provides": [
@@ -1763,7 +1672,7 @@
     },
     {
       "file": "01z-work-data-root-authority.js",
-      "order": 26,
+      "order": 23,
       "layer": "foundation",
       "note": "M3-3: owned once-per-process active generation and manifest mode authority; reserved namespace guards through boot hooks",
       "provides": [
@@ -1830,7 +1739,7 @@
     },
     {
       "file": "02c-turn-segments.js",
-      "order": 27,
+      "order": 24,
       "layer": "foundation",
       "note": "110-3b: 从 02-session-store.js 搬出回合分段构建器 createTurnSegmentBuilder(纯搬家,零行为变更)",
       "provides": [
@@ -1851,7 +1760,7 @@
     },
     {
       "file": "02d-session-overrides.js",
-      "order": 28,
+      "order": 25,
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出会话级内存覆盖表(sessionEngineRouteOverrides/sessionPermissionModeOverrides/sessionDesktopToolsOverrides)及其归一、读形与应用函数;唯一出边是 01e-permission-modes(PERMISSION_MODES),不进任何环;纯搬家,零行为变更",
       "provides": [
@@ -1929,7 +1838,7 @@
     },
     {
       "file": "02e-session-engine-route.js",
-      "order": 29,
+      "order": 26,
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出会话引擎路由的纯函数(normalizeSessionEngineRoute/sessionEngineRouteFromConfig/inferSessionEngineRoute/configForSessionEngineRoute;123-N2 读写 config 的三件留在 02);零出边,不进任何环;纯搬家,零行为变更",
       "provides": [
@@ -1973,7 +1882,7 @@
     },
     {
       "file": "02f-turn-effect-kinds.js",
-      "order": 30,
+      "order": 27,
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出回合摘要的工具分类表(TURN_SUMMARY_FILE_TOOLS/TURN_SUMMARY_COMMAND_TOOLS/TURN_SUMMARY_KNOWN_TOOLS/ARTIFACT_OUTPUT_PATH_KEYS/ARTIFACT_BRIDGED_WRITE_*/unprefixedBridgedName/isBridgedWriteTool)与不可逆操作账分类(IRREVERSIBLE_NATIVE_KIND/IRREVERSIBLE_BRIDGED_KIND/CLAUDE_IRREVERSIBLE_KIND/IRREVERSIBLE_LEDGER_MAX/irreversibleToolKind/irreversibleDetail);零出边,不进任何环;纯搬家,零行为变更",
       "provides": [
@@ -2008,7 +1917,7 @@
     },
     {
       "file": "02g-command-looks.js",
-      "order": 31,
+      "order": 28,
       "layer": "foundation",
       "note": "3.4 (plan 171): a short, fixed list of commands that only look (git status, Get-Content ...). They take no reservation in the folder and wait for nobody; whatever is not certain is not on the list. No outgoing edges",
       "provides": [
@@ -2018,7 +1927,7 @@
     },
     {
       "file": "02h-command-kinds.js",
-      "order": 32,
+      "order": 29,
       "layer": "foundation",
       "note": "3.4 (plan 171): may a command run beside another one? Git, installing and building take turns; scripts and package.json are read, what cannot be read takes turns. Pure, no outgoing edges; not wired in yet (it needs the undo rules of the next slice)",
       "provides": [
@@ -2028,7 +1937,7 @@
     },
     {
       "file": "02-session-store.js",
-      "order": 33,
+      "order": 30,
       "layer": "foundation",
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志",
       "provides": [
@@ -2073,7 +1982,6 @@
         "SESSION_BRIEF_TITLE_CHARS",
         "SESSION_DELETE_SETTLE_TIMEOUT_MS",
         "SESSION_DELETE_TOMBSTONE_MAX",
-        "SESSION_HEAD_ADAPTER_SCHEMA",
         "SESSION_HEAD_READ_RETRIES",
         "SESSION_HEAD_TRANSIENT",
         "SESSION_HELD",
@@ -2120,7 +2028,6 @@
         "WORKSPACE_BASELINE_SKIP_DIRS",
         "appendIntervention",
         "appendMissionChangeRecord",
-        "appendProtectedSessionJournal",
         "applyMissionUpdate",
         "applySessionMetaPatch",
         "applySessionTitleOverride",
@@ -2158,7 +2065,6 @@
         "createSession",
         "createSessionFullTextSource",
         "danglingTurnState",
-        "decodeSessionJournalText",
         "deleteSession",
         "demoteSessionBodyRecord",
         "detectDanglingTurn",
@@ -2167,7 +2073,6 @@
         "dropInterventionSessionState",
         "dropSessionBodyState",
         "dropSessionNotesFrom",
-        "encodeSessionJournalReplacement",
         "ensureSessionV1Backup",
         "evaluateMissionCheck",
         "evictSessionBodyStateOverflow",
@@ -2177,6 +2082,9 @@
         "foldInterventionJournalText",
         "foldMissionChangeJournalText",
         "foldTurnSummaries",
+        "folderProbe",
+        "folderSilent",
+        "foldersAsked",
         "followupAcceptanceCriterion",
         "forgetSessionRows",
         "healStalePendingSegments",
@@ -2223,15 +2131,11 @@
         "journalKeepUndone",
         "journalNextEntrySeq",
         "journalPhysicalTarget",
-        "journalPreflightIndex",
         "journalPreflightMutation",
-        "journalPruneSealedIndex",
         "journalReadBefore",
         "journalReadHistory",
         "journalReadIndex",
         "journalReadIndexForWrite",
-        "journalReadRetentionIndex",
-        "journalReclaimRetired",
         "journalRecord",
         "journalRecordMany",
         "journalRecordManyContents",
@@ -2240,14 +2144,7 @@
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
         "journalResolveTurnSeq",
-        "journalResumeRetirements",
-        "journalRetentionAssert",
-        "journalRetentionAuthenticate",
         "journalRetentionDeferred",
-        "journalRetentionStat",
-        "journalRetireSealed",
-        "journalRetirementFiles",
-        "journalRetirementName",
         "journalRevertChains",
         "journalRevertLogPath",
         "journalRevertLogPrune",
@@ -2344,6 +2241,7 @@
         "parseSessionHeadForIndex",
         "patchMissionContainer",
         "pendingSessionIndex",
+        "plainSessionJournalText",
         "planSessionBodyAppend",
         "providerHistoryToolCalls",
         "readCommittedSessionMessageTail",
@@ -2385,7 +2283,6 @@
         "repairMissionChangeTornTail",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
-        "repairSealedSessionJournalTail",
         "reserveWorkspaceJournalFiles",
         "restoreLostSessions",
         "retireSessionV1Backup",
@@ -2403,18 +2300,13 @@
         "sealedFileOnly",
         "sealedFilesIn",
         "sealedFilesTold",
-        "sealedNoteLasts",
         "secondFolderName",
         "secondRows",
         "serializeSessionBody",
-        "sessionArtifactCredential",
-        "sessionArtifactStamp",
-        "sessionArtifactStore",
         "sessionAssociatedSaveIsTombstoned",
         "sessionAutoSummary",
         "sessionAutoTitle",
         "sessionBodyAbsentAsEmpty",
-        "sessionBodyCodec",
         "sessionBodyDanglingFromLines",
         "sessionBodyFileStamp",
         "sessionBodyLineCache",
@@ -2427,7 +2319,7 @@
         "sessionBodyRowWitness",
         "sessionBodyStamp",
         "sessionBodyState",
-        "sessionBodyWriteText",
+        "sessionBodyText",
         "sessionBriefOf",
         "sessionDeleteTombstones",
         "sessionDiskIdsExpectedInIndex",
@@ -2465,11 +2357,10 @@
         "sessionIndexRetireSeq",
         "sessionIndexStore",
         "sessionIndexWriteSeq",
-        "sessionJournalAppendState",
-        "sessionJournalAppendStates",
-        "sessionJournalFailure",
         "sessionJournalRecordCandidate",
         "sessionJournalStamp",
+        "sessionJournalStamps",
+        "sessionJournalWritable",
         "sessionKind",
         "sessionLastKnownRow",
         "sessionLegacyAutoTitle",
@@ -2546,7 +2437,6 @@
         "waitMissionTurnSettled",
         "watchTurnFiles",
         "whileSessionHeld",
-        "withJournalArtifactOperation",
         "withJournalWriteLock",
         "withLiveChoices",
         "withMissionContainerLock",
@@ -2554,7 +2444,6 @@
         "withSessionMutateLock",
         "wordsWereNotRead",
         "wordsWereRead",
-        "workDataKeys",
         "worksInBackground",
         "worksInFolders",
         "worksInSecond",
@@ -2811,13 +2700,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "DurableJsonStore",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "endProvisionalCliPaths",
           "kinds": [
             "call"
@@ -2964,20 +2846,6 @@
           ]
         },
         {
-          "provider": "01j-local-crypto.js",
-          "symbol": "LocalSecretCrypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01o-work-data-keys.js",
-          "symbol": "WorkDataKeys",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "01p-work-data-store.js",
           "symbol": "WorkDataStore",
           "kinds": [
@@ -2987,13 +2855,6 @@
         {
           "provider": "01q-work-data-records.js",
           "symbol": "WorkDataRecords",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01r-work-data-chunks.js",
-          "symbol": "WorkDataChunks",
           "kinds": [
             "read"
           ]
@@ -3422,7 +3283,7 @@
     },
     {
       "file": "03a-attachment-text.js",
-      "order": 34,
+      "order": 31,
       "layer": "foundation",
       "note": "Words of an attached file in its record: the beginning, cut at a line, and how long the whole is",
       "provides": [
@@ -3433,7 +3294,7 @@
     },
     {
       "file": "03-bridge-guard.js",
-      "order": 35,
+      "order": 32,
       "layer": "foundation",
       "note": "桥接写族覆盖审计/工作区护栏",
       "provides": [
@@ -3966,7 +3827,7 @@
     },
     {
       "file": "03a-privacy-gateway.js",
-      "order": 36,
+      "order": 33,
       "layer": "foundation",
       "note": "81-P2: scoped bidirectional privacy gateway",
       "provides": [
@@ -3998,7 +3859,7 @@
     },
     {
       "file": "03aa-thread-workspace.js",
-      "order": 37,
+      "order": 34,
       "layer": "unclassified",
       "note": "Explicit ordinary-thread workspace membership and bounded native file-operation receipts",
       "provides": [
@@ -4016,7 +3877,7 @@
     },
     {
       "file": "03ab-second-folder.js",
-      "order": 38,
+      "order": 35,
       "layer": "unclassified",
       "note": "3.4 (plan 171): the second folder of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)",
       "provides": [
@@ -4216,7 +4077,7 @@
     },
     {
       "file": "03b-privacy-local-drive.js",
-      "order": 39,
+      "order": 36,
       "layer": "foundation",
       "note": "隐私本地接收方盘类型固定行查询;无引用/off不启动",
       "provides": [
@@ -4226,7 +4087,7 @@
     },
     {
       "file": "03c-component-rules.js",
-      "order": 40,
+      "order": 37,
       "layer": "foundation",
       "note": "3.2(155 号文 §4.3): 组件在登记里声明的规矩只在这里读 —— 存不存用户的文字、会不会外传、需要的工作台版本与约定版本、程序与模型的许可；没写按「会存、可能外传」算；零出边",
       "provides": [
@@ -4237,7 +4098,7 @@
     },
     {
       "file": "03d-component-words.js",
-      "order": 41,
+      "order": 38,
       "layer": "foundation",
       "note": "3.4: 组件在登记里带来的三样只在这里读 —— 叫它的词(首轮带哪些工具)、最多三条短规则、申请按只读对待的工具；没写就用内置的那份；零出边",
       "provides": [
@@ -4247,7 +4108,7 @@
     },
     {
       "file": "04-visual-pipeline.js",
-      "order": 42,
+      "order": 39,
       "layer": "foundation",
       "note": "第104波：Provider 附件与桌面截图视觉历史管线（隔离命名空间）",
       "provides": [
@@ -4258,7 +4119,7 @@
     },
     {
       "file": "03c-model-dispatch-context.js",
-      "order": 43,
+      "order": 40,
       "layer": "foundation",
       "note": "Original owner prepare/assert callback context for final model IO only; no authority, persistence, IO or timers",
       "provides": [
@@ -4268,7 +4129,7 @@
     },
     {
       "file": "04l-mcp-protocol.js",
-      "order": 44,
+      "order": 41,
       "layer": "foundation",
       "note": "3.3(155 号文 EXT-16): MCP 的两种说法(握手＋会话 / 2026-07-28 每次请求自带说明)与怎么认出服务器会哪一种;零出边,两个客户端在 04",
       "provides": [
@@ -4278,7 +4139,7 @@
     },
     {
       "file": "04n-component-tools.js",
-      "order": 45,
+      "order": 42,
       "layer": "foundation",
       "note": "3.5: the last list of tools of every component of the toolbox (04 KeptToolLists), used in a turn that begins while the component is still starting; names, descriptions, schemas and role marks only, bound to the program that gave them; no outgoing edges",
       "provides": [
@@ -4288,7 +4149,7 @@
     },
     {
       "file": "04m-question-form.js",
-      "order": 46,
+      "order": 43,
       "layer": "foundation",
       "note": "3.3(155 号文 EXT-16 第二步): 别人(Kimi Code、连接器)要用户填的表和要打开的网址 → 窗口里的题,答案 → 值;连接器那边的三道保护也在这里;零出边",
       "provides": [
@@ -4298,7 +4159,7 @@
     },
     {
       "file": "04-permission-runtime.js",
-      "order": 47,
+      "order": 44,
       "layer": "foundation",
       "note": "pendingPermissions/plan 批准/原生权限请求",
       "provides": [
@@ -4375,7 +4236,6 @@
         "appendLiveTail",
         "assertSessionExecutionOwner",
         "auditLogContext",
-        "auditLogEnabled",
         "auditLogError",
         "auditLogFailureOverflow",
         "auditLogFailures",
@@ -4515,12 +4375,12 @@
         "promptDeadlineIsReal",
         "promptWaitMs",
         "questionNeedsCard",
+        "questionPicture",
         "readLogTailSnapshot",
         "readWorkbenchLogFile",
         "reconcileMcpEntryFingerprint",
         "recordSessionExecutionOwner",
         "recordThreadResource",
-        "recoverWorkbenchAudit",
         "redact",
         "registerSessionExecutionChild",
         "registerUserQuestion",
@@ -4766,13 +4626,6 @@
           ]
         },
         {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "00b-ruyi-names.js",
           "symbol": "isRuyiMcpServerId",
           "kinds": [
@@ -4830,13 +4683,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "atomicWriteJson",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "bridgedEnvKeyStripped",
           "kinds": [
             "call"
@@ -4865,28 +4711,7 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "configDegraded",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "configMutateChain",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "configReadGeneration",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "configWriteChain",
           "kinds": [
             "read"
           ]
@@ -4949,13 +4774,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "normalizeConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -4994,13 +4812,6 @@
           "symbol": "agentCliRetired",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "01h-privacy-core.js",
-          "symbol": "PrivacyCore",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -5189,7 +5000,7 @@
     },
     {
       "file": "04-desktop-shell.js",
-      "order": 48,
+      "order": 45,
       "layer": "foundation",
       "note": "第104波：Windows 进程执行、原生选择器与 Explorer reveal（隔离命名空间）",
       "provides": [
@@ -5298,7 +5109,7 @@
     },
     {
       "file": "04f-toolbox-services.js",
-      "order": 49,
+      "order": 46,
       "layer": "foundation",
       "note": "ruyi-toolbox 服务类组件：拉起／探活／接成能力端点／回收（登记读取与 MCP 并入住 04）",
       "provides": [
@@ -5523,7 +5334,7 @@
     },
     {
       "file": "04h-provider-http.js",
-      "order": 50,
+      "order": 47,
       "layer": "foundation",
       "note": "架构还债批 2·A:OpenAI 兼容服务商 HTTP 原语的唯一住处(端点 URL 归一化/请求头/非流式 POST/瞬时错误重试骨架;自 05/06/07/08/09/10 纯搬家,零出边故不进任何环)",
       "provides": [
@@ -5584,7 +5395,7 @@
     },
     {
       "file": "04ha-provider-history-fit.js",
-      "order": 51,
+      "order": 48,
       "layer": "unclassified",
       "note": "同一条线程在几家服务商、三种线协议之间来回切时的历史适配:别家的签名/思考/编号不外带(fitHistoryRows),按 400 报文改写请求体里的历史并按端点+模型记住(retryWithFittedHistory),报文不说原因时逐级退让到文字(retryVagueRefusal);被 04i 两个文件与 07 / 08 / 09 引用,零出边",
       "provides": [
@@ -5636,7 +5447,7 @@
     },
     {
       "file": "04i-provider-anthropic.js",
-      "order": 52,
+      "order": 49,
       "layer": "foundation",
       "note": "58 号方案批 2: Anthropic Messages 线协议(apiStyle:anthropic)的编解码纯函数——端点/鉴权头(x-api-key/Bearer/auto)、chat 形历史→Messages(system-reminder 折叠、tool_result 合并与排序、角色交替、图片)、自适应思考与 output_config.effort、非流式与流式解码(思考块+签名收进 providerBlocks,只回放最后一条 user 之后那段)、用量归一(input+cache_read+cache_creation)、400 兼容重打(签名失配去思考块、网关不认的参数去掉);只引用 04h,makeId/redact/配对自愈由 04i-provider-wire 的登记表胶水注入,不进任何环",
       "provides": [
@@ -5734,7 +5545,7 @@
     },
     {
       "file": "04i-provider-wire.js",
-      "order": 53,
+      "order": 50,
       "layer": "foundation",
       "note": "58 号方案批 1: 服务商线协议登记表 PROVIDER_WIRE_PROTOCOLS(chat/responses 的端点、请求头、请求体编码、推理强度、工具、流式/非流式解码、用量归一、落历史字段)与唯一的协议值归一 normalizeProviderApiStyle/providerWireProtocol;Responses 翻译(toResponsesContent/buildResponsesInputItems/toResponsesTools/responsesHistoryWithCompleteToolPairs)自 07、推理强度(PROVIDER_REASONING_EFFORTS/providerReasoningEffort/applyProviderReasoningEffort)自 05 纯搬家;只引用 04h,环内工具经 ProviderWireHooks 由 07 延迟绑定,不进任何环",
       "provides": [
@@ -5806,6 +5617,7 @@
         "responsesInstructions",
         "responsesNativeMedia",
         "responsesOutputText",
+        "responsesReasoningText",
         "responsesRefusalText",
         "retryWithBuiltInTools",
         "retryWithFewerTools",
@@ -6037,7 +5849,7 @@
     },
     {
       "file": "04j-hanzi-pinyin.js",
-      "order": 54,
+      "order": 51,
       "layer": "foundation",
       "note": "59 号文 §6(语音词库第二步):汉字 → 普通话读音(不带声调)的离线小表 —— Unicode Unihan(kMandarin 主读音 + kXHC1983 其余现代读音,Unicode License v3,THIRD-PARTY-NOTICES §4)经 dev-harness/hanzi-pinyin-generate.js 生成的生成物,不手改;冻结对象 HanziPinyin(readings),零出边、不进任何环",
       "provides": [
@@ -6047,7 +5859,7 @@
     },
     {
       "file": "04j-voice-lexicon.js",
-      "order": 55,
+      "order": 52,
       "layer": "foundation",
       "note": "59 号文(语音词库第一步):个人词 + 原厂常用词表的纯函数内核 —— 词条形状与清洗、设置页文本读写、按这一句挑词、给句尾改错 <glossary> / 整段识别 prompt / 实时识别热词各出一份形状;冻结对象 VoiceLexicon,零出边、不进任何环(同 11b 模具);落盘住 05、路由住 13b",
       "provides": [
@@ -6057,7 +5869,7 @@
     },
     {
       "file": "04j-voice-learn.js",
-      "order": 56,
+      "order": 53,
       "layer": "foundation",
       "note": "59 号文 §6(语音词库第二步):从用户手改里学词的纯函数内核 —— 机器写的几句在发出去的字里定位与对齐、抽改动、读音像不像(拼音/辅音骨架/字母)、人名单字改动拼窗口、打字里抽专名英文词、请改字大模型复核的提示词与回体校验、落进词库(攒次数、先验、纠、墓碑、腾位置);冻结对象 VoiceLearn,只读 04j 的 VoiceLexicon 与 HanziPinyin(二者零出边),不进任何环;路由住 13b",
       "provides": [
@@ -6082,7 +5894,7 @@
     },
     {
       "file": "04ja-hyperlink-modules.js",
-      "order": 57,
+      "order": 54,
       "layer": "unclassified",
       "note": "HyperLink core: the table of modules, the checks of a third-party declaration, tool roles and general file kinds. Names no module",
       "provides": [
@@ -6122,7 +5934,7 @@
     },
     {
       "file": "04jb-hyperlink-index.js",
-      "order": 58,
+      "order": 55,
       "layer": "unclassified",
       "note": "Bounded in-memory receipt index with per-query filesystem identity checks",
       "provides": [
@@ -6147,7 +5959,7 @@
     },
     {
       "file": "04jbf-hyperlink-findings.js",
-      "order": 59,
+      "order": 56,
       "layer": "unclassified",
       "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module",
       "provides": [
@@ -6164,8 +5976,50 @@
       ]
     },
     {
+      "file": "04jbm-page-sentences.js",
+      "order": 57,
+      "layer": "unclassified",
+      "note": "Which part of a message is the person's own, for the names of works: knows the sentences that the page of works writes into the message box, in both languages. Pure, needs no other module",
+      "provides": [
+        "PageSentences"
+      ],
+      "requires": []
+    },
+    {
+      "file": "04jbn-hyperlink-names.js",
+      "order": 58,
+      "layer": "unclassified",
+      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names",
+      "provides": [
+        "HyperLinkNames"
+      ],
+      "requires": [
+        {
+          "provider": "04ja-hyperlink-modules.js",
+          "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbm-page-sentences.js",
+          "symbol": "PageSentences",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jc-hyperlink-receipts.js",
-      "order": 60,
+      "order": 59,
       "layer": "unclassified",
       "note": "HyperLink core: the ledger of one project, the shape of a receipt and what every module does by default",
       "provides": [
@@ -6240,7 +6094,7 @@
     },
     {
       "file": "04jd-hyperlink-tasks.js",
-      "order": 61,
+      "order": 60,
       "layer": "unclassified",
       "note": "HyperLink core: task words, queue field, submission slots, the shared graphics card and waiting that can be stopped",
       "provides": [
@@ -6265,7 +6119,7 @@
     },
     {
       "file": "04je-hyperlink-files.js",
-      "order": 62,
+      "order": 61,
       "layer": "unclassified",
       "note": "HyperLink core: from a reference back to a checked local file, in a studio or by digest in the project",
       "provides": [
@@ -6304,7 +6158,7 @@
     },
     {
       "file": "04jf-hyperlink-timeline.js",
-      "order": 63,
+      "order": 62,
       "layer": "unclassified",
       "note": "HyperLink core: references, one project clock, the dependency graph and the general shelf",
       "provides": [
@@ -6326,6 +6180,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6336,7 +6197,7 @@
     },
     {
       "file": "04jg-hyperlink-tickets.js",
-      "order": 64,
+      "order": 63,
       "layer": "unclassified",
       "note": "HyperLink core: plans in bounded steps. Budget counters, one-time tickets and an immutable journal per plan",
       "provides": [
@@ -6375,7 +6236,7 @@
     },
     {
       "file": "04jh-hyperlink-threads.js",
-      "order": 65,
+      "order": 64,
       "layer": "unclassified",
       "note": "HyperLink core: which thread waits for which job and what it got since its last turn. Memory of this process only",
       "provides": [
@@ -6385,7 +6246,7 @@
     },
     {
       "file": "04js-motion-policy.js",
-      "order": 66,
+      "order": 65,
       "layer": "unclassified",
       "note": "Typed bounds for Motion 2 audition, biomechanics, object and space requests",
       "provides": [
@@ -6395,7 +6256,7 @@
     },
     {
       "file": "04jsa-motion-timing.js",
-      "order": 67,
+      "order": 66,
       "layer": "unclassified",
       "note": "Validate bounded source timing and separate read-only advice from committed edits",
       "provides": [
@@ -6413,7 +6274,7 @@
     },
     {
       "file": "04jss-motion-phases.js",
-      "order": 68,
+      "order": 67,
       "layer": "unclassified",
       "note": "Verify absolute phase windows, contact events, measurements and source-specific constraints",
       "provides": [
@@ -6438,7 +6299,7 @@
     },
     {
       "file": "04jt-motion-assessment.js",
-      "order": 69,
+      "order": 68,
       "layer": "unclassified",
       "note": "Reconcile Motion 2 human pose, swept volumes, and CPU audition evidence",
       "provides": [
@@ -6470,13 +6331,21 @@
     },
     {
       "file": "04ju-hyperlink-catalog.js",
-      "order": 70,
+      "order": 69,
       "layer": "unclassified",
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks",
       "provides": [
-        "createHyperLinkCatalog"
+        "createHyperLinkCatalog",
+        "hyperlinkLabels"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "fsp",
@@ -6506,6 +6375,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6515,6 +6391,66 @@
         {
           "provider": "04jf-hyperlink-timeline.js",
           "symbol": "HyperLinkTimeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jh-hyperlink-threads.js",
+          "symbol": "HyperLinkThreads",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04jub-hyperlink-shelf.js",
+      "order": 70,
+      "layer": "unclassified",
+      "note": "What the page of works shows beside finished files: work in progress, what failed, and the small pictures it has drawn",
+      "provides": [
+        "HyperLinkShelf"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "atomicWriteJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jc-hyperlink-receipts.js",
+          "symbol": "HyperLinkReceipts",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jh-hyperlink-threads.js",
+          "symbol": "HyperLinkThreads",
           "kinds": [
             "read"
           ]
@@ -6808,8 +6744,26 @@
       ]
     },
     {
-      "file": "04jyz-motion-brief.js",
+      "file": "04jyh-motion-causes.js",
       "order": 81,
+      "layer": "unclassified",
+      "note": "Why a motion job failed, as a code",
+      "provides": [
+        "RuyiMotionCauses"
+      ],
+      "requires": [
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04jyz-motion-brief.js",
+      "order": 82,
       "layer": "unclassified",
       "note": "Motion brief: what a take must show, the next bounded production step and when it is done",
       "provides": [
@@ -6918,7 +6872,7 @@
     },
     {
       "file": "04jz-hyperlink-plans.js",
-      "order": 82,
+      "order": 83,
       "layer": "unclassified",
       "note": "Immutable HyperLink rebuild plans and receipt-based recovery. No tool execution.",
       "provides": [
@@ -6965,7 +6919,7 @@
     },
     {
       "file": "04k-hyperlink.js",
-      "order": 83,
+      "order": 84,
       "layer": "foundation",
       "note": "HyperLink core: submit, wait, resume and stop at any component, receipts, references, choices and downloads",
       "provides": [],
@@ -7209,6 +7163,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -7258,6 +7219,13 @@
           ]
         },
         {
+          "provider": "04jub-hyperlink-shelf.js",
+          "symbol": "HyperLinkShelf",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jw-hyperlink-transfer.js",
           "symbol": "createHyperLinkTransfer",
           "kinds": [
@@ -7289,7 +7257,7 @@
     },
     {
       "file": "04ka-motion-library.js",
-      "order": 84,
+      "order": 85,
       "layer": "unclassified",
       "note": "Motion: the library of takes, joins, patches, rebuild requests and acting drafts. Proposals only",
       "provides": [
@@ -7313,6 +7281,13 @@
         {
           "provider": "04jbf-hyperlink-findings.js",
           "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -7349,7 +7324,7 @@
     },
     {
       "file": "04kb-motion-module.js",
-      "order": 85,
+      "order": 86,
       "layer": "unclassified",
       "note": "Motion: the Motion Engine and the video reference worker as HyperLink modules",
       "provides": [
@@ -7470,6 +7445,13 @@
           ]
         },
         {
+          "provider": "04jyh-motion-causes.js",
+          "symbol": "RuyiMotionCauses",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jyz-motion-brief.js",
           "symbol": "RuyiMotionBrief",
           "kinds": [
@@ -7487,7 +7469,7 @@
     },
     {
       "file": "04kc-media-modules.js",
-      "order": 86,
+      "order": 87,
       "layer": "unclassified",
       "note": "Media: transcripts, registered project files and generated media as HyperLink modules, sound activity and subtitles",
       "provides": [],
@@ -7495,6 +7477,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
           "kinds": [
             "read"
           ]
@@ -7521,6 +7510,20 @@
           ]
         },
         {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -7531,7 +7534,7 @@
     },
     {
       "file": "05a-cli-live-rights.js",
-      "order": 87,
+      "order": 88,
       "layer": "engine",
       "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环",
       "provides": [
@@ -7544,7 +7547,7 @@
     },
     {
       "file": "05b-cli-turn-prep.js",
-      "order": 88,
+      "order": 89,
       "layer": "engine",
       "note": "命令行引擎回合开头:超过阈值先压缩;上一回合没读到的插话带进这条消息",
       "provides": [
@@ -7619,7 +7622,7 @@
     },
     {
       "file": "05-claude-engine.js",
-      "order": 89,
+      "order": 90,
       "layer": "engine",
       "note": "runClaudeTurn/stream-json 解析/spawn 环境/权限桥接线",
       "provides": [
@@ -7904,13 +7907,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
           ]
@@ -8725,6 +8721,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "buildMemoryTurnSection",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "filterMemoryForNativeCli",
           "kinds": [
             "call"
@@ -8832,7 +8835,7 @@
     },
     {
       "file": "06-provider-engine.js",
-      "order": 90,
+      "order": 91,
       "layer": "engine",
       "note": "provider 引擎助手/能力探测/metrics/转录 GC/存储管家/playbooks",
       "provides": [
@@ -8969,6 +8972,7 @@
         "playbookReuseSources",
         "playbookReuseTemplate",
         "playbookTexts",
+        "playbookToolWords",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9188,13 +9192,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
           ]
@@ -9587,6 +9584,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerPostJsonOnce",
           "kinds": [
             "call"
@@ -9609,6 +9613,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "normalizeProviderApiStyle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireContentFiltered",
           "kinds": [
             "call"
           ]
@@ -9649,6 +9660,13 @@
           ]
         },
         {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_ZH",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06d-memory-domain.js",
           "symbol": "buildMemoryCheckPrompt",
           "kinds": [
@@ -9657,14 +9675,14 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryPromptSection",
+          "symbol": "memoryAnswerJson",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "memoryAnswerJson",
+          "symbol": "renderMemoryIndex",
           "kinds": [
             "call"
           ]
@@ -9694,7 +9712,7 @@
     },
     {
       "file": "06b-prompt-registry.js",
-      "order": 91,
+      "order": 92,
       "layer": "engine",
       "note": "第51波51c-b(04 Phase B):提示词外置 i18n registry(PROMPT_PACK_VERSION + PROMPT_ZH 中文包,Phase1 中文版骨架)",
       "provides": [
@@ -9721,7 +9739,7 @@
     },
     {
       "file": "06c-agent-loop-hooks.js",
-      "order": 92,
+      "order": 93,
       "layer": "engine",
       "note": "第75d波 Escapade Harness 小迭代:Agent Loop 只读生命周期钩子、故障隔离与 trace spine",
       "provides": [
@@ -9753,7 +9771,7 @@
     },
     {
       "file": "06da-memory-folders.js",
-      "order": 93,
+      "order": 94,
       "layer": "unclassified",
       "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)",
       "provides": [
@@ -9794,7 +9812,7 @@
     },
     {
       "file": "06h-retrieval-index.js",
-      "order": 94,
+      "order": 95,
       "layer": "engine",
       "note": "113a:离线检索原语(特征哈希向量/TF-IDF/余弦/RRF),记忆召回与会话搜索共用",
       "provides": [
@@ -9815,7 +9833,7 @@
     },
     {
       "file": "06h1-search-words.js",
-      "order": 95,
+      "order": 96,
       "layer": "unclassified",
       "note": "3.3:会话搜索里「包含这些词」的唯一定义",
       "provides": [
@@ -9825,7 +9843,7 @@
     },
     {
       "file": "06h9-semantic-policy.js",
-      "order": 96,
+      "order": 97,
       "layer": "unclassified",
       "note": "147: 来源绑定的统一语义准入策略与私有向量证据",
       "provides": [
@@ -9836,7 +9854,7 @@
     },
     {
       "file": "06hb-semantic-runtime.js",
-      "order": 97,
+      "order": 98,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -9849,7 +9867,7 @@
     },
     {
       "file": "06ha-semantic-retrieval.js",
-      "order": 98,
+      "order": 99,
       "layer": "unclassified",
       "note": "147: 本地语义检索与隔离模型运行时",
       "provides": [
@@ -9877,7 +9895,7 @@
     },
     {
       "file": "06i-steward-core.js",
-      "order": 99,
+      "order": 100,
       "layer": "engine",
       "note": "第116波116a:管家(Steward)引擎侧纯函数与延迟绑定命名空间 StewardHooks(不实现,契约声明)",
       "provides": [
@@ -10139,7 +10157,7 @@
     },
     {
       "file": "06d-memory-domain.js",
-      "order": 100,
+      "order": 101,
       "layer": "engine",
       "note": "第104波：跨会话记忆、提议、关系图与检索",
       "provides": [
@@ -10240,7 +10258,6 @@
         "memoryApplySupersessions",
         "memoryAutoGlobalAllowed",
         "memoryBatchItemKey",
-        "memoryBodyAuthority",
         "memoryBodyIsWorkDataError",
         "memoryBodyScope",
         "memoryBodyStore",
@@ -10297,7 +10314,6 @@
         "memoryRecallCorpusCache",
         "memoryRecallLimit",
         "memoryRecentUserTexts",
-        "memoryRegistryShared",
         "memoryRelationChains",
         "memoryRelationsFile",
         "memoryRelationsStore",
@@ -10367,6 +10383,7 @@
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
+        "renderMemoryIndex",
         "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
         "resolveMemoryPreflight",
@@ -10506,6 +10523,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "tildePath",
           "kinds": [
             "call"
@@ -10514,13 +10538,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
           ]
@@ -10649,6 +10666,20 @@
           "symbol": "WorkDataStore",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderProbe",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -10964,7 +10995,7 @@
     },
     {
       "file": "06hc-memory-semantic.js",
-      "order": 101,
+      "order": 102,
       "layer": "unclassified",
       "note": "147: 已授权记忆候选的本地语义重排",
       "provides": [
@@ -11050,13 +11081,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "loadMemoryRegistry",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "memoryBodyAuthority",
           "kinds": [
             "call"
           ]
@@ -11185,7 +11209,7 @@
     },
     {
       "file": "06e-mission-domain.js",
-      "order": 102,
+      "order": 103,
       "layer": "engine",
       "note": "第104波：Mission 提示摘要与 until-done 驱动",
       "provides": [
@@ -11305,7 +11329,7 @@
     },
     {
       "file": "06f-autonomy-grants.js",
-      "order": 103,
+      "order": 104,
       "layer": "engine",
       "note": "第104波：自治授权签发、消费、撤销与预检",
       "provides": [
@@ -11431,7 +11455,7 @@
     },
     {
       "file": "06g-resource-leases.js",
-      "order": 104,
+      "order": 105,
       "layer": "engine",
       "note": "第104波：Agent 资源归一化、冲突检测与租约",
       "provides": [
@@ -11448,6 +11472,7 @@
         "COMMAND_STORED_MAX",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "FILE_STORE_TOOLS",
+        "FOLDER_WAIT_MS",
         "NAMED_BY_WORD",
         "NATIVE_READERS_MAX",
         "NATIVE_READ_FILES_MAX",
@@ -11481,6 +11506,7 @@
         "endsBeside",
         "fileState",
         "filesInNote",
+        "folderAnswers",
         "folderNote",
         "gitHomes",
         "goesFirst",
@@ -11649,6 +11675,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "foldersAsked",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "secondRows",
           "kinds": [
             "call"
@@ -11777,7 +11810,7 @@
     },
     {
       "file": "06ga-shared-resources.js",
-      "order": 105,
+      "order": 106,
       "layer": "unclassified",
       "note": "几个代理共用一个程序、设备或端口：名字、占用与归还、认出是哪个程序、从失败里学到的",
       "provides": [],
@@ -11898,7 +11931,7 @@
     },
     {
       "file": "06j-scheduler-core.js",
-      "order": 106,
+      "order": 107,
       "layer": "engine",
       "note": "第123波 M1(37 号文 §3.1;设计权威 29 号文 §3):定时任务纯函数内核 —— normalizeSchedulerTask / nextFireAt / parseCronExpr / describeSchedule / occurrenceKey / missedOccurrence(零 I/O、零全局状态、时间全由入参喂)",
       "provides": [
@@ -11960,7 +11993,7 @@
     },
     {
       "file": "06k-config-patch.js",
-      "order": 107,
+      "order": 108,
       "layer": "engine",
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边",
       "provides": [
@@ -12219,7 +12252,7 @@
     },
     {
       "file": "06x-tool-batch.js",
-      "order": 108,
+      "order": 109,
       "layer": "engine",
       "note": "A batch of tool calls: unique ids, exactly one answer per call, loop guard. Plain state shared by the main conversation (09) and the sub-agents (08)",
       "provides": [
@@ -12259,7 +12292,7 @@
     },
     {
       "file": "06y-tool-directory.js",
-      "order": 109,
+      "order": 110,
       "layer": "engine",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
       "provides": [
@@ -12319,7 +12352,7 @@
     },
     {
       "file": "06z-turn-notes.js",
-      "order": 110,
+      "order": 111,
       "layer": "engine",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
       "provides": [
@@ -12347,7 +12380,7 @@
     },
     {
       "file": "07-autonomy.js",
-      "order": 111,
+      "order": 112,
       "layer": "orchestration",
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑",
       "provides": [
@@ -12424,8 +12457,6 @@
         "adaptiveMetaToolSchemas",
         "agentRunDir",
         "agentRunFile",
-        "agentRunSnapshotCredential",
-        "agentRunSnapshotStamp",
         "agentRunSnapshotStore",
         "agentRunWriteChains",
         "agentWorktreePathOwned",
@@ -13795,7 +13826,7 @@
     },
     {
       "file": "08-agent-runs.js",
-      "order": 112,
+      "order": 113,
       "layer": "orchestration",
       "note": "run 事件日志/恢复分级/runSubAgentCore",
       "provides": [
@@ -13834,6 +13865,7 @@
         "TASK_RUNS_RE",
         "TASK_WRITES_RE",
         "accumulateRunUsage",
+        "accumulateSubAgentUsage",
         "agentEnvelopeArtifacts",
         "agentMessageReceipt",
         "agentNodeFailure",
@@ -14330,13 +14362,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sealedFilesIn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sealedNoteLasts",
           "kinds": [
             "call"
           ]
@@ -15022,13 +15047,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "agentRunSnapshotStamp",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "agentRunSnapshotStore",
           "kinds": [
             "call"
@@ -15388,7 +15406,7 @@
     },
     {
       "file": "09b-replan-ledger.js",
-      "order": 113,
+      "order": 114,
       "layer": "orchestration",
       "note": "110-4a: 节点续点与重规划补丁账本(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -15445,7 +15463,7 @@
     },
     {
       "file": "09d-token-estimation.js",
-      "order": 114,
+      "order": 115,
       "layer": "orchestration",
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -15495,7 +15513,7 @@
     },
     {
       "file": "09-workflow.js",
-      "order": 115,
+      "order": 116,
       "layer": "orchestration",
       "note": "调度器/launchPersistedAgentRun/runOpenAiTurn",
       "provides": [
@@ -15512,8 +15530,11 @@
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
         "appendDisplayMessagesToProviderHistory",
+        "askTurnFolder",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "claimCliFolder",
+        "createProviderTurnRegistration",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -15529,6 +15550,7 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
+        "prepareTurnFolder",
         "providerTurnIncompleteReason",
         "refusalOf",
         "releaseRunPins",
@@ -15592,13 +15614,6 @@
           "symbol": "fsp",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "localTurnTimeParts",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -15722,13 +15737,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "providerVisionHistoryBudgetBytes",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -15737,34 +15745,6 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
-          "symbol": "budgetGuardDecision",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
-          "symbol": "budgetGuardEnabled",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
-          "symbol": "budgetGuardTurnTokens",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01c-runtime-flags.js",
-          "symbol": "budgetGuardWarnRatio",
           "kinds": [
             "call"
           ]
@@ -15826,15 +15806,15 @@
           ]
         },
         {
-          "provider": "01w-provider-connection.js",
-          "symbol": "ProviderConnection",
+          "provider": "02-session-store.js",
+          "symbol": "captureTurnFolders",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "captureTurnFolders",
+          "symbol": "folderSilent",
           "kinds": [
             "call"
           ]
@@ -15876,13 +15856,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "recordMissionBudgetTrippedChange",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "recordMissionStalledChange",
           "kinds": [
             "call"
@@ -15891,20 +15864,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "registerIntervention",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "repairProviderHistoryPairing",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "repairProviderHistoryToolArgs",
           "kinds": [
             "call"
           ]
@@ -15932,14 +15891,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "setSessionPrefixCache",
+          "symbol": "settleIntervention",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "settleIntervention",
+          "symbol": "workspaceBaselinePathKey",
           "kinds": [
             "call"
           ]
@@ -15968,13 +15927,6 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
           ]
@@ -16079,7 +16031,28 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "resolveContainmentPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "stewardAssignmentReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "WRITE_PATH_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "writePathTargets",
           "kinds": [
             "call"
           ]
@@ -16107,13 +16080,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "appendLiveTail",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "assertSessionExecutionOwner",
           "kinds": [
             "call"
@@ -16136,27 +16102,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "clearPendingQuestions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "collectBridgedToolsForTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "hasPendingPermissionForSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "hasPendingQuestionForSession",
           "kinds": [
             "call"
           ]
@@ -16192,13 +16137,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "maskUrlQueryCredentials",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "otherTurnsInFolder",
           "kinds": [
             "call"
           ]
@@ -16247,13 +16185,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "startThreadResourceUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "stopSession",
           "kinds": [
             "call"
@@ -16282,30 +16213,9 @@
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerOutOfCredit",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
           "symbol": "providerThrownErrorText",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04ha-provider-history-fit.js",
-          "symbol": "historyRowNeedsRoute",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04ha-provider-history-fit.js",
-          "symbol": "PORTABLE_CALL_ID_RE",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -16415,49 +16325,7 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "capabilitiesForSessionTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "createToolIterationTracker",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "loadAllPlaybooks",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "readProjectMemory",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "repairNodeJsonViaProvider",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "resolveToolIterationBudget",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "secondFolderOf",
           "kinds": [
             "call"
           ]
@@ -16492,24 +16360,10 @@
           ]
         },
         {
-          "provider": "06b-prompt-registry.js",
-          "symbol": "revertNoticeTurns",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06c-agent-loop-hooks.js",
           "symbol": "AgentLoopHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryCheckPrompt",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -16521,7 +16375,7 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "buildMemoryPromptSection",
+          "symbol": "buildMemoryTurnSection",
           "kinds": [
             "call"
           ]
@@ -16550,6 +16404,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "createWorkflowResourcePool",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "folderAnswers",
           "kinds": [
             "call"
           ]
@@ -16675,51 +16536,9 @@
         },
         {
           "provider": "06y-tool-directory.js",
-          "symbol": "finishToolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06y-tool-directory.js",
-          "symbol": "routeToolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06y-tool-directory.js",
-          "symbol": "TOOL_CALL_NAME",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06y-tool-directory.js",
-          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06y-tool-directory.js",
-          "symbol": "TOOL_OPEN_NAME",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06y-tool-directory.js",
           "symbol": "ToolDirectoryHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "06y-tool-directory.js",
-          "symbol": "unresolvedToolCall",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -16739,27 +16558,6 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "folderNewsOfTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "ACTION_VIEW_MIN_CHARS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "ACTION_VIEW_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "actionTargetMeta",
           "kinds": [
             "call"
           ]
@@ -16787,13 +16585,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "buildOpenAiTools",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "claudeSubAgentTurnBudget",
           "kinds": [
             "call"
@@ -16808,20 +16599,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "compareToolRetrievalShadow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "createToolLoadingState",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "defaultAgentIsolation",
           "kinds": [
             "call"
@@ -16830,13 +16607,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "drainSteerQueue",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "dropPolicyDisabledBridgedTools",
           "kinds": [
             "call"
           ]
@@ -16944,13 +16714,6 @@
           "symbol": "resumeInFlight",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "sanitizeToolSchemaNames",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -17544,13 +17307,6 @@
         },
         {
           "provider": "12-tool-dispatch.js",
-          "symbol": "resolveEnabledSkillEntries",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "12-tool-dispatch.js",
           "symbol": "toolCall",
           "kinds": [
             "call"
@@ -17572,6 +17328,13 @@
         },
         {
           "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
           "symbol": "getProxyModelsCache",
           "kinds": [
             "call"
@@ -17588,7 +17351,7 @@
     },
     {
       "file": "09c-thread-relay.js",
-      "order": 116,
+      "order": 117,
       "layer": "orchestration",
       "note": "M5-W bounded existing-thread relay contract, M3 agent-run snapshots, stable admission and execution receipts; late-bound execution/HTTP hooks",
       "provides": [
@@ -17956,7 +17719,7 @@
     },
     {
       "file": "10-context-governance.js",
-      "order": 117,
+      "order": 118,
       "layer": "orchestration",
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种",
       "provides": [
@@ -19328,6 +19091,20 @@
         },
         {
           "provider": "09-workflow.js",
+          "symbol": "askTurnFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "claimCliFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
           "symbol": "runOpenAiTurn",
           "kinds": [
             "call"
@@ -19400,7 +19177,7 @@
     },
     {
       "file": "10b-turn-end.js",
-      "order": 118,
+      "order": 119,
       "layer": "orchestration",
       "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges",
       "provides": [
@@ -19733,7 +19510,7 @@
     },
     {
       "file": "10c-activity-record.js",
-      "order": 119,
+      "order": 120,
       "layer": "orchestration",
       "note": "The record of what was done, as a person reads it: the one writer (with the table of facts an entry may hold), the classes of tools, and the reader; bound late to ActivityHooks, no inbound edges",
       "provides": [
@@ -19954,7 +19731,7 @@
     },
     {
       "file": "10c-document-search.js",
-      "order": 120,
+      "order": 121,
       "layer": "orchestration",
       "note": "file_search in folders with documents: the parts of a pattern and the order of the passages; a leaf, the search thread itself is in 11",
       "provides": [
@@ -19964,7 +19741,7 @@
     },
     {
       "file": "11-native-tools.js",
-      "order": 121,
+      "order": 122,
       "layer": "tools",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥",
       "provides": [
@@ -20888,7 +20665,7 @@
     },
     {
       "file": "11b-file-text-io.js",
-      "order": 122,
+      "order": 123,
       "layer": "tools",
       "note": "单文件工具的文本 I/O 内核:编码嗅探/GB18030 编码、有界流式读、原子写、file_edit 未命中诊断;零出边(冻结对象 FileTextIo),不进依赖环",
       "provides": [
@@ -20898,7 +20675,7 @@
     },
     {
       "file": "11c-file-visual-io.js",
-      "order": 123,
+      "order": 124,
       "layer": "tools",
       "note": "",
       "provides": [
@@ -20930,7 +20707,7 @@
     },
     {
       "file": "11d-media-inspection.js",
-      "order": 124,
+      "order": 125,
       "layer": "tools",
       "note": "Local dependency discovery, bounded audio measurement and parse-only syntax validation; built-ins only",
       "provides": [
@@ -20990,7 +20767,7 @@
     },
     {
       "file": "11e-media-generation.js",
-      "order": 125,
+      "order": 126,
       "layer": "tools",
       "note": "Bounded Wan video, speech and sound generation with resumable video polling",
       "provides": [
@@ -21036,7 +20813,7 @@
     },
     {
       "file": "11f-motion-reference.js",
-      "order": 126,
+      "order": 127,
       "layer": "tools",
       "note": "Optional offline motion worker and local motion library search",
       "provides": [
@@ -21046,7 +20823,7 @@
     },
     {
       "file": "11g-hyperlink-wake.js",
-      "order": 127,
+      "order": 128,
       "layer": "tools",
       "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work",
       "provides": [
@@ -21162,7 +20939,7 @@
     },
     {
       "file": "11h-outbound-network.js",
-      "order": 128,
+      "order": 129,
       "layer": "tools",
       "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)",
       "provides": [
@@ -21236,7 +21013,7 @@
     },
     {
       "file": "12-tool-dispatch.js",
-      "order": 129,
+      "order": 130,
       "layer": "tools",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall",
       "provides": [
@@ -22614,6 +22391,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "playbookToolWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "secondFolderOf",
           "kinds": [
             "call"
@@ -23620,7 +23404,7 @@
     },
     {
       "file": "12b-agent-sub-workspaces.js",
-      "order": 130,
+      "order": 131,
       "layer": "tools",
       "note": "Sub-workspaces of agent helpers: own project copy for commands, merge back, cleanup (called only through SubWorkspaceHooks)",
       "provides": [
@@ -24199,7 +23983,7 @@
     },
     {
       "file": "12c-turn-prompt.js",
-      "order": 131,
+      "order": 132,
       "layer": "tools",
       "note": "3.5 回4: the parts of a provider turn that make a request: what the model is told besides the conversation (createTurnPrompt) and the request itself (createTurnRequest); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
@@ -24218,6 +24002,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
           "kinds": [
             "read"
           ]
@@ -24441,6 +24232,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "memoryProjectDir",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "memorySelectionSignature",
           "kinds": [
             "call"
@@ -24633,14 +24431,18 @@
     },
     {
       "file": "12d-turn-send.js",
-      "order": 132,
+      "order": 133,
       "layer": "tools",
       "note": "3.5 回2, 回5: the parts of a provider turn around a call of the model: sending it (createTurnSender), what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
+        "createTurnEvents",
         "createTurnSender",
         "createTurnStatistics",
         "createTurnUsage",
-        "toolSchemaNamesSentBySession"
+        "toolSchemaNamesSentBySession",
+        "turnEndpoints",
+        "turnErrorClass",
+        "watchTurnIdle"
       ],
       "requires": [
         {
@@ -24679,6 +24481,13 @@
           ]
         },
         {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -24687,7 +24496,35 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "appendLiveTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "hasPendingPermissionForSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "hasPendingQuestionForSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "maskUrlQueryCredentials",
           "kinds": [
             "call"
           ]
@@ -24715,7 +24552,21 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerOutOfCredit",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "withTransientRetry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "stripUrlUserinfo",
           "kinds": [
             "call"
           ]
@@ -24822,7 +24673,7 @@
     },
     {
       "file": "12e-turn-tools.js",
-      "order": 133,
+      "order": 134,
       "layer": "tools",
       "note": "3.5 回3, 回5: the parts of a provider turn around its tools: whether a call may run (createToolGate), running it (createGatedCall), waiting for it (createToolWaits) and the helpers that the turn sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
@@ -24970,6 +24821,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "TURN_FILE_COMMAND_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02d-session-overrides.js",
           "symbol": "configAtCall",
           "kinds": [
@@ -25007,6 +24865,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
           ]
@@ -25511,8 +25376,388 @@
       ]
     },
     {
+      "file": "12f-turn-setup.js",
+      "order": 135,
+      "layer": "tools",
+      "note": "Provider turn preparation and limits, bound to TurnParts in 09",
+      "provides": [
+        "createTurnBudget",
+        "createTurnCatalog",
+        "createTurnInput",
+        "createTurnSchemas",
+        "prepareTurnTools",
+        "recordTurnAction"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "localTurnTimeParts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "providerVisionHistoryBudgetBytes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "budgetGuardDecision",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "budgetGuardEnabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "budgetGuardTurnTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01c-runtime-flags.js",
+          "symbol": "budgetGuardWarnRatio",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "recordMissionBudgetTrippedChange",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "repairProviderHistoryPairing",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "repairProviderHistoryToolArgs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "setSessionPrefixCache",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "collectBridgedToolsForTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "otherTurnsInFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "startThreadResourceUsage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "historyRowNeedsRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "PORTABLE_CALL_ID_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "capabilitiesForSessionTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "createToolIterationTracker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "loadAllPlaybooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "readProjectMemory",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "resolveToolIterationBudget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "secondFolderOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "revertNoticeTurns",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "finishToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "ACTION_VIEW_MIN_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "ACTION_VIEW_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "actionTargetMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "buildOpenAiTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "compareToolRetrievalShadow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "createToolLoadingState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "dropPolicyDisabledBridgedTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "estimateToolSchemaTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "getAgentRoleLibrary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "sanitizeToolSchemaNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "canonicalToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "retierToolInvokeCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "syncProviderHistoryFromDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "TurnParts",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
+          "symbol": "estimateHistoryTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "providerConversationContextWindow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "resolveEnabledSkillEntries",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13f-native-tool-schemas.js",
-      "order": 134,
+      "order": 136,
       "layer": "transport",
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)",
       "provides": [
@@ -25534,7 +25779,7 @@
     },
     {
       "file": "13-http-router.js",
-      "order": 135,
+      "order": 137,
       "layer": "transport",
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)",
       "provides": [
@@ -25594,7 +25839,6 @@
         "parseArgs",
         "previewTarget",
         "proxyModelsCacheChains",
-        "proxyModelsCacheFailure",
         "proxyModelsCacheMemo",
         "proxyModelsCacheMemoState",
         "proxyModelsCacheStore",
@@ -27657,7 +27901,7 @@
     },
     {
       "file": "13bq-hyperlink-page.js",
-      "order": 136,
+      "order": 138,
       "layer": "unclassified",
       "note": "The HyperLink window of a person: looks at the works of a thread, also those of components it may not call and of folders it worked in before; no model path (155, 3.2)",
       "provides": [
@@ -27743,8 +27987,22 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01e-permission-modes.js",
           "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
           "kinds": [
             "call"
           ]
@@ -27781,7 +28039,7 @@
     },
     {
       "file": "13b-api-domain-routes.js",
-      "order": 137,
+      "order": 139,
       "layer": "transport",
       "note": "第49波49f(A1): handleApi 域分组拆分第一批 — MCP/checkpoint·storage/steer 三组域路由",
       "provides": [
@@ -28447,7 +28705,7 @@
     },
     {
       "file": "13c-overlay-routes.js",
-      "order": 138,
+      "order": 140,
       "layer": "transport",
       "note": "第53波 EC-B(53b):overlay 离线更新 API 编排层(precheck/apply/rollback/status,编排 Manage-Overlay.ps1 受测核心)",
       "provides": [
@@ -28581,7 +28839,7 @@
     },
     {
       "file": "13d-core-domain-routes.js",
-      "order": 139,
+      "order": 141,
       "layer": "transport",
       "note": "第65波 EC-D 收口:session CRUD、question/permission/plan 干预、Agent Run 查询/事件/控制三组后端域路由",
       "provides": [
@@ -29807,7 +30065,7 @@
     },
     {
       "file": "13e-pretender-index.js",
-      "order": 140,
+      "order": 142,
       "layer": "transport",
       "note": "第75c波 Pretender Mission/Intervention 可重建物化索引、revision cursor、ETag 与规模门",
       "provides": [
@@ -29836,8 +30094,6 @@
         "paginatePretenderProjection",
         "persistPretenderIndex",
         "pretenderChangedSourceIds",
-        "pretenderCheckIndexAuth",
-        "pretenderCheckRunSourceAuth",
         "pretenderCompareCodeUnits",
         "pretenderEtag",
         "pretenderFileStamp",
@@ -29853,7 +30109,6 @@
         "pretenderNoteSourcesScan",
         "pretenderOwnWriteSeq",
         "pretenderRecentSessionIds",
-        "pretenderRunSourceAuth",
         "pretenderRunVerify",
         "pretenderScheduleVerify",
         "pretenderSessionSourceStamp",
@@ -30148,20 +30403,6 @@
           ]
         },
         {
-          "provider": "07-autonomy.js",
-          "symbol": "agentRunSnapshotStamp",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "readAgentRunSnapshot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "08-agent-runs.js",
           "symbol": "agentRunHealth",
           "kinds": [
@@ -30193,7 +30434,7 @@
     },
     {
       "file": "13i-steward-inbox.js",
-      "order": 141,
+      "order": 143,
       "layer": "transport",
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)",
       "provides": [
@@ -30241,9 +30482,7 @@
         "stewardClipSummary",
         "stewardCollectEvents",
         "stewardCollectSessionTurn",
-        "stewardCursorHost",
         "stewardCursorPath",
-        "stewardCursorStorage",
         "stewardCursorStore",
         "stewardDir",
         "stewardEventDedupeKey",
@@ -30369,13 +30608,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
           ]
@@ -30616,7 +30848,7 @@
     },
     {
       "file": "13i1-steward-visits.js",
-      "order": 142,
+      "order": 144,
       "layer": "unclassified",
       "note": "plan 170-7/170-9: when the person was last here (their words, or the page in front of them), the absence before this visit, and from when to when the steward stood still; <data>/steward/visit-v1.json",
       "provides": [
@@ -30734,7 +30966,7 @@
     },
     {
       "file": "13j-steward-tool-base.js",
-      "order": 143,
+      "order": 145,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)",
       "provides": [
@@ -30956,13 +31188,6 @@
           "symbol": "usageDayKey",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -31340,7 +31565,7 @@
     },
     {
       "file": "13aa-steward-delivery.js",
-      "order": 144,
+      "order": 146,
       "layer": "unclassified",
       "note": "Bounded per-turn delivery evidence, file freshness and revision source projection via StewardHooks",
       "provides": [
@@ -31620,7 +31845,7 @@
     },
     {
       "file": "13k-steward-threads.js",
-      "order": 145,
+      "order": 147,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
       "provides": [
@@ -32967,7 +33192,7 @@
     },
     {
       "file": "13l-steward-ops.js",
-      "order": 146,
+      "order": 148,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家观察/决策/记忆/设置/内容管理族工具(零行为搬家自 13g)",
       "provides": [
@@ -34312,7 +34537,7 @@
     },
     {
       "file": "13g-steward.js",
-      "order": 147,
+      "order": 149,
       "layer": "transport",
       "note": "第116波116c(117波 T1 拆分):/api/steward/* 域路由、记忆面板、工具门控壳与 StewardHooks 注册表(工具实现已前移至 13j/13k/13l)",
       "provides": [
@@ -34947,7 +35172,7 @@
     },
     {
       "file": "13m-steward-runner-base.js",
-      "order": 148,
+      "order": 150,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家回合运行器共享底座 —— 落盘面与回合层常量/写工具白名单/运行时内存态/停机唤醒/管家会话单例(零行为搬家自 13h)",
       "provides": [
@@ -35248,7 +35473,7 @@
     },
     {
       "file": "13n-steward-arbiter.js",
-      "order": 149,
+      "order": 151,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):116h 线程间仲裁 —— 并发位/同 cwd 写锁/预算/可解释排队/饥饿提升(零行为搬家自 13h)",
       "provides": [
@@ -35355,6 +35580,13 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "folderSilent",
           "kinds": [
             "call"
           ]
@@ -35482,7 +35714,7 @@
     },
     {
       "file": "13o-steward-runner-prompt.js",
-      "order": 150,
+      "order": 152,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
@@ -36031,7 +36263,7 @@
     },
     {
       "file": "13p-steward-runner-actions.js",
-      "order": 151,
+      "order": 153,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):actions 执行与降级/116-2b 自理动作/id 人话化/熔断/收件箱消息装配(零行为搬家自 13h)",
       "provides": [
@@ -36646,7 +36878,7 @@
     },
     {
       "file": "13p1-steward-checks.js",
-      "order": 152,
+      "order": 154,
       "layer": "unclassified",
       "note": "管家两件要读懂人话的事交给一次独立的小请求来核:这件事是不是用户这条消息里亲口要的、线程问的题管家能不能自己定;经 StewardHooks 供 13k / 13l 调用",
       "provides": [
@@ -36863,7 +37095,7 @@
     },
     {
       "file": "13q-steward-runner-turn.js",
-      "order": 153,
+      "order": 155,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):回合入口 runStewardTurn/收件箱去抖驱动/到访与归档/117l D2 递话通道/acts 落定(零行为搬家自 13h)",
       "provides": [
@@ -37862,7 +38094,7 @@
     },
     {
       "file": "13h-steward-runner.js",
-      "order": 154,
+      "order": 156,
       "layer": "transport",
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)",
       "provides": [
@@ -38314,7 +38546,7 @@
     },
     {
       "file": "13br-thread-say.js",
-      "order": 155,
+      "order": 157,
       "layer": "unclassified",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)",
       "provides": [
@@ -38525,7 +38757,7 @@
     },
     {
       "file": "13bu-memory-folders.js",
-      "order": 156,
+      "order": 158,
       "layer": "unclassified",
       "note": "3.4 忆3: use another project's notes, merge, separate, rename, delete; the moving of notes between projects and its continuation after a crash; GET/POST /api/memory/folder (called only through MemoryFolderHooks)",
       "provides": [
@@ -38984,7 +39216,7 @@
     },
     {
       "file": "13bs-thread-follow.js",
-      "order": 157,
+      "order": 159,
       "layer": "unclassified",
       "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)",
       "provides": [
@@ -39103,7 +39335,7 @@
     },
     {
       "file": "13bt-thread-folder.js",
-      "order": 158,
+      "order": 160,
       "layer": "unclassified",
       "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)",
       "provides": [
@@ -39504,7 +39736,7 @@
     },
     {
       "file": "13bw-model-choice.js",
-      "order": 159,
+      "order": 161,
       "layer": "unclassified",
       "note": "plan 167: a turn without a model to answer it (a retired program, or none chosen) stops before it is registered; the card 'choose a model' for what nobody reads. Called only through SessionExecutionHooks",
       "provides": [
@@ -39648,7 +39880,7 @@
     },
     {
       "file": "13o1-steward-agreements.js",
-      "order": 160,
+      "order": 162,
       "layer": "unclassified",
       "note": "3.4 (plan 170, item 6): one list of what was agreed with the steward (<data>/steward/agreements-v1.json): lasting wishes and threads to be left alone in the person's own sentences, promises and open things of the steward; the part of each request, the program's own check that a held thread is left alone, the steward_agreement tool and the two routes of the page; reached only through StewardHooks and SchedulerHooks, no incoming edges",
       "provides": [
@@ -39677,12 +39909,14 @@
         "stewardAgreementLastSaid",
         "stewardAgreementLine",
         "stewardAgreementOver",
+        "stewardAgreementPending",
         "stewardAgreementRoom",
         "stewardAgreementSaid",
         "stewardAgreementSays",
         "stewardAgreementSource",
         "stewardAgreementStays",
         "stewardAgreementStore",
+        "stewardAgreementSuperseded",
         "stewardAgreementTainted",
         "stewardAgreementTakeOff",
         "stewardAgreementUntil",
@@ -39708,6 +39942,7 @@
         "stewardHoldNeed",
         "stewardHoldOf",
         "stewardHoldReason",
+        "stewardHoldReleases",
         "stewardHoldStops",
         "stewardHoldsTask",
         "stewardImplAgreement",
@@ -40136,7 +40371,7 @@
     },
     {
       "file": "13l1-steward-resource-scope.js",
-      "order": 161,
+      "order": 163,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -40266,7 +40501,7 @@
     },
     {
       "file": "13h1-steward-away.js",
-      "order": 162,
+      "order": 164,
       "layer": "unclassified",
       "note": "plan 170-9: the report 'while you were away', put together from the inbox, the list of actions, the runs of scheduled tasks and the usage ledger, by no model; what the steward itself has spent (called only through StewardHooks)",
       "provides": [
@@ -40383,7 +40618,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 163,
+      "order": 165,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -40596,7 +40831,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 164,
+      "order": 166,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -40609,7 +40844,6 @@
         "SCHEDULER_RUNS_LIMIT_MAX",
         "SCHEDULER_TASKS_FILE",
         "SCHEDULER_TASKS_SCHEMA",
-        "SCHEDULER_TASK_ENGINEERING_BYTES",
         "SCHEDULER_TICK_MS_DEFAULT",
         "SCHEDULER_TICK_MS_MAX",
         "SCHEDULER_TICK_MS_MIN",
@@ -40617,7 +40851,6 @@
         "handleSchedulerApiRoutes",
         "schedulerAppendFire",
         "schedulerAskWaitMs",
-        "schedulerAuthenticateLoaded",
         "schedulerBindPlaybookBody",
         "schedulerClockNow",
         "schedulerCloseOpenRuns",
@@ -40644,6 +40877,7 @@
         "schedulerNormalizePlaybookPayload",
         "schedulerNotify",
         "schedulerOccurrenceSnapshot",
+        "schedulerOnceSpent",
         "schedulerPermissionModeFor",
         "schedulerPublicTask",
         "schedulerReadFireRows",
@@ -40668,12 +40902,12 @@
         "schedulerStorageFailure",
         "schedulerTaskAdmission",
         "schedulerTaskBusy",
-        "schedulerTaskEncodingPreflight",
         "schedulerTaskPayload",
         "schedulerTaskSnapshot",
         "schedulerTaskStore",
         "schedulerTasksChain",
         "schedulerTasksPath",
+        "schedulerTasksReadable",
         "schedulerTick",
         "schedulerTickMs",
         "schedulerTickNow",
@@ -40683,8 +40917,7 @@
         "schedulerUsageTokens",
         "startScheduler",
         "stopScheduler",
-        "withSchedulerFireLock",
-        "withSchedulerTaskOperation"
+        "withSchedulerFireLock"
       ],
       "requires": [
         {
@@ -41104,7 +41337,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 165,
+      "order": 167,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -41643,6 +41876,13 @@
         },
         {
           "provider": "13s-scheduler.js",
+          "symbol": "schedulerOnceSpent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13s-scheduler.js",
           "symbol": "schedulerReadFireRows",
           "kinds": [
             "call"
@@ -41692,20 +41932,6 @@
         },
         {
           "provider": "13s-scheduler.js",
-          "symbol": "schedulerTaskEncodingPreflight",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13s-scheduler.js",
-          "symbol": "schedulerTaskPayload",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13s-scheduler.js",
           "symbol": "schedulerTurnOutcome",
           "kinds": [
             "call"
@@ -41722,7 +41948,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 166,
+      "order": 168,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -42174,7 +42400,7 @@
     },
     {
       "file": "13bx-kimi-leftovers.js",
-      "order": 167,
+      "order": 169,
       "layer": "unclassified",
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks",
       "provides": [
@@ -42353,7 +42579,7 @@
     },
     {
       "file": "13cc-claude-code-use.js",
-      "order": 168,
+      "order": 170,
       "layer": "unclassified",
       "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges",
       "provides": [
@@ -42688,7 +42914,7 @@
     },
     {
       "file": "13bv-provider-check.js",
-      "order": 169,
+      "order": 171,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -42861,7 +43087,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "order": 170,
+      "order": 172,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)",
       "provides": [
@@ -43040,7 +43266,7 @@
     },
     {
       "file": "13bz-computer-awake.js",
-      "order": 171,
+      "order": 173,
       "layer": "unclassified",
       "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges",
       "provides": [
@@ -43205,7 +43431,7 @@
     },
     {
       "file": "13ca-second-folder.js",
-      "order": 172,
+      "order": 174,
       "layer": "unclassified",
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away",
       "provides": [
@@ -43378,7 +43604,7 @@
     },
     {
       "file": "13cd-thread-seen.js",
-      "order": 173,
+      "order": 175,
       "layer": "unclassified",
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen",
       "provides": [
@@ -43515,7 +43741,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 174,
+      "order": 176,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -43837,7 +44063,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 175,
+      "order": 177,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -44143,7 +44369,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 176,
+      "order": 178,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -44750,7 +44976,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 177,
+      "order": 179,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -45076,7 +45302,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 178,
+      "order": 180,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -45717,7 +45943,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 179,
+      "order": 181,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -45742,7 +45968,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 180,
+      "order": 182,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -45830,13 +46056,6 @@
           ]
         },
         {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataRootHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -45891,13 +46110,6 @@
           "symbol": "sessionMeta",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "workDataKeys",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -45988,7 +46200,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 181,
+      "order": 183,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -46227,7 +46439,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 182,
+      "order": 184,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -46245,7 +46457,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 183,
+      "order": 185,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46263,7 +46475,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 184,
+      "order": 186,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46281,7 +46493,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 185,
+      "order": 187,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46299,7 +46511,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 186,
+      "order": 188,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46426,13 +46638,6 @@
           ]
         },
         {
-          "provider": "01p-work-data-store.js",
-          "symbol": "WorkDataStore",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
@@ -46534,7 +46739,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 187,
+      "order": 189,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -46552,7 +46757,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 188,
+      "order": 190,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -46562,7 +46767,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 189,
+      "order": 191,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -46587,7 +46792,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 190,
+      "order": 192,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -46612,7 +46817,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 191,
+      "order": 193,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -46637,7 +46842,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 192,
+      "order": 194,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -46669,7 +46874,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 193,
+      "order": 195,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -46975,7 +47180,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 194,
+      "order": 196,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -47140,7 +47345,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 195,
+      "order": 197,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -47273,7 +47478,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 196,
+      "order": 198,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -47417,7 +47622,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 197,
+      "order": 199,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -52142,74 +52347,10 @@
       "direction": "backward"
     },
     {
-      "from": "01n-work-data-crypto.js",
-      "to": "01h-privacy-core.js",
-      "symbols": [
-        "PrivacyCore"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01p-work-data-store.js",
-      "to": "01n-work-data-crypto.js",
-      "symbols": [
-        "WorkDataCrypto"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01p-work-data-store.js",
-      "to": "01r-work-data-chunks.js",
-      "symbols": [
-        "WorkDataChunks"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01q-work-data-records.js",
-      "to": "01n-work-data-crypto.js",
-      "symbols": [
-        "WorkDataCrypto"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01q-work-data-records.js",
-      "to": "01r-work-data-chunks.js",
-      "symbols": [
-        "WorkDataChunks"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01r-work-data-chunks.js",
-      "to": "01n-work-data-crypto.js",
-      "symbols": [
-        "WorkDataCrypto"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01s-work-data-journals.js",
-      "to": "01p-work-data-store.js",
-      "symbols": [
-        "WorkDataStore"
-      ],
-      "direction": "backward"
-    },
-    {
       "from": "01s-work-data-journals.js",
       "to": "01q-work-data-records.js",
       "symbols": [
         "WorkDataRecords"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "01s-work-data-journals.js",
-      "to": "01r-work-data-chunks.js",
-      "symbols": [
-        "WorkDataChunks"
       ],
       "direction": "backward"
     },
@@ -52279,7 +52420,6 @@
       "from": "02-session-store.js",
       "to": "01-config.js",
       "symbols": [
-        "DurableJsonStore",
         "STORAGE_READ_TRANSIENT",
         "assertSessionIdForPath",
         "atomicWriteJson",
@@ -52340,22 +52480,6 @@
     },
     {
       "from": "02-session-store.js",
-      "to": "01j-local-crypto.js",
-      "symbols": [
-        "LocalSecretCrypto"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "02-session-store.js",
-      "to": "01o-work-data-keys.js",
-      "symbols": [
-        "WorkDataKeys"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "02-session-store.js",
       "to": "01p-work-data-store.js",
       "symbols": [
         "WorkDataStore"
@@ -52367,14 +52491,6 @@
       "to": "01q-work-data-records.js",
       "symbols": [
         "WorkDataRecords"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "02-session-store.js",
-      "to": "01r-work-data-chunks.js",
-      "symbols": [
-        "WorkDataChunks"
       ],
       "direction": "backward"
     },
@@ -52822,7 +52938,6 @@
         "URL",
         "VERSION",
         "WorkDataMaintenanceHooks",
-        "WorkDataRootHooks",
         "cp",
         "crypto",
         "dataRoot",
@@ -52881,14 +52996,10 @@
         "BROWSER_AUTOMATION_MODES",
         "DurableJsonStore",
         "RUNTIME",
-        "atomicWriteJson",
         "bridgedEnvKeyStripped",
         "bundledNodeExe",
         "claudeKeepsConnector",
-        "configDegraded",
-        "configMutateChain",
         "configReadGeneration",
-        "configWriteChain",
         "connectorsToClis",
         "desktopMcpDetectionPending",
         "detectDesktopMcp",
@@ -52896,7 +53007,6 @@
         "generateMcpConfig",
         "lastGoodConfig",
         "mutateConfig",
-        "normalizeConfig",
         "readConfig",
         "selectedAgentCli"
       ],
@@ -52916,14 +53026,6 @@
       "to": "01f-agent-cli-types.js",
       "symbols": [
         "agentCliRetired"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "04-permission-runtime.js",
-      "to": "01h-privacy-core.js",
-      "symbols": [
-        "PrivacyCore"
       ],
       "direction": "backward"
     },
@@ -53275,6 +53377,30 @@
       "direction": "backward"
     },
     {
+      "from": "04jbn-hyperlink-names.js",
+      "to": "04ja-hyperlink-modules.js",
+      "symbols": [
+        "RuyiHyperLinkModules"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jbn-hyperlink-names.js",
+      "to": "04jbf-hyperlink-findings.js",
+      "symbols": [
+        "HyperLinkFindings"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jbn-hyperlink-names.js",
+      "to": "04jbm-page-sentences.js",
+      "symbols": [
+        "PageSentences"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "04jc-hyperlink-receipts.js",
       "to": "00-boot.js",
       "symbols": [
@@ -53370,6 +53496,14 @@
     },
     {
       "from": "04jf-hyperlink-timeline.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jf-hyperlink-timeline.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53446,6 +53580,7 @@
       "from": "04ju-hyperlink-catalog.js",
       "to": "00-boot.js",
       "symbols": [
+        "fs",
         "fsp",
         "path",
         "runKeyedChain"
@@ -53462,6 +53597,14 @@
     },
     {
       "from": "04ju-hyperlink-catalog.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ju-hyperlink-catalog.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53473,6 +53616,55 @@
       "to": "04jf-hyperlink-timeline.js",
       "symbols": [
         "HyperLinkTimeline"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ju-hyperlink-catalog.js",
+      "to": "04jh-hyperlink-threads.js",
+      "symbols": [
+        "HyperLinkThreads"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jub-hyperlink-shelf.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "fsp",
+        "path"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jub-hyperlink-shelf.js",
+      "to": "01-config.js",
+      "symbols": [
+        "atomicWriteJson"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jub-hyperlink-shelf.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jub-hyperlink-shelf.js",
+      "to": "04jc-hyperlink-receipts.js",
+      "symbols": [
+        "HyperLinkReceipts"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jub-hyperlink-shelf.js",
+      "to": "04jh-hyperlink-threads.js",
+      "symbols": [
+        "HyperLinkThreads"
       ],
       "direction": "backward"
     },
@@ -53673,6 +53865,14 @@
       "to": "04jy-motion-evidence.js",
       "symbols": [
         "RuyiMotionEvidence"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jyh-motion-causes.js",
+      "to": "04jbf-hyperlink-findings.js",
+      "symbols": [
+        "HyperLinkFindings"
       ],
       "direction": "backward"
     },
@@ -53899,6 +54099,14 @@
     },
     {
       "from": "04k-hyperlink.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04k-hyperlink.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53955,6 +54163,14 @@
     },
     {
       "from": "04k-hyperlink.js",
+      "to": "04jub-hyperlink-shelf.js",
+      "symbols": [
+        "HyperLinkShelf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04k-hyperlink.js",
       "to": "04jw-hyperlink-transfer.js",
       "symbols": [
         "createHyperLinkTransfer"
@@ -53992,6 +54208,14 @@
       "to": "04jbf-hyperlink-findings.js",
       "symbols": [
         "HyperLinkFindings"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ka-motion-library.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
       ],
       "direction": "backward"
     },
@@ -54122,6 +54346,14 @@
     },
     {
       "from": "04kb-motion-module.js",
+      "to": "04jyh-motion-causes.js",
+      "symbols": [
+        "RuyiMotionCauses"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04kb-motion-module.js",
       "to": "04jyz-motion-brief.js",
       "symbols": [
         "RuyiMotionBrief"
@@ -54141,7 +54373,8 @@
       "to": "00-boot.js",
       "symbols": [
         "RuyiHyperLink",
-        "fsp"
+        "fsp",
+        "path"
       ],
       "direction": "backward"
     },
@@ -54158,6 +54391,22 @@
       "to": "04ja-hyperlink-modules.js",
       "symbols": [
         "RuyiHyperLinkModules"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04kc-media-modules.js",
+      "to": "04jbf-hyperlink-findings.js",
+      "symbols": [
+        "HyperLinkFindings"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04kc-media-modules.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
       ],
       "direction": "backward"
     },
@@ -54183,7 +54432,6 @@
         "ThreadWorkspace",
         "URL",
         "WorkDataMaintenanceHooks",
-        "WorkDataRootHooks",
         "appendUsageLedger",
         "claudeCostFields",
         "computeProviderCost",
@@ -54484,6 +54732,7 @@
         "buildMemoryCheckPrompt",
         "buildMemoryConflictMap",
         "buildMemoryPromptSection",
+        "buildMemoryTurnSection",
         "filterMemoryForNativeCli",
         "memoryGlobalDir",
         "memoryProjectDir",
@@ -54579,7 +54828,6 @@
         "RuyiHyperLink",
         "VERSION",
         "WorkDataMaintenanceHooks",
-        "WorkDataRootHooks",
         "bookAuxUsage",
         "cachedInputTokensFromUsage",
         "cp",
@@ -54741,6 +54989,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseIsLocalOrLan",
+        "providerCallIsTransient",
         "providerPostJsonOnce",
         "providerServiceUrl"
       ],
@@ -54752,6 +55001,7 @@
       "symbols": [
         "applyProviderReasoningEffort",
         "normalizeProviderApiStyle",
+        "providerWireContentFiltered",
         "providerWireProtocol"
       ],
       "direction": "backward"
@@ -54770,6 +55020,7 @@
       "to": "06b-prompt-registry.js",
       "symbols": [
         "PROMPT_EN",
+        "PROMPT_ZH",
         "getPromptPack"
       ],
       "direction": "forward"
@@ -54779,8 +55030,8 @@
       "to": "06d-memory-domain.js",
       "symbols": [
         "buildMemoryCheckPrompt",
-        "buildMemoryPromptSection",
-        "memoryAnswerJson"
+        "memoryAnswerJson",
+        "renderMemoryIndex"
       ],
       "direction": "forward"
     },
@@ -54840,7 +55091,6 @@
         "MemorySemanticHooks",
         "SKILL_ID_RE",
         "WorkDataMaintenanceHooks",
-        "WorkDataRootHooks",
         "agentCliHomes",
         "apiFailure",
         "bookAuxUsage",
@@ -54855,6 +55105,7 @@
         "paths",
         "runKeyedChain",
         "safeJsonParse",
+        "text",
         "tildePath"
       ],
       "direction": "backward"
@@ -54903,6 +55154,8 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
+        "folderProbe",
+        "folderSilent",
         "loadSession",
         "normalizeSession",
         "readCommittedSessionMessageTail",
@@ -55142,6 +55395,7 @@
       "symbols": [
         "TURN_FILE_COMMAND_TOOLS",
         "collectBridgedWriteTargets",
+        "foldersAsked",
         "secondRows",
         "sessionDisplayTitle",
         "sessionTitleOverrides",
@@ -55286,7 +55540,6 @@
       "to": "06d-memory-domain.js",
       "symbols": [
         "loadMemoryRegistry",
-        "memoryBodyAuthority",
         "memoryEntriesUnchanged",
         "memoryExplicitRetrievalText",
         "memoryIsExpired",
@@ -55965,7 +56218,6 @@
         "readSessionHeadResilient",
         "registerIntervention",
         "sealedFilesIn",
-        "sealedNoteLasts",
         "sessionAssociatedSaveIsTombstoned",
         "settleIntervention",
         "worksInFolders"
@@ -56177,7 +56429,6 @@
         "activeAgentRuns",
         "agentRunDir",
         "agentRunFile",
-        "agentRunSnapshotStamp",
         "agentRunSnapshotStore",
         "agentRunWriteChains",
         "askAboutCall",
@@ -56299,7 +56550,6 @@
         "WorkDataMaintenanceHooks",
         "crypto",
         "fsp",
-        "localTurnTimeParts",
         "makeId",
         "neutralizeFenceTag",
         "nowIso",
@@ -56314,7 +56564,6 @@
       "symbols": [
         "buildClaudeCliEnv",
         "endProvisionalCliPaths",
-        "providerVisionHistoryBudgetBytes",
         "readConfig",
         "safeSessionId"
       ],
@@ -56324,10 +56573,6 @@
       "from": "09-workflow.js",
       "to": "01c-runtime-flags.js",
       "symbols": [
-        "budgetGuardDecision",
-        "budgetGuardEnabled",
-        "budgetGuardTurnTokens",
-        "budgetGuardWarnRatio",
         "estimateBucketsEnabled"
       ],
       "direction": "backward"
@@ -56348,32 +56593,22 @@
     },
     {
       "from": "09-workflow.js",
-      "to": "01w-provider-connection.js",
-      "symbols": [
-        "ProviderConnection"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "09-workflow.js",
       "to": "02-session-store.js",
       "symbols": [
         "captureTurnFolders",
+        "folderSilent",
         "journalRevertNoticesAck",
         "journalRevertNoticesPeek",
         "loadSession",
         "mutateSession",
         "providerHistoryToolCalls",
-        "recordMissionBudgetTrippedChange",
         "recordMissionStalledChange",
         "registerIntervention",
-        "repairProviderHistoryPairing",
-        "repairProviderHistoryToolArgs",
         "saveSession",
         "sessionHeadIsWorkDataError",
         "sessionSaveIsTombstoned",
-        "setSessionPrefixCache",
-        "settleIntervention"
+        "settleIntervention",
+        "workspaceBaselinePathKey"
       ],
       "direction": "backward"
     },
@@ -56392,7 +56627,6 @@
       "symbols": [
         "helperLaunch",
         "helperPermissionMode",
-        "sessionDesktopToolsOf",
         "threadPermissionModeNow"
       ],
       "direction": "backward"
@@ -56422,13 +56656,16 @@
       "from": "09-workflow.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "WRITE_PATH_ARGS",
         "buildAttachmentPrompt",
         "buildDeliveryRevisionPrompt",
         "cwdWarning",
         "normalizeCwd",
         "privacyMapBounded",
         "realpathForContainment",
-        "stewardAssignmentReceipt"
+        "resolveContainmentPath",
+        "stewardAssignmentReceipt",
+        "writePathTargets"
       ],
       "direction": "backward"
     },
@@ -56455,26 +56692,20 @@
         "ManagedMcp",
         "UNANSWERED_NOTE",
         "activeChildren",
-        "appendLiveTail",
         "assertSessionExecutionOwner",
         "clearPendingPermissions",
         "clearPendingPlans",
         "clearPendingQuestions",
-        "collectBridgedToolsForTurn",
-        "hasPendingPermissionForSession",
-        "hasPendingQuestionForSession",
         "installActiveChildEventFanout",
         "lastAssistantEngine",
         "logEvent",
         "maskUrlQueryCredentials",
-        "otherTurnsInFolder",
         "pendingThreadResources",
         "redact",
         "registerSessionExecutionChild",
         "resolveBridge",
         "revalidateSessionExecutionPermission",
         "sessionBridgedCatalog",
-        "startThreadResourceUsage",
         "stopSession"
       ],
       "direction": "backward"
@@ -56492,17 +56723,7 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseWithV1",
-        "providerOutOfCredit",
         "providerThrownErrorText"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "09-workflow.js",
-      "to": "04ha-provider-history-fit.js",
-      "symbols": [
-        "PORTABLE_CALL_ID_RE",
-        "historyRowNeedsRoute"
       ],
       "direction": "backward"
     },
@@ -56539,13 +56760,7 @@
       "symbols": [
         "buildModelExecutionFacts",
         "buildPromptTaskContext",
-        "capabilitiesForSessionTurn",
-        "createToolIterationTracker",
-        "loadAllPlaybooks",
-        "readProjectMemory",
         "repairNodeJsonViaProvider",
-        "resolveToolIterationBudget",
-        "secondFolderOf",
         "softwareEngineeringTaskProfile"
       ],
       "direction": "backward"
@@ -56556,8 +56771,7 @@
       "symbols": [
         "PROMPT_EN",
         "PROMPT_PACK_VERSION",
-        "getPromptPack",
-        "revertNoticeTurns"
+        "getPromptPack"
       ],
       "direction": "backward"
     },
@@ -56573,9 +56787,8 @@
       "from": "09-workflow.js",
       "to": "06d-memory-domain.js",
       "symbols": [
-        "buildMemoryCheckPrompt",
         "buildMemoryConflictMap",
-        "buildMemoryPromptSection",
+        "buildMemoryTurnSection",
         "filterMemoryForNativeCli",
         "resolveMemoryPreflight"
       ],
@@ -56587,6 +56800,7 @@
       "symbols": [
         "answerInTime",
         "createWorkflowResourcePool",
+        "folderAnswers",
         "inferToolResources",
         "joinAgentWorkspace",
         "normalizeAgentResources",
@@ -56625,13 +56839,7 @@
       "from": "09-workflow.js",
       "to": "06y-tool-directory.js",
       "symbols": [
-        "TOOL_CALL_NAME",
-        "TOOL_LOAD_CHEAP_TOKENS",
-        "TOOL_OPEN_NAME",
         "ToolDirectoryHooks",
-        "finishToolCall",
-        "routeToolCall",
-        "unresolvedToolCall",
         "wireToolCall",
         "withIgnoredArguments"
       ],
@@ -56649,8 +56857,6 @@
       "from": "09-workflow.js",
       "to": "07-autonomy.js",
       "symbols": [
-        "ACTION_VIEW_MIN_CHARS",
-        "ACTION_VIEW_TOOLS",
         "AGENT_RUN_TERMINAL",
         "MAIL_GLOBAL_MAX",
         "MAIL_PER_SENDER_MAX",
@@ -56658,17 +56864,12 @@
         "POOL_CHAIN_MAX",
         "POOL_GRACE_MS",
         "POOL_MAX_TOTAL",
-        "actionTargetMeta",
         "activeAgentRuns",
         "bridgedToolTier",
-        "buildOpenAiTools",
         "claudeSubAgentTurnBudget",
         "cleanupAgentWorktree",
-        "compareToolRetrievalShadow",
-        "createToolLoadingState",
         "defaultAgentIsolation",
         "drainSteerQueue",
-        "dropPolicyDisabledBridgedTools",
         "estimateToolSchemaTokens",
         "failoverStickyBase",
         "getAgentRoleLibrary",
@@ -56677,8 +56878,7 @@
         "nativeToolTier",
         "readAgentRunSnapshot",
         "requestPlanApproval",
-        "resumeInFlight",
-        "sanitizeToolSchemaNames"
+        "resumeInFlight"
       ],
       "direction": "backward"
     },
@@ -56798,7 +56998,6 @@
       "from": "09-workflow.js",
       "to": "12-tool-dispatch.js",
       "symbols": [
-        "resolveEnabledSkillEntries",
         "toolCall",
         "toolFailureResult"
       ],
@@ -56809,6 +57008,7 @@
       "to": "13-http-router.js",
       "symbols": [
         "buildModelHint",
+        "doctorLocaleCatalog",
         "getProxyModelsCache",
         "resolveNodeModel"
       ],
@@ -57335,6 +57535,8 @@
       "from": "10-context-governance.js",
       "to": "09-workflow.js",
       "symbols": [
+        "askTurnFolder",
+        "claimCliFolder",
         "runOpenAiTurn"
       ],
       "direction": "backward"
@@ -58257,6 +58459,7 @@
         "markNetworkOnline",
         "neutralizeAuthoredText",
         "peekCapabilities",
+        "playbookToolWords",
         "secondFolderOf",
         "updateAutomaticThreadTitle"
       ],
@@ -58669,7 +58872,8 @@
       "symbols": [
         "SharedResources",
         "crypto",
-        "fsp"
+        "fsp",
+        "path"
       ],
       "direction": "backward"
     },
@@ -58791,6 +58995,7 @@
         "buildMemoryTurnSection",
         "memoryExclusionSet",
         "memoryIsExpired",
+        "memoryProjectDir",
         "memorySelectionSignature",
         "readConfirmedSupersedeEdges",
         "resolveMemoryPreflight"
@@ -58884,6 +59089,14 @@
     },
     {
       "from": "12d-turn-send.js",
+      "to": "01w-provider-connection.js",
+      "symbols": [
+        "ProviderConnection"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -58894,7 +59107,11 @@
       "from": "12d-turn-send.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "appendLiveTail",
+        "hasPendingPermissionForSession",
+        "hasPendingQuestionForSession",
         "logEvent",
+        "maskUrlQueryCredentials",
         "resolveBridge"
       ],
       "direction": "backward"
@@ -58912,7 +59129,16 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerCallIsTransient",
+        "providerOutOfCredit",
         "withTransientRetry"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
+      "to": "05-claude-engine.js",
+      "symbols": [
+        "stripUrlUserinfo"
       ],
       "direction": "backward"
     },
@@ -59003,6 +59229,7 @@
       "from": "12e-turn-tools.js",
       "to": "02-session-store.js",
       "symbols": [
+        "TURN_FILE_COMMAND_TOOLS",
         "applyMissionUpdate",
         "bridgedWriteRelativePathArg",
         "loadSession",
@@ -59022,6 +59249,14 @@
         "permissionModeBasisOf",
         "permissionModeNow",
         "sessionDesktopToolsOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12e-turn-tools.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "unwrapToolInvokeCall"
       ],
       "direction": "backward"
     },
@@ -59170,6 +59405,177 @@
         "toolCall",
         "toolFailureResult",
         "validateNativeToolArgs"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "crypto",
+        "localTurnTimeParts",
+        "nowIso"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "01-config.js",
+      "symbols": [
+        "providerVisionHistoryBudgetBytes"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "01c-runtime-flags.js",
+      "symbols": [
+        "budgetGuardDecision",
+        "budgetGuardEnabled",
+        "budgetGuardTurnTokens",
+        "budgetGuardWarnRatio"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "recordMissionBudgetTrippedChange",
+        "repairProviderHistoryPairing",
+        "repairProviderHistoryToolArgs",
+        "setSessionPrefixCache"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "sessionDesktopToolsOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "collectBridgedToolsForTurn",
+        "logEvent",
+        "otherTurnsInFolder",
+        "startThreadResourceUsage"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "04-visual-pipeline.js",
+      "symbols": [
+        "VisualPipeline"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "04ha-provider-history-fit.js",
+      "symbols": [
+        "PORTABLE_CALL_ID_RE",
+        "historyRowNeedsRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "06-provider-engine.js",
+      "symbols": [
+        "capabilitiesForSessionTurn",
+        "createToolIterationTracker",
+        "loadAllPlaybooks",
+        "readProjectMemory",
+        "resolveToolIterationBudget",
+        "secondFolderOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "06b-prompt-registry.js",
+      "symbols": [
+        "getPromptPack",
+        "revertNoticeTurns"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "TOOL_CALL_NAME",
+        "TOOL_LOAD_CHEAP_TOKENS",
+        "TOOL_OPEN_NAME",
+        "finishToolCall",
+        "routeToolCall",
+        "unresolvedToolCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "ACTION_VIEW_MIN_CHARS",
+        "ACTION_VIEW_TOOLS",
+        "actionTargetMeta",
+        "buildOpenAiTools",
+        "compareToolRetrievalShadow",
+        "createToolLoadingState",
+        "dropPolicyDisabledBridgedTools",
+        "estimateToolSchemaTokens",
+        "getAgentRoleLibrary",
+        "sanitizeToolSchemaNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "09-workflow.js",
+      "symbols": [
+        "TurnParts",
+        "canonicalToolInvokeCall",
+        "retierToolInvokeCall",
+        "syncProviderHistoryFromDisplay"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "09d-token-estimation.js",
+      "symbols": [
+        "estimateHistoryTokens"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "10-context-governance.js",
+      "symbols": [
+        "providerConversationContextWindow"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12f-turn-setup.js",
+      "to": "12-tool-dispatch.js",
+      "symbols": [
+        "resolveEnabledSkillEntries"
       ],
       "direction": "backward"
     },
@@ -60744,7 +61150,6 @@
         "SemanticRuntimeHooks",
         "SessionFullTextHooks",
         "WorkDataMaintenanceHooks",
-        "WorkDataRootHooks",
         "crypto",
         "decodeTextFileBytes",
         "fsp",
@@ -60779,8 +61184,7 @@
       "symbols": [
         "createSessionFullTextSource",
         "sessionFullTextSourceSerial",
-        "sessionMeta",
-        "workDataKeys"
+        "sessionMeta"
       ],
       "direction": "backward"
     },
@@ -61338,14 +61742,6 @@
     },
     {
       "from": "13be-media-image-host.js",
-      "to": "01p-work-data-store.js",
-      "symbols": [
-        "WorkDataStore"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13be-media-image-host.js",
       "to": "02-session-store.js",
       "symbols": [
         "loadSession",
@@ -61675,7 +62071,8 @@
         "readConfig",
         "readJsonBody",
         "safeSessionId",
-        "send"
+        "send",
+        "sessionPath"
       ],
       "direction": "backward"
     },
@@ -61692,6 +62089,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
+        "listSessions",
         "loadSession"
       ],
       "direction": "backward"
@@ -63346,9 +63744,7 @@
       "to": "07-autonomy.js",
       "symbols": [
         "activeAgentRuns",
-        "agentRunDir",
-        "agentRunSnapshotStamp",
-        "readAgentRunSnapshot"
+        "agentRunDir"
       ],
       "direction": "backward"
     },
@@ -63834,7 +64230,6 @@
         "RUYI_EVENTS",
         "RuyiHyperLink",
         "WorkDataMaintenanceHooks",
-        "WorkDataRootHooks",
         "crypto",
         "fsp",
         "nowIso",
@@ -64028,7 +64423,6 @@
       "to": "00-boot.js",
       "symbols": [
         "ActivityHooks",
-        "WorkDataRootHooks",
         "apiFailure",
         "decodeTextFileBytes",
         "fs",
@@ -65121,6 +65515,7 @@
       "from": "13n-steward-arbiter.js",
       "to": "02-session-store.js",
       "symbols": [
+        "folderSilent",
         "isNetworkPlace",
         "readInterventions",
         "recordMissionBudgetTrippedChange",
@@ -66567,6 +66962,7 @@
         "schedulerEnabled",
         "schedulerEnsureTimer",
         "schedulerLoad",
+        "schedulerOnceSpent",
         "schedulerReadFireRows",
         "schedulerRunNow",
         "schedulerRuntime",
@@ -66574,8 +66970,6 @@
         "schedulerStorageFailure",
         "schedulerTaskAdmission",
         "schedulerTaskBusy",
-        "schedulerTaskEncodingPreflight",
-        "schedulerTaskPayload",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs"
       ],

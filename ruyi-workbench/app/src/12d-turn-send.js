@@ -8,7 +8,7 @@ const toolSchemaNamesSentBySession = new Map();
 //   text(words)      words of the answer arrive: they count at once, for the gauge
 //   base(tokens)     a request is about to go out, and this is how large it is; the gauge starts from here
 //   begin(size)      one call goes out; size(): how large it was, asked only when the service has not said it
-//   mark(usage)      the service has reported. settle(call): the call is over, and without a report it is estimated
+//   mark(usage, cut, args) estimates text and arguments after an early count. settle(call) estimates calls without a report.
 //   snapshot()       what the turn has used so far. previous(usage), observed(retired): what the last call has shown about the context, asked once
 //   result()         for the message and the page. ledgerRow(), cache(): for the usage book and the statistics
 // `route` is read when a report arrives, not when the request goes out: the address may have changed on the way.
@@ -53,12 +53,14 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
   let usageObj = null, usageCalls = 0, usageEstimated = false;
   // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
   let previousUsage;
-  const mark = u => {
+  const mark = (u, cut, args) => {
     if (!u || typeof u !== 'object') return;
     // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
     // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const outTok = cut ? Math.max(said, Math.round(estStreamText.tokens() + estimateTextTokens(args))) : said;
+    if (cut) usageEstimated = true;
     const readCount = cachedInputTokensFromUsage(u, null);
     const cachedInTok = Math.min(inTok, readCount ?? 0);
     const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
@@ -71,7 +73,7 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
         cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
       }
     }
-    const total = Number(u.total_tokens || 0) || (inTok + outTok);
+    const total = !cut && Number(u.total_tokens || 0) || (inTok + outTok);
     turnUsage.input_tokens += inTok;
     turnUsage.output_tokens += outTok;
     turnUsage.cached_input_tokens += cachedInTok;
@@ -85,7 +87,7 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
       contextRoute: contextObservationKey(route.provider, model),
       ...(usageEstimated ? { estimated: true } : {}),
     };
-    previousUsage = { ...usageObj, estimated: false };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
+    previousUsage = { ...usageObj, estimated: Boolean(cut) };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
   };
   // 这一发没有用量帧(Ollama 缺省、部分 vLLM;用户停止、流被掐断)就按这一发的请求体(含工具)与已经流出的文字估一笔,标 estimated。
   // 修前整回合只在收尾时估一次:四发记成一发、不算工具定义、停下的长回答记 0 输出;连被拒的 401 / 402 也记了几千 token。
@@ -517,4 +519,64 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
   }).finally(preparedToolMedia.clear);
   return { askModel };
 }
-Object.assign(TurnParts, { createTurnUsage, createTurnStatistics, createTurnSender });
+function createTurnEvents({ said, activeTraceId, usage, turnSegments, downstreamEvent, current }) {
+  return evt => {
+    let normalized = evt && evt.type === 'tool_use' && said.batchId && !evt.batchId
+      ? { ...evt, batchId: said.batchId }
+      : evt;
+    if (normalized && typeof normalized === 'object' && activeTraceId && !normalized.traceId) {
+      normalized = { ...normalized, traceId: activeTraceId };
+    }
+    if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
+      usage.text(String(normalized.text || ''));
+    }
+    const liveTailReg = current();
+    if (liveTailReg) appendLiveTail(liveTailReg, normalized);
+    turnSegments.consume(normalized, Date.now());
+    downstreamEvent(normalized);
+  };
+}
+// Keep the first occurrence of each request URL. Only the display address goes to events.
+function turnEndpoints(provider, wire) {
+  const failoverCandidates = [], seenUrls = new Set();
+  for (const raw of [provider.baseUrl, ...(Array.isArray(provider.extraBaseUrls) ? provider.extraBaseUrls : [])]) {
+    const own = raw === provider.baseUrl ? provider : ProviderConnection.atBackup(provider, raw);
+    const b = wire.endpointBase(own), u = wire.completionUrl(own);
+    if (!u || seenUrls.has(u)) continue;
+    seenUrls.add(u);
+    // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
+    failoverCandidates.push({ base: stripUrlUserinfo(maskUrlQueryCredentials(b)), chatUrl: u, provider: own });
+  }
+  return failoverCandidates;
+}
+function watchTurnIdle(session, reg, end, idleLimitMs, onEvent) {
+  return setInterval(() => {
+    // Questions, permissions, plan approval and suspended turns have their own timeouts.
+    if (reg.exited || reg.pausePending) return;
+    if (hasPendingQuestionForSession(session.id)) return;
+    if (hasPendingPermissionForSession(session.id)) return;
+    if (reg.planPending) return;
+    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+      onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
+      end.idle = true;
+      reg.abort();
+    }
+  }, 5000);
+}
+function turnErrorClass(end) {
+  if (end.planRejected) return 'plan_rejected';
+  if (end.looped) return 'tool_loop';
+  if (end.idle) return 'idle_timeout';
+  if (end.ok || !end.error) return;
+  // Check credit before throttling and explicit configuration failures before transport errors.
+  if (providerOutOfCredit(end.error)) return 'provider_no_credit';
+  if (/returned a web page|provider\.redirected/.test(end.error)) return 'provider_misconfigured';
+  if (/^HTTP 429\b/.test(end.error)) return 'rate_limited';
+  if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(end.error)) return 'provider_misconfigured';
+  // A bare terminated at the start indicates a broken stream. An HTTP error can also mention a terminated process.
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|UND_ERR_|fetch failed|network|socket|timed out|timeout|other side closed|stream ended unexpectedly/i.test(end.error) || /^terminated\b/i.test(end.error)) return 'network_down';
+  if (/^HTTP 404\b/.test(end.error)) return 'provider_misconfigured';
+  if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(end.error)) return 'provider_error';
+  return 'tool_error';
+}
+Object.assign(TurnParts, { createTurnUsage, createTurnStatistics, createTurnSender, createTurnEvents, turnEndpoints, watchTurnIdle, turnErrorClass });

@@ -35,9 +35,8 @@ function fixture(overrides = {}) {
     loadSession: async () => { calls.push(['load']); return structuredClone(session); },
     saveSession: async value => { calls.push(['save', value.messages.map(m => m.content)]); },
     readConfig: async () => ({ workDataEncryptionV1: false }),
-    WorkDataStore: { acquireSnapshot: () => { throw new Error('OFF rewind must not unlock'); } },
-    // This suite controls execution/admission interleavings. Persistence crypto
-    // and its no-mutation preflights are exercised by journal-work-data tests.
+    // This suite controls execution/admission interleavings. What has to be readable
+    // before anything is changed is exercised by checkpoint-files.test.js.
     journalRevertLogRead: async () => [], journalAssertWritable: async () => {},
     journalReadIndex: async () => [], journalPreflightMutation: async () => new Map(), dropSessionNotesFrom: async () => {},
     logEvent: () => {}, setTimeout, clearTimeout,
@@ -53,7 +52,7 @@ function fixture(overrides = {}) {
   // 150 P6:撤回后的摘要经 02 的 sessionAutoSummary(隐私安全截断)重算;沙箱里没有 PrivacyCore,走裸 slice。
   vm.runInContext(functionBlock(read('src/00-boot.js'), 'runKeyedChain') + '\n' + guarded + '\n'
     + constBlock(store, 'SESSION_AUTO_SUMMARY_CHARS') + '\n' + ['sessionTextPrefix', 'sessionAutoSummary'].map(name => functionBlock(store, name)).join('\n') + '\n'
-    + ['withJournalWriteLock', 'withJournalArtifactOperation', 'rewindSessionContents', 'rewindSessionArtifactContents'].map(name => functionBlock(store, name)).join('\n') + '\nthis.rewind = rewindSession;', ctx);
+    + ['withJournalWriteLock', 'rewindSessionContents', 'rewindSessionArtifactContents'].map(name => functionBlock(store, name)).join('\n') + '\nthis.rewind = rewindSession;', ctx);
   return { ctx, calls, session, rewind: ctx.rewind, blocked: () => ctx.SessionExecutionHooks.admissionBlocked('s') };
 }
 

@@ -253,6 +253,8 @@ rest of this guide describes the old look. In the new one these things stand som
 | Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first. **Follow new tasks** takes this thread back, and says which level that is now |
 | The five names of the permission levels: Ask me every step, Edit files without asking, Plan only, Smart auto, Fully automatic | **Asks every step**, **Changes files freely**, **Plan first**, **Asks before risky steps**, **Never asks**; the steward's page and Settings use the same names; the steward itself still says the old ones. A thread on Claude Code says **Claude Code decides** instead of "Asks before risky steps": it judges by itself which steps it takes and does not ask you |
 | Agent team, skills, attach files | The **+** at the left of the box |
+| The windows for questions and permissions | Answer at the end of the conversation. Pick one answer or confirm several. You can enlarge pictures. For a series of questions, you can go back until the last answer sends them together. Type an answer when the box offers that option. Permission requests describe the action and any limits on undoing it. To allow it, click the approval button or focus it and press Space. The keys 1, 2 and Enter cannot grant permission. If you type an alternative, read the prompt before sending again. Sending again declines the step and gives your message as the reason |
+| The list "Needs you" and the quiet cards at the lower right | A line above the box shows reminders and other threads that need you, failed or finished. **Answer** opens a card and keeps your draft in the box. Click the count to see the list. **N more** counts other threads waiting for you. Closing a card leaves the request unanswered. Choose **Later** to set another reminder |
 | One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
 
 In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
@@ -976,6 +978,17 @@ Works that a turn made are listed at its end, on the steward's delivery card and
 
 - **Library**: motion, voice-overs, transcripts, reference videos and generated pictures and films, one kind at a time. Sound
   can be played, and pictures, films and text open directly.
+- **Names** (from 3.5 on): Ruyi gives a work a name when it makes it. For motion and local voice it also writes one line about
+  what is different. Earlier works go by the first label you gave them, and otherwise by what you said then. When you asked for
+  several things in one sentence and nobody can tell which is which, they get no name, and your sentence stands below. Press a
+  name to change it; you can go straight on to the next work, and Ruyi does not touch the name again. Works of the same name in
+  one conversation have a number, such as "Wave 2". Say "make Wave 2 slower", and Ruyi finds that very one. Saved files go by the
+  name, too. The search finds names and also what you said. Ruyi sees the names when it looks for a work, so they are sent to the
+  model that you use. A name that was taken from what you said goes when you delete that conversation.
+- **Work in progress and what did not work out** stand at the top: motion, local voice and whatever else is made on this
+  computer. Pictures, films and sound from an online service appear when they are ready. A failure says why, or that the reason is
+  not known. "Try again" and "Ask why" only write into the message box, and you read it before you send it. Press × once you have
+  seen it; the record stays.
 - **Watch motion in 3D**, without rendering a film first. Drag to turn the view, press Space to play, use the left and right
   arrow keys to go frame by frame, and `[` and `]` to loop a part. Select a part and press "Ask AI to change it": the request
   is written into the message box, and you read it before you send it. If the browser cannot draw 3D, the rendered film is

@@ -17,7 +17,7 @@ export function createWordsWriter({ renderMarkdown, highlightIn }) {
 
 // When the person lets go of what he has marked in `node`: nothing in it is marked and the mouse is not down on it, he may be about to
 // mark something else.
-function whenLetGo(node, work) {
+export function whenLetGo(node, work) {
   const over = new AbortController();
   const look = () => { if (over.signal.aborted || node.isConnected && (markedIn(node) || node.matches(':active'))) return; over.abort(); if (node.isConnected) work(); };
   for (const name of ['selectionchange', 'pointerup', 'pointercancel']) document.addEventListener(name, () => setTimeout(look, 0), { signal: over.signal });
@@ -78,7 +78,7 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
     bubble.classList.remove('stream-cursor');
     if (!text || drop) bubble.remove();
     else {
-      if (text.length <= MARKDOWN_SYNC_MAX_CHARS) live.sealed?.push({ bubble, text });
+      bubble.madeFrom = `words ${text}`;
       // Something in it is marked: only the formatting waits. What was not drawn yet is appended, which leaves his mark alone.
       if (markedIn(bubble)) { live.textNode.appendData(rest); read = true; whenLetGo(bubble, write); } else write();
     }
@@ -97,17 +97,18 @@ export function createLiveWords({ el, writeWords, thinkingPanel, settleLiveThink
       maybeScrollToBottom();
     });
   }
-  // A thought goes on until something new stands behind it. The card of a helper that works in the background may come at any time, and
-  // so may a sentence of the person that the model has not read yet: they are no new step of the turn.
+  // A thought goes on until something new stands behind it. The card of a helper that works in the background may come at any time: it is
+  // no new step of the turn.
   function thoughtGoesOn(live) {
     for (let next = live.thinkingPanelObj.d.nextElementSibling; next; next = next.nextElementSibling) {
-      if (next !== live.bubble && !next.matches('.sa-background, [data-behind], .narrative-steer') || next === live.bubble && live.bufferText) return false;
+      if (next !== live.bubble && !next.matches('.sa-background, [data-behind]') || next === live.bubble && live.bufferText) return false;
     }
     return true;
   }
   function endThought(live) {
     if (!live.thinkingActive) return;
     flushThinkingBuffer(live); // 面板收拢前把合批中的思维链增量写进 DOM，摘要字数才准确
+    live.thinkingPanelObj.d.madeFrom = `thought ${live.thinkingEl.textContent}`;
     keepPlace(); settleLiveThinking(live); compact(live);
     // 思考面板折叠是一次大幅高度塌陷：同任务内立即重新跟随，否则塌陷帧先画出、
     // 下一个事件才把视口拽回底部，表现为页面先跳上去再跳下来（上下抖动）。

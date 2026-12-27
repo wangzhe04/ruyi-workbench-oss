@@ -120,8 +120,8 @@ test('[G4] maintenance pause, a disabled index and disabled semantics stop backg
   a.equal(exists(path.join(indexDir(f), 'M1', 'vectors.json')), true);
 });
 
-for (const encrypted of [false, true]) test(`[G5] persisted vectors survive a restart without re-encoding (${encrypted ? 'encrypted' : 'plain'})`, async t => {
-  const f = await fixture({ enabled: encrypted }); t.after(() => f.close());
+test('[G5] persisted vectors survive a restart without re-encoding', async t => {
+  const f = await fixture(); t.after(() => f.close());
   await f.put('L', [{ role: 'user', id: 'l', content: '明天坐大巴去机场' }]);
   await f.put('S', [{ role: 'user', id: 's', content: '长途客车的时刻表' }]);
   await f.put('O', [{ role: 'user', id: 'o', content: '完全无关的话题' }]);
@@ -129,8 +129,7 @@ for (const encrypted of [false, true]) test(`[G5] persisted vectors survive a re
   index.backgroundKick(); await settle(index);
   a.ok(encoder.calls.documents >= 3);
   const file = path.join(indexDir(f), 'S', 'vectors.json'), raw = await fsp.readFile(file, 'utf8');
-  if (encrypted) { a.match(raw, /^\{[^\n]*"workData"\s*:\s*3\b/, 'sealed carrier'); a.ok(!raw.includes(MODEL) && !raw.includes('fulltext-window'), 'no plaintext record in the sealed vector file'); }
-  else { const value = JSON.parse(raw); a.equal(value.schema, 4); a.equal(value.space, MODEL); a.equal(value.sessionId, 'S'); }
+  const value = JSON.parse(raw); a.equal(value.schema, 4); a.equal(value.space, MODEL); a.equal(value.sessionId, 'S');
   const restarted = runtime(), fresh = create(f, { encoder: restarted });
   const near = await fresh.related('大巴', null, { limit: 10 });
   a.equal(restarted.calls.documents, 0, 'no document fragment is encoded after restart');

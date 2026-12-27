@@ -222,7 +222,7 @@ async function main() {
       const origin = 'http://127.0.0.1:' + port;
       const response = await fetch(origin + '/api/sessions/' + sid, {
         method: 'PATCH', headers: { 'content-type': 'application/json', 'x-wcw-token': runtime.token, origin },
-        body: JSON.stringify({ permissionMode }),
+        body: JSON.stringify({ permissionMode, confirm: true }),
       });
       const value = await response.json();
       assert.equal(value.ok, true, JSON.stringify(value));
