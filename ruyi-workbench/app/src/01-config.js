@@ -3681,6 +3681,7 @@ function probeDesktopPython(candidate, cwd, desktopEnv) {
       encoding: 'utf8',
       maxBuffer: 64 * 1024,
     });
+    if (result?.error?.code === 'ETIMEDOUT') return 'slow';
     if (!result || result.error || result.status !== 0) return '';
     return String(result.stdout || '').includes('__RUYI_ACC_FULL__') ? 'full' : 'core';
   } catch { return ''; }
@@ -3698,11 +3699,11 @@ function probeDesktopPythonAsync(candidate, cwd, desktopEnv) {
         cwd: cwd || undefined,
         env: { ...process.env, ...(desktopEnv || {}) },
         windowsHide: true,
-        timeout: DESKTOP_PYTHON_PROBE_TIMEOUT_MS,
+        timeout: candidate.source === 'offline-embedded-runtime' ? 30000 : DESKTOP_PYTHON_PROBE_TIMEOUT_MS,   // 随包的那一份一定在:刚解压、杀软在扫时要等它
         encoding: 'utf8',
         maxBuffer: 64 * 1024,
       }, (err, stdout) => {
-        if (err) return finish('');            // 非 0 退出/超时/ENOENT —— 与 spawnSync 那支同判
+        if (err) return finish(err.killed ? 'slow' : '');            // 非 0 退出/超时/ENOENT —— 与 spawnSync 那支同判
         finish(String(stdout || '').includes('__RUYI_ACC_FULL__') ? 'full' : 'core');
       });
     } catch { finish(''); }
@@ -3723,9 +3724,11 @@ function normalizeDesktopPythonCandidate(raw) {
 // ② 「优先 Full、core 兜底、拿到 Full 就收工」这条挑人规则的唯一实现。offer 返回 true = 可以收工。
 function desktopPythonPicker() {
   let selected = null;
-  let coreFallback = null;
+  let coreFallback = null, slow = false;
   return {
+    slow: () => slow && !selected,
     offer(candidate, probed) {
+      if (probed === 'slow') { slow = true; return false; }
       const capability = probed === 'core' ? 'core' : (probed ? 'full' : '');
       if (!capability) return false;
       const match = { command: candidate.command, args: Array.isArray(candidate.args) ? candidate.args : [], source: candidate.source || 'unknown', capability };
@@ -3757,8 +3760,11 @@ function desktopPythonSelectionPlan(repoRoot, desktopEnv, options = {}) {
   }
   return { hit: false, value: null, root, candidates, cacheKey, diskCacheId, bypassCache, at: now };
 }
-function desktopPythonSelectionStore(selectionPlan, selected) {
+function desktopPythonSelectionStore(selectionPlan, picker) {
+  const selected = picker.result();
   if (selectionPlan.bypassCache) return selected;
+  // 有候选没来得及答:这不是「没有」。只在内存里记一分钟,不写进跨进程那张表 —— 修前「没有」一记十分钟,重启也不再看。
+  if (picker.slow()) { desktopPythonCache.set(selectionPlan.cacheKey, { at: Date.now() + 60000 - (selected ? DESKTOP_PYTHON_OK_CACHE_MS : DESKTOP_PYTHON_MISS_CACHE_MS), value: selected }); return selected; }
   desktopPythonCache.set(selectionPlan.cacheKey, { at: selectionPlan.at, value: selected });
   writeDesktopPythonDiskEntry(selectionPlan.diskCacheId, selected);
   return selected;
@@ -3778,7 +3784,7 @@ function pickPython(repoRoot, desktopEnv, options = {}) {
     if (!candidate) continue;
     if (picker.offer(candidate, probe(candidate, selectionPlan.root, desktopEnv))) break;
   }
-  return desktopPythonSelectionStore(selectionPlan, picker.result());
+  return desktopPythonSelectionStore(selectionPlan, picker);
 }
 // 与 pickPython 逐行同形的异步版:同一张计划、同一个 picker、同一处写缓存,只有「怎么问那发 python」
 // 不同。写进的缓存就是同步那支读的那两张,所以预热一趟之后同步调用者一发探针都不用付。
@@ -3797,7 +3803,7 @@ async function pickPythonAsync(repoRoot, desktopEnv, options = {}) {
     if (!candidate) continue;
     if (picker.offer(candidate, await probe(candidate, selectionPlan.root, desktopEnv))) break;
   }
-  return desktopPythonSelectionStore(selectionPlan, picker.result());
+  return desktopPythonSelectionStore(selectionPlan, picker);
 }
 // True when a directory looks like the ai-computer-control repo (has the src package).
 function isDesktopMcpRepo(dir) {

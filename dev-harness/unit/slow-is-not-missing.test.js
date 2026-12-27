@@ -19,3 +19,18 @@ test('103: a Claude Code that answers too late is there; without a file nothing 
     found = []; assert.equal(await app.detectClaudePathUncachedAsync(), ''); assert.equal(app.detectClaudePathUncached(), '');
   } finally { cp.spawnSync = real; process.env.PATH = PATH; }
 });
+
+test('104: a Python that answers too late is not remembered as missing', async () => {
+  const python = file('python.exe'), candidates = [{ command: python, args: [], source: 'offline-embedded-runtime', requireExisting: true }], env = {};
+  const spawnSync = cp.spawnSync, execFile = cp.execFile; let late = true; const limits = [];
+  cp.spawnSync = (_file, _args, options) => { limits.push(options.timeout); return late ? { error: Object.assign(new Error('late'), { code: 'ETIMEDOUT' }), status: null } : { status: 0, stdout: '__RUYI_ACC_FULL__' }; };
+  cp.execFile = (_file, _args, options, done) => { limits.push(options.timeout); if (late) done(Object.assign(new Error('late'), { killed: true, code: null, signal: 'SIGTERM' }), ''); else done(null, '__RUYI_ACC_FULL__'); };
+  try {
+    for (const pick of [app.pickPython, app.pickPythonAsync]) {
+      late = true; app.desktopPythonCache.clear(); fs.rmSync(app.desktopPythonDiskCachePath(), { force: true });
+      assert.equal(await pick(root, env, { candidates }), null); late = false; app.desktopPythonCache.clear();   // a restart: only the file counts
+      assert.equal((await pick(root, env, { candidates }))?.command, python, pick.name + ': looked at again, not "missing" for ten minutes');
+    }
+    assert.ok(limits.some(ms => ms >= 30000), 'the one that Ruyi brings along gets half a minute');
+  } finally { Object.assign(cp, { spawnSync, execFile }); }
+});
