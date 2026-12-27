@@ -27,15 +27,6 @@ test('legacy source is read whole and remains byte-identical without migration',
   await f.index.step();assert.ok((await f.index.search('legacy-tail-marker')).results.length);assert.deepEqual(await fs.readFile(file),before);
   await assert.rejects(fs.stat(path.join(f.sessions,'Legacy.messages.ndjson')),{code:'ENOENT'});
 }));
-test('real encrypted head, per-record body and shards hide content and bind each shard purpose',()=>withFixture(async f=>{
-  await f.put('Encrypted',[row('x'.repeat(10000)+'encrypted-tail-needle')]);await f.index.step();
-  assert.ok((await f.index.search('encrypted-tail-needle')).results.length);
-  const dir=path.join(f.sessions,'_fulltext-index-v1','Encrypted'),names=await fs.readdir(dir);
-  for(const name of names)assert.equal((await fs.readFile(path.join(dir,name),'utf8')).includes('encrypted-tail-needle'),false);
-  const shard=names.find(name=>name!=='manifest.json'),other=shard.replace(/\.\d+\.json$/,'.999.json');await fs.copyFile(path.join(dir,shard),path.join(dir,other));
-  const wrong=f.fx.store.createText({file:()=>path.join(dir,other),purpose:'search-index',schema:1,scopeId:'sessions',recordId:'fulltext-index:Encrypted:'+other.slice(0,-5),chunked:true,maxPlaintextBytes:256*1024,keys:f.keys,enabled:async()=>true,writeJson:f.fx.atomicWriteJson});
-  await assert.rejects(wrong.read());
-},{enabled:true}));
 test('edit, rewind and archive change source epoch; stale shards never disclose and rebuild succeeds',()=>withFixture(async f=>{
   await f.put('Mutable',[row('obsoleteoriginalneedle'),row('rollbackdeletedneedle')]);await f.index.step();await f.put('Mutable',[row('updatedfreshneedle')],{head:{archived:true,permissionMode:'ask'}});
   assert.equal((await f.index.search('obsoleteoriginalneedle')).results.length,0);assert.equal((await f.index.search('rollbackdeletedneedle')).results.length,0);
@@ -102,12 +93,12 @@ test('actual maintenance engine pauses and drains bound fulltext owner, blocks f
 }));
 test('concurrent metadata/head writer blocks source proof and Unicode folding retains exact decomposed source coordinates',()=>withFixture(async f=>{
   const content='prefix ＡＢＣ e\u0301 suffix';await f.put('Unicode',[row(content)]);
-  const unlock=f.keys.unlock;let entered=false,release;const held=new Promise(resolve=>release=resolve);f.keys.unlock=async()=>{entered=true;await held;return unlock();};
+  const mkdir=fs.mkdir;let entered=false,release;const held=new Promise(resolve=>release=resolve);fs.mkdir=async(...args)=>{entered=true;await held;return mkdir.apply(fs,args);};
   const pending=f.api.writeSessionHead('Unicode',JSON.stringify({id:'Unicode',storageVersion:2,messageCount:1,archived:true}));
-  try{while(!entered)await new Promise(resolve=>setImmediate(resolve));f.keys.unlock=unlock;await assert.rejects(f.api.source.epoch('Unicode'),{code:'session_fulltext_source.busy'});}
-  finally{release();await pending;f.keys.unlock=unlock;}
+  try{while(!entered)await new Promise(resolve=>setImmediate(resolve));fs.mkdir=mkdir;await assert.rejects(f.api.source.epoch('Unicode'),{code:'session_fulltext_source.busy'});}
+  finally{release();await pending;fs.mkdir=mkdir;}
   await f.index.step();const hit=(await f.index.search('abc é')).results[0];assert.ok(hit);assert.equal(content.slice(hit.reference.matchStart,hit.reference.matchEnd),'ＡＢＣ e\u0301');
-},{enabled:true}));
+}));
 test('query coverage contains only authorized sessions, including attachment pending counts',()=>withFixture(async f=>{
   await f.put('Visible',[row('visible scope needle')]);await f.put('Unseen',[row('hidden scope needle',{attachments:[{textPreview:'hidden attachment'}]})]);await f.index.step(16);f.allowed.set('Unseen',false);
   const result=await f.index.search('scope needle');assert.equal(result.coverage.sessions,1);assert.equal(result.coverage.indexedSessions,1);assert.equal(result.coverage.attachments.unverifiedFullText,0);
@@ -133,15 +124,6 @@ test('more than 8192 actual persisted message chunks retain the final unsampled 
   const result=await f.index.search('after8192uniquechunkneedle');assert.equal(result.coverage.complete,true);assert.equal(result.results[0].reference.messageId,'actual_8192');assert.equal(result.results[0].reference.turnSeq,8193);
 }));
 
-for(const carrier of ['head','body'])test('OFF refuses encrypted '+carrier+' source before creating any plaintext content shard',()=>withFixture(async f=>{
-  await f.put('Conflict',[row('DO_NOT_DERIVE_PLAINTEXT_TAIL')],{legacy:carrier==='head'});f.enable(false);
-  // Seed a cold mixed-format artifact; the normal writer correctly refuses an
-  // in-place encrypted-head downgrade, and is not the operation under test.
-  if(carrier==='body')await fs.writeFile(path.join(f.sessions,'Conflict.json'),JSON.stringify({id:'Conflict',storageVersion:2,messageCount:1}));
-  await assert.rejects(f.index.step(),{code:'session_fulltext.source_policy_conflict'});
-  await assert.rejects(fs.stat(path.join(f.sessions,'_fulltext-index-v1','Conflict')),{code:'ENOENT'});
-  assert.equal((await f.api.source.scan('Conflict',async()=>{})).requiresEncryption,true);
-},{enabled:true}));
 
 test('coverage scope is synchronously revalidated after async enumeration and rejects a late permission change',()=>withFixture(async f=>{
   await f.put('Revoked',[row('scope late revoke needle')]);await f.index.step();let catalogs=0;

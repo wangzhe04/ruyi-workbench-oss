@@ -129,20 +129,6 @@ async function pretenderFileStamp(file) {
   } catch { return '-'; }
 }
 
-// Derived run facts may outlive the decrypted object. Cache only their source/key identity;
-// cold reuse first authenticates the underlying snapshots, and warm reads check current credentials.
-const pretenderRunSourceAuth = new Map(); // sessionId -> { sourceStamp, authStamp }
-async function pretenderCheckRunSourceAuth() {
-  const sealed = [...pretenderRunSourceAuth].filter(([, value]) => value.authStamp);
-  if (!sealed.length) return;
-  const stamp = await agentRunSnapshotStamp();
-  for (const [sid, value] of sealed) {
-    if (value.authStamp !== stamp) {
-      pretenderIndexRuntime.dirtySessions.add(sid);
-    }
-  }
-}
-
 async function pretenderSessionSourceStamp(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return '-';
@@ -157,21 +143,7 @@ async function pretenderSessionSourceStamp(sessionId) {
   let files = [];
   try { files = (await fsp.readdir(dir)).filter(f => /^run_[a-f0-9]+\.json$/i.test(f)).sort(); } catch { files = []; }
   for (const file of files) parts.push('r=' + file + ':' + await pretenderFileStamp(path.join(dir, file)));
-  const sourceStamp = pretenderHash(parts.join('|'));
-  const known = pretenderRunSourceAuth.get(sid);
-  let authStamp = known && known.sourceStamp === sourceStamp ? known.authStamp : null;
-  if (authStamp && authStamp !== await agentRunSnapshotStamp()) authStamp = null;
-  if (authStamp === null) {
-    authStamp = '';
-    for (const file of files) {
-      const metadata = {};
-      try { await readAgentRunSnapshot(sid, file.slice(0, -5), metadata); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* Legacy IO/shape remains skippable, and so is one sealed snapshot in plain data. */ }
-      if (metadata.authStamp) authStamp = metadata.authStamp;
-    }
-    pretenderRunSourceAuth.set(sid, { sourceStamp, authStamp });
-  }
-  return authStamp ? pretenderHash([sourceStamp, authStamp]) : sourceStamp;
+  return pretenderHash(parts.join('|'));
 }
 
 // sessions 目录里「有会话头或有 Intervention journal」的会话 id(一次 readdir,不 stat)。
@@ -194,7 +166,6 @@ async function scanPretenderSessionSources() {
   pretenderIndexRuntime.knownMasks = masks;
   for (const sid of [...pretenderIndexRuntime.headMtimes.keys()]) if (!masks.has(sid)) pretenderIndexRuntime.headMtimes.delete(sid);
   const ids = [...masks.keys()].sort();
-  for (const sid of pretenderRunSourceAuth.keys()) if (!masks.has(sid)) pretenderRunSourceAuth.delete(sid);
   const sources = {};
   let cursor = 0;
   const workers = Array.from({ length: Math.min(16, Math.max(1, ids.length)) }, async () => {
@@ -364,40 +335,11 @@ function validatePretenderIndex(value) {
   return value.sessions.every(row => row && typeof row.sessionId === 'string' && typeof row.revision === 'string');
 }
 
-function pretenderIndexStore(onSealed, onMode, onCredential) {
-  let usedStamp = "";
-  return WorkDataStore.createText({file:pretenderIndexPath, purpose:'search-index', schema:1, scopeId:'global', recordId:'pretender-index',
-    chunked:true,maxPlaintextBytes:256*1024*1024,
-    keys:{snapshot:async()=>{
-      const lease=await WorkDataStore.acquireSnapshot();
-      usedStamp=lease.instanceId+':'+crypto.createHash('sha256').update(lease.key).digest('hex');
-      if (onCredential) onCredential(usedStamp);
-      if(pretenderIndexRuntime.workDataAuthStamp && usedStamp!==pretenderIndexRuntime.workDataAuthStamp) {try { await lease.release(); } catch { /* preserve changed authority */ } throw Object.assign(new Error('work_data_key.changed'),{code:'work_data_key.changed',apiCode:'work_data_key.changed',statusCode:503});}
-      return lease;
-    },unlock:()=>WorkDataStore.requireKeys().unlock(),instance:()=>WorkDataStore.requireKeys().instance()},
-    enabled:async()=>{const enabled=(await readConfig()).workDataEncryptionV1===true;if(onMode)onMode(enabled);return enabled;},writeJson:atomicWriteJson,
-    validateSealedText:text=>{const value=JSON.parse(text);if(!validatePretenderIndex(value))return false;if(onSealed)onSealed(usedStamp);return true;},
-  });
-}
-async function pretenderCheckIndexAuth() {
-  let enabled;
-  try {enabled=(await readConfig()).workDataEncryptionV1===true;}
-  catch {throw Object.assign(new Error('work_data_store.switch_unavailable'),{code:'work_data_store.switch_unavailable',apiCode:'work_data_store.switch_unavailable',statusCode:503});}
-  if (!enabled && !pretenderIndexRuntime.workDataAuthRequired) { pretenderIndexRuntime.workDataAuthStamp = ''; return; }
-  const lease=await WorkDataStore.acquireSnapshot();
-  let failed = false;
-  try {
-    const stamp=lease.instanceId+':'+crypto.createHash('sha256').update(lease.key).digest('hex');
-    if(pretenderIndexRuntime.workDataAuthStamp && pretenderIndexRuntime.workDataAuthStamp!==stamp) pretenderIndexRuntime.value=null;
-    pretenderIndexRuntime.workDataAuthStamp=stamp;
-  }
-  catch (error) { failed = true; throw error; }
-  finally {try { await lease.release(); } catch { if (!failed) throw Object.assign(new Error('work_data_store.snapshot_release'), {code:'work_data_store.snapshot_release',apiCode:'work_data_store.snapshot_release',statusCode:503}); }}
-}
+const pretenderIndexStore = () => WorkDataStore.createText({ file: pretenderIndexPath, passReadError: true, writeJson: atomicWriteJson });
 
 async function readPretenderIndexDisk() {
   try {
-    const value = safeJsonParse(await pretenderIndexStore(stamp => { pretenderIndexRuntime.workDataAuthRequired = true; pretenderIndexRuntime.workDataAuthStamp = stamp; }).read(), null);
+    const value = safeJsonParse(await pretenderIndexStore().read(), null);
     return validatePretenderIndex(value) ? value : null;
   } catch (error) {
     if (!String(error?.code || '').startsWith('work_data')) return null;
@@ -460,22 +402,16 @@ async function writePretenderIndexFileNow(value) {
   const file = pretenderIndexPath();
   // writers:改名落盘到记下新 diskStamp 之间,盘上那份与 diskStamp 对不上是我们自己造成的,别当成「用户动了缓存」。
   pretenderIndexRuntime.writers += 1;
-  let sealedWrite = false, authStamp = '';
   try {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     // 性能批 P2:紧凑 JSON(索引是可删缓存、没人读它;atomicWriteJson 缺省的两格缩进让 7 MB 的索引多出四成字节与序列化时间)
-    await pretenderIndexStore(null, enabled => { sealedWrite = enabled; }, stamp => { authStamp = stamp; }).write(JSON.stringify(value));
-    pretenderIndexRuntime.workDataAuthRequired = sealedWrite;
-    pretenderIndexRuntime.workDataAuthStamp = sealedWrite ? authStamp : '';
+    await pretenderIndexStore().write(JSON.stringify(value));
     pretenderIndexRuntime.counters.persists += 1;
     pretenderIndexRuntime.writeFailed = false;
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return true;
   } catch {
     pretenderIndexRuntime.writeFailed = true;
-    // A custom cleanup may fail after publication. Drop the warm projection on
-    // any failed sealed write: the next request must inspect/authenticate disk.
-    if (sealedWrite) { pretenderIndexRuntime.value = null; pretenderIndexRuntime.workDataAuthStamp = ''; }
     // Cache write failure never compromises authority or blocks reads. Keep the current in-memory projection.
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return false;
@@ -604,8 +540,6 @@ function pretenderChangedSourceIds(before, after) {
 }
 
 async function buildOrLoadPretenderIndex() {
-  await pretenderCheckIndexAuth();
-  await pretenderCheckRunSourceAuth();
   const indexFile = pretenderIndexPath();
   const currentDiskStamp = await pretenderFileStamp(indexFile);
   // User deleted/replaced/corrupted the cache while the process was live: discard memory and prove rebuild.

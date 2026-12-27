@@ -19,8 +19,16 @@ start(); for (const dir of [api.paths.logs, api.paths.sessions]) fs.mkdirSync(di
 fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: root, schedulerEnabledV1: true, stewardEnabledV1: true, stewardProviderId: 'fake', activeProvider: 'fake', providers: [PROVIDER], desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }));
 
 // ---- the disk: `disk(step, file, from)` hears of every step before it happens and can hold it back or make it fail
-const STEPS = { open: 0, readFile: 0, writeFile: 0, rename: 1, copyFile: 1, unlink: 0, rm: 0 }, real = Object.fromEntries(Object.keys(STEPS).map(name => [name, fsp[name]])); let disk = null;
-for (const [name, at] of Object.entries(STEPS)) fsp[name] = async (...args) => { if (disk) await disk(name, String(args[at]), String(args[0])); return real[name](...args); };
+const STEPS = { open: 0, readFile: 0, writeFile: 0, appendFile: 0, truncate: 0, rename: 1, copyFile: 1, unlink: 0, rm: 0 }, real = Object.fromEntries(Object.keys(STEPS).map(name => [name, fsp[name]])); let disk = null;
+for (const [name, at] of Object.entries(STEPS)) fsp[name] = async (...args) => {
+  if (!disk) return real[name](...args);
+  const file = String(args[at]); await disk(name, file, String(args[0]));
+  if (name !== 'open') return real[name](...args);
+  // Journal repair truncates the same handle it checked, bypassing fsp.truncate(path).
+  const handle = await real.open(...args), truncate = handle.truncate.bind(handle);
+  handle.truncate = async length => { if (disk) await disk('truncate', file, file); return truncate(length); };
+  return handle;
+};
 const fails = code => { throw Object.assign(Error(code), { code }); }, never = () => new Promise(() => {});
 const test = (name, body) => runner.test(name, { timeout: 120000 }, body);     // only so that a broken program fails here instead of hanging
 const settle = async () => { for (const copy of copies) { copy.stopScheduler(); await Promise.allSettled([...copy.sessionWriteChains.values()]); await copy.flushSessionIndex(); await copy.flushWorkbenchLogs({ allowFailure: true }); } };
@@ -201,16 +209,29 @@ test('after a power cut in the middle of a run the scheduler starts again, also 
   assert.equal(await boot(during(), row(1, 'registered') + 'KAPUTT\n'), true); assert.equal(runs().at(-1).outcome, 'unknown');
   // The same when the end of the history was cut off: that half row may have said "given out".
   for (const half of ['{"seq":2,"pha', '\0'.repeat(300)]) { assert.equal(await boot(during(), row(1, 'registered') + half), true); assert.deepEqual(runs().filter(entry => entry.runId === 'srun_1').map(entry => [entry.phase, entry.outcome]).at(-1), ['reconciled', 'unknown']); assert.equal(api.schedulerRuntime.lateQueue.length, 0, 'not once more'); }
-  // The half row is not cut off before "unknown" is written, so a start that stops in between does not make the next one believe that nothing had begun.
-  { const was = { appendFile: fsp.appendFile, truncate: fsp.truncate }; for (const name of Object.keys(was)) fsp[name] = async (file, ...rest) => { if (String(file) === RUNS) fails('EBUSY'); return was[name](file, ...rest); };     // somebody holds the file: it can neither be cut nor written
-    try { await boot(during(), row(1, 'registered') + '{"seq":2,"pha'); } catch { /* it may say so */ } finally { Object.assign(fsp, was); } start(); assert.equal(await again(), true); assert.deepEqual([runs().at(-1).outcome, api.schedulerRuntime.lateQueue.length], ['unknown', 0]); }
+  // A locked history must keep the half row so the next start cannot mistake a possible dispatch for an unstarted run.
+  const torn = row(1, 'registered') + '{"seq":2,"pha';
+  disk = (step, file) => { if (file === RUNS && ['truncate', 'appendFile'].includes(step)) fails('EBUSY'); };
+  try { await boot(during(), torn); } catch (error) { assert.equal(error.code, 'EBUSY'); } finally { disk = null; }
+  assert.equal(read(RUNS), torn);
+  start(); assert.equal(await again(), true); assert.deepEqual([runs().at(-1).outcome, api.schedulerRuntime.lateQueue.length], ['unknown', 0]);
   assert.equal(await boot(during(), row(1, 'registered')), true); assert.equal(runs().find(entry => entry.phase === 'reconciled').outcome, 'skipped', 'a whole history proves that nothing had begun');
 });
 
-test('a history that cannot be written for one moment at the start does not keep the scheduled tasks from running', async t => {
-  const was = { truncate: fsp.truncate, appendFile: fsp.appendFile }; t.after(() => Object.assign(fsp, was)); const row = (seq, runId, phase) => JSON.stringify({ seq, at: iso(-HOUR), taskId: 'sch_1', title: 'Titel', occurrenceKey: 'k' + runId, dueAt: iso(-HOUR), runId, executionGeneration: 1, mode: 'ontime', phase }) + '\n';
-  for (const name of ['truncate', 'appendFile']) { let left = 1; fsp[name] = async (file, ...rest) => { if (String(file) === RUNS && left-- > 0) fails('EBUSY'); return was[name](file, ...rest); }; assert.equal(await boot([task('sch_1')], row(1, 'srun_1', 'registered') + row(2, 'srun_1', 'running') + '{"seq":3,"pha'), true, name); assert.ok(left < 1, name + ' was tried'); assert.ok(api.schedulerRuntime.timer, name); Object.assign(fsp, was); }
-  for (const name of ['truncate', 'appendFile']) { let left = 1; fsp[name] = async (file, ...rest) => { if (String(file) === RUNS && left-- > 0) fails('EBUSY'); return was[name](file, ...rest); }; assert.equal(await boot([task('sch_1', { inFlightRunId: 'srun_1', lastFiredAt: iso(-HOUR), lastMode: 'ontime', nextFireAt: iso(-HOUR) })], row(1, 'srun_1', 'registered') + '{"seq":2,"pha'), true, name + ', in the middle of a run'); assert.ok(left < 1); assert.deepEqual(runs().filter(entry => entry.phase === 'reconciled').map(entry => entry.outcome), ['unknown'], 'once'); Object.assign(fsp, was); }
+test('a history that cannot be written for one moment at the start does not keep the scheduled tasks from running', async () => {
+  const row = (seq, runId, phase) => JSON.stringify({ seq, at: iso(-HOUR), taskId: 'sch_1', title: 'Titel', occurrenceKey: 'k' + runId, dueAt: iso(-HOUR), runId, executionGeneration: 1, mode: 'ontime', phase }) + '\n';
+  async function busyOnce(name, tasks, log) {
+    let left = 1;
+    disk = (step, file) => { if (file === RUNS && step === name && left-- > 0) fails('EBUSY'); };
+    try { assert.equal(await boot(tasks, log), true, name); } finally { disk = null; }
+    assert.ok(left < 1, name + ' was tried');
+  }
+  for (const name of ['truncate', 'appendFile']) {
+    await busyOnce(name, [task('sch_1')], row(1, 'srun_1', 'registered') + row(2, 'srun_1', 'running') + '{"seq":3,"pha');
+    assert.ok(api.schedulerRuntime.timer, name);
+    await busyOnce(name, [task('sch_1', { inFlightRunId: 'srun_1', lastFiredAt: iso(-HOUR), lastMode: 'ontime', nextFireAt: iso(-HOUR) })], row(1, 'srun_1', 'registered') + '{"seq":2,"pha');
+    assert.deepEqual(runs().filter(entry => entry.phase === 'reconciled').map(entry => entry.outcome), ['unknown'], 'once');
+  }
 });
 
 test('the history after a program that ended: a run without its first line has a time, a run without its last line gets one', async () => {

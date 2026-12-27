@@ -558,28 +558,12 @@ function stewardDir() { return path.join(paths.data, STEWARD_DIR_NAME); }
 function stewardInboxPath() { return path.join(stewardDir(), STEWARD_INBOX_FILE); }
 function stewardCursorPath() { return path.join(stewardDir(), STEWARD_CURSOR_FILE); }
 function stewardInboxJournal() {
-  return WorkDataJournals.create({ file: stewardInboxPath, context: { sessionId: 'steward', kind: 'steward-inbox' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && Number.isSafeInteger(Number(row.inboxSeq)) && STEWARD_EVENT_KINDS.includes(row.kind); } });
+  return WorkDataJournals.create({ file: stewardInboxPath });
 }
 
-// M3-2d: 游标是自定义序列化的文本记录（purpose=queue / scope=global / record=steward-cursor）。
-// 解不开时【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的旧事故），
-// 所以加密类错误直接冒泡，交给调用方如实失败并下一拍重试。
-const stewardCursorHost = {
-  id: 'steward-cursor',
-  file: () => stewardCursorPath(),
-  purpose: 'queue', schema: STEWARD_CURSOR_SCHEMA, scopeId: 'global', recordId: 'steward-cursor',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-};
-const stewardCursorStore = WorkDataStore.createText(stewardCursorHost);
-function stewardCursorStorage(operation) {
-  if (!operation) return stewardCursorStore;
-  return WorkDataStore.createText({ ...stewardCursorHost, enabled: () => operation.enabled,
-    keys: { snapshot: async () => { const credential = await operation.credential(); return { ...credential, release: () => {} }; } } });
-}
+// 游标是自定义序列化的文本记录。密文【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的
+// 旧事故），所以那一类错误直接冒泡，交给调用方如实失败并下一拍重试。
+const stewardCursorStore = WorkDataStore.createText({ file: stewardCursorPath, writeJson: atomicWriteJson });
 
 const stewardRuntime = {
   timer: null,
@@ -825,9 +809,9 @@ function stewardResetRuntimeState() {
 
 // inbox 尾窗读取统一走 01s readWindow:小文件整读,大文件返回尾窗并标 droppedHead,首个半行由解析方丢弃。
 // 文件不存在 = 空(绝不 mkdir)。
-async function stewardReadInboxText(operation = null) {
-  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES), operation);
+async function stewardReadInboxText() {
+  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES,
+    { read: () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES) });
 }
 
 
@@ -846,8 +830,8 @@ function stewardParseInboxText(text, droppedHead) {
   return rows;
 }
 
-async function stewardReadInboxRows(operation = null) {
-  const { text, droppedHead } = await stewardReadInboxText(operation);
+async function stewardReadInboxRows() {
+  const { text, droppedHead } = await stewardReadInboxText();
   return stewardParseInboxText(text, droppedHead);
 }
 
@@ -862,19 +846,18 @@ function stewardInboxPendingState(row, pending) {
 
 // 只整理通知副本,不动会话/待决/审计源。与 append 共用写链,读失败绝不能把原文件覆盖成空。
 // 当前待决不受年龄/历史条数限制;最后一行保留作序号水位,重启和增量读取都不会倒退。
-function stewardMaintainInbox(now = Date.now(), operation = null) {
+function stewardMaintainInbox(now = Date.now()) {
   if (now - stewardRuntime.lastMaintenanceAt < STEWARD_INBOX_MAINTENANCE_MS) return Promise.resolve();
   const pending = new Set(stewardRuntime.cursor.pendingIds);
   const journal = stewardInboxJournal();
-  const next = stewardAppendChain.catch(() => {}).then(() => operation ? run(operation) : journal.withOperation(run));
-  async function run(operation) {
+  const next = stewardAppendChain.catch(() => {}).then(async () => {
     stewardRuntime.lastMaintenanceAt = now; // 故障也节流,坏文件/瞬时锁不能让每拍变成全量扫描。
-    await journal.preflight(operation);
+    await journal.preflight();
     const file = stewardInboxPath();
     try { await fsp.stat(file); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     const history = [], active = [];
     let latest = null, count = 0;
-    const scanned = await journal.readWindow(Infinity, 1, line => {
+    const scanned = await journal.readWindow(Infinity, 1, { visit: line => {
         if (!line.trim()) return;
         const row = safeJsonParse(line, null);
         // 未知/损坏格式交给原有读取与修复纪律;整理器不擅自丢弃无法理解的数据。
@@ -886,41 +869,30 @@ function stewardMaintainInbox(now = Date.now(), operation = null) {
           history.push(row);
           if (history.length > STEWARD_INBOX_HISTORY_MAX) history.shift();
         }
-    }, true, null, operation);
+    } });
     if (scanned.tornReserved && scanned.tornBytes) throw new Error('steward.inbox_maintenance_invalid_row');
     const kept = active.concat(history);
     if (latest && !kept.includes(latest)) kept.push(latest);
     kept.sort((a, b) => Number(a.inboxSeq) - Number(b.inboxSeq));
     if (kept.length < count) {
       const rows = kept.map(row => JSON.stringify(row));
-      await journal.replace(rows, () => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }), operation);
+      await journal.replace(() => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }), scanned);
     }
     stewardRuntime.lastMaintenanceAt = now;
-  }
+  });
   stewardAppendChain = next.catch(() => {});
   return next;
 }
 
 // 游标读取。读坏/缺失 → 冷启动(inboxSeq 从 inbox 尾行恢复,去重集合从 inbox 尾部 N 行重建,
 // 三源只建基线不补历史)。这条正是「cursor 读坏 → 从零开始但不重复已在 inbox 里的键」。
-async function stewardLoadState(operation = null) {
-  const journal = stewardInboxJournal();
-  if (!operation) return journal.withOperation(owner => stewardLoadState(owner));
-  const recovering = journal.recoveryPending();
-  if (!recovering) await journal.preflight(operation);
-  if (stewardRuntime.loaded && !recovering) return;
-  // Read both authorities before resetting any live cursor/seen/sequence state.
-  let rows, recovered, recoveredMax = 0;
-  if (recovering) {
-    rows = [];
-    recovered = await journal.readWindow(0, 0, line => {
-      const parsed = stewardParseInboxText(line, false); rows.push(...parsed);
-      for (const row of parsed) recoveredMax = Math.max(recoveredMax, Number(row.inboxSeq) || 0);
-      if (rows.length > STEWARD_DEDUPE_TAIL_ROWS) rows.splice(0, rows.length - STEWARD_DEDUPE_TAIL_ROWS);
-    }, false, null, operation);
-  } else rows = await stewardReadInboxRows(operation);
+async function stewardLoadState() {
+  await stewardInboxJournal().preflight();
+  if (stewardRuntime.loaded) return;
+  // Read both files before resetting any live cursor/seen/sequence state.
+  const rows = await stewardReadInboxRows();
   let cursorText, cursorError;
-  try { cursorText = await stewardCursorStorage(operation).read(); }
+  try { cursorText = await stewardCursorStore.read(); }
   catch (error) {
     if (String(error && error.code || '').startsWith('work_data')) throw error;
     // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
@@ -928,16 +900,14 @@ async function stewardLoadState(operation = null) {
     cursorError = error;
   }
   stewardRuntime.cursorHeldSince = 0;
-  if (stewardRuntime.loaded && !recovering) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
-  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  if (stewardRuntime.loaded) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉。
   const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
-  const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
   Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
-  stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, recoveredMax);
 
   // 116-3 P1-8:把「游标文件不存在」与「游标文件坏了」分开。前者是真冷启动(第一次跑,没有历史要补);
   // 后者按注释一直宣称的口径是「从零开始,重复由 seen 兜底」,而修前的实现是 cold 保持 true ->
@@ -1001,16 +971,12 @@ async function stewardLoadState(operation = null) {
     stewardRuntime.lastError = 'cursor-v1.json 损坏或不可读,本次按「从零开始」重建(重复由去重集合兜底)';
     try { logEvent({ kind: 'steward_cursor_corrupt', detail: stewardRuntime.lastError }); } catch { /* 观测绝不反噬 */ }
   }
-  if (recovering) {
-    try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
-    catch (error) { Object.assign(stewardRuntime, prior); throw error; }
-  }
   if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
 // append:与 session-changes 同款原语(repairMissionChangeTornTail + appendFile),per-process 串行。
-function stewardAppendInboxRows(rows, operation = null) {
+function stewardAppendInboxRows(rows) {
   if (!rows.length) return Promise.resolve();
   const file = stewardInboxPath();
   const payload = rows.map(row => JSON.stringify(row)).join('\n') + '\n';
@@ -1024,7 +990,7 @@ function stewardAppendInboxRows(rows, operation = null) {
         try { await fsp.appendFile(file, payload, 'utf8'); break; }
         catch (e) { if (attempt >= 3 || !/^(EPERM|EBUSY|EACCES)$/.test(String(e && e.code))) throw e; await new Promise(r => setTimeout(r, 10 + attempt * 20)); }
       }
-    }, operation);
+    });
     // 121-K2a(§6.1 第 3 条):箱子真的多了这些行之后才派。正文不进事件面 —— 只有「哪条线程、哪一类」;
     // 想看内容仍走 GET /api/steward/inbox(§6.1 红线:事件流不承载正文)。
     // 121-K6a(34 号文 §4.3 安静卡):补 quiet(在场门②情形打的旗)与卡上要印的一句话(ask)——
@@ -1081,7 +1047,7 @@ function stewardTrimCursorMap(order, source, memMax, persistMax) {
 // 会话被删了自然被清掉),落盘只取其中排在最前(活跃优先)的 STEWARD_CURSOR_MAX_* 条 —— 重启后读回的
 // 语义与修前一致(超出落盘上限的会话重启后仍算首见),但运行期不再每拍把它们重新当首见。
 // 落盘只在内容真的变了时才写(指纹见 stewardRuntime.cursorSig),并且写紧凑 JSON(没人读缩进)。
-async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = null) {
+async function stewardSaveCursor(activeSessionIds, activeRunIds) {
   const mc = stewardTrimCursorMap(activeSessionIds, stewardRuntime.cursor.missionChanges, STEWARD_CURSOR_MEM_MAX_SESSIONS, STEWARD_CURSOR_MAX_SESSIONS);
   const ar = stewardTrimCursorMap(activeRunIds, stewardRuntime.cursor.agentRuns, STEWARD_CURSOR_MEM_MAX_RUNS, STEWARD_CURSOR_MAX_RUNS);
   stewardRuntime.cursor.missionChanges = mc.kept;
@@ -1108,7 +1074,7 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const start = stewardRuntime.programStart;
   const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
-  await stewardCursorStorage(operation).write(JSON.stringify({
+  await stewardCursorStore.write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
     ...(start ? { start } : {}),
@@ -1398,9 +1364,9 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
   return { events, activeSessionIds: [...activeSessionIds, ...idleSessionIds], activeRunIds };
 }
 
-async function stewardTickInboxWithin(operation) {
+async function stewardTickInboxWithin() {
   const generation = stewardRuntime.generation;
-  await stewardLoadState(operation);
+  await stewardLoadState();
   const collectedBefore = structuredClone({ cursor: stewardRuntime.cursor, adopted: stewardRuntime.adopted,
     adoptedRecent: stewardRuntime.adoptedRecent, sourcesSeen: stewardRuntime.sourcesSeen, carry: stewardRuntime.carry });
   let collected;
@@ -1467,7 +1433,7 @@ async function stewardTickInboxWithin(operation) {
   // 下一拍它们排在最前、照样过去重、不再过在场门(已经过过一次)。inboxSeq 退回本批之前,
   // 不留空号;游标这一拍不落盘(异常照旧冒到 stewardRunTick 记 lastError),重启则从旧游标重读 + seen 去重。
   if (rows.length) {
-    try { await stewardAppendInboxRows(rows, operation); }
+    try { await stewardAppendInboxRows(rows); }
     catch (error) {
       if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
@@ -1485,16 +1451,16 @@ async function stewardTickInboxWithin(operation) {
     // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
     // 被游标挡住了,重建只是把内存占用重新压回上限)。
     if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
-      const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
+      const recent = (await stewardReadInboxRows()).slice(-STEWARD_DEDUPE_TAIL_ROWS);
       const rebuilt = new Set();
       for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
       stewardRuntime.seen = rebuilt;
     }
     // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
-    await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+    await stewardSaveCursor(activeSessionIds, activeRunIds);
   } catch (error) { return { rows, written: rows.length, aborted: false, late: error }; }
   // 独立于入箱成功与否:整理失败不能把已落盘的一批重新投递,也不能阻止唤醒管家。
-  try { await stewardMaintainInbox(Date.now(), operation); }
+  try { await stewardMaintainInbox(Date.now()); }
   catch (error) { try { logEvent({ kind: 'steward_inbox_maintenance_failed', code: String(error.code || error.message || '').slice(0, 100) }); } catch { /* 旁路 */ } }
   stewardRuntime.cold = false;
   stewardRuntime.lastTickAt = nowIso();
@@ -1502,7 +1468,7 @@ async function stewardTickInboxWithin(operation) {
 }
 async function stewardTickOnce() {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-intake')) return WorkDataMaintenanceHooks.run('steward-intake', () => stewardTickOnce(...arguments));
-  const result = await stewardInboxJournal().withOperation(stewardTickInboxWithin);
+  const result = await stewardTickInboxWithin();
   const rows = result.rows || [];
   // 116f: 本轮真的写进箱子的行交给回合运行器(13h 去抖 5 秒后起一个收件箱回合)。经 06i 的延迟绑定
   // 命名空间调(13g → 06i 是后向边;直接写 13h 的函数名会是前向边)。它是【旁路】:钩子未填充、
@@ -1601,14 +1567,12 @@ async function stewardInboxRead(opts) {
   };
 }
 
-// Every call reads/classifies current bytes and authenticates sealed rows first.
-// Only the derived counts are memoized by that returned logical window, its key
-// authority and head-cut shape. This saves business parsing, never storage I/O or
-// authentication; a Windows same-stat replacement still reaches the real reader.
+// Every call reads the file. Only the counts made of it are remembered, by the text that was read and
+// whether its head was cut off: that saves the parsing, never the reading.
 let stewardInboxCountsMemo = null;
 async function stewardInboxCounts() {
   const window = await stewardReadInboxText();
-  const signature = (window.droppedHead ? 'tail:' : 'full:') + (window.authStamp || '') + ':'
+  const signature = (window.droppedHead ? 'tail:' : 'full:')
     + crypto.createHash('sha256').update(window.text, 'utf8').digest('hex');
   if (stewardInboxCountsMemo && stewardInboxCountsMemo.signature === signature) return stewardInboxCountsMemo.counts;
   const rows = stewardParseInboxText(window.text, window.droppedHead);

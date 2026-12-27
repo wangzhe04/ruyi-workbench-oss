@@ -790,16 +790,14 @@ async function sweepLogsStore(policy, result) {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
     if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
-    // Deletion is a mutation: OFF sealed data and unresolved write recovery are
-    // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // A day that holds an encrypted row is not deleted: refused here, before the whole file is read for the proof.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
-    if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
+    if (proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
     await proof.check({ exact: true });
-    // Recheck mutation admission after the read proof's awaits as well: readable
-    // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // And once more: the file may have been replaced while it was read.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
     const st = await fsp.stat(p).catch(() => null);
     if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
@@ -906,11 +904,7 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
   quarantine: keepDamagedCopy,
-  purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
 async function engineTranscriptLedgerRead() {
   try {
@@ -1205,14 +1199,7 @@ function userPlaybookStore(fileName) {
   // id. Bind the actual filename without restricting that existing read format.
   return WorkDataStore.createText({
     file: () => path.join(paths.playbooks, fileName),
-    purpose: 'workflow', schema: 1, scopeId: 'user',
-    recordId: 'playbook:' + crypto.createHash('sha256').update(fileName).digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => !!normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null)),
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 
 async function readUserPlaybookText(fileName) {

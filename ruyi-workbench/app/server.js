@@ -4511,13 +4511,6 @@ const PrivacyCore = ((cryptoApi, ruleCatalog) => {
   function aadFor(binding, keyId) {
     if (!binding || typeof binding !== 'object') fail('binding_invalid');
     const parts = ['ruyi-privacy', 1, identity(keyId), identity(binding.instanceId), identity(binding.purpose), identity(binding.recordId)];
-    // M3-1: optional trailing binding values (schema/scope/seq for work-data records). Callers that
-    // pass no `extra` keep the exact v1 AAD bytes, so every existing envelope stays readable; a
-    // non-empty extra list only ever tightens authentication.
-    if (binding.extra !== undefined) {
-      if (!Array.isArray(binding.extra) || binding.extra.length > 8) fail('binding_invalid');
-      for (const value of binding.extra) parts.push(typeof value === 'number' ? (Number.isSafeInteger(value) && value >= 0 ? value : fail('binding_invalid')) : identity(value));
-    }
     return Buffer.from(JSON.stringify(parts), 'utf8');
   }
   function seal(plaintext, key, binding, keyId) {
@@ -5492,9 +5485,7 @@ function defaultConfig() {
     sessionSearchIndexV1: true,
     sessionSearchIndexPausedV1: false,
     semanticRetrievalV1: true,
-    // M3-2: 工作数据加密（默认关）。开启后新写入的受管记录写成 WorkDataCrypto v2 容器；关闭时
-    // 落盘字节与既有实现完全一致。它只跟随数据根的实际状态：3.1.0 起不再接受新的启用（155 号文拍板 1），
-    // 已加密的数据根照常可用，也可以转回明文；通用配置补丁一律改不了它（06k）。
+    // 保留工作数据加密标记。启动前要看它（01v DataSigns），打开之后总是 false（01z mode）；设置补丁改不了它（06k）。
     workDataEncryptionV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
@@ -7505,7 +7496,7 @@ function configRecoveryCredentialChoice(raw, lastChoice, hasNonemptyVault) {
 // 做法是一个「CLI 路径暂按开机视图」的作用域(10 runSessionTurn 在探测未落定时开、判出走 CLI 引擎或 provider 回合发出第一次
 // 模型请求时关;关是改共享令牌,作用域里起跑的后台任务也一并跟着关)。作用域内的 readConfig 不等探测:claudePath / kimiPath
 // 先按开机视图(用户手填的路径原样;自动探测的那一格暂为空),其余字段与正常读逐字节相同 —— 回合入口一路上那些只看
-// workDataEncryptionV1 之类字段的读(会话写盘的加密判定、记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
+// 别的字段的读(记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
 // 探测落定后下一次读自然换新。显式参数优先于作用域:readConfig({ cliPaths: 'wait' }) 在作用域内也照旧等(要按 CLI 路径做
 // 决定的那几处,如 02 createSession 的「上一次用的 CLI」);readConfig({ cliPaths: 'provisional' }) 在作用域外也不等。
 // 不传参数且不在作用域内(所有既有调用点)= 修前行为:开机期间等首批探测落定。
@@ -10544,702 +10535,17 @@ Object.assign(PrivacyCore.configHooks, CredentialRecovery.create({
   invalidate: () => { invalidateConfigReads(); lastGoodConfig = null; },
 }));
 
-// M3-1: versioned work-data envelope plus purpose-isolated key derivation for the managed data families
-// frozen in docs/optimization-plan/93-m3-1-encrypted-storage-freeze.md.
-// Pure module: no filesystem, no store, no implicit key creation. A storage adapter must hand in an
-// already-unlocked 32-byte master, so "not enabled and no old reference never creates a key" is
-// structural rather than a policy check. Keys derive per purpose (HKDF), never reuse the vault master
-// as an AEAD key, and the envelope records generation/schema/scope/record/seq so a rotated key or a
-// misplaced record fails closed instead of decrypting into the wrong family.
-const WorkDataCrypto = ((cryptoApi) => {
-  const FORMAT_VERSION = 2;
-  const KEY_PREFIX = 'work-data-v2.k';
-  const MAX_PLAINTEXT = 1024 * 1024;
-  const MAX_GENERATION = 99;
-  // Frozen purpose list: the census gate asserts the artifact and this table stay identical.
-  const PURPOSES = Object.freeze(['session', 'memory', 'queue', 'task', 'workflow', 'search-index', 'cache', 'backup', 'audit', 'migration', 'user-config']);
-  const CONTAINER_KEYS = Object.freeze(['envelope', 'instanceId', 'keyId', 'purpose', 'recordId', 'schema', 'scopeId', 'seq', 'version']);
-  const SALT_TEXT = 'ruyi.work-data.v1';
-  const SALT = Buffer.from(SALT_TEXT, 'utf8');
-  const fail = suffix => { throw Object.assign(new Error('work_data.' + suffix), { code: 'work_data.' + suffix, apiCode: 'work_data.' + suffix }); };
-  const identity = (value, suffix = 'binding_invalid') => {
-    // '-' is allowed: session-derived record ids (sess_xxx, steward-abc) are the common case.
-    if (typeof value !== 'string' || !/^[a-zA-Z0-9_.:-]{1,160}$/.test(value)) fail(suffix);
-    return value;
-  };
-  const count = (value, suffix) => { if (!Number.isSafeInteger(value) || value < 0) fail(suffix); return value; };
-  const checkMaster = master => { if (!Buffer.isBuffer(master) || master.length !== 32) fail('key_invalid'); return master; };
-  const checkPurpose = purpose => {
-    if (typeof purpose !== 'string' || !PURPOSES.includes(purpose)) fail('purpose_invalid');
-    return purpose;
-  };
-  const checkGeneration = generation => {
-    if (!Number.isSafeInteger(generation) || generation < 1 || generation > MAX_GENERATION) fail('generation_invalid');
-    return generation;
-  };
-  const keyId = generation => KEY_PREFIX + checkGeneration(generation);
-  // Generation is part of the derivation info, not just the key id label: a rotation changes the key
-  // material, so an old envelope cannot be reopened by pretending it is the current generation.
-  function deriveKey(master, purpose, generation = 1) {
-    checkMaster(master);
-    checkPurpose(purpose);
-    checkGeneration(generation);
-    return Buffer.from(cryptoApi.hkdfSync('sha256', master, SALT, Buffer.from('purpose:' + purpose + ':k' + generation, 'utf8'), 32));
-  }
-  function bindingOf(value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('binding_invalid');
-    return {
-      purpose: checkPurpose(value.purpose), instanceId: identity(value.instanceId), schema: count(value.schema, 'schema_invalid'),
-      scopeId: identity(value.scopeId), recordId: identity(value.recordId), seq: count(value.seq, 'seq_invalid'),
-      generation: checkGeneration(value.generation === undefined ? 1 : value.generation),
-    };
-  }
-  // schema/scope/seq travel in the AAD after the privacy-core triple, so a record moved between
-  // families, scopes or revisions cannot authenticate even when the purpose and key match.
-  const aadBinding = binding => ({ instanceId: binding.instanceId, purpose: binding.purpose, recordId: binding.recordId,
-    extra: [binding.schema, binding.scopeId, binding.seq] });
-  function seal(plaintext, master, value) {
-    checkMaster(master);
-    if (typeof plaintext !== 'string') fail('text_required');
-    if (Buffer.byteLength(plaintext, 'utf8') > MAX_PLAINTEXT) fail('text_limit');
-    const binding = bindingOf(value), id = keyId(binding.generation);
-    const derived = deriveKey(master, binding.purpose, binding.generation);
-    try {
-      return Object.freeze({ version: FORMAT_VERSION, keyId: id, purpose: binding.purpose, instanceId: binding.instanceId,
-        schema: binding.schema, scopeId: binding.scopeId, recordId: binding.recordId, seq: binding.seq,
-        envelope: PrivacyCore.seal(plaintext, derived, aadBinding(binding), id) });
-    } finally { derived.fill(0); }
-  }
-  function open(container, master, value) {
-    checkMaster(master);
-    const binding = bindingOf(value), id = keyId(binding.generation);
-    if (!container || typeof container !== 'object' || Array.isArray(container)
-      || Object.keys(container).sort().join(',') !== CONTAINER_KEYS.join(',')) fail('envelope_invalid');
-    // Order matters: a v1 container (purpose bound in AAD only, master key reused) must never be
-    // accepted here as if it were v2, so callers have to migrate deliberately.
-    if (container.version !== FORMAT_VERSION) fail('format_unsupported');
-    if (container.purpose !== binding.purpose) fail('purpose_mismatch');
-    if (container.keyId !== id) fail('key_mismatch');
-    if (container.instanceId !== binding.instanceId || container.schema !== binding.schema || container.scopeId !== binding.scopeId
-      || container.recordId !== binding.recordId || container.seq !== binding.seq) fail('binding_mismatch');
-    const derived = deriveKey(master, binding.purpose, binding.generation);
-    try { return PrivacyCore.open(container.envelope, derived, aadBinding(binding), id); }
-    catch { fail('decrypt_failed'); } finally { derived.fill(0); }
-  }
-  return Object.freeze({ FORMAT_VERSION, MAX_PLAINTEXT, PURPOSES, keyId, deriveKey, seal, open });
-})(require('node:crypto'));
-
-// M3-2: independent work-data master key. It is deliberately NOT the credential vault master: 93 §4
-// froze separate lifecycles for credentials and work data, so this file owns its own DPAPI-wrapped
-// key and its own enable/rotate semantics. The key only exists after the user enables work-data
-// encryption; nothing here creates a key on a read, and a failed/short/absent key never degrades to
-// plaintext storage.
-const WorkDataKeys = ((cryptoApi) => {
-  const SCHEMA = 1;
-  const MAX_BYTES = 64 * 1024;
-  const STATE_KEYS = Object.freeze(['instanceId', 'protectedKey', 'schema']);
-  const entropy = instanceId => Buffer.from('ruyi.work-data.v1:' + instanceId, 'utf8');
-  const fail = suffix => { throw Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix }); };
-  const id = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
-  const sealed = value => typeof value === 'string' && value.length > 0 && value.length <= MAX_BYTES && /^[A-Za-z0-9+/]+={0,2}$/.test(value);
-  const empty = () => ({ schema: SCHEMA, instanceId: '', protectedKey: '' });
-  function validate(state) {
-    if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
-    if (Object.keys(state).sort().join(',') !== STATE_KEYS.join(',')) return false;
-    if (state.schema !== SCHEMA) return false;
-    if (!state.instanceId && !state.protectedKey) return true;
-    return id(state.instanceId) && sealed(state.protectedKey);
-  }
-  function create(host) {
-    // Internal cache owns its master; operations receive independent copies only.
-    let cache = null, epoch = 0, ensureTail = Promise.resolve();
-    const sameHeader = (a, b) => !!a && !!b && a.schema === b.schema
-      && a.instanceId === b.instanceId && a.protectedKey === b.protectedKey;
-    const evict = () => { if (cache) cache.key.fill(0); cache = null; };
-    // clear is memory eviction, not rotation. Existing operation copies remain valid; an in-flight
-    // unprotect begun before clear may finish but cannot silently repopulate the cleared cache.
-    const clear = () => { epoch++; evict(); };
-    async function stateRead() {
-      let state;
-      try { state = await host.store.read(); }
-      catch (cause) {
-        evict();
-        // Same verdict as DurableJsonStore's settled-read rule: malformed content is settled damage;
-        // EBUSY/EACCES/EMFILE-style failures are "not read this time". Only the cause class is kept.
-        const settled = cause instanceof SyntaxError || String(cause?.code || '').startsWith('EDURABLE_');
-        throw Object.assign(new Error('work_data_key.unavailable'), { code: 'work_data_key.unavailable', apiCode: 'work_data_key.unavailable', settled });
-      }
-      if (!validate(state)) { evict(); fail('invalid'); }
-      const header = { schema: state.schema, instanceId: state.instanceId, protectedKey: state.protectedKey };
-      if (cache && !sameHeader(cache, header)) evict();
-      return header;
-    }
-    async function enabled() { try { return (await host.enabled()) === true; } catch { return false; } }
-    const leaseOf = (master, instanceId) => {
-      const key = Buffer.from(master); let released = false;
-      return Object.freeze({ key, instanceId, release: () => { if (!released) { released = true; key.fill(0); } } });
-    };
-    // Explicit setup/recovery staging. These methods never access the active store, policy or
-    // cache: the lifecycle owner publishes the returned header only inside a verified new root.
-    // An OFF active configuration is therefore preserved throughout shadow preparation.
-    async function stageRecovered(value) {
-      if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).sort().join(',') !== 'instanceId,key' || !id(value.instanceId)) fail('invalid');
-      if (!Buffer.isBuffer(value.key) || value.key.length !== 32) fail('key_invalid');
-      const key = Buffer.from(value.key), instanceId = value.instanceId;
-      let wrapped, roundtrip, protectInput, protectDomain, verifyDomain;
-      try {
-        if (!host.protector.supported()) fail('unsupported');
-        protectDomain = entropy(instanceId); protectInput = Buffer.from(key);
-        try { wrapped = await host.protector.run('protect', protectInput, protectDomain); }
-        catch { fail('protect_failed'); }
-        if (!Buffer.isBuffer(wrapped) || !wrapped.length || wrapped.length > MAX_BYTES) fail('protect_failed');
-        const header = { schema: SCHEMA, instanceId, protectedKey: wrapped.toString('base64') };
-        if (!validate(header)) fail('protect_failed');
-        // Use a fresh fixed-purpose entropy buffer: a malformed protector must not turn a
-        // mutated first-call argument into a different accepted wrapping domain.
-        verifyDomain = entropy(instanceId);
-        try { roundtrip = await host.protector.run('unprotect', wrapped, verifyDomain); }
-        catch { fail('roundtrip_failed'); }
-        if (!Buffer.isBuffer(roundtrip) || roundtrip.length !== 32 || !cryptoApi.timingSafeEqual(key, roundtrip)) fail('roundtrip_failed');
-        return Object.freeze({ header: Object.freeze(header), lease: leaseOf(key, instanceId) });
-      } finally {
-        key.fill(0);
-        if (protectInput) protectInput.fill(0);
-        if (Buffer.isBuffer(wrapped)) wrapped.fill(0);
-        if (Buffer.isBuffer(roundtrip)) roundtrip.fill(0);
-        if (protectDomain) protectDomain.fill(0);
-        if (verifyDomain) verifyDomain.fill(0);
-      }
-    }
-    async function stageNew() {
-      let key;
-      try {
-        if (!host.protector.supported()) fail('unsupported');
-        key = cryptoApi.randomBytes(32);
-        const instanceId = cryptoApi.randomBytes(16).toString('hex');
-        return await stageRecovered({ instanceId, key });
-      } finally { if (Buffer.isBuffer(key)) key.fill(0); }
-    }
-    async function snapshot() {
-      // Existing sealed records remain readable after disabling encryption. No read ever creates a key.
-      if (!host.protector.supported()) fail('unsupported');
-      const state = await stateRead();
-      if (!state.instanceId) fail('absent');
-      if (cache && sameHeader(cache, state)) return leaseOf(cache.key, state.instanceId);
-      const startedEpoch = epoch;
-      let key, wrapped, domain;
-      try {
-        wrapped = Buffer.from(state.protectedKey, 'base64'); domain = entropy(state.instanceId);
-        try { key = await host.protector.run('unprotect', wrapped, domain); }
-        catch { fail('decrypt_failed'); }
-        if (!Buffer.isBuffer(key) || key.length !== 32) fail('decrypt_failed');
-        // Key and instance come from one exact header. A replacement during an async unprotect is
-        // not a usable snapshot, even when it retained the same instance id.
-        if (!sameHeader(state, await stateRead())) fail('changed');
-        if (epoch === startedEpoch) {
-          if (!cache || !sameHeader(cache, state)) {
-            evict(); cache = { ...state, key: Buffer.from(key) };
-          }
-          return leaseOf(cache.key, state.instanceId);
-        }
-        return leaseOf(key, state.instanceId);
-      } finally {
-        if (Buffer.isBuffer(key)) key.fill(0);
-        if (wrapped) wrapped.fill(0);
-        if (domain) domain.fill(0);
-      }
-    }
-    async function unlock() {
-      const lease = await snapshot();
-      try { return Buffer.from(lease.key); }
-      finally { lease.release(); }
-    }
-    // Serial creation is explicit and rejection-resilient. The tail never retains a returned master.
-    async function ensureOnce() {
-      if (!(await enabled())) fail('disabled');
-      if (!host.protector.supported()) fail('unsupported');
-      const state = await stateRead();
-      if (state.instanceId) return unlock();
-      clear(); const startedEpoch = epoch;
-      let key = cryptoApi.randomBytes(32), wrapped, domain;
-      let instanceId;
-      try {
-        instanceId = cryptoApi.randomBytes(16).toString('hex');
-        domain = entropy(instanceId);
-        try { wrapped = await host.protector.run('protect', key, domain); }
-        catch { fail('protect_failed'); }
-        if (!Buffer.isBuffer(wrapped) || !wrapped.length) fail('protect_failed');
-        const next = { schema: SCHEMA, instanceId, protectedKey: wrapped.toString('base64') };
-        if (!validate(next)) fail('protect_failed');
-        // Do not overwrite authority created externally while protection was awaiting. Cross-process
-        // CAS/rotation remains the data-root owner's job; this queue covers this native key set.
-        if ((await stateRead()).instanceId) return unlock();
-        try { await host.store.write(next); } catch { fail('unavailable'); }
-        if (epoch === startedEpoch) { evict(); cache = { ...next, key: Buffer.from(key) }; }
-        return Buffer.from(key);
-      } finally {
-        key.fill(0);
-        if (Buffer.isBuffer(wrapped)) wrapped.fill(0);
-        if (domain) domain.fill(0);
-      }
-    }
-    function ensure() {
-      const pending = ensureTail.then(ensureOnce, ensureOnce);
-      ensureTail = pending.then(() => undefined, () => undefined);
-      return pending;
-    }
-    async function status() {
-      const state = await stateRead().catch(() => empty());
-      return Object.freeze({ enabled: await enabled(), present: !!state.instanceId });
-    }
-    async function instance() {
-      const state = await stateRead();
-      if (!state.instanceId) fail('absent');
-      return state.instanceId;
-    }
-    // 150 W6: classify the active header for boot and the recovery-package rewrap without ever
-    // creating a key. snapshot() deliberately collapses every protector failure into decrypt_failed;
-    // only a definitive DPAPI refusal (the helper ran and Unprotect rejected this blob) is 'locked'.
-    // A helper timeout, spawn failure or capacity refusal is 'unavailable' and is never reported as
-    // key loss. 'damaged' covers a malformed header (settled read failure or invalid shape); a header
-    // file that could not be read this time (EBUSY/EACCES...) is 'unavailable', never 'damaged'.
-    async function probe() {
-      if (!host.protector.supported()) return Object.freeze({ status: 'unsupported' });
-      let state;
-      try { state = await stateRead(); }
-      catch (error) { return Object.freeze({ status: error?.code === 'work_data_key.invalid' || error?.settled === true ? 'damaged' : 'unavailable' }); }
-      if (!state.instanceId) return Object.freeze({ status: 'absent' });
-      const startedEpoch = epoch;
-      try { (await snapshot()).release(); return Object.freeze({ status: 'healthy', instanceId: state.instanceId }); }
-      catch (error) {
-        if (error?.code !== 'work_data_key.decrypt_failed') return Object.freeze({ status: 'unavailable', instanceId: state.instanceId });
-      }
-      let wrapped, domain, key;
-      try {
-        wrapped = Buffer.from(state.protectedKey, 'base64'); domain = entropy(state.instanceId);
-        try { key = await host.protector.run('unprotect', wrapped, domain); }
-        catch (error) {
-          return Object.freeze({ status: error?.code === 'local_crypto.decrypt_failed' ? 'locked' : 'unavailable', instanceId: state.instanceId });
-        }
-        // A blob that opens to anything but a 32-byte master is not this root's key under this account.
-        if (!Buffer.isBuffer(key) || key.length !== 32) return Object.freeze({ status: 'locked', instanceId: state.instanceId });
-        // The first failure was transient (e.g. a cold PowerShell start timed out) and the retry opened
-        // the key: it is healthy. Warm the cache only from the same exact, still-current header.
-        let current;
-        try { current = await stateRead(); } catch { return Object.freeze({ status: 'unavailable', instanceId: state.instanceId }); }
-        if (!sameHeader(state, current)) return Object.freeze({ status: 'unavailable', instanceId: state.instanceId });
-        if (epoch === startedEpoch) { evict(); cache = { ...state, key: Buffer.from(key) }; }
-        return Object.freeze({ status: 'healthy', instanceId: state.instanceId });
-      } finally {
-        if (Buffer.isBuffer(key)) key.fill(0);
-        if (wrapped) wrapped.fill(0);
-        if (domain) domain.fill(0);
-      }
-    }
-    return Object.freeze({ unlock, ensure, snapshot, stageNew, stageRecovered, status, instance, probe, clear, validate, empty });
-  }
-  return Object.freeze({ SCHEMA, create, validate, empty });
-})(require('node:crypto'));
-
-// 150 W6: rewrap the CURRENT root's work-data master from a password-protected full recovery package
-// after a reinstall, machine change or administrator password reset. When their DPAPI wrapping is lost
-// as well, the credential-vault master and the external-bot credentials are restaged from the same
-// package inside the same all-or-nothing replacement. Pure orchestration: the host injects the file IO,
-// the real protector staging (stageRecovered), the package opener and sealed-record samples.
-// Invariants:
-//   - nothing is written unless the package key is shown to belong to this root: its instanceId must
-//     match the root's evidence and, whenever decidable sealed records exist, it must authenticate them
-//     (AEAD open). Undecidable (malformed) samples count neither way; a minority of records that fail
-//     (bit rot) is reported, not used to block a key that opens the rest. With no decidable record the
-//     proof is the 128-bit instanceId only, and the replaced header is kept as a side copy;
-//   - the replacement is staged and DPAPI round-tripped before any write, each file is replaced
-//     atomically, re-read and re-unlocked from disk; any failure after the first write restores the
-//     exact previous bytes (or absence) of every replaced file and removes the side copy it created;
-//   - passwords and masters never enter errors, logs or results (codes, statuses and counts only).
-const WorkDataKeyRewrap = ((cryptoApi) => {
-  const COMMAND = 'work-data-rewrap-key';
-  const SAMPLE_LIMIT = 64;
-  const fail = (suffix, extra = {}) => { throw Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix, statusCode: 409, ...extra }); };
-  const same = (a, b) => a === null || b === null ? a === b : Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b);
-  const rethrowUncertain = error => { if (error?.helperMayStillRun === true) throw error; };
-  // Boot refuses only on settled evidence about the key itself. 'unavailable' (the DPAPI helper timed
-  // out or could not start, or the header file was not readable this time) does not refuse: it is not
-  // key loss, every sealed read/write still fails closed on its own (no plaintext fallback, no key
-  // creation), and the next read retries. The caller logs a visible diagnostic instead.
-  const BOOT_REFUSAL = Object.freeze({ locked: 'rewrap_required', damaged: 'header_damaged', absent: 'header_missing' });
-  function bootRefusal(probe, encrypted) {
-    const suffix = probe && BOOT_REFUSAL[probe.status];
-    if (!suffix || !encrypted || probe.status === 'absent' && encrypted !== 'manifest') return null;
-    return Object.assign(new Error('work_data_key.' + suffix), { code: 'work_data_key.' + suffix, apiCode: 'work_data_key.' + suffix, statusCode: 503, ruyiStartErrorKind: 'startup-failed' });
-  }
-  function create(host) {
-    async function vaultStatus() {
-      if (!host.vault) return { status: 'absent', bytes: null };
-      const bytes = await host.vault.readBytes();
-      if (bytes === null) return { status: 'absent', bytes };
-      let snap;
-      try { snap = await host.vault.snapshot(); }
-      catch (error) {
-        rethrowUncertain(error);
-        // 150 P15: a helper timeout or a blocked helper says nothing about the vault; it is not damage.
-        if (['credential_vault.unlock_timeout', 'credential_vault.helper_unavailable'].includes(error?.code)) return { status: 'unavailable', bytes };
-        if (error?.code !== 'credential_vault.unlock_failed') return { status: 'damaged', bytes };
-        let state; try { state = JSON.parse(bytes.toString('utf8')); } catch { return { status: 'damaged', bytes }; }
-        return { status: 'locked', bytes, state };
-      }
-      if (!snap) return { status: 'empty', bytes };
-      snap.lease.release();
-      return { status: 'healthy', bytes };
-    }
-    async function botsStatus() {
-      if (!host.bots) return { status: 'absent', bytes: null };
-      const bytes = await host.bots.readBytes();
-      if (bytes === null) return { status: 'absent', bytes };
-      return { status: await host.bots.inspect(), bytes };
-    }
-    async function inspect() {
-      const encrypted = await host.encrypted();
-      if (!encrypted) return Object.freeze({ refusal: null, status: 'plain' });
-      const probe = await host.keys.probe();
-      return Object.freeze({ refusal: bootRefusal(probe, encrypted), status: probe.status });
-    }
-    async function rewrap({ serialized, password } = {}) {
-      const probe = await host.keys.probe();
-      if (probe.status === 'unsupported') fail('rewrap_unsupported');
-      if (probe.status === 'unavailable') fail('unlock_unavailable');
-      const encrypted = await host.encrypted();
-      const samples = probe.status === 'healthy' ? [] : await host.samples(SAMPLE_LIMIT);
-      const needWork = probe.status === 'locked' || probe.status === 'damaged'
-        || probe.status === 'absent' && (encrypted === 'manifest' || samples.length > 0);
-      const vault = await vaultStatus(), bots = await botsStatus();
-      const needVault = vault.status === 'locked', needBots = bots.status === 'locked';
-      if (!needWork && !needVault && !needBots) return Object.freeze({ ok: true, changed: false, workDataKey: probe.status, credentialVault: vault.status, externalBotCredentials: bots.status });
-      const headerBefore = await host.readHeaderBytes();
-      const opened = await host.openPackage(serialized, password);
-      const disposable = [opened];
-      try {
-        const keys = Array.isArray(opened.snapshot?.keys) ? opened.snapshot.keys : [];
-        const plan = [], extra = {};
-        let workKey = null, instanceId = null, proven = [], weak = false;
-        if (needWork) {
-          // The sealed records are the root's authority; a header that disagrees with them is damage.
-          const ids = [...new Set(samples.map(row => row.instanceId))];
-          if (ids.length === 1) instanceId = ids[0];
-          else if (ids.length > 1) instanceId = ids.includes(probe.instanceId) ? probe.instanceId : null;
-          else instanceId = probe.instanceId || null;
-          if (!instanceId) fail('rewrap_target_unknown');
-          workKey = keys.find(key => key && key.purpose === 'work-data' && key.instanceId === instanceId) || null;
-          if (!workKey || !Buffer.isBuffer(workKey.master) || workKey.master.length !== 32) fail('rewrap_package_mismatch');
-          let failed = 0;
-          for (const row of samples.filter(item => item.instanceId === instanceId)) {
-            const verdict = host.authenticate(row.container, workKey.master);
-            if (verdict === true) proven.push(row); else if (verdict === false) failed++;
-          }
-          // More records must authenticate than fail: a tie (one planted record next to one genuine one) is refused.
-          if (failed && failed >= proven.length) fail('rewrap_package_mismatch');
-          if (failed) extra.unreadableRecords = failed;
-          // No decidable record: the 128-bit instanceId of the existing header is the only evidence.
-          weak = !proven.length;
-          if (weak && probe.instanceId !== instanceId) fail('rewrap_target_unknown');
-          const staged = await host.stage({ instanceId, key: workKey.master });
-          disposable.push(staged.lease);
-          if (staged.header.instanceId !== instanceId) fail('rewrap_verify_failed');
-          plan.push({ name: 'workDataKey', before: headerBefore, after: Buffer.from(JSON.stringify(staged.header), 'utf8'),
-            read: host.readHeaderBytes, write: host.writeHeaderBytes });
-        }
-        let vaultKey = null;
-        if (needVault) {
-          vaultKey = keys.find(key => key && key.purpose === 'credential' && key.instanceId === vault.state?.instanceId) || null;
-          if (!vaultKey || !Buffer.isBuffer(vaultKey.master) || vaultKey.master.length !== 32) fail('rewrap_credential_mismatch');
-          let staged;
-          try { staged = await host.vault.stage({ state: vault.state, key: vaultKey.master }); }
-          catch (error) {
-            rethrowUncertain(error);
-            if (/^credential_vault\.recovery_/.test(String(error?.code || ''))) fail('rewrap_credential_mismatch');
-            throw error;
-          }
-          disposable.push(staged.lease);
-          plan.push({ name: 'credentialVault', before: vault.bytes, after: Buffer.from(JSON.stringify(staged.state), 'utf8'),
-            read: host.vault.readBytes, write: host.vault.writeBytes });
-        }
-        let botsRestaged = false;
-        if (needBots) {
-          // The package's portable copy restages only if every row's binding/revision still matches
-          // (random 128-bit revisions): bots changed after the export cannot be restored from it.
-          const portable = (Array.isArray(opened.snapshot?.auxiliaries) ? opened.snapshot.auxiliaries : []).filter(row => row?.type === 'external-bot-credentials');
-          for (const row of portable) {
-            let staged;
-            try { staged = await host.bots.stage({ bytes: bots.bytes, portable: row.data }); }
-            catch (error) {
-              rethrowUncertain(error);
-              if (error?.code === 'external_credentials.recovery_invalid') continue;
-              throw error;
-            }
-            plan.push({ name: 'externalBotCredentials', before: bots.bytes, after: Buffer.from(JSON.stringify(staged.state), 'utf8'),
-              read: host.bots.readBytes, write: host.bots.writeBytes });
-            botsRestaged = true; break;
-          }
-        }
-        if (!plan.length) return Object.freeze({ ok: true, changed: false, workDataKey: probe.status, credentialVault: vault.status, externalBotCredentials: bots.status });
-        const written = [];
-        let sideCopy = null;
-        try {
-          host.fault('before-write');
-          // Keep the old header whenever the proof is not clean (instanceId only, or some records failed),
-          // so a wrong decision stays reversible after the new key is healthy.
-          if ((weak || extra.unreadableRecords) && headerBefore !== null) sideCopy = await host.keepSideCopy(headerBefore);
-          for (const step of plan) {
-            // Exclusive ownership is held by the caller; this re-read still refuses a concurrent edit.
-            if (!same(await step.read(), step.before)) fail('rewrap_changed');
-            written.push(step); await step.write(step.after);
-            host.fault('after-write');
-          }
-          for (const step of plan) if (!same(await step.read(), step.after)) fail('rewrap_verify_failed');
-          if (workKey) {
-            const lease = await host.freshKeys().snapshot();
-            try {
-              if (lease.instanceId !== instanceId || !cryptoApi.timingSafeEqual(lease.key, workKey.master)) fail('rewrap_verify_failed');
-              for (const row of proven) if (host.authenticate(row.container, lease.key) !== true) fail('rewrap_verify_failed');
-            } finally { lease.release(); }
-          }
-          if (vaultKey) {
-            host.vault.clear();
-            const snap = await host.vault.snapshot();
-            try { if (!snap || snap.state.instanceId !== vault.state.instanceId || !cryptoApi.timingSafeEqual(snap.lease.key, vaultKey.master)) fail('rewrap_verify_failed'); }
-            finally { snap?.lease.release(); }
-          }
-          if (botsRestaged && await host.bots.inspect() !== 'healthy') fail('rewrap_verify_failed');
-          host.fault('after-verify');
-        } catch (error) {
-          let rollbackFailed = false;
-          for (const step of written.reverse()) {
-            try { await step.write(step.before); if (!same(await step.read(), step.before)) rollbackFailed = true; }
-            catch { rollbackFailed = true; }
-          }
-          if (sideCopy !== null) { try { await host.removeSideCopy(sideCopy); } catch { /* an extra copy of the old header is harmless */ } }
-          host.vault?.clear();
-          if (!written.length) throw error;
-          if (rollbackFailed) fail('rewrap_rollback_failed', { helperMayStillRun: error?.helperMayStillRun === true });
-          if (error && typeof error === 'object' && !Object.isFrozen(error)) error.rolledBack = true;
-          throw error;
-        }
-        return Object.freeze({ ok: true, changed: true,
-          workDataKey: workKey ? 'rewrapped' : probe.status, credentialVault: vaultKey ? 'rewrapped' : vault.status,
-          externalBotCredentials: botsRestaged ? 'rewrapped' : bots.status, ...extra,
-          ...(weak ? { proof: 'instance-id', previousHeaderKept: sideCopy !== null } : extra.unreadableRecords ? { previousHeaderKept: sideCopy !== null } : {}) });
-      } finally {
-        for (const item of disposable.reverse()) { try { item.release(); } catch { /* best effort zeroing */ } }
-      }
-    }
-    return Object.freeze({ inspect, rewrap });
-  }
-  return Object.freeze({ COMMAND, SAMPLE_LIMIT, BOOT_REFUSAL, bootRefusal, create });
-})(require('node:crypto'));
-
-// The process-wide key set. Families create their stores with it; enabled() reads the config switch
-// every time (M3-3 owns the enable flow).
-
-// Opt-in large whole-text format. The file is NDJSON: one authenticated manifest header followed by
-// independently authenticated UTF-8 chunks. Pure crypto/iterators only: no filesystem or key creation.
-// Existing WorkDataCrypto v2 envelopes and its 1 MiB limit are unchanged.
-const WorkDataChunks = ((cryptoApi) => {
-  const FORMAT = 3, NAME = 'chunks-v1';
-  const CHUNK_BYTES = 512 * 1024;
-  // Engineering ceiling, not a business-domain capacity. Every opt-in host must supply its own cap;
-  // migration preflight must reject an oversized source before changing authority.
-  const MAX_PLAINTEXT_BYTES = 256 * 1024 * 1024;
-  const MAX_CHUNKS = Math.ceil(MAX_PLAINTEXT_BYTES / (CHUNK_BYTES - 3));
-  const MAX_HEADER_BYTES = 16 * 1024;
-  // GCM ciphertext has the same byte count as plaintext; base64 expands to 4*ceil(n/3). The remaining
-  // 2048 bytes cover the bounded identity fields, ordinal, nonce/tag and exact v2 envelope keys.
-  const MAX_CHUNK_LINE_BYTES = 4 * Math.ceil(CHUNK_BYTES / 3) + 2048;
-  const HEADER_KEYS = ['format', 'instanceId', 'keyId', 'manifest', 'purpose', 'recordId', 'revision', 'schema', 'scopeId', 'seq', 'workData'].sort().join(',');
-  const MANIFEST_KEYS = ['chunkBytes', 'count', 'format', 'lengths', 'revision', 'sha256', 'totalBytes'].sort().join(',');
-  const fail = suffix => { throw Object.assign(new Error('work_data_chunk.' + suffix), {
-    code: 'work_data_chunk.' + suffix, apiCode: 'work_data_chunk.' + suffix, statusCode: 503,
-  }); };
-  const exact = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join(',') === keys;
-  const integer = value => Number.isSafeInteger(value) && value >= 0;
-  const identity = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
-  // Process-wide codec admission, not a domain capacity or an RSS limit. Caller-retained objects,
-  // returned strings and garbage awaiting collection are outside this additional work-buffer budget.
-  function createAdmission({ budgetBytes, maxActive }) {
-    if (!Number.isSafeInteger(budgetBytes) || budgetBytes < 1 || !Number.isSafeInteger(maxActive) || maxActive < 1) fail('admission_invalid');
-    const queue = [];
-    let activeBytes = 0, activeCount = 0;
-    const drain = () => {
-      while (queue.length && activeCount < maxActive) {
-        const job = queue[0];
-        if (job.bytes > budgetBytes ? activeCount !== 0 : activeBytes + job.bytes > budgetBytes) return;
-        queue.shift(); activeBytes += job.bytes; activeCount++;
-        let released = false;
-        job.resolve(() => {
-          if (released) return;
-          released = true; activeBytes -= job.bytes; activeCount--; drain();
-        });
-      }
-    };
-    const acquire = bytes => {
-      if (!integer(bytes) || bytes > MAX_PLAINTEXT_BYTES) fail('admission_invalid');
-      return new Promise(resolve => { queue.push({ bytes, resolve }); drain(); });
-    };
-    const run = async (bytes, work) => {
-      const release = await acquire(bytes);
-      try { return await work(); } finally { release(); }
-    };
-    return Object.freeze({ acquire, run, snapshot: () => ({ budgetBytes, maxActive, activeBytes, activeCount, queued: queue.length }) });
-  }
-  const admission = createAdmission({ budgetBytes: 64 * 1024 * 1024, maxActive: 4 });
-  function limitOf(value) {
-    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_PLAINTEXT_BYTES) fail('limit_invalid');
-    return value;
-  }
-  function maxFileBytes(value) {
-    const cap = limitOf(value), count = Math.ceil(cap / (CHUNK_BYTES - 3));
-    return MAX_HEADER_BYTES + 4 * Math.ceil(cap / 3) + count * 2056;
-  }
-  function contextOf(value) {
-    if (!value || !WorkDataCrypto.PURPOSES.includes(value.purpose)
-      || !identity(value.instanceId) || !identity(value.scopeId) || !identity(value.recordId)
-      || !integer(value.schema) || !integer(value.seq)) fail('binding_invalid');
-    const generation = value.generation === undefined ? 1 : value.generation;
-    if (!Number.isSafeInteger(generation) || generation < 1 || generation > 99) fail('binding_invalid');
-    return Object.freeze({ purpose: value.purpose, instanceId: value.instanceId, schema: value.schema,
-      scopeId: value.scopeId, recordId: value.recordId, seq: value.seq, generation });
-  }
-  const digest = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
-  function bindings(context, revision) {
-    const base = digest(JSON.stringify([context.purpose, context.instanceId, context.schema, context.scopeId, context.recordId, context.seq]));
-    const prefix = 'chunks:' + base + ':' + revision;
-    return ordinal => ({ ...context, recordId: prefix + (ordinal === null ? ':m' : ':c:' + ordinal), seq: ordinal === null ? 0 : ordinal });
-  }
-  function parseLine(line, maxBytes) {
-    if (typeof line !== 'string' || !line || Buffer.byteLength(line, 'utf8') > maxBytes) fail('line_invalid');
-    try { return JSON.parse(line); } catch { fail('corrupt'); }
-  }
-  function encodeLine(value, maxBytes) {
-    const line = JSON.stringify(value);
-    if (Buffer.byteLength(line, 'utf8') > maxBytes) fail('limit');
-    return line + '\n';
-  }
-  // Capture an immutable string and frozen identity. Each consumption creates fresh buffers/nonces;
-  // callers pass the factory, never a previously consumed generator, to their atomic writer.
-  function sealFactory(plainText, key, expected, maxPlaintextBytes) {
-    const cap = limitOf(maxPlaintextBytes), context = contextOf(expected);
-    if (typeof plainText !== 'string' || !Buffer.isBuffer(key) || key.length !== 32) fail('shape');
-    const totalBytes = Buffer.byteLength(plainText, 'utf8');
-    if (totalBytes > cap) fail('limit');
-    if (typeof plainText.isWellFormed === 'function') {
-      if (!plainText.isWellFormed()) fail('unicode_invalid');
-    } else for (let i = 0; i < plainText.length; i++) {
-        const unit = plainText.charCodeAt(i);
-        if (unit >= 0xd800 && unit <= 0xdbff) {
-          const next = plainText.charCodeAt(++i);
-          if (!(next >= 0xdc00 && next <= 0xdfff)) fail('unicode_invalid');
-        } else if (unit >= 0xdc00 && unit <= 0xdfff) fail('unicode_invalid');
-    }
-    const revision = cryptoApi.randomBytes(16).toString('hex');
-    const material = Buffer.from(key); // key-store clear/rotation must not change an in-flight revision
-    let disposed = false;
-    const factory = async function* () {
-      if (disposed) fail('key_released');
-      const release = await admission.acquire(totalBytes);
-      try {
-        if (disposed) fail('key_released');
-        const bytes = Buffer.from(plainText, 'utf8');
-        const lengths = [];
-        for (let start = 0; start < bytes.length;) {
-          let end = Math.min(bytes.length, start + CHUNK_BYTES);
-          while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
-          lengths.push(end - start); start = end;
-        }
-        if (lengths.length > MAX_CHUNKS) fail('limit');
-        const manifest = { format: 1, revision, totalBytes: bytes.length, count: lengths.length,
-          chunkBytes: CHUNK_BYTES, lengths, sha256: digest(bytes) };
-        const binding = bindings(context, revision);
-        yield encodeLine({ workData: FORMAT, format: NAME, purpose: context.purpose, instanceId: context.instanceId,
-          schema: context.schema, scopeId: context.scopeId, recordId: context.recordId, seq: context.seq,
-          keyId: WorkDataCrypto.keyId(context.generation), revision,
-          manifest: WorkDataCrypto.seal(JSON.stringify(manifest), material, binding(null)) }, MAX_HEADER_BYTES);
-        let offset = 0;
-        for (let ordinal = 0; ordinal < lengths.length; ordinal++) {
-          if (disposed) fail('key_released');
-          const end = offset + lengths[ordinal];
-          yield encodeLine({ i: ordinal, e: WorkDataCrypto.seal(bytes.toString('utf8', offset, end), material, binding(ordinal)) }, MAX_CHUNK_LINE_BYTES);
-          offset = end;
-        }
-      } finally { release(); }
-    };
-    factory.dispose = () => { disposed = true; material.fill(0); };
-    return factory;
-  }
-  async function openLines(lines, key, expected, maxPlaintextBytes) {
-    const cap = limitOf(maxPlaintextBytes), context = contextOf(expected);
-    if (!Buffer.isBuffer(key) || key.length !== 32) fail('shape');
-    let header = null, manifest = null, binding = null, output = null, offset = 0, ordinal = 0;
-    let release = null;
-    const hash = cryptoApi.createHash('sha256');
-    try {
-      for await (const line of lines) {
-        if (!header) {
-          header = parseLine(line, MAX_HEADER_BYTES);
-          if (!exact(header, HEADER_KEYS) || header.workData !== FORMAT || header.format !== NAME
-            || typeof header.revision !== 'string' || !/^[a-f0-9]{32}$/.test(header.revision)
-            || header.keyId !== WorkDataCrypto.keyId(context.generation)
-            || ['purpose', 'instanceId', 'schema', 'scopeId', 'recordId', 'seq'].some(name => header[name] !== context[name])) fail('binding_mismatch');
-          binding = bindings(context, header.revision);
-          try { manifest = JSON.parse(WorkDataCrypto.open(header.manifest, key, binding(null))); }
-          catch { fail('authenticate_failed'); }
-          if (!exact(manifest, MANIFEST_KEYS) || manifest.format !== 1 || manifest.revision !== header.revision
-            || manifest.chunkBytes !== CHUNK_BYTES || !integer(manifest.totalBytes) || manifest.totalBytes > cap
-            || !integer(manifest.count) || manifest.count > MAX_CHUNKS || !Array.isArray(manifest.lengths)
-            || manifest.lengths.length !== manifest.count || typeof manifest.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(manifest.sha256)
-            || (manifest.totalBytes === 0) !== (manifest.count === 0)) fail('manifest_invalid');
-          let sum = 0;
-          for (let i = 0; i < manifest.lengths.length; i++) {
-            const length = manifest.lengths[i];
-            if (!integer(length) || length < 1 || length > CHUNK_BYTES
-              || (i < manifest.lengths.length - 1 && length < CHUNK_BYTES - 3)) fail('manifest_invalid');
-            sum += length;
-          }
-          if (!Number.isSafeInteger(sum) || sum !== manifest.totalBytes) fail('manifest_invalid');
-          release = await admission.acquire(manifest.totalBytes);
-          output = Buffer.alloc(manifest.totalBytes); // only after manifest authentication and all limits
-          continue;
-        }
-        if (ordinal >= manifest.count) fail('sequence_invalid');
-        const row = parseLine(line, MAX_CHUNK_LINE_BYTES);
-        if (!exact(row, 'e,i') || row.i !== ordinal) fail('sequence_invalid');
-        let chunkPlainText;
-        try { chunkPlainText = WorkDataCrypto.open(row.e, key, binding(ordinal)); } catch { fail('authenticate_failed'); }
-        const bytes = Buffer.from(chunkPlainText, 'utf8');
-        if (bytes.toString('utf8') !== chunkPlainText || bytes.length !== manifest.lengths[ordinal]) fail('length_invalid');
-        bytes.copy(output, offset); offset += bytes.length; hash.update(bytes); ordinal++;
-      }
-      if (!header || ordinal !== manifest.count || offset !== manifest.totalBytes) fail('sequence_invalid');
-      if (hash.digest('hex') !== manifest.sha256) fail('hash_mismatch');
-      return output.toString('utf8');
-    } finally { if (release) release(); }
-  }
-  return Object.freeze({ FORMAT, NAME, CHUNK_BYTES, MAX_PLAINTEXT_BYTES, MAX_CHUNKS, MAX_HEADER_BYTES,
-    MAX_CHUNK_LINE_BYTES, limitOf, maxFileBytes, sealFactory, openLines, createAdmission, admission });
-})(require('node:crypto'));
-
-// M3-2: managed record store for the work-data families frozen in
-// docs/optimization-plan/93-m3-1-encrypted-storage-freeze.md.
+// The one place that reads and writes whole-file JSON and text of the user (one file per record).
 //
-// One whole-record JSON file per family record. With work-data encryption disabled (the default)
-// it writes exactly the object the previous DurableJsonStore/atomicWriteJson path wrote, so the
-// bytes on disk do not change. With it enabled it writes the WorkDataCrypto v2 container, and a
-// container that cannot be authenticated (wrong purpose/instance/schema/scope/record, missing or
-// unavailable key) throws — it never degrades to an empty record or to plaintext.
+// Two rules live here and nowhere else:
+//  1. Before a write the old file is read once more. When that fails, nothing is written: a file that another program holds
+//     for a moment is never replaced by a list that only has the new entry.
+//  2. A file of the withdrawn encryption is never shown and never written over. The program holds no key; the way
+//     out is Convert-Encrypted-Data.cmd.
 const WorkDataStore = ((fsp, pathModule) => {
-  // Late-binding hook (the `*Hooks` pattern from CLAUDE.md): modules loading after 02-session-store need
-  // the process-wide key set, but a static reference would pull them into the dependency cycle. 02 fills
-  // this at load time; consumers must treat a missing value as "not initialised yet".
-  const Hooks = {};
-  const CONTAINER = 2;      // outer file version; inner envelope version comes from WorkDataCrypto
+  const MAX_BINARY_BYTES = 256 * 1024 * 1024;
+  // What a sealed file of 256 MiB could grow to. A binary record that is no gzip is read up to here, only to say what it is.
+  const MAX_FILE_BYTES = 358985056;
   const fail = (suffix, statusCode) => {
     const error = new Error('work_data_store.' + suffix);
     error.code = 'work_data_store.' + suffix;
@@ -11247,95 +10553,33 @@ const WorkDataStore = ((fsp, pathModule) => {
     error.statusCode = statusCode || (suffix === 'shape' || suffix === 'schema' || suffix === 'sanitize' || suffix === 'validate' ? 400 : 503);
     throw error;
   };
-  // Hooks must be filled by 02 before any family store writes; a missing value is a boot-order bug,
-  // not a TypeError deep inside a write.
-  const keyApi = keys => !!keys && (typeof keys.snapshot === 'function' || typeof keys.unlock === 'function' && typeof keys.instance === 'function');
-  const requireKeys = () => {
-    const keys = Hooks.keys;
-    if (!keyApi(keys)) fail('not_initialised');
-    return keys;
-  };
-  // A host may pass its own key set (tests, and the stores 02 owns); everyone else goes through the
-  // late-binding hook so a family can live outside the dependency cycle.
-  const keysFor = host => (host && keyApi(host.keys) ? host.keys : requireKeys());
-  const ownedSnapshot = (key, instanceId, releaseSource) => {
-    if (!Buffer.isBuffer(key) || key.length !== 32 || typeof instanceId !== 'string' || !instanceId) fail('key_snapshot', 503);
-    const owned = Buffer.from(key); let released = false;
-    return Object.freeze({ key: owned, instanceId, release: async () => {
-      if (released) return;
-      released=true;const errors=[];let releaseFailed=false;
-      try{owned.fill(0);}catch(cause){errors.push(cause);}
-      try{if(releaseSource)await releaseSource();}catch(cause){releaseFailed=true;errors.push(cause);}
-      // A sole cleanup rejection keeps its original identity (including falsy values);
-      // only multiple/ambiguous failures need the aggregating uncertainty carrier.
-      if(errors.length===1)throw errors[0];
-      if(errors.length)throw capturedCleanupFailure('work_data_store.snapshot_release',undefined,false,errors,releaseFailed);
-    } });
-  };
-  const acquireSnapshot = async (keys = requireKeys()) => {
-    if (!keyApi(keys)) fail('not_initialised');
-    if (typeof keys.snapshot === 'function') {
-      const source = await keys.snapshot();
-      try {
-        if (!source || typeof source.release !== 'function') fail('key_snapshot', 503);
-        return ownedSnapshot(source.key, source.instanceId, () => source.release());
-      } catch (error) {
-        let cleanupFailed = false, cleanupFailure;
-        try { if (typeof source?.release === 'function') await source.release(); }
-        catch (cause) { cleanupFailed = true; cleanupFailure = cause; }
-        if (cleanupFailed) {
-          throw capturedCleanupFailure('work_data_store.key_snapshot',error,true,[cleanupFailure],true);
-        }
-        throw error;
-      }
-    }
-    const unlocked = await keys.unlock();
-    if (!Buffer.isBuffer(unlocked) || unlocked.length !== 32) fail('key_snapshot', 503);
-    // Legacy custom providers are supported, but never retain their shared Buffer across an await.
-    const copy = Buffer.from(unlocked);
-    try { return ownedSnapshot(copy, await keys.instance()); }
-    finally { copy.fill(0); }
-  };
-  const withOperation = async (host, work, ownedResult = false) => {
-    let pending = null, result, failed = false, cleanupFailed = false, failure, cleanupFailure;
-    const operation = { credential: () => pending || (pending = acquireSnapshot(keysFor(host))) };
-    try { result = await work(operation); } catch (error) { failed = true; failure = error; }
-    let lease;
-    try { if (pending) lease = await pending; } catch (error) { if (!failed) { failed = true; failure = error; } }
-    try { if (lease) await lease.release(); } catch (error) { cleanupFailed = true; cleanupFailure = error; }
-    if (failed || cleanupFailed) {
-      const resultCleanup=[];try{if(ownedResult&&Buffer.isBuffer(result))result.fill(0);}catch(cause){resultCleanup.push(cause);}
-      if(cleanupFailed||resultCleanup.length)throw capturedCleanupFailure('work_data_store.snapshot_release',failure,failed,[...(cleanupFailed?[cleanupFailure]:[]),...resultCleanup],cleanupFailed);
-      throw failure;
-    }
-    return result;
-  };
-  // The switch itself may be unreadable; that is "unknown", never "off" — a plaintext rewrite of a
-  // sealed record is the one outcome the frozen contract forbids without an explicit migration.
-  const sealing = async host => {
-    let enabled;
-    try { enabled = await host.enabled(); } catch { fail('switch_unavailable'); }
-    return enabled === true;
-  };
-  // workData is a reserved container marker. A truncated container must not enter the legacy
-  // "bad plaintext means empty" path, which would let a subsequent mutation erase ciphertext.
-  // Match the reserved JSON key token itself, including per-character unicode escapes.
-  // Do not decode the entire document: escaped quotation marks inside ordinary text
-  // must not turn a JSON string example into a container header.
+  const refuseSealed = () => fail('downgrade_refused');
+  // workData is a reserved container marker. Match the JSON key token itself, including per-character unicode escapes; a
+  // quoted example inside an ordinary text has escaped quotation marks and does not match.
   const containerMarker = rawText => /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"\s*:/.test(rawText);
-  // The key token alone, on raw bytes viewed as latin1 (ASCII is identical in UTF-8, and no multi-byte
-  // sequence contains it). JSON can spell this key only literally or with \uXXXX, so bytes without a
-  // match hold no container of any version, complete or truncated: a superset of every check below.
+  // The key token alone. JSON can spell this key only literally or with \uXXXX, so text without a match holds no container,
+  // complete or cut off, and need not be parsed.
   const containerKey = /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"/;
-  // One character per byte, so in windows: a single string cannot hold a record beyond about 512 MB. The overlap
-  // is longer than the longest spelling of the key (eight escapes and two quotes, 50 bytes).
+  // On raw bytes viewed as latin1, in windows: a single string cannot hold a record beyond about 512 MB. The overlap is
+  // longer than the longest spelling of the key (eight escapes and two quotes, 50 bytes).
   const holdsContainerKey = bytes => {
     for (let at = 0; at < bytes.length; at += 1 << 20) if (containerKey.test(bytes.latin1Slice(at, Math.min(bytes.length, at + (1 << 20) + 64)))) return true;
     return false;
   };
-  // Opt-in Markdown may legitimately discuss the reserved JSON key in its body. An object,
-  // array or quoted JSON-looking prefix retains the existing fail-closed container classifier.
+  // A note may talk about the reserved key in its text. Only what looks like an object, an array or a string is classified.
   const markdownPlaintext = (host, rawText) => host.legacyText === 'markdown' && !/^[\s\ufeff]*[\{\["]/.test(rawText);
+  // '' = ordinary, 'sealed' = a complete container or the beginning of a large one, 'corrupt' = a container that was cut off.
+  const sealedKind = (host, rawText) => {
+    if (!containerKey.test(rawText) || markdownPlaintext(host, rawText)) return '';
+    let parsed;
+    try { parsed = JSON.parse(rawText); } catch { return /"workData"\s*:\s*3\b/.test(rawText) ? 'sealed' : containerMarker(rawText) ? 'corrupt' : ''; }
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'workData') ? 'sealed' : '';
+  };
+  const refuseSealedText = (host, rawText) => {
+    const kind = sealedKind(host, rawText);
+    if (kind) kind === 'sealed' ? refuseSealed() : fail('corrupt');
+  };
+  // Without reading a large file into memory. A split key, or a key followed by long white space, is kept across the pieces.
   const hasContainerMarker = async target => {
     const handle = await fsp.open(target, 'r');
     try {
@@ -11346,263 +10590,33 @@ const WorkDataStore = ((fsp, pathModule) => {
         if (!bytesRead) return false;
         const chunk = carry + buffer.subarray(0, bytesRead).toString('latin1');
         if (containerMarker(chunk)) return true;
-        // Keep a split key or a key followed by arbitrarily long JSON whitespace across chunks.
         let end = chunk.length;
-        // A trailing-whitespace regex retries from every leading space when the buffer
-        // ends in a key fragment. Trim backwards once instead of quadratic backtracking.
         while (end > 0 && [32, 9, 13, 10].includes(chunk.charCodeAt(end - 1))) end--;
         carry = chunk.slice(Math.max(0, end - 80), end);
       }
     } finally { await handle.close(); }
   };
-  const validateSealed = async (host, plainText) => {
-    if (typeof host.validateSealedText === 'function') {
-      let valid;
-      try { valid = await host.validateSealedText(plainText); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; fail('validate', 503); }
-      if (valid !== true) fail('validate', 503);
-    }
-    return plainText;
-  };
-  function capturedCleanupFailure(code,primary,failed,errors,releaseFailed=false) {
-    const unknown=value=>{
-      if(value===null||!['object','function'].includes(typeof value))return false;
-      const seen=new Set();try{for(let depth=0;value!==null&&depth<8;depth++){
-        if(seen.has(value))return true;seen.add(value);const flag=Object.getOwnPropertyDescriptor(value,'helperMayStillRun');
-        if(flag)return !Object.hasOwn(flag,'value')||flag.value===true;value=Object.getPrototypeOf(value);
-      }return value!==null;}catch{return true;}
-    };
-    const causes=[...(failed?[primary]:[]),...errors];
-    // Error metadata is optional data, never a reason to execute a foreign getter.
-    try{const descriptor=primary!=null?Object.getOwnPropertyDescriptor(Object(primary),'code'):null;if(descriptor&&Object.hasOwn(descriptor,'value')&&typeof descriptor.value==='string'&&/^[A-Za-z0-9_.-]{1,128}$/.test(descriptor.value))code=descriptor.value;}catch{}
-    return Object.assign(new AggregateError(causes,code,{cause:causes[0]}),{code,apiCode:code,statusCode:503,
-      cleanupFailed:true,ownershipRetained:true,helperMayStillRun:releaseFailed||causes.some(unknown)});
-  }
-  // Captured reads consume only opaque files issued by the preserved tree.
-  // The immutable late bridge validates ownership and the complete source proof;
-  // a host cannot replace those checks with a JSON flag or a byte Buffer.
-  const capturedMode = host => Object.hasOwn(host, 'capturedFile');
-  // Keep the source grant through asynchronous key cleanup as well. The
-  // ordinary operation path remains unchanged; a failed captured binary never
-  // leaves its decoded Buffer alive merely because key release failed later.
-  async function capturedOperation(host, work) { return withOperation(host, work, true); }
-  async function withCapturedFile(host, target, work) {
-    const bridge = Hooks.capturedFiles;
-    if (!bridge || !Object.isFrozen(bridge)
-      || ['read', 'verify', 'assert'].some(name => typeof bridge[name] !== 'function')) fail('captured_file_unavailable');
-    const consume = Object.getOwnPropertyDescriptor(bridge, 'consume');
-    if (consume && (!Object.hasOwn(consume, 'value') || typeof consume.value !== 'function')) fail('captured_file_unavailable');
-    let token, bytes, result, failed = false, failure;
-    const assert = () => { if (bridge.assert(token, target) !== true) fail('captured_file_invalid'); };
-    const verify = async () => { if (await bridge.verify(token, target) !== true) fail('captured_file_invalid'); assert(); };
-    try {
-      token = await (typeof host.capturedFile === 'function' ? host.capturedFile() : host.capturedFile);
-      if (!token || typeof token !== 'object' || typeof token.release !== 'function') fail('captured_file_invalid');
-      if (consume) {
-        result = await consume.value(token, target, owned => {
-          bytes = owned;
-          if (!Buffer.isBuffer(bytes)) fail('captured_file_invalid');
-          assert();
-          return work(bytes, assert);
-        });
-      } else {
-        bytes = await bridge.read(token, target);
-        if (!Buffer.isBuffer(bytes)) fail('captured_file_invalid');
-        await verify();
-        result = await work(bytes, assert);
-      }
-      await verify(); assert();
-    } catch (error) { failed = true; failure = error; }
-    const cleanupErrors=[];let releaseFailed=false;
-    try{if(Buffer.isBuffer(bytes))bytes.fill(0);}catch(cause){cleanupErrors.push(cause);}
-    try{if(token&&typeof token.release==='function'){const released=token.release();if(released!==undefined){Promise.resolve(released).catch(()=>{});throw new Error('captured_release_unproven');}}}
-    catch(cause){releaseFailed=true;cleanupErrors.push(cause);}
-    if(failed||cleanupErrors.length){
-      try{if(Buffer.isBuffer(result))result.fill(0);}catch(cause){cleanupErrors.push(cause);}
-      if(cleanupErrors.length)throw capturedCleanupFailure('work_data_store.captured_cleanup',failure,failed,cleanupErrors,releaseFailed);
-      throw failure;
-    }
-    return result;
-  }
-  // Migration may hash the same physical bytes it decodes. Do not wrap an
-  // owned Buffer until the existing read/key/token cleanup has fully settled.
-  async function readCapturedWithPhysical(host, target, options, binary, work) {
-    const { maxBytes, assertPhysical } = options || {};
-    if (!capturedMode(host) || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 * 1024
-      || typeof assertPhysical !== 'function') fail('captured_file_invalid');
-    let physical;
-    const value = await withCapturedFile(host, target, (bytes, assert) => {
-      if (bytes.length > maxBytes) fail('engineering_limit');
-      assert(); const gzip = binary && gzipMagic(bytes); let utf8Valid = null;
-      if (!gzip) {
-        let physicalText;
-        try { physicalText = new (require('node:util').TextDecoder)('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
-        catch { utf8Valid = false; }
-        if (physicalText !== undefined) {
-          const checked = Buffer.from(physicalText, 'utf8');
-          try { utf8Valid = checked.equals(bytes); } finally { checked.fill(0); }
-        }
-      }
-      physical = Object.freeze({ sha256: require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
-        bytes: bytes.length, gzip, utf8Valid });
-      // This is a fixed, codec-owned raw-format assertion, never authority or
-      // a source of replacement bytes/metadata. Do not inspect a nonvoid result.
-      if (assertPhysical(physical) !== undefined) throw Object.assign(new Error('work_data_store.physical_check_unproven'), {
-        code: 'work_data_store.physical_check_unproven', apiCode: 'work_data_store.physical_check_unproven',
-        helperMayStillRun: true, ownershipRetained: true,
-      });
-      return work(bytes, assert);
-    });
-    return Object.freeze({ value, physical });
-  }
-  function headerFromPrefix(prefix) {
-    const max = 16 * 1024, newline = prefix.indexOf('\n');
-    const first = newline < 0 ? prefix : prefix.slice(0, newline);
-    if (Buffer.byteLength(first, 'utf8') > max) {
-      if (/"workData"\s*:\s*3\b/.test(first)) fail('chunk_header_limit');
-      return null;
-    }
-    let parsed;
-    try { parsed = JSON.parse(first); } catch {
-      if (/"workData"\s*:\s*3\b/.test(first)) fail('corrupt');
-      return null;
-    }
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.workData === 3 ? parsed : null;
-  }
-  const capturedLines = async function* (bytes, maximum, assert) {
-    if (bytes.length > WorkDataChunks.maxFileBytes(maximum)) fail('chunk_file_limit');
-    let start = 0, first = true;
-    for (let end = bytes.indexOf(10, start); end >= 0; end = bytes.indexOf(10, start)) {
-      assert(); const line = bytes.subarray(start, end);
-      const max = first ? WorkDataChunks.MAX_HEADER_BYTES : WorkDataChunks.MAX_CHUNK_LINE_BYTES;
-      if (!line.length || line.length > max) fail('chunk_line_limit');
-      const capturedLineText = line.toString('utf8');
-      if (!Buffer.from(capturedLineText, 'utf8').equals(line)) fail('corrupt');
-      yield capturedLineText; assert(); first = false; start = end + 1;
-    }
-    if (first || start !== bytes.length) fail('corrupt'); assert();
-  };
-  // Probe only the bounded first line. Existing pretty JSON and arbitrary legacy plaintext remain
-  // on their original read path; the chunk writer always emits a compact, complete first-line header.
-  const chunkHeader = async target => {
-    const handle = await fsp.open(target, 'r');
-    try {
-      const max = 16 * 1024, buffer = Buffer.alloc(max + 1);
-      let used = 0;
-      while (used < buffer.length) {
-        const { bytesRead } = await handle.read(buffer, used, buffer.length - used, null);
-        if (!bytesRead) break;
-        used += bytesRead;
-        if (buffer.subarray(0, used).includes(10)) break;
-      }
-      return headerFromPrefix(buffer.subarray(0, used).toString('utf8'));
-    } finally { await handle.close(); }
-  };
-  const chunkLines = async function* (target, maxPlaintextBytes) {
-    const handle = await fsp.open(target, 'r');
-    try {
-      const maxFile = WorkDataChunks.maxFileBytes(maxPlaintextBytes);
-      if ((await handle.stat()).size > maxFile) fail('chunk_file_limit');
-      const buffer = Buffer.alloc(64 * 1024);
-      let carry = Buffer.alloc(0), total = 0, first = true;
-      for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-        if (!bytesRead) break;
-        total += bytesRead;
-        if (total > maxFile) fail('chunk_file_limit');
-        const data = carry.length ? Buffer.concat([carry, buffer.subarray(0, bytesRead)]) : buffer.subarray(0, bytesRead);
-        let start = 0;
-        for (let end = data.indexOf(10, start); end >= 0; end = data.indexOf(10, start)) {
-          const line = data.subarray(start, end), maxLine = first ? WorkDataChunks.MAX_HEADER_BYTES : WorkDataChunks.MAX_CHUNK_LINE_BYTES;
-          if (!line.length || line.length > maxLine) fail('chunk_line_limit');
-          const chunkLineText = line.toString('utf8');
-          if (!Buffer.from(chunkLineText, 'utf8').equals(line)) fail('corrupt');
-          yield chunkLineText;
-          first = false; start = end + 1;
-        }
-        carry = Buffer.from(data.subarray(start));
-        if (carry.length > (first ? WorkDataChunks.MAX_HEADER_BYTES : WorkDataChunks.MAX_CHUNK_LINE_BYTES)) fail('chunk_line_limit');
-      }
-      // Every encoded line, including the last, has exactly one LF. Missing LF is a torn write;
-      // an additional LF was already rejected as an empty line above.
-      if (carry.length || first) fail('corrupt');
-    } finally { await handle.close(); }
-  };
-  const readChunks = async (host, target, header, operation) => {
-    const credential = await operation.credential();
-    const plainText = await WorkDataChunks.openLines(chunkLines(target, host.maxPlaintextBytes), credential.key, {
-      purpose: host.purpose, instanceId: credential.instanceId, schema: Number.isFinite(host.schema) ? host.schema : 1,
-      scopeId: host.scopeId, recordId: host.recordId, seq: host.seq === undefined ? 1 : host.seq,
-      generation: generationOf(header.keyId),
-    }, host.maxPlaintextBytes);
-    return validateSealed(host, plainText);
-  };
-  // `seen` optionally receives the old plain bytes, so the same write need not read them again.
-  const guardWrite = async (host, target, operation, seen = {}) => {
-    // mkdir first: atomicWriteJson does not create directories (the old DurableJsonStore write chain did).
+  const stripBom = text => text.replace(/^\uFEFF/, '');
+  // Rules 1 and 2. Gives back the old bytes (null: there is no file), so that the same write need not read them again.
+  // atomicWriteJson does not make folders, therefore mkdir comes first. `other`: what begins like this is none of ours to judge.
+  const guardWrite = async (host, target, { other, json } = {}) => {
     await fsp.mkdir(pathModule.dirname(target), { recursive: true }).catch(() => {});
-    // One switch snapshot owns both the downgrade guard and this write. Re-reading it after the
-    // guard could turn an allowed sealed update into a plaintext overwrite during a toggle.
-    const enabled = await sealing(host);
-    if (host.binaryLegacy === true) {
-      let legacy;
-      try { legacy = await readGzipLegacy(host, target, enabled ? host.maxBinaryBytes : Infinity); }
-      catch (error) { if (error && error.code === 'ENOENT') return enabled; throw error; }
-      if (legacy) {
-        // Valid gzip is unambiguously legacy binary. Ordinary malformed legacy
-        // gzip could previously be replaced; never search its payload as UTF8.
-        validateBinaryLegacy(host, legacy, { sealed: false, enabled }, true);
-        return enabled;
-      }
+    let bytes;
+    try { bytes = await fsp.readFile(target); }
+    catch (error) {
+      if (error && error.code === 'ENOENT') return null;
+      if (host.passReadError === true) throw error;   // these callers tell a held file (EBUSY) from a refusal by the code
+      fail('storage_unavailable');
     }
-    let header;
-    try { header = host.chunked === true ? await chunkHeader(target) : null; }
-    catch (error) { if (error && error.code === 'ENOENT') return enabled; throw error; }
-    if (header) {
-      if (!enabled) fail('downgrade_refused');
-      if (host.chunked !== true) fail('chunked_unsupported');
-      await readChunks(host, target, header, operation); // never replace a missing-key, truncated or tampered old revision
-      return enabled;
+    if (!other?.(bytes) && holdsContainerKey(bytes)) {
+      const text = bytes.toString('utf8');
+      refuseSealedText(host, json ? stripBom(text) : text);
     }
-    let rawText = '';
-    try {
-      const bytes = await fsp.readFile(target);
-      // 没开加密:旧文件里根本没有这个键名,就不可能是密文,不必为此解码、解析整份旧记录。
-      if (!enabled && !holdsContainerKey(bytes)) { seen.plain = bytes; return enabled; }
-      rawText = bytes.toString('utf8');
-    }
-    catch (error) { if (error && error.code !== 'ENOENT') fail('storage_unavailable'); return enabled; }
-    if (markdownPlaintext(host, rawText)) return enabled;
-    let parsed;
-    try { parsed = JSON.parse(rawText); } catch {
-      if (/"workData"\s*:\s*3\b/.test(rawText)) fail(enabled ? 'chunked_unsupported' : 'downgrade_refused');
-      if (containerMarker(rawText)) fail('corrupt');
-      return enabled;
-    }
-    if (!enabled && parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.hasOwn(parsed, 'workData')) fail('downgrade_refused');
-    if (enabled && host.chunked === true && parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) await openTextRecord(host, parsed, operation);
-    return enabled;
+    return bytes;
   };
-  const generationOf = keyId => {
-    const match = /\.k(\d{1,2})$/.exec(String(keyId || ''));
-    const generation = match ? Number(match[1]) : NaN;
-    if (!Number.isSafeInteger(generation) || generation < 1) fail('corrupt');
-    return generation;
-  };
-  const openTextRecord = async (host, parsed, operation) => {
-    const { workData, ...container } = parsed;
-    if (workData !== CONTAINER) fail(workData === 3 ? 'chunked_unsupported' : 'corrupt');
-    const credential = await operation.credential();
-    const plainText = WorkDataCrypto.open(container, credential.key, { purpose: host.purpose, instanceId: credential.instanceId,
-      schema: Number.isFinite(host.schema) ? host.schema : 1, scopeId: host.scopeId, recordId: host.recordId,
-      seq: container.seq, generation: generationOf(container.keyId) });
-    if (typeof plainText !== 'string' || Buffer.byteLength(plainText, 'utf8') > WorkDataCrypto.MAX_PLAINTEXT) fail('corrupt');
-    return validateSealed(host, plainText);
-  };
-  function create(host) {
-    // host: { file(), purpose, schema, scopeId, recordId, keys (WorkDataKeys api),
-    //         enabled() -> boolean (may be async), prepare(value) -> value, defaultValue() -> value,
-    //         onCorrupt?(error) }
+  // One JSON object per file. settleOld: a write reads the old file first, so that a damaged one gets its copy before it is replaced.
+  function create(host, { settleOld = false } = {}) {
+    // host: { file(), prepare(value) -> value, defaultValue() -> value, writeJson(file, value), quarantine?, onCorrupt?(error) }
     const file = () => String(host.file());
     const prepare = value => {
       const next = host.prepare ? host.prepare(value) : value;
@@ -11612,11 +10626,10 @@ const WorkDataStore = ((fsp, pathModule) => {
     const fallback = () => prepare(host.defaultValue ? host.defaultValue() : {});
     let corruptLogged = false;
     const corrupt = async error => {
-      // quarantine:true mirrors DurableJsonStore's default (keep a .corrupt copy for forensics);
-      // quarantine:false leaves the file untouched so the next write replaces it. The copy is
-      // size-aware because a cacheless store can hit the same bad file several times in one request.
       // quarantine:function keeps the copy itself (01 keepDamagedCopy: never over an earlier, different copy). When it cannot,
       // the read fails: a writer must not replace the only copy.
+      // quarantine:true keeps a .corrupt copy as well as it can; size-aware, because the same bad file is read several times.
+      // quarantine:false leaves the file alone, and the next write replaces it.
       if (typeof host.quarantine === 'function') await host.quarantine(file());
       else if (host.quarantine === true) {
         try {
@@ -11628,288 +10641,91 @@ const WorkDataStore = ((fsp, pathModule) => {
       if (!corruptLogged) { corruptLogged = true; try { if (host.onCorrupt) host.onCorrupt(error); } catch { /* diagnostics never block */ } }
       return fallback();
     };
-    async function decrypt(parsed, budget, operation) {
-      const { workData, ...container } = parsed;
-      if (workData !== CONTAINER) fail('corrupt');
-      const credential = await operation.credential(); // key and instance share this complete operation
-      const plaintext = WorkDataCrypto.open(container, credential.key, {
-        purpose: host.purpose, instanceId: credential.instanceId, schema: host.schema, scopeId: host.scopeId,
-        recordId: host.recordId, seq: container.seq, generation: generationOf(container.keyId),
-      });
-      if (typeof plaintext !== 'string' || Buffer.byteLength(plaintext, 'utf8') > budget) fail('corrupt');
-      let value;
-      try { value = JSON.parse(plaintext); } catch { fail('corrupt'); }
-      if (typeof host.validateSealedValue === 'function') {
-        let valid;
-        try { valid = await host.validateSealedValue(value); }
-        catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; fail('validate', 503); }
-        if (valid !== true) fail('validate', 503);
-      }
-      return prepare(value);
-    }
-    async function readWithin(operation, plainBytes = null) {
-      const target = file();
-      let rawText;
-      try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
-      catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
+    async function decode(rawText) {
+      rawText = stripBom(rawText);
+      refuseSealedText(host, rawText);
       let parsed;
-      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) {   // saved with Notepad: a byte order mark is no damage
-        if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
-        if (containerMarker(rawText)) fail('corrupt');
-        return await corrupt(error);   // legacy "invalid means empty" contract for plaintext only
-      }
-      if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) return decrypt(parsed, WorkDataCrypto.MAX_PLAINTEXT, operation);
-      // Legacy plaintext record: keep the previous "bad shape means empty plus a diagnostic" contract.
-      try { return prepare(parsed); } catch (error) { return await corrupt(error); }
+      try { parsed = JSON.parse(rawText); } catch (error) { return corrupt(error); }
+      try { return prepare(parsed); } catch (error) { return corrupt(error); }
     }
-    async function writeWithin(value, operation) {
-      const prepared = prepare(value);
-      const target = file(), seen = {};
-      const enabled = await guardWrite(host, target, operation, seen);
-      if (typeof host.validateSealedValue === 'function') await readWithin(operation, seen.plain);
-      if (!enabled) { await host.writeJson(target, prepared); return prepared; }
-      // Enabled: never create a key here. Key creation belongs to the explicit enable flow (M3-3).
-      const plaintext = JSON.stringify(prepared);
-      if (Buffer.byteLength(plaintext, 'utf8') > WorkDataCrypto.MAX_PLAINTEXT) fail('shape');
-      const credential = await operation.credential();
-      const container = WorkDataCrypto.seal(plaintext, credential.key, {
-        purpose: host.purpose, instanceId: credential.instanceId, schema: host.schema, scopeId: host.scopeId, recordId: host.recordId, seq: 1,
-      });
-      await host.writeJson(target, { workData: CONTAINER, ...container });
+    async function read() {
+      let rawText;
+      try { rawText = await fsp.readFile(file(), 'utf8'); }
+      catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }   // a read that fails is an error, never "empty"
+      return decode(rawText);
+    }
+    async function write(value) {
+      const prepared = prepare(value), target = file(), old = await guardWrite(host, target, { json: true });
+      if (settleOld && old) await decode(old.toString('utf8'));
+      await host.writeJson(target, prepared);
       return prepared;
     }
-    const read = () => withOperation(host, operation => readWithin(operation));
-    const write = value => withOperation(host, operation => writeWithin(value, operation));
     return Object.freeze({ read, write, filePath: file });
   }
-  // Whole-record TEXT variant (session head): the caller owns the serialization, so the plaintext
-  // path can keep writing byte-identical JSON while the enabled path seals the same bytes.
-  async function textValue(host, rawText, operation) {
-      if (markdownPlaintext(host, rawText)) return rawText;
-      let parsed;
-      try { parsed = JSON.parse(rawText); } catch {
-        if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
-        if (containerMarker(rawText)) fail('corrupt');
-        return rawText;
-      }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Object.hasOwn(parsed, 'workData')) return rawText;
-      // instanceId from the key set (not from the container) so the binding is a real check; seq stays
-      // the container's own value until M3-3 pins revisions with an external anchor.
-      return openTextRecord(host, parsed, operation);
-  }
-  async function readCapturedText(host, bytes, operation, assert) {
-    assert();
-    const header = host.chunked === true ? headerFromPrefix(bytes.subarray(0, 16 * 1024 + 1).toString('utf8')) : null;
-    if (header) {
-      const credential = await operation.credential(); assert();
-      const plainText = await WorkDataChunks.openLines(capturedLines(bytes, host.maxPlaintextBytes, assert), credential.key, {
-        purpose: host.purpose, instanceId: credential.instanceId, schema: Number.isFinite(host.schema) ? host.schema : 1,
-        scopeId: host.scopeId, recordId: host.recordId, seq: host.seq === undefined ? 1 : host.seq,
-        generation: generationOf(header.keyId),
-      }, host.maxPlaintextBytes);
-      assert(); return validateSealed(host, plainText);
-    }
-    const guardedOperation = { credential: async () => { const credential = await operation.credential(); assert(); return credential; } };
-    const value = await textValue(host, bytes.toString('utf8'), guardedOperation); assert(); return value;
-  }
+  // One text per file, byte for byte as the caller made it. A missing file is an ENOENT for the caller (create and createJson
+  // give the default): the readers of a chat wait and try again on it.
   function createText(host) {
     const file = () => String(host.file());
-    if (host.chunked === true) WorkDataChunks.limitOf(host.maxPlaintextBytes);
-    // schema 是 01n 的必填绑定项；族没显式给时用 record 格式版本（与 createJson 同口径）。
-    const schema = Number.isFinite(host.schema) ? host.schema : 1;
-    async function readWithin(operation) {
-      // ENOENT propagates on purpose: the resilient session-head readers retry on it and must keep
-      // doing so; callers that treat a missing record as empty catch it themselves.
-      const header = host.chunked === true ? await chunkHeader(file()) : null;
-      if (header) {
-        if (host.chunked !== true) fail('chunked_unsupported');
-        return readChunks(host, file(), header, operation);
-      }
+    async function read() {
       const rawText = await fsp.readFile(file(), 'utf8');
-      return textValue(host, rawText, operation);
+      refuseSealedText(host, rawText);
+      return rawText;
     }
-    async function writeWithin(plainText, operation) {   // not 	ext: that identifier collides with 00-boot's symbol
-      if (capturedMode(host)) fail('captured_read_only');
+    async function write(plainText) {
       if (typeof plainText !== 'string') fail('shape');
       const target = file();
-      const enabled = await guardWrite(host, target, operation);
-      // The size cap belongs to the sealed path only: the old plaintext writer had no limit, so a
-      // >1 MiB head must keep saving while encryption is off (the read side refuses it when sealed).
-      if (!enabled) { await host.writeJson(target, plainText); return plainText; }
-      if (host.chunked === true) {
-        const credential = await operation.credential();
-        const factory = WorkDataChunks.sealFactory(plainText, credential.key, { purpose: host.purpose,
-          instanceId: credential.instanceId, schema, scopeId: host.scopeId, recordId: host.recordId,
-          seq: host.seq === undefined ? 1 : host.seq }, host.maxPlaintextBytes);
-        try { await host.writeJson(target, factory, { stream: true }); }
-        finally { factory.dispose(); }
-        return plainText;
-      }
-      if (Buffer.byteLength(plainText, 'utf8') > WorkDataCrypto.MAX_PLAINTEXT) fail('shape');
-      const credential = await operation.credential();
-      const container = WorkDataCrypto.seal(plainText, credential.key, { purpose: host.purpose, instanceId: credential.instanceId, schema,
-        scopeId: host.scopeId, recordId: host.recordId, seq: 1 });
-      await host.writeJson(target, { workData: CONTAINER, ...container });
+      await guardWrite(host, target);
+      await host.writeJson(target, plainText);
       return plainText;
     }
-    const read = () => capturedMode(host)
-      ? withCapturedFile(host, file(), (bytes, assert) => capturedOperation(host, operation => readCapturedText(host, bytes, operation, assert)))
-      : withOperation(host, readWithin);
-    const readWithPhysical = options => readCapturedWithPhysical(host, file(), options, false,
-      (bytes, assert) => capturedOperation(host, operation => readCapturedText(host, bytes, operation, assert)));
-    const write = plainText => withOperation(host, operation => writeWithin(plainText, operation));
-    return Object.freeze({ read, readWithPhysical, write, filePath: file });
+    return Object.freeze({ read, write, filePath: file });
   }
-  // DurableJsonStore-compatible whole-file JSON store (M3-2d). Same prepare pipeline as
-  // DurableJsonStore (shape → schema → sanitize → schema stamp → capacity → validate), so a family
-  // can be moved onto the envelope without changing what counts as a valid record. capacity is applied
-  // locally to keep this module out of the 01-config cycle.
-const gzipMagic = bytes => bytes.length >= 3 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 8;
-// Used only after gzip decoding failed. Complete valid gzip is never searched
-// for JSON markers inside its compressed payload. Carry escaped key characters
-// across chunks so a damaged prefixed container cannot disguise workData.
-function damagedBinaryMarker(bytes) {
-  let carry = '';
-  for (let offset = 0; offset < bytes.length; offset += 64 * 1024) {
-    const raw = carry + bytes.subarray(offset, offset + 64 * 1024).toString('latin1');
-    const decoded = raw.replace(/\\u([a-fA-F0-9]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
-    if (containerMarker(decoded)) return true;
-    carry = raw.replace(/[ \t\r\n]+$/, '').slice(-80);
-  }
-  return false;
-}
-function validateBinaryLegacy(host, bytes, context, replaceMalformed = false) {
-  try {
-    if (host.validateLegacyBinary(bytes, context) !== true) throw new Error('invalid gzip');
-  } catch (error) {
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
-    if (error && error.code === 'ERR_BUFFER_TOO_LARGE') fail('binary_decode_limit');
-    if (!(error && error.gzipValidated === true) && damagedBinaryMarker(bytes)) fail('corrupt');
-    if (!replaceMalformed) throw error;
-  }
-}
-async function readGzipLegacy(host, target, legacyCap = Infinity) {
-  const handle = await fsp.open(target, 'r');
-  try {
-    const prefix = Buffer.alloc(3);
-    let prefixUsed = 0;
-    while (prefixUsed < prefix.length) {
-      const read = await handle.read(prefix, prefixUsed, prefix.length - prefixUsed, prefixUsed);
-      if (!read.bytesRead) break;
-      prefixUsed += read.bytesRead;
-    }
-    const legacy = prefixUsed === 3 && gzipMagic(prefix);
-    const stat = await handle.stat();
-    const cap = legacy ? legacyCap : WorkDataChunks.maxFileBytes(host.maxPlaintextBytes);
-    if (stat.size > cap) fail('binary_file_limit');
-    if (!legacy) return null;
-    // Bounded allocation and complete read from one descriptor. A concurrent
-    // growth cannot make readFile allocate outside the host engineering cap.
-    const bytes = Buffer.alloc(stat.size); let used = 0;
-    while (used < bytes.length) {
-      const next = await handle.read(bytes, used, Math.min(64 * 1024, bytes.length - used), used);
-      if (!next.bytesRead) break;
-      used += next.bytesRead;
-    }
-    const extra = await handle.read(Buffer.alloc(1), 0, 1, used);
-    if (extra.bytesRead) fail('binary_changed');
-    return bytes.subarray(0, used);
-  } finally { await handle.close(); }
-}
-function createBinary(host) {
-  if (typeof host.validateLegacyBinary !== 'function') fail('binary_codec');
-  if (host.chunked !== true) fail('chunked_unsupported');
-  if (!Number.isSafeInteger(host.maxBinaryBytes) || host.maxBinaryBytes < 1
-      || host.maxBinaryBytes > WorkDataChunks.MAX_PLAINTEXT_BYTES) fail('binary_file_limit');
-  WorkDataChunks.limitOf(host.maxPlaintextBytes);
-  const file = () => String(host.file());
-  const decode = plainText => {
-    let value;
-    try { value = JSON.parse(plainText); } catch { fail('binary_shape'); }
-    if (!value || typeof value !== 'object' || Array.isArray(value)
-        || Object.keys(value).sort().join(',') !== 'data,encoding'
-        || value.encoding !== 'gzip-base64-v1' || typeof value.data !== 'string'
-        || value.data.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value.data)) fail('binary_shape');
-    const bytes = Buffer.from(value.data, 'base64');
-    try {
-    if (bytes.length > host.maxBinaryBytes || bytes.toString('base64') !== value.data || !gzipMagic(bytes)) fail('binary_shape');
-    try { if (host.validateLegacyBinary(bytes, { sealed: true, enabled: true }) !== true) fail('binary_shape'); }
-    catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; fail('binary_shape'); }
-    return bytes;
-    } catch (error) { bytes.fill(0); throw error; }
-  };
-  const validateSealedText = plainText => { decode(plainText); return true; };
-  const borrowedKeys = operation => ({
-    snapshot: async () => {
-      const lease = await operation.credential();
-      return { key: lease.key, instanceId: lease.instanceId, release: () => {} };
-    },
-    // Existing requireKeys compatibility checks these functions. createText's
-    // B acquireSnapshot will prefer snapshot and never mix these two snapshots.
-    unlock: async () => (await operation.credential()).key,
-    instance: async () => (await operation.credential()).instanceId,
-  });
-    const consume = async (operation, captured, assert) => {
-        let legacy;
-        if (captured) {
-          assert();
-          if (gzipMagic(captured)) { if (Number.isSafeInteger(host.legacyReadLimit) && captured.length > host.legacyReadLimit) fail('binary_file_limit'); legacy = Buffer.from(captured); }
-          else if (captured.length > WorkDataChunks.maxFileBytes(host.maxPlaintextBytes)) fail('binary_file_limit');
-        } else legacy = await readGzipLegacy(host, file(), Number.isSafeInteger(host.legacyReadLimit) ? host.legacyReadLimit : Infinity);
-        if (legacy) {
-          try { validateBinaryLegacy(host, legacy, { sealed: false, enabled: false }); if (assert) assert(); return legacy; }
-          catch (error) { if (captured) legacy.fill(0); throw error; }
+  // One gzip per file.
+  const gzipMagic = bytes => bytes.length >= 3 && bytes[0] === 0x1f && bytes[1] === 0x8b && bytes[2] === 8;
+  function createBinary(host) {
+    if (typeof host.validateLegacyBinary !== 'function') fail('binary_codec');
+    if (!Number.isSafeInteger(host.maxBinaryBytes) || host.maxBinaryBytes < 1 || host.maxBinaryBytes > MAX_BINARY_BYTES) fail('binary_file_limit');
+    const file = () => String(host.file());
+    // A pack is no sealed file, whatever words lie in it. Only one that is damaged and also holds the mark of a container is left alone.
+    const damaged = (bytes, error) => !error?.gzipValidated && holdsContainerKey(bytes) && containerMarker(bytes.toString('latin1'));
+    async function read() {
+      const handle = await fsp.open(file(), 'r');
+      let bytes;
+      try {
+        const prefix = Buffer.alloc(3), { bytesRead } = await handle.read(prefix, 0, 3, 0), { size } = await handle.stat();
+        const limit = !gzipMagic(prefix.subarray(0, bytesRead)) ? MAX_FILE_BYTES : Number.isSafeInteger(host.legacyReadLimit) ? host.legacyReadLimit : Infinity;
+        if (size > limit) fail('binary_file_limit');
+        // Bounded: a file that grows meanwhile cannot make this read go beyond the limit.
+        bytes = Buffer.alloc(size); let used = 0;
+        while (used < size) {
+          const next = await handle.read(bytes, used, Math.min(64 * 1024, size - used), used);
+          if (!next.bytesRead) break;
+          used += next.bytesRead;
         }
-        let validated;
-        const validateRead = plainText => { validated = { plainText, bytes: decode(plainText) }; return true; };
-        const textHost = { ...host, keys: borrowedKeys(operation), validateSealedText: validateRead };
-        try {
-          const plainText = captured ? await readCapturedText(textHost, captured, operation, assert) : await createText(textHost).read();
-          if (!validated) {
-            host.validateLegacyBinary(Buffer.alloc(0), { sealed: false, enabled: false });
-            throw new Error('invalid gzip');
-          }
-          return validated.plainText === plainText ? validated.bytes : decode(plainText);
-        } catch (error) { if (captured && validated) validated.bytes.fill(0); throw error; }
-    };
-  async function read() {
-    return capturedMode(host)
-      ? withCapturedFile(host, file(), (bytes, assert) => capturedOperation(host, operation => consume(operation, bytes, assert)))
-      : withOperation(host, operation => consume(operation, null, null), true);
-  }
-  const readWithPhysical = options => readCapturedWithPhysical(host, file(), options, true,
-    (bytes, assert) => capturedOperation(host, operation => consume(operation, bytes, assert)));
-  async function write(bytes) {
-    if (capturedMode(host)) fail('captured_read_only');
-    if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
-    return withOperation(host, async operation => {
-      const target = file();
-      const scopedHost = { ...host, binaryLegacy: true, validateSealedText };
-      const enabled = await guardWrite(scopedHost, target, operation);
-      if (enabled && bytes.length > host.maxBinaryBytes) fail('binary_file_limit');
-      if (host.validateLegacyBinary(bytes, { sealed: enabled, enabled }) !== true) fail('binary_shape');
-      if (!enabled) {
-        // Atomic writer's existing async-iterable path preserves raw Buffer bytes.
-        const factory = async function* () { yield bytes; };
-        await host.writeJson(target, factory, { stream: true });
-        return bytes;
+        if ((await handle.read(Buffer.alloc(1), 0, 1, used)).bytesRead) fail('binary_changed');
+        bytes = bytes.subarray(0, used);
+      } finally { await handle.close(); }
+      if (!gzipMagic(bytes)) {
+        if (holdsContainerKey(bytes)) refuseSealedText({}, bytes.toString('utf8'));
+        host.validateLegacyBinary(Buffer.alloc(0));   // the error of zlib itself: callers tell a damaged pack by it
+        throw new Error('invalid gzip');
       }
-      const plainText = JSON.stringify({ encoding: 'gzip-base64-v1', data: bytes.toString('base64') });
-      const lease = await operation.credential();
-      const factory = WorkDataChunks.sealFactory(plainText, lease.key, {
-        purpose: host.purpose, instanceId: lease.instanceId,
-        schema: Number.isFinite(host.schema) ? host.schema : 1,
-        scopeId: host.scopeId, recordId: host.recordId,
-        seq: host.seq === undefined ? 1 : host.seq,
-      }, host.maxPlaintextBytes);
-      try { await host.writeJson(target, factory, { stream: true }); }
-      finally { factory.dispose(); }
+      try { if (host.validateLegacyBinary(bytes) !== true) throw new Error('invalid gzip'); }
+      catch (error) { if (error && error.code === 'ERR_BUFFER_TOO_LARGE') fail('binary_decode_limit'); if (damaged(bytes, error)) fail('corrupt'); throw error; }
       return bytes;
-    });
+    }
+    async function write(bytes) {
+      if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
+      const target = file(), old = await guardWrite(host, target, { other: gzipMagic });
+      if (old && gzipMagic(old) && holdsContainerKey(old)) try { host.validateLegacyBinary(old); } catch (error) { if (damaged(old, error)) fail('corrupt'); }
+      if (host.validateLegacyBinary(bytes) !== true) fail('binary_shape');
+      await host.writeJson(target, async function* () { yield bytes; }, { stream: true });   // the stream path keeps the raw bytes
+      return bytes;
+    }
+    return Object.freeze({ read, write, filePath: file });
   }
-  return Object.freeze({ read, readWithPhysical, write, filePath: file });
-}
-
+  // The same steps as DurableJsonStore (shape, schema, sanitize, schema stamp, capacity, validate). capacity is applied here,
+  // so that this module does not name 01-config.
   function createJson(host) {
     const schemaKey = String(host.schemaKey || 'schema');
     const schemaVersion = Number.isFinite(host.schemaVersion) ? host.schemaVersion : null;
@@ -11942,59 +10758,21 @@ function createBinary(host) {
       if (typeof host.validate === 'function' && host.validate(value) !== true) fail('validate');
       return value;
     };
-    const validateSealedValue = value => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-      if (schemaVersion !== null && value[schemaKey] !== schemaVersion) return false;
-      return typeof host.validate !== 'function' || host.validate(value) === true;
-    };
-    const store = create({ ...host, schema: Number.isFinite(host.schema) ? host.schema : (schemaVersion === null ? 1 : schemaVersion),
-      prepare, defaultValue: host.defaultValue, validateSealedValue });
-    // Async-only: a sealed record needs the unlocked key, which has no synchronous form.
-    return Object.freeze({ ...store, readSync: () => fail('sync_unsupported') });
+    return create({ ...host, prepare }, { settleOld: true });
   }
-  // Physical migration proofs use the same opaque grant and cleanup as Store
-  // decoding. Only an owned, bounded copy may outlive the one-read grant.
-  async function readCapturedBytes({ file, capturedFile, maxBytes } = {}) {
-    if (typeof file !== 'string' || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 1024 * 1024 * 1024)
-      fail('captured_file_invalid');
-    return withCapturedFile({ capturedFile }, file, (bytes, assert) => {
-      if (bytes.length > maxBytes) fail('engineering_limit');
-      assert(); return Buffer.from(bytes);
-    });
-  }
-  return Object.freeze({ create, createJson, createText, createBinary, readCapturedBytes, CONTAINER, Hooks, requireKeys, acquireSnapshot, hasContainerMarker });
+  return Object.freeze({ create, createJson, createText, createBinary, hasContainerMarker, refuseSealed });
 })(require('node:fs/promises'), require('node:path'));
 
-// M3-2c: frozen per-record format for append-only NDJSON bodies (messages / provider history).
-//
-// One record per line, each independently authenticated, so a reordered, copied or middle-deleted
-// copied line fails instead of being read as content from another position or another session. The
-// binding is (purpose=session, instance, sessionId=scopeId, kind:ordinal=recordId, ordinal=seq): the
-// ordinal is what makes "line 3 moved to line 5" detectable. The session body is wired through
-// 02-session-store's per-line decode (legacy plaintext lines may coexist during migration); decodeBody
-// is the STRICT whole-body checker (all records, no plaintext lines) for tests and migration tooling,
-// so do not use it where a mixed body is legal.
+// Detect encrypted records in newline-delimited JSON.
+// A caller that meets such a row refuses (WorkDataStore.refuseSealed); it never shows the row as text of a chat.
 const WorkDataRecords = (() => {
   const FORMAT = 2;
-  const KINDS = Object.freeze(['messages', 'provider', 'interventions', 'changes']);
   const fail = suffix => { throw Object.assign(new Error('work_data_record.' + suffix), { code: 'work_data_record.' + suffix, apiCode: 'work_data_record.' + suffix }); };
-  const ordinalOf = value => {
-    if (!Number.isSafeInteger(value) || value < 0) fail('ordinal_invalid');
-    return value;
-  };
-  const kindOf = value => {
-    if (!KINDS.includes(value)) fail('kind_invalid');
-    return value;
-  };
-  const bindingOf = (context, ordinal) => ({
-    purpose: 'session', instanceId: context.instanceId, schema: FORMAT, scopeId: context.sessionId,
-    recordId: kindOf(context.kind) + ':' + ordinalOf(ordinal), seq: ordinal,   // ':' is inside the frozen identity charset
-  });
   // A bounded lexical probe, not a JSON validator or an authentication decision.
   // Feed one physical row in arbitrary byte fragments. It remembers whether a
   // top-level object key decodes to "w", even when that key comes after a giant
   // value or uses Unicode escapes. No key/value/string/row buffer is retained.
-  // Once reserved, the result is sticky; callers still decode/validate the row.
+  // Once reserved, the result is sticky.
   function lineProbe() {
     let started = false, objectRoot = false, done = false, depth = 0;
     let quoted = false, keyString = false, expectKey = false, escaped = false;
@@ -12017,7 +10795,7 @@ const WorkDataRecords = (() => {
         if (!started) {
           // isEncodedLine trims JS whitespace before classifying a row. Also
           // observe those noncanonical prefixes here, split safely at any UTF8
-          // byte. The actual JSON decoder still rejects unsupported whitespace.
+          // byte.
           if (leadingLeft) {
             if (code < 128 || code > 191) { done = true; return; }
             leadingValue = (leadingValue << 6) | (code & 63);
@@ -12077,129 +10855,29 @@ const WorkDataRecords = (() => {
     try { const parsed = JSON.parse(trimmed); return !!parsed && typeof parsed === 'object' && parsed.w === FORMAT && Object.hasOwn(parsed, 'e'); }
     catch { return false; }
   }
-  function encodeLine(plainLine, key, context) {
-    if (typeof plainLine !== 'string' || !plainLine) fail('text_required');
-    const ordinal = ordinalOf(context && context.ordinal);
-    const container = WorkDataCrypto.seal(plainLine, key, bindingOf(context, ordinal));
-    return JSON.stringify({ w: FORMAT, e: container });
-  }
-  function decodeLine(line, key, context) {
-    let parsed;
-    try { parsed = JSON.parse(String(line == null ? '' : line)); } catch { fail('corrupt'); }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).sort().join(',') !== 'e,w') fail('corrupt');
-    if (parsed.w !== FORMAT) fail('format_unsupported');
-    const ordinal = ordinalOf(context && context.ordinal);
-    const envelope = parsed.e;
-    if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) fail('corrupt');
-    if (envelope.seq !== ordinal) fail('ordinal_mismatch');
-    let plainLine;
-    try { plainLine = WorkDataCrypto.open(envelope, key, bindingOf(context, ordinal)); }
-    catch { fail('authenticate_failed'); }
-    if (typeof plainLine !== 'string' || !plainLine) fail('corrupt');
-    return plainLine;
-  }
-  // Auxiliary journals have fixed purposes independent of their payload. The
-  // original four session kinds and their v2 AAD remain unchanged above.
-  const JOURNAL_KINDS = Object.freeze(['steward-inbox', 'steward-decisions', 'agent-run-events', 'scheduler-fires', 'audit-log']);
-  function journalBinding(context, schema) {
-    if (!context || !JOURNAL_KINDS.includes(context.kind)) fail('kind_invalid');
-    const ordinal = ordinalOf(context.ordinal), kind = context.kind;
-    let recordId = kind + ':' + ordinal;
-    if (kind === 'agent-run-events') {
-      if (typeof context.runId !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(context.runId)) fail('run_invalid');
-      recordId = kind + ':' + context.runId + ':' + ordinal;
-    }
-    return { purpose: kind === 'audit-log' ? 'audit' : kind === 'agent-run-events' || kind === 'scheduler-fires' ? 'task' : 'queue', instanceId: context.instanceId,
-      schema, scopeId: context.sessionId, recordId, seq: ordinal };
-  }
-  // One physical NDJSON row, including for a chunked record. No plaintext stage.
-  function encodeRecordFactory(plainLine, key, context, maxPlaintextBytes) {
-    if (typeof plainLine !== 'string' || !plainLine) fail('text_required');
-    const binding = journalBinding(context, FORMAT);
-    if (Buffer.byteLength(plainLine, 'utf8') <= WorkDataCrypto.MAX_PLAINTEXT) {
-      const encoded = JSON.stringify({ w: FORMAT, e: WorkDataCrypto.seal(plainLine, key, binding) }) + '\n';
-      let disposed = false;
-      const factory = async function* () { if (disposed) fail('key_released'); yield encoded; };
-      factory.dispose = () => { disposed = true; };
-      return factory;
-    }
-    const chunks = WorkDataChunks.sealFactory(plainLine, key, { ...binding, schema: 3 }, maxPlaintextBytes);
-    const factory = async function* () {
-      let first = true, block = false;
-      for await (const line of chunks()) {
-        const encoded = line.slice(0, -1);
-        if (first) { yield '{"w":3,"h":' + encoded + ',"b":['; first = false; }
-        else { yield (block ? ',' : '') + encoded; block = true; }
-      }
-      yield ']}\n';
-    };
-    factory.dispose = () => chunks.dispose();
-    return factory;
-  }
-  async function decodeRecordLine(line, key, context, maxPlaintextBytes) {
-    let row;
-    try { row = JSON.parse(String(line == null ? '' : line)); } catch { fail('corrupt'); }
-    if (!row || typeof row !== 'object' || Array.isArray(row)) fail('corrupt');
-    if (row.w === FORMAT) {
-      if (Object.keys(row).sort().join(',') !== 'e,w' || !row.e || typeof row.e !== 'object' || Array.isArray(row.e)) fail('corrupt');
-      const binding = journalBinding(context, FORMAT);
-      if (row.e.seq !== binding.seq) fail('ordinal_mismatch');
-      let plain;
-      try { plain = WorkDataCrypto.open(row.e, key, binding); } catch { fail('authenticate_failed'); }
-      if (typeof plain !== 'string' || !plain) fail('corrupt');
-      return plain;
-    }
-    if (row.w !== 3) fail('format_unsupported');
-    if (Object.keys(row).sort().join(',') !== 'b,h,w' || !row.h || typeof row.h !== 'object' || Array.isArray(row.h)
-      || !Array.isArray(row.b) || row.b.length > WorkDataChunks.MAX_CHUNKS) fail('corrupt');
-    const binding = journalBinding(context, 3);
-    if (row.h.seq !== binding.seq) fail('ordinal_mismatch');
-    return WorkDataChunks.openLines((async function* () {
-      yield JSON.stringify(row.h);
-      for (const block of row.b) yield JSON.stringify(block);
-    })(), key, binding, maxPlaintextBytes);
-  }
-  // Whole body: every line must be a valid record at its own ordinal. This only accepts a full block
-  // starting at ordinal 0: a tail-truncated block still decodes (the AAD carries no total count), so
-  // truncation stays a caller-side concern. Returns the plaintext body with
-  // the same trailing-newline shape, so callers keep their existing line splitting.
-  function decodeBody(bodyText, key, context) {   // not 	ext: that identifier collides with 00-boot's symbol
-    const raw = String(bodyText == null ? '' : bodyText);
-    if (!raw) return '';
-    const lines = raw.split('\n');
-    const trailing = lines.length > 0 && lines[lines.length - 1] === '';
-    const body = trailing ? lines.slice(0, -1) : lines;
-    const plain = [];
-    for (let index = 0; index < body.length; index++) {
-      if (!body[index]) fail('corrupt');   // an interior blank line is not a record
-      plain.push(decodeLine(body[index], key, { ...context, ordinal: index }));
-    }
-    return plain.join('\n') + (trailing ? '\n' : '');
-  }
-  return Object.freeze({ FORMAT, KINDS, JOURNAL_KINDS, lineProbe, isEncodedLine, encodeLine, decodeLine, decodeBody, encodeRecordFactory, decodeRecordLine });
+  return Object.freeze({ lineProbe, isEncodedLine });
 })();
 
-// Shared filesystem owner for the three auxiliary NDJSON journals. Domain owners
-// keep their own serialization chains, legacy readers/retention and action policy.
-// No plaintext temporary files; no implicit key creation; a key lease belongs to
-// one complete read/append/replacement operation, never to a warm count cache.
+// Files with one JSON row per line that only grow: the log, the inbox and the decisions of the steward, the events of a team
+// run, the history of the scheduled tasks. The domain keeps its own chain, its own text and its own way to append; here are
+// the rules that all of them share:
+//  - half a last row (power cut, full disk) is cut off before the next row is written, or both are lost;
+//  - a batch that was only partly written is taken back, or the next try writes its first rows a second time;
+//  - refuse to display encrypted records or change a file containing them.
+//  - a file that only became longer while it was read is no error; deletion and replacement require an exact match.
 //
-// 没开加密时的省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的明文日志,进程内记住它当时的
-// 样子(大小、两个纳秒时间戳、卷与文件编号,外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、
-// 不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】用这条捷径;改写、归档、删除会
-// 毁掉旧内容,照旧逐字节检查。开着加密时整条捷径不参与。
+// 省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的日志,进程内记住它当时的样子(大小、两个纳秒时间戳、卷与文件编号,
+// 外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】
+// 用这条捷径;改写、归档、删除会毁掉旧内容,照旧逐字节检查。
 // 已知边界:Windows 的时间戳有粒度。别的程序若在我们追加后约 1 毫秒内、原地等长改写了中间的行,这几项可以
 // 全都不变,下一次追加就认不出来(只会在后面接着写,不会毁掉任何一行)。
-const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
-  const MAX_RECORD_BYTES = 256 * 1024 * 1024;
-  const MAX_CIPHER_RECORD_BYTES = WorkDataChunks.maxFileBytes(MAX_RECORD_BYTES) + 64;
-  const EDGE_BYTES = 4 * 1024;
-  const CACHE_MAX = 64, plainFiles = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
+const WorkDataJournals = ((fsp, cryptoApi) => {
+  const EDGE_BYTES = 4 * 1024, CACHE_MAX = 64, plainFiles = new Map();   // file -> what it was when we last knew every byte of it
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
-  const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
+  const stampOf = stat => [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|');
   const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
-  // A plain file that only became longer: somebody (mostly this program itself, writing the log) added rows behind the part that is
-  // being read, and that part is what it was. Refusing it made one reading in five of a busy log fail. Writers still compare exactly.
+  // Only longer: somebody (mostly this program itself, writing the log) added rows behind the part that is being read, and that
+  // part is what it was. Refusing it made one reading in five of a busy log fail. Writers still compare exactly.
   const sameOrLonger = (before, now) => now === before || before !== 'missing' && now !== 'missing'
     && volumeAndFile(before) === volumeAndFile(now) && Number(now.split('|')[0]) > Number(before.split('|')[0]);
   const fileStamp = async file => {
@@ -12215,311 +10893,183 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     }
     return now;
   };
-  // Is the file what it was at `before`? A plain one (grows) may also have become longer; every other one compares exactly, and at once.
+  // Only reads can accept a longer file.
   const fits = async (file, before, grows) => grows ? sameOrLonger(before, await settledStamp(before, () => fileStamp(file))) : await fileStamp(file) === before;
-  const rememberPlain = (key, value) => {
-    plainFiles.delete(key); plainFiles.set(key, value);
+  const remember = (file, value) => {
+    plainFiles.delete(file); plainFiles.set(file, value);
     while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
-  };
-  // First and last bytes of an open file; null when it shrank while being read.
-  async function edgesOf(handle, size) {
-    const length = Math.min(EDGE_BYTES, size);
-    const part = async start => {
-      const bytes = Buffer.alloc(length); let used = 0;
-      while (used < length) {
-        const { bytesRead } = await handle.read(bytes, used, length - used, start + used);
-        if (!bytesRead) return null; used += bytesRead;
-      }
-      return bytes;
-    };
-    const head = await part(0), tail = head && await part(size - length);
-    return tail ? { head, tail } : null;
-  }
-  // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it is a plain one that only became
-  // longer and still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
-  const stillThere = async (handle, file, stamp, size, edges, strict) => {
-    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
-    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
-    if (now.every(value => value === stamp)) return true;
-    if (strict || !now.every(value => sameOrLonger(stamp, value))) return false;
-    const again = await edgesOf(handle, size);
-    return !!again && !!edges && again.head.equals(edges.head) && again.tail.equals(edges.tail);
-  };
-  // After a failed plain append: take away what it left, but only when that is a beginning of these very rows. Another process of the
-  // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
-  const takeBack = async (file, from, rows) => {
-    const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), handle = await fsp.open(file, 'r');
-    let left; try { left = (await handle.stat()).size - from; if (left > 0 && left <= ours.length) left = (await readPart(handle, from, left)).equals(ours.subarray(0, left)) ? left : 0; else left = 0; } finally { await handle.close(); }
-    if (left) await fsp.truncate(file, from);
   };
   const readPart = async (handle, start, length) => {
     const bytes = Buffer.alloc(length); let used = 0;
     while (used < length) { const { bytesRead } = await handle.read(bytes, used, length - used, start + used); if (!bytesRead) break; used += bytesRead; }
     return bytes.subarray(0, used);
   };
-  // The same for a path, but only while it still names the file with exactly this stamp.
-  async function readEdges(file, stamp) {
-    let handle;
-    try { handle = await fsp.open(file, 'r'); } catch { return null; }   // the complete pass reports the real error
-    try {
-      const stat = await handle.stat({ bigint: true });
-      return stampOf(stat) === stamp ? await edgesOf(handle, Number(stat.size)) : null;
-    } catch { return null; }
-    finally { await handle.close().catch(() => {}); }
-  }
-  const candidate = line => {
-    const trimmed = String(line).trim();
-    if (!trimmed.startsWith('{')) return false;
-    try { const row = JSON.parse(trimmed); return !!row && typeof row === 'object' && !Array.isArray(row) && Object.hasOwn(row, 'w'); }
-    catch { return /^\{\s*"(?:w|\\u0077)"\s*:/i.test(trimmed); }
+  // First and last bytes of an open file; null when it shrank while being read.
+  const edgesOf = async (handle, size) => {
+    const length = Math.min(EDGE_BYTES, size), head = await readPart(handle, 0, length), tail = await readPart(handle, size - length, length);
+    return head.length === length && tail.length === length ? { head, tail } : null;
   };
-  const authority = credential => credential.instanceId + ':' + cryptoApi.createHash('sha256').update(credential.key).digest('hex');
-  // Classify/count physical records without keeping any key, string or line.
-  // This pass can discover a late escaped/reordered w after a giant value before
-  // the authentication pass allocates a sealed row. Giant ordinary legacy rows
-  // acquire no new cap and require no row copy merely to prove their metadata.
-  // `learned` optionally receives the first and last bytes of a committed plain file.
-  async function readMetadata(file, learned = null) {
+  const sameEdges = (left, right) => !!left && !!right && left.head.equals(right.head) && left.tail.equals(right.tail);
+  // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it only became longer and
+  // still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
+  const stillThere = async (handle, file, stamp, size, edges, strict) => {
+    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
+    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
+    if (now.every(value => value === stamp)) return true;
+    return !strict && now.every(value => sameOrLonger(stamp, value)) && sameEdges(await edgesOf(handle, size), edges);
+  };
+  // After a failed append: take away what it left, but only when that is a beginning of these very rows. Another process of the
+  // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
+  const trimTail = async (file, { committedBytes: from, stamp }, rows) => {
+    const handle = await fsp.open(file, 'r+');
+    try {
+      if (rows) {
+        const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), stat = await handle.stat({ bigint: true }), left = Number(stat.size) - from;
+        if (stamp !== 'missing' && volumeAndFile(stampOf(stat)) !== volumeAndFile(stamp)) return;
+        if (left <= 0 || left > ours.length || !(await readPart(handle, from, left)).equals(ours.subarray(0, left))) return;
+        stamp = stampOf(stat);
+      }
+      if (stampOf(await handle.stat({ bigint: true })) !== stamp) fail('source_changed');
+      await handle.truncate(from);
+    } finally { await handle.close(); }
+  };
+  // Every byte once. Counts the rows, measures the complete part and the half row behind it, and looks for sealed rows; keeps no
+  // row in memory. With `visit` or `sink` it also hands over the rows: visit(text, number, committed) one by one, sink(bytes) in
+  // pieces of 64 KiB. `limit`: only this many bytes, what an earlier pass has already classified. `hash`: a digest of what was handed over.
+  async function pass(file, { visit = null, sink = null, limit = Infinity, stamp: expected = null, strict = false, hash = !!visit } = {}) {
     let handle;
     try { handle = await fsp.open(file, 'r'); }
-    catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, sealed: false, authStamp: '', stamp: 'missing' }; throw error; }
+    catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, tornReserved: false, sealed: false, stamp: 'missing', edges: null, digest: '' }; throw error; }
     try {
-      const stamp = stampOf(await handle.stat({ bigint: true })), buffer = Buffer.alloc(64 * 1024), size = Number(stamp.split('|')[0]); let left = size;
-      const edges = await edgesOf(handle, size);
-      let probe = WorkDataRecords.lineProbe(), rowBytes = 0, count = 0, committedBytes = 0, sealed = false;
+      const look = async () => stampOf(await handle.stat({ bigint: true })), stamp = expected === null || strict ? await look() : await settledStamp(expected, look), size = Math.min(limit, Number(stamp.split('|')[0])), buffer = Buffer.alloc(64 * 1024);
+      if (expected !== null && !(strict ? stamp === expected : sameOrLonger(expected, stamp))) fail('source_changed');
+      const edges = await edgesOf(handle, size), wanted = visit || sink, digest = hash ? cryptoApi.createHash('sha256') : null;
+      let probe = WorkDataRecords.lineProbe(), left = size, rowBytes = 0, count = 0, committedBytes = 0, sealed = false;
+      // `whole`: the row, when all of it lies in the block that was just read. Fetching it once more, row by row, made a log of a
+      // thousand rows cost a thousand disk accesses: many seconds on a busy computer.
+      const emit = async (committed, whole = null) => {
+        const parts = [];
+        if (whole) { if (digest) digest.update(whole); if (visit) parts.push(whole); else if (whole.length) sink(Buffer.from(whole)); }   // a copy: the block is used again
+        else for (let used = 0; used < rowBytes;) {
+          const part = await readPart(handle, committedBytes + used, Math.min(64 * 1024, rowBytes - used));
+          if (!part.length) fail('source_changed');
+          used += part.length; if (digest) digest.update(part); if (visit) parts.push(part); else sink(part);
+        }
+        if (committed) { if (digest) digest.update('\n'); if (sink) sink(Buffer.from('\n')); }
+        if (visit) await visit(Buffer.concat(parts, rowBytes).toString('utf8'), count, committed);
+      };
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), size - left); if (!bytesRead) break;
         left -= bytesRead;
-        let start = 0;
-        while (start < bytesRead) {
+        for (let start = 0; start < bytesRead;) {
           const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
-          const part = buffer.subarray(start, end); probe.feed(part); rowBytes += part.length;
+          probe.feed(buffer.subarray(start, end)); rowBytes += end - start;
           if (end === bytesRead) break;
-          if (probe.reserved()) {
-            sealed = true;
-            if (rowBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-          }
+          if (probe.reserved()) { sealed = true; if (wanted) fail('downgrade_refused'); }
+          if (wanted) await emit(true, end - start === rowBytes ? buffer.subarray(start, end) : null);
           count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
         }
       }
-      if (learned && !sealed && !rowBytes) learned.edges = await edgesOf(handle, committedBytes);
-      if (left || !await stillThere(handle, file, stamp, size, edges, sealed || probe.reserved())) fail('source_changed');
-      return { count, committedBytes, tornBytes: rowBytes, tornReserved: probe.reserved(), sealed, authStamp: '', stamp };
+      const tornReserved = probe.reserved();
+      if (wanted && rowBytes && !tornReserved) await emit(false);   // half a row that looks sealed is only reported, never shown
+      if (left || !await stillThere(handle, file, stamp, size, edges, strict || sealed || tornReserved)) fail('source_changed');
+      return { count, committedBytes, tornBytes: rowBytes, tornReserved, sealed, stamp: expected ?? stamp, edges, digest: digest ? digest.digest('hex') : '' };
     } finally { await handle.close(); }
   }
-  async function readPhysicalRow(handle, start, length) {
-    if (length > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const bytes = Buffer.alloc(length); let used = 0;
-    while (used < length) {
-      const result = await handle.read(bytes, used, Math.min(64 * 1024, length - used), start + used);
-      if (!result.bytesRead) fail('source_changed'); used += result.bytesRead;
-    }
-    return bytes.toString('utf8');
-  }
-  const withLease = async (host, work) => {
-    let pending = null, failed = false;
-    const owner = { credential: () => pending || (pending = WorkDataStore.acquireSnapshot(host.keys || WorkDataStore.requireKeys())) };
-    try { return await work(owner); }
-    catch (error) { failed = true; throw error; }
-    finally {
-      let lease;
-      try { if (pending) lease = await pending; } catch { /* acquisition already failed */ }
-      if (lease) { try { await lease.release(); } catch { if (!failed) fail('snapshot_release'); } }
-    }
+  // A sealed last row that only lacks its line end is refused like any other. Half a row was never finished: nothing is hidden by leaving it out.
+  const wholeLastRow = async (file, { committedBytes, tornBytes }) => {
+    const handle = await fsp.open(file, 'r');
+    try { JSON.parse((await readPart(handle, committedBytes, tornBytes)).toString('utf8').trim()); return true; }
+    catch (error) { if (error instanceof SyntaxError) return false; throw error; }
+    finally { await handle.close(); }
   };
-  async function validateSealed(host, plain, ordinal) {
-    if (!host.validateSealedLine) return;
-    try { if (await host.validateSealedLine(plain, ordinal) !== true) fail('shape'); }
-    catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; fail('shape'); }
-  }
-  // Each physical LF consumes an ordinal, including blank/bad legacy rows.
-  // Metadata never retains row bytes. A finite window copies ordinary rows in
-  // bounded pieces only after their offsets are known; only sealed rows need a
-  // complete bounded allocation for the existing authenticated codec.
-  async function scan(file, host, owner, visit, refuseSealed = false, includeTorn = false, visitInvalidTorn = false, proof = null, sink = null, digestSink = false) {
-    const metadata = proof || await readMetadata(file);
-    if (metadata.sealed && refuseSealed) fail('downgrade_refused');
-    if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
-    if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const strict = metadata.sealed || metadata.tornReserved;
-    if (!await fits(file, metadata.stamp, !strict)) fail('source_changed');
-    if (metadata.stamp === 'missing') return metadata;
-    const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
-    let count = 0, committedBytes = 0, rowBytes = 0, authStamp = '', sealed = false, sealedTail = false, probe = WorkDataRecords.lineProbe();
-    const size = metadata.committedBytes + metadata.tornBytes; let left = size;   // only what the first pass has classified
-    const digest = visit || digestSink ? cryptoApi.createHash('sha256') : null;
-    const output = part => { if (digestSink && !visit) digest.update(part); sink(part); };
-    // `whole`: the row, when all of it is in the block that was just read. Fetching it from the disk once more, row by row, made reading
-    // a log of a thousand rows take a thousand disk accesses: many seconds on a busy computer.
-    const emit = async (reserved, committed, whole = null) => {
-      let plain;
-      if (reserved) {
-        if (refuseSealed) fail('downgrade_refused');
-        const raw = await readPhysicalRow(handle, committedBytes, rowBytes);
-        if (!committed) { try { JSON.parse(raw); } catch { return; } }
-        const credential = await owner.credential();
-        plain = await WorkDataRecords.decodeRecordLine(raw, credential.key,
-          { ...host.context, instanceId: credential.instanceId, ordinal: count }, MAX_RECORD_BYTES);
-        await validateSealed(host, plain, count);
-        if (!committed) sealedTail = true;
-        sealed = true; authStamp = authority(credential);
-      } else if (visit && whole) plain = whole.toString('utf8');
-      else if (visit) {
-        // Full maintenance visitors preserve the old full-row legacy semantics.
-        const parts = []; let used = 0;
-        while (used < rowBytes) {
-          const part = Buffer.alloc(Math.min(64 * 1024, rowBytes - used));
-          const { bytesRead } = await handle.read(part, 0, part.length, committedBytes + used);
-          if (!bytesRead) fail('source_changed'); parts.push(part.subarray(0, bytesRead)); used += bytesRead;
-        }
-        plain = Buffer.concat(parts, rowBytes).toString('utf8');
-      }
-      if (visit) { digest.update(plain, 'utf8'); if (committed) digest.update('\n'); await visit(plain, count, committed); }
-      if (sink) {
-        if (reserved) output(Buffer.from(plain, 'utf8'));
-        else if (whole) { if (whole.length) output(Buffer.from(whole)); }   // a copy: the block is used again
-        else {
-          let used = 0;
-          while (used < rowBytes) {
-            const part = Buffer.alloc(Math.min(64 * 1024, rowBytes - used));
-            const { bytesRead } = await handle.read(part, 0, part.length, committedBytes + used);
-            if (!bytesRead) fail('source_changed'); output(part.subarray(0, bytesRead)); used += bytesRead;
-          }
-        }
-        if (committed) output(Buffer.from('\n'));
-      }
-    };
+  const facts = ({ count, committedBytes, tornBytes, tornReserved, stamp }) => ({ count, committedBytes, tornBytes, tornReserved, stamp });
+  // A complete pass has just classified every byte as ordinary, complete rows.
+  const learn = (file, state) => {
+    plainFiles.delete(file);
+    if (state.edges && !state.sealed && !state.tornBytes) remember(file, { ...facts(state), ...state.edges });
+  };
+  // Same file, same stamp, same first and last bytes as when we last knew it. `seen`: the stamp that the caller has just taken; when
+  // that already differs, the file is not opened for its edges first, because the complete pass opens it anyway.
+  const knownPlain = async (file, seen = null) => {
+    const known = plainFiles.get(file);
+    if (!known || seen !== null && seen !== known.stamp) return null;
+    let handle;
     try {
-      const edges = await edgesOf(handle, size);
-      for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
-        left -= bytesRead;
-        let start = 0;
-        while (start < bytesRead) {
-          const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
-          const part = buffer.subarray(start, end); probe.feed(part); rowBytes += part.length;
-          if (probe.reserved() && rowBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-          if (end === bytesRead) break;
-          await emit(probe.reserved(), true, part.length === rowBytes ? part : null);
-          count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
-        }
-      }
-      if (includeTorn && rowBytes) await emit(probe.reserved(), false);
-      if (left || !await stillThere(handle, file, metadata.stamp, size, edges, strict)) fail('source_changed');
-      return { ...metadata, count, committedBytes, tornBytes: rowBytes, sealed, sealedTail, authStamp, digest: digest ? digest.digest('hex') : '' };
-    } finally { await handle.close(); }
-  }
-  function create(host) {
-    const file = () => typeof host.file === 'function' ? host.file() : host.file;
-    if (!host.context || !WorkDataRecords.JOURNAL_KINDS.includes(host.context.kind)) fail('kind');
-    const keyFor = target => target + '\u0000' + host.context.kind + '\u0000' + host.context.sessionId + '\u0000' + (host.context.runId || '');
-    const recoveryPending = () => recoveryGates.has(keyFor(file()));
-    const assertAdmission = target => {
-      if (recoveryGates.has(keyFor(target))) fail('recovery_required');
-      // Failure gates are never LRU-evicted. Pending writers reserve the same
-      // bounded slots so independent file chains cannot overfill them on failure.
-      if (recoveryGates.size + pendingReservations.size >= CACHE_MAX) fail('recovery_capacity');
+      handle = await fsp.open(file, 'r');
+      const stat = await handle.stat({ bigint: true });
+      if (stampOf(stat) !== known.stamp || !sameEdges(await edgesOf(handle, Number(stat.size)), known)) return null;
+    } catch { return null; }   // the complete pass reports the real error
+    finally { if (handle) await handle.close().catch(() => {}); }
+    if (await fileStamp(file) !== known.stamp) return null;
+    if (plainFiles.get(file) === known) remember(file, known);
+    return known;
+  };
+  // After our own append the content is the known file plus exactly these bytes. Any other size (a repaired tail, a second writer)
+  // is left for a complete pass.
+  const learnAppend = async (file, before, rows, tip) => {
+    plainFiles.delete(file);
+    if (!before || before.tornBytes || !rows.length) return;
+    const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(file).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
+    if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
+    // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
+    // A file that this append created had no stamp before.
+    if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
+    // A row of ours that itself carries the reserved key is refused by the next admission, as ever.
+    for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
+    const head = before.head.length < EDGE_BYTES ? Buffer.from(Buffer.concat([before.head, added.subarray(0, EDGE_BYTES)]).subarray(0, EDGE_BYTES)) : before.head;
+    const tail = Buffer.from(Buffer.concat([before.tail, added.subarray(-EDGE_BYTES)]).subarray(-EDGE_BYTES));
+    remember(file, { count: before.count + rows.length, committedBytes: before.committedBytes + added.length, tornBytes: 0, tornReserved: false, stamp, head, tail, tip });
+  };
+  // May this file be written? `complete` is for callers about to destroy it: every byte is checked again.
+  const admit = async (file, complete = false) => {
+    const known = complete ? null : await knownPlain(file);
+    if (known) return facts(known);
+    const stamp = await fileStamp(file), state = await pass(file);
+    if (state.sealed || state.tornReserved) fail('downgrade_refused');
+    if (state.stamp !== stamp || await fileStamp(file) !== stamp) fail('source_changed');
+    learn(file, state);
+    return facts(state);
+  };
+  function create({ file: where }) {   // a path, or a function that gives one
+    const file = () => typeof where === 'function' ? where() : where;
+    const preflight = async ({ complete = false } = {}) => admit(file(), complete);
+    // What the domain attached to its last own append (for example the highest sequence), while the file is still exactly what that
+    // append left. Otherwise undefined: read it again.
+    const plainTip = async () => (await knownPlain(file()))?.tip;
+    // The caller serialises append and replace with its own chain and writes the bytes itself.
+    const append = async (rows, writeRows, tip = undefined) => {
+      const target = file(), state = await admit(target), known = plainFiles.get(target), empty = Buffer.alloc(0);
+      const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
+        : known && known.stamp === state.stamp ? known : null;
+      plainFiles.delete(target);   // a failed append leaves nothing remembered
+      if (state.tornBytes) await trimTail(target, state);
+      try { await writeRows(); }
+      catch (error) { await trimTail(target, state, rows).catch(() => {}); throw error; }
+      await learnAppend(target, before, rows, tip);
     };
-    const reserveWrite = target => {
-      const key = keyFor(target);
-      assertAdmission(target);
-      if (pendingReservations.has(key)) fail('write_pending');
-      pendingReservations.add(key);
-      return () => pendingReservations.delete(key);
+    const replace = async (writeAll, scanned) => {
+      const target = file();
+      if (scanned) {
+        const current = await pass(target, { stamp: scanned.stamp, strict: true, sink: () => {}, hash: true });
+        if (current.tornReserved || current.digest !== scanned.digest) fail('source_changed');
+      } else await admit(target, true);
+      plainFiles.delete(target);
+      await writeAll();
     };
-    const isEnabled = async () => {
-      try { return await host.enabled() === true; }
-      catch { fail('switch_unavailable'); }
-    };
-    const auth = () => withLease(host, async owner => authority(await owner.credential()));
-    const checkAuthority = async expected => withLease(host, async owner => {
-      const enabled = await isEnabled();
-      if (enabled || expected) { const credential = await owner.credential(); return !expected || expected === authority(credential); }
-      return true;
-    });
-    // A complete pass just classified every byte as ordinary, committed plaintext.
-    const learnPlain = (target, state, edges) => {
-      const key = keyFor(target); plainFiles.delete(key);
-      if (edges && !state.sealed && !state.tornBytes) rememberPlain(key, { count: state.count, committedBytes: state.committedBytes, stamp: state.stamp, ...edges });
-    };
-    // Same file, same stat tuple, same first and last bytes as when we last knew it. `seen`: the stamp the caller
-    // just took. If that already differs, the file is not opened for its edges first; the complete pass opens it anyway.
-    const knownPlain = async (target, seen = null) => {
-      const key = keyFor(target), known = plainFiles.get(key);
-      if (!known || seen !== null && seen !== known.stamp) return null;
-      const edges = await readEdges(target, known.stamp);
-      if (!edges || !edges.head.equals(known.head) || !edges.tail.equals(known.tail) || await fileStamp(target) !== known.stamp) return null;
-      if (plainFiles.get(key) === known) rememberPlain(key, known);
-      return known;
-    };
-    const plainState = known => ({ count: known.count, committedBytes: known.committedBytes, tornBytes: 0, tornReserved: false,
-      sealed: false, authStamp: '', stamp: known.stamp });
-    // After our own append the content is the known file plus exactly these bytes. Any other
-    // size (a repaired or half-written tail, a second writer) is left for a complete pass.
-    const learnAppend = async (target, before, rows, tip) => {
-      const key = keyFor(target); plainFiles.delete(key);
-      if (!before || before.tornBytes || !rows.length) return;
-      const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(target).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
-      if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
-      // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
-      // A file that this append created had no stamp before.
-      if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
-      // A plain row that itself carries the reserved key is refused by the next admission, as ever.
-      for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
-      const join = (left, right) => Buffer.concat([left, right]);
-      const head = before.head.length < EDGE_BYTES ? Buffer.from(join(before.head, added.subarray(0, EDGE_BYTES)).subarray(0, EDGE_BYTES)) : before.head;
-      const tail = Buffer.from(join(before.tail, added.subarray(-EDGE_BYTES)).subarray(-EDGE_BYTES));
-      rememberPlain(key, { count: before.count + rows.length, committedBytes: before.committedBytes + added.length, stamp, head, tail, tip });
-    };
-    const stateWithin = async (target, owner, enabled, complete = false) => {
-      if (!enabled && !complete) { const known = await knownPlain(target); if (known) return plainState(known); }
-      const stamp = await fileStamp(target);
-      // Mutation admission authenticates current bytes. File stamps are useful
-      // read-cache hints, never content proof (Windows can preserve all fields).
-      // The plain shortcut above therefore also compares the first and last bytes, and
-      // only admits an append, which cannot destroy a row. Rewrites pass `complete`.
-      const learned = enabled ? null : {}, proof = await readMetadata(target, learned);
-      if (!enabled && proof.tornReserved) fail('downgrade_refused');
-      const result = await scan(target, host, owner, null, !enabled, true, false, proof);
-      if (result.sealedTail) fail('sealed_tail_uncommitted');
-      const after = await fileStamp(target);
-      if (after !== stamp) fail('source_changed');
-      const state = { ...result, stamp: after };
-      learnPlain(target, state, learned && learned.edges);
-      return state;
-    };
-    // A reusable operation owns one lazy key snapshot and switch value. Domain
-    // chains may borrow it for preflight + mutation + append; never for a model turn.
-    const withOperation = work => withLease(host, async owner => {
-      owner.enabled = await isEnabled();
-      if (owner.enabled) await owner.credential();
-      return work(owner);
-    });
-    const within = (operation, work) => operation ? work(operation) : withOperation(work);
-    // `complete` is for callers about to destroy the file: every byte is checked again.
-    const preflight = (operation, { complete = false } = {}) => within(operation, async owner => {
-      assertAdmission(file()); return stateWithin(file(), owner, owner.enabled, complete);
-    });
-    // What the domain attached to its last own plain append (for example the highest sequence),
-    // while the file is still exactly what that append left. Otherwise undefined: read it again.
-    const plainTip = operation => within(operation, async owner => {
-      if (owner.enabled || recoveryPending()) return undefined;
-      const known = await knownPlain(file()); return known ? known.tip : undefined;
-    });
-    // Select windows AFTER decryption; ciphertext expansion is never a capacity.
-    // Each read pays one bounded metadata pass: Windows can preserve the full stat
-    // tuple across an external in-place replacement. The legacy reader keeps its
-    // original byte window, surrounded by real stamps; no O(tail) claim is made.
-    const readWindow = (fullBytes, tailBytes, visit, includeInvalidTorn = false, legacyRead = null, operation = null, digestSink = false) => within(operation, async owner => {
-      const target = file(), before = await fileStamp(target), cacheKey = keyFor(target);
-      const legacyWindow = !visit && !digestSink && legacyRead;
-      const learned = legacyWindow && !owner.enabled ? {} : null, known = learned && await knownPlain(target, before);
-      const proof = known && known.stamp === before ? plainState(known) : await readMetadata(target, learned);
-      if (!proof.sealed && !proof.tornReserved && legacyWindow) {
-        const window = await legacyRead();
+    // The same first part once more, the one that `proof` has classified.
+    const again = (target, proof, options) => pass(target, { ...options, limit: proof.committedBytes + proof.tornBytes, stamp: proof.stamp, strict: proof.tornReserved });
+    // The whole text up to fullBytes, otherwise its last tailBytes (droppedHead). `visit` gets every row instead. `read` is the caller's own way
+    // to read; it is used when nothing in the file has to be left out.
+    const readWindow = async (fullBytes, tailBytes, { visit = null, read = null, hash = !!visit } = {}) => {
+      const target = file(), before = await fileStamp(target), known = read ? await knownPlain(target, before) : null;
+      const proof = known && known.stamp === before ? known : await pass(target);
+      if (proof.sealed || proof.tornReserved && await wholeLastRow(target, proof)) fail('downgrade_refused');
+      if (read && !proof.tornReserved) {
+        const text = await read();
         if (await fileStamp(target) !== before) fail('source_changed');
-        if (learned && learned.edges) learnPlain(target, proof, learned.edges);
-        return { ...window, ...proof, stamp: before, authStamp: '' };
+        if (!known) learn(target, proof);
+        return { ...text, ...facts(proof), stamp: before };
       }
       const chunks = []; let size = 0, droppedHead = false;
       const sink = visit ? null : part => {
@@ -12527,157 +11077,30 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         if (size > fullBytes) droppedHead = true;
         if (droppedHead) {
           while (chunks.length && size - chunks[0].length >= tailBytes) size -= chunks.shift().length;
-          if (chunks.length && size > tailBytes) {
-            const cut = size - tailBytes; chunks[0] = chunks[0].subarray(cut); size -= cut;
-          }
+          if (chunks.length && size > tailBytes) { const cut = size - tailBytes; chunks[0] = chunks[0].subarray(cut); size -= cut; }
         }
       };
-      const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
-      if (!await fits(target, before, !result.sealed && !result.tornReserved)) fail('source_changed');
-      const gate = recoveryGates.get(cacheKey); let recoveryTicket;
-      // Only explicit full visitors can attest that the domain rebuilt all state.
-      if (gate && visit) {
-        recoveryTicket = Object.freeze({});
-        recoveryTickets.set(recoveryTicket, { key: cacheKey, gate, stamp: before, authStamp: result.authStamp, digest: result.digest });
-      }
-      return { text: visit ? '' : Buffer.concat(chunks, size).toString('utf8'), droppedHead, ...result, stamp: before, recoveryTicket };
-    });
-    // Opt-in stable disclosure proof hashes exactly the logical sink bytes from
-    // this scan, including bytes discarded by a tail window. Revalidation scans
-    // current bytes and acquires a fresh short lease; stat is only a cheap guard.
+      const result = await again(target, proof, { visit, sink, hash });
+      if (!await fits(target, before, !proof.tornReserved)) fail('source_changed');
+      return { text: visit ? '' : Buffer.concat(chunks, size).toString('utf8'), droppedHead, ...facts(result), digest: result.digest, stamp: before };
+    };
+    // For text that goes to a model or a file that is deleted: check() reads the same first part again and compares its digest. The
+    // file may have become longer since; `exact` is for a caller that deletes it.
     const readProof = async (fullBytes, tailBytes) => {
-      const target = file(), result = await readWindow(fullBytes, tailBytes, null, false, null, null, true);
-      const expected = { digest: result.digest, authStamp: result.authStamp, stamp: result.stamp };
-      // A plain file may have become longer since: the same first part is read again. `exact` is for a caller that deletes the file.
-      const plain = !result.sealed && !result.tornReserved;
-      const check = ({ exact = false } = {}) => withOperation(async owner => {
-        const still = () => fits(target, expected.stamp, plain && !exact);
-        if (file() !== target || !await still()) fail('source_changed');
-        const current = await scan(target, host, owner, null, false, true, false, plain ? result : null, () => {}, true);
-        if (current.digest !== expected.digest || current.authStamp !== expected.authStamp) fail('source_changed');
-        if (!await still()) fail('source_changed');
-      });
+      const target = file(), result = await readWindow(fullBytes, tailBytes, { hash: true });
+      const check = async ({ exact = false } = {}) => {
+        const still = async () => { if (!await fits(target, result.stamp, !exact && !result.tornReserved)) fail('source_changed'); };
+        if (file() !== target) fail('source_changed');
+        await still();
+        if ((await again(target, result, { sink: () => {}, hash: true })).digest !== result.digest) fail('source_changed');
+        await still();
+      };
       return { ...result, check };
     };
-    const stage = async (target, rows, startOrdinal, credential) => {
-      await fsp.mkdir(pathModule.dirname(target), { recursive: true });
-      const temp = target + '.sealed-stage-' + cryptoApi.randomBytes(12).toString('hex');
-      let output, complete = false;
-      try {
-        output = await fsp.open(temp, 'wx', 0o600);
-        for (let index = 0; index < rows.length; index++) {
-          await validateSealed(host, rows[index], startOrdinal + index);
-          const factory = WorkDataRecords.encodeRecordFactory(rows[index], credential.key,
-            { ...host.context, instanceId: credential.instanceId, ordinal: startOrdinal + index }, MAX_RECORD_BYTES);
-          try {
-            for await (const part of factory()) {
-              const bytes = Buffer.from(part); let offset = 0;
-              while (offset < bytes.length) {
-                const result = await output.write(bytes, offset, bytes.length - offset, null);
-                if (!result.bytesWritten) fail('short_write'); offset += result.bytesWritten;
-              }
-            }
-          } finally { factory.dispose(); }
-        }
-        await output.close(); output = null; complete = true; return temp;
-      } finally {
-        if (output) await output.close().catch(() => {});
-        if (!complete) await fsp.unlink(temp).catch(() => {});
-      }
-    };
-    const copyStage = async (target, temp) => {
-      const input = await fsp.open(temp, 'r'); let output;
-      try {
-        output = await fsp.open(target, 'a'); const buffer = Buffer.alloc(64 * 1024);
-        for (;;) {
-          const { bytesRead } = await input.read(buffer, 0, buffer.length, null); if (!bytesRead) break;
-          let offset = 0;
-          while (offset < bytesRead) {
-            const result = await output.write(buffer, offset, bytesRead - offset, null);
-            if (!result.bytesWritten) fail('short_write'); offset += result.bytesWritten;
-          }
-        }
-      } finally { if (output) await output.close(); await input.close(); }
-    };
-    // Callers serialize this owner with their existing append/rewrite chain.
-    const append = (rows, legacyAppend, operation = null, tip = undefined) => within(operation, async owner => {
-      const target = file(), enabled = owner.enabled;
-      assertAdmission(target);
-      const state = await stateWithin(target, owner, enabled);
-      if (!enabled) {
-        const known = plainFiles.get(keyFor(target)), empty = Buffer.alloc(0);
-        const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
-          : known && known.stamp === state.stamp ? known : null;
-        plainFiles.delete(keyFor(target));   // a failed append leaves nothing remembered
-        // Half a last row (power cut, full disk): cut it off, or the next row is welded to it and both are lost.
-        if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
-        // A full disk may have taken the first rows of a batch. Take them back, or the next try writes them a second time.
-        try { await legacyAppend(); }
-        catch (error) { await takeBack(target, state.committedBytes, rows).catch(() => {}); throw error; }
-        await learnAppend(target, before, rows, tip);
-        return { sealed: false, authStamp: '' };
-      }
-      const credential = await owner.credential(), releaseReservation = reserveWrite(target);
-      let temp;
-      try {
-        temp = await stage(target, rows, state.count, credential);
-        if (await fileStamp(target) !== state.stamp) fail('source_changed');
-        if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
-        try { await copyStage(target, temp); }
-        catch (error) {
-          // A failed batch must not leave its first complete rows for an inbox
-          // retry to duplicate. The caller owns the per-file serialization chain.
-          // A second filesystem failure during rollback is diagnosed separately;
-          // neither this layer nor its caller replays an already executed action.
-          try { await fsp.truncate(target, state.committedBytes); }
-          catch (rollbackError) {
-            pendingReservations.delete(keyFor(target));
-            recoveryGates.set(keyFor(target), Object.freeze({}));
-            try { if (host.onRollbackFailure) host.onRollbackFailure(rollbackError); } catch { /* diagnostics */ }
-            fail('recovery_required');
-          }
-          throw error;
-        }
-        return { sealed: true, authStamp: authority(credential) };
-      }
-      finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
-    });
-    const replace = (rows, legacyReplace, operation = null) => within(operation, async owner => {
-      const target = file(), enabled = owner.enabled;
-      assertAdmission(target);
-      const state = await stateWithin(target, owner, enabled, true);
-      plainFiles.delete(keyFor(target));
-      if (!enabled) { await legacyReplace(); return { sealed: false, authStamp: '' }; }
-      const credential = await owner.credential(), releaseReservation = reserveWrite(target);
-      let temp;
-      try {
-        temp = await stage(target, rows, 0, credential);
-        if (await fileStamp(target) !== state.stamp) fail('source_changed');
-        const factory = async function* () {
-          const input = await fsp.open(temp, 'r'); const buffer = Buffer.alloc(64 * 1024);
-          try {
-            for (;;) { const { bytesRead } = await input.read(buffer, 0, buffer.length, null); if (!bytesRead) break; yield Buffer.from(buffer.subarray(0, bytesRead)); }
-          } finally { await input.close(); }
-        };
-        await host.writeJson(target, factory, { stream: true });
-        return { sealed: rows.length > 0, authStamp: rows.length ? authority(credential) : '' };
-      } finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
-    });
-    const acknowledgeRecovery = (ticket, operation = null) => within(operation, async owner => {
-      const proof = ticket && recoveryTickets.get(ticket), key = keyFor(file());
-      if (!proof || proof.key !== key || proof.gate !== recoveryGates.get(key)) fail('recovery_ticket');
-      if (await fileStamp(file()) !== proof.stamp) fail('source_changed');
-      if (proof.authStamp && authority(await owner.credential()) !== proof.authStamp) fail('recovery_key_changed');
-      const current = await scan(file(), host, owner, () => {}, false, true);
-      if (current.digest !== proof.digest || current.authStamp !== proof.authStamp) fail('recovery_changed');
-      if (await fileStamp(file()) !== proof.stamp) fail('source_changed');
-      recoveryGates.delete(key); recoveryTickets.delete(ticket);
-    });
-    return Object.freeze({ append, replace, readWindow, readProof, withOperation, preflight, plainTip, checkAuthority, recoveryPending, acknowledgeRecovery, authStamp: auth, metadataProof: () => readMetadata(file()),
-      fileStamp: () => fileStamp(file()), forget: () => plainFiles.delete(keyFor(file())) });
+    return Object.freeze({ append, replace, readWindow, readProof, preflight, plainTip, fileStamp: () => fileStamp(file()), forget: () => plainFiles.delete(file()) });
   }
-  return Object.freeze({ create, candidate, MAX_RECORD_BYTES });
-})(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+  return Object.freeze({ create });
+})(require('node:fs/promises'), require('node:crypto'));
 
 // A look at a data folder before anything opens it. Reads only, creates nothing.
 // The withdrawn encryption of the 3.1 previews saved some data in a form that this program no longer opens. The start then
@@ -12803,15 +11226,12 @@ const DataSigns = ((io, p) => {
   return Object.freeze({ look, unnamed, encryptionSigns, managed, looksSealed, SPENT_LISTS, missing, patiently, BUSY });
 })(require('node:fs/promises'), require('node:path'));
 
-// M3-3 authority IO only. The host holds the single serve owner and transition gate.
-// This byte comparison is not a cross-process CAS. No file below a generation is
-// scanned, transformed, retired, or removed here; the migration host owns those steps.
+// The list .work-data/active-v1.json: which generation of the data folder is in use. Plain data may also have a manifest. This module only reads it.
+// nothing below a generation is looked at.
 const WorkDataManifest = ((fsApi, pathApi, cryptoApi) => {
-  const Hooks = {}; // nothing fills it any more; prepare and commit go in slice 9e
   const SCHEMA = 1, MAX_BYTES = 4096, ID = /^[a-f0-9]{48}$/;
-  const error = (suffix, cause, commitUncertain = false) => Object.assign(new Error('work_data_manifest.' + suffix), {
-    code: 'work_data_manifest.' + suffix, statusCode: 409, commitUncertain,
-    helperMayStillRun: cause?.helperMayStillRun === true,
+  const error = (suffix, cause) => Object.assign(new Error('work_data_manifest.' + suffix), {
+    code: 'work_data_manifest.' + suffix, statusCode: 409,
     ...(cause !== undefined ? { cause } : {}),
   });
   const digest = raw => cryptoApi.createHash('sha256').update(raw, 'utf8').digest('hex');
@@ -12851,42 +11271,16 @@ const WorkDataManifest = ((fsApi, pathApi, cryptoApi) => {
     }
     return true;
   }
-  async function syncDirectory(target) {
-    let handle;
-    try { handle = await fsApi.open(target, 'r'); await handle.sync(); }
-    catch (cause) { throw error('durability_unsupported', cause); }
-    finally { if (handle) await handle.close(); }
-  }
-  function create({ base, publish: explicitPublish, candidateAllocator } = {}) {
+  function create({ base } = {}) {
     if (typeof base !== 'string' || !pathApi.isAbsolute(base)) throw error('base_invalid');
-    const publish = explicitPublish === undefined ? Hooks.publish : explicitPublish;
-    if (publish !== undefined && typeof publish !== 'function') throw error('publisher_invalid');
     const root = pathApi.resolve(base), control = pathApi.join(root, '.work-data');
     const generations = pathApi.join(control, 'generations'), active = pathApi.join(control, 'active-v1.json');
-    const candidates = new WeakMap(), candidateState = new WeakMap(), candidateBoundaries = new WeakMap();
-    const candidateIssued = candidate => ["creating", "created"].includes(candidateState.get(candidate));
-    const candidateReady = candidate => candidateState.get(candidate) === "created";
-    const candidateBoundary = (candidate,sourceProof) => { const known=candidateBoundaries.get(candidate); if(!candidateReady(candidate) || !known || !sourceProof || digest(JSON.stringify({sourceFiles:sourceProof.sourceFiles,sourceDirectories:sourceProof.sourceDirectories}))!==known.baselineSha256) throw error("candidate_invalid"); return known.boundary; };
-    let committing = false;
     function activeFromBytes(bytes) {
       if (!Buffer.isBuffer(bytes) || bytes.length > MAX_BYTES) throw error('invalid');
       const raw = bytes.toString('utf8');
       if (!Buffer.from(raw, 'utf8').equals(bytes)) throw error('invalid');
       const state = parse(raw);
       return receipt(raw, state, pathApi.join(generations, state.id));
-    }
-    // Pure parsing for a caller that holds and verifies a complete preserved
-    // capture. Its owner is responsible for physical admission and readback.
-    function readCaptured(captured) {
-      if (!captured || typeof captured.root !== 'string' || pathKey(captured.root) !== pathKey(root)
-        || !Array.isArray(captured.files) || !Array.isArray(captured.directories)) throw error('invalid');
-      const pointer = '.work-data/active-v1.json';
-      const rows = captured.files.filter(row => pathKey(row.path) === pointer);
-      if (rows.length > 1 || captured.directories.some(name => pathKey(name) === pointer)) throw error('invalid');
-      if (rows.length === 0) return receipt(null, null, root);
-      const selected = activeFromBytes(rows[0].data);
-      if (!captured.directories.some(name => pathKey(name) === '.work-data/generations/' + selected.id)) throw error('directory_unavailable');
-      return selected;
     }
     async function readActive() {
       await directory(root);
@@ -12918,110 +11312,13 @@ const WorkDataManifest = ((fsApi, pathApi, cryptoApi) => {
       await directory(selected.root);
       return selected;
     }
-    function expectedProof(expected) {
-      const proof = expected?.proof;
-      if (!expected || !proof) throw error('expected_invalid');
-      const raw = proof.raw, sha256 = proof.sha256;
-      if ((raw !== null && typeof raw !== 'string')
-        || sha256 !== (raw === null ? null : digest(raw))) throw error('expected_invalid');
-      const state = raw === null ? null : parse(raw);
-      if (expected.generation !== (state?.generation || 0) || expected.id !== (state?.id || null)
-        || expected.mode !== (state?.mode || 'plain')
-        || expected.root !== (state ? pathApi.join(generations, state.id) : root)) throw error('expected_invalid');
-      // Copy before the first await. Caller mutation cannot alter this admission.
-      return Object.freeze({ raw, sha256 });
-    }
-    async function checkExpected(proof) {
-      const current = await readActive();
-      if (current.proof.raw !== proof.raw || current.proof.sha256 !== proof.sha256) throw error('conflict');
-      return current;
-    }
-    async function prepare({ expected, mode } = {}) {
-      const proof = expectedProof(expected);
-      if (!modeValid(mode)) throw error('mode_invalid');
-      const previous = await checkExpected(proof);
-      if (!Number.isSafeInteger(previous.generation + 1)) throw error('generation_invalid');
-      await directory(control, true);
-      try { await fsApi.mkdir(control); } catch (cause) { if (cause.code !== 'EEXIST') throw error('prepare_failed', cause); }
-      await directory(control);
-      await directory(generations, true);
-      try { await fsApi.mkdir(generations); } catch (cause) { if (cause.code !== 'EEXIST') throw error('prepare_failed', cause); }
-      await directory(generations);
-      const id = cryptoApi.randomBytes(24).toString('hex'), target = pathApi.join(generations, id);
-      const pointer = { schema: SCHEMA, generation: previous.generation + 1, id, mode, activeRoot: 'generations/' + id };
-      const candidate = Object.freeze({ ...pointer, root: target, pointerProof: pointerProof(JSON.stringify(pointer) + '\n') });
-      if (candidateAllocator === undefined) {
-        try { await fsApi.mkdir(target); } catch (cause) { throw error('prepare_failed', cause); }
-      } else {
-        if (typeof candidateAllocator !== 'function') throw error('prepare_failed');
-        candidateState.set(candidate, 'creating');
-        try {
-          const created=await candidateAllocator({ candidate, root, expected: proof, assertIssued: candidateIssued });
-          if(!created || created.candidate!==candidate || created.root!==target || !/^[a-f0-9]{24}$/.test(created.id||'') || !/^[a-f0-9]{64}$/.test(created.baselineSha256||'') || !Array.isArray(created.parents) || created.parents.length!==3 || created.parents.some(id=>!/^[a-f0-9]{24}$/.test(id||''))) throw error('candidate_invalid');
-          candidateBoundaries.set(candidate,Object.freeze({baselineSha256:created.baselineSha256,boundary:Object.freeze({rel:'.work-data/generations/'+id,id:created.id,parents:Object.freeze([...created.parents])})}));
-        }
-        catch (cause) { candidateState.set(candidate, 'failed'); throw error('prepare_failed', cause); }
-      }
-      try { await directory(target); } catch(cause) { if(candidateAllocator !== undefined) candidateState.set(candidate, 'failed'); throw cause; }
-      if(candidateAllocator !== undefined) candidateState.set(candidate, 'created');
-      candidates.set(candidate, Object.freeze({ proof, generation: candidate.generation, mode, root: target }));
-      return candidate;
-    }
-    async function commit({ expected, candidate } = {}) {
-      const proof = expectedProof(expected), owned = candidates.get(candidate);
-      if (!owned || owned.proof.raw !== proof.raw || owned.proof.sha256 !== proof.sha256
-        || candidate.generation !== owned.generation || candidate.mode !== owned.mode || candidate.root !== owned.root) throw error('candidate_invalid');
-      if (committing) throw error('busy');
-      committing = true;
-      let handle, publishing = false;
-      try {
-        const stage = pathApi.join(control, '.active-v1.stage-' + cryptoApi.randomBytes(24).toString('hex') + '.json');
-        const previous = await checkExpected(proof);
-        if (candidate.generation !== previous.generation + 1) throw error('candidate_invalid');
-        await directory(candidate.root);
-        // Node directory fsync reports EPERM on tested Windows 24.14.1. A Windows
-        // host must inject a verified native write-through publisher; no ignored fsync.
-        if (!publish) {
-          await syncDirectory(candidate.root); await syncDirectory(generations);
-          await syncDirectory(control); await syncDirectory(root);
-        }
-        const raw = candidate.pointerProof.raw;
-        handle = await fsApi.open(stage, 'wx', 0o600);
-        await handle.writeFile(raw, 'utf8'); await handle.sync(); await handle.close(); handle = null;
-        await checkExpected(proof);
-        await directory(candidate.root);
-        publishing = true;
-        // The injected publisher is a trusted platform adapter. It must atomically
-        // replace on this same volume and durably publish all listed directory
-        // entries; an ordinary rename-only test stub is not that guarantee.
-        if (publish) await publish(Object.freeze({ stage, target: active, directory: control,
-          directories: Object.freeze([candidate.root, generations, control, root]) }));
-        else { await fsApi.rename(stage, active); await syncDirectory(control); }
-        const result = await readActive();
-        if (result.proof.raw !== raw) throw error('published_mismatch');
-        candidates.delete(candidate);
-        return result;
-      } catch (cause) {
-        // A platform publisher may throw a frozen Error or any JS value. Never
-        // mutate it: the wrapper owns the authoritative uncertainty indicator.
-        if (String(cause && cause.code || '').startsWith('work_data_manifest.'))
-          throw error(String(cause.code).slice('work_data_manifest.'.length), cause,
-            publishing || cause.commitUncertain === true);
-        throw error('commit_failed', cause, publishing);
-      } finally {
-        if (handle) await handle.close().catch(() => {});
-        // An uncertain candidate/stage may be the only recoverable copy. Never
-        // unlink it or restore an earlier manifest based on an exception alone.
-        committing = false;
-      }
-    }
-    return Object.freeze({ readActive, readCaptured, prepare, commit, ...(candidateAllocator === undefined ? {} : { candidateBoundary }) });
+    return Object.freeze({ readActive });
   }
-  return Object.freeze({ create, SCHEMA, Hooks });
+  return Object.freeze({ create, SCHEMA });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // One root binding per process, after the stable control-base OS owner and before any store IO.
-// The active manifest selects both the data namespace and work-data mode. A config flag is a mirror.
+// The active manifest selects the data folder. DataSigns checks encryption before binding.
 const WorkDataRootAuthority = ((fsApi, pathApi) => {
   const ID = /^[a-f0-9]{48}$/;
   const fail = suffix => { throw Object.assign(new Error('work_data_root.' + suffix), {
@@ -13032,13 +11329,12 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
     const key = value => process.platform === 'win32' ? p.resolve(value).toLowerCase() : p.resolve(value);
     const inside = (target, root) => { const rel = p.relative(key(root), key(target)); return rel === '' || rel !== '..' && !rel.startsWith('..' + p.sep) && !p.isAbsolute(rel); };
     const fold = value => process.platform === 'win32' ? value.toLowerCase() : value;
-    let status = 'unbound', selected = null, aliases = [], reservedUnavailable = false;
+    let status = 'unbound', selected = null, aliases = [];
     let reserved = { hasControl: false, generations: new Map(), container: null };
     const bases = () => [...new Set([host.base(), ...aliases, ...(selected ? [selected.canonicalBase] : [])])];
     function mode(legacy) {
       if (status === 'binding' || status === 'failed') fail('unavailable');
-      // 3.3: a folder without a list that was opened is plain (01v DataSigns looked). A switch in its settings was left behind.
-      return selected?.present ? selected.mode === 'encrypted' : status !== 'bound' && legacy === true;
+      return status !== 'bound' && legacy === true;   // before the folder is open the word in the settings is one of the signs and stays
     }
     function requireOwner(owner, canonicalBase) {
       if (!owner || !Array.isArray(owner.roots) || !owner.roots.some(root => key(root) === key(canonicalBase))) fail('ownership_required');
@@ -13063,15 +11359,6 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       }
       return { hasControl: true, generations, container };
     }
-    // A future transition host may refresh after preparing/removing reserved paths while
-    // holding this same base owner and its global writer exclusion. This does not rebind
-    // the active namespace or mode; a fresh process is still required for that publication.
-    async function refreshReserved(owner) {
-      if (status !== 'bound') fail('unavailable');
-      requireOwner(owner, selected.canonicalBase);
-      try { reserved = await reservedFacts(selected.canonicalBase, owner); reservedUnavailable = false; }
-      catch (error) { reservedUnavailable = true; throw error; }
-    }
     async function bind(owner) {
       if (status !== 'unbound') fail('already_bound');
       status = 'binding';
@@ -13082,6 +11369,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
         try { found = await io.lstat(canonicalBase); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         const receipt = found ? await host.manifest(canonicalBase).readActive() : { root: base, id: null, mode: 'plain', generation: 0, proof: Object.freeze({ raw: null, sha256: null }) };
+        if (receipt.mode !== 'plain') fail('encrypted');
         if (receipt.proof.raw !== null) {
           const pointer = await io.lstat(p.join(canonicalBase, '.work-data', 'active-v1.json'));
           if (!pointer.isFile() || pointer.isSymbolicLink() || pointer.nlink !== 1) fail('manifest_alias');
@@ -13089,7 +11377,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
         const facts = await reservedFacts(canonicalBase, owner), present = receipt.proof.raw !== null;
         if (present && !facts.generations.has(fold(receipt.id))) fail('generation_unrecognized');
         const snapshot = Object.freeze({ present, base, canonicalBase, root: present ? receipt.root : host.paths.data,
-          id: receipt.id, mode: present ? receipt.mode : null, generation: receipt.generation, proof: receipt.proof });
+          id: receipt.id, generation: receipt.generation, proof: receipt.proof });
         aliases = [...new Set([base, canonicalBase, ...(await host.aliases())])];
         if (present) {
           const from = p.resolve(host.paths.data), next = {};
@@ -13130,7 +11418,6 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       return false;
     }
     async function hardlinkIdentities() {
-      if (reservedUnavailable) fail('reserved_unavailable');
       const ids = new Set();
       async function scan(file) {
         let stat;
@@ -13173,8 +11460,8 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       }
       return ids;
     }
-    return Object.freeze({ bind, mode, guardRoots, controlSensitive, hardlinkIdentities, refreshReserved,
-      hasReserved: () => reserved.hasControl, hardlinkGuarded: () => reserved.hasControl || reservedUnavailable || selected?.present === true || status === 'failed',
+    return Object.freeze({ bind, mode, guardRoots, controlSensitive, hardlinkIdentities,
+      hasReserved: () => reserved.hasControl, hardlinkGuarded: () => reserved.hasControl || selected?.present === true || status === 'failed',
       selected: () => selected, ready: () => status === 'bound', guarded: () => selected?.present === true || status === 'failed' });
   }
   const active = create({ paths, base: dataRoot, aliases: dataRootAliases, canonical: ServerOwnership.canonicalRoot,
@@ -13182,7 +11469,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       _workDataStableBase = base; _workDataStableAliases = Object.freeze(aliases.filter(alias => alias !== base));
     } });
   Object.assign(WorkDataRootHooks, { bind: active.bind, ready: active.ready, mode: active.mode, guardRoots: active.guardRoots, controlSensitive: active.controlSensitive,
-    hardlinkIdentities: active.hardlinkIdentities, hardlinkGuarded: active.hardlinkGuarded, refreshReserved: active.refreshReserved, guarded: active.guarded });
+    hardlinkIdentities: active.hardlinkIdentities, hardlinkGuarded: active.hardlinkGuarded, guarded: active.guarded });
   return Object.freeze({ create, ...active });
 })(require('node:fs/promises'), require('node:path'));
 
@@ -14464,41 +12751,25 @@ function sessionBodyPaths(id) {
 }
 
 // ── M3-2: 会话头唯一读写口 ─────────────────────────────────────────────────────────────
-// 开关关:同一份 payload 字符串仍交给 atomicWriteJson,字节与旧路径完全一致;开关开:整件封装成
-// WorkDataCrypto v2 容器。读侧遇到解不开的密文【抛错】—— 不能当成「会话不存在」或「空会话」,
-// 否则一次缺钥就会让整库会话静默消失;缺钥提示归 M3-3 的处理路径。
-const SESSION_HEAD_ADAPTER_SCHEMA = 2;   // 头格式版本(不是 storageVersion)
-function sessionHeadStore(id, metadata = {}) {
+// 同一份 payload 字符串原样交给 atomicWriteJson。读侧遇到密文【抛错】—— 不能当成「会话不存在」或「空会话」。
+function sessionHeadStore(id) {
   return WorkDataStore.createText({
     file: () => sessionPath(id),
-    purpose: 'session', schema: SESSION_HEAD_ADAPTER_SCHEMA, scopeId: 'sessions', recordId: String(id),
-    validateSealedText: () => { metadata.authenticated = true; return true; },
-    keys: workDataKeys, writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-  });
+    writeJson: atomicWriteJson });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
 // ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
 // 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
 // 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
-//   · 认 work_data_<层>.…,和 work_data.… 里说「这份密文不对」的那几个(改过名的密文文件:内容属于别的名字)。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
-//     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
-//   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
+//   · 认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//     「读的时候文件正在变」(source_changed)明文文件也会遇到,同样照旧往外抛。
 //   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
 //     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
 async function sealedFileOnly(error) {
-  if (!/^work_data\.(?:binding|purpose|key)_mismatch$|^work_data\.(?:envelope_invalid|format_unsupported|decrypt_failed)$|^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.source_changed$)/.test(String((error && error.code) || ''))) return false;
   try {
-    const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
-    return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
+    return typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true || (await readConfig()).privacyPolicyRecoveryRequiredV1 !== true;
   } catch { return false; }
-}
-// 跳过一个密文文件之后,「它打不开」这句话能记多久(毫秒)。钥匙这一次没读到、正在换:0,不记,下一次就再试。
-// 解不开分不清是 Windows 一时没答应,还是钥匙属于别的电脑,而每问一次要起一个进程:记十分钟。其余的到文件变了为止。
-function sealedNoteLasts(error) {
-  const code = String((error && error.code) || '');
-  if (code === 'work_data_key.unavailable' ? error.settled !== true : /^work_data_(?:key\.(?:unlock_unavailable|changed)|store\.(?:key_snapshot|snapshot_release))$/.test(code)) return 0;
-  return code === 'work_data_key.decrypt_failed' ? 10 * 60 * 1000 : Infinity;
 }
 const sealedFilesTold = new Set();
 // 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件(at = 文件的修改时间,要比先后的清单才给);tell:列完了说
@@ -14532,44 +12803,12 @@ async function writeSessionHead(id, text) {
   }
 }
 
-// ── M3-2c-2: 正文 NDJSON 的逐记录编解码 ────────────────────────────────────────────────
-// kind 与会话 id 由文件名推出（`<id>.messages.ndjson` / `<id>.provider.ndjson`），序号 = 行位置。
-// 读侧逐行解码：行是 01q 记录才解密，明文行原样通过（迁移期混合正文合法）；解不开既不隔离也不截断，
-// 由 loadSession 报 work_data.body_locked（见那里的守卫）。
-function sessionBodyCodec(p) {
-  const file = String(p || '');
-  const kind = file.endsWith('.messages.ndjson') ? 'messages' : (file.endsWith('.provider.ndjson') ? 'provider' : '');
-  if (!kind) return null;
-  const sessionId = path.win32.basename(file).slice(0, -(kind.length + '.ndjson'.length + 1));
-  return sessionId ? { kind, sessionId } : null;
-}
-// 写侧：开关关 = 与旧路径逐字节相同的文本；开 = 逐行封装（序号从 startOrdinal 起）。
-async function sessionBodyWriteText(file, lines, startOrdinal = 0) {
-  if (!Array.isArray(lines) || !lines.length) return '';
-  const plain = lines.join('\n') + '\n';
-  const config = await readConfig().catch(() => null);   // Legacy keeps OFF fallback; a selected manifest still owns the mode.
-  const sealing = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(config?.workDataEncryptionV1) : config?.workDataEncryptionV1 === true;
-  if (!sealing) return plain;
-  const codec = sessionBodyCodec(file);
-  if (!codec) throw Object.assign(new Error('unknown session body target'), { code: 'work_data.body_target_invalid' });
-  const credential = await WorkDataStore.acquireSnapshot(workDataKeys);
-  try {
-    const { key, instanceId } = credential;
-    const encoded = new Array(lines.length);
-    for (let i = 0; i < lines.length; i++) {
-      encoded[i] = WorkDataRecords.encodeLine(lines[i], key, { instanceId, sessionId: codec.sessionId, kind: codec.kind, ordinal: startOrdinal + i });
-    }
-    return encoded.join('\n') + '\n';
-  } finally { await credential.release(); }
-}
+// 正文文件的文本:一行一条,每行以换行结束。
+const sessionBodyText = lines => lines.length ? lines.join('\n') + '\n' : '';
 
-// Session side journals retain their own append/CAS/compaction lifecycle. Only
-// complete lines are sealed: the physical ordinal is authenticated independently
-// of the business revision (intervention versions can repeat across different IDs).
-const sessionJournalAppendStates = new Map();
-function sessionJournalFailure(suffix) {
-  return Object.assign(new Error('work_data.journal_' + suffix), { code: 'work_data.journal_' + suffix });
-}
+// ── 密文行 ─────────────────────────────────────────────────────────────────
+// 会话的正文、「待决」和「变化」两份流水里若还夹着一行密文:不当成文字给人看,不在它后面接着写,
+// 也不重写这份文件。出路是 Convert-Encrypted-Data.cmd,拒绝的那句话里写着(01p refuseSealed)。正文里的由 loadSession 报 work_data.body_locked。
 function sessionJournalRecordCandidate(line) {
   try {
     const row = JSON.parse(line);
@@ -14577,103 +12816,32 @@ function sessionJournalRecordCandidate(line) {
       && (Object.hasOwn(row, 'e') || !Object.hasOwn(row, 'id') && !Object.hasOwn(row, 'type'));
   } catch { return /^\s*\{\s*"w"\s*:\s*\d+/.test(line); }
 }
-async function decodeSessionJournalText(sessionId, kind, raw, committedOnly = false, suppliedCredential = null) {
-  const lines = String(raw || '').split('\n'); let credential = suppliedCredential;
-  try {
-    for (let ordinal = 0; ordinal < lines.length; ordinal++) {
-      const line = lines[ordinal];
-      if (!line || !sessionJournalRecordCandidate(line)) continue;
-      // A torn last line has never been committed. The append owner repairs it;
-      // readers report the same degraded suffix as the legacy fold, without edits.
-      if (ordinal === lines.length - 1 && !raw.endsWith('\n')) {
-        if (committedOnly) continue;
-        try { JSON.parse(line); } catch { continue; }
-      }
-      if (!credential) credential = await WorkDataStore.acquireSnapshot(workDataKeys);
-      lines[ordinal] = WorkDataRecords.decodeLine(line, credential.key, { instanceId: credential.instanceId, sessionId, kind, ordinal });
-    }
-    return lines.join('\n');
-  } finally { if (!suppliedCredential && credential) await credential.release(); }
-}
-function sessionJournalStamp(stat) { return stat ? [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino].join(':') : 'missing'; }
-async function sessionJournalAppendState(file, sessionId, kind, enabled, credential = null) {
-  const stamp = sessionJournalStamp(await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; }));
-  const authStamp = credential ? credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex') : '';
-  const cached = sessionJournalAppendStates.get(file);
-  if (cached && cached.stamp === stamp && (!enabled || credential && cached.authStamp === authStamp)) {
-    if (!enabled && cached.sealed) throw sessionJournalFailure('downgrade_refused');
-    return cached;
+// 读流水:原样交回,有密文行就拒绝。没写完的最后半行不算:没有人当它写好了,下一次追加会截掉它,读的人跳过它。
+function plainSessionJournalText(raw) {
+  const text = String(raw || ''), lines = text.split('\n');
+  for (let at = 0; at < lines.length; at++) {
+    if (!lines[at] || !sessionJournalRecordCandidate(lines[at])) continue;
+    if (at === lines.length - 1) { try { JSON.parse(lines[at].trim()); } catch { continue; } }
+    WorkDataStore.refuseSealed();
   }
+  return text;
+}
+// 写流水之前先看整份文件。查过的记下当时的文件戳:没动过,就不必为每一行再读一遍。
+const sessionJournalStamps = new Map();
+function sessionJournalStamp(stat) { return stat ? [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino].join(':') : 'missing'; }
+async function sessionJournalWritable(file) {
+  const stamp = sessionJournalStamp(await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; }));
+  if (sessionJournalStamps.get(file) === stamp) return;
   let raw = '';
   try { raw = await fsp.readFile(file, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const lines = raw.split('\n'), sealed = lines.some(sessionJournalRecordCandidate);
-  if (!enabled && sealed) throw sessionJournalFailure('downgrade_refused');
-  if (sealed) await decodeSessionJournalText(sessionId, kind, raw, true, credential);
-  const state = { stamp, count: lines.length - 1, sealed, authStamp };
-  if (sessionJournalAppendStates.size >= 4096) sessionJournalAppendStates.delete(sessionJournalAppendStates.keys().next().value);
-  sessionJournalAppendStates.set(file, state); return state;
+  if (raw.split('\n').some(sessionJournalRecordCandidate)) WorkDataStore.refuseSealed();
+  if (sessionJournalStamps.size >= 4096) sessionJournalStamps.delete(sessionJournalStamps.keys().next().value);
+  sessionJournalStamps.set(file, stamp);
 }
-async function noteSessionJournalAppend(file, sealed = false) {
-  const previous = sessionJournalAppendStates.get(file);
-  if (!previous) return;
-  try {
-    const stat = await fsp.stat(file);
-    sessionJournalAppendStates.set(file, { ...previous, stamp: sessionJournalStamp(stat), count: previous.count + 1, sealed: previous.sealed || sealed });
-  } catch { sessionJournalAppendStates.delete(file); } // disposable metadata cannot turn a committed row into failure
-}
-// Unlike the legacy 64 KiB repair, a sealed record can span several windows.
-// Search backwards to a real LF, never truncate into another authenticated line.
-async function repairSealedSessionJournalTail(file) {
-  let handle;
-  try { handle = await fsp.open(file, 'r+'); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  try {
-    const size = (await handle.stat()).size;
-    if (!size) return;
-    const buffer = Buffer.alloc(Math.min(65536, size)); let end = size;
-    while (end > 0) {
-      const start = Math.max(0, end - buffer.length), length = end - start;
-      const { bytesRead } = await handle.read(buffer, 0, length, start);
-      if (bytesRead !== length) throw sessionJournalFailure('repair_unreadable');
-      if (end === size && buffer[bytesRead - 1] === 10) return;
-      const newline = buffer.lastIndexOf(10, bytesRead - 1);
-      if (newline >= 0) { await handle.truncate(start + newline + 1); sessionJournalAppendStates.delete(file); return; }
-      end = start;
-    }
-    await handle.truncate(0); sessionJournalAppendStates.delete(file);
-  } finally { await handle.close(); }
-}
-async function appendProtectedSessionJournal(file, sessionId, kind, plainLine) {
-  const enabled = (await readConfig()).workDataEncryptionV1 === true;
-  if (!enabled) { await sessionJournalAppendState(file, sessionId, kind, false); return false; }
-  // Unlock/encode before any destructive repair: missing keys cannot alter even
-  // the torn suffix. Determine the ordinal from the complete physical prefix.
-  const credential = await WorkDataStore.acquireSnapshot(workDataKeys);
-  try {
-    const { key, instanceId } = credential;
-    const state = await sessionJournalAppendState(file, sessionId, kind, true, { key, instanceId });
-    const line = WorkDataRecords.encodeLine(plainLine.replace(/\n$/, ''), key, { instanceId, sessionId, kind, ordinal: state.count }) + '\n';
-    await repairSealedSessionJournalTail(file);
-    sessionJournalAppendStates.set(file, state);
-    try {
-      for (let attempt = 0; ; attempt++) {
-        try { await fsp.appendFile(file, line, 'utf8'); break; }
-        catch (error) { if (attempt >= 3 || !/^(EPERM|EBUSY|EACCES)$/.test(String(error.code))) throw error; await new Promise(resolve => setTimeout(resolve, 10 + attempt * 20)); }
-      }
-      await noteSessionJournalAppend(file, true);
-    } catch (error) { sessionJournalAppendStates.delete(file); throw error; }
-    return true;
-  } finally { await credential.release(); }
-}
-async function encodeSessionJournalReplacement(file, sessionId, kind, plain) {
-  const enabled = (await readConfig()).workDataEncryptionV1 === true;
-  const credential = enabled ? await WorkDataStore.acquireSnapshot(workDataKeys) : null;
-  try {
-    await sessionJournalAppendState(file, sessionId, kind, enabled, credential);
-    if (!enabled) return plain;
-    const { key, instanceId } = credential;
-    const lines = plain ? plain.slice(0, -1).split('\n') : [];
-    return lines.map((line, ordinal) => WorkDataRecords.encodeLine(line, key, { instanceId, sessionId, kind, ordinal })).join('\n') + (lines.length ? '\n' : '');
-  } finally { if (credential) await credential.release(); }
+async function noteSessionJournalAppend(file) {
+  if (!sessionJournalStamps.has(file)) return;
+  try { sessionJournalStamps.set(file, sessionJournalStamp(await fsp.stat(file))); }
+  catch { sessionJournalStamps.delete(file); } // disposable metadata cannot turn a committed row into failure
 }
 
 // ── 105b: session-notes.md 状态外置(旁车副本)─────────────────────────────────
@@ -14757,25 +12925,8 @@ function sanitizeSessionScratchpad(value) {
   while (entries.length && scratchpadTotalChars(entries) > L.maxTotalChars) entries.shift();
   return { schema: SESSION_SCRATCHPAD_SCHEMA, updatedAt: typeof (value && value.updatedAt) === 'string' ? value.updatedAt.slice(0, 40) : '', entries };
 }
-// M3-2: 草稿本接 WorkDataStore。开关关时落盘字节与旧 DurableJsonStore 完全一致；开时写 WorkDataCrypto
-// v2 容器。坏 JSON/形状不合仍是「当空 + 诊断」的旁车合同，但【解不开的密文】必须抛出：读侧
-// readSessionScratchpad 照旧回落空表，写侧 updateSessionScratchpad 直接失败——不许用空表覆盖密文。
-// 键集与原子写由本模块注入（WorkDataStore 不静态依赖 01-config，免得把新模块拖进依赖环）。
-const workDataKeys = WorkDataKeys.create({
-  store: DurableJsonStore.create({
-    id: 'work-data-key-v1',
-    file: () => path.join(paths.data, 'work-data-key-v1.json'),
-    schemaVersion: WorkDataKeys.SCHEMA,
-    defaultValue: WorkDataKeys.empty,
-    cache: false,
-    strictRead: true,
-    quarantine: false,
-    validate: WorkDataKeys.validate,
-  }),
-  protector: LocalSecretCrypto,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
-WorkDataStore.Hooks.keys = workDataKeys;   // M3-2d: later families reach the key set through this hook
+// 坏 JSON、形状不合 =「当空 + 诊断」;密文文件必须抛出:读侧 readSessionScratchpad 照旧回落空表,
+// 写侧 updateSessionScratchpad 直接失败 —— 不许用空表覆盖它。
 function sessionScratchpadStore(id) {
   const file = sessionScratchpadPath(id);   // 不合形的 id 在这里就抛(assertSessionIdForPath)
   const prepare = value => {
@@ -14786,13 +12937,7 @@ function sessionScratchpadStore(id) {
   };
   return WorkDataStore.create({
     file: () => file,
-    purpose: 'session',
-    schema: SESSION_SCRATCHPAD_SCHEMA,
-    scopeId: 'sessions',
-    recordId: String(id),
-    keys: workDataKeys,
     writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
     prepare,
     defaultValue: () => ({ schema: SESSION_SCRATCHPAD_SCHEMA, updatedAt: '', entries: [] }),
     onCorrupt(error) {
@@ -14870,8 +13015,8 @@ function dropInterventionSessionState(sid) {
   const prefix = String(sid) + '\x00';
   for (const key of interventionRecordCache.keys()) if (key.startsWith(prefix)) interventionRecordCache.delete(key);
   interventionAppendCounts.delete(String(sid));
-  sessionJournalAppendStates.delete(interventionFilePath(sid));
-  sessionJournalAppendStates.delete(missionChangeFilePath(sid));
+  sessionJournalStamps.delete(interventionFilePath(sid));
+  sessionJournalStamps.delete(missionChangeFilePath(sid));
 }
 // 75a-2b (S3): per-session in-memory high-water mark of mission.changeSeq -- the max value written to disk
 // within this process lifecycle. Lets saveSession preserve disk-side bumps from intervention transitions
@@ -14957,11 +13102,10 @@ function appendMissionChangeRecord(sessionId, record) {
   const file = missionChangeFilePath(sid);
   return runKeyedChain(missionChangeWriteChains, sid, async () => {
     const line = JSON.stringify(record) + '\n';
-    if (!await appendProtectedSessionJournal(file, sid, 'changes', line)) {
-      await repairMissionChangeTornTail(file);
-      await fsp.appendFile(file, line, 'utf8');
-      await noteSessionJournalAppend(file);
-    }
+    await sessionJournalWritable(file);
+    await repairMissionChangeTornTail(file);
+    await fsp.appendFile(file, line, 'utf8');
+    await noteSessionJournalAppend(file);
     markPretenderIndexDirty(sid, 'source');
   });
 }
@@ -15001,7 +13145,7 @@ async function readMissionChangesWithMeta(sessionId, currentRevision = null) {
   }
   let txt = '';
   try { txt = await fsp.readFile(missionChangeFilePath(sid), 'utf8'); } catch { /* missing journal = migration baseline */ }
-  return foldMissionChangeJournalText(await decodeSessionJournalText(sid, 'changes', txt), current);
+  return foldMissionChangeJournalText(plainSessionJournalText(txt), current);
 }
 // Persist a head advance and its record in one per-session chain. The head commits first; a crash between
 // head and journal creates a detectable tail gap instead of a silently false summary. Existing callers may
@@ -15128,19 +13272,7 @@ function recordMissionBudgetTrippedChange(sessionId, detail) {
     },
   });
 }
-// 75a: before appending, ensure the NDJSON file ends with '\n'. A torn tail (a previous append crashed
-// mid-write, leaving bytes with no terminating '\n') would otherwise weld the new line into the partial
-// tail, silently losing both records. Same discipline as readSessionBodyFile for messages.ndjson.
-// 117q-B6(30 号文 P2-11):此前这里是独立一份 repairInterventionTornTail,与上面 repairMissionChangeTornTail
-// 算法逐字节相同。该函数只有本处一个调用点,已删除旧函数,改调真身。
-// 117q-B6fix:B6 的自证「外层 .catch(() => {}) 兜住,对外可见行为不变」是错的——那个 catch 在
-// fsp.appendFile *之后* 才接住,救不了这一行。真身 repairMissionChangeTornTail 内部没有 catch,修复
-// 失败(如 readFileTail/fsp.truncate 之间的罕见竞态或权限错误)就会在 appendFile *之前* 抛出,整个
-// then 块中断,这一条 intervention 记录被静默丢弃、没有任何痕迹。被删的旧函数最后一行是
-// `catch { /* best-effort repair; a failed repair leaves the torn tail for the next append to retry */ }`——
-// intervention 这一路本来就是 best-effort:内存态(interventionRecordCache 等)才是执行权威源,落盘
-// 失败不该阻断执行;修复失败就把撕裂尾留给下一次 append 重试。这里补回同等语义的 try/catch,不改
-// 真身本身的抛出行为(appendMissionChangeRecord 与 13g/13i 三个消费者仍然需要它抛)。
+// 待决状态以内存为准。修复尾行失败时仍尝试追加，落盘失败不阻断执行。
 function appendIntervention(sessionId, record) {
   const sid = String(sessionId || '');
   if (!sid) return;
@@ -15148,12 +13280,11 @@ function appendIntervention(sessionId, record) {
   const file = interventionFilePath(sid);
   const prev = interventionWriteChains.get(sid) || Promise.resolve();
   const next = prev.catch(() => {}).then(async () => {
-    if (await appendProtectedSessionJournal(file, sid, 'interventions', line)) {
-      markPretenderIndexDirty(sid, 'source'); return true;
-    }
-    try { await repairMissionChangeTornTail(file); } catch { /* best-effort repair; a failed repair leaves the torn tail for the next append to retry (117q-B6fix) */ }
+    await sessionJournalWritable(file);
+    let row = line;
+    try { await repairMissionChangeTornTail(file); } catch { row = '\n' + line; } // 截不掉半行时，换行再写，保证新记录读得出来。
     for (let attempt = 0; ; attempt++) {   // Windows 瞬时锁有界重试;仍失败就抛给下面的 catch → next 解析为 undefined(= 没落盘)
-      try { await fsp.appendFile(file, line, 'utf8'); break; }
+      try { await fsp.appendFile(file, row, 'utf8'); break; }
       catch (e) { if (attempt >= 3 || !/^(EPERM|EBUSY|EACCES)$/.test(String(e && e.code))) throw e; await new Promise(r => setTimeout(r, 10 + attempt * 20)); }
     }
     markPretenderIndexDirty(sid, 'source'); // 75c: authority changed; materialized view is disposable
@@ -15270,7 +13401,7 @@ async function readInterventionsWithMeta(sessionId, options = {}) {
       return { interventions: [], rowCount: 0, corruptLines: 0, degraded: false, bytes: 0 };
     }
   }
-  return foldInterventionJournalText(await decodeSessionJournalText(sid, 'interventions', txt));
+  return foldInterventionJournalText(plainSessionJournalText(txt));
 }
 
 // 读一个会话的全部 Intervention,按 id 后写胜折叠。返回 Intervention[](按 requestedAt 稳定排序)。
@@ -15296,15 +13427,15 @@ async function compactInterventionJournal(sessionId, opts = {}) {
   return runKeyedChain(interventionWriteChains, sid, async () => {
     let txt = '';
     try { txt = await fsp.readFile(file, 'utf8'); } catch { return { ok: true, compacted: false, rowsBefore: 0, rowsAfter: 0, bytesBefore: 0, bytesAfter: 0 }; }
-    const folded = foldInterventionJournalText(await decodeSessionJournalText(sid, 'interventions', txt));
+    const folded = foldInterventionJournalText(plainSessionJournalText(txt));
     if (folded.degraded) return { ok: false, compacted: false, degraded: true, corruptLines: folded.corruptLines };
     const rowsAfter = folded.interventions.length;
     const worthwhile = interventionJournalWorthCompacting(folded);
     if (!opts.force && !worthwhile) return { ok: true, compacted: false, rowsBefore: folded.rowCount, rowsAfter, bytesBefore: folded.bytes, bytesAfter: folded.bytes };
     const payload = folded.interventions.map(rec => JSON.stringify(rec)).join('\n') + (rowsAfter ? '\n' : '');
-    const storedPayload = await encodeSessionJournalReplacement(file, sid, 'interventions', payload);
-    await atomicWriteJson(file, storedPayload);
-    sessionJournalAppendStates.delete(file);
+    await sessionJournalWritable(file);
+    await atomicWriteJson(file, payload);
+    sessionJournalStamps.delete(file);
     markPretenderIndexDirty(sid, 'source');
     return {
       ok: true, compacted: true,
@@ -15693,21 +13824,27 @@ function evictSessionBodyStateOverflow(keep) {
     sessionBodyPerfStats.stateEvictions++;
   }
 }
-// 写链内、记录缺失时(被上面淘汰过;或进程重启后没装载就直接存)按盘上的真内容重建记录 —— 与 loadSession 读完交出的
-// 那一份同形。前提:头是 v2、两个正文都读得出且行数与头声明的计数【完全相等】(多出的是未提交尾巴,要 loadSession
-// 截断;少了是坏)。任何一条不成立就不给,调用方照旧全量重写。只在写链里调:此刻没有别的写者,盘上就是已提交的状态。
+// 写链内按提交计数重建记录。历史不完整时仍保留已核对的消息以识别旧副本，历史修复交给 loadSession。
 async function recoverSessionBodyState(id, bp) {
+  const cached = sessionBodyState.get(id);
+  if (cached?.bodiesOk && cached.msg.stamp && cached.prov.stamp) {
+    const [msg, prov] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
+    if (msg === cached.msg.stamp && prov === cached.prov.stamp) return cached;
+  }
   const head = await readSessionHeadResilient(id);
-  if (!head || typeof head !== 'object' || head.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const msg = await readSessionBodyFile(bp.messages);
-  const prov = await readSessionBodyFile(bp.provider);
+  const prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), head?.providerHistoryCount);
+  if (msg?.locked || prov?.locked) WorkDataStore.refuseSealed();
+  if (msg?.unreadable || prov?.unreadable) throw storageFailure('storage.read_failed', msg?.unreadable ? bp.messages : bp.provider);
+  if (head?.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
-  if (!whole(msg, head.messageCount) || !whole(prov, head.providerHistoryCount)) return null;
+  if (!whole(msg, head.messageCount)) return null;
+  if (!whole(prov, head.providerHistoryCount)) return { msg: sessionBodyRecordFromRead(msg, null), prov: null, bodiesOk: false };
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
     prov: sessionBodyRecordFromRead(prov, null, { dangling: danglingTurnState(prov.entries.length, i => prov.entries[i]) }),
-    bodiesOk: true,
+    bodiesOk: cached?.bodiesOk !== false && !prov.absent,   // 待重写只禁用追加，核对过的正文仍可补齐旧副本。
   };
   setSessionBodyState(id, state);
   sessionBodyPerfStats.stateRecoveries++;
@@ -15774,40 +13911,23 @@ async function readSessionBodyFile(p) {
   const stampBefore = sessionBodyStamp(before);
   const stamp = stampBefore && stampBefore === sessionBodyStamp(after) && after.size === BigInt(buf.length) ? stampBefore : null;
   const entries = [], lines = [], lineEndBytes = [];
-  let start = 0; // 已确认好行的字节数(含每行结尾 \n),撕裂截断点
-  const bodyCodec = sessionBodyCodec(p);
-  let bodyCredential = null, encodedLines = 0;
-  try {
-    for (;;) {
-      const nl = buf.indexOf(10, start);
-      if (nl < 0) break;   // 其后若还有字节 = 无 \n 终结的尾行(撕裂)
-      if (nl === start) return { corrupt: true }; // 中间空行 = 坏
-      let line = buf.toString('utf8', start, nl);
-      if (WorkDataRecords.isEncodedLine(line)) {
-        // M3-2c-2: 记录行先解密再参与后续一切判定（行哈希、前缀比较、JSON 解析都用明文）。
-        if (!bodyCodec) return { locked: true, code: 'work_data.body_target_invalid' };
-        try {
-          if (!bodyCredential) bodyCredential = await WorkDataStore.acquireSnapshot(workDataKeys);
-          line = WorkDataRecords.decodeLine(line, bodyCredential.key, {
-            instanceId: bodyCredential.instanceId, sessionId: bodyCodec.sessionId, kind: bodyCodec.kind, ordinal: lines.length,
-          });
-          encodedLines += 1;
-        } catch (error) {
-          // 缺钥/解不开 ≠ 坏文件：既不隔离也不截断，交给 loadSession 如实报错。
-          return { locked: true, code: String((error && error.code) || 'work_data.body_locked') };
-        }
-      }
-      try { entries.push(JSON.parse(line)); }
-      catch { return { corrupt: true }; } // 中间坏行 = 坏
-      lines.push(line);
-      start = nl + 1;
-      lineEndBytes.push(start);
-    }
-    // 撕裂尾行【只报告、不就地截断】:读的这一瞬可能正有 saveSession 在 append(Windows 上并发读能看到写了一半
-    // 的行),在这里截断等于删掉正在落盘的那一行。截断交给 loadSession 在确认「没有写者」之后做。
-    // encoded:盘上至少有一行是封装记录 —— 此时 buf/lineEndBytes 是密文字节，不能再拿去做「逐字节等于 JSON(消息)」的增量戳。
-    return { entries, lines, lineEndBytes, tornAt: start < buf.length ? start : null, stamp, buf, encoded: encodedLines > 0 };
-  } finally { if (bodyCredential) await bodyCredential.release(); }
+  let start = 0, corrupt = false;
+  while (start < buf.length) {
+    const nl = buf.indexOf(10, start);
+    const line = buf.toString('utf8', start, nl < 0 ? buf.length : nl);
+    // 即使前面有坏行或最后少了换行，也要先认出完整的密文行，不能隔离或截断。
+    if (WorkDataRecords.isEncodedLine(line)) return { locked: true, code: 'work_data_store.downgrade_refused' };
+    if (nl < 0) break;
+    try { entries.push(JSON.parse(line)); }
+    catch { corrupt = true; }
+    lines.push(line);
+    start = nl + 1;
+    lineEndBytes.push(start);
+  }
+  if (corrupt) return { corrupt: true };
+  // 撕裂尾行【只报告、不就地截断】:读的这一瞬可能正有 saveSession 在 append(Windows 上并发读能看到写了一半
+  // 的行),在这里截断等于删掉正在落盘的那一行。截断交给 loadSession 在确认「没有写者」之后做。
+  return { entries, lines, lineEndBytes, tornAt: start < buf.length ? start : null, stamp, buf };
 }
 // 正文文件不在盘上(readSessionBodyFile 回 null),而头声明这份正文 0 行 → 它就是空正文,不是「已提交数据丢失」。
 // Claude Code / Kimi Code 线程的 provider 正文永远是 0 字节文件,而复制/备份/同步工具常常跳过 0 字节文件:修前从这样的
@@ -15820,7 +13940,7 @@ async function readSessionBodyFile(p) {
 // 返回 { msg, prov } 或 null(不是这种情形)。
 function sessionShortEnd(msg, prov, head) {
   if (!msg || msg.corrupt || !msg.entries.length && head.messageCount !== 0) return null;
-  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), absent: true };
   return { msg, prov: prov && !prov.corrupt ? prov : empty };
 }
 // 模型那份历史少了结尾:从哪一句起由会话里看得见的话补给它。认的是【问题】(答复在历史里只有最后一步的话,会话里是几步拼起来的,对不上):
@@ -15842,7 +13962,7 @@ function sessionShortHistoryCursor(history, messages) {
 }
 function sessionBodyAbsentAsEmpty(body, count) {
   if (body !== null || count !== 0) return body;
-  return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), absent: true };
 }
 // A witness describes a committed row using its JSON field order and primitive values.
 // Large strings are immutable, so matching the same live row avoids encoding its entire text.
@@ -15938,24 +14058,23 @@ function isStrictSessionBodyPrefix(entries, record) {
 // saveSession 写链内调用（见调用点注释）。只在消息是严格前缀时动手；providerHistory 只在它也是严格前缀
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
-// 盘上正文是现读的、逐行拿原文与记录比(不信文件戳):行数相同且最后一行相同才补。
+// 补齐前核对两份正文，读不到或已变化就停止，避免用旧副本重写或留下只补了一半的副本。
 async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
   const msgRec = state.msg, provRec = state.prov;
+  if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
   if (!isStrictSessionBodyPrefix(messages, msgRec)) return false;
-  const disk = await readSessionBodyFile(bp.messages);
-  if (!disk || disk.corrupt || disk.unreadable || disk.locked || disk.lines.length !== msgRec.count
-    || !sessionBodyLineMatches(msgRec, msgRec.count - 1, disk.lines[msgRec.count - 1])) return false;
-  const addedMessages = disk.entries.length - messages.length;
-  messages.push(...disk.entries.slice(messages.length));
-  let addedProvider = 0;
-  if (isStrictSessionBodyPrefix(providerHistory, provRec)) {
-    const prov = await readSessionBodyFile(bp.provider);
-    if (prov && !prov.corrupt && !prov.unreadable && prov.lines.length === provRec.count) {
-      addedProvider = prov.entries.length - providerHistory.length;
-      providerHistory.push(...prov.entries.slice(providerHistory.length));
-    }
-  }
-  logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages, addedProvider });
+  const tail = async (file, record, from) => {
+    const body = await readSessionBodyFile(file);
+    if (body?.locked) WorkDataStore.refuseSealed();
+    if (!body || body.corrupt || body.unreadable || body.tornAt != null || body.lines.length !== record.count
+      || body.lines.some((line, i) => !sessionBodyLineMatches(record, i, line))) throw storageFailure('storage.read_failed', file);
+    return body.entries.slice(from);
+  };
+  const newer = await tail(bp.messages, msgRec, messages.length);
+  const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
+  messages.push(...newer);
+  if (history.length) providerHistory.push(...history);
+  logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages: newer.length, addedProvider: history.length });
   return true;
 }
 
@@ -15970,47 +14089,8 @@ async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) 
 // child never writes session files), so a process-global write lock is enough to serialize index mutations.
 const SESSION_INDEX_FILE = 'index.json';
 function sessionIndexPath() { return path.join(paths.sessions, SESSION_INDEX_FILE); }
-// These two session artifacts own their serialization. Keep a copied credential for one operation,
-// including an old-revision guard and its replacement; clearing the shared key cannot zero this copy.
-async function sessionArtifactCredential() {
-  const credential = await WorkDataStore.acquireSnapshot();
-  try {
-    const stamp = String(credential.instanceId) + ':' + crypto.createHash('sha256').update(credential.key).digest('hex');
-    return { ...credential, stamp };
-  } catch (error) { await credential.release(); throw error; }
-}
-async function sessionArtifactStamp() {
-  const credential = await sessionArtifactCredential();
-  try { return credential.stamp; }
-  finally { await credential.release(); }
-}
-function sessionArtifactStore(file, scopeId, recordId, validateSealedText, metadata = {}, enabled) {
-  const operate = async (method, text) => {
-    let credential;
-    const resolve = () => credential || (credential = sessionArtifactCredential().then(value => {
-      metadata.authStamp = value.stamp; return value;
-    }));
-    const store = WorkDataStore.createText({
-      file: () => file, purpose: 'session', schema: 1, scopeId, recordId,
-      chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-      keys: { snapshot: async () => {
-        const value = await resolve();
-        return { key: value.key, instanceId: value.instanceId, release: () => {} }; // borrowed from this outer operation
-      }, unlock: async () => (await resolve()).key, instance: async () => (await resolve()).instanceId },
-      enabled: enabled || (() => readConfig().then(config => config.workDataEncryptionV1 === true)),
-      writeJson: atomicWriteJson, validateSealedText,
-    });
-    try { return await store[method](text); }
-    finally { if (credential) await credential.then(value => value.release(), () => {}); }
-  };
-  return Object.freeze({ read: () => operate('read'), write: text => operate('write', text) });
-}
-function sessionIndexStore(metadata = {}) {
-  return sessionArtifactStore(sessionIndexPath(), 'sessions', 'session-index',
-    text => Array.isArray(safeJsonParse(text, null)), metadata);
-}
-// Invalidating a derived cache never needs to erase an unreadable encrypted record. Reads still
-// authenticate it before honoring this flag; only a successful rebuild clears the invalidation.
+const sessionIndexStore = () => WorkDataStore.createText({ file: sessionIndexPath, passReadError: true, writeJson: atomicWriteJson });
+// Only a successful rebuild clears the invalidation.
 let sessionIndexInvalidated = false, sessionIndexInvalidationSeq = 0;
 
 // 第70波(EC-E):会话类型显式标识 —— 'quick_ask'(纯问答,默认) | 'mission'(任务会话,mission start 时显式翻转,
@@ -16204,18 +14284,18 @@ function sortSessionMetas(arr) {
 // Read the index array, or null when missing/corrupt/not-an-array (caller falls back to a full scan).
 async function readSessionIndex() {
   try {
-    const before = await sessionIndexFileStamp(), metadata = {};
-    const raw = await sessionIndexStore(metadata).read();
+    const before = await sessionIndexFileStamp();
+    const raw = await sessionIndexStore().read();
     const arr = safeJsonParse(raw, null);
     const after = await sessionIndexFileStamp();
-    sessionIndexPlainSourceStamp = !metadata.authStamp && Array.isArray(arr) && before && before === after ? before : null;
+    sessionIndexPlainSourceStamp = Array.isArray(arr) && before && before === after ? before : null;
     return !sessionIndexInvalidated && Array.isArray(arr) ? arr : null;
   } catch (error) {
     sessionIndexPlainSourceStamp = null;
     if (sessionHeadIsWorkDataError(error)) {
       sessionIndexMemo = null;
       if (!await sealedFileOnly(error)) throw error;
-      // 明文数据里的密文索引:它只是缓存,没有钥匙永远读不开,而写侧不许盖掉密文 —— 留着就每次列表都整盘重扫。
+      // 明文数据里的密文索引:它只是缓存,永远读不开,而写侧不许盖掉密文 —— 留着就每次列表都整盘重扫。
       await fsp.unlink(sessionIndexPath()).catch(() => {});
     }
     return null;
@@ -16228,8 +14308,8 @@ async function readSessionIndex() {
 // listSessions 重建覆盖/flushSessionIndexSync 写过/文件不在)一律作废镜像走原来的读盘路径。戳 = 路径 + size + mtimeNs + ino
 // (写入是 tmp + rename,每次换 inode)。只有 flushSessionIndex 那一处产生镜像;所有别的写口都不给 map → 镜像作废。
 // 镜像只在 withSessionIndexLock 里读写(与索引写同一把锁),无并发。
-let sessionIndexMemo = null;   // { stamp, map, authStamp }
-let sessionIndexPlainSourceStamp = null; // proof from a parsed plaintext array, never from decrypted text
+let sessionIndexMemo = null;   // { stamp, map }
+let sessionIndexPlainSourceStamp = null; // the file with this stamp was read or written here and is an ordinary array
 async function sessionIndexFileStamp() {
   try {
     const st = await fsp.stat(sessionIndexPath(), { bigint: true });
@@ -16240,28 +14320,25 @@ async function sessionIndexFileStamp() {
 // 第二参 map(可选)= 这份 entries 对应的合并结果,给了就登记成内存镜像(见 sessionIndexMemo)。
 async function writeSessionIndex(entries, map = null) {
   sessionIndexMemo = null;   // 写之前先作废:写到一半失败/被别的写口接着覆盖,镜像都不该再被信
-  const invalidationSeq = sessionIndexInvalidationSeq, metadata = {};
+  const invalidationSeq = sessionIndexInvalidationSeq;
   await fsp.mkdir(paths.sessions, { recursive: true });
   const text = JSON.stringify(entries, null, 2);
-  let plainAllowed = false;
-  try { plainAllowed = (await readConfig({ cliPaths: 'provisional' })).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
-  // OFF's existing memo contract avoids rereading an already-proven ordinary array on every 200ms
-  // flush. Its complete file stamp must still match now; encrypted/decrypted records never get this
-  // proof. Any replacement, mode change or unknown state goes through the store's full old guard.
-  if (plainAllowed && sessionIndexPlainSourceStamp && sessionIndexPlainSourceStamp === await sessionIndexFileStamp()) {
+  // Skip the repeated read on a flush if the index is still the same plain array.
+  // Any other file goes through the store's full look at what it replaces.
+  if (sessionIndexPlainSourceStamp && sessionIndexPlainSourceStamp === await sessionIndexFileStamp()) {
     await atomicWriteJson(sessionIndexPath(), text);
-  } else await sessionIndexStore(metadata).write(text);
+  } else await sessionIndexStore().write(text);
   if (invalidationSeq === sessionIndexInvalidationSeq) sessionIndexInvalidated = false;
   const stamp = await sessionIndexFileStamp();
-  sessionIndexPlainSourceStamp = metadata.authStamp ? null : stamp;
+  sessionIndexPlainSourceStamp = stamp;
   if (map && !sessionIndexInvalidated) {
-    if (stamp) sessionIndexMemo = { stamp, map, authStamp: metadata.authStamp || '' };
+    if (stamp) sessionIndexMemo = { stamp, map };
   }
 }
 async function invalidateSessionIndexNow() {
   sessionIndexMemo = null; sessionIndexPlainSourceStamp = null; sessionIndexInvalidated = true; sessionIndexInvalidationSeq++;
   // Keep the original physical invalidation for recognizable plaintext arrays. Unknown/marker-shaped
-  // data stay in place until a later authenticated rebuild replaces them. Boot remains available.
+  // data stay in place. Boot remains available.
   try {
     const handle = await fsp.open(sessionIndexPath(), 'r');
     let ordinaryArray;
@@ -16375,8 +14452,7 @@ async function flushSessionIndex() {
         // 镜像命中(文件戳与我们上次写完时一致)就不读盘不解析,直接在镜像 map 上合并;否则走原来的读盘路径。
         const stamp = await sessionIndexFileStamp();
         let map = null;
-        if (!sessionIndexInvalidated && stamp && sessionIndexMemo && sessionIndexMemo.stamp === stamp
-          && (!sessionIndexMemo.authStamp || sessionIndexMemo.authStamp === await sessionArtifactStamp())) map = sessionIndexMemo.map;
+        if (!sessionIndexInvalidated && stamp && sessionIndexMemo && sessionIndexMemo.stamp === stamp) map = sessionIndexMemo.map;
         else {
           sessionIndexMemo = null;
           const index = await readSessionIndex();
@@ -16424,13 +14500,10 @@ function overlayUnflushedSessionIndex(map) {
 function flushSessionIndexSync() {
   try {
     if (!pendingSessionIndex.size && !inflightSessionIndex.size) return;
-    if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode?.(false)) return;
-    // The exit hook cannot await DPAPI or the asynchronous chunk codec. Sealed/ON caches keep their
-    // last complete bytes; boot's logical invalidation rebuilds from authoritative session heads.
-    // Do not emit a new plaintext index during an opt-in or unknown configuration state.
+    // With damaged or missing settings, rebuild the list from the chats at startup.
     try {
       const config = safeJsonParse(fs.readFileSync(paths.config, 'utf8'), null);
-      if (!config || typeof config !== 'object' || Array.isArray(config) || (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(config.workDataEncryptionV1) : config.workDataEncryptionV1 === true)) return;
+      if (!config || typeof config !== 'object' || Array.isArray(config)) return;
     } catch (error) { if (!error || error.code !== 'ENOENT' || fs.existsSync(paths.config + '.prev')) return; }
     let index = null;
     try { const arr = safeJsonParse(fs.readFileSync(sessionIndexPath(), 'utf8'), null); index = Array.isArray(arr) ? arr : null; } catch { index = null; }
@@ -16479,12 +14552,10 @@ async function noteSessionIndexBadHead(id) {
   try {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
-    // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
-    let lasts = Infinity;
-    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; lasts = sealedNoteLasts(error); return ''; });
-    if (!lasts || parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件、或钥匙只是这一次没答应:不记
+    // 明文数据里的密文头读不开,也算一种坏头。
+    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; return ''; });
+    if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
-    if (lasts !== Infinity) setTimeout(() => sessionIndexKnownBadHeads.delete(id), lasts).unref();   // 到点再试一次
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
 }
 // 快路径用:返回「应当与索引 id 集对得上」的磁盘 id 集 = 磁盘 id 集扣掉仍然有效的已知坏头。
@@ -18874,8 +16945,7 @@ function sessionProviderHistoryLength(session) {
   if (omitted) return omitted.count;
   return session && Array.isArray(session.providerHistory) ? session.providerHistory.length : 0;
 }
-// Read only complete rows at the end of a healthy committed session. The record counts
-// supply the physical ordinals for sealed rows. Authentication errors remain visible.
+// Read only complete rows at the end of a healthy committed session. Refuse encrypted rows.
 async function readCommittedSessionMessageTail(id, maxBytes) {
   const seq = sessionDiskWriteSeqOf(id);
   const head = await readSessionRouteHead(id);
@@ -18893,24 +16963,16 @@ async function readCommittedSessionMessageTail(id, maxBytes) {
   const lines = tail.buf.toString('utf8', start, tail.bytesRead).split('\n');
   lines.pop(); // final LF
   if (lines.length > state.msg.count || (complete && lines.length !== state.msg.count)) return null;
-  let credential;
   try {
     const messages = [];
-    for (let i = 0; i < lines.length; i++) {
-      let line = lines[i];
-      if (WorkDataRecords.isEncodedLine(line)) {
-        credential ||= await WorkDataStore.acquireSnapshot(workDataKeys);
-        line = WorkDataRecords.decodeLine(line, credential.key, {
-          instanceId: credential.instanceId, sessionId: id, kind: 'messages', ordinal: state.msg.count - lines.length + i,
-        });
-      }
+    for (const line of lines) {
+      if (WorkDataRecords.isEncodedLine(line)) WorkDataStore.refuseSealed();
       messages.push(JSON.parse(line));
     }
     if (await sessionBodyFileStamp(files.messages) !== state.msg.stamp || sessionDiskWriteSeqOf(id) !== seq ||
         sessionWriteChains.has(id) || sessionBodyState.get(id) !== state) return null;
     return { head, messages, complete };
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
-  finally { if (credential) await credential.release(); }
 }
 async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead) {
   const state = sessionBodyState.get(id);
@@ -18927,7 +16989,7 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   // 与完整装载同样把读到的 messages 正文交给状态表(同一拍、同一个「没有写者」判据)。
   const msgRec = sessionBodyRecordFromRead(msg, cur.msg);
   setSessionBodyState(id, { msg: msgRec, prov: provRec, bodiesOk: true });
-  const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
+  const body = msgRec.canonical ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
 // loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
@@ -18980,18 +17042,15 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     let prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
     // hunt2-P3:正文【在但读不出来】(重试过仍被锁/句柄耗尽)不是「正文丢了」—— 下面的判据会把它当缺失,
     // 走 v1bak 回退或整条隔离成 .corrupt。这一趟诚实地不给结果,盘上什么都不动,下次读自然恢复。
-    const unreadable = b => !!(b && b.unreadable);
-    if (unreadable(msg) || unreadable(prov)) {
-      logEvent({ kind: 'session_body_unreadable', sessionId: id, code: String((unreadable(msg) ? msg : prov).code || '') });
-      return null;
-    }
-    // M3-2c-2: 加密正文解不开（缺钥/认证失败）= 如实报错。绝不能落到 bodyBad() 那条隔离路径 ——
-    // 那会把正文与头一起改名 .corrupt，密钥回来也读不回来。
-    if ((msg && msg.locked) || (prov && prov.locked)) {
-      const code = String((msg && msg.locked ? msg.code : prov.code) || 'work_data.body_locked');
-      logEvent({ kind: 'session_body_locked', sessionId: id, code });
-      throw Object.assign(new Error('session body is encrypted and cannot be opened'), { code: 'work_data.body_locked', apiCode: code, statusCode: 503 });
-    }
+    const unreadable = body => {
+      if (body?.locked) {
+        logEvent({ kind: 'session_body_locked', sessionId: id, code: body.code });
+        throw Object.assign(new Error('session body is encrypted and cannot be opened'), { code: 'work_data.body_locked', apiCode: body.code, statusCode: 503 });
+      }
+      if (body?.unreadable) logEvent({ kind: 'session_body_unreadable', sessionId: id, code: body.code });
+      return body?.unreadable;
+    };
+    if (unreadable(msg) || unreadable(prov)) return null;
     // 头是提交点:正文行数【少于】头声明 = 已提交数据丢失,与 corrupt 同级;【多于】头声明 = 崩溃于
     // 「append 完成、头写未完成」之间,多余行是未提交尾巴,物理截断(见下),不算损坏。
     const shortOf = (body, count) => Number.isInteger(count) && body && !body.corrupt && body.entries.length < count;
@@ -19035,6 +17094,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     const hasPrev = await fsp.stat(pm).then(() => true).catch(() => false)
       && await fsp.stat(pp).then(() => true).catch(() => false);
     if (hasPrev && (bodyBad() || countsDiffer())) {
+      if (unreadable(await readSessionBodyFile(pm)) || unreadable(await readSessionBodyFile(pp))) return null;
       dropSessionBodyState(id);
       await fsp.rename(pm, bp.messages).catch(() => {});
       await fsp.rename(pp, bp.provider).catch(() => {});
@@ -19182,21 +17242,20 @@ function sessionV1BackupShape(value, id) {
     && (value.id == null || value.id === id) && Array.isArray(value.messages)
     && (value.providerHistory == null || Array.isArray(value.providerHistory));
 }
-function sessionV1BackupStore(id, file = sessionV1BackupPath(id), metadata = {}, enabled) {
+function sessionV1BackupStore(id) {
   assertSessionIdForPath(id);
-  return sessionArtifactStore(file, id, 'session-v1-backup',
-    text => sessionV1BackupShape(safeJsonParse(text, null), id), metadata, enabled);
+  return WorkDataStore.createText({ file: () => sessionV1BackupPath(id), passReadError: true, writeJson: atomicWriteJson });
 }
 async function readSessionV1BackupRecord(id) {
   try {
     const file = sessionV1BackupPath(id), before = await fsp.stat(file, { bigint: true });
-    const metadata = {}, text = await sessionV1BackupStore(id, file, metadata).read();
+    const text = await sessionV1BackupStore(id).read();
     const after = await fsp.stat(file, { bigint: true });
     const stamp = `${after.size}|${after.mtimeNs}|${after.ctimeNs}|${after.ino}`;
     if (`${before.size}|${before.mtimeNs}|${before.ctimeNs}|${before.ino}` !== stamp) {
       throw Object.assign(new Error('session backup changed during read'), { code: 'EBUSY' });
     }
-    return { text, stamp, authStamp: metadata.authStamp || '' };
+    return { text, stamp };
   } catch (error) {
     if (sessionHeadIsWorkDataError(error)) throw error;
     return error && error.code === 'ENOENT' ? null : { unreadable: true, error };
@@ -19205,58 +17264,29 @@ async function readSessionV1BackupRecord(id) {
 async function retireSessionV1Backup(id, record) {
   if (!record || record.unreadable) return; // A locked/unreadable legacy backup is retained, never guessed to be disposable.
   try {
-    if (record.authStamp && record.authStamp !== await sessionArtifactStamp()) throw Object.assign(new Error('work_data.authenticate_failed'), { code: 'work_data.authenticate_failed', statusCode: 503 });
     const file = sessionV1BackupPath(id), current = await fsp.stat(file, { bigint: true });
     if (`${current.size}|${current.mtimeNs}|${current.ctimeNs}|${current.ino}` !== record.stamp) return;
     // Windows can retain this entire stamp across an in-place edit. It is only a
-    // cheap change guard: authenticate the current backup and compare its verified
+    // cheap change guard: read the current backup and compare its
     // contents before retiring it. The final stat is not a cross-process CAS.
     const verified = await readSessionV1BackupRecord(id);
-    if (!verified || verified.unreadable || verified.text !== record.text || verified.stamp !== record.stamp
-      || verified.authStamp !== (record.authStamp || '')) return;
+    if (!verified || verified.unreadable || verified.text !== record.text || verified.stamp !== record.stamp) return;
     const final = await fsp.stat(file, { bigint: true });
     if (`${final.size}|${final.mtimeNs}|${final.ctimeNs}|${final.ino}` === verified.stamp) await fsp.unlink(file);
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* Successful v2 authority remains usable if retirement is temporarily locked. */ }
 }
 async function ensureSessionV1Backup(id) {
-  const sealing = (await readConfig()).workDataEncryptionV1 === true;
   const existing = await readSessionV1BackupRecord(id);
-  if (existing && existing.unreadable) { if (sealing) throw existing.error; return; }
-  if (existing) {
-    const whole = sessionV1BackupShape(safeJsonParse(existing.text, null), id);
-    if (sealing) {
-      if (!whole) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
-      const credential = await sessionArtifactCredential(); await credential.release();
-    }
-    if (whole || sealing) return; // The pristine backup is immutable, including an old plaintext migration artifact.
-  }
-  if (!sealing) {
-    // OFF keeps the exact source bytes. A sealed legacy head cannot be copied as a
-    // differently-bound backup or silently downgraded to plaintext without an explicit migration.
-    // 先写到旁边再改名:修前直接往最终的名字上拷,拷到一半进程没了,下一次启动就把那半份当成完整的备份。
-    // 那样留下的半份(existing 在、却不是一份完整的旧会话),趁旧文件还在,在这里重做。
-    try {
-      const raw = await fsp.readFile(sessionPath(id), 'utf8'), parsed = safeJsonParse(raw, null);
-      if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', statusCode: 503 });
-      if (existing && !sessionV1BackupShape(parsed, id)) return;
-      await atomicWriteJson(sessionV1BackupPath(id), raw);
-    } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
-    return;
-  }
-  const source = await readSessionHeadText(id);
-  if (!sessionV1BackupShape(safeJsonParse(source, null), id)) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
-  // Seal into a private staging file, then publish with an exclusive hard link. Never expose a
-  // partially-written backup or replace the pristine recovery revision after a crash/retry.
-  const target = sessionV1BackupPath(id), staged = target + '.' + process.pid + '.' + crypto.randomBytes(8).toString('hex') + '.sealed-stage';
+  if (existing && (existing.unreadable || sessionV1BackupShape(safeJsonParse(existing.text, null), id))) return; // The pristine backup is immutable.
+  // The exact source bytes. Skip encrypted heads.
+  // 先写到旁边再改名:修前直接往最终的名字上拷,拷到一半进程没了,下一次启动就把那半份当成完整的备份。
+  // 那样留下的半份(existing 在、却不是一份完整的旧会话),趁旧文件还在,在这里重做。
   try {
-    await sessionV1BackupStore(id, staged, {}, () => true).write(source);
-    try { await fsp.link(staged, target); }
-    catch (error) {
-      if (!error || error.code !== 'EEXIST') throw error;
-      const winner = await sessionV1BackupStore(id).read();
-      if (!sessionV1BackupShape(safeJsonParse(winner, null), id)) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
-    }
-  } finally { await fsp.unlink(staged).catch(() => {}); }
+    const raw = await fsp.readFile(sessionPath(id), 'utf8'), parsed = safeJsonParse(raw, null);
+    if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', statusCode: 503 });
+    if (existing && !sessionV1BackupShape(parsed, id)) return;
+    await atomicWriteJson(sessionV1BackupPath(id), raw);
+  } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
 }
 // ── 头没了、话还在 ──────────────────────────────────────────────────────────────────────────
 // 头(小)和正文(大)是两份文件。断电后头整份是 0、只剩前半截、被别的程序写坏时,说过的话一句没少,修前这条会话却从列表里
@@ -19324,7 +17354,7 @@ function rebuildSessionHead(id) {
     if (present !== undefined) await keepDamagedCopy(file);
     dropSessionBodyState(id); bumpSessionDiskWriteSeq(id);
     if (said.tornAt != null) await fsp.truncate(bp.messages, said.tornAt);
-    if (!noted) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, [JSON.stringify(note)], said.entries.length));
+    if (!noted) await fsp.appendFile(bp.messages, sessionBodyText([JSON.stringify(note)]));
     if (told && told.corrupt) { await keepDamagedCopy(bp.provider); await fsp.unlink(bp.provider); }
     delete head.messages; delete head.providerHistory;
     Object.assign(head, { storageVersion: SESSION_STORAGE_VERSION, messageCount: said.entries.length + (noted ? 0 : 1), providerHistoryCount: whole ? told.entries.length : 0 });
@@ -19429,10 +17459,8 @@ async function refuseSealedSessionHead(file) {
     if (!await WorkDataStore.hasContainerMarker(file)) return;
     const head = safeJsonParse((await fsp.readFile(file, 'utf8')).replace(/^\uFEFF+/, ''), null);
     if (head && !Object.hasOwn(head, 'workData')) return;
-  } catch { return; }
-  const observed = (await readConfig().catch(() => null))?.workDataEncryptionV1;
-  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(observed) : observed === true) return;   // 数据本身还开着加密:照旧由写头那一步封装
-  throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
+  } catch (error) { if (error.code === 'ENOENT') return; throw storageFailure('storage.read_failed', file, error); }
+  WorkDataStore.refuseSealed();
 }
 async function saveSession(session, opts) {
   ThreadWorkspace.noteHead(session);
@@ -19502,10 +17530,11 @@ async function saveSession(session, opts) {
   // 按 saveAgentRun 同款 per-id 写链串行化:链内按提交顺序落盘,窗口归零;链错误吞掉(下一写自愈)。
   // v2:整个「正文 append/重写 + 头写」都在链内 —— 进程内状态表与磁盘正文的一致性靠同一条链保证。
   const prevWrite = sessionWriteChains.get(id) || Promise.resolve();
+  let headChecked = false;
   const writeSessionToDisk = async () => {
-    // 头还是 3.1 存的密文:写头那一步会拒绝,可正文排在它前面,那时已经改写了。所以先看头,拒绝就一个字节都不动。
-    // 本进程写成过一次的头不必再看;看不了(被占着)照旧往下走,写头那一步自己会说。
-    if (!sessionBodyState.get(id)?.headWritten) await refuseSealedSessionHead(finalPath);
+    // 打开后也可能换过文件。写正文前先看头，读不了就不动正文。
+    await refuseSealedSessionHead(finalPath);
+    headChecked = true;
     // 122-§2.4:链内落盘前合并 mission(见本函数头注与 mergeMissionBeforeSave)。只读【头文件】就够 ——
     // mission/kind 都在头上;读不到/解析不了(首存、损坏)一律当「磁盘没有账本」,与不传旗子逐字节等价。
     if (opts && opts.mergeMissionFromDisk) {
@@ -19528,39 +17557,24 @@ async function saveSession(session, opts) {
       await ensureSessionV1Backup(id);
       session.__v1bakPending = false;
     }
-    // 记录缺失(条目上限淘汰过 / 重启后没装载就存)→ 先按盘上已提交的内容重建,旧副本补齐与快路径照常可用。
-    const state = sessionBodyState.get(id) || await recoverSessionBodyState(id, bp);
+    const state = await recoverSessionBodyState(id, bp);
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
-    if (state && state.bodiesOk && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory)) {
+    if (state && !rewindBump && !(opts && opts.shrinkBody) && await rebaseStaleSessionBody(id, bp, state, messages, providerHistory)) {
       payload = buildHeadPayload();
       metaSnapshot = sessionMeta(session);
     }
     const msgPlan = state && state.bodiesOk ? planSessionBodyAppend(messages, state.msg) : null;
     const provPlan = state && state.bodiesOk ? planSessionBodyAppend(providerHistory, state.prov) : null;
-    // M3-2c-2: sealed body records carry their physical line ordinal. Before taking the append fast
-    // path we must prove the file on disk is still the one the in-memory record describes (another
-    // instance on the same data root, or an external tool, may have appended). A stamp mismatch just
-    // falls back to the slow path, which rewrites and renumbers everything.
     if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
       provPlan.nextRecord.dangling = danglingTurnState(providerHistory.length, i => providerHistory[i]);
     }
-    let appendStampsOk = true;
-    if (msgPlan && provPlan && (msgPlan.appendLines.length || provPlan.appendLines.length)) {
-      const observed = (await readConfig().catch(() => null))?.workDataEncryptionV1;
-      const sealing = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(observed) : observed === true;
-      if (sealing) {
-        const [msgStampNow, provStampNow] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
-        appendStampsOk = (!state.msg.stamp || msgStampNow === state.msg.stamp)
-          && (!state.prov.stamp || provStampNow === state.prov.stamp);
-      }
-    }
     let msgRecord, provRecord;
-    if (msgPlan && provPlan && appendStampsOk) {
+    if (msgPlan && provPlan) {
       // 快路径:只 append 增量行(0 增量 = 不动正文文件,仅更新头)。
-      if (msgPlan.appendLines.length) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, msgPlan.appendLines, state.msg.count), 'utf8');
-      if (provPlan.appendLines.length) await fsp.appendFile(bp.provider, await sessionBodyWriteText(bp.provider, provPlan.appendLines, state.prov.count), 'utf8');
+      if (msgPlan.appendLines.length) await fsp.appendFile(bp.messages, sessionBodyText(msgPlan.appendLines), 'utf8');
+      if (provPlan.appendLines.length) await fsp.appendFile(bp.provider, sessionBodyText(provPlan.appendLines), 'utf8');
       msgRecord = msgPlan.nextRecord;
       provRecord = provPlan.nextRecord;
     } else {
@@ -19593,8 +17607,8 @@ async function saveSession(session, opts) {
         }
       }
       try {
-        await atomicWriteJson(bp.messages, await sessionBodyWriteText(bp.messages, msgSer, 0));
-        await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));
+        await atomicWriteJson(bp.messages, sessionBodyText(msgSer));
+        await atomicWriteJson(bp.provider, sessionBodyText(provSer));
       } catch (werr) {
         // 进程内写失败(非崩溃)→ 立即回滚快照,磁盘回到重写前的一致态;bodiesOk=false 由外层标。
         await fsp.rename(bp.messages + '.prevbody', bp.messages).catch(() => {});
@@ -19614,7 +17628,7 @@ async function saveSession(session, opts) {
     const [msgStamp, provStamp] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
     msgRecord.stamp = msgStamp;
     provRecord.stamp = provStamp;
-    setSessionBodyState(id, { msg: msgRecord, prov: provRecord, bodiesOk: true, headWritten: true });
+    setSessionBodyState(id, { msg: msgRecord, prov: provRecord, bodiesOk: true });
   };
   const thisWrite = prevWrite.catch(() => {}).then(async () => {
     // Compare the caller's captured owner inside the write chain: two admitted drivers can have
@@ -19668,6 +17682,8 @@ async function saveSession(session, opts) {
     bumpSessionDiskWriteSeq(id);
     try { await writeSessionToDisk(); }
     catch (werr) {
+      // 头检查失败时正文未动，重试仍要靠原记录补齐旧副本。此后的写失败才要求全量重写。
+      if (headChecked) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
       // 撤回那一存自己没落上:盘上仍是旧代数,把水位退回去(只退自己抬的那一格;期间又有更新的撤回
       // 抬过就不动)。在链内退、先于这条链 reject —— 等这条链的 loadSession 自愈醒来时水位已经对了。
       if (rewindBump && sessionRewindGenHighWater.get(id) === rewindBump.gen) {
@@ -19681,12 +17697,6 @@ async function saveSession(session, opts) {
   sessionWriteChains.set(id, thisWrite);
   let dropped = null;
   try { dropped = await thisWrite; }
-  catch (e) {
-    // 正文/头任何一步失败:标 bodiesOk=false(下次 save 全量重写自愈),再把错误抛给调用方(与旧语义一致:
-    // save 失败对调用方可见,回合层自会 .catch)。
-    setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
-    throw e;
-  }
   finally { if (sessionWriteChains.get(id) === thisWrite) sessionWriteChains.delete(id); }
   if (dropped) {
     // 107-F7b:被闸丢掉的写。默认静默(日志已落):垂死回合的收尾存、它的中途存都走这里,它们本来就该丢。
@@ -20057,79 +18067,35 @@ function journalArtifactFailure(suffix) {
     code: 'work_data.journal_' + suffix, apiCode: 'work_data.journal_' + suffix, statusCode: 503,
   });
 }
-// Caller-owned operations can cover an entire rollback preflight/restore/index
-// transaction. Individual read-only consumers simply use each store's own scope.
-async function withJournalArtifactOperation(work, supplied = null) {
-  if (supplied) return work(supplied);
-  const config = await readConfig();
-  let pending = null, failed = false;
-  const credential = () => pending || (pending = WorkDataStore.acquireSnapshot());
-  const operation = {
-    enabled: config.workDataEncryptionV1 === true, credential,
-    keys: { snapshot: async () => {
-      const lease = await credential();
-      return { key: lease.key, instanceId: lease.instanceId, release: () => {} };
-    } },
-  };
-  try { return await work(operation); }
-  catch (error) { failed = true; throw error; }
-  finally {
-    let lease;
-    try { if (pending) lease = await pending; } catch { /* the original acquisition failure wins */ }
-    if (lease) {
-      try { await lease.release(); }
-      catch (error) { if (!failed) throw error; }
-    }
-  }
-}
-function journalJsonStore(sessionId, kind, operation = null, metadata = {}, directory = null) {
+function journalJsonStore(sessionId, kind) {
   const sid = assertSessionIdForPath(sessionId);
-  const activeFile = kind === 'index' ? journalIndexPath(sid)
+  const file = kind === 'index' ? journalIndexPath(sid)
     : kind === 'reverts' ? journalRevertLogPath(sid) : (() => { throw journalArtifactFailure('kind'); })();
-  const file = directory === null ? activeFile : path.join(directory, path.basename(activeFile));
   return WorkDataStore.createText({
-    file: () => file, purpose: 'session', schema: 1,
-    scopeId: sid, recordId: kind === 'index' ? 'journal-index' : 'journal-reverts',
-    keys: operation ? operation.keys : WorkDataStore.requireKeys(),
-    chunked: true, maxPlaintextBytes: JOURNAL_ARTIFACT_ENGINEERING_BYTES,
-    enabled: operation ? () => operation.enabled : () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: kind === 'index' ? 0 : 3 }),
-    validateSealedText: plainText => {
-    metadata.sealed = true;
-    const value = safeJsonParse(plainText, null);
-    return kind === 'index' ? Array.isArray(value)
-      : !!value && typeof value === 'object' && !Array.isArray(value) && value.schema === 1 && Array.isArray(value.items);
-    },
-  });
+    file: () => file, passReadError: true, writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: kind === 'index' ? 0 : 3 }) });
 }
 function journalGzipIdentity(sessionId, name) {
   const sid = assertSessionIdForPath(sessionId), base = String(name || '');
   if (!/^(?:\d+-\d+\.gz|history-\d+(?:-[a-f0-9]{16})?\.json\.gz)$/.test(base)) throw journalArtifactFailure('snapshot_name');
   return { sid, base, file: path.join(journalDir(sid), base), history: base.startsWith('history-') };
 }
-function journalGzipStore(sessionId, name, metadata = {}, operation = null, directory = null) {
+function journalGzipStore(sessionId, name, metadata = {}) {
   const identity = journalGzipIdentity(sessionId, name);
   return WorkDataStore.createBinary({
-    file: () => directory === null ? identity.file : path.join(directory, identity.base), purpose: 'session', schema: 1,
-    scopeId: identity.sid, recordId: identity.base,
-    keys: operation ? operation.keys : WorkDataStore.requireKeys(), chunked: true,
+    file: () => identity.file, passReadError: true,
     maxBinaryBytes: metadata.maxCompressedBytes || JOURNAL_ARTIFACT_ENGINEERING_BYTES,
-    maxPlaintextBytes: metadata.maxCompressedBytes ? Math.ceil(metadata.maxCompressedBytes*4/3)+4096 : JOURNAL_ARTIFACT_ENGINEERING_BYTES,
     ...(metadata.maxCompressedBytes?{legacyReadLimit:metadata.maxCompressedBytes}:{}),
-    enabled: operation ? () => operation.enabled : () => readConfig().then(config => config.workDataEncryptionV1 === true),
     // Existing index writer is fail-fast across processes. All gzip publications
     // finish before the matching index commit and use the same no-retry policy.
     writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: 0 }),
-    validateLegacyBinary(bytes, context = { sealed: true, enabled: true }) {
-      // Ordinary old history had no per-record cap. Only ON preparation/sealed
-      // records acquire the new representation's engineering ceiling.
-      const bounded = !identity.history || context.sealed || context.enabled || Number.isSafeInteger(metadata.maxDecodedBytes);
+    validateLegacyBinary(bytes) {
+      // Ordinary old history had no per-record cap.
+      const bounded = !identity.history || Number.isSafeInteger(metadata.maxDecodedBytes);
       const options = bounded ? { maxOutputLength: identity.history ? Math.min(JOURNAL_ARTIFACT_ENGINEERING_BYTES,metadata.maxDecodedBytes||JOURNAL_ARTIFACT_ENGINEERING_BYTES) : JOURNAL_MAX_BEFORE_BYTES } : {};
       const decoded = zlib.gunzipSync(bytes, options);
       // Capture for this facade only, allowing callers to use the completed decode
       // rather than decompressing a large carrier a second time.
       metadata.decoded = decoded;
-      metadata.sealed = context.sealed;
       if (identity.history) {
         try {
         const raw = decoded.toString('utf8');
@@ -20149,76 +18115,47 @@ function journalGzipStore(sessionId, name, metadata = {}, operation = null, dire
     },
   });
 }
-async function journalReadBefore(sessionId, turnSeq, entrySeq, operation = null) {
+async function journalReadBefore(sessionId, turnSeq, entrySeq) {
   if (!Number.isSafeInteger(Number(turnSeq)) || Number(turnSeq) < 0
       || !Number.isSafeInteger(Number(entrySeq)) || Number(entrySeq) < 0) throw journalArtifactFailure('snapshot_name');
   const metadata = {};
-  await journalGzipStore(sessionId, `${Number(turnSeq)}-${Number(entrySeq)}.gz`, metadata, operation).read();
+  await journalGzipStore(sessionId, `${Number(turnSeq)}-${Number(entrySeq)}.gz`, metadata).read();
   return metadata.decoded;
 }
-async function journalWriteBefore(sessionId, turnSeq, entrySeq, bytes, operation = null) {
+async function journalWriteBefore(sessionId, turnSeq, entrySeq, bytes) {
   const gz = zlib.gzipSync(bytes);
   const identity = journalGzipIdentity(sessionId, `${turnSeq}-${entrySeq}.gz`);
   const beforeSize = await fsp.stat(identity.file).then(stat => stat.size).catch(() => 0);
-  await journalGzipStore(sessionId, identity.base, {}, operation).write(gz);
+  await journalGzipStore(sessionId, identity.base).write(gz);
   const afterSize = (await fsp.stat(identity.file)).size;
   journalBytesAdjust(afterSize - beforeSize);
 }
-async function journalReadHistory(sessionId, name, operation = null, options = null) {
+async function journalReadHistory(sessionId, name, options = null) {
   const metadata = {};
   for(const key of ['maxDecodedBytes','maxCompressedBytes'])if(options?.[key]!==undefined){if(!Number.isSafeInteger(options[key])||options[key]<1||options[key]>JOURNAL_ARTIFACT_ENGINEERING_BYTES)throw journalArtifactFailure('history_limit');metadata[key]=options[key];}
-  await journalGzipStore(sessionId, name, metadata, operation).read();
+  await journalGzipStore(sessionId, name, metadata).read();
   return metadata.history;
 }
 
-// Side-effect preflight is intentionally separate from normal UI reads: a sealed
-// record can be read after OFF, but a rollback must not mutate the workspace and
-// only then discover that writing its encrypted index is forbidden.
-// A single outer B snapshot covers preflight/read/restore/index transaction. This
-// is operation consistency, not a cross-process atomic rotation claim.
-async function journalAssertWritable(sessionId, kinds, operation) {
-  if (operation.enabled) {
-    await operation.credential();
-  } else {
-    for (const kind of kinds) {
-      const metadata = {};
-      // The sealed-only callback is reached after the real reader has parsed and
-      // authenticated its container, including escaped JSON keys and chunked
-      // headers. A literal marker regexp cannot establish this write permission.
-      const store = kind === 'head' ? WorkDataStore.createText({
-        file: () => sessionPath(sessionId), purpose: 'session', schema: SESSION_HEAD_ADAPTER_SCHEMA,
-        scopeId: 'sessions', recordId: String(sessionId), keys: operation.keys,
-        enabled: () => operation.enabled, writeJson: atomicWriteJson,
-        validateSealedText: () => { metadata.sealed = true; return true; },
-      }) : journalJsonStore(sessionId, kind, operation, metadata);
-      try { await store.read(); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      if (metadata.sealed) throw journalArtifactFailure('downgrade_refused');
-    }
+// Check all required files before changing the workspace or chat. An encrypted file,
+// or a file that is held, stops the whole thing here (the ordinary readers below take a damaged index for an empty one).
+async function journalAssertWritable(sessionId, kinds) {
+  for (const kind of kinds) {
+    try { await (kind === 'head' ? sessionHeadStore(sessionId) : journalJsonStore(sessionId, kind)).read(); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
 }
-function journalPreflightIndex(index, operation) {
-  // Every remaining index is a subset of this parsed array. Bounding the complete
-  // current compact representation before destructive work is conservative, and
-  // prevents a new deterministic encoding failure after deleting/restoring files.
-  if (operation.enabled && Buffer.byteLength(JSON.stringify(index), 'utf8') > JOURNAL_ARTIFACT_ENGINEERING_BYTES) {
-    throw journalArtifactFailure('index_limit');
-  }
-}
-async function journalPreflightMutation(sessionId, index, targets, operation) {
-  await journalRevertLogRead(sessionId, operation); // never silently erase pending sealed notices
-  await journalAssertWritable(sessionId, ['index', 'reverts'], operation);
-  journalPreflightIndex(index, operation);
+async function journalPreflightMutation(sessionId, targets) {
+  await journalAssertWritable(sessionId, ['index', 'reverts']);
   const before = new Map();
   for (const entry of targets) {
     if (entry && !entry.skipped && entry.op !== 'create') {
       if (!Number.isSafeInteger(Number(entry.turnSeq)) || Number(entry.turnSeq) < 0
           || !Number.isSafeInteger(Number(entry.entrySeq)) || Number(entry.entrySeq) < 0) continue;
-      // Authenticate the entire selected set before its first workspace mutation,
-      // but retain only hashes, not N x five-MiB decoded originals. Each actual
-      // restore reopens/authenticates its record with the same operation lease.
+      // Read the entire selected set before its first workspace mutation,
+      // but retain only hashes, not N x five-MiB decoded originals.
       try {
-        const decoded = await journalReadBefore(sessionId, entry.turnSeq, entry.entrySeq, operation);
+        const decoded = await journalReadBefore(sessionId, entry.turnSeq, entry.entrySeq);
         before.set(`${entry.turnSeq}-${entry.entrySeq}`, crypto.createHash('sha256').update(decoded).digest('hex'));
       }
       catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original per-file failure remains */ }
@@ -20227,10 +18164,10 @@ async function journalPreflightMutation(sessionId, index, targets, operation) {
   return before;
 }
 
-// Ordinary legacy missing/corrupt -> []; sealed authentication failures remain hard.
-async function journalReadIndex(sessionId, operation = null) {
+// Missing/corrupt -> []; an encrypted file is an error.
+async function journalReadIndex(sessionId) {
   try {
-    const raw = await journalJsonStore(sessionId, 'index', operation).read();
+    const raw = await journalJsonStore(sessionId, 'index').read();
     const arr = safeJsonParse(raw, null);
     return Array.isArray(arr) ? arr : [];
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return []; }
@@ -20241,10 +18178,10 @@ async function journalReadIndex(sessionId, operation = null) {
 // 就把这条会话全部检查点抹掉(entrySeq 还从 0 重来,覆写既有 .gz)。这里只有 ENOENT 才算空;别的读错误照抛,
 // 由调用方的安全网 catch 转成 journal_write_error(本次不记,既有条目不动)。内容坏了(非 JSON / 非数组)
 // 读重试也好不了,原样改名隔离成 index.json.corrupt-<时间戳> 留作取证,再按空索引继续,检查点功能自愈。
-async function journalReadIndexForWrite(sessionId, operation = null) {
+async function journalReadIndexForWrite(sessionId) {
   const file = journalIndexPath(sessionId);
   let raw;
-  try { raw = await journalJsonStore(sessionId, 'index', operation).read(); }
+  try { raw = await journalJsonStore(sessionId, 'index').read(); }
   catch (e) { if (e && e.code === 'ENOENT') return []; throw e; }
   const arr = safeJsonParse(raw, null);
   if (Array.isArray(arr)) return arr;
@@ -20258,10 +18195,10 @@ async function journalReadIndexForWrite(sessionId, operation = null) {
 // 进程间无法串行),rename 重试会让旧载荷在 ~680ms 退避后覆写掉别进程刚落的新条目(丢检查点)。
 // 保持旧的 fail-fast 语义:输给并发写者就立刻失败(调用方本就 best-effort 包裹),绝不迟到覆写。
 // hunt2 #13:紧凑 JSON(不缩进)—— 索引每记一条就整份重写一次,缩进让体积与序列化时间都翻倍。
-async function journalWriteIndex(sessionId, entries, operation = null) {
+async function journalWriteIndex(sessionId, entries) {
   const dir = journalDir(sessionId);
   await fsp.mkdir(dir, { recursive: true });
-  await journalJsonStore(sessionId, 'index', operation).write(JSON.stringify(entries));
+  await journalJsonStore(sessionId, 'index').write(JSON.stringify(entries));
 }
 
 // hunt2 #6:本回合下一个 entrySeq = 本回合现有最大值 + 1。修前取「本回合条目数」—— 中间的条目被
@@ -20312,12 +18249,12 @@ async function journalRecordMany(sessionId, turnSeq, rows) {
 }
 
 async function journalRecordManyUnlocked(sessionId, turnSeq, rows) {
-  try { return await withJournalArtifactOperation(operation => journalRecordManyContents(sessionId, turnSeq, rows, operation)); }
+  try { return await journalRecordManyContents(sessionId, turnSeq, rows); }
   catch { return (Array.isArray(rows) ? rows : []).map(() => ({ ok: false, reason: 'journal_write_error' })); }
 }
 // 子工作区是临时文件夹：里面的改动不进回合的检查点与「改了哪些文件」，合回项目时按项目里的路径记(12b)。
 function inAgentWorkspace(file) { return pathWithinRoot(path.resolve(String(file || '')), path.resolve(paths.agentWorktrees)); }
-async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
+async function journalRecordManyContents(sessionId, turnSeq, rows) {
   const list = Array.isArray(rows) ? rows : [];
   if (list.length && list.every(row => inAgentWorkspace(row.filePath))) return list.map(() => ({ ok: true }));
   // b2-P0: 不再静默 no-op —— 返回 { ok:false, reason } 让调用方(file_delete 等不可逆操作)能中止并披露。
@@ -20326,8 +18263,7 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
   try {
     const dir = journalDir(sessionId);
     await fsp.mkdir(dir, { recursive: true });
-    const index = await journalReadIndexForWrite(sessionId, operation);
-    await journalAssertWritable(sessionId, ['index'], operation);
+    const index = await journalReadIndexForWrite(sessionId);
     let nextSeq = journalNextEntrySeq(index, turnSeq); // per-turn autoincrement (hunt2 #6: max+1)
     const results = [];
     for (const { tool, filePath, op, beforeContent, afterImage, confirmed, unclear } of list) {
@@ -20348,7 +18284,7 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
           // Too large to snapshot — record the entry as skipped (rollback of this entry will fail loudly).
           skipped = true;
         } else {
-          await journalWriteBefore(sessionId, turnSeq, entrySeq, buf, operation);
+          await journalWriteBefore(sessionId, turnSeq, entrySeq, buf);
         }
       }
       const expected = afterImage || (op === 'delete' ? {state:'missing'} : null);
@@ -20367,11 +18303,11 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
       Object.defineProperty(result,'afterImage',{value:expected});
       results.push(result);
     }
-    await journalWriteIndex(sessionId, index, operation);
+    await journalWriteIndex(sessionId, index);
     // v1.4.1 (audit #8):必须 await —— 此前 detached 触发,GC 的 index.json 读改写会与下一条 journalRecord 竞争,
     // 修剪写回时可覆盖刚追加的条目(lost-write → 该文件变更不可撤销)。await 让 GC 在下一条 record 前完成,
     // 消除并发。GC 内部全 try/catch 静默,不抛。hunt2 #13:把刚写下的索引交给 GC,省掉它再读一遍。
-    await journalGc(sessionId, index, operation).catch(() => {});
+    await journalGc(sessionId, index).catch(() => {});
     return results;
   } catch {
     // Safety-net discipline: a failed journal write must NOT abort the tool. Swallow and continue — the
@@ -20499,16 +18435,16 @@ async function journalRemoveFolders(sessionId, folders, remove) {
   } catch { moved.clear(); }   // without this the files can still be compared and restored one by one
   try { return await remove(); }
   finally {
-    if (moved.size) await withJournalWriteLock(sessionId, () => withJournalArtifactOperation(async operation => {
-      const index = await journalReadIndexForWrite(sessionId, operation);
+    if (moved.size) await withJournalWriteLock(sessionId, async () => {
+      const index = await journalReadIndexForWrite(sessionId);
       for (const row of index) if (moved.has(row?.mutationId)) {
         const next = await journalTargetOf(row.path, row.afterImage).catch(() => null);
         if (!next) continue;
         delete row.physicalAnchor;
         Object.assign(row, next);
       }
-      await journalWriteIndex(sessionId, index, operation);
-    })).catch(() => {});
+      await journalWriteIndex(sessionId, index);
+    }).catch(() => {});
   }
 }
 async function journalWriteTargetWitness(file) {
@@ -20540,8 +18476,8 @@ async function journalConfirmAfterImages(items) {
   }
   let confirmed = 0;
   for (const [sid, group] of groups) {
-    await withJournalWriteLock(sid, () => withJournalArtifactOperation(async operation => {
-      const index = await journalReadIndexForWrite(sid,operation);
+    await withJournalWriteLock(sid, async () => {
+      const index = await journalReadIndexForWrite(sid);
       const byId = new Map(index.map(row=>[row?.mutationId,row]));
       let changed = false;
       for (const {receipt,afterImage,physicalTarget} of group) {
@@ -20554,8 +18490,8 @@ async function journalConfirmAfterImages(items) {
         row.afterImage = afterImage;
         confirmed++; changed = true;
       }
-      if (changed) await journalWriteIndex(sid,index,operation);
-    }));
+      if (changed) await journalWriteIndex(sid,index);
+    });
   }
   return {ok:confirmed===items.length,confirmed};
 }
@@ -21285,19 +19221,16 @@ async function turnJournalEntries(sessionId, turnSeq) {
 // entrySeqs(可选):只删这几个 entrySeq 的条目 —— 调用方知道自己刚记了哪几条时传入,同一回合早先涉及同一
 // 路径、同一工具的条目(例如本回合先把 X 移到 A、再把 A 移走)不受牵连。空数组 = 一条也不删。
 async function journalDropEntries(sessionId, turnSeq, tool, paths, entrySeqs) {
-  try { return await withJournalWriteLock(sessionId, () => withJournalArtifactOperation(operation =>
-    journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entrySeqs, operation))); }
+  try { return await withJournalWriteLock(sessionId, () => journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entrySeqs)); }
   catch { return { ok: false, reason: 'journal_drop_error' }; }
 }
 
-async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entrySeqs, operation) {
+async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entrySeqs) {
   try {
     if (!sessionId || !Number.isFinite(turnSeq)) return { ok: false, reason: 'no_session_context' };
     const dir = journalDir(sessionId);
-    const index = await journalReadIndexForWrite(sessionId, operation);
+    const index = await journalReadIndexForWrite(sessionId);
     if (!index.length) return { ok: true, dropped: 0 };
-    await journalAssertWritable(sessionId, ['index'], operation);
-    journalPreflightIndex(index, operation);
     const seqSet = Array.isArray(entrySeqs) ? new Set(entrySeqs.map(Number)) : null;
     const pathSet = new Set((paths || []).map(p => String(p)));
     const kept = [];
@@ -21318,7 +19251,7 @@ async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entry
       }
       kept.push(e);
     }
-    if (dropped) await journalWriteIndex(sessionId, kept, operation);
+    if (dropped) await journalWriteIndex(sessionId, kept);
     return { ok: true, dropped };
   } catch {
     return { ok: false, reason: 'journal_drop_error' };
@@ -21327,8 +19260,8 @@ async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entry
 
 // GC. Keep the newest JOURNAL_KEEP_TURNS turns per session.
 // knownIndex is the caller's just-published index under the session write lock.
-async function journalGc(sessionId, knownIndex, operation = null) {
-  try { return await withJournalArtifactOperation(scope => journalGcContents(sessionId, knownIndex, scope), operation); }
+async function journalGc(sessionId, knownIndex) {
+  try { return await journalGcContents(sessionId, knownIndex); }
   catch (error) { return journalRetentionDeferred('session', error, sessionId); }
 }
 function journalRetentionDeferred(scope, error, sessionId) {
@@ -21339,138 +19272,28 @@ function journalRetentionDeferred(scope, error, sessionId) {
   logEvent({ kind: 'journal_retention_deferred', ...fault });
   return { ok: false, reason };
 }
-async function journalRetentionStat(file, directory = false) {
-  const stat = await fsp.lstat(file, { bigint: true });
-  if (directory ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1n) throw journalArtifactFailure('retention_type');
-  return {
-    identity: `${stat.dev}:${stat.ino}`,
-    birth: String(stat.birthtimeNs),
-    stamp: `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`,
-    size: Number(stat.size), mtime: Number(stat.mtimeMs),
-  };
-}
-async function journalRetentionAssert(file, proof, directory = false) {
-  const current = await journalRetentionStat(file, directory);
-  if (current.identity !== proof.identity || current.birth !== proof.birth || current.stamp !== proof.stamp) {
-    throw journalArtifactFailure('retention_changed');
-  }
-}
-async function journalRetentionAuthenticate(sessionId, name, operation, directory = journalDir(sessionId)) {
-  const file = path.join(directory, name);
-  const proof = await journalRetentionStat(file);
-  const metadata = {};
-  let index;
-  if (name === 'index.json' || name === 'reverts.json') {
-    const raw = await journalJsonStore(sessionId, name.slice(0, -5), operation, metadata, directory).read();
-    if (name === 'index.json') index = JSON.parse(raw);
-  } else if (name === 'observation-owners-v1.json') return { file, ...proof };   // 3.1 留下的登记表,没有人再读它:随目录一起清,不必解开
-  else {
-    const bytes = await journalGzipStore(sessionId, name, metadata, operation, directory).read();
-    bytes.fill(0);
-    metadata.decoded?.fill(0);
-  }
-  if (metadata.sealed !== operation.enabled) throw journalArtifactFailure('retention_representation');
-  await journalRetentionAssert(file, proof);
-  return { file, ...proof, index };
-}
-async function journalReadRetentionIndex(sessionId, operation) {
-  const metadata = {};
-  let raw;
-  try { raw = await journalJsonStore(sessionId, 'index', operation, metadata).read(); }
-  catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    // A history-only directory may legitimately have no index.
-    await journalRetentionStat(journalDir(sessionId), true);
-    return [];
-  }
-  const index = safeJsonParse(raw, null);
-  if (!metadata.sealed || !Array.isArray(index)) throw journalArtifactFailure('retention_index');
-  return index;
-}
-async function journalPruneSealedIndex(sessionId, index, keep, operation) {
-  const old = index.filter(row => !keep.has(Number(row.turnSeq)));
-  // Each exact removal has its own index publication. Keep that work bounded
-  // on the tool write chain and let the next sweep continue from the index.
-  const targets = old.slice(0, 8);
-  const artifacts = new Map(), files = new Set();
-  for (const row of targets) {
-    if (row.skipped || row.op === 'create') continue;
-    const name = `${row.turnSeq}-${row.entrySeq}.gz`;
-    const proof = await journalRetentionAuthenticate(sessionId, name, operation);
-    if (files.has(proof.file)) throw journalArtifactFailure('retention_index');
-    files.add(proof.file);
-    artifacts.set(row, proof);
-  }
-  for (const proof of artifacts.values()) await journalRetentionAssert(proof.file, proof);
-  let current = index;
-  for (const row of targets) {
-    const proof = artifacts.get(row);
-    if (proof) await journalRetentionAssert(proof.file, proof);
-    const next = current.filter(entry => entry !== row);
-    try {
-      // The index must commit before reclaiming its artifact. A failed
-      // publication still leaves the previous original intact.
-      await journalWriteIndex(sessionId, next, operation);
-    } catch (error) {
-      const observed = await journalReadRetentionIndex(sessionId, operation);
-      if (JSON.stringify(observed) === JSON.stringify(next)) await journalWriteIndex(sessionId, current, operation);
-      else if (JSON.stringify(observed) !== JSON.stringify(current)) throw journalArtifactFailure('retention_changed');
-      throw error;
-    }
-    if (proof) {
-      try {
-        await journalRetentionAssert(proof.file, proof);
-        await fsp.unlink(proof.file);
-      } catch (error) {
-        // Roll back only while the exact original still exists. If unlink's
-        // outcome is ambiguous, retain the safe index and report uncertainty.
-        await journalRetentionAssert(proof.file, proof);
-        const observed = await journalReadRetentionIndex(sessionId, operation);
-        if (JSON.stringify(observed) !== JSON.stringify(next)) throw journalArtifactFailure('retention_changed');
-        await journalWriteIndex(sessionId, current, operation);
-        throw error;
-      }
-      journalBytesAdjust(-proof.size);
-    }
-    current = next;
-  }
-  if (old.length > targets.length) journalRetentionDeferred('session', journalArtifactFailure('retention_backlog'), sessionId);
-}
-async function journalGcContents(sessionId, knownIndex, operation) {
+async function journalGcContents(sessionId, knownIndex) {
   let freedBytes = 0; // PF1: bytes reclaimed by the per-session prune below, to decrement the size-cap cache
   try {
     const dir = journalDir(sessionId);
-    const index = Array.isArray(knownIndex) ? knownIndex : operation.enabled
-      ? await journalReadRetentionIndex(sessionId, operation) : await journalReadIndexForWrite(sessionId, operation);
+    const index = Array.isArray(knownIndex) ? knownIndex : await journalReadIndexForWrite(sessionId);
     if (index.length) {
-      await journalAssertWritable(sessionId, ['index'], operation);
-      journalPreflightIndex(index, operation);
       const turns = [...new Set(index.map(e => Number(e.turnSeq)))].sort((a, b) => a - b);
       if (turns.length > JOURNAL_KEEP_TURNS) {
         const keep = new Set(turns.slice(turns.length - JOURNAL_KEEP_TURNS));
-        if (operation.enabled) {
-          const observed = await journalReadRetentionIndex(sessionId, operation);
-          if (JSON.stringify(observed) !== JSON.stringify(index)) throw journalArtifactFailure('retention_changed');
-          await journalPruneSealedIndex(sessionId, index, keep, operation);
-        }
-        else {
-          const kept = [];
-          for (const e of index) {
-            if (keep.has(Number(e.turnSeq))) { kept.push(e); continue; }
-            if (!e.skipped && e.op !== 'create') {
-              const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
-              const st = await fsp.stat(gzp).catch(() => null);
-              await fsp.unlink(gzp).catch(() => {});
-              if (st) freedBytes += st.size;
-            }
+        await journalWriteIndex(sessionId, index.filter(e => keep.has(Number(e.turnSeq))));
+        for (const e of index) {
+          if (keep.has(Number(e.turnSeq))) continue;
+          if (!e.skipped && e.op !== 'create') {
+            const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
+            const st = await fsp.stat(gzp).catch(() => null);
+            await fsp.unlink(gzp).catch(() => {});
+            if (st) freedBytes += st.size;
           }
-          await journalWriteIndex(sessionId, kept, operation);
         }
       }
     }
-  } catch (error) {
-    if (operation.enabled) return journalRetentionDeferred('session', error, sessionId);
-  }
+  } catch { /* the entries stay; the size is looked at below */ }
   try {
     journalGcProbe.calls++;
     // PF1: keep the running estimate current with what the per-session prune just reclaimed (never below 0).
@@ -21514,25 +19337,20 @@ function journalGlobalSweepOnce(protectSessionId) {
 // 受保护会话在整仓仍超上限时,最多再清掉它自己最旧的历史快照(history-*.json.gz),但永远保留最近这么几份:
 // 刚写下、模型视图里 rawRef 正指着的快照不能被「瘦身」清掉。检查点原件(<回合>-<序号>.gz,回滚用)一份都不动。
 const JOURNAL_KEEP_HISTORY_SNAPSHOTS = 4;
-async function journalScan(read, operation, missing) {
-  try { return await read(); }
-  catch (error) {
-    // A plain snapshot writer may have already renamed the stage observed by
-    // a concurrent scan. A missing object is evidence of a fault when sealed.
-    if (!operation.enabled && error.code === 'ENOENT') return missing;
-    throw error;
-  }
+// Another program may have taken away, or renamed, what was just listed.
+async function journalScan(read, missing) {
+  try { return await read(); } catch (error) { if (error.code === 'ENOENT') return missing; throw error; }
 }
-async function journalTrimProtectedSnapshots(dir, bytesToFree, operation = null) {
-  if (!operation) return withJournalArtifactOperation(scope => journalTrimProtectedSnapshots(dir, bytesToFree, scope));
+async function journalTrimProtectedSnapshots(dir, bytesToFree) {
   let freed = 0;
-  const ents = await journalScan(() => fsp.readdir(dir, { withFileTypes: true }), operation, []);
+  const ents = await journalScan(() => fsp.readdir(dir, { withFileTypes: true }), []);
   const rows = [];
   for (const ent of ents) {
     if (!/^history-\d+(?:-[a-f0-9]{16})?\.json\.gz$/.test(ent.name)) continue;
     const file = path.join(dir, ent.name);
-    const stat = await journalScan(() => journalRetentionStat(file), operation, null);
-    if (stat) rows.push({ name: ent.name, file, ...stat });
+    const stat = await journalScan(() => fsp.lstat(file, { bigint: true }), null); if (!stat) continue;
+    if (!stat.isFile() || stat.nlink !== 1n) throw journalArtifactFailure('retention_type');
+    rows.push({ file, size: Number(stat.size), mtime: Number(stat.mtimeMs) });
   }
   rows.sort((a, b) => a.mtime - b.mtime); // 最旧在前
   const removable = rows.slice(0, Math.max(0, rows.length - JOURNAL_KEEP_HISTORY_SNAPSHOTS));
@@ -21540,106 +19358,24 @@ async function journalTrimProtectedSnapshots(dir, bytesToFree, operation = null)
   let planned = 0;
   for (const row of removable) {
     if (planned >= bytesToFree) break;
-    if (operation.enabled) {
-      const proof = await journalRetentionAuthenticate(path.basename(dir), row.name, operation);
-      if (proof.identity !== row.identity || proof.stamp !== row.stamp) throw journalArtifactFailure('retention_changed');
-    }
     planned += row.size;
     targets.push(row);
   }
-  if (operation.enabled) for (const row of targets) await journalRetentionAssert(row.file, row);
   for (const row of targets) {
-    if (operation.enabled) await journalRetentionAssert(row.file, row);
-    const removed = await journalScan(async () => { await fsp.unlink(row.file); return true; }, operation, false);
+    const removed = await journalScan(async () => { await fsp.unlink(row.file); return true; }, false);
     if (removed) freed += row.size;
   }
   return freed;
 }
 async function journalGlobalSweep() {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('journal-retention')) return WorkDataMaintenanceHooks.run('journal-retention', () => journalGlobalSweep(...arguments));
-  return withJournalArtifactOperation(journalGlobalSweepContents);
+  return journalGlobalSweepContents();
 }
-const JOURNAL_RETIRED_PREFIX = '.retired-v1-';
-async function journalRetirementName(sid, proof, operation) {
-  const { key, instanceId } = await operation.credential();
-  const tag = crypto.createHmac('sha256', key)
-    .update(JSON.stringify(['ruyi-journal-retirement-v1', instanceId, sid, proof.identity, proof.birth])).digest('hex');
-  return JOURNAL_RETIRED_PREFIX + sid + '.' + tag;
-}
-async function journalRetirementFiles(directory, sid, proof, operation, detached) {
-  if (path.relative(directory, await fsp.realpath(directory)) !== '') throw journalArtifactFailure('retention_changed');
-  await journalRetentionAssert(directory, proof, true);
-  const names = await fsp.readdir(directory);
-  const files = [];
-  for (const name of names) files.push(await journalRetentionAuthenticate(sid, name, operation, directory));
-  if (!detached) {
-    const index = files.find(row => path.basename(row.file) === 'index.json')?.index || [];
-    const present = new Set(names);
-    for (const row of index) {
-      if (!row || typeof row !== 'object') throw journalArtifactFailure('retention_index');
-      if (!row.skipped && row.op !== 'create' && !present.has(`${row.turnSeq}-${row.entrySeq}.gz`))
-        throw journalArtifactFailure('retention_missing_original');
-    }
-  }
-  for (const file of files) await journalRetentionAssert(file.file, file);
-  await journalRetentionAssert(directory, proof, true);
-  return files;
-}
-async function journalReclaimRetired(directory, operation, flush) {
-  const name = path.basename(directory), sid = safeSessionId(name.slice(JOURNAL_RETIRED_PREFIX.length, name.lastIndexOf('.')));
-  const proof = await journalRetentionStat(directory, true);
-  if (!sid || name !== await journalRetirementName(sid, proof, operation)) throw journalArtifactFailure('retirement_receipt');
-  // A prior process can exit just after the rename. Make the detached name
-  // durable before removing any original, including on the retry path.
-  await flush(path.dirname(directory));
-  const files = await journalRetirementFiles(directory, sid, proof, operation, true);
-  for (const file of files) {
-    const current = await journalRetentionStat(directory, true);
-    if (current.identity !== proof.identity || current.birth !== proof.birth) throw journalArtifactFailure('retention_changed');
-    await journalRetentionAssert(file.file, file);
-    await fsp.unlink(file.file);
-  }
-  const current = await journalRetentionStat(directory, true);
-  if (current.identity !== proof.identity || current.birth !== proof.birth) throw journalArtifactFailure('retention_changed');
-  await fsp.rmdir(directory);
-  return files.reduce((total, file) => total + file.size, 0);
-}
-async function journalResumeRetirements() {
-  const flush = WorkDataMaintenanceHooks.flushJournalRetirement;
-  if (!flush) return;
-  try {
-    const root = paths.checkpoints;
-    const names = await fsp.readdir(root).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-    const retired = names.filter(name => name.startsWith(JOURNAL_RETIRED_PREFIX));
-    if (!retired.length) return;
-    await withJournalArtifactOperation(async operation => {
-      if (!operation.enabled) throw journalArtifactFailure('retention_representation');
-      for (const name of retired) await journalReclaimRetired(path.join(root, name), operation, flush);
-    });
-  } catch (error) {
-    if (error?.helperMayStillRun === true || error?.ownershipRetained === true) throw error;
-    journalRetentionDeferred('global', error);
-  }
-}
-async function journalRetireSealed(directory, operation, isProtected, flush) {
-  const sid = safeSessionId(path.basename(directory));
-  if (!sid) throw journalArtifactFailure('retention_type');
-  // A writer can be awaiting this very sweep. Skip its lock rather than
-  // enqueue behind it. Managed MCP writers are covered by activeChildren.
-  if (isProtected() || journalWriteChains.has(sid) || journalRevertChains.has(sid)) return 0;
-  return withJournalWriteLock(sid, () => runKeyedChain(journalRevertChains, sid, async () => {
-    const proof = await journalRetentionStat(directory, true);
-    const detached = path.join(path.dirname(directory), await journalRetirementName(sid, proof, operation));
-    await journalRetirementFiles(directory, sid, proof, operation, false);
-    if (isProtected()) return 0;
-    await fsp.rename(directory, detached);
-    return journalReclaimRetired(detached, operation, flush);
-  }));
-}
+const JOURNAL_RETIRED_PREFIX = '.retired-v1-';   // keep folders left by interrupted checkpoint cleanup
 // 不问就删的前提是「可以一键撤销」:一天之内的回滚点不因为总量超了就整份清掉,只削旧的历史快照。
 // 到上限的十倍(2 GB)为止:再多就照旧从最旧的清起,不能把磁盘写满。
 const JOURNAL_YOUNG_MS = 24 * 60 * 60 * 1000, JOURNAL_YOUNG_MAX_BYTES = JOURNAL_GLOBAL_MAX_BYTES * 10;
-async function journalGlobalSweepContents(operation) {
+async function journalGlobalSweepContents() {
   journalGcProbe.fullScans++;
   journalGcSinceScan = 0;
   journalSweeping++;
@@ -21649,19 +19385,14 @@ async function journalGlobalSweepContents(operation) {
     // RECALIBRATE the cache from measured truth. This is the ONLY writer that resets journalGlobalBytes, so a
     // purge decision is always made against real bytes, never the estimate.
     const root = paths.checkpoints;
-    const names = await journalScan(() => fsp.readdir(root), operation, []);
-    const flush = WorkDataMaintenanceHooks.flushJournalRetirement;
+    const names = await journalScan(() => fsp.readdir(root), []);
     const dirs = [];
     let total = 0;
     for (const name of names) {
       const p = path.join(root, name);
-      if (name.startsWith(JOURNAL_RETIRED_PREFIX) && operation.enabled && flush) {
-        await journalReclaimRetired(p, operation, flush);
-        continue;
-      }
-      const st = await journalScan(() => fsp.lstat(p), operation, null);
+      const st = await journalScan(() => fsp.lstat(p), null);
       if (!st?.isDirectory()) continue;
-      const size = await dirSize(p, operation);
+      const size = await dirSize(p);
       total += size;
       dirs.push({ p, size, mtime: st.mtimeMs });
     }
@@ -21675,19 +19406,15 @@ async function journalGlobalSweepContents(operation) {
       for (const d of dirs) {
         if (total <= JOURNAL_GLOBAL_MAX_BYTES) break;
         if (isProtected(d) || path.basename(d.p).startsWith(JOURNAL_RETIRED_PREFIX)) continue;
-        if (operation.enabled) {
-          if (flush) total -= await journalRetireSealed(d.p, operation, () => isProtected(d), flush);
-        } else {
-          await fsp.rm(d.p, { recursive: true, force: true });
-          total -= d.size;
-        }
+        await fsp.rm(d.p, { recursive: true, force: true });
+        total -= d.size;
       }
       let trimmedBytes = 0;
       if (total > JOURNAL_GLOBAL_MAX_BYTES) {
         for (const d of dirs) {
           if (total <= JOURNAL_GLOBAL_MAX_BYTES) break;
           if (!isProtected(d)) continue;
-          const freed = await journalTrimProtectedSnapshots(d.p, total - JOURNAL_GLOBAL_MAX_BYTES, operation);
+          const freed = await journalTrimProtectedSnapshots(d.p, total - JOURNAL_GLOBAL_MAX_BYTES);
           total -= freed; trimmedBytes += freed;
         }
       }
@@ -21704,14 +19431,10 @@ async function journalGlobalSweepContents(operation) {
     // which is the SAFE direction (an extra sweep that recalibrates, never a skipped cleanup).
     const windowDelta = journalDeltaDuringSweep - deltaMark;
     journalGlobalBytes = Math.max(0, total + windowDelta);
-    if (operation.enabled && total > JOURNAL_GLOBAL_MAX_BYTES) {
-      return journalRetentionDeferred('global', journalArtifactFailure('retention_sealed_directory'));
-    }
     return { ok: true };
   } catch (error) {
     // An incomplete measurement or unlink must not look like reclaimed bytes.
     journalGcSinceScan = JOURNAL_GC_RECALIBRATE_EVERY;
-    if (operation.enabled) journalSweepBackoffUntil = Date.now() + JOURNAL_SWEEP_BACKOFF_MS;
     throw error;
   } finally {
     journalSweeping--;
@@ -21720,13 +19443,13 @@ async function journalGlobalSweepContents(operation) {
 }
 
 // Sum the byte size of a directory tree. A partial scan cannot calibrate it.
-async function dirSize(dir, operation) {
+async function dirSize(dir) {
   let total = 0;
-  const entries = await journalScan(() => fsp.readdir(dir, { withFileTypes: true }), operation, []);
+  const entries = await journalScan(() => fsp.readdir(dir, { withFileTypes: true }), []);
   for (const ent of entries) {
     const p = path.join(dir, ent.name);
-    if (ent.isDirectory()) total += await dirSize(p, operation);
-    else total += (await journalScan(() => fsp.lstat(p), operation, null))?.size || 0;
+    if (ent.isDirectory()) total += await dirSize(p);
+    else total += (await journalScan(() => fsp.lstat(p), null))?.size || 0;
   }
   return total;
 }
@@ -21799,13 +19522,12 @@ async function journalKeepUndone(sessionId, row) {
     return copy;
   }
 }
-async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null) {
-  return withJournalWriteLock(sessionId, () => withJournalArtifactOperation(scope =>
-    journalRollbackContents(sessionId, turnSeq, entrySeq, scope, preparedBefore, null, reviewedCurrent), operation));
+async function journalRollback(sessionId, turnSeq, entrySeq, reviewedCurrent = null) {
+  return withJournalWriteLock(sessionId, () => journalRollbackContents(sessionId, turnSeq, entrySeq, null, null, reviewedCurrent));
 }
-async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set()) {
+async function journalRollbackContents(sessionId, turnSeq, entrySeq, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set()) {
   const dir = journalDir(sessionId);
-  const index = await journalReadIndex(sessionId, operation);
+  const index = await journalReadIndex(sessionId);
   const tSeq = Number(turnSeq), wholeTurn = entrySeq === undefined || entrySeq === null || entrySeq === '';
   let targets = index.filter(e => e && Number(e.turnSeq) === tSeq);
   if (!wholeTurn) {
@@ -21815,7 +19537,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
   if (!targets.length) return { ok: false, error: 'no entries' };
   // Reverse order so multiple mutations to the same file unwind to the earliest recorded `before`.
   targets = targets.slice().sort((a, b) => b.entrySeq - a.entrySeq);
-  const beforeImages = preparedBefore || await journalPreflightMutation(sessionId, index, targets, operation);
+  const beforeImages = preparedBefore || await journalPreflightMutation(sessionId, targets);
   // 安全审计 #8:index.json 是盘上的数据,不是可信输入 —— 条目里的 path 会被原样写回(或删掉)。修前不验:谁能改
   // index.json(检查点目录曾是文件工具可写的数据根子树)就能借「回滚」把任意内容落到任意位置。现在每条都按【写】
   // 重过一遍与文件工具同一个闸(三层硬地板 + 受保护数据 + 包含判定;包含判定用读根集合,见 guardFileToolPath
@@ -21840,7 +19562,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
   // One file alone: whether its content came from another place of the same command or merge is not in the preflight.
   const contents = new Map(beforeImages), only = targets.length === 1 && targets[0].op === 'create' && /^(?:turn_|agent_merge$)/.test(targets[0].tool) ? targets[0] : null;
   if (only) for (const row of index.filter(one => one?.op === 'delete' && !one.skipped && one.tool === only.tool && Number(one.turnSeq) === tSeq).slice(0, 100)) {
-    const before = await journalReadBefore(sessionId, row.turnSeq, row.entrySeq, operation).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return null; });
+    const before = await journalReadBefore(sessionId, row.turnSeq, row.entrySeq).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return null; });
     if (before) contents.set(`${row.turnSeq}-${row.entrySeq}`, crypto.createHash('sha256').update(before).digest('hex'));
   }
   const order = journalUndoOrder(targets, index, contents), isUndone = row => revertedKeys.has(`${row.turnSeq}-${row.entrySeq}`);
@@ -21945,7 +19667,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         await takeAway(() => fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;}));
       } else {
         // modify | delete → restore the gzipped before content
-        const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq, operation);
+        const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq);
         const expectedBefore = beforeImages.get(key);
         if (expectedBefore && expectedBefore !== crypto.createHash('sha256').update(before).digest('hex')) throw journalArtifactFailure('snapshot_changed');
         if (anchor) await ensureCurrent();   // before a folder is made through something that was put there since
@@ -21988,7 +19710,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     if (!remade.has(await folderKey(e.physicalAnchor || path.dirname(e.path)))) continue;
     e.physicalTarget = await journalPhysicalTarget(e.path, e.physicalAnchor || '').catch(() => e.physicalTarget);
   }
-  await journalWriteIndex(sessionId, remaining, operation).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; });
+  await journalWriteIndex(sessionId, remaining).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; });
   return { ok: reverted.length > 0, reverted, failed };
 }
 
@@ -22025,17 +19747,18 @@ function journalRevertRecordOf(raw) {
     announced: raw.announced === true,
   };
 }
-// 普通旧明文不存在 / 读不动 / 不是预期形状 → [];已识别密文认证失败不得当空。
-async function journalRevertLogRead(sessionId, operation = null) {
+// 缺文件或格式不对按空表读。追加前读失败须重试或报错，避免用空表覆盖已有告知。
+async function journalRevertLogRead(sessionId, forUpdate = false) {
   try {
-    const parsed = safeJsonParse(await journalJsonStore(sessionId, 'reverts', operation).read(), null);
+    const store = journalJsonStore(sessionId, 'reverts');
+    const parsed = safeJsonParse(forUpdate ? await readForUpdate(store.filePath(), store.read) : await store.read(), null);
     const rows = parsed && typeof parsed === 'object' && Array.isArray(parsed.items) ? parsed.items : [];
     return rows.map(journalRevertRecordOf).filter(Boolean);
-  } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return []; }
+  } catch (error) { if (forUpdate || sessionHeadIsWorkDataError(error)) throw error; return []; }
 }
-async function journalRevertLogWrite(sessionId, items, operation = null) {
+async function journalRevertLogWrite(sessionId, items) {
   await fsp.mkdir(journalDir(sessionId), { recursive: true });
-  await journalJsonStore(sessionId, 'reverts', operation).write(JSON.stringify({ schema: 1, items }));
+  await journalJsonStore(sessionId, 'reverts').write(JSON.stringify({ schema: 1, items }));
 }
 // 路由在 journalRollback 成功后调:reverted = journalRollback 回的 [{path, op, turnSeq, entrySeq, tool, ts}]。
 // 同一次撤销里 (turnSeq, tool, op) 相同的并成一条;已有【还没告知】的同键记录就并进去(用户先撤 a 再撤 b,两次都发生在
@@ -22043,8 +19766,8 @@ async function journalRevertLogWrite(sessionId, items, operation = null) {
 async function journalRevertLogRecord(sessionId, reverted) {
   const rows = (Array.isArray(reverted) ? reverted : []).filter(r => r && typeof r.path === 'string' && r.path && Number.isSafeInteger(Number(r.turnSeq)));
   if (!rows.length) return;
-  return runKeyedChain(journalRevertChains, String(sessionId || ''), () => withJournalArtifactOperation(async operation => {
-    const items = await journalRevertLogRead(sessionId, operation);
+  return runKeyedChain(journalRevertChains, String(sessionId || ''), async () => {
+    const items = await journalRevertLogRead(sessionId, true);
     const now = nowIso();
     let nextSeq = items.reduce((m, r) => Math.max(m, r.seq), 0) + 1;
     const groups = new Map();
@@ -22073,8 +19796,8 @@ async function journalRevertLogRecord(sessionId, reverted) {
       const i = items.findIndex(r => r.announced);
       items.splice(i >= 0 ? i : 0, 1);   // 先丢最旧的已告知项,没有才丢最旧的待告知项
     }
-    await journalRevertLogWrite(sessionId, items, operation);
-  }));
+    await journalRevertLogWrite(sessionId, items);
+  });
 }
 // 09 在 provider 回合起跑时读:还没告知的记录(回合升序)。读不到 = []。
 async function journalRevertNoticesPeek(sessionId) {
@@ -22086,22 +19809,22 @@ async function journalRevertNoticesPeek(sessionId) {
 async function journalRevertNoticesAck(sessionId, seqs) {
   const wanted = new Set((Array.isArray(seqs) ? seqs : []).map(Number));
   if (!wanted.size) return;
-  return runKeyedChain(journalRevertChains, String(sessionId || ''), () => withJournalArtifactOperation(async operation => {
-    const items = await journalRevertLogRead(sessionId, operation);
+  return runKeyedChain(journalRevertChains, String(sessionId || ''), async () => {
+    const items = await journalRevertLogRead(sessionId);
     let touched = false;
     for (const r of items) if (wanted.has(r.seq) && !r.announced) { r.announced = true; touched = true; }
-    if (touched) await journalRevertLogWrite(sessionId, items, operation);
-  }));
+    if (touched) await journalRevertLogWrite(sessionId, items);
+  });
 }
 // rewindSession 截断成功后调:回合号 >= fromTurnSeq 的记录都属于已被丢弃的回合,留着只会给模型一句指向「不存在的回合」的告知。
-async function journalRevertLogPrune(sessionId, fromTurnSeq, suppliedOperation = null) {
+async function journalRevertLogPrune(sessionId, fromTurnSeq) {
   const from = Number(fromTurnSeq);
   if (!Number.isFinite(from)) return;
-  return runKeyedChain(journalRevertChains, String(sessionId || ''), () => withJournalArtifactOperation(async operation => {
-    const items = await journalRevertLogRead(sessionId, operation);
+  return runKeyedChain(journalRevertChains, String(sessionId || ''), async () => {
+    const items = await journalRevertLogRead(sessionId);
     const kept = items.filter(r => r.turnSeq < from);
-    if (kept.length !== items.length) await journalRevertLogWrite(sessionId, kept, operation);
-  }, suppliedOperation));
+    if (kept.length !== items.length) await journalRevertLogWrite(sessionId, kept);
+  });
 }
 
 // v0.8-S4b B2 — conversation REWIND (Claude Code-style "back up to just before this message"). Truncates
@@ -22185,9 +19908,9 @@ async function rewindSessionContents(sessionId, targetTurnSeq, rollbackFiles, op
   // original request before that first await, as well as before loading the body.
   const observation = { registered: activeChildren.get(sessionId),
     observedExecution: typeof SessionExecutionHooks.snapshot === 'function' ? SessionExecutionHooks.snapshot(sessionId) : undefined };
-  return withJournalArtifactOperation(operation => rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackFiles, options, operation, observation));
+  return rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackFiles, options, observation);
 }
-async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackFiles, options, operation, observation) {
+async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackFiles, options, observation) {
   // 117d 波实测竞态(既有缺陷,本波暴露):回合收尾的【原子头文件换名】窗口里磁盘读会短暂看不到头
   // 文件(loadSession 的 ENOENT 分支回 null),而撤回的调用序是「先 /api/stop 再 rewind」—— stop 已经
   // 把 activeChildren 删了,dying turn 的收尾 save 才刚开始写。于是首读回 null,rewind 直接吐
@@ -22294,13 +20017,11 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   const removedTurns = messages.length - cutIndex;
   const removedJobIds = messages.slice(cutIndex).map(m => m && m.backgroundJobId).filter(Boolean);
   const rollbackDiscardedFiles = async () => {
-  await journalRevertLogRead(sessionId, operation);
-  await journalAssertWritable(sessionId, ['head', 'reverts'], operation);
+  await journalAssertWritable(sessionId, ['head', 'reverts']);
   let preparedBefore = null;
   if (rollbackFiles) {
-    const index = await journalReadIndex(sessionId, operation);
-    preparedBefore = await journalPreflightMutation(sessionId, index,
-      index.filter(entry => entry && discarded.has(Number(entry.turnSeq))), operation);
+    const index = await journalReadIndex(sessionId);
+    preparedBefore = await journalPreflightMutation(sessionId, index.filter(entry => entry && discarded.has(Number(entry.turnSeq))));
   }
   await EventStreamHooks.backgroundShells?.stopOf?.(sessionId, discarded);   // before the files go back: a command of these turns would write on
   if (rollbackFiles) {
@@ -22309,7 +20030,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     for (const s of seqs) {
       try {
         // The outer rewind already owns J before admitting the receipt owner L.
-        const r = await journalRollbackContents(sessionId, s, undefined, operation, preparedBefore, session, null, blockedPaths);
+        const r = await journalRollbackContents(sessionId, s, undefined, preparedBefore, session, null, blockedPaths);
         if (r && Array.isArray(r.reverted)) for (const x of r.reverted) filesReverted.push(x);
         if (r && Array.isArray(r.failed)) for (const x of r.failed) filesFailed.push(x);
         if (r && r.ok === false && r.error === 'no entries') turnsWithoutCheckpoint.push(s);
@@ -22379,7 +20100,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 对话与磁盘是自洽的,再告知「第 N 回合的修改已被撤销」反而是在讲一个它看不到的回合。反过来,截断前已经在待告知里的记录
   // (用户先在界面撤了第 4 回合的文件、没发消息就回退到第 3 回合)指向的回合同样被丢了,一并清掉,不留一句悬空的告知。
   // 截断被代数闸顶掉(上面已 return rewind_superseded)时不走到这里。
-  await journalRevertLogPrune(sessionId, target, operation).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; });
+  await journalRevertLogPrune(sessionId, target).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; });
   await bumpMissionChangeSeq(sessionId, {
     type: 'rewind',
     cursor: { targetTurnSeq: target },
@@ -22531,18 +20252,7 @@ function missionContainerPath(missionId) { return path.join(missionsDir(), missi
 function missionContainerStore(missionId) {
   return WorkDataStore.createText({
     file: () => missionContainerPath(missionId),
-    purpose: 'task', schema: MISSION_CONTAINER_SCHEMA, scopeId: missionId, recordId: 'mission-container',
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = safeJsonParse(text, null);
-      return !!raw && typeof raw === 'object' && !Array.isArray(raw)
-        && raw.schema === MISSION_CONTAINER_SCHEMA && raw.missionId === missionId
-        && !!normalizeMissionContainer(raw, missionId)?.title;
-    },
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 // 事项 id 与会话 id 同一字符集(safeSessionId 是全仓唯一那道消毒),新建时取 `mission_<hex>` 前缀 ——
 // 与 `sess_` 分开,好在日志里一眼认出;13e 的投影扫描只认 `sess_*.json`,故事项文件天然不进投影。
@@ -22945,7 +20655,7 @@ function createSessionFullTextSource() {
   const fail=suffix=>Object.assign(Error('session_fulltext_source.'+suffix),{code:'session_fulltext_source.'+suffix,apiCode:'session_fulltext_source.'+suffix,statusCode:409});
   const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
   const stamp=stat=>stat?[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':'):'missing';
-  const maximum=256*1024*1024,physicalMaximum=WorkDataChunks.maxFileBytes(maximum)+64;
+  const maximum=256*1024*1024,physicalMaximum=358985120;   // maximum row size on disk
   const physical=value=>process.platform==='win32'?path.resolve(value).toLowerCase():path.resolve(value);
   // 151 阶段 2F:每次 select 原来对头、正文各核一遍数据根(lstat+realpath)再核文件(lstat+realpath),共 8 次 fs 调用。
   // 现在每次 select 只 lstat 数据根一次(根本身是链接/junction 时照旧不穿过它就拒绝);根的 realpath 不再单独做 ——
@@ -22969,8 +20679,8 @@ function createSessionFullTextSource() {
     if(sessionDeleteTombstones.has(id))throw fail('deleted');
     if(sessionWriteChains.has(id)||sessionFullTextHeadWrites.has(id))throw fail('busy');const sequence=sessionFullTextSequence(id);
     // 2F:正文的归属核对(只 lstat/realpath,不读内容)与头的核对+读取并行;结果只在头判定需要正文后才采信,头的错误优先。
-    const metadata={};let raw,bodyCheck=null;
-    try{await rootOwned();bodyCheck=owned(sessionBodyPaths(id).messages,async()=>{}).then(stat=>({stat}),error=>({error}));await owned(sessionPath(id),rootReal);raw=await sessionHeadStore(id,metadata).read();}
+    let raw,bodyCheck=null;
+    try{await rootOwned();bodyCheck=owned(sessionBodyPaths(id).messages,async()=>{}).then(stat=>({stat}),error=>({error}));await owned(sessionPath(id),rootReal);raw=await sessionHeadStore(id).read();}
     catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT'||await sealedFileOnly(error))return null;throw error;}   // a sealed head in plain data: nothing to search here, and no reason to refuse the search of all others
     const checkedBody=await bodyCheck;
     if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let head;try{head=JSON.parse(raw);}catch{throw fail('source_invalid');}
@@ -22980,23 +20690,16 @@ function createSessionFullTextSource() {
     let body=null;if(modern){if(checkedBody.error){if(checkedBody.error.code!=='ENOENT'||count!==0)throw checkedBody.error;}else body=checkedBody.stat;}
     if(body&&(!body.isFile()||body.size>BigInt(Number.MAX_SAFE_INTEGER)))throw fail('source_invalid');
     if(sequence!==sessionFullTextSequence(id)||sessionWriteChains.has(id)||sessionFullTextHeadWrites.has(id)||sessionDeleteTombstones.has(id))throw fail('source_changed');
-    return {epoch:hash(raw+'\n'+stamp(body)),raw,head,count,modern,sequence,requiresEncryption:metadata.authenticated===true,bodyStamp:stamp(body)};
+    return {epoch:hash(raw+'\n'+stamp(body)),raw,head,count,modern,sequence,bodyStamp:stamp(body)};
   }
   async function scan(id,visit,options={}){
     const check=()=>{if(options.signal?.aborted)throw options.signal.reason||Object.assign(Error('session_fulltext_source.aborted'),{name:'AbortError',code:'ABORT_ERR'});if(typeof options.check==='function')options.check();};
     if(typeof visit!=='function')throw fail('visitor_invalid');check();const selected=await select(id);check();if(!selected)return null;
-    const revision=crypto.createHash('sha256').update(selected.raw).update('\n');let count=0,credential=null,handle=null,requiresEncryption=selected.requiresEncryption,result,workFailed=false,workError;
+    const revision=crypto.createHash('sha256').update(selected.raw).update('\n');let count=0,handle=null,result,workFailed=false,workError;
     const accept=async raw=>{
       check();if(count>=selected.count)return;
       const probe=WorkDataRecords.lineProbe();probe.feed(Buffer.from(raw));
-      if(probe.reserved()){
-        try{
-          if(!credential){credential=await WorkDataStore.acquireSnapshot(workDataKeys);check();}
-          raw=await WorkDataRecords.decodeLine(raw,credential.key,{instanceId:credential.instanceId,sessionId:id,kind:'messages',ordinal:count});
-          requiresEncryption=true;
-        }catch(error){if(!await sealedFileOnly(error))throw error;raw='{}';}   // one sealed row in plain data keeps its place, but there is nothing to search in it; the search of everything else goes on
-        check();
-      }
+      if(probe.reserved()){try{WorkDataStore.refuseSealed();}catch(error){if(!await sealedFileOnly(error))throw error;raw='{}';check();}}   // one sealed row in plain data keeps its place, but there is nothing to search in it; the search of everything else goes on
       if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let row;try{row=JSON.parse(raw);}catch{throw fail('source_invalid');}
       revision.update(raw).update('\n');await visit(row,count++);check();
       if(selected.sequence!==sessionFullTextSequence(id)||sessionWriteChains.has(id)||sessionFullTextHeadWrites.has(id)||sessionDeleteTombstones.has(id))throw fail('source_changed');
@@ -23018,18 +20721,17 @@ function createSessionFullTextSource() {
         if(stamp(await handle.stat({bigint:true}))!==selected.bodyStamp)throw fail('source_changed');
       }
       check();const after=await select(id);check();if(!after||after.epoch!==selected.epoch||after.sequence!==selected.sequence)throw fail('source_changed');
-      result=Object.freeze({epoch:selected.epoch,revision:revision.digest('hex'),count,requiresEncryption});
+      result=Object.freeze({epoch:selected.epoch,revision:revision.digest('hex'),count});
     }catch(error){workFailed=true;workError=error;}
-    const errors=workFailed?[workError]:[];let closeFailed=false,releaseFailed=false;
+    const errors=workFailed?[workError]:[];let closeFailed=false;
     try{if(handle)await handle.close();}catch(error){closeFailed=true;errors.push(error);}
-    try{if(credential)await credential.release();}catch(error){releaseFailed=true;errors.push(error);}
     if(errors.length===1)throw errors[0];
     if(errors.length){
       const own=(error,name)=>{if(error===null||typeof error!=='object'&&typeof error!=='function')return undefined;const field=Object.getOwnPropertyDescriptor(error,name);return field&&'value'in field?field.value:undefined;};
       const error=new AggregateError(errors,'session_fulltext_source.cleanup_failed',{cause:errors[0]});
       error.code=own(errors[0],'code')??'session_fulltext_source.cleanup_failed';
       for(const name of ['apiCode','statusCode']){const value=own(errors[0],name);if(value!==undefined)error[name]=value;}
-      error.workFailed=workFailed;error.closeFailed=closeFailed;error.releaseFailed=releaseFailed;error.cleanupFailed=closeFailed||releaseFailed||errors.some(value=>own(value,'cleanupFailed')===true);
+      error.workFailed=workFailed;error.closeFailed=closeFailed;error.cleanupFailed=closeFailed||errors.some(value=>own(value,'cleanupFailed')===true);
       for(const name of ['helperMayStillRun','ownershipRetained','targetRetained'])if(errors.some(value=>own(value,name)===true))error[name]=true;
       throw error;
     }
@@ -23037,7 +20739,7 @@ function createSessionFullTextSource() {
   }
   async function inspect(id) {const selected=await select(id);if(!selected)return null;
     const head={...selected.head,messageCount:selected.count};delete head.messages;delete head.providerHistory;
-    return Object.freeze({head:Object.freeze(head),epoch:selected.epoch,sequence:selected.sequence,requiresEncryption:selected.requiresEncryption});}
+    return Object.freeze({head:Object.freeze(head),epoch:selected.epoch,sequence:selected.sequence});}
   return Object.freeze({epoch:async id=>(await select(id))?.epoch||null,scan,sequence:sessionFullTextSequence,inspect});
 }
 
@@ -29523,86 +27225,21 @@ function rememberAuditLogFailure(file, error) {
   const failure = auditLogError(error);
   // Diagnostics are bounded independently of the Writable's row backlog. An
   // overflow remains fail-closed until restart; it never drops or caps writes.
-  if (auditLogFailures.has(file) || auditLogFailures.size < 64) {
-    // A later unavailable policy must not turn an unacknowledged IO failure into
-    // a recoverable policy-only refusal. Only a successful append clears IO loss.
-    const previous = auditLogFailures.get(file);
-    if (!previous || previous.code === 'work_data_journal.switch_unavailable'
-      || failure.code !== 'work_data_journal.switch_unavailable') auditLogFailures.set(file, failure);
-  }
+  if (auditLogFailures.has(file) || auditLogFailures.size < 64) auditLogFailures.set(file, failure);
   else auditLogFailureOverflow = failure;
   try { process.stderr.write(failure.code + '\n'); } catch { /* diagnostics only */ }
 }
 function pendingAuditLogFailure() { return auditLogFailureOverflow || auditLogFailures.values().next().value; }
-async function auditLogEnabled() {
-  // Logging must not enter readConfig's recovery/migration writer. Its diagnostic
-  // can run while another reader is restoring .prev, or between successive reads.
-  // Read the committed bytes only; unknown or changing policy refuses the write.
-  const hooks = typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks : {};
-  const vaultStamp = () => hooks.stateStamp ? hooks.stateStamp() : Promise.resolve('');
-  const importPending = async () => {
-    try { await fsp.lstat(path.join(paths.data, 'credential-import-v1.json')); return true; }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-  };
-  const unavailable = () => { throw auditLogError({ code: 'work_data_audit.switch_unavailable' }); };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    let mutating, writing;
-    do {
-      // A mutator can log before writeConfig creates its physical write chain.
-      // Wait through its publication as well: configEmitWritten invalidates the
-      // generation after the physical write completes. logEvent never awaits
-      // this logger, and configuration mutators must not await an audit flush.
-      mutating = configMutateChain; await mutating.catch(() => {});
-      writing = configWriteChain; await writing.catch(() => {});
-    } while (mutating !== configMutateChain || writing !== configWriteChain);
-    const generation = configReadGeneration;
-    if (configDegraded || await importPending()) unavailable();
-    const beforeVault = await vaultStamp();
-    const raw = safeJsonParse(await fsp.readFile(paths.config, 'utf8'), null);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length
-      || Object.hasOwn(raw, 'workDataEncryptionV1') && typeof raw.workDataEncryptionV1 !== 'boolean'
-        && !(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.())) unavailable();
-    // Share the existing defaults and privacy validation without hydrating secrets,
-    // applying migrations to disk, configuring policy, or repairing config/backup.
-    const config = normalizeConfig(raw).config;
-    const afterVault = await vaultStamp(), pending = await importPending();
-    if (configDegraded || config.privacyPolicyRecoveryRequiredV1 === true || pending || beforeVault !== afterVault) unavailable();
-    // Only an observed configuration owner/revision change permits another read.
-    // Corrupt policy, an import journal or a changed vault never becomes OFF.
-    if (generation !== configReadGeneration || mutating !== configMutateChain || writing !== configWriteChain) continue;
-    return config.workDataEncryptionV1 === true;
-  }
-  unavailable();
-}
 
 function workbenchAuditJournal(file) {
   const match = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(path.basename(file));
   if (!match || path.dirname(file) !== paths.logs) throw auditLogError({ code: 'work_data_audit.scope_invalid' });
-  return WorkDataJournals.create({ file, context: { kind: 'audit-log', sessionId: match[1] },
-    enabled: auditLogEnabled, writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && typeof row === 'object' && !Array.isArray(row); } });
-}
-async function recoverWorkbenchAudit(journal) {
-  if (!journal.recoveryPending()) return;
-  // Audit has no action/seq projection to replay. Only this full domain reader may
-  // validate the retained stream and acknowledge its current authenticated proof.
-  const rebuilt = await journal.readWindow(0, 0, () => {});
-  await journal.acknowledgeRecovery(rebuilt.recoveryTicket);
+  return WorkDataJournals.create({ file });
 }
 async function writeWorkbenchLogChunks(entries) {
   for (let index = 0; index < entries.length;) {
     const entry = entries[index].chunk;
     if (entry.barrier) {
-      // Only refusals already observed when this read queued its barrier qualify.
-      // Revalidate the same file against current policy and authenticate its full
-      // journal without appending, replaying a lost row, or acknowledging recovery.
-      for (const [file, failure] of entry.policyFailures) {
-        if (auditLogFailures.get(file) !== failure) continue;
-        try {
-          await workbenchAuditJournal(file).preflight();
-          if (auditLogFailures.get(file) === failure) auditLogFailures.delete(file);
-        } catch { /* unknown policy, unsafe journal and key failures stay closed */ }
-      }
       entry.finish(pendingAuditLogFailure()); index++; continue;
     }
     const file = path.join(paths.logs, `workbench-${entry.day}.ndjson`), rows = [];
@@ -29611,15 +27248,12 @@ async function writeWorkbenchLogChunks(entries) {
       const next = entries[index].chunk;
       if (next.barrier || next.day !== entry.day) break;
       const size = Buffer.byteLength(next.line, 'utf8');
-      // One existing oversized record remains legal, especially ordinary OFF.
+      // One row that is larger than a batch is written by itself.
       if (rows.length && bytes + size > AUDIT_LOG_BATCH_BYTES) break;
       rows.push(next.line.slice(0, -1)); bytes += size; index++;
     }
     try {
-      const journal = workbenchAuditJournal(file);
-      await recoverWorkbenchAudit(journal);
-      await journal.append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
-      // Success includes fresh full classification/authentication of this file.
+      await workbenchAuditJournal(file).append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
       auditLogFailures.delete(file);
     } catch (error) {
       rememberAuditLogFailure(file, error);
@@ -29629,8 +27263,8 @@ async function writeWorkbenchLogChunks(entries) {
 function workbenchLogStream() {
   if (!logStream) {
     // Node's Writable owns the only backlog, as the old WriteStream did. Callers
-    // still ignore backpressure: this preserves OFF loss/cap semantics, not a hard
-    // RAM bound. Codec work is limited per batch; no second promise/row queue.
+    // still ignore backpressure: this keeps what is lost and what is capped as it
+    // was, it is no hard RAM bound. No second promise/row queue.
     logStream = new (require('node:stream').Writable)({ objectMode: true,
       write(chunk, encoding, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks([{ chunk }])).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); },
       writev(entries, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks(entries)).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); }
@@ -29655,8 +27289,7 @@ async function flushWorkbenchLogs({ allowFailure = false } = {}) {
     const finish = failure => { if (auditLogFlush === pending) auditLogFlush = null; resolve(failure); };
     // Resolve at the barrier itself, even when Node passes later chunks in the
     // same _writev invocation. Those later writes cannot delay this read forever.
-    const policyFailures = [...auditLogFailures].filter(([file, failure]) => file && failure.code === 'work_data_journal.switch_unavailable');
-    logStream.write({ barrier: true, finish, policyFailures });
+    logStream.write({ barrier: true, finish });
   }
   const failure = await pending.promise;
   if (failure && !allowFailure) throw failure;
@@ -47966,7 +45599,7 @@ Object.assign(RuyiHyperLink, (() => {
   // knows an id can ask for its state, and that writes a record as well. Returns the digest, for a second look at the copy.
   async function deliveredFile(real, ctx, config) {
     try {
-      if (!enabled(config) || config.workDataEncryptionV1) return '';
+      if (!enabled(config)) return '';
       const open=access(config,ctx);
       for (const {module,studio,entry} of open.rows.values()) {
         const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');
@@ -51859,16 +49492,10 @@ const voiceLexiconStore = WorkDataStore.createJson({
   onCorrupt(error) {
     try { logEvent({ kind: 'voice_lexicon_corrupt', error: String(error && error.message || error).slice(0, 200) }); } catch { /* 诊断永不阻断 */ }
   },
-  // M3-2d: 工作数据加密（开关关时与旧 DurableJsonStore 逐字节一致）。键集经 01p 的延迟绑定钩子拿，
-  // 免得本模块静态依赖 02、把 01o 拖进依赖环。
-  purpose: 'user-config', scopeId: 'global', recordId: 'voice-lexicon',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
-  quarantine: true,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  quarantine: true });
 const voiceLexiconChains = new Map();
-// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与加密记录读不出来（缺钥/认证失败/开关不可知）。
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与密文。
 // 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
 const voiceLexiconFailureIsWorkData = error => {
   const code = String((error && error.code) || '');
@@ -53077,16 +50704,14 @@ async function sweepLogsStore(policy, result) {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
     if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
-    // Deletion is a mutation: OFF sealed data and unresolved write recovery are
-    // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // A day that holds an encrypted row is not deleted: refused here, before the whole file is read for the proof.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
-    if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
+    if (proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
     await proof.check({ exact: true });
-    // Recheck mutation admission after the read proof's awaits as well: readable
-    // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // And once more: the file may have been replaced while it was read.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
     const st = await fsp.stat(p).catch(() => null);
     if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
@@ -53193,11 +50818,7 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
   quarantine: keepDamagedCopy,
-  purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
 async function engineTranscriptLedgerRead() {
   try {
@@ -53492,14 +51113,7 @@ function userPlaybookStore(fileName) {
   // id. Bind the actual filename without restricting that existing read format.
   return WorkDataStore.createText({
     file: () => path.join(paths.playbooks, fileName),
-    purpose: 'workflow', schema: 1, scopeId: 'user',
-    recordId: 'playbook:' + crypto.createHash('sha256').update(fileName).digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => !!normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null)),
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 
 async function readUserPlaybookText(fileName) {
@@ -61443,9 +59057,7 @@ function memoryGlobalDir() { return path.join(paths.memory, 'global'); }
 // 3.4: the group of the PROJECT this folder belongs to (06da). Without a joined folder that is the folder's own group, as before.
 function memoryProjectDir(cwd) { return memoryGroupDir(memoryProjectKey(cwd)); }
 function memoryUsageFile() { return path.join(paths.memory, '_usage-v1.json'); }
-// M3-2d: 记忆使用记账接整文件适配器（purpose=memory / scope=global / record=memory-usage）。开关关时
-// 与旧的 atomicWriteJson 逐字节一致；开时封印。缺钥/解不开必须冒泡——把失败当"空账"会让下一次
-// touchMemoryUsage 用空对象覆盖密文（同 voice-lexicon 的 H1）。
+// 记忆使用记账。密文必须冒泡——把失败当"空账"会让下一次 touchMemoryUsage 用空对象盖掉它。
 const memoryUsageStore = WorkDataStore.createJson({
   id: 'memory-usage',
   file: () => memoryUsageFile(),
@@ -61457,11 +59069,7 @@ const memoryUsageStore = WorkDataStore.createJson({
   },
   validate: value => value.schema === 1 && Boolean(value.entries) && typeof value.entries === 'object' && !Array.isArray(value.entries),
   quarantine: keepDamagedCopy,   // 坏文件先另存一份,下一次记账才能盖掉它
-  purpose: 'memory', scopeId: 'global', recordId: 'memory-usage',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function memoryUsageKey(entry, cwd) {
   return entry.scope === 'global' ? 'global:' + entry.id : 'project:' + memoryProjectKey(cwd) + ':' + entry.id;
 }
@@ -61489,8 +59097,8 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
 async function readMemoryUsageState({ update = false } = {}) {
   try { return await (update ? readForUpdate(memoryUsageFile(), () => memoryUsageStore.read()) : memoryUsageStore.read()); }
   catch (error) {
-    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；开着加密时的错误一律冒泡，绝不回空。
-    // 3.3:明文数据里的这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
+    // 坏文件沿用旧契约（当空 + 诊断由适配器记）。
+    // 这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
     if (update) throw error;   // 要写回去的读不了就抛,密文也一样
     const sealed = sealedFilesIn('memory');
     if (!await sealed.skip(error, path.basename(memoryUsageFile())) && String((error && error.code) || '').startsWith('work_data')) throw error;
@@ -61537,20 +59145,9 @@ async function mutateMemoryUsageState(mutator) {
   await job;
 }
 
-// 项目桶元信息与正文分开绑定；目录名是稳定的 projectKey，不能拿容器自带 scope 证明归属。
 function memoryProjectMetaStore(dir) {
   return WorkDataStore.createText({
-    file: () => path.join(dir, 'meta.json'), purpose: 'memory', schema: 1,
-    scopeId: 'project:' + path.basename(dir), recordId: 'memory-meta',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    validateSealedText: value => {
-      const meta = safeJsonParse(value, null);
-      return !!meta && typeof meta === 'object' && !Array.isArray(meta)
-        && ['path', 'label', 'createdAt'].every(key => typeof meta[key] === 'string');
-    },
-  });
+    file: () => path.join(dir, 'meta.json'), writeJson: atomicWriteJson });
 }
 
 async function readMemoryProjectMeta(dir) {
@@ -61561,7 +59158,7 @@ async function readMemoryProjectMeta(dir) {
   }
 }
 
-// 面板反查不依赖 recentWorkspaces(LRU 会逐出)。关闭时保留原 pretty JSON 字节。
+// 面板反查不依赖 recentWorkspaces(LRU 会逐出)。
 async function writeMemoryMeta(dir, cwd) {
   try {
     const prev = safeJsonParse(await readForUpdate(path.join(dir, 'meta.json'), () => memoryProjectMetaStore(dir).read()), null);
@@ -61575,7 +59172,7 @@ async function writeMemoryMeta(dir, cwd) {
     const meta = { path: abs, label: path.basename(abs) || abs, createdAt };
     await memoryProjectMetaStore(dir).write(JSON.stringify(meta, null, 2));
   } catch (error) {
-    // 普通旧元信息依然是可选 sidecar；认证/缺钥错误不能伪装成缺失后覆盖或继续写正文。
+    // 这份说明可有可无；是密文时不能当成缺失盖掉，也不继续写正文。
     // Links that move between projects (a group instead of a folder) change nothing here: a sealed meta.json does not stop them.
     if (String(error && error.code || '').startsWith('work_data') && !(typeof cwd !== 'string' && await sealedFileOnly(error))) throw error;
   }
@@ -61589,11 +59186,11 @@ async function writeMemoryMeta(dir, cwd) {
 // 省掉的只是「内容没变的文件重新读一遍」。结果集与未加缓存时逐字节相同。
 const MEMORY_HEAD_CACHE = new Map(); // file -> { key, entry }
 const MEMORY_HEAD_CACHE_MAX = 8192;
-// 150 号文 S3:目录读的 stat 与(未命中时的)读/解封按有界并发跑,结果仍按 readdir 原序组装,与串行逐字节相同。
+// 150 号文 S3:目录读的 stat 与(未命中时的)读按有界并发跑,结果仍按 readdir 原序组装,与串行逐字节相同。
 const MEMORY_DIR_IO_CONCURRENCY = 8;
 // 150 号文 S2:每个注册表条目读到时的文件身份(size:mtime:ctime:ino),预检/显式检索末尾只对即将披露的文件重新 stat 比对。
 const MEMORY_ENTRY_STAT = new WeakMap();
-// A live registry must retain its own authenticated metadata even after FIFO eviction.
+// A live registry must retain its own metadata even after FIFO eviction.
 // Weak keys keep it off JSON / prompt surfaces and release it with the entry.
 const MEMORY_ENTRY_HEADER = new WeakMap();
 // 进程内写世代:记忆库(<id>.md 的写/删/迁移、_relations.json)与用量账各一个。每次落盘之前与之后各加一(失败也加),
@@ -61618,38 +59215,23 @@ function memoryBodyScope(dir) {
   }
   return 'project:' + key;
 }
-function memoryBodyStore(dir, id, metadata = {}) {
+function memoryBodyStore(dir, id) {
   if (!SKILL_ID_RE.test(String(id || ''))) throw Object.assign(new Error('work_data.memory_target_invalid'), { code: 'work_data.memory_target_invalid', statusCode: 503 });
+  memoryBodyScope(dir);
   return WorkDataStore.createText({
-    file: () => path.join(dir, id + '.md'), purpose: 'memory', schema: 1,
-    scopeId: memoryBodyScope(dir), recordId: 'memory:' + id,
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024, legacyText: 'markdown',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()) },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => { metadata.sealed = true; return typeof text === 'string'; },
-  });
-}
-async function memoryBodyAuthority() {
-  const credential = await WorkDataStore.acquireSnapshot();
-  try { return credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex'); }
-  finally { await credential.release(); }
+    file: () => path.join(dir, id + '.md'), passReadError: true, legacyText: 'markdown',
+    writeJson: atomicWriteJson });
 }
 
-// 150 号文 S3:加密(sealed)头也进头缓存。命中条件 = size + mtime + ctime/ino + authority(凭据实例 + 密钥摘要)
-// 全部不变 —— 密文字节不变且解封用的是同一把钥匙,解出来的就是同一份明文;换钥、换实例、任何内容写入(ctime 必推)
-// 都会让它失配而重新完整认证解封(它守的是「同一份已认证明文」,不是防篡改:能写文件并重设 ChangeTime 的人可以让它
-// 继续给出【先前已认证过】的旧头,但伪造不出新内容,正文读取照旧完整认证)。缺钥/解不开时 memoryBodyAuthority 在查缓存
-// 之前就抛,不会拿旧明文顶替。
-// stat 与未命中的读/解封按 MEMORY_DIR_IO_CONCURRENCY 有界并发;结果、缓存写入顺序与报错(按 readdir 序第一个
-// work_data 错误)与串行版相同。shared 由 loadMemoryRegistry 传入,同一次注册表读只解一次配置与 authority。
+// 头缓存的命中条件 = size + mtime + ctime/ino 全部不变。
+// stat 与未命中的读按 MEMORY_DIR_IO_CONCURRENCY 有界并发;结果、缓存写入顺序与报错(按 readdir 序第一个
+// work_data 错误)与串行版相同。
 // 明文数据里的密文条目跳过(02 sealedFilesIn);sealed = 跳过了哪些 id:它们还在,不能当成「已删」。
-async function readMemoryDir(dir, scope, shared = null) {
+async function readMemoryDir(dir, scope) {
   const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
-  if (!shared) shared = memoryRegistryShared();
-  const { authority } = await shared.resolve();
+  Object.defineProperty(out, 'folder', { value: true });   // 目录在,哪怕是空的
   const candidates = [];
   for (const f of files) {
     if (!f.toLowerCase().endsWith('.md')) continue;
@@ -61661,7 +59243,7 @@ async function readMemoryDir(dir, scope, shared = null) {
     let raw = '';
     // 260KB 是与写侧一致的文件准入上限，避免“保存后从列表消失”；注册表检索本身只读前 16KB，
     // 足够覆盖工作台生成的受限 frontmatter + 首段说明，完整正文留到命中后按需读取。
-    let cacheKey = '', sealed = false, statIdentity = '';
+    let cacheKey = '', statIdentity = '';
     try {
       const st = await fsp.stat(file);
       if (!st.isFile()) return null;
@@ -61671,12 +59253,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       // size/mtime/ctime/ino。这样的文件既不进头缓存、也不给快照回验当基线,每次都按内容读。
       const racy = memoryStatIsRacy(st);
       const cached = racy ? null : MEMORY_HEAD_CACHE.get(file);
-      if (cached && cached.trusted !== false && cached.key === cacheKey && cached.statIdentity === statIdentity && cached.entry.scope === scope) {
-        // 复核 F1:封印文件的命中必须对上【当前钥匙】的 authority,与加密开关无关(开关关了、文件仍是封印的,
-        // 缺钥时照样抛 work_data,不拿缓存里的旧明文顶替)。明文文件沿用开关下的 authority。
-        const want = cached.sealed ? await shared.sealedAuthority() : authority;
-        if ((!cached.sealed || want) && cached.authority === want) return { hit: cached.entry, stat: cacheKey + ':' + statIdentity };
-      }
+      if (cached && cached.trusted !== false && cached.key === cacheKey && cached.statIdentity === statIdentity && cached.entry.scope === scope) return { hit: cached.entry, stat: cacheKey + ':' + statIdentity };
       // 粒度窗口内的文件:整份读一次,用这同一份字节建条目并记内容摘要,快照回验对它按内容(摘要)比,不信 stat。
       let racyHash = null;
       if (racy) {
@@ -61691,17 +59268,15 @@ async function readMemoryDir(dir, scope, shared = null) {
           raw = buf.subarray(0, read.bytesRead).toString('utf8');
         } finally { await fh.close().catch(() => {}); }
       }
-      // Canonical sealed files start with a JSON object. Authenticate the complete record;
-      // ciphertext overhead cannot make a legal 260 KiB memory disappear from the registry.
+      // Encrypted data starts with a JSON object: such a file is read whole, and refused if it is one.
       if (/^[\s\ufeff]*[\{\["]/.test(raw)) {
-        const metadata = {}, full = await memoryBodyStore(dir, id, metadata).read();
-        sealed = metadata.sealed === true;
+        const full = await memoryBodyStore(dir, id).read();
         if (Buffer.byteLength(full, 'utf8') > 260 * 1024) return null;
         raw = Buffer.from(full, 'utf8').subarray(0, MEMORY_METADATA_READ_CAP).toString('utf8');
-        // 封印文件的解封是另一次读:前后两次字节摘要一致才算「条目就是这份字节解出来的」,否则不给基线(回验走完整重读)。
+        // 这是另一次读:前后两次字节摘要一致才算「条目就是这份字节来的」,否则不给基线(回验走完整重读)。
         if (racyHash && crypto.createHash('sha256').update(await fsp.readFile(file)).digest('hex') !== racyHash) racyHash = null;
       } else if (st.size > 260 * 1024) return null;
-      return { raw, cacheKey, statIdentity, sealed, racy, racyHash, authority: sealed ? await shared.sealedAuthority() : authority };
+      return { raw, cacheKey, statIdentity, racy, racyHash };
     } catch (error) { return { error }; }
   });
   for (let index = 0; index < candidates.length; index++) {
@@ -61709,7 +59284,7 @@ async function readMemoryDir(dir, scope, shared = null) {
     if (!row) continue;
     if (row.error) { if (!await sealedFiles.skip(row.error, id) && memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
     if (row.hit) { MEMORY_ENTRY_STAT.set(row.hit, row.stat); out.set(id, row.hit); continue; }
-    const { raw, cacheKey, statIdentity, sealed, racy } = row;
+    const { raw, cacheKey, statIdentity, racy } = row;
     const fm = parseFrontmatter(raw);
     const type = MEMORY_TYPES.has(fm.type) ? fm.type : 'reference';
     const core = fmBool(fm.core, false); // 旧记忆不静默升格；由用户/新建表单明确加入核心
@@ -61742,7 +59317,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       // that derives a description from the first body paragraph.
       const semanticHeaderText=memorySemanticHeaderText(id,fm,type);
       MEMORY_ENTRY_HEADER.set(entry, { semanticHeaderText, description: fm.description ? entry.description : '' });
-      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
+      MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, entry, trusted: !racy });
     }
   }
   return sealedFiles.tell(out);
@@ -61750,24 +59325,6 @@ async function readMemoryDir(dir, scope, shared = null) {
 
 // loadMemoryRegistry(cwd) → [{id, scope, name, description, type, file(绝对路径), createdAt, ...}]。global +
 // 当前 cwd 的 projectKey 组;按 createdAt 倒序(C4,无自动过期)。
-// 同一次注册表读只解一次配置与钥匙;且只在某个目录 readdir 成功之后才解(目录都不存在 = 空库零开销,缺钥也不抛,与修前同)。
-// sealedAuthority:封印文件(不管开关)用的是当前钥匙的 authority —— 开关开着就是同一个值,关着时第一次遇到封印文件才取。
-function memoryRegistryShared() {
-  let pending = null, sealedPending = null;
-  const shared = { value: null, sealed: null,
-    resolve: () => pending || (pending = (async () => {
-      const enabled = (await readConfig()).workDataEncryptionV1 === true;
-      shared.value = { enabled, authority: enabled ? await memoryBodyAuthority() : '' };
-      return shared.value;
-    })()),
-    sealedAuthority: () => sealedPending || (sealedPending = (async () => {
-      const value = await shared.resolve();
-      shared.sealed = value.authority || await memoryBodyAuthority();
-      return shared.sealed;
-    })()),
-  };
-  return shared;
-}
 function memoryStatIsRacy(st, nowMs = Date.now()) {
   // 文件时间带亚毫秒,Date.now() 是整毫秒:按整毫秒比,同一毫秒内写下的不算「来自未来」。
   return !(nowMs - Math.floor(Math.max(Number(st.mtimeMs) || 0, Number(st.ctimeMs) || 0)) >= MEMORY_SNAPSHOT_RACY_MS);
@@ -61781,19 +59338,20 @@ function memorySemanticHeaderText(id, fm, type) {
 async function loadMemoryRegistry(cwd) {
   await settleMemoryFolder(cwd);
   const out = [], sealed = [];
-  const shared = memoryRegistryShared();
+  let folder = false;
   for (const scope of cwd ? ['global', 'project'] : ['global']) {
-    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope, shared);
+    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope);
+    folder = folder || read.folder === true;
     for (const entry of read.values()) out.push(entry);
     for (const id of read.sealed || []) sealed.push(scope + ':' + id);
   }
   if (cwd) for (const id of await memoryNotesExpected(memoryProjectKey(cwd))) sealed.push('project:' + id);
+  // 设置刚被别的程序改过时,在这里就认出来:调用方拿到清单之后才记下设置的世代,晚一步认出来,这次检索就被当成「中途变了」而拒绝。
+  if (folder) await readConfig();
   out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
-  // 不可枚举:不进 JSON/展开,只给快照回验比对「这次注册表是用哪把钥匙解出来的」。
-  // 一个目录都没读到(空库)时是 null:快照回验对它不走廉价放行。
-  // 开关关着但读到过封印文件时,记的是解封用的那把钥匙(快照回验据此逐次确认钥匙没换)。
+  // 不可枚举:不进 JSON/展开。folder = 至少有一个目录在;一个都没有(空库)时,快照回验不走廉价放行。
   Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':没列出来、但还在的条目(是密文,或还没搬进这个项目)
-  Object.defineProperty(out, 'authority', { value: shared.value ? (shared.value.authority || shared.sealed || '') : null, enumerable: false });
+  Object.defineProperty(out, 'folder', { value: folder });
   return out;
 }
 
@@ -62132,13 +59690,8 @@ const agentInstructionImportStore = WorkDataStore.createJson({
   sanitize: value => (value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && value.sources && typeof value.sources === 'object' && !Array.isArray(value.sources)
     ? value : { schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
   validate: value => value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && Boolean(value.sources) && typeof value.sources === 'object' && !Array.isArray(value.sources),
-  // M3-2d: 子代理指令导入所有权副车（purpose=memory / scope=global）。开关关时与旧 DurableJsonStore
-  // 逐字节一致；读不动/坏文件仍按空表（旧契约），但解不开的密文必须冒泡——否则下一轮同步会用空表覆盖它。
-  purpose: 'memory', scopeId: 'global', recordId: 'agent-instructions-import',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  // 读不动/坏文件按空表（旧契约），但密文必须冒泡——否则下一轮同步会用空表覆盖它。
+  writeJson: atomicWriteJson });
 function agentInstructionMemoryId(key, n) { return 'agentmd-' + key + '-' + n; }
 function agentInstructionSourceKeyOf(id) {
   const m = /^agentmd-([a-z]+-[a-z]+)-\d+$/.exec(String(id || ''));
@@ -62608,7 +60161,7 @@ async function memoryEntriesUnchanged(entries, baseline, { afterVerify = false }
   });
   return files.every((file, index) => afterVerify && !baseline.has(file) || stats[index] !== null && baseline.get(file) === stats[index]);
 }
-// 显式检索(list/read)的库身份:令牌没变、没越过时间边界、即将返回的条目文件没变、加密钥匙没换 → 与完整重读等价;
+// 显式检索(list/read)的库身份:令牌没变、没越过时间边界、即将返回的条目文件没变 → 与完整重读等价;
 // 否则退回完整重读 + 内容哈希(memoryToolLibraryVersion,即修前的 memoryToolLibraryCurrent),通过后把基线刷新到这次取到的令牌。
 async function memoryToolLibrarySnapshot(cwd) {
   const token = await memorySnapshotToken(cwd, { usage: false });
@@ -62617,14 +60170,13 @@ async function memoryToolLibrarySnapshot(cwd) {
 function memoryToolLibraryBaseline(snapshot, registry) {
   snapshot.fileStats = memoryStatBaseline(registry);
   snapshot.boundary = memoryTimeBoundary(registry, snapshot.now);
-  snapshot.authority = registry && typeof registry.authority === 'string' ? registry.authority : null;
+  snapshot.folder = registry?.folder === true;
   return snapshot;
 }
 async function memoryToolLibraryCurrentFast(cwd, version, snapshot, watch = [], knownToken = null) {
   const token = knownToken || await memorySnapshotToken(cwd, { usage: false });
-  let fast = !!snapshot && snapshot.authority !== null && token.libraryTrusted && token.library === snapshot.token.library
+  const fast = !!snapshot && snapshot.folder && token.libraryTrusted && token.library === snapshot.token.library
     && Date.now() < snapshot.boundary && await memoryEntriesUnchanged(watch, snapshot.fileStats);
-  if (fast && snapshot.authority) fast = await memoryBodyAuthority() === snapshot.authority;
   if (fast) return true;
   const registry = await loadMemoryRegistry(cwd), edges = await readConfirmedSupersedeEdges(cwd);
   if (memoryToolLibraryVersion(registry, edges) !== version) return false;
@@ -63476,15 +61028,10 @@ function memoryProposalStateFile(sessionId) {
   return sid ? path.join(paths.memory, 'proposals', sid + '.json') : '';
 }
 
-// 保留既有 pretty JSON 字节与容量契约；容量在解封后的文本上算，不能拿膨胀的密文容器判空。
 function memoryProposalStateStore(sessionId) {
   return WorkDataStore.createText({
     file: () => memoryProposalStateFile(sessionId),
-    purpose: 'memory', schema: 1, scopeId: safeSessionId(sessionId), recordId: 'memory-proposals',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-  });
+    writeJson: atomicWriteJson });
 }
 
 async function readMemoryProposalState(sessionId) {
@@ -63495,7 +61042,7 @@ async function readMemoryProposalState(sessionId) {
     if (!stat.isFile()) return { schema: 1, history: [] };
     if (stat.size > MEMORY_PROPOSAL_STATE_MAX_BYTES) {
       // 固定内存扫描整份文件，不把大明文读入内存，也不假定容器字段顺序或 marker 所在偏移。
-      // 密文的 base64 膨胀不计入明文容量；确认是容器后解封，再核对明文大小。
+      // 是密文就往下走，由读的那一步拒绝。
       if (!(await WorkDataStore.hasContainerMarker(file))) return { schema: 1, history: [] };
     }
     // 几乎每个读它的都要写回去,所以读不了就抛(01 readForUpdate):修前当成「没有卡片」,等着确认的那张卡和去重历史一起没了。
@@ -63514,7 +61061,7 @@ async function readMemoryProposalState(sessionId) {
 async function writeMemoryProposalState(sessionId, state) {
   const file = memoryProposalStateFile(sessionId);
   if (!file) return;
-  // 即便调用方直接写一个新 state，也不能覆盖缺钥/认证失败的旧容器。
+  // 即便调用方直接写一个新 state，也不能盖掉读不出来的旧文件。
   await readMemoryProposalState(sessionId);
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const clean = { schema: 1, lastEvaluatedTurn: Math.max(0, Number(state.lastEvaluatedTurn) || 0), lastShownTurn: Math.max(0, Number(state.lastShownTurn) || 0), current: state.current || null, history: (Array.isArray(state.history) ? state.history : []).slice(-MEMORY_PROPOSAL_HISTORY_MAX) };
@@ -64172,16 +61719,11 @@ function memoryRelationsFile(scope, cwd) {
     : path.join(memoryProjectDir(cwd), '_relations.json');
 }
 
-// 裸数组不能经 createJson 加 schema 槽；文本适配器封印原序列化结果，关时格式不变。
+// 文件里是裸数组，没有 schema 那一格，所以不用 createJson。
 function memoryRelationsStore(scope, cwd) {
   return WorkDataStore.createText({
     file: () => memoryRelationsFile(scope, cwd),
-    purpose: 'memory', schema: 1, scopeId: scope === 'global' ? 'global' : 'project:' + memoryProjectKey(cwd),
-    recordId: 'memory-relations',
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-  });
+    writeJson: atomicWriteJson });
 }
 
 // 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,用的一侧自己只认 confirmed。
@@ -64884,7 +62426,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
     // 次数由结尾这一次覆盖:check 内部不编码、不披露,调用方只在整个 check 返回后才前进。
     const snapshot = { library: snapshotBase ? snapshotBase.library : null, usage: snapshotBase ? snapshotBase.usage : null, config: null,
       fileStats: memoryStatBaseline(registry), boundary: memoryTimeBoundary(registry, snapshotBase ? snapshotBase.capturedAt : 0),
-      authority: typeof registry.authority === 'string' ? registry.authority : null };
+      folder: registry.folder === true };
     const verifyLibrary = async token => {
       const current = await loadMemoryRegistry(cwd); assertCurrent();
       const currentEligible = eligibleMemoryEntries(session, current, cwd, effectiveConfig);
@@ -64896,7 +62438,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
       if (edgeVersion !== edges) stale();
       // 内容与首读逐项相同:基线挪到这次的令牌与文件身份上,后续 check 又回到廉价比对。
       Object.assign(snapshot, { library: token.library, usage: token.usage, fileStats: memoryStatBaseline(current),
-        boundary: memoryTimeBoundary(current, token.capturedAt), authority: typeof current.authority === 'string' ? current.authority : null });
+        boundary: memoryTimeBoundary(current, token.capturedAt), folder: current.folder === true });
     };
     const check = async (phase, watch) => {
       try {
@@ -64927,12 +62469,9 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
         if (coreRevision(currentCore.active) !== initialCore) stale();
         snapshot.usage = token.usage;
       }
-      // 复核 F2:加密(或读到过封印文件)时每次回验都确认钥匙没换 —— 钥匙失效在第一时间以 work_data 错误上抛,不再多编一批。
-      let keySame = true;
-      if (snapshot.authority) { keySame = await memoryBodyAuthority() === snapshot.authority; assertCurrent(); }
-      if (Array.isArray(watch) && watch.length || !keySame) {
+      if (Array.isArray(watch) && watch.length) {
         // 即将编码(每批)/披露的文件逐个 stat。任何一项对不上 → 完整重读一次再比。
-        let same = keySame && snapshot.authority !== null && await memoryEntriesUnchanged(watch, snapshot.fileStats);
+        const same = snapshot.folder && await memoryEntriesUnchanged(watch, snapshot.fileStats);
         assertCurrent();
         if (!same) {
           if (!verified) await verifyLibrary(token);
@@ -65483,8 +63022,7 @@ const memoryHeaderPrewarm = (() => {
     if (!config || config.semanticRetrievalV1 === false || !memoryVectorRecallEnabled(config)) return null;
     let registry;
     try { registry = await loadMemoryRegistry(cwd); } catch { return null; }
-    const now = Date.now(), stats = memoryStatBaseline(registry), authority = registry.authority;
-    if (typeof authority !== 'string' && registry.length) return null;
+    const now = Date.now(), stats = memoryStatBaseline(registry);
     if (Array.isArray(entries) && entries.length) {
       // 只编仍在库里、版本未变的那几条;库在此之后再变由 check 截住。
       const live = new Map(registry.map(entry => [memoryRetrievalKey(entry), entry]));
@@ -65507,7 +63045,7 @@ const memoryHeaderPrewarm = (() => {
         const live = await readConfig();
         if (live.semanticRetrievalV1 === false || !memoryVectorRecallEnabled(live)) throw stale;
       }
-      if (authority && await memoryBodyAuthority() !== authority || !await memoryEntriesUnchanged(batch, stats)) throw stale;
+      if (!await memoryEntriesUnchanged(batch, stats)) throw stale;
     };
     let result;
     try { result = await memorySemanticRecall.prime(registry, { check, gapMs: 25, batchSize: 4, deadline: Date.now() + 120000 }); }
@@ -68768,8 +66306,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   if (['privacyModeV1', 'privacyTechnicalV1', 'privacyRulesV1', 'privacyRuleOverridesV1', 'privacyPolicyRecoveryRequiredV1', 'credentialEncryptionV1'].some(key => Object.hasOwn(body, key))) {
     throw Object.assign(new Error('Use the dedicated privacy settings endpoint.'), { code: 'privacy.dedicated_settings_required', statusCode: 409 });
   }
-  // M3-2: 工作数据加密开关不走通用配置补丁 —— 它换的是磁盘存储格式与密钥生命周期，只能由本地启用流程
-  // (M3-3)处理。开启和关闭都须经过迁移；连同无效值一起拒绝，避免通用归一化把它降成 OFF。
+  // 工作数据加密已撤下。设置补丁带有这个开关时一律拒绝。
   if (Object.hasOwn(body, 'workDataEncryptionV1')) {
     throw Object.assign(new Error('work-data encryption is changed by the local setup flow, not by a config patch.'), {
       code: 'work_data.encryption_requires_setup', apiCode: 'work_data.encryption_requires_setup', statusCode: 409,
@@ -72391,51 +69928,12 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
 function agentRunDir(sessionId) { return path.join(paths.agentRuns, safeSessionId(sessionId)); }
 function agentRunFile(sessionId, runId) { return path.join(agentRunDir(sessionId), `${safeSessionId(runId)}.json`); }
 // Snapshot identity is anchored to the containing session and filename, never to untrusted JSON.
-// A per-operation owned lease binds digest-cache authentication to the credentials used by its read.
-async function agentRunSnapshotCredential() {
-  const credential = await WorkDataStore.acquireSnapshot();
-  try {
-    const stamp = String(credential.instanceId) + ':' + crypto.createHash('sha256').update(credential.key).digest('hex');
-    return { ...credential, stamp };
-  } catch (error) { await credential.release(); throw error; }
+function agentRunSnapshotStore(sessionId, runId) {
+  return WorkDataStore.createText({ file: () => agentRunFile(sessionId, runId), passReadError: true, writeJson: atomicWriteJson });
 }
-async function agentRunSnapshotStamp() {
-  const credential = await agentRunSnapshotCredential();
-  try { return credential.stamp; }
-  finally { await credential.release(); }
-}
-function agentRunSnapshotStore(sessionId, runId, metadata = {}) {
-  const sid = safeSessionId(sessionId), rid = safeSessionId(runId);
-  const operate = async (method, input) => {
-    let credential;
-    const resolveCredential = () => credential || (credential = agentRunSnapshotCredential().then(value => {
-      metadata.authStamp = value.stamp;
-      return value;
-    }));
-    const store = WorkDataStore.createText({
-      file: () => agentRunFile(sid, rid), purpose: 'task', schema: 1,
-      scopeId: sid, recordId: 'agent-run:' + rid,
-      chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-      keys: { snapshot: async () => {
-        const value = await resolveCredential();
-        return { key: value.key, instanceId: value.instanceId, release: () => {} }; // borrowed from this outer operation
-      }, unlock: async () => (await resolveCredential()).key, instance: async () => (await resolveCredential()).instanceId },
-      enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-      writeJson: atomicWriteJson,
-      validateSealedText: snapshotText => {
-        const run = safeJsonParse(snapshotText, null);
-        return !!run && typeof run === 'object' && !Array.isArray(run)
-          && run.id === rid && run.sessionId === sid && Array.isArray(run.nodes);
-      },
-    });
-    try { return await store[method](input); }
-    finally { if (credential) await credential.then(value => value.release(), () => {}); }
-  };
-  return Object.freeze({ read: () => operate('read'), write: snapshotText => operate('write', snapshotText), filePath: () => agentRunFile(sid, rid) });
-}
-async function readAgentRunSnapshot(sessionId, runId, metadata = {}) {
-  const run = safeJsonParse(await agentRunSnapshotStore(sessionId, runId, metadata).read(), null);
-  if (metadata.strict && (!run || run.id !== runId || run.sessionId !== sessionId || !Array.isArray(run.nodes))) {
+async function readAgentRunSnapshot(sessionId, runId, { strict } = {}) {
+  const run = safeJsonParse(await agentRunSnapshotStore(sessionId, runId).read(), null);
+  if (strict && (!run || run.id !== runId || run.sessionId !== sessionId || !Array.isArray(run.nodes))) {
     throw Object.assign(new Error('agent run snapshot unavailable'), { code: 'agent_run.snapshot_invalid' });
   }
   return run;
@@ -73155,70 +70653,54 @@ const agentRunEventChains = new Map(); // runId -> append chain
 function agentRunEventsFile(sessionId, runId) { return path.join(agentRunDir(sessionId), `${safeSessionId(runId)}.events.ndjson`); }
 function agentRunEventsJournal(sessionId, runId) {
   const sid = safeSessionId(sessionId), rid = safeSessionId(runId);
-  return WorkDataJournals.create({ file: () => agentRunEventsFile(sid, rid),
-    context: { sessionId: sid, runId: rid, kind: 'agent-run-events' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && Number.isSafeInteger(Number(row.seq)) && Number(row.seq) >= 0; } });
+  return WorkDataJournals.create({ file: () => agentRunEventsFile(sid, rid) });
 }
-function agentRunEventsArchiveStore(sessionId, runId, operation) {
+function agentRunEventsArchiveStore(sessionId, runId) {
   return WorkDataStore.createBinary({ file: () => agentRunEventsFile(sessionId, runId) + '.gz',
-    purpose: 'task', schema: 1, scopeId: sessionId, recordId: 'agent-run-events-archive:' + runId,
-    chunked: true, maxBinaryBytes: 192 * 1024 * 1024 - 1024, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: async () => { const credential = await operation.credential(); return { ...credential, release: () => {} }; } },
-    enabled: () => operation.enabled, writeJson: atomicWriteJson,
+    passReadError: true, maxBinaryBytes: 192 * 1024 * 1024 - 1024, writeJson: atomicWriteJson,
     validateLegacyBinary: bytes => { zlib.gunzipSync(bytes); return true; } });
 }
-async function agentRunEventsArchiveText(sessionId, runId, operation) {
-  const bytes = await agentRunEventsArchiveStore(sessionId, runId, operation).read();
-  const raw = zlib.gunzipSync(bytes).toString('utf8'), lines = raw.split('\n');
-  for (let ordinal = 0; ordinal < lines.length; ordinal++) {
-    const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(lines[ordinal]));
-    if (!probe.reserved()) continue;
-    const credential = await operation.credential();
-    lines[ordinal] = await WorkDataRecords.decodeRecordLine(lines[ordinal], credential.key,
-      { kind: 'agent-run-events', sessionId, runId, ordinal, instanceId: credential.instanceId }, WorkDataJournals.MAX_RECORD_BYTES);
-    const row = safeJsonParse(lines[ordinal], null);
-    if (!row || Array.isArray(row) || !Number.isSafeInteger(Number(row.seq)) || Number(row.seq) < 0)
-      throw Object.assign(new Error('work_data_journal.shape'), { code: 'work_data_journal.shape', apiCode: 'work_data_journal.shape', statusCode: 503 });
+async function agentRunEventsArchiveText(sessionId, runId) {
+  const text = zlib.gunzipSync(await agentRunEventsArchiveStore(sessionId, runId).read()).toString('utf8');
+  for (const line of text.split('\n')) {
+    const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(line));
+    if (probe.reserved()) WorkDataStore.refuseSealed();
   }
-  return lines.join('\n');
+  return text;
 }
-async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes, operation) {
+async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes) {
   const file = agentRunEventsFile(sessionId, runId);
-  return agentRunEventsJournal(sessionId, runId).readWindow(fullBytes, tailBytes, null, false, async () => {
+  return agentRunEventsJournal(sessionId, runId).readWindow(fullBytes, tailBytes, { read: async () => {
     try {
       const { size } = await fsp.stat(file);
       if (size <= fullBytes) return { text: await fsp.readFile(file, 'utf8'), droppedHead: false };
       const { buf, bytesRead } = await readFileTail(file, tailBytes);
       return { text: buf.toString('utf8', 0, bytesRead), droppedHead: true };
     } catch (error) { if (error.code === 'ENOENT') return { text: '', droppedHead: false }; throw error; }
-  }, operation);
+  } });
 }
 
-// Maintenance borrows this same journal operation for source authentication,
-// archive codec/write verification and retirement. Stat guards are not a CAS.
-EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, () => {
+// Pack the events, read the pack again and compare, then take the file away. The looks at the file's stamp are no lock.
+EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, async () => {
   const journal = agentRunEventsJournal(sessionId, runId), file = agentRunEventsFile(sessionId, runId);
-  return journal.withOperation(async operation => {
-    const state = await journal.preflight(operation, { complete: true });
-    if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
-    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation), read = () => agentRunEventsArchiveText(sessionId, runId, operation);
-    // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
-    // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
-    const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
-    const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
-    const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
-    const earlier = packed && !done && !source.text.startsWith(packed)
-      && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
-    const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
-    if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
-      await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
-    if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
-    const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
-    if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
-      throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
-    await fsp.unlink(file); journal.forget(); return true;
-  });
+  const state = await journal.preflight({ complete: true });
+  if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
+  const source = await agentRunEventWindow(sessionId, runId, Infinity, 1), read = () => agentRunEventsArchiveText(sessionId, runId);
+  // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
+  // rows are restored first (unpackAgentRunEvents). A separate pack may also contain earlier events.
+  const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
+  const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
+  const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
+  const earlier = packed && !done && !source.text.startsWith(packed)
+    && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
+  const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+  if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
+    await agentRunEventsArchiveStore(sessionId, runId).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
+  if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+  const current = await agentRunEventWindow(sessionId, runId, Infinity, 1);
+  if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
+    throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
+  await fsp.unlink(file); journal.forget(); return true;
 });
 // 对抗轮修(第25波): 从磁盘装载 run 后、任何 append 前,把 run.eventSeq 快进到事件文件尾行的 seq ——
 // 崩溃窗口里(事件已落行、快照没跟上)重启装载的是旧 eventSeq,不快进就会复用已存在的 seq(严格单调破功,
@@ -73229,60 +70711,49 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
 // 最大 seq 必在尾部;崩溃撕裂只留不完整尾行,regex 扫片段的行为与旧全读逐字节一致(同一 match 语义)。
 // 故:小文件整读;大文件只读尾窗(与 readAgentRunEvents 同阈值);窗内一个 seq 都找不到(极端:单行大于窗,
 // seq 前缀在窗外)→ 回落全读保正确。
-async function syncRunEventSeqWithin(run, journal, operation) {
+async function syncRunEventSeqWithin(run) {
   const scanMax = raw => {
     let maxSeq = 0;
     for (const line of raw.split('\n')) { const match = line.trim().match(/"seq":(\d+)/); if (match) maxSeq = Math.max(maxSeq, Number(match[1]) || 0); }
     return maxSeq;
   };
-  let maxSeq = 0;
-  if (journal.recoveryPending()) {
-    const recovered = await journal.readWindow(0, 0, line => { maxSeq = Math.max(maxSeq, scanMax(line)); }, false, null, operation);
-    await journal.acknowledgeRecovery(recovered.recoveryTicket, operation);
-  } else {
-    const window = await agentRunEventWindow(run.sessionId, run.id, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation);
-    maxSeq = scanMax(window.text);
-    if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
-    if (window.stamp === 'missing') {
+  const window = await agentRunEventWindow(run.sessionId, run.id, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES);
+  let maxSeq = scanMax(window.text);
+  if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1)).text);
+  if (window.stamp === 'missing') {
+    try {
+      const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id)); if (archived === undefined) return 0;
+      const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
       try {
-        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
-        if (!operation.enabled) {
-          const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
-          try {
-            const head = Buffer.alloc(2); const { bytesRead } = await handle.read(head, 0, 2, 0);
-            if (bytesRead !== 2 || head[0] !== 0x1f || head[1] !== 0x8b)
-              throw Object.assign(new Error('work_data_journal.downgrade_refused'), { code: 'work_data_journal.downgrade_refused', apiCode: 'work_data_journal.downgrade_refused', statusCode: 503 });
-          } finally { await handle.close(); }
-        }
-        maxSeq = Math.max(maxSeq, scanMax(archived));
-      }
-      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
-      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
+        const head = Buffer.alloc(2); const { bytesRead } = await handle.read(head, 0, 2, 0);
+        if (bytesRead !== 2 || head[0] !== 0x1f || head[1] !== 0x8b)
+          throw Object.assign(new Error('work_data_journal.downgrade_refused'), { code: 'work_data_journal.downgrade_refused', apiCode: 'work_data_journal.downgrade_refused', statusCode: 503 });
+      } finally { await handle.close(); }
+      maxSeq = Math.max(maxSeq, scanMax(archived));
     }
+    // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+    catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
   }
   return maxSeq;
 }
 // unpack:这条 run 马上要接着跑。打了包的事件在动任何东西之前就放回原处:包这一刻被别的程序占着,就不开始 —— 等到第一条事件才放,占着的那几条就丢了。
 // 放回去时写不下(磁盘满)不拦:照旧由第一条事件再试一次。
 async function syncRunEventSeq(run, { unpack = false } = {}) {
-  return runKeyedChain(agentRunEventChains, run.id, () => {
-    const journal = agentRunEventsJournal(run.sessionId, run.id);
-    return journal.withOperation(async operation => {
-      const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
-      if (unpack) await unpackAgentRunEvents(run.sessionId, run.id, operation).catch(error => { if (isStorageFailure(error)) throw error; });
-      await journal.preflight(operation);
-      if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
-    });
+  return runKeyedChain(agentRunEventChains, run.id, async () => {
+    const maxSeq = await syncRunEventSeqWithin(run);
+    if (unpack) await unpackAgentRunEvents(run.sessionId, run.id).catch(error => { if (isStorageFailure(error)) throw error; });
+    await agentRunEventsJournal(run.sessionId, run.id).preflight();
+    if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
   });
 }
 // A packed run is tried again: its events go back to where they were, and the new ones follow them. Before, the run went on in an
 // empty file: the earlier events were not shown any more, and every later cleaning stopped at this run.
-async function unpackAgentRunEvents(sessionId, runId, operation) {
+async function unpackAgentRunEvents(sessionId, runId) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
-  if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
+  if (await there(file) || !await there(file + '.gz')) return;
   // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
   // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
-  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
   if (text === undefined) return;
   await atomicWriteJson(file, text);
   await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
@@ -73290,26 +70761,24 @@ async function unpackAgentRunEvents(sessionId, runId, operation) {
 function appendAgentRunEvent(run, evt) {
   try {
     if (!safeSessionId(run.id) || !safeSessionId(run.sessionId) || sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
-    // Capture the event now, but publish its sequence only after authenticated
-    // persistence. A failed receipt never reruns an already executed action.
+    // Capture the event now, but give out its number only when the row is on the disk. A failed
+    // receipt never reruns an already executed action.
     const event = { ...evt }, ts = nowIso();
     runKeyedChain(agentRunEventChains, run.id, async () => {
       if (sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
       const journal = agentRunEventsJournal(run.sessionId, run.id);
-      await journal.withOperation(async operation => {
-        // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
-        const tip = await journal.plainTip(operation);
-        const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
-        if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id, operation);
-        await journal.preflight(operation);
-        const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
-        const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
-        await journal.append([rec], async () => {
-          await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
-          await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
-        }, operation, seq);
-        run.eventSeq = seq;
-      });
+      // 文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
+      const tip = await journal.plainTip();
+      const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run);
+      if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id);
+      await journal.preflight();
+      const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
+      const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
+      await journal.append([rec], async () => {
+        await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
+        await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
+      }, seq);
+      run.eventSeq = seq;
     }).catch(error => { try { logEvent({ kind: 'agent_run_event_append_failed', runId: run.id, code: String(error && error.code || 'io') }); } catch { /* diagnostics */ } });
   } catch { /* A completed action is never replayed for its receipt. */ }
 }
@@ -73407,18 +70876,18 @@ async function readAgentRunEvents(sessionId, runId, afterSeq, limit) {
   const cap = Math.max(1, Math.min(AGENT_RUN_EVENTS_PAGE_MAX, Number(limit) || AGENT_RUN_EVENTS_PAGE_MAX));
   const floor = Math.max(0, Number(afterSeq) || 0);
   const finish = matched => { matched.sort((a, b) => Number(a.seq) - Number(b.seq)); return { events: matched.slice(0, cap), hasMore: matched.length > cap }; };
-  return runKeyedChain(agentRunEventChains, runId, () => agentRunEventsJournal(sessionId, runId).withOperation(async operation => {
+  return runKeyedChain(agentRunEventChains, runId, async () => {
     try {
-      const window = await agentRunEventWindow(sessionId, runId, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation);
+      const window = await agentRunEventWindow(sessionId, runId, AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES);
       if (window.stamp === 'missing') {
-        try { return finish(parseEventWindow(await agentRunEventsArchiveText(sessionId, runId, operation), floor, false).matched); }
+        try { return finish(parseEventWindow(await agentRunEventsArchiveText(sessionId, runId), floor, false).matched); }
         catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return finish([]); }
       }
       const { matched, minSeq } = parseEventWindow(window.text, floor, window.droppedHead);
       if (!window.droppedHead || minSeq <= floor + 1) return finish(matched);
-      return finish(parseEventWindow((await agentRunEventWindow(sessionId, runId, Infinity, 1, operation)).text, floor, false).matched);
+      return finish(parseEventWindow((await agentRunEventWindow(sessionId, runId, Infinity, 1)).text, floor, false).matched);
     } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return finish([]); }
-  }));
+  });
 }
 // 第29波(§29c 运营指标):run 级干预计数 —— 用户对 run 的每次手动操作(pause/resume/stop/steer/池审批/
 // 重试)自增一格,存 run.metrics.interventions(随快照持久,GET 零改动下发)。无人值守质量的核心度量是
@@ -73639,27 +71108,21 @@ async function listAgentRunDigests(sessionId) {
       st = await fsp.stat(full);
       const hit = agentRunDigestCache.get(full);
       if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
-        // Plaintext keeps its zero-key cache path. Sealed cache entries require the current key identity.
-        if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
-          agentRunDigestStats.hits += 1;
-          if (hit.shadow) out.push(hit.shadow);
-          else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
-          continue;
-        }
+        agentRunDigestStats.hits += 1;
+        if (hit.shadow) out.push(hit.shadow);
+        else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
+        continue;
       }
       agentRunDigestStats.reads += 1;
-      const metadata = {};
-      const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5), metadata);
+      const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       const shadow = run ? agentRunDigestShadow(run) : null;   // 坏/空快照也记一笔(同戳不再重读),与 listAgentRuns 一样跳过
-      remember({ shadow, authStamp: metadata.authStamp || '' });
+      remember({ shadow });
       if (shadow) out.push(shadow);
     } catch (error) {
       agentRunDigestCache.delete(full);
-      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。
       if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
-        const lasts = st ? sealedNoteLasts(error) : 0;
-        if (lasts) remember({ shadow: null, sealed: true });
-        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+        if (st) remember({ shadow: null, sealed: true });
       } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
     }
   }
@@ -75599,23 +73062,7 @@ function personalAgentWorkflowStore(fileName) {
   // This is a native readdir entry, not a model-supplied Windows path. On POSIX a backslash is a
   // legitimate filename character and must not select a different file.
   const name = path.basename(String(fileName || ''));
-  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
-  return WorkDataStore.createText({
-    file: () => path.join(paths.agentWorkflows, name),
-    purpose: 'workflow', schema: 1, scopeId: 'global',
-    // Hand-maintained legacy filenames may differ from workflow.id and contain Unicode/spaces.
-    // Bind the file identity without changing those legacy names or exposing a path in metadata.
-    recordId: 'workflow:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = JSON.parse(text);
-      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schemaVersion === 1
-        && normalizeAgentWorkflow(raw, { source: 'personal' }));
-    },
-  });
+  return WorkDataStore.createText({ file: () => path.join(paths.agentWorkflows, name), passReadError: true, writeJson: atomicWriteJson });
 }
 // 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
 async function readPersonalAgentWorkflowFiles() {
@@ -82057,7 +79504,7 @@ async function rememberObservationSnapshot(session, history, prefix) {
     const anchor=crypto.createHash('sha256').update(JSON.stringify([session.id,selected.head.createdAt])).digest('hex');
     const guard=async()=>{if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});};
     const digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
-    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
+    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
     if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
     const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
     items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
@@ -82118,7 +79565,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   const read=async proof=>{
     const prefix=proof.prefix,m=/^history:(\d+):([a-f0-9]{16})$/.exec(prefix);if(!m)throw Error('observation_recall.invalid_owner');
     const dir=journalDir(id),file=path.join(dir,`history-${m[1]}-${m[2]}.json.gz`);
-    try{for(const target of [dir,file]){const st=await fsp.lstat(target);if(st.isSymbolicLink()||target===dir&&!st.isDirectory()||target===file&&(!st.isFile()||st.nlink!==1)||!samePath(await fsp.realpath(target),target))throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});}const history=await journalReadHistory(id,path.basename(file),null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});if(crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==proof.digest)throw Object.assign(Error('observation_recall.owner_mismatch'),{code:'observation_recall.owner_mismatch'});return history;}
+    try{for(const target of [dir,file]){const st=await fsp.lstat(target);if(st.isSymbolicLink()||target===dir&&!st.isDirectory()||target===file&&(!st.isFile()||st.nlink!==1)||!samePath(await fsp.realpath(target),target))throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});}const history=await journalReadHistory(id,path.basename(file),{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});if(crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==proof.digest)throw Object.assign(Error('observation_recall.owner_mismatch'),{code:'observation_recall.owner_mismatch'});return history;}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   };
   await check();const fragments=[],seen=new Set();let chars=0,truncated=unique.size>refs.length,missing=0;
@@ -87231,46 +84678,27 @@ function backgroundJobFile(sessionId) {
   return safeSessionId(sessionId) ? path.join(paths.sessions, 'background-jobs', sessionId + '.json') : null;
 }
 // The old synchronous RMW was indivisible on the event loop. Keep that ownership across
-// async authentication, replacement and receipt effects; serialising only writes loses rows.
+// async reading, replacement and receipt effects; serialising only writes loses rows.
 const backgroundJobChains = new Map();
 function backgroundJobError(code) {
   return Object.assign(new Error('work_data_store.' + code), { code: 'work_data_store.' + code, apiCode: 'work_data_store.' + code, statusCode: 503 });
 }
 function withBackgroundJobOperation(sessionId, work) {
-  if (!backgroundJobFile(sessionId)) return Promise.resolve([]);
+  const file = backgroundJobFile(sessionId);
+  if (!file) return Promise.resolve([]);
   return runKeyedChain(backgroundJobChains, sessionId, async () => {
-    let credential;
-    const keys = () => credential || (credential = WorkDataStore.acquireSnapshot());
-    let enabled, admission;
-    const admit = () => admission || (admission = (async () => {
-      try {
-        const config = await readConfig();
-        if (config.privacyPolicyRecoveryRequiredV1 === true) throw backgroundJobError('switch_unavailable');
-        enabled = config.workDataEncryptionV1 === true;
-      } catch { throw backgroundJobError('switch_unavailable'); }
-      if (enabled) await keys();
-      return enabled;
-    })());
-    const file = backgroundJobFile(sessionId);
-    const validate = text => {
-      const rows = safeJsonParse(text, null);
-      return Array.isArray(rows) && rows.every(row => row && typeof row === 'object' && !Array.isArray(row)
-        && (!Object.hasOwn(row, 'sessionId') || row.sessionId === sessionId));
-    };
-    const store = WorkDataStore.createText({
-      file: () => file, purpose: 'task', schema: 1, scopeId: sessionId, recordId: 'background-job-ledger',
-      chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-      enabled: admit,
-      keys: { snapshot: async () => { const value = await keys(); return { key: value.key, instanceId: value.instanceId, release: () => {} }; },
-        unlock: async () => (await keys()).key, instance: async () => (await keys()).instanceId },
-      writeJson: atomicWriteJson, validateSealedText: validate,
-    });
+    // Skip receipt reads and writes while the privacy settings are unavailable.
+    let admission;
+    const admit = () => admission || (admission = readConfig().catch(() => ({ privacyPolicyRecoveryRequiredV1: true })).then(config => {
+      if (config.privacyPolicyRecoveryRequiredV1 === true) throw backgroundJobError('switch_unavailable');
+    }));
+    const store = WorkDataStore.createText({ file: () => file, passReadError: true, writeJson: atomicWriteJson });
     const operation = {
       // update: the rows go back into the file. Then a read that fails is an error (01 readJsonForUpdate), never "no rows".
       read: async ({ update = false } = {}) => {
         // An absent sidecar has no receipt to disclose or mutate. Do not turn every
         // legacy session read/save into configuration recovery merely to merge nothing.
-        // A later write always admits the switch/key before mkdir or any receipt effect.
+        // A later write always admits before mkdir or any receipt effect.
         try { await fsp.stat(file); } catch (error) { if (error?.code === 'ENOENT') return []; }
         try {
           await admit(); if (update) return (await readJsonForUpdate(file, Array.isArray, { read: () => store.read() }) || []).slice(-100);
@@ -87280,17 +84708,13 @@ function withBackgroundJobOperation(sessionId, work) {
       write: async rows => {
         if (sessionDeleteTombstones.has(sessionId)) throw backgroundJobError('session_deleted');
         await admit();
-        const text = JSON.stringify(rows.slice(-100));
-        if (enabled && !validate(text)) throw backgroundJobError('validate');
         await fsp.mkdir(path.dirname(file), { recursive: true });
-        await store.write(text);
+        await store.write(JSON.stringify(rows.slice(-100)));
       },
       assertWritable: async () => {
         await admit();
-        if (!enabled) {
-          try { if (await WorkDataStore.hasContainerMarker(file)) throw backgroundJobError('downgrade_refused'); }
-          catch (error) { if (error?.code !== 'ENOENT') throw error; }
-        }
+        try { if (await WorkDataStore.hasContainerMarker(file)) throw backgroundJobError('downgrade_refused'); }
+        catch (error) { if (error?.code !== 'ENOENT') throw error; }
       },
     };
     try { return await work(operation); }
@@ -87298,7 +84722,6 @@ function withBackgroundJobOperation(sessionId, work) {
       if (String(error?.code || '').startsWith('work_data') && !error.statusCode) error.statusCode = 503;
       throw error;
     }
-    finally { if (credential) await credential.then(value => value.release(), () => {}); }
   });
 }
 function readBackgroundJobs(sessionId) { return withBackgroundJobOperation(sessionId, operation => operation.read()); }
@@ -92113,22 +89536,7 @@ function webCachePath(url) {
   const h = crypto.createHash('sha256').update(String(url)).digest('hex');
   return path.join(paths.webcache, `${h}.json`);
 }
-function webCacheStore(url) {
-  const address = String(url), file = webCachePath(address);
-  return WorkDataStore.createText({
-    file: () => file, purpose: 'cache', schema: 1, scopeId: 'global',
-    recordId: 'web-cache:' + path.basename(file, '.json'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    validateSealedText: cacheText => {
-      const entry = JSON.parse(cacheText);
-      return !!entry && typeof entry === 'object' && !Array.isArray(entry)
-        && entry.url === address && typeof entry.text === 'string';
-    },
-  });
-}
+const webCacheStore = url => WorkDataStore.createText({ file: () => webCachePath(url), passReadError: true, writeJson: atomicWriteJson });
 async function readWebCache(url) {
   try {
     const raw = await webCacheStore(url).read();
@@ -92148,8 +89556,8 @@ async function writeWebCache(entry) {
     await webCacheStore(entry.url).write(JSON.stringify(entry));
     await evictWebCacheOverCap();
   } catch (error) {
-    // A cache failure must not discard a successfully fetched page. The store still refuses any
-    // plaintext downgrade/unauthenticated overwrite; do not prune other entries after a failed save.
+    // A cache failure must not discard a successfully fetched page. The store still refuses to
+    // write over encrypted data; do not prune other entries after a failed save.
     if (String(error && error.code || '').startsWith('work_data')) {
       try { logEvent({ kind: 'web_cache_write_failed', reason: error.code }); } catch { /* diagnostics only */ }
     }
@@ -101202,29 +98610,14 @@ function parseSkillRequires(val) {
 // 这里只负责读:坏的、超大的、来源不认识的一律当没有(副本照常是 user 技能,只是不显示「复制自」)。
 const SKILL_IMPORT_RECORD = '.ruyi-import.json';
 const SKILL_IMPORT_SOURCES = Object.freeze(['claude-code', 'codex', 'kimi', 'claude-plugin']);
-function skillImportRecordStore(dir, finalId = path.basename(dir), enabled) {
+function skillImportRecordStore(dir, finalId = path.basename(dir)) {
   if (!SKILL_ID_RE.test(String(finalId || ''))) throw Object.assign(new Error('work_data_store.binding'), { code: 'work_data_store.binding', apiCode: 'work_data_store.binding', statusCode: 503 });
-  const id = process.platform === 'win32' ? finalId.toLowerCase() : finalId;
   return WorkDataStore.createText({
-    file: () => path.join(dir, SKILL_IMPORT_RECORD), purpose: 'backup', schema: 1,
-    scopeId: 'skills', recordId: 'skill-import:' + id, chunked: true, maxPlaintextBytes: 16 * 1024,
-    enabled: enabled === undefined ? async () => (await readConfig()).workDataEncryptionV1 === true : () => enabled,
-    validateSealedText: text => {
-      if (Buffer.byteLength(text, 'utf8') > 16 * 1024) return false;
-      const value = safeJsonParse(text, null);
-      return !!value && typeof value === 'object' && !Array.isArray(value) && value.schema === 1 && SKILL_IMPORT_SOURCES.includes(value.source)
-        && ['plugin', 'sourcePath', 'importedAt', 'sourceTreeHash', 'copyTreeHash'].every(key => typeof value[key] === 'string');
-    },
-    writeJson: atomicWriteJson,
+    file: () => path.join(dir, SKILL_IMPORT_RECORD), passReadError: true, writeJson: atomicWriteJson,
   });
 }
 async function writeSkillImportRecord(dir, value, finalId) {
-  const enabled = (await readConfig()).workDataEncryptionV1 === true;
-  const text = JSON.stringify(value, null, 2) + '\n';
-  // The old read boundary is 16KiB. Do not publish a newly sealed record that its own
-  // reader must reject; OFF retains its existing uncapped writer and exact bytes.
-  if (enabled && Buffer.byteLength(text, 'utf8') > 16 * 1024) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', apiCode: 'work_data_store.validate', statusCode: 503 });
-  await skillImportRecordStore(dir, finalId, enabled).write(text);
+  await skillImportRecordStore(dir, finalId).write(JSON.stringify(value, null, 2) + '\n');
 }
 async function readSkillImportRecord(dir) {
   let rec = null;
@@ -109527,50 +106920,17 @@ const PROXY_MODELS_CACHE_PATH = () => path.join(paths.data, 'proxy-models-cache.
 let proxyModelsCacheMemo = null;
 let proxyModelsCacheMemoState = null;
 const proxyModelsCacheChains = new Map();
-function proxyModelsCacheFailure(error) {
-  if (String(error?.code || '').startsWith('work_data')) return error;
-  return Object.assign(new Error('work_data_store.storage_unavailable'), { code: 'work_data_store.storage_unavailable', apiCode: 'work_data_store.storage_unavailable', statusCode: 503 });
-}
-function proxyModelsCacheStore(onSealed) {
-  return WorkDataStore.createText({
-    file: PROXY_MODELS_CACHE_PATH, purpose: 'cache', schema: 1, scopeId: 'global', recordId: 'proxy-models-cache',
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const value = JSON.parse(text);
-      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['at', 'models'].includes(key))
-        || typeof value.at !== 'string' || !Array.isArray(value.models) || value.models.length > 50
-        || value.models.some(model => !model || typeof model !== 'object' || Array.isArray(model)
-          || Object.keys(model).some(key => !['id', 'label'].includes(key)) || typeof model.id !== 'string' || !model.id
-          || typeof model.label !== 'string')) return false;
-      if (onSealed) onSealed();
-      return true;
-    },
-  });
-}
+const proxyModelsCacheStore = () => WorkDataStore.createText({ file: PROXY_MODELS_CACHE_PATH, passReadError: true, writeJson: atomicWriteJson });
 async function readProxyModelsCache() {
-  let enabled, authority = 'off';
   try {
-    try { enabled = (await readConfig()).workDataEncryptionV1 === true; } catch (error) { throw proxyModelsCacheFailure(error); }
-    // Plain memo can survive enabling, but never bypass current key/instance authority once ON.
-    if (enabled) {
-      const credential = await WorkDataStore.acquireSnapshot();
-      try { authority = 'on:' + credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex'); }
-      finally { await credential.release(); }
-    }
     const file = PROXY_MODELS_CACHE_PATH();
     const stat = await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     const signature = file + ':' + (stat ? [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : 'absent');
-    // Sealed data is deliberately reauthenticated on every use. Its plaintext is never served from
-    // a warm process memo, even if filesystem timestamps and the previously-unlocked key match.
-    if (proxyModelsCacheMemo && proxyModelsCacheMemoState && !proxyModelsCacheMemoState.sealed
-      && proxyModelsCacheMemoState.signature === signature && proxyModelsCacheMemoState.authority === authority) return proxyModelsCacheMemo;
-    let sealed = false, value = { at: '', models: [] };
+    if (proxyModelsCacheMemo && proxyModelsCacheMemoState === signature) return proxyModelsCacheMemo;
+    let value = { at: '', models: [] };
     if (stat) {
       let raw;
-      try { raw = await proxyModelsCacheStore(() => { sealed = true; }).read(); }
+      try { raw = await proxyModelsCacheStore().read(); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (raw !== undefined) {
         let parsed;
@@ -109579,7 +106939,7 @@ async function readProxyModelsCache() {
           models: parsed.models.filter(model => model && model.id).map(model => ({ id: String(model.id), label: String(model.label || model.id) })).slice(0, 50) };
       }
     }
-    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = { signature, authority, sealed };
+    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = signature;
     return value;
   } catch (error) {
     proxyModelsCacheMemo = null; proxyModelsCacheMemoState = null;
@@ -110488,7 +107848,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       }
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent);
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -114165,20 +111525,6 @@ async function pretenderFileStamp(file) {
   } catch { return '-'; }
 }
 
-// Derived run facts may outlive the decrypted object. Cache only their source/key identity;
-// cold reuse first authenticates the underlying snapshots, and warm reads check current credentials.
-const pretenderRunSourceAuth = new Map(); // sessionId -> { sourceStamp, authStamp }
-async function pretenderCheckRunSourceAuth() {
-  const sealed = [...pretenderRunSourceAuth].filter(([, value]) => value.authStamp);
-  if (!sealed.length) return;
-  const stamp = await agentRunSnapshotStamp();
-  for (const [sid, value] of sealed) {
-    if (value.authStamp !== stamp) {
-      pretenderIndexRuntime.dirtySessions.add(sid);
-    }
-  }
-}
-
 async function pretenderSessionSourceStamp(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return '-';
@@ -114193,21 +111539,7 @@ async function pretenderSessionSourceStamp(sessionId) {
   let files = [];
   try { files = (await fsp.readdir(dir)).filter(f => /^run_[a-f0-9]+\.json$/i.test(f)).sort(); } catch { files = []; }
   for (const file of files) parts.push('r=' + file + ':' + await pretenderFileStamp(path.join(dir, file)));
-  const sourceStamp = pretenderHash(parts.join('|'));
-  const known = pretenderRunSourceAuth.get(sid);
-  let authStamp = known && known.sourceStamp === sourceStamp ? known.authStamp : null;
-  if (authStamp && authStamp !== await agentRunSnapshotStamp()) authStamp = null;
-  if (authStamp === null) {
-    authStamp = '';
-    for (const file of files) {
-      const metadata = {};
-      try { await readAgentRunSnapshot(sid, file.slice(0, -5), metadata); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* Legacy IO/shape remains skippable, and so is one sealed snapshot in plain data. */ }
-      if (metadata.authStamp) authStamp = metadata.authStamp;
-    }
-    pretenderRunSourceAuth.set(sid, { sourceStamp, authStamp });
-  }
-  return authStamp ? pretenderHash([sourceStamp, authStamp]) : sourceStamp;
+  return pretenderHash(parts.join('|'));
 }
 
 // sessions 目录里「有会话头或有 Intervention journal」的会话 id(一次 readdir,不 stat)。
@@ -114230,7 +111562,6 @@ async function scanPretenderSessionSources() {
   pretenderIndexRuntime.knownMasks = masks;
   for (const sid of [...pretenderIndexRuntime.headMtimes.keys()]) if (!masks.has(sid)) pretenderIndexRuntime.headMtimes.delete(sid);
   const ids = [...masks.keys()].sort();
-  for (const sid of pretenderRunSourceAuth.keys()) if (!masks.has(sid)) pretenderRunSourceAuth.delete(sid);
   const sources = {};
   let cursor = 0;
   const workers = Array.from({ length: Math.min(16, Math.max(1, ids.length)) }, async () => {
@@ -114400,40 +111731,11 @@ function validatePretenderIndex(value) {
   return value.sessions.every(row => row && typeof row.sessionId === 'string' && typeof row.revision === 'string');
 }
 
-function pretenderIndexStore(onSealed, onMode, onCredential) {
-  let usedStamp = "";
-  return WorkDataStore.createText({file:pretenderIndexPath, purpose:'search-index', schema:1, scopeId:'global', recordId:'pretender-index',
-    chunked:true,maxPlaintextBytes:256*1024*1024,
-    keys:{snapshot:async()=>{
-      const lease=await WorkDataStore.acquireSnapshot();
-      usedStamp=lease.instanceId+':'+crypto.createHash('sha256').update(lease.key).digest('hex');
-      if (onCredential) onCredential(usedStamp);
-      if(pretenderIndexRuntime.workDataAuthStamp && usedStamp!==pretenderIndexRuntime.workDataAuthStamp) {try { await lease.release(); } catch { /* preserve changed authority */ } throw Object.assign(new Error('work_data_key.changed'),{code:'work_data_key.changed',apiCode:'work_data_key.changed',statusCode:503});}
-      return lease;
-    },unlock:()=>WorkDataStore.requireKeys().unlock(),instance:()=>WorkDataStore.requireKeys().instance()},
-    enabled:async()=>{const enabled=(await readConfig()).workDataEncryptionV1===true;if(onMode)onMode(enabled);return enabled;},writeJson:atomicWriteJson,
-    validateSealedText:text=>{const value=JSON.parse(text);if(!validatePretenderIndex(value))return false;if(onSealed)onSealed(usedStamp);return true;},
-  });
-}
-async function pretenderCheckIndexAuth() {
-  let enabled;
-  try {enabled=(await readConfig()).workDataEncryptionV1===true;}
-  catch {throw Object.assign(new Error('work_data_store.switch_unavailable'),{code:'work_data_store.switch_unavailable',apiCode:'work_data_store.switch_unavailable',statusCode:503});}
-  if (!enabled && !pretenderIndexRuntime.workDataAuthRequired) { pretenderIndexRuntime.workDataAuthStamp = ''; return; }
-  const lease=await WorkDataStore.acquireSnapshot();
-  let failed = false;
-  try {
-    const stamp=lease.instanceId+':'+crypto.createHash('sha256').update(lease.key).digest('hex');
-    if(pretenderIndexRuntime.workDataAuthStamp && pretenderIndexRuntime.workDataAuthStamp!==stamp) pretenderIndexRuntime.value=null;
-    pretenderIndexRuntime.workDataAuthStamp=stamp;
-  }
-  catch (error) { failed = true; throw error; }
-  finally {try { await lease.release(); } catch { if (!failed) throw Object.assign(new Error('work_data_store.snapshot_release'), {code:'work_data_store.snapshot_release',apiCode:'work_data_store.snapshot_release',statusCode:503}); }}
-}
+const pretenderIndexStore = () => WorkDataStore.createText({ file: pretenderIndexPath, passReadError: true, writeJson: atomicWriteJson });
 
 async function readPretenderIndexDisk() {
   try {
-    const value = safeJsonParse(await pretenderIndexStore(stamp => { pretenderIndexRuntime.workDataAuthRequired = true; pretenderIndexRuntime.workDataAuthStamp = stamp; }).read(), null);
+    const value = safeJsonParse(await pretenderIndexStore().read(), null);
     return validatePretenderIndex(value) ? value : null;
   } catch (error) {
     if (!String(error?.code || '').startsWith('work_data')) return null;
@@ -114496,22 +111798,16 @@ async function writePretenderIndexFileNow(value) {
   const file = pretenderIndexPath();
   // writers:改名落盘到记下新 diskStamp 之间,盘上那份与 diskStamp 对不上是我们自己造成的,别当成「用户动了缓存」。
   pretenderIndexRuntime.writers += 1;
-  let sealedWrite = false, authStamp = '';
   try {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     // 性能批 P2:紧凑 JSON(索引是可删缓存、没人读它;atomicWriteJson 缺省的两格缩进让 7 MB 的索引多出四成字节与序列化时间)
-    await pretenderIndexStore(null, enabled => { sealedWrite = enabled; }, stamp => { authStamp = stamp; }).write(JSON.stringify(value));
-    pretenderIndexRuntime.workDataAuthRequired = sealedWrite;
-    pretenderIndexRuntime.workDataAuthStamp = sealedWrite ? authStamp : '';
+    await pretenderIndexStore().write(JSON.stringify(value));
     pretenderIndexRuntime.counters.persists += 1;
     pretenderIndexRuntime.writeFailed = false;
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return true;
   } catch {
     pretenderIndexRuntime.writeFailed = true;
-    // A custom cleanup may fail after publication. Drop the warm projection on
-    // any failed sealed write: the next request must inspect/authenticate disk.
-    if (sealedWrite) { pretenderIndexRuntime.value = null; pretenderIndexRuntime.workDataAuthStamp = ''; }
     // Cache write failure never compromises authority or blocks reads. Keep the current in-memory projection.
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return false;
@@ -114640,8 +111936,6 @@ function pretenderChangedSourceIds(before, after) {
 }
 
 async function buildOrLoadPretenderIndex() {
-  await pretenderCheckIndexAuth();
-  await pretenderCheckRunSourceAuth();
   const indexFile = pretenderIndexPath();
   const currentDiskStamp = await pretenderFileStamp(indexFile);
   // User deleted/replaced/corrupted the cache while the process was live: discard memory and prove rebuild.
@@ -115541,28 +112835,12 @@ function stewardDir() { return path.join(paths.data, STEWARD_DIR_NAME); }
 function stewardInboxPath() { return path.join(stewardDir(), STEWARD_INBOX_FILE); }
 function stewardCursorPath() { return path.join(stewardDir(), STEWARD_CURSOR_FILE); }
 function stewardInboxJournal() {
-  return WorkDataJournals.create({ file: stewardInboxPath, context: { sessionId: 'steward', kind: 'steward-inbox' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && Number.isSafeInteger(Number(row.inboxSeq)) && STEWARD_EVENT_KINDS.includes(row.kind); } });
+  return WorkDataJournals.create({ file: stewardInboxPath });
 }
 
-// M3-2d: 游标是自定义序列化的文本记录（purpose=queue / scope=global / record=steward-cursor）。
-// 解不开时【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的旧事故），
-// 所以加密类错误直接冒泡，交给调用方如实失败并下一拍重试。
-const stewardCursorHost = {
-  id: 'steward-cursor',
-  file: () => stewardCursorPath(),
-  purpose: 'queue', schema: STEWARD_CURSOR_SCHEMA, scopeId: 'global', recordId: 'steward-cursor',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-};
-const stewardCursorStore = WorkDataStore.createText(stewardCursorHost);
-function stewardCursorStorage(operation) {
-  if (!operation) return stewardCursorStore;
-  return WorkDataStore.createText({ ...stewardCursorHost, enabled: () => operation.enabled,
-    keys: { snapshot: async () => { const credential = await operation.credential(); return { ...credential, release: () => {} }; } } });
-}
+// 游标是自定义序列化的文本记录。密文【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的
+// 旧事故），所以那一类错误直接冒泡，交给调用方如实失败并下一拍重试。
+const stewardCursorStore = WorkDataStore.createText({ file: stewardCursorPath, writeJson: atomicWriteJson });
 
 const stewardRuntime = {
   timer: null,
@@ -115808,9 +113086,9 @@ function stewardResetRuntimeState() {
 
 // inbox 尾窗读取统一走 01s readWindow:小文件整读,大文件返回尾窗并标 droppedHead,首个半行由解析方丢弃。
 // 文件不存在 = 空(绝不 mkdir)。
-async function stewardReadInboxText(operation = null) {
-  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES), operation);
+async function stewardReadInboxText() {
+  return stewardInboxJournal().readWindow(STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES,
+    { read: () => readPlainTail(stewardInboxPath(), STEWARD_INBOX_FULL_READ_BYTES, STEWARD_INBOX_TAIL_BYTES) });
 }
 
 
@@ -115829,8 +113107,8 @@ function stewardParseInboxText(text, droppedHead) {
   return rows;
 }
 
-async function stewardReadInboxRows(operation = null) {
-  const { text, droppedHead } = await stewardReadInboxText(operation);
+async function stewardReadInboxRows() {
+  const { text, droppedHead } = await stewardReadInboxText();
   return stewardParseInboxText(text, droppedHead);
 }
 
@@ -115845,19 +113123,18 @@ function stewardInboxPendingState(row, pending) {
 
 // 只整理通知副本,不动会话/待决/审计源。与 append 共用写链,读失败绝不能把原文件覆盖成空。
 // 当前待决不受年龄/历史条数限制;最后一行保留作序号水位,重启和增量读取都不会倒退。
-function stewardMaintainInbox(now = Date.now(), operation = null) {
+function stewardMaintainInbox(now = Date.now()) {
   if (now - stewardRuntime.lastMaintenanceAt < STEWARD_INBOX_MAINTENANCE_MS) return Promise.resolve();
   const pending = new Set(stewardRuntime.cursor.pendingIds);
   const journal = stewardInboxJournal();
-  const next = stewardAppendChain.catch(() => {}).then(() => operation ? run(operation) : journal.withOperation(run));
-  async function run(operation) {
+  const next = stewardAppendChain.catch(() => {}).then(async () => {
     stewardRuntime.lastMaintenanceAt = now; // 故障也节流,坏文件/瞬时锁不能让每拍变成全量扫描。
-    await journal.preflight(operation);
+    await journal.preflight();
     const file = stewardInboxPath();
     try { await fsp.stat(file); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
     const history = [], active = [];
     let latest = null, count = 0;
-    const scanned = await journal.readWindow(Infinity, 1, line => {
+    const scanned = await journal.readWindow(Infinity, 1, { visit: line => {
         if (!line.trim()) return;
         const row = safeJsonParse(line, null);
         // 未知/损坏格式交给原有读取与修复纪律;整理器不擅自丢弃无法理解的数据。
@@ -115869,41 +113146,30 @@ function stewardMaintainInbox(now = Date.now(), operation = null) {
           history.push(row);
           if (history.length > STEWARD_INBOX_HISTORY_MAX) history.shift();
         }
-    }, true, null, operation);
+    } });
     if (scanned.tornReserved && scanned.tornBytes) throw new Error('steward.inbox_maintenance_invalid_row');
     const kept = active.concat(history);
     if (latest && !kept.includes(latest)) kept.push(latest);
     kept.sort((a, b) => Number(a.inboxSeq) - Number(b.inboxSeq));
     if (kept.length < count) {
       const rows = kept.map(row => JSON.stringify(row));
-      await journal.replace(rows, () => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }), operation);
+      await journal.replace(() => atomicWriteJson(file, rows.join('\n') + '\n', { mode: 0o600 }), scanned);
     }
     stewardRuntime.lastMaintenanceAt = now;
-  }
+  });
   stewardAppendChain = next.catch(() => {});
   return next;
 }
 
 // 游标读取。读坏/缺失 → 冷启动(inboxSeq 从 inbox 尾行恢复,去重集合从 inbox 尾部 N 行重建,
 // 三源只建基线不补历史)。这条正是「cursor 读坏 → 从零开始但不重复已在 inbox 里的键」。
-async function stewardLoadState(operation = null) {
-  const journal = stewardInboxJournal();
-  if (!operation) return journal.withOperation(owner => stewardLoadState(owner));
-  const recovering = journal.recoveryPending();
-  if (!recovering) await journal.preflight(operation);
-  if (stewardRuntime.loaded && !recovering) return;
-  // Read both authorities before resetting any live cursor/seen/sequence state.
-  let rows, recovered, recoveredMax = 0;
-  if (recovering) {
-    rows = [];
-    recovered = await journal.readWindow(0, 0, line => {
-      const parsed = stewardParseInboxText(line, false); rows.push(...parsed);
-      for (const row of parsed) recoveredMax = Math.max(recoveredMax, Number(row.inboxSeq) || 0);
-      if (rows.length > STEWARD_DEDUPE_TAIL_ROWS) rows.splice(0, rows.length - STEWARD_DEDUPE_TAIL_ROWS);
-    }, false, null, operation);
-  } else rows = await stewardReadInboxRows(operation);
+async function stewardLoadState() {
+  await stewardInboxJournal().preflight();
+  if (stewardRuntime.loaded) return;
+  // Read both files before resetting any live cursor/seen/sequence state.
+  const rows = await stewardReadInboxRows();
   let cursorText, cursorError;
-  try { cursorText = await stewardCursorStorage(operation).read(); }
+  try { cursorText = await stewardCursorStore.read(); }
   catch (error) {
     if (String(error && error.code || '').startsWith('work_data')) throw error;
     // 这一刻被杀毒、备份占着,不等于坏了:下一拍再读,免得丢掉「看到哪里」。一直读不动(权限不对)才照坏了的办。
@@ -115911,16 +113177,14 @@ async function stewardLoadState(operation = null) {
     cursorError = error;
   }
   stewardRuntime.cursorHeldSince = 0;
-  if (stewardRuntime.loaded && !recovering) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
-  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉;修前只有恢复那条路留着它。
+  if (stewardRuntime.loaded) return;   // 读盘这一会儿里别人已经装载好了、可能还写过一行:再从头数一遍,下一行会拿到同一个号码
+  // 170-3:装载之前就到了的交接(服务已经在听、第一拍还没跑)是用户刚按下的,不能跟着「重新开始数」一起清掉。
   const carried = { carry: [...stewardRuntime.carry], adopted: [...stewardRuntime.adopted], adoptedRecent: new Map(stewardRuntime.adoptedRecent) };
-  const prior = { ...stewardRuntime };
   stewardResetRuntimeState();
   Object.assign(stewardRuntime, carried);
   const tail = rows.slice(-STEWARD_DEDUPE_TAIL_ROWS);
   for (const row of tail) for (const key of stewardInboxRowDedupeKeys(row)) stewardRuntime.seen.add(key);
   for (const row of rows) stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, Number(row.inboxSeq) || 0);
-  stewardRuntime.inboxSeq = Math.max(stewardRuntime.inboxSeq, recoveredMax);
 
   // 116-3 P1-8:把「游标文件不存在」与「游标文件坏了」分开。前者是真冷启动(第一次跑,没有历史要补);
   // 后者按注释一直宣称的口径是「从零开始,重复由 seen 兜底」,而修前的实现是 cold 保持 true ->
@@ -115984,16 +113248,12 @@ async function stewardLoadState(operation = null) {
     stewardRuntime.lastError = 'cursor-v1.json 损坏或不可读,本次按「从零开始」重建(重复由去重集合兜底)';
     try { logEvent({ kind: 'steward_cursor_corrupt', detail: stewardRuntime.lastError }); } catch { /* 观测绝不反噬 */ }
   }
-  if (recovering) {
-    try { await journal.acknowledgeRecovery(recovered.recoveryTicket, operation); }
-    catch (error) { Object.assign(stewardRuntime, prior); throw error; }
-  }
   if (stewardRuntime.loadedSeq < 0) stewardRuntime.loadedSeq = stewardRuntime.inboxSeq;
   stewardRuntime.loaded = true;
 }
 
 // append:与 session-changes 同款原语(repairMissionChangeTornTail + appendFile),per-process 串行。
-function stewardAppendInboxRows(rows, operation = null) {
+function stewardAppendInboxRows(rows) {
   if (!rows.length) return Promise.resolve();
   const file = stewardInboxPath();
   const payload = rows.map(row => JSON.stringify(row)).join('\n') + '\n';
@@ -116007,7 +113267,7 @@ function stewardAppendInboxRows(rows, operation = null) {
         try { await fsp.appendFile(file, payload, 'utf8'); break; }
         catch (e) { if (attempt >= 3 || !/^(EPERM|EBUSY|EACCES)$/.test(String(e && e.code))) throw e; await new Promise(r => setTimeout(r, 10 + attempt * 20)); }
       }
-    }, operation);
+    });
     // 121-K2a(§6.1 第 3 条):箱子真的多了这些行之后才派。正文不进事件面 —— 只有「哪条线程、哪一类」;
     // 想看内容仍走 GET /api/steward/inbox(§6.1 红线:事件流不承载正文)。
     // 121-K6a(34 号文 §4.3 安静卡):补 quiet(在场门②情形打的旗)与卡上要印的一句话(ask)——
@@ -116064,7 +113324,7 @@ function stewardTrimCursorMap(order, source, memMax, persistMax) {
 // 会话被删了自然被清掉),落盘只取其中排在最前(活跃优先)的 STEWARD_CURSOR_MAX_* 条 —— 重启后读回的
 // 语义与修前一致(超出落盘上限的会话重启后仍算首见),但运行期不再每拍把它们重新当首见。
 // 落盘只在内容真的变了时才写(指纹见 stewardRuntime.cursorSig),并且写紧凑 JSON(没人读缩进)。
-async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = null) {
+async function stewardSaveCursor(activeSessionIds, activeRunIds) {
   const mc = stewardTrimCursorMap(activeSessionIds, stewardRuntime.cursor.missionChanges, STEWARD_CURSOR_MEM_MAX_SESSIONS, STEWARD_CURSOR_MAX_SESSIONS);
   const ar = stewardTrimCursorMap(activeRunIds, stewardRuntime.cursor.agentRuns, STEWARD_CURSOR_MEM_MAX_RUNS, STEWARD_CURSOR_MAX_RUNS);
   stewardRuntime.cursor.missionChanges = mc.kept;
@@ -116091,7 +113351,7 @@ async function stewardSaveCursor(activeSessionIds, activeRunIds, operation = nul
   const start = stewardRuntime.programStart;
   const sig = stewardRuntime.inboxSeq + '|' + start + '|' + JSON.stringify({ missionChanges, agentRuns, pendingIds, budgetSeen, sessionTurns });
   if (sig === stewardRuntime.cursorSig) return { written: false };
-  await stewardCursorStorage(operation).write(JSON.stringify({
+  await stewardCursorStore.write(JSON.stringify({
     schema: STEWARD_CURSOR_SCHEMA,
     inboxSeq: stewardRuntime.inboxSeq,
     ...(start ? { start } : {}),
@@ -116381,9 +113641,9 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
   return { events, activeSessionIds: [...activeSessionIds, ...idleSessionIds], activeRunIds };
 }
 
-async function stewardTickInboxWithin(operation) {
+async function stewardTickInboxWithin() {
   const generation = stewardRuntime.generation;
-  await stewardLoadState(operation);
+  await stewardLoadState();
   const collectedBefore = structuredClone({ cursor: stewardRuntime.cursor, adopted: stewardRuntime.adopted,
     adoptedRecent: stewardRuntime.adoptedRecent, sourcesSeen: stewardRuntime.sourcesSeen, carry: stewardRuntime.carry });
   let collected;
@@ -116450,7 +113710,7 @@ async function stewardTickInboxWithin(operation) {
   // 下一拍它们排在最前、照样过去重、不再过在场门(已经过过一次)。inboxSeq 退回本批之前,
   // 不留空号;游标这一拍不落盘(异常照旧冒到 stewardRunTick 记 lastError),重启则从旧游标重读 + seen 去重。
   if (rows.length) {
-    try { await stewardAppendInboxRows(rows, operation); }
+    try { await stewardAppendInboxRows(rows); }
     catch (error) {
       if (stewardRuntime.inboxSeq === rows[rows.length - 1].inboxSeq) stewardRuntime.inboxSeq = seqBefore;
       if (String(error && error.code || '').startsWith('work_data')) Object.assign(stewardRuntime, collectedBefore);
@@ -116468,16 +113728,16 @@ async function stewardTickInboxWithin(operation) {
     // 去重集合在长跑进程里只增不减 —— 超过硬顶就按「装载时」的口径从 inbox 尾部重建(旧键本来也已经
     // 被游标挡住了,重建只是把内存占用重新压回上限)。
     if (stewardRuntime.seen.size > STEWARD_SEEN_MAX_KEYS) {
-      const recent = (await stewardReadInboxRows(operation)).slice(-STEWARD_DEDUPE_TAIL_ROWS);
+      const recent = (await stewardReadInboxRows()).slice(-STEWARD_DEDUPE_TAIL_ROWS);
       const rebuilt = new Set();
       for (const row of recent) for (const key of stewardInboxRowDedupeKeys(row)) rebuilt.add(key);
       stewardRuntime.seen = rebuilt;
     }
     // 冷启动只建基线,基线本身也必须落盘 —— 否则下次仍是冷启动,永远补不上历史增量。
-    await stewardSaveCursor(activeSessionIds, activeRunIds, operation);
+    await stewardSaveCursor(activeSessionIds, activeRunIds);
   } catch (error) { return { rows, written: rows.length, aborted: false, late: error }; }
   // 独立于入箱成功与否:整理失败不能把已落盘的一批重新投递,也不能阻止唤醒管家。
-  try { await stewardMaintainInbox(Date.now(), operation); }
+  try { await stewardMaintainInbox(Date.now()); }
   catch (error) { try { logEvent({ kind: 'steward_inbox_maintenance_failed', code: String(error.code || error.message || '').slice(0, 100) }); } catch { /* 旁路 */ } }
   stewardRuntime.cold = false;
   stewardRuntime.lastTickAt = nowIso();
@@ -116485,7 +113745,7 @@ async function stewardTickInboxWithin(operation) {
 }
 async function stewardTickOnce() {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('steward-intake')) return WorkDataMaintenanceHooks.run('steward-intake', () => stewardTickOnce(...arguments));
-  const result = await stewardInboxJournal().withOperation(stewardTickInboxWithin);
+  const result = await stewardTickInboxWithin();
   const rows = result.rows || [];
   // 116f: 本轮真的写进箱子的行交给回合运行器(13h 去抖 5 秒后起一个收件箱回合)。经 06i 的延迟绑定
   // 命名空间调(13g → 06i 是后向边;直接写 13h 的函数名会是前向边)。它是【旁路】:钩子未填充、
@@ -116584,14 +113844,12 @@ async function stewardInboxRead(opts) {
   };
 }
 
-// Every call reads/classifies current bytes and authenticates sealed rows first.
-// Only the derived counts are memoized by that returned logical window, its key
-// authority and head-cut shape. This saves business parsing, never storage I/O or
-// authentication; a Windows same-stat replacement still reaches the real reader.
+// Every call reads the file. Only the counts made of it are remembered, by the text that was read and
+// whether its head was cut off: that saves the parsing, never the reading.
 let stewardInboxCountsMemo = null;
 async function stewardInboxCounts() {
   const window = await stewardReadInboxText();
-  const signature = (window.droppedHead ? 'tail:' : 'full:') + (window.authStamp || '') + ':'
+  const signature = (window.droppedHead ? 'tail:' : 'full:')
     + crypto.createHash('sha256').update(window.text, 'utf8').digest('hex');
   if (stewardInboxCountsMemo && stewardInboxCountsMemo.signature === signature) return stewardInboxCountsMemo.counts;
   const rows = stewardParseInboxText(window.text, window.droppedHead);
@@ -116941,9 +114199,7 @@ function stewardBasisOf(args, extra) {
 }
 
 function stewardDecisionJournal() {
-  return WorkDataJournals.create({ file: stewardDecisionsPath, context: { sessionId: 'steward', kind: 'steward-decisions' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && !!row.tool; } });
+  return WorkDataJournals.create({ file: stewardDecisionsPath });
 }
 function stewardPreflightDecision() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().preflight());
@@ -116964,17 +114220,17 @@ function stewardAppendDecision(row) {
     pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
   ActivityHooks.stewardDid(record);
-  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
+  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(async () => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
-    await journal.preflight(operation);
+    await journal.preflight();
     const seq = stewardDecisionSeq + 1, line = JSON.stringify({ ...record, seq });
     await journal.append([line], async () => {
       await fsp.mkdir(stewardDir(), { recursive: true });
       await repairMissionChangeTornTail(file);
       await fsp.appendFile(file, line + '\n', 'utf8');
-    }, operation);
+    });
     stewardDecisionSeq = seq; record.seq = seq;
-  })).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
+  }).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
   return record;
 }
 
@@ -117008,8 +114264,8 @@ function stewardMaskDecisionArgs(value, depth = 0) {
 
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES)));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES,
+    { read: () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES) }));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 
@@ -117142,7 +114398,7 @@ function stewardMemoryScopeLabel(scope, config) {
 
 // ── 管家记忆存储(§4)────────────────────────────────────────────────────────────────────
 const stewardMemoryPath = () => path.join(stewardDir(), STEWARD_MEMORY_FILE);
-// M3-2d: 管家记忆接整文件适配器（purpose=memory / scope=global）。读-改-写链上，解不开必须冒泡：
+// 读-改-写链上，读不出来的（密文）必须冒泡：
 // 否则 mutator 会在空库上跑完再把空库写回，把已有记忆盖掉。
 const stewardMemoryStore = WorkDataStore.createJson({
   id: 'steward-memory',
@@ -117153,11 +114409,7 @@ const stewardMemoryStore = WorkDataStore.createJson({
   validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
   // 坏文件先原样另存一份:下一次写回会把它盖掉,那是用户的记忆,不能连底都没有。存不下来就当读失败(写的一边不许覆盖)。
   quarantine: keepDamagedCopy,
-  purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 // 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
 // 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
 async function stewardPanelGate(req) {
@@ -126803,24 +124055,7 @@ function stewardVisitFileName(at) {
   return String(at || nowIso()).replace(/[:.]/g, '-') + '.json';
 }
 
-function stewardVisitStore(file) {
-  const name = path.basename(String(file || ''));
-  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
-  return WorkDataStore.createText({
-    file: () => file,
-    purpose: 'memory', schema: STEWARD_VISIT_SCHEMA, scopeId: STEWARD_SESSION_ID,
-    recordId: 'visit:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = JSON.parse(text);
-      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schema === STEWARD_VISIT_SCHEMA
-        && raw.sessionId === STEWARD_SESSION_ID && Array.isArray(raw.messages));
-    },
-  });
-}
+const stewardVisitStore = file => WorkDataStore.createText({ file: () => file, passReadError: true, writeJson: atomicWriteJson });
 
 async function stewardUnusedVisitFile(baseFile) {
   for (let collision = 0; ; collision++) {
@@ -126830,7 +124065,7 @@ async function stewardUnusedVisitFile(baseFile) {
       if (error && error.code === 'ENOENT') return file;
       throw error; // unreadable ciphertext or an occupied/unreadable path is never permission to overwrite
     }
-    // Existing plaintext or an authenticated archive remains untouched. The process-wide archive
+    // An existing archive remains untouched. The process-wide archive
     // chain prevents a second local archiver from claiming the same missing path before it persists.
   }
 }
@@ -126881,7 +124116,6 @@ async function stewardTalkRow(id) {
     return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
     return { id, from: at, to: at, words: '', unreadable: true };
   }
 }
@@ -126913,7 +124147,7 @@ async function stewardTalkOpen(id) {
     said = await stewardTalkRead(id);
   } catch (error) {
     if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 密文:那句话说得出怎么办
     return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
   }
   let start = said.length, chars = 0;
@@ -130810,64 +128044,20 @@ function schedulerNotify(schedHookName, schedRow) {
   return Promise.resolve(null);
 }
 
-// Task definitions are live in memory, but encrypted storage authority remains
-// current on warm API/tick paths. Never export a cached key into the scheduler.
-const SCHEDULER_TASK_ENGINEERING_BYTES = 256 * 1024 * 1024;
 const schedulerIsWorkDataError = error => String(error?.code || '').startsWith('work_data');
 function schedulerStorageFailure(suffix) {
   return Object.assign(new Error('work_data.scheduler_' + suffix), { code: 'work_data.scheduler_' + suffix, apiCode: 'work_data.scheduler_' + suffix, statusCode: 503 });
 }
-function schedulerTaskStore(operation, metadata = {}) {
-  return WorkDataStore.createText({
-    file: schedulerTasksPath, purpose: 'task', schema: SCHEDULER_TASKS_SCHEMA,
-    scopeId: 'scheduler', recordId: 'scheduler-tasks', chunked: true,
-    maxPlaintextBytes: SCHEDULER_TASK_ENGINEERING_BYTES,
-    keys: operation.keys, enabled: () => operation.enabled,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      let parsed; try { parsed = JSON.parse(text); } catch { return false; }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-        || parsed.schema !== SCHEDULER_TASKS_SCHEMA || !Array.isArray(parsed.tasks)) return false;
-      metadata.sealed = true; return true;
-    },
-  });
-}
-async function withSchedulerTaskOperation(work, supplied = null) {
-  if (supplied) return work(supplied);
-  let config;
-  try { config = await readConfig(); }
-  catch { throw Object.assign(new Error('work_data_store.switch_unavailable'), { code: 'work_data_store.switch_unavailable', apiCode: 'work_data_store.switch_unavailable', statusCode: 503 }); }
-  let pending = null, failed = false;
-  const credential = () => pending || (pending = WorkDataStore.acquireSnapshot());
-  const operation = { enabled: config.workDataEncryptionV1 === true, credential,
-    keys: { snapshot: async () => { const lease = await credential(); return { key: lease.key, instanceId: lease.instanceId, release: () => {} }; } },
-  };
-  try {
-    // ON legacy/plain warm state still needs current key authority. This never
-    // creates a key; OFF ordinary files retain their zero-unlock behavior.
-    if (operation.enabled) await credential();
-    return await work(operation);
-  } catch (error) { failed = true; throw error; }
-  finally {
-    let lease; try { if (pending) lease = await pending; } catch { /* original failure wins */ }
-    if (lease) { try { await lease.release(); } catch (error) { if (!failed) throw error; } }
-  }
-}
+const schedulerTaskStore = () => WorkDataStore.createText({ file: schedulerTasksPath, passReadError: true, writeJson: atomicWriteJson });
 const schedulerLocalZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 function schedulerTaskPayload() {
   return { schema: SCHEDULER_TASKS_SCHEMA, updatedAt: new Date(schedulerClockNow()).toISOString(), localZone: schedulerLocalZone(),
     globalRuns: schedulerRuntime.globalRuns, tasks: [...schedulerRuntime.tasks, ...schedulerRuntime.opaqueTasks] };
 }
-function schedulerTaskEncodingPreflight(payload, operation, growthBytes = 0) {
-  const text = JSON.stringify(payload, null, 2); // exact OFF atomicWriteJson object serialization
-  if (operation.enabled && Buffer.byteLength(text, 'utf8') + growthBytes > SCHEDULER_TASK_ENGINEERING_BYTES) throw schedulerStorageFailure('tasks_limit');
-  return text;
-}
-async function schedulerAuthenticateLoaded() {
-  return withSchedulerTaskOperation(async operation => {
-    try { await schedulerTaskStore(operation).read(); }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  });
+// Task definitions live in memory. Verify that the current file is readable before each change.
+async function schedulerTasksReadable() {
+  try { await schedulerTaskStore().read(); }
+  catch (error) { if (error?.code !== 'ENOENT') throw error; }
 }
 // Only normalized live rows are copied (at most maxTasks); payload strings and opaque
 // definitions are shared. Roll back unpublished mutations without replacing task identities.
@@ -130887,23 +128077,18 @@ function schedulerRestoreTaskSnapshot(snapshot) {
   schedulerRuntime.loadedFromDisk = snapshot.loadedFromDisk;
   schedulerRuntime.lateQueue = snapshot.lateQueue;
 }
-async function schedulerTaskAdmission(work, growthBytes = 0) {
-  // The existing tasks chain owns both admission and publication. A borrowed operation
-  // saves directly inside it, so nested writes cannot deadlock or outlive their lease.
-  const next = schedulerTasksChain.catch(() => {}).then(() => withSchedulerTaskOperation(async operation => {
-    const metadata = {};
-    try { await schedulerTaskStore(operation, metadata).read(); }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
-    if (metadata.sealed && !operation.enabled) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
-    schedulerTaskEncodingPreflight(schedulerTaskPayload(), operation, growthBytes);
-    const snapshot = schedulerTaskSnapshot();
-    operation.committed = false;
+async function schedulerTaskAdmission(work) {
+  // The existing tasks chain owns both admission and publication. `operation` goes to schedulerSaveTasks,
+  // which then saves directly inside the chain, so nested writes cannot deadlock.
+  const next = schedulerTasksChain.catch(() => {}).then(async () => {
+    await schedulerTasksReadable();
+    const snapshot = schedulerTaskSnapshot(), operation = { committed: false };
     try {
       // Convert old deadlines before an edit can add any calculated in the current zone.
       if (schedulerRuntime.localZone !== schedulerLocalZone()) schedulerRealign(schedulerClockNow());
       return await work(operation);
     } catch (error) { if (!operation.committed) schedulerRestoreTaskSnapshot(snapshot); throw error; }
-  }));
+  });
   schedulerTasksChain = next.catch(() => {});
   return next;
 }
@@ -130917,7 +128102,7 @@ async function schedulerReadTasksFile() {
   // hunt2-P6:只有 ENOENT 才是「还没有任务表」。修前任何读失败(Windows 上杀软/备份软件短暂持锁的
   // EBUSY/EPERM、句柄耗尽)都答成 missing:true,调度器按空表装载 —— 下一次 schedulerSaveTasks 就把
   // 用户整张任务表冲成空的。瞬时错误先有界重试(01 readForUpdate),仍失败回 unreadable:schedulerLoad 不置 loaded、不许写盘。
-  try { text = await readForUpdate(file, () => withSchedulerTaskOperation(operation => schedulerTaskStore(operation).read())); }
+  try { text = await readForUpdate(file, () => schedulerTaskStore().read()); }
   catch (error) { if (schedulerIsWorkDataError(error)) throw error; return unreadable(error); }
   if (text === undefined) return { ...empty, missing: true };
   const parsed = safeJsonParse(text, null);   // 记事本存过的文件开头带 BOM,照样读得懂
@@ -130947,14 +128132,13 @@ function schedulerSaveTasks(operation = null) {
     return Promise.resolve();
   }
   const payload = schedulerTaskPayload();
-  const write = async scope => {
-    const value = await schedulerTaskStore(scope).write(schedulerTaskEncodingPreflight(payload, scope));
-    scope.committed = true;
+  const write = async () => {
+    await schedulerTaskStore().write(JSON.stringify(payload, null, 2));
+    if (operation) operation.committed = true;
     schedulerRuntime.nextTimesUnsaved = false;
-    return value;
   };
-  if (operation) return write(operation);
-  const next = schedulerTasksChain.catch(() => {}).then(() => withSchedulerTaskOperation(write));
+  if (operation) return write();
+  const next = schedulerTasksChain.catch(() => {}).then(write);
   schedulerTasksChain = next.catch(() => {});
   return next;
 }
@@ -130965,13 +128149,7 @@ function schedulerFireRowValid(row) {
     && Number.isSafeInteger(Number(row.seq)) && SCHEDULER_PHASES.includes(String(row.phase || ''));
 }
 function schedulerFireJournal() {
-  return WorkDataJournals.create({ file: schedulerFiresPath,
-    context: { kind: 'scheduler-fires', sessionId: 'scheduler-global' },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedLine: text => { try { return schedulerFireRowValid(JSON.parse(text)); } catch { return false; } },
-    onRollbackFailure: () => { schedulerRuntime.lastError = 'work_data_journal.recovery_required'; },
-  });
+  return WorkDataJournals.create({ file: schedulerFiresPath });
 }
 function withSchedulerFireLock(work) {
   const next = schedulerFiresChain.catch(() => {}).then(work);
@@ -130991,49 +128169,29 @@ function schedulerCountAttempt(attempts, row) {
 // cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
 // 历史曾经断过,会把派出去过的那一次当成「还没开始」再跑一遍。
 async function schedulerFirePreflight({ cut = true } = {}) {
-  return withSchedulerFireLock(() => {
-    const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      if (journal.recoveryPending()) {
-        let maxSeq = 0;
-        const attempts = new Map();
-        const proof = await journal.readWindow(0, 0, text => {
-          let row; try { row = JSON.parse(text); } catch { return; }
-          if (!schedulerFireRowValid(row)) return;
-          maxSeq = Math.max(maxSeq, Number(row.seq));
-          schedulerCountAttempt(attempts, row);
-        }, false, null, operation);
-        const previousSeq = schedulerRuntime.fireSeq, previousAttempts = schedulerRuntime.attempts;
-        schedulerRuntime.fireSeq = Math.max(previousSeq, maxSeq);
-        schedulerRuntime.attempts = attempts;
-        try { await journal.acknowledgeRecovery(proof.recoveryTicket); }
-        catch (error) { schedulerRuntime.fireSeq = previousSeq; schedulerRuntime.attempts = previousAttempts; throw error; }
-      }
-      const state = await journal.preflight(operation);
-      // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
-      // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
-      if (cut && !operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
-    });
+  return withSchedulerFireLock(async () => {
+    const state = await schedulerFireJournal().preflight();
+    // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
+    // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
+    if (cut && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
   });
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
   // 补跑、错过、被打断、没跑成的那一行只有一行,不管中间过去了几个时点。那一刻的计划跟着记下:一共没跑几次由 13t schedulerNotRun 照它数,之后改了计划也不会数错。
   const plan = schedRow.mode === 'late' || schedRow.error === 'interrupted' || schedRow.outcome === 'skipped' ? schedulerRuntime.tasks.find(task => task.id === schedRow.taskId)?.schedule : null;
-  const write = () => {
+  const write = async () => {
     const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      await journal.preflight(operation);
-      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
-      const file = schedulerFiresPath(), text = JSON.stringify(row);
-      await journal.append([text], async () => {
-        await fsp.mkdir(schedulerDir(), { recursive: true });
-        await repairMissionChangeTornTail(file);
-        await fsp.appendFile(file, text + '\n', 'utf8');
-      }, operation);
-      schedulerRuntime.fireSeq = seq;
-      return row;
+    await journal.preflight();
+    const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow, ...(plan ? { schedule: plan } : {}) };
+    const file = schedulerFiresPath(), text = JSON.stringify(row);
+    await journal.append([text], async () => {
+      await fsp.mkdir(schedulerDir(), { recursive: true });
+      await repairMissionChangeTornTail(file);
+      await fsp.appendFile(file, text + '\n', 'utf8');
     });
+    schedulerRuntime.fireSeq = seq;
+    return row;
   };
   // 日志只是这一刻被别的程序占着(杀毒、备份):等一等再写。没写成的那半截 journal.append 已经收回,不会写出两行。
   return withSchedulerFireLock(async () => {
@@ -131045,8 +128203,8 @@ function schedulerAppendFire(schedRow) {
 }
 function schedulerReadFiresText() {
   return withSchedulerFireLock(() => schedulerFireJournal().readWindow(
-    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES, null, false,
-    () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES)));
+    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES,
+    { read: () => readPlainTail(schedulerFiresPath(), SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES) }));
 }
 // 坏行/尾部半行一律跳过(append-only 日志的既有纪律)。
 async function schedulerReadFireRows() {
@@ -131092,7 +128250,7 @@ async function schedulerLoad() {
   // Cold publication and warm readers share admission's existing owner. Otherwise
   // a late first-load could discard a concurrent CRUD, or expose a tentative write.
   const next = schedulerTasksChain.catch(() => {}).then(async () => {
-    if (schedulerRuntime.loaded) { await schedulerAuthenticateLoaded(); return; }
+    if (schedulerRuntime.loaded) { await schedulerTasksReadable(); return; }
     const now = schedulerClockNow();
     const file = await schedulerReadTasksFile();
     if (file.unreadable) {
@@ -131200,33 +128358,30 @@ function schedulerRecoveryEntries(rows, byRun = new Map()) {
 }
 async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
   // History's bounded UI tail cannot prove that an old association is absent.
-  // Use the original authenticated full visitor, retaining only matching runs.
-  return withSchedulerFireLock(() => {
-    const journal = schedulerFireJournal();
-    return journal.withOperation(async operation => {
-      const wanted = new Set(runIds || []), byRun = new Map();
-      const scan = async visit => {
-        const proof = await journal.readWindow(0, 0, text => {
-          if (!String(text).trim()) return;
-          const row = safeJsonParse(text, null);
-          if (!schedulerFireRowValid(row)) {
-            // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
-            // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
-            if (runIds) { byRun.incomplete = true; return; }
-            throw schedulerStorageFailure('fire_history_incomplete');
-          }
-          visit(row);
-        }, false, null, operation);
-        // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
-        if (proof.tornBytes) { if (runIds && !operation.enabled) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
-        return proof;
-      };
-      const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
-      if (!wanted.size) return byRun;
-      const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
-      if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
-      return byRun;
-    });
+  // Every row is looked at, and only those of matching runs are kept.
+  return withSchedulerFireLock(async () => {
+    const wanted = new Set(runIds || []), byRun = new Map();
+    const scan = async visit => {
+      const proof = await schedulerFireJournal().readWindow(0, 0, { visit: text => {
+        if (!String(text).trim()) return;
+        const row = safeJsonParse(text, null);
+        if (!schedulerFireRowValid(row)) {
+          // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
+          // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
+          if (runIds) { byRun.incomplete = true; return; }
+          throw schedulerStorageFailure('fire_history_incomplete');
+        }
+        visit(row);
+      } });
+      // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
+      if (proof.tornBytes) { if (runIds) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
+      return proof;
+    };
+    const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
+    if (!wanted.size) return byRun;
+    const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
+    if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
+    return byRun;
   });
 }
 async function schedulerSessionTurnAdmission(head, { interactive = false } = {}) {
@@ -131760,7 +128915,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       schedulerEmitChanged(task.id, 'registered', '');
       schedulerMaybeCrash('after-register');
       return '';
-    }, 4096);
+    });
     if (skipped) return skipped;
 
     // ── ② 派单 ────────────────────────────────────────────────────────────────
@@ -131844,7 +128999,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           }
         }
         return session;
-      }, 65536);
+      });
       if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; if ([SCHEDULER_CARRIED_ON, 'thread_changed', 'stopped', 'target_busy'].includes(withdrawn)) sessionId = again || pinned; }
       else {
       sessionId = session.id; if (receipt) receipt.sessionId = sessionId;
@@ -132065,7 +129220,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     if (receipt) Object.assign(receipt, { ran }, error ? { error } : {});
     return outcome;
-  }, 4096);
+  });
   return schedulerSaveCompletion(close, fireBase, receipt?.savePending && (async () => {
     receipt.savePending({ savePending: true, outcome });
     // The journal may still be writable. Keep the dispatch lock until the task table is saved.
@@ -132204,7 +129359,7 @@ async function schedulerTick() {
           const nextMs = await schedulerRecordMissedSkip(task, currentMiss, skippedAt);
           await schedulerSaveTasks(operation);
           if (nextMs != null && nextMs <= now) due.push({ task, dueMs: nextMs });
-        }, 4096);
+        });
         continue;
       }
       schedulerDispatchFire(task, 'ontime', dueMs);
@@ -132430,7 +129585,6 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     normalized.task.id = makeId('sch');
     await schedulerTaskAdmission(async operation => {
       if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
-      schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
       schedulerRuntime.tasks.push(normalized.task);
       await schedulerSaveTasks(operation);
     });
@@ -132495,7 +129649,6 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 换成新对象,在飞那一次收尾时把 inFlightRunId 清在已经不在表里的旧对象上,表里的新对象永远带着一个
       // 不会被清的 inFlightRunId(run-now 永远 409、tick 永远跳过,落盘后重启还会被当成崩溃残留)。
       // 在飞那一次此后读 task.state 拿到的是这里的新 state(已带着 inFlightRunId),收尾照常清掉它。
-      schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks.map(task => task === current ? normalized.task : task), ...schedulerRuntime.opaqueTasks] }, operation);
       for (const key of Object.keys(current)) if (!Object.prototype.hasOwnProperty.call(normalized.task, key)) delete current[key];
       Object.assign(current, normalized.task);
       await schedulerSaveTasks(operation);
@@ -132700,7 +129853,6 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   normalized.task.id = makeId('sch');
   await schedulerTaskAdmission(async operation => {
     if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
-    schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
     schedulerRuntime.tasks.push(normalized.task);
     await schedulerSaveTasks(operation);
   });
@@ -132793,7 +129945,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     task.updatedAt = new Date(schedulerClockNow()).toISOString();
     await schedulerSaveTasks(operation);
     return { was };
-  }, 4096);
+  });
   if (changed.unchanged) return { ok: true, task: schedulerToolRow(task), unchanged: true };
   schedulerEnsureTimer();
   schedulerEmitChanged(task.id, 'updated', '');
@@ -133467,10 +130619,7 @@ function migrationSerial(fn) {
 function migrationLogStore(id) {
   if (!/^[0-9TZ-]+$/.test(String(id || ''))) throw Object.assign(new Error('work_data_store.binding'), { code: 'work_data_store.binding', apiCode: 'work_data_store.binding', statusCode: 503 });
   return WorkDataStore.createText({
-    file: () => path.join(migrationDir(), id + '.json'), purpose: 'migration', schema: MIGRATION_LOG_SCHEMA,
-    scopeId: 'global', recordId: 'migration-log:' + id, chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    enabled: () => false,
-    writeJson: atomicWriteJson,
+    file: () => path.join(migrationDir(), id + '.json'), passReadError: true, writeJson: atomicWriteJson,
   });
 }
 async function writeMigrationLog(log) { await migrationLogStore(log.id).write(JSON.stringify(log, null, 2)); }
@@ -138249,7 +135398,6 @@ const SessionFullTextIndex = ((io,p,c) => {
   // 150 S5(2D 复审 F3):撤销、暂停、进出维护、写入策略变化时清空两份切片缓存(本模块与 06h9),已删或已改策略的会话明文
   // 不留在堆里;关闭索引后没人再调切片,条目由 unref 定时清扫在闲置期满后清掉。
   const clearCanonicalCaches=()=>{clearSliceCache();if(typeof SemanticOriginalWindows!=='undefined'&&typeof SemanticOriginalWindows.clearSliceCache==='function')SemanticOriginalWindows.clearSliceCache();};
-  let canonicalCachePolicy;
   // The preparation has been through the library. What failed for a moment (a file that another program holds) does not wait for the
   // library to change; and whoever asked meanwhile does not wait for that.
   function preparationPassed(st,catalog){
@@ -138314,7 +135462,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     return {inHand,together};
   }
   function create(host){
-    if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
+    if(!host||['validSessionId','root','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
     const searchProofs=new WeakMap();
     const canonical=id;const valid=value=>canonical(value)&&host.validSessionId(value)===value;
     const attachmentSource=host.attachmentSource;
@@ -138390,7 +135538,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     // Name and summary of a conversation are passages of their own, with their text as the key.
     function* headWindows(sid,heads){for(const [field,text]of heads)for(const {at,next}of semanticWindows(text))yield {key:hash(JSON.stringify(['head-window-v1',sid,field,at,next,hash(text)])),field,text:text.slice(at,next)};}
     // 4A 复审 F2:按新一代窗口键裁剪向量文件;读不出(坏件、缺钥匙)就整份删掉,裁空也删。
-    async function pruneVectors(sid,keep,policy){
+    async function pruneVectors(sid,keep){
       // The text is new, so the conversation is not prepared any more. Remembered, not written: a text index must not fail over the numbers.
       passages.evict(sid);backgroundState.fresh.delete(sid);backgroundState.encoded.set(sid,{tries:1});let value;try{value=await read(sid,VECTOR_FILE,VECTOR_BYTES);}catch(error){if(error?.code==='session_fulltext.paused')throw error;value=undefined;}
       if(value===null)return;const entry=SessionPassages.unpack(value,sid,value?.space),rows=entry?SessionPassages.rowsOf(entry):SessionPassages.rowsOfOldFile(value,sid,value?.space);
@@ -138399,7 +135547,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       const kept=rows.filter(row=>keep.has(row.key)||row.mark&SessionPassages.HEAD);
       if(!kept.length){await removeOwned(sid,[VECTOR_FILE]);return;}
       if(entry&&kept.length===rows.length)return;
-      await write(sid,VECTOR_FILE,SessionPassages.pack(kept,{sessionId:sid,space:value.space,basis:entry?.basis||'0'.repeat(64),complete:false}),VECTOR_BYTES,policy);
+      await write(sid,VECTOR_FILE,SessionPassages.pack(kept,{sessionId:sid,space:value.space,basis:entry?.basis||'0'.repeat(64),complete:false}),VECTOR_BYTES);
     }
     const beginMutation=()=>{mutationSerial++;mutationActive++;return()=>{mutationActive--;mutationSerial++;};};
     const mutationState=()=>({serial:mutationSerial,active:mutationActive});
@@ -138434,9 +135582,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       }
     }
     const pathFor=(sid,name)=>p.join(host.root(),'_fulltext-index-v1',...(sid?[sid]:[]),name);
-    const storage=(sid,name,max=SHARD_BYTES,policy=undefined)=>WorkDataStore.createText({file:()=>pathFor(sid,name),purpose:'search-index',schema:SCHEMA,scopeId:'sessions',recordId:'fulltext-index:'+(sid?sid+':':'')+name.replace(/\.json$/,''),chunked:true,maxPlaintextBytes:max,keys:host.keys,enabled:policy===undefined?host.enabled:()=>policy,writeJson:host.writeJson});
-    const read=async(sid,name,max,directoriesVerified=false)=>{try{await namespace(sid,name,max,directoriesVerified);const text=await storage(sid,name,max).read();if(Buffer.byteLength(text)>max)throw fail('capacity');let value;try{value=JSON.parse(text);}catch{if(sid&&name==='manifest.json')return malformedManifest;throw fail('record_invalid');}return value;}catch(error){if(error.code==='ENOENT')return null;throw error;}};
-    const write=async(sid,name,value,max,policy=undefined,check=undefined)=>{if(sid!==null||name!=='state.json')await markBuilding();const text=JSON.stringify(value);if(Buffer.byteLength(text)>max)throw fail('capacity');if(policy!==undefined&&await host.enabled()!==policy)throw fail('policy_changed');await namespace(sid,name,max);check?.();await storage(sid,name,max,policy).write(text);};
+    const storage=(sid,name)=>WorkDataStore.createText({file:()=>pathFor(sid,name),passReadError:true,writeJson:host.writeJson});
+    const read=async(sid,name,max,directoriesVerified=false)=>{try{await namespace(sid,name,max,directoriesVerified);const text=await storage(sid,name).read();if(Buffer.byteLength(text)>max)throw fail('capacity');let value;try{value=JSON.parse(text);}catch{if(sid&&name==='manifest.json')return malformedManifest;throw fail('record_invalid');}return value;}catch(error){if(error.code==='ENOENT')return null;throw error;}};
+    const write=async(sid,name,value,max,check=undefined)=>{if(sid!==null||name!=='state.json')await markBuilding();const text=JSON.stringify(value);if(Buffer.byteLength(text)>max)throw fail('capacity');await namespace(sid,name,max);check?.();await storage(sid,name).write(text);};
     function manifest(value,sid){
       if(!value)return null;
       const shape=keys(value),legacy=shape==='attachments,chunks,epoch,generation,messages,schema,sessionId,shards,sourceRevision',obsolete=shape==='attachments,chunks,epoch,format,generation,messages,schema,sessionId,shards,sourceRevision'&&[1,2].includes(value.format),currentFields='attachments,chunks,epoch,format,generation,messages,normalizer,schema,sessionId,shards,sourceRevision';
@@ -138459,9 +135607,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       return await host.epoch(sid)!==selected.epoch;
     };
     // 151 阶段 3F:state.json 只记「paused / building / idle」这一个落盘标记。修前每一发 step/prepare 都无条件先写
-    // building、收尾再写 idle,冷起的运行时只做冷读与搜索也会把它重写一遍(加密档每次重封,大小不变、字节与 revision 变)。
+    // building、收尾再写 idle,冷起的运行时只做冷读与搜索也会把它重写一遍。
     // 现在:①只在内容真变时才写——persistedPhase 记本实例确知的盘上值(undefined=不知道,null=文件不存在),
-    // 不知道时先回读一次;回读失败(坏件、缺钥匙……)就当不知道,照修前直接写,错误面与修前相同。
+    // 不知道时先回读一次;回读失败(坏件……)就当不知道,照修前直接写,错误面与修前相同。
     // ②盘上已确知是「未暂停」(idle/building)时,building 改为惰性:一次运行开始只记 buildingPending,直到第一处真正
     // 改动 owned 命名空间(写 shard/manifest、清会话目录)之前才落 building,所以落盘的 building 仍然先于任何改动;
     // 整发没有改动就不落。盘上不确知(文件不存在、读不出)或是 paused 时,照修前在运行开头就写 building
@@ -138469,10 +135617,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     // 写失败一律退回「不知道」,下一次照旧回读或重写。本命名空间只由本进程这一个实例写(第二个 serve 在恢复前被拒)。
     let persistedPhase,buildingPending=false;
     const savedPhase=saved=>{if(saved&&(keys(saved)!=='phase,schema'||saved.schema!==SCHEMA||!['paused','building','idle'].includes(saved.phase)))throw fail('state_invalid');return saved?saved.phase:null;};
-    // 读出的载体形态(密封/明文)与当前策略不符时也当「不知道」:读取器两种都收,但修前每发都会按当前策略重写,
-    // 明文 state 在加密档下会被重封、密封 state 在关闭档下会以 downgrade_refused 拒绝 —— 这两条照修前走写入路径。
-    const stateCarrierSealed=async()=>{const handle=await io.open(pathFor(null,'state.json'),'r');try{const head=Buffer.alloc(256),{bytesRead}=await handle.read(head,0,head.length,0);return /^\{[^\n]*"workData"\s*:\s*3\b/.test(head.subarray(0,bytesRead).toString('utf8'));}finally{await handle.close();}};
-    const knownPhase=async()=>{if(persistedPhase===undefined){try{const phase=savedPhase(await read(null,'state.json',1024));persistedPhase=phase===null||await stateCarrierSealed()===(await host.enabled()===true)?phase:undefined;}catch{persistedPhase=undefined;}}return persistedPhase;};
+    const knownPhase=async()=>{if(persistedPhase===undefined){try{persistedPhase=savedPhase(await read(null,'state.json',1024));}catch{persistedPhase=undefined;}}return persistedPhase;};
     const state=async phase=>{
       if(phase!=='building')buildingPending=false;
       if(await knownPhase()===phase)return;
@@ -138527,18 +135672,16 @@ const SessionFullTextIndex = ((io,p,c) => {
       // Validate every old owned name before building. Keep the bad pointer and
       // all old bytes until a completely verified new generation is published.
       const stale=prior===malformedManifest?await ownedNames(sid,check):null;
-      const identities=new Set(),previewAttachments=attachmentWitness(),previewBudget=attachmentBudget(),policy=await host.enabled();
+      const identities=new Set(),previewAttachments=attachmentWitness(),previewBudget=attachmentBudget();
       // 4A 复审 F2:这条会话已有向量文件时,记下新一代全部窗口的向量键;提交时同一 exclusive 里把向量文件裁到只剩这些键
       // (改掉/删掉的消息的向量不留盘),裁空就删文件。
       const vectorKeys=vectorStoreEnabled&&await vectorFileExists(sid)?new Set():null;
-      if(canonicalCachePolicy!==undefined&&canonicalCachePolicy!==policy)clearCanonicalCaches();canonicalCachePolicy=policy;
       const preview=await host.scan(sid,async(row,ordinal)=>{
         check();if(typeof row?.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id)){if(identities.has(row.id))throw fail('message_owner_ambiguous');identities.add(row.id);}
         if(!host.noise(row))previewAttachments.add(ordinal,await selectedAttachments(attachmentCandidates(row,previewBudget)));
       },{check});
       const attachmentRevision=previewAttachments.finish();
-      if(!preview||preview.epoch!==before||!HEX.test(preview.revision||'')||typeof preview.requiresEncryption!=='boolean'||typeof policy!=='boolean')throw fail('source_invalid');
-      if(preview.requiresEncryption&&policy!==true)throw fail('source_policy_conflict');
+      if(!preview||preview.epoch!==before||!HEX.test(preview.revision||''))throw fail('source_invalid');
       if(await host.epoch(sid)!==before)throw fail('source_changed');
       if(prior?.epoch===before&&compatible(prior)&&prior.attachmentRevision===attachmentRevision&&!attachmentRetryDue(prior))return false;
       if(prior&&compatible(prior)&&prior.epoch!==before&&prior.attachments===0&&prior.messages===preview.count&&
@@ -138548,7 +135691,7 @@ const SessionFullTextIndex = ((io,p,c) => {
           if(options.background)await backgroundRevoked();
           if(await host.epoch(sid)!==before)throw fail('source_changed');
           const finish=beginMutation();
-          try{await write(sid,'manifest.json',{...prior,epoch:before},MANIFEST_BYTES,policy,check);}
+          try{await write(sid,'manifest.json',{...prior,epoch:before},MANIFEST_BYTES,check);}
           finally{finish();}
         };
         if(options.deferCommit){options.deferCommit({commit,abort:async()=>{}});return 'deferred';}
@@ -138558,7 +135701,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       const generation=c.randomBytes(16).toString('hex'),shards=[],owned=[],observedAttachments=attachmentWitness(),buildBudget=attachmentBudget();
       let rows=[],bytes=0,messages=0,attachments=0,attachmentsIndexed=0,attachmentsDeferred=false,chunks=0,turn=0,turnBasis='legacy-inferred',committed=false,deferred=false,sliceYieldAt=Date.now()+16;
       const flush=async()=>{if(!rows.length)return;check();const ordinal=shards.length,name=generation+'.'+ordinal+'.json',value={schema:SCHEMA,sessionId:sid,generation,ordinal,rows},text=JSON.stringify(value);if(Buffer.byteLength(text)>SHARD_BYTES)throw fail('capacity');
-        owned.push(name);await write(sid,name,value,SHARD_BYTES,policy);shards.push({ordinal,sha256:hash(text),records:rows.length});rows=[];bytes=0;};
+        owned.push(name);await write(sid,name,value,SHARD_BYTES);shards.push({ordinal,sha256:hash(text),records:rows.length});rows=[];bytes=0;};
       try{
         const proof=await host.scan(sid,async(row,ordinal)=>{
           check();if(!integer(ordinal)||!row||typeof row!=='object')throw fail('source_invalid');
@@ -138584,7 +135727,7 @@ const SessionFullTextIndex = ((io,p,c) => {
             }
           }
         },{check});
-        await flush();check();if(!proof||proof.epoch!==before||!HEX.test(proof.revision||'')||proof.count!==messages||proof.revision!==preview.revision||proof.requiresEncryption!==preview.requiresEncryption
+        await flush();check();if(!proof||proof.epoch!==before||!HEX.test(proof.revision||'')||proof.count!==messages||proof.revision!==preview.revision
           ||observedAttachments.finish()!==attachmentRevision||await host.epoch(sid)!==before)throw fail('source_changed');
         const value={schema:SCHEMA,format:FORMAT,normalizer:NORMALIZER,sessionId:sid,epoch:before,sourceRevision:proof.revision,generation,messages,attachments,chunks,shards,
           ...(attachmentSource&&attachments?{attachmentRevision,attachmentsIndexed,...(attachmentsDeferred?{attachmentsRetryAt:Date.now()+30000}:{})}:{})};
@@ -138593,10 +135736,10 @@ const SessionFullTextIndex = ((io,p,c) => {
         // —— 前端连续轮询时空档很短,逐条等空档会让后台一轮只提交一两条。提交时只再核暂停/撤权与 epoch(会话预算不再计时)。
         const commitCheck=options.deferCommit?checkPaused:check;
         const commit=async()=>{if(options.background){commitCheck();await backgroundRevoked();if(await host.epoch(sid)!==before)throw fail('source_changed');}
-          const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,policy,commitCheck);committed=true;}finally{finish();}
+          const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,commitCheck);committed=true;}finally{finish();}
           if(prior===malformedManifest)await removeOwned(sid,stale.filter(name=>name!=='manifest.json'&&name!==VECTOR_FILE));
           else if(prior)await removeOwned(sid,prior.shards.map(row=>prior.generation+'.'+row.ordinal+'.json'));
-          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);else backgroundState.encoded.delete(sid);};
+          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys);else backgroundState.encoded.delete(sid);};
         if(typeof options.deferCommit==='function'){deferred=true;options.deferCommit({commit,abort:async()=>{if(!committed)await removeOwned(sid,owned);}});return 'deferred';}
         if(options.background)await exclusive(commit);else await commit();
         return true;
@@ -139147,9 +136290,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(outcome!=='done'){st.fresh.delete(sid);st.fresh.set(sid,work);/* 点名的会话可能插到一条长会话中间:两条都留着 */while(st.fresh.size>2)st.fresh.delete(st.fresh.keys().next().value);if(!work.unsaved||work.unsaved<VECTOR_WRITE_PASSAGES&&Date.now()-work.since<VECTOR_WRITE_MS)return outcome;}
       const kept=[];for(const window of list){const row=have.get(window.key);if(row&&row.codes.length===(kept[0]?.codes.length??row.codes.length))kept.push({...row,mark:window.mark,place:window.place});}
       await revoked();if(await host.epoch(sid)!==epoch)return 'skip';
-      const record=SessionPassages.pack(kept,{sessionId:sid,space,basis:work.basis,complete:outcome==='done'}),policy=await host.enabled();
+      const record=SessionPassages.pack(kept,{sessionId:sid,space,basis:work.basis,complete:outcome==='done'});
       const written=await exclusive(async()=>{await revoked();const current=await currentManifest(sid);if(current===malformedManifest||current?.generation!==work.generation)return false;
-        if(kept.length)await write(sid,VECTOR_FILE,record,VECTOR_BYTES,policy,checkPaused);else await removeOwned(sid,[VECTOR_FILE],checkPaused);return true;});
+        if(kept.length)await write(sid,VECTOR_FILE,record,VECTOR_BYTES,checkPaused);else await removeOwned(sid,[VECTOR_FILE],checkPaused);return true;});
       if(!written){st.fresh.delete(sid);return 'skip';}
       work.unsaved=0;work.since=Date.now();if(outcome==='done')st.fresh.delete(sid);if(passages.has(sid,space))passages.put(sid,SessionPassages.unpack(record,sid,space));return outcome;
     }
@@ -139278,10 +136421,9 @@ function bindSessionFullTextIndex(disclosure) {
   if(!disclosure||Object.keys(disclosure).some(name=>!names.includes(name)&&!['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].includes(name))||names.some(name=>typeof disclosure[name]!=='function')||['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].some(name=>disclosure[name]!==undefined&&typeof disclosure[name]!=='function'))
     throw Object.assign(Error('session_fulltext.scope_binding_required'),{code:'session_fulltext.scope_binding_required'});
   const projection=Object.fromEntries([...names,...['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver'].filter(name=>disclosure[name])].map(name=>[name,disclosure[name]])),source=createSessionFullTextSource();
-  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,keys:workDataKeys,writeJson:atomicWriteJson,
+  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,writeJson:atomicWriteJson,
     validSessionId:safeSessionId,noise:sessionSearchRowIsNoise,terms:retrievalTerms,
     ...(typeof paths.uploads==='string'?{attachmentSource:createSessionFullTextAttachmentSource()}:{}),
-    enabled:async()=>{const config=await readConfig();return WorkDataRootHooks.mode?WorkDataRootHooks.mode(config.workDataEncryptionV1):config.workDataEncryptionV1===true;},
     epoch:source.epoch,scan:source.scan,sourceSequence:source.sequence,
     // 151 阶段 4A:后台建索引与持久向量。配置每片现读(索引关/暂停/语义关即停);空闲 = 没有在飞的回合;片经维护准入;
     // 编码只给非管家会话(管家线程不进线程搜索);运行时没就绪时搜索不等它。
@@ -140244,7 +137386,7 @@ const MediaImageContract = ((cryptoApi, zlibApi) => {
 const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
   const MAX_PNG = 5 * 1024 * 1024, MAX_PIXELS = 8000000;
   const MAX_TEXT = 4 * Math.ceil(MAX_PNG / 3) + 32768, MAX_FILE = 12 * 1024 * 1024;
-  const SCHEMA = 1, PURPOSE = 'cache';
+  const SCHEMA = 1;
   const manifestKeys = 'authorization,bytes,coverage,expiresAt,height,mime,name,payloadHash,policyHash,policyRevision,processorHash,processorVersion,regionsHash,rulesHash,schema,scope,sourceHash,sourceRevision,transformHash,type,width';
   const bindingKeys = 'policyHash,policyRevision,processorHash,processorVersion,revocationRevision,rulesHash,sourceHash,sourceRevision';
   const fail = suffix => { throw Object.assign(new Error('media_store.' + suffix), { code: 'media_store.' + suffix, statusCode: 409 }); };
@@ -140318,20 +137460,11 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
       finally { fillBuffer(bytes,0); }
       return value;
     }
-  function validateSealedText(text, { scopeId, recordId: id } = {}) { parseStoredText(text, { scopeId, id }); return true; }
-  function create({ root, scopeId, keys, enabled, writeJson, authority, now = Date.now } = {}) {
-    if (typeof root !== 'string' || !nodePath.isAbsolute(root) || !revision(scopeId) || typeof enabled !== 'function'
+  function create({ root, scopeId, writeJson, authority, now = Date.now } = {}) {
+    if (typeof root !== 'string' || !nodePath.isAbsolute(root) || !revision(scopeId)
       || typeof writeJson !== 'function' || !authority || typeof authority.capture !== 'function' || typeof authority.assert !== 'function'
       || typeof now !== 'function') fail('host');
     root = nodePath.resolve(root); // A trusted composition supplies one dedicated family root.
-    // An unavailable switch is never permission to persist plaintext. Keep legacy Store defaults unchanged.
-    const strictEnabled = async () => {
-      let value;
-      try { value = await enabled(); }
-      catch (cause) { throw Object.assign(new Error('media_store.switch_unavailable', { cause }), { code:'media_store.switch_unavailable', statusCode:503 }); }
-      if (value !== true && value !== false) fail('switch_unavailable');
-      return value;
-    };
     const chains = new Map(), issued = new Map();
     const fileFor = id => { if (!recordId(id)) fail('id'); return nodePath.join(root, id + '.json'); };
     const serial = (id, work) => {
@@ -140352,9 +137485,7 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
       return file;
     }
     function parse(text, id) { return parseStoredText(text, { scopeId, id }); }
-    const storeFor = (id, file, writer = writeJson) => WorkDataStore.createText({ file: () => file, purpose: PURPOSE, schema: SCHEMA,
-      scopeId, recordId: id, keys, enabled:strictEnabled, writeJson:writer, chunked: true, maxPlaintextBytes: MAX_TEXT, maxFileBytes: MAX_FILE,
-      validateSealedText: text => { parse(text,id); return true; } });
+    const storeFor = (id, file, writer = writeJson) => WorkDataStore.createText({ file: () => file, writeJson:writer, passReadError: true });
     async function capture(sourceId, manifest, revocationRevision) {
       // The real composition must resolve durable current source/policy/processor/revocation authority.
       // A previously stored manifest or a process ticket is never that authority.
@@ -140380,7 +137511,6 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
       const owned = Buffer.from(bytes), frozenManifest = clone(manifest);
       try {
         validateManifest(frozenManifest,scopeId); validatePng(owned,frozenManifest);
-        await strictEnabled();
         const snapshot = await authority.capture(sourceId); validateBinding(snapshot?.binding);
         const revocationRevision = snapshot.binding.revocationRevision;
         // Keep the exact first authority snapshot through every await, including write completion.
@@ -140422,8 +137552,6 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
     }
     async function read(id) {
       return serial(id,async () => {
-        // Store reads do not consult enabled(); apply this same strict wrapper before any cold read.
-        await strictEnabled();
         const file = await checkPath(id), value = parse(await storeFor(id,file).read(),id);
         await checkPath(id);
         const check = await capture(value.sourceId,value.manifest,value.revocationRevision); check();
@@ -140448,7 +137576,7 @@ const MediaDerivedStore = ((io, nodePath, cryptoApi, zlibApi) => {
     async function dispose() { for (const id of [...issued.keys()]) await remove(id); }
     return Object.freeze({ put, read, remove, dispose });
   }
-  return Object.freeze({ create, validateSealedText, SCHEMA, PURPOSE, LIMITS:Object.freeze({MAX_PNG,MAX_TEXT,MAX_FILE,MAX_PIXELS}) });
+  return Object.freeze({ create, SCHEMA, LIMITS:Object.freeze({MAX_PNG,MAX_TEXT,MAX_FILE,MAX_PIXELS}) });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:zlib'));
 
 // M4 genuine component owner. No normal startup binding or media send is added.
@@ -141341,9 +138469,7 @@ const MediaImageHost = (() => {
       try { await fsp.mkdir(directory); } catch (error) { if (error.code !== 'EEXIST') throw error; }
       assertAncestors(directory);
     }
-    const store = MediaDerivedStore.create({ root, scopeId, authority, keys: WorkDataStore.requireKeys(),
-      enabled: async () => { const config = await readConfig(); if (typeof config.workDataEncryptionV1 !== 'boolean') fail('storage_unavailable'); return config.workDataEncryptionV1; },
-      writeJson: writeRecord });
+    const store = MediaDerivedStore.create({ root, scopeId, authority, writeJson: writeRecord });
     return Object.freeze({ put: value => store.put(value), read: id => store.read(id), remove: id => managed(() => store.remove(id)), dispose:()=>managed(()=>store.dispose()) });
   } });
   function currentRecipient(config) {
