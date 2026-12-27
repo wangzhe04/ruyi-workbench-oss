@@ -315,6 +315,10 @@ test('seen as snapshots, what the person has opened or has the focus in is found
   assert.deepEqual([[...cards('.subagent-card')].map(node => node.open), cards('.subagent-card')[1].contains(focused())], [[true, false], false], 'the first one is done, and what was at it is not at the second one');
   ({ $, seen } = await asSnapshots('sess_thoughts', thinks('一'), says('x'.repeat(12000)), thinks('二'), says('y'.repeat(11000)))); assert.equal(cards('.thinking').length, 2); cards('.thinking')[0].open = true; cards('.thinking')[0].querySelector('summary').focus(); await seen(says('y'.repeat(2500)));
   assert.deepEqual([...cards('.thinking')].map(node => [node.querySelector('.think-body').textContent, node.open, node.contains(focused())]), [['二', false, false]], 'the first thought is not sent any more: no other one takes its place');
+  const steps = (from, to) => Array.from({ length: to - from }, (_, i) => [uses('n' + (from + i)), gets('n' + (from + i))]).flat();
+  ({ $, seen } = await asSnapshots('sess_many', ...steps(0, 199))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(...steps(199, 203));
+  assert.deepEqual([$('.tool-card').dataset.step, $('.tool-group').open, focused() === $('.tool-group summary')], ['n3', true, true], 'a fold whose first steps are not sent any more is still the same one');
+  ({ $, seen } = await asSnapshots('sess_alike', uses('x:y'), gets('x:y', 'no', true), uses('x-y'), gets('x-y', 'no', true))); $('.tool-card').open = true; await seen(says('好')); assert.deepEqual([...cards('.tool-card')].map(node => node.open), [true, false], 'calls whose names look alike');
 });
 
 test('at the end the rows get what belongs to the thread, whoever answered and however it ended', async () => {

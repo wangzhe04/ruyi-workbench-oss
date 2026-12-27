@@ -142,10 +142,10 @@ function putRows(box, nodes, sessionId) {
   reconcileMessageChildren(box, nodes);
   settle();
 }
-// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），思考看是哪一段，收起来的一行看里面的第一步；都没有的按「同类里的第几个」定位。
+// 展开态的身份：工具卡看是哪一次调用，别的优先用元素自己的 id，思考看是哪一段，收起来的一行看里面的第一步；都没有的按「同类里的第几个」定位。
 // 两个函数用同一套键，配对使用。
 function openDetailsKey(node, seen) {
-  if (node.id) return `#${node.id}`;
+  if (node.dataset.step || node.id) return `#${node.dataset.step || node.id}`;
   const own = node.dataset.segment || (node.matches('.tool-group, .narrative-process-group') && node.querySelector('.tool-card[data-step]')?.dataset.step), cls = node.classList[0] || 'details';
   if (own) return `${cls}:${own}`;
   const n = seen.get(cls) || 0;

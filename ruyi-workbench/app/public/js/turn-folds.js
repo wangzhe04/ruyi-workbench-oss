@@ -180,7 +180,7 @@ export function createStretchRecords({ el, t, tCount, icon }) {
 // elsewhere. What the person has opened in the one is open in the other and in sight, and the focus stays on its step (focusInSight). Called before;
 // what it returns is called when the new rows stand there.
 // Everything is found again by what it is. A row knows the numbers of its answers (`answers`: one for each round; a card that was drawn
-// from a snapshot knows none, it is the last turn), a step its call, a fold and a record the first step in it. A thought that was drawn
+// from a snapshot knows none, it is the last turn), a step its call, a fold and a record the first step in it that is still there. A thought that was drawn
 // from a segment knows its number; those of a running turn are counted, from the end: the beginning may be missing in the old row. (The
 // steps in the card of a helper are not stored and have no number.)
 export function carryOver(leaving, coming) {
@@ -195,7 +195,7 @@ export function carryOver(leaving, coming) {
   for (const row of leaving) {
     const to = row.answers ? coming.filter(other => row.answers.has(other.dataset.answer)) : coming.slice(-1);
     const steps = new Map(all(to, STEP).map(card => [card.dataset.step, card])), same = card => steps.get(card?.dataset.step), thoughts = all(to, '.thinking'), before = all([row], '.thinking');
-    for (const kind of ['.narrative-process-group', '.tool-group']) for (const node of all([row], kind)) hand(node, same(node.querySelector(STEP))?.closest(kind));
+    for (const kind of ['.narrative-process-group', '.tool-group']) for (const node of all([row], kind)) hand(node, Array.from(node.querySelectorAll(STEP), card => same(card)?.closest(kind)).find(Boolean));
     before.forEach((node, i) => hand(node, node.dataset.segment ? thoughts.find(other => other.dataset.segment === node.dataset.segment) : thoughts[i + thoughts.length - before.length]));
     for (const card of all([row], STEP)) hand(card, same(card));
   }
