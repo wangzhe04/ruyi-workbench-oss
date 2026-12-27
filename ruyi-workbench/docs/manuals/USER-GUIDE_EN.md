@@ -969,6 +969,11 @@ Works that a turn made are listed at its end, on the steward's delivery card and
 
 - **Library**: motion, voice-overs, transcripts, reference videos and generated pictures and films, one kind at a time. Sound
   can be played, and pictures, films and text open directly.
+- **Names** (from 3.5 on): Ruyi gives a work a name when it makes it, and writes one line about what is different. Earlier works
+  take theirs from what you said then. Press a name to change it; Ruyi does not touch it again. Works of the same name in one
+  conversation have a number, such as "Wave 2". Saved files go by the name, too. The search finds names and also what you said.
+- **Work in progress and what did not work out** stand at the top, with the reason. "Try again" and "Ask why" only write into
+  the message box, and you read it before you send it. Press × once you have seen it; the record stays.
 - **Watch motion in 3D**, without rendering a film first. Drag to turn the view, press Space to play, use the left and right
   arrow keys to go frame by frame, and `[` and `]` to loop a part. Select a part and press "Ask AI to change it": the request
   is written into the message box, and you read it before you send it. If the browser cannot draw 3D, the rendered film is

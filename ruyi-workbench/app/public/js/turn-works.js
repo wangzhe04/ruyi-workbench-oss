@@ -43,10 +43,10 @@ export function workState(work,now=false) {
     work.files>1?tCount('works.files',work.files):'',work.state!=='running' && ['pass','fail'].includes(work.verdict)?t('works.verdict.'+work.verdict):''].filter(Boolean).join(' · ');
 }
 // What the workbench said about a work the last time, for a list that is drawn anew. Newer than a summary, older than now.
-const lately=new Map();
+const lately=new Map(), fresh=15000;
 function remember(live) {
   lately.delete(live.run);
-  lately.set(live.run,live);
+  lately.set(live.run,{...live,heard:Date.now()});
   if (lately.size>400) lately.delete(lately.keys().next().value);
 }
 // The picture of a finished work: the kept one, a picture itself, or a motion that is drawn here for the first time.
@@ -114,7 +114,8 @@ function whenSeen(list,work) {
 }
 async function refresh(list) {
   const {works,thread}=lists.get(list), sessionId=thread()?.id;
-  if (!sessionId || !list.isConnected) return;
+  // A conversation is drawn anew now and then. What was heard a moment ago stands there already.
+  if (!sessionId || !list.isConnected || works.every(({run})=>Date.now()-(lately.get(run)?.heard||0)<fresh)) return;
   const data=await api('/api/hyperlink/project',{method:'POST',cache:'no-store',body:JSON.stringify({sessionId,action:'works',runs:works.map(work=>work.run),...coverRequest()})}).catch(()=>null);
   const lives=(Array.isArray(data?.works)?data.works:[]).filter(live=>works.some(work=>work.run===live?.run));
   if (!lives.length || !list.isConnected) return;

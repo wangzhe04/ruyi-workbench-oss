@@ -53,9 +53,11 @@ When a timeline has a motion on it, **Watch with sound** plays the characters an
 
 ## Organize the motion library
 
+The name of a work comes from the call that made it. One without a name takes it by rules from what you said then. Open a work and press its name to change it: any punctuation, at most 40 letters. A name that you changed is not written over by a model or by the rules. It is only a label and changes neither files nor records. When the motion engine is removed, names, records and the small pictures that were drawn stay; the files open again once the engine is back.
+
 Expand a candidate's **Categories and favorites** to set one category, up to 8 tags, and mark it as a favorite. Each item can be at most 24 characters long, must start with a letter or digit, and can contain spaces, underscores, or hyphens. Separate tags with commas. Duplicate tags that are equivalent in case or full-width/half-width form are merged. After you explicitly click Save, the project updates only the category record for this main motion and preserves the track and timeline versions. If someone else has updated this record, read the current candidate again and verify it.
 
-Search can match keywords such as category, tag, skeleton, seed, and task ID at the same time. Expand **Filters** to combine favorites, moving or in-place loops, start/end support, frame count, and average speed. Average speed uses m/s, range 0–1000. Motions that lack speed or loop evidence do not match the corresponding constraints. Category text and tags are not automatically written to the agent request.
+Search can match names, what is different, what you said then, and keywords such as category, tag, skeleton, seed, and task ID at the same time. Expand **Filters** to combine favorites, moving or in-place loops, start/end support, frame count, and average speed. Average speed uses m/s, range 0–1000. Motions that lack speed or loop evidence do not match the corresponding constraints. Category text and tags are not automatically written to the agent request.
 
 ## Preflight before generation
 
