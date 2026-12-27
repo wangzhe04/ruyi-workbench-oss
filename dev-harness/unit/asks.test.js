@@ -171,10 +171,19 @@ test('"do not ask again" is offered where the program takes it, and goes with th
 
 test('clearing the thread grant clears the wider grant too', async () => {
   const c = await card(permission()), boxes = () => c.all('.look-asked-lasting input');
+  const fold = () => c.on('details.look-asked-lasting');
+  assert.equal(fold().open, false);
+  fold().open = true; fold().ontoggle();
   boxes()[1].checked = true; boxes()[1].onchange();
   assert.ok(boxes()[0].checked);
+  assert.equal(fold().open, true);
+  fold().open = false; fold().ontoggle();
+  assert.equal(c.on('summary').textContent, zh['look.ask.lastingAll']);
+  assert.ok(boxes().every(box => box.checked));
+  fold().open = true; fold().ontoggle();
   boxes()[0].checked = false; boxes()[0].onchange();
   assert.ok(!boxes()[1].checked);
+  assert.equal(c.on('summary').textContent, zh['look.ask.lasting']);
   later(700); await c.press(c.on('[data-answer="yes"]'));
   assert.deepEqual(c.did[1], ['lasting', { thread: false, always: false }]);
 });
@@ -292,6 +301,14 @@ test('where it stands: what the open thread asks in the talk, one after the othe
   mine[1].payload.input = { path: 'unrelated.txt' }; seats.paint(list);
   assert.ok(!talk().querySelector('[data-focus="peers"]'), 'same tool on different files is not the same operation');
   assert.ok(above.textContent.includes('线程 far') && !page.document.querySelector('.look-card')); seats.open(other); assert.equal(page.document.querySelector('.look-card').dataset.thread, 'far'); assert.equal(page.document.activeElement, page.document.querySelector('.look-card')); assert.deepEqual(seats.viewing(), ['s', 'far']);
+  const { setLocale } = await page.load('i18n.js'), dialog = above.querySelector('.look-card');
+  await setLocale('en-US');
+  assert.equal(dialog.querySelector('.look-card-from').lastChild.textContent, en['look.side.shut']);
+  assert.equal(dialog.querySelector('[data-answer="no"]').textContent, en['look.ask.no.delete']);
+  assert.equal(dialog.querySelector('summary').textContent, en['look.ask.lasting']);
+  await setLocale('zh-CN');
+  assert.equal(above.querySelector('.look-card'), dialog);
+  assert.equal(dialog.querySelector('.look-card-from').lastChild.textContent, zh['look.side.shut']);
   later(700); assert.equal(seats.escape(), true); assert.equal(seats.escape(), false); assert.deepEqual(settled, [], 'Esc answers nothing'); assert.equal(page.document.activeElement.id, 'promptInput');
   talk().querySelector('[data-answer="yes"]').dispatchEvent(new page.Event('click', { detail: 0, bubbles: true }));
   await tick(); assert.deepEqual(settled, [], 'a press as the other card closes cannot allow the request underneath');

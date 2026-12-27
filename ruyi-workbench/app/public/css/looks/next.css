@@ -480,9 +480,11 @@
 :root[data-look="next"] .look-asked .look-pair > .look-even { min-width: 0; height: auto; padding: 4px 8px; line-height: 20px; white-space: normal; }
 :root[data-look="next"] .look-asked-hold { margin-left: 8px; font-size: var(--fs-sm); line-height: 22px; color: var(--muted); }
 :root[data-look="next"] .steward-decision-actions > button[data-action] { width: 156px; height: 40px; border: 0; background: var(--look-on); color: var(--look-full); font-weight: 700; }   /* the same two answers in the list of what waits */
-:root[data-look="next"] .look-asked-lasting { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 8px; }
-:root[data-look="next"] .look-tick-line { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: var(--look-fs-note); color: var(--ink-2); cursor: pointer; overflow-wrap: anywhere; }
-:root[data-look="next"] .look-tick-line > input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 0; accent-color: var(--accent); }
+:root[data-look="next"] .look-asked-lasting { margin-top: 8px; font-size: var(--look-fs-note); color: var(--ink-2); }
+:root[data-look="next"] .look-asked-lasting > summary { width: fit-content; line-height: 32px; cursor: pointer; }
+:root[data-look="next"] .look-asked-lasting > summary:hover { color: var(--accent); }
+:root[data-look="next"] .look-tick-line { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; line-height: 24px; cursor: pointer; overflow-wrap: anywhere; }
+:root[data-look="next"] .look-tick-line > input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 4px 0 0; padding: 0; accent-color: var(--accent); }
 /* a form keeps the fields it has */
 :root[data-look="next"] .look-form > * { margin: 12px 0 0; }
 :root[data-look="next"] .look-form .ask-question-text { font-size: var(--fs-base); line-height: var(--lh-body); }   /* the large words are those of the piece */
@@ -511,6 +513,7 @@
 /* the pictures, large */
 :root[data-look="next"] .look-larger .modal-foot:empty { display: none; }
 :root[data-look="next"] .look-larger .modal { width: min(960px, calc(100vw - 32px)); }
+:root[data-look="next"] .look-larger .modal:has(.look-large-one:nth-child(3):last-child) { width: min(1280px, calc(100vw - 40px)); }
 :root[data-look="next"] .look-large { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; }
 :root[data-look="next"] .look-large-one { margin: 0; }
 :root[data-look="next"] .look-large-one > figcaption { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
@@ -696,15 +699,16 @@
   :root[data-look="next"] .look-asked-does > .look-pair { width: 100%; }
   :root[data-look="next"] .look-asked .look-pair > .look-even { min-height: 44px; }
   :root[data-look="next"] .look-asked-hold { flex-basis: 100%; margin: 0; }
-  :root[data-look="next"] .look-card { left: -16px; right: -16px; padding: 8px 16px 16px; }
+  :root[data-look="next"] :is(.composer, .steward-stage) { padding-right: var(--lane-x); }
+  :root[data-look="next"] .look-card { left: -8px; right: -8px; padding: 8px 16px 16px; }
   :root[data-look="next"] .look-knock { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: 20px 20px; align-content: center; gap: 0 2px; height: 44px; }
   :root[data-look="next"] .look-knock > .rail-mark { left: -16px; top: 2px; }
   :root[data-look="next"] .look-knock-name { grid-area: 1 / 1; max-width: none; line-height: 20px; }
   :root[data-look="next"] .look-knock-says { grid-area: 2 / 1; font-size: var(--look-fs-note); line-height: 20px; }
   :root[data-look="next"] .look-knock-left { grid-area: 1 / 2 / 2 / 4; justify-self: end; }
   :root[data-look="next"] .look-knock > .look-word { grid-row: 1 / 3; }
+  :root[data-look="next"] .look-knock > .look-knock-shut { min-width: 44px; }
   :root[data-look="next"] .look-knock-left ~ .look-word { grid-row: 2 / 3; min-height: 20px; }
-  :root[data-look="next"] .look-knock > .act + .look-knock-shut { display: none; }
   :root[data-look="next"] .look-knock > .look-knock-says:only-child { grid-area: 1 / 1 / 3 / 4; white-space: normal; }
   :root[data-look="next"] .look-queue { bottom: 52px; }
   :root[data-look="next"] .look-queue-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; gap: 0 8px; padding: 6px 6px 6px 12px; }

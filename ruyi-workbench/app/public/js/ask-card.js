@@ -223,7 +223,18 @@ export function createAskCard(own) {
     pair.lastChild.onkeydown = notByEnter;
     does.append(pair, hold); node.append(does);
     if (consentLasts(item.payload)) {
-      const lasting = el('div', 'look-asked-lasting'), tick = (key, words) => {
+      const lasting = el('details', 'look-asked-lasting');
+      const summary = el('summary', '', say(m.always ? 'lastingAll' : m.thread ? 'lastingHere' : 'lasting'));
+      summary.dataset.focus = 'lasting';
+      lasting.append(summary);
+      lasting.open = Boolean(m.expanded);
+      lasting.ontoggle = () => {
+        if (!lasting.isConnected || lasting.open === m.expanded) return;
+        m.expanded = lasting.open;
+        press.changed();
+        if (lasting.open && at === 'talk') own.changed({ opened: item });
+      };
+      const tick = (key, words) => {
         const line = el('label', 'look-tick-line'), box = document.createElement('input');
         box.type = 'checkbox'; box.checked = m[key]; box.disabled = m.sending; box.dataset.focus = key;
         press.watch(line, item.id + key);

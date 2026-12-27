@@ -38,8 +38,11 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     ok(first.wide.length === 3 && first.wide.every(px => px >= 190) && first.level === 1 && first.title === '首页用哪一版大图？' && first.hint === zh['look.ask.onePicture'], 'A2 three pictures side by side, 190 pixels and wider, under the question');
     ok(first.says === zh['look.ask.own'], 'A3 the box says that it answers, too');
     await click('.look-asked [data-focus="larger"]'); await sleep(200); await shot('larger');
-    const large = await piece(`const all = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect().width); return { all: all.map(Math.round), take: document.querySelectorAll('.look-larger .look-even').length }`);
+    const large = await piece(`const pics = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect());
+      return { all: pics.map(r => Math.round(r.width)), take: document.querySelectorAll('.look-larger .look-even').length,
+        row: innerWidth === 1440 && pics.every((r, i) => r.top === pics[0].top && r.left >= (i ? pics[i - 1].right : 0) && r.right <= innerWidth) }`);
     ok(large.all.length === 3 && large.all.every(px => px > first.wide[0] * 1.8) && large.take === 3, `A4 larger, each with its own word to take it (${JSON.stringify(large)})`);
+    ok(large.all.length === 3 && large.row, 'A4a at 1440 the three enlarged pictures fit side by side');
     await fx.escape(); ok(await until(`!document.querySelector('.look-larger')`) && (await pending()).length === 1, 'A5 Esc shuts the pictures and answers nothing');
     await piece(`$('promptInput').focus(); return 1`); await key('ArrowUp', 38); const up = await piece(`return document.activeElement.dataset.focus`); await key('ArrowRight', 39); const right = await piece(`return document.activeElement.dataset.focus`);
     await sleep(700); ok(up === 'choice0' && right === 'choice1' && await piece(`return getComputedStyle(piece.querySelectorAll('.look-choice-text > b')[1], '::after').content !== '""'`), `A6 from the empty box upwards to the choices, sideways among them, and there they have figures (${up}, ${right})`);
@@ -79,10 +82,13 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     await goTo(SCAN, '删'); const names = await piece(`return { title: piece.querySelector('.look-asked-title').textContent, seen: piece.querySelectorAll('.look-names > span').length, cut: piece.querySelectorAll('.look-names > span')[1].textContent, red: Boolean(piece.querySelector('.look-asked-lost')), note: piece.querySelector('.look-asked-note').textContent }`);
     ok(await piece(`return /其他文件.*无法撤销/.test(piece.querySelector('[data-focus="thread"]').parentElement.textContent)`), 'C6a the thread grant warns about other files and irreversible changes');
     ok(names.title === `要删掉「扫描件」里的 ${SCANS.length} 个文件` && names.seen === 6 && /…/.test(names.cut) && names.cut.endsWith('盖章版）.pdf') && !names.red && names.note === zh['look.ask.kept'], `C7 the names, six at first; a long one keeps its end; what the program keeps is not red (${JSON.stringify(names)})`);
-    const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both');
+    ok(await piece(`const fold = piece.querySelector('.look-asked-lasting'); return !fold.open && fold.firstChild.textContent === '以后不用再问…' && !fold.querySelector('input:checked')`), 'C7b automatic permissions start folded and unchecked');
+    await click('.look-asked [data-focus="lasting"]'); await sleep(700);
+    const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both && piece.querySelector(".look-asked-lasting").open');
     await sleep(700);
     const cleared = await piece('piece.querySelector("[data-focus=thread]").click(); return !piece.querySelector(".look-asked-lasting input:checked")');
     ok(scopes && cleared && scans() === SCANS.length, 'C7a clearing the thread grant clears the saved rule choice as well');
+    await click('.look-asked [data-focus="lasting"]');
     await click('.look-asked [data-focus="all"]'); await sleep(700); await shot('names');
     const all = await piece(`const box = piece.querySelector('.look-names').getBoundingClientRect(), rows = [...piece.querySelectorAll('.look-names > span')].map(one => one.getBoundingClientRect()), last = rows.find(r => r.top < box.bottom - 1 && r.bottom > box.bottom + 1), does = piece.querySelector('.look-asked-does').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(); return { all: rows.length, half: last ? Math.round((box.bottom - last.top) / last.height * 100) : 0, high: Math.round(box.height), seen: does.bottom <= talk.bottom }`);
     ok(all.all === SCANS.length && all.half > 20 && all.half < 80 && all.high <= 194 && all.seen, `C8 all of them in a box whose last line is cut, and the two answers stay in sight (${JSON.stringify(all)})`);
@@ -133,7 +139,26 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     for (const [locale, theme] of [['zh-CN', 'light'], ['en-US', 'dark']]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.setAttribute('data-theme', '${theme}'); return true; })`);
       for (const width of [1180, 900, 375]) {
-        await fx.resize(width, width > 400 ? 800 : 780); await sleep(300); await shot(`${width}-${locale}`); const talk = await wrong(); const cutBox = await piece(`const box = $('promptInput'), style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d'); pen.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' '); const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); return [box.placeholder, ...${JSON.stringify(BOX[width > 760 ? 'wide' : 'narrow'].map(key => (locale === 'en-US' ? en : zh)['look.ask.' + key]))}].filter(text => pen.measureText(text).width > room).concat(room > 60 ? [] : ['no room'])`); ok(!cutBox.length, `F ${width} ${locale}: no sentence that may stand in the box is cut (${cutBox.join(' | ') || 'none'})`); await openCard(other.id); await until(`card`); await sleep(300); await shot(`${width}-${locale}-card`); const over = await wrong(), low = await piece(`const r = card.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.composer-box').getBoundingClientRect().top - 19`); await fx.escape();
+        await fx.resize(width, width > 400 ? 800 : 780); await sleep(300); await shot(`${width}-${locale}`); const talk = await wrong(); const cutBox = await piece(`const box = $('promptInput'), style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d'); pen.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' '); const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); return [box.placeholder, ...${JSON.stringify(BOX[width > 760 ? 'wide' : 'narrow'].map(key => (locale === 'en-US' ? en : zh)['look.ask.' + key]))}].filter(text => pen.measureText(text).width > room).concat(room > 60 ? [] : ['no room'])`); ok(!cutBox.length, `F ${width} ${locale}: no sentence that may stand in the box is cut (${cutBox.join(' | ') || 'none'})`); await openCard(other.id); await until(`card`); await sleep(300); await shot(`${width}-${locale}-card`); const over = await wrong(), low = await piece(`const r = card.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.composer-box').getBoundingClientRect().top - 19`);
+        if (width === 375) {
+          const gaps = await piece(`return [document.querySelector('.chat-pane .composer-box'), card].flatMap(node => {
+            const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)];
+          })`);
+          ok(gaps.join() === '16,16,8,8', `F 375 ${locale} equal margins for the box and the card (${gaps})`);
+          await click('.look-card [data-focus="lasting"]');
+          const aligned = await piece(`const lines = [...card.querySelectorAll('.look-tick-line')]; return lines.length === 2 && lines.every(line => {
+            const box = line.firstChild.getBoundingClientRect(), text = line.lastChild.getBoundingClientRect();
+            return box.height > 0 && Math.abs(box.top + box.height / 2 - text.top - parseFloat(getComputedStyle(line).lineHeight) / 2) < 1;
+          })`);
+          ok(aligned, `F 375 ${locale} each checkbox sits beside the first line`);
+          if (locale === 'zh-CN') {
+            await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
+            const labels = await piece(`return ['.look-card-from > :last-child', '[data-focus="raw"]', '[data-answer="no"]', 'details[open] summary'].map(selector => card?.querySelector(selector)?.textContent)`);
+            ok(labels.join() === [en['look.side.shut'], en['look.ask.raw'], en['look.ask.no.delete'], en['look.ask.lasting']].join(), 'F changing language updates the open card and keeps the options expanded');
+          }
+          await click('.look-card [data-focus="lasting"]');
+        }
+        await fx.escape();
         ok(!talk.length && !over.length && low, `F ${width} ${locale} ${theme}: nothing out of the window, nothing cut, nothing too low to press (${[...talk, ...over].join(' | ') || 'none'})`);
       }
       if (locale === 'en-US') ok(await piece(`return piece.querySelector('.look-asked-hint').textContent`) === en['look.ask.onePicture'], 'F English, without a word of Chinese of ours');
