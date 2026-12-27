@@ -1127,10 +1127,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // Mirrors the parent markUsage's E4 alias handling (prompt_tokens|input_tokens / completion_tokens|output_tokens)
   // and accumulates across every API call in the sub-turn. `calls` records whether ANY real usage frame arrived.
   const subUsage = { in: 0, out: 0, cachedIn: 0, calls: 0, estimated: false };
-  const markUsage = (u, cut) => {
+  const markUsage = (u, cut, args = '') => {
     if (!u || typeof u !== 'object') return;
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0, outTok = cut ? Math.max(said, Math.round(estimateContentTokens(stepText))) : said;
+    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0, outTok = cut ? Math.max(said, Math.round(estimateContentTokens(stepText + args))) : said;
     subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1; subUsage.estimated ||= Boolean(cut);
   };
   let resultText = '';

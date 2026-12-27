@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6135,
-    "requiredSymbols": 6162,
+    "providedSymbols": 6136,
+    "requiredSymbols": 6163,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -5768,6 +5768,7 @@
         "responsesInstructions",
         "responsesNativeMedia",
         "responsesOutputText",
+        "responsesReasoningText",
         "responsesRefusalText",
         "retryWithBuiltInTools",
         "retryWithFewerTools",
@@ -9578,6 +9579,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "normalizeProviderApiStyle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireContentFiltered",
           "kinds": [
             "call"
           ]
@@ -54217,6 +54225,7 @@
       "symbols": [
         "applyProviderReasoningEffort",
         "normalizeProviderApiStyle",
+        "providerWireContentFiltered",
         "providerWireProtocol"
       ],
       "direction": "backward"

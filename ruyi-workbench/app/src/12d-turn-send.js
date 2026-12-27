@@ -8,7 +8,7 @@ const toolSchemaNamesSentBySession = new Map();
 //   text(words)      words of the answer arrive: they count at once, for the gauge
 //   base(tokens)     a request is about to go out, and this is how large it is; the gauge starts from here
 //   begin(size)      one call goes out; size(): how large it was, asked only when the service has not said it
-//   mark(usage, cut) the service has reported; cut: without the words since, they are estimated. settle(call): the call is over, and without a report it is estimated
+//   mark(usage, cut, args) estimates text and arguments after an early count. settle(call) estimates calls without a report.
 //   snapshot()       what the turn has used so far. previous(usage), observed(retired): what the last call has shown about the context, asked once
 //   result()         for the message and the page. ledgerRow(), cache(): for the usage book and the statistics
 // `route` is read when a report arrives, not when the request goes out: the address may have changed on the way.
@@ -53,13 +53,13 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
   let usageObj = null, usageCalls = 0, usageEstimated = false;
   // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
   let previousUsage;
-  const mark = (u, cut) => {
+  const mark = (u, cut, args) => {
     if (!u || typeof u !== 'object') return;
     // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
     // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
     const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
-    const outTok = cut ? Math.max(said, Math.round(estStreamText.tokens())) : said;
+    const outTok = cut ? Math.max(said, Math.round(estStreamText.tokens() + estimateTextTokens(args))) : said;
     if (cut) usageEstimated = true;
     const readCount = cachedInputTokensFromUsage(u, null);
     const cachedInTok = Math.min(inTok, readCount ?? 0);

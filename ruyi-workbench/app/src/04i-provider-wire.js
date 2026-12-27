@@ -357,16 +357,22 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
   // ("file_readfile_write") and arguments into one corrupt, unparseable blob.
   const slots = []; // { id, index, name, args } in first-seen order
   let curSlot = null;
+  const provisional = []; // index-only and id-only fragments can alternate before the pair is known
+  const joinSlot = (s, part) => {
+    s.args = s.args && part.args ? provisional.filter(p => p.slot === s || p.slot === part).map(p => p.args).join('') : s.args + part.args;
+    if (part.extra) s.extra = { ...s.extra, ...part.extra };
+  };
   const selectSlot = tc => {
     // Priority 1: an explicit, non-empty id is the authoritative call identity -> find-or-create by id
     // (idempotent whether the provider sends the id once at the start or repeats it on every fragment).
     if (typeof tc.id === 'string' && tc.id) {
       let s = slots.find(x => x.id === tc.id);
-      if (!s) {
-        // Adopt a slot previously opened for this same index that has not yet been assigned an id.
-        if (tc.index != null) s = slots.find(x => !x.id && x.index === tc.index);
-        if (s) s.id = tc.id;
-        else { s = { id: tc.id, index: (tc.index != null ? tc.index : null), name: '', args: '' }; slots.push(s); }
+      const pending = tc.index != null && slots.findLast(x => !x.id && x.index === tc.index);
+      if (!s && pending) { s = pending; s.id = tc.id; }
+      if (!s) { s = { id: tc.id, index: tc.index ?? null, name: '', args: '' }; slots.push(s); }
+      if (tc.index != null && s.index == null) {
+        s.index = tc.index;
+        if (pending && !pending.name) { joinSlot(s, pending); slots.splice(slots.indexOf(pending), 1); }
       }
       curSlot = s; return s;
     }
@@ -375,9 +381,6 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     // 都发 index:0、各带不同 id):只带 index 的续片属于【最近开的】那个槽,不是第一个。
     if (tc.index != null) {
       let s = slots.findLast(x => x.index === tc.index);
-      // The first piece of the call came without an index: it is the one at this place that still waits for its arguments.
-      const opened = slots[tc.index];
-      if (!s && !tc.function?.name && opened?.name && opened.index == null && !opened.args) { s = opened; s.index = tc.index; }
       // 不给 id、每个并行调用又都写 index:0 的(早期的 Gemini 兼容端点):上一个的参数已经是完整的 JSON,又来一个带名字的,就是下一个调用。
       if (!s || !s.id && tc.function?.name && s.name && /^\s*\{/.test(String(tc.function.arguments || '')) && safeJsonObject(s.args)) { s = { id: '', index: tc.index, name: '', args: '' }; slots.push(s); }
       curSlot = s; return s;
@@ -414,7 +417,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
             emitted = true;
             // 有的端点每一片都重复完整的 function.name:与已拼出的名字相同就不再追加(否则成了 file_readfile_read);
             // 真正分片的名字('file_' + 'read')每片不同,照旧拼接。
-            if (tc.function) { if (tc.function.name && tc.function.name !== slot.name) slot.name += tc.function.name; if (typeof tc.function.arguments === 'string') slot.args += tc.function.arguments; }
+            if (tc.function?.name && tc.function.name !== slot.name) slot.name += tc.function.name;
+            const args = tc.function?.arguments;
+            if (typeof args === 'string' && args) {
+              if (slot.index == null || !slot.id && !slot.name) provisional.push({ slot, args });
+              slot.args += args;
+            }
           }
         }
       }
@@ -427,6 +435,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     finish() {
       if (lastUsage) { markUsage(lastUsage); lastUsage = null; }
       content('', true);
+      // Only unmatched index fragments use position. An explicit id can arrive after the arguments.
+      const opened = slots.filter(s => s.name || s.id);
+      for (const part of slots) if (!part.name && !part.id && Number.isInteger(part.index)) {
+        const s = opened[part.index];
+        if (s?.name && s.index == null && !safeJsonObject(s.args)) joinSlot(s, part);
+      }
       const out = { text: outText, reasoning, finishReason: streamError ? 'error' : refused ? 'content_filter' : finishReason, toolCalls: providerWireToolCallsFromSlots(slots), providerResponseId, ...(inlineReasoning && !declaredReasoning ? { reasoningInline: true } : {}), ...replayExtras(reasoningDetails, extraContent) };
       if (streamError) out.httpError = streamError;
       return out;
@@ -479,6 +493,10 @@ function responsesRefusalText(payload) {
   return (Array.isArray(payload?.output) ? payload.output : []).flatMap(item => (item?.type === 'message' && Array.isArray(item.content) ? item.content : []))
     .map(part => (part?.type === 'refusal' && typeof part.refusal === 'string' ? part.refusal : '')).join('');
 }
+function responsesReasoningText(item) {
+  return (item?.type === 'reasoning' && Array.isArray(item.content) ? item.content : [])
+    .map(p => p?.type === 'reasoning_text' && typeof p.text === 'string' ? p.text : '').join('');
+}
 function decodeResponsesCompletion(j) {
   const out = Array.isArray(j && j.output) ? j.output : [];
   const refusal = responsesRefusalText(j);
@@ -492,7 +510,7 @@ function decodeResponsesCompletion(j) {
     }
     if (item.type === 'reasoning') {
       if (item.signature || item.encrypted_content) sealed.push(item);
-      for (const part of (Array.isArray(item.content) ? item.content : [])) { if (part && part.type === 'reasoning_text' && typeof part.text === 'string') reasoning += part.text; }
+      reasoning += responsesReasoningText(item);
     }
   }
   const status = j && j.status;
@@ -523,8 +541,22 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let lastUsage = null;
   const slots = [];
   let curSlot = null;
-  // function_call 的参数有的端点只在 .done 事件里给全量(不发 delta):按 item_id / call_id 找槽,槽里还没有参数才补。
-  const slotForItem = (itemId, callId) => (itemId && slots.find(x => x.itemId === itemId)) || (callId && slots.find(x => x.id === callId)) || null;
+  // A complete item settles the call. A summary can supply missing pieces, never rewrite a settled call.
+  const slotForItem = (itemId, callId) => (callId && slots.find(x => x.id === callId)) || (itemId && slots.find(x => x.itemId === itemId)) || null;
+  const completeArgs = (s, args) => {
+    if (!s || s.serverSide || s.confirmed || typeof args !== 'string' || !args) return;
+    if (s.args && s.args !== args) {
+      if (!/^\s*\{\s*"/.test(args) || !safeJsonObject(args)) return;
+      if (safeJsonObject(s.args)) {
+        // Preserve the original spelling for the loop guard. Only a missing fragment can extend a valid object.
+        const before = JSON.stringify(JSON.parse(s.args)), after = JSON.stringify(JSON.parse(args));
+        let i = 0;
+        while (i < before.length && before[i] === after[i]) i++;
+        if (after.length <= before.length || !after.endsWith(before.slice(i))) return;
+      }
+    }
+    s.args = args; emitted = true;
+  };
   const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
@@ -602,24 +634,33 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return false;
       }
       if (t === 'response.function_call_arguments.done' && typeof evt.arguments === 'string') {
-        const target = slotForItem(evt.item_id, '') || curSlot;
-        if (target && !target.args && !target.serverSide) { target.args = evt.arguments; emitted = true; }
+        const s = evt.item_id || evt.call_id ? slotForItem(evt.item_id, evt.call_id) : slots.length === 1 && curSlot;
+        if (s && (!evt.item_id || s.itemId === evt.item_id) && (!evt.call_id || s.id === evt.call_id) && (!evt.name || s.name === evt.name)) completeArgs(s, evt.arguments);
         return false;
       }
       if (t === 'response.output_item.done' && evt.item && evt.item.type === 'function_call') {
         const fc = evt.item;
-        let s = slotForItem('', fc.call_id) || slotForItem(fc.id, '');   // the call_id is its own, the id of an item is not everywhere
+        let s = slotForItem(fc.id, fc.call_id);
+        if (s && (s.serverSide || s.confirmed)) return false;
+        if (s && (fc.call_id && s.id !== fc.call_id || fc.name && s.name && s.name !== fc.name)) {
+          if (!s.args) s.unfinished = true;
+          return false;
+        }
+        if (fc.status && fc.status !== 'completed') { if (s) s.unfinished = true; return false; }
         // 只发 .done 不发 .added 的端点:在这里开槽(与 added 同形)。
         if (!s) { s = { id: fc.call_id || ProviderWireHooks.makeId('call'), index: null, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
         if (!s.name && fc.name) s.name = fc.name;
         const extra = toolCallExtras(fc);
         if (extra) s.extra = { ...s.extra, ...extra };
-        // The whole arguments, once more: they count. Where a piece got lost on the way, what is left can still be valid JSON and say the opposite.
-        // Only for the same call_id, and not when they say less than the pieces.
-        if (typeof fc.arguments === 'string' && fc.arguments && (!s.args || s.id === fc.call_id && /^\s*\{\s*"/.test(fc.arguments) && safeJsonObject(fc.arguments))) { s.args = fc.arguments; emitted = true; }
+        if (!s.args || fc.call_id === s.id && fc.name === s.name && (!fc.id || !s.itemId || fc.id === s.itemId)) completeArgs(s, fc.arguments);
+        s.confirmed = safeJsonObject(s.args);
         return false;
       }
-      if (t === 'response.output_item.done' && evt.item && evt.item.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) { sealedItems.push(evt.item); return false; }
+      if (t === 'response.output_item.done' && evt.item?.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) {
+        const r = evt.item;
+        if (!sealedItems.some(x => r.id && x.id ? r.id === x.id : (r.signature || r.encrypted_content) === (x.signature || x.encrypted_content))) sealedItems.push(r);
+        return false;
+      }
       if (t === 'response.reasoning_text.delta' && typeof evt.delta === 'string' && evt.delta) {
         reasoning += evt.delta; emitted = true; onEvent({ type: 'thinking_delta', text: evt.delta }); return false;
       }
@@ -632,12 +673,19 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (t === 'response.completed') {
         // Final event: the full response object (with usage) rides on the event. A gateway that does not stream by itself puts the answer, or
         // its end, only here. What has been streamed is not said again. Beside a search that was streamed the words may have come before it.
-        const whole = responsesOutputText({ status: 'completed', ...evt.response }), refusal = outText ? '' : responsesRefusalText(evt.response);
+        const resp = evt.response;
+        if (resp?.error || resp?.status && resp.status !== 'completed') {
+          slots.length = 0;
+          return decoder.feed({ type: resp.status === 'incomplete' ? 'response.incomplete' : 'response.failed', response: resp });
+        }
+        const output = Array.isArray(resp?.output) ? resp.output : [], thought = output.map(responsesReasoningText).join('');
+        if (thought.length > reasoning.length && thought.startsWith(reasoning)) decoder.feed({ type: 'response.reasoning_text.delta', delta: thought.slice(reasoning.length) });
+        const whole = responsesOutputText({ status: 'completed', ...resp }), refusal = outText ? '' : responsesRefusalText(resp);
         if (!serverCallSeen && whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
         if (refusal) decoder.feed({ type: 'response.refusal.delta', delta: refusal });
         const streamed = slots.some(s => !s.serverSide);   // then a call that nobody has opened may be one of them under another id
-        for (const item of Array.isArray(evt.response?.output) ? evt.response.output : []) {
-          if (item?.type === 'function_call' && (!streamed || slots.some(s => s.id === item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
+        for (const item of output) {
+          if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slots.some(s => s.id === item.call_id))) decoder.feed({ type: 'response.output_item.done', item });
         }
         if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
         finishReason = refused ? 'content_filter' : 'stop';
@@ -667,7 +715,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (lastUsage) { markUsage(lastUsage); lastUsage = null; }
       // v1.8: serverSide toolCalls (web_search_call items) carry the raw item so the tool loop can echo it
       // back into the next request's `input` without executing anything locally.
-      const toolCalls = providerWireToolCallsFromSlots(slots);
+      const toolCalls = providerWireToolCallsFromSlots(slots.filter(s => !s.unfinished));
       // v1.7 (Responses): a `response.failed` terminal event is a protocol-level failure with no HTTP error
       // status — surface it through the caller's existing httpError path so attribution/retry behaves uniformly.
       if (responsesFailedError) return { text: outText, reasoning, finishReason, toolCalls, httpError: responsesFailedError, providerResponseId };

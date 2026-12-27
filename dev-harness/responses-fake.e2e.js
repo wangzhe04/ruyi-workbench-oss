@@ -56,6 +56,7 @@ let servedPaths = [];  // every /v1/responses request PATH (v1.7-对抗轮: 断�
 // 对抗轮(P1-2): PARALLEL=1 时首个请求发【两个并行的 function_call】且事件序刻意交错
 // (added₁, added₂, delta₁, delta₂) —— 旧实现按 curSlot 路由会把 call₁ 参数写进 call₂;修复后必须按 item_id 精确路由。
 const PARALLEL = process.env.PARALLEL === '1';
+let finalOnly = false;
 const server = http.createServer((req, res) => {
   const url = req.url || '';
   if (req.method === 'GET' && url.includes('/models')) {
@@ -82,7 +83,11 @@ const server = http.createServer((req, res) => {
     let seq = 0;
     sse({ type: 'response.created', sequence_number: seq++, response: { id: 'resp_fake', status: 'in_progress', output: [] } });
     if (!hasToolOutput) {
-      if (PARALLEL) {
+      const output = [];
+      if (finalOnly) {
+        output.push({ type: 'reasoning', id: 'rs_final', summary: [], content: [{ type: 'reasoning_text', text: '先读文件。' }] },
+          { type: 'function_call', id: 'fc_final', call_id: 'call_final', name: 'file_read', arguments: JSON.stringify({ path: FILE }) });
+      } else if (PARALLEL) {
         // 对抗轮(P1-2): TWO parallel function_calls, INTERLEAVED events (added₁, added₂, delta₁, delta₂…).
         // args are split so the old curSlot routing would mis-attach call₁'s args to call₂'s slot.
         sse({ type: 'response.reasoning_text.delta', sequence_number: seq++, output_index: 0, item_id: 'rsn_1', delta: '我需要并行读取文件并列出目录。' });
@@ -112,9 +117,10 @@ const server = http.createServer((req, res) => {
         sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, output_index: 0, item_id: 'fc_1', delta: argsFull.slice(half) });
         sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 0, item_id: 'fc_1' });
         sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 0, item: { id: 'fc_1', type: 'function_call', call_id: 'call_resp_1', name: 'file_read', arguments: JSON.stringify({ path: FILE }) } });
+        output.push({ id: 'fc_1', type: 'function_call', call_id: 'call_resp_1', name: 'file_list', arguments: JSON.stringify({ path: WORK }) });
       }
       sse({ type: 'response.completed', sequence_number: seq++, response: {
-        id: 'resp_fake', status: 'completed', output: [],
+        id: 'resp_fake', status: 'completed', output,
         usage: { input_tokens: 110, output_tokens: 25, input_tokens_details: { cached_tokens: 40 }, output_tokens_details: { reasoning_tokens: 8 } },
       } });
     } else {
@@ -199,6 +205,13 @@ try {
   ok(usage && usage.usage && usage.usage.input_tokens > 0, 'usage.input_tokens > 0 (' + (usage && usage.usage && usage.usage.input_tokens) + ')');
   ok(usage && usage.usage && usage.usage.cached_input_tokens === 100, 'usage.cached_input_tokens = 100 (40+60 from both input_tokens_details.cached_tokens)');
   ok(result && result.ok === true, 'result ok=true');
+  finalOnly = true;
+  const follow = await postStream(WB_PORT, { message: '请再次读取 ' + FILE });
+  const replay = servedBodies.at(-1)?.input || [];
+  ok(follow.filter(e => e.type === 'thinking_delta').map(e => e.text).join('') === '先读文件。', 'final-only reasoning displayed once');
+  ok(replay.some(i => i.type === 'function_call_output' && i.call_id === 'call_final') &&
+    replay.some(i => i.type === 'reasoning' && i.content?.some(p => p.text === '先读文件。')), 'final-only call and reasoning replayed together');
+  ok(follow.some(e => e.type === 'result' && e.ok) && follow.filter(e => e.type === 'assistant_delta').map(e => e.text).join('').includes(SECRET), 'final-only tool round-trip succeeds');
 } catch (e) { console.log('ERROR ' + e.message); fail++; }
 finally {
   if (wb && wb.pid) { try { killOwnTree(wb); } catch { /* ignore */ } }

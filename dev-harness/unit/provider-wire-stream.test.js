@@ -41,7 +41,7 @@ const path = require('path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wire-stream-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
-const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
+const srv = require('../lib/server-internals').loadServerInternals(['openAiStreamOnce', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'createLoopGuard', 'buildResponsesInputItems']);
 const { openAiStreamOnce } = srv;
 const GOLDEN = path.resolve(__dirname, '../fixtures/provider-wire-stream.golden.json');
 const RECORD = process.env.RUYI_RECORD_GOLDEN === '1';
@@ -588,6 +588,74 @@ const fnDelta = (n, delta) => ({ type: 'response.function_call_arguments.delta',
 const fnAdded = (...item) => ({ type: 'response.output_item.added', item: fnItem(...item) });
 const fnDone = (...item) => ({ type: 'response.output_item.done', item: fnItem(...item) });
 const completed = (...output) => ({ type: 'response.completed', response: { status: 'completed', output } });
+const responseStream = (...events) => runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events) }] });
+
+test('Responses keeps the confirmed function and its arguments together', () => withFetch(async () => {
+  const del = { ...fnItem(1, '{"path":"notes.bak"}'), name: 'file_delete' };
+  const read = { ...del, name: 'file_read', arguments: '{"path":"notes"}' };
+  const start = [{ ...fnAdded(1, ''), item: { ...del, arguments: '' } }, fnDelta(1, del.arguments)];
+  for (const tail of [[{ ...fnDone(1), item: del }, completed(read)], [{ ...fnDone(1), item: read }, completed()], [completed(read)]]) {
+    const { result } = await responseStream(...start, ...tail);
+    assert.deepEqual(result.toolCalls, [{ id: del.call_id, name: del.name, rawArgs: del.arguments }]);
+  }
+  assert.deepEqual((await responseStream(start[0], completed(read))).result.toolCalls, [], 'no default arguments for a conflicting call');
+  for (const summary of [HOLE_ARGS, '{"task":"无需删除"}', '{"task":"另一个更长的任务"}']) {
+    const { result } = await responseStream(fnAdded(1, ''), fnDelta(1, GOOD_ARGS), fnDone(1, GOOD_ARGS), completed(fnItem(1, summary)));
+    assert.equal(result.toolCalls[0].rawArgs, GOOD_ARGS);
+  }
+  const partial = [fnAdded(1, ''), fnDelta(1, HOLE_ARGS)];
+  for (const conflicting of [completed({ ...fnItem(1, GOOD_ARGS), id: 'fc_other' }),
+    { type: 'response.function_call_arguments.done', item_id: 'fc_1', call_id: 'call_other', arguments: GOOD_ARGS }]) {
+    const { result } = await responseStream(...partial, conflicting, completed());
+    assert.equal(result.toolCalls[0].rawArgs, HOLE_ARGS);
+  }
+}));
+
+test('Responses formatting alone cannot reset the repeated edit guard', () => withFetch(async () => {
+  const guard = srv.createLoopGuard('turn'), args = { path: 'note.txt', old_string: 'a', new_string: 'aa', replaceAll: true };
+  for (let n = 1; n <= 5; n++) {
+    const item = { ...fnItem(n, JSON.stringify(args)), name: 'file_edit' };
+    const formatted = { ...item, arguments: JSON.stringify(Object.fromEntries(Object.entries(args).reverse()), null, 2) };
+    const { result } = await responseStream({ ...fnAdded(n), item: { ...item, arguments: '' } }, fnDelta(n, item.arguments), completed(n === 5 ? formatted : item));
+    const call = result.toolCalls[0];
+    assert.equal(Boolean(guard.before(call, args).refusal), n === 5);
+    assert.equal(call.rawArgs, item.arguments);
+  }
+}));
+
+test('Responses arguments.done repairs missing fragments only on the identified call', () => withFetch(async () => {
+  const done = { type: 'response.function_call_arguments.done', item_id: 'fc_1', arguments: GOOD_ARGS };
+  for (const partial of [HOLE_ARGS, '{"task":"请']) {
+    const { result } = await responseStream(fnAdded(1, ''), fnDelta(1, partial), fnAdded(2, ''), done, { ...done, item_id: 'unknown' }, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [GOOD_ARGS, '{}']);
+  }
+}));
+
+test('Responses skips unsuccessful final calls', () => withFetch(async () => {
+  const item = { ...fnItem(1, '{"path":"notes"}'), name: 'file_delete' };
+  for (const status of ['incomplete', 'failed', 'cancelled', 'in_progress']) {
+    const final = completed(item);
+    final.response.status = status;
+    for (const end of [completed({ ...item, status }), final]) assert.deepEqual((await responseStream(end)).result.toolCalls, [], status);
+  }
+}));
+
+test('Responses replays final reasoning before the call once, including signed or encrypted items', () => withFetch(async () => {
+  const wire = srv.PROVIDER_WIRE_PROTOCOLS.responses;
+  for (const extra of [{}, { signature: 'sig' }, { encrypted_content: 'enc' }]) {
+    const item = { type: 'reasoning', id: 'r', summary: [], content: [{ type: 'reasoning_text', text: '先读' }], ...extra };
+    const end = completed(item, fnItem(1, GOOD_ARGS));
+    for (const prior of [[], [{ type: 'response.reasoning_text.delta', delta: '先' }, { type: 'response.output_item.done', item }]]) {
+      const { result, events } = await responseStream(...prior, end);
+      assert.equal(events.filter(e => e.type === 'thinking_delta').map(e => e.text).join(''), '先读');
+      const fields = wire.assistantHistoryFields(result);
+      assert.deepEqual(fields, wire.assistantHistoryFields(wire.decodeCompletion(end.response)));
+      const input = srv.buildResponsesInputItems([{ role: 'assistant', ...fields, tool_calls: result.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.rawArgs } })) }]);
+      assert.deepEqual(input.slice(0, 2).map(i => i.type), ['reasoning', 'function_call']);
+      assert.equal(input[0].content[0].text, '先读');
+    }
+  }
+}));
 
 test('the whole arguments at the end of a Responses call count more than the pieces', () => withFetch(async () => {
   const args = async (...events) => (await runCase({ body: RESP_BODY_TOOLS, steps: [{ sse: sse(...events, completed()) }] })).result.toolCalls.map(call => call.rawArgs);
@@ -635,6 +703,14 @@ test('a piece in the middle that cannot be read: no tool runs with what is left,
   assert.equal(srv.providerCallIsTransient((await runCase({ body: CHAT_BODY, steps: [{ sse: 'data: {"choi' }] })).result), true);
 }));
 
+test('a broken middle record in the final SSE buffer still invalidates the call', () => withFetch(async () => {
+  const records = sse(tc(0, 'c', 'file_write', '{"content":"请'), '{"choices":[', tc(0, undefined, undefined, '删除"}'), '[DONE]').trimEnd().replaceAll('\n\n', '\n');
+  for (const tail of ['', '\n', '\n\n']) {
+    const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: records + tail }] });
+    assert.throws(() => JSON.parse(result.toolCalls[0].rawArgs), SyntaxError);
+  }
+}));
+
 test('a Responses gateway that streams nothing, or not the end: the rest is taken from the last event', () => withFetch(async () => {
   const said = (...content) => ({ type: 'message', id: 'm', content });
   const words = text => ({ type: 'output_text', text }), delta = piece => ({ type: 'response.output_text.delta', delta: piece });
@@ -657,6 +733,18 @@ test('a Responses gateway that streams nothing, or not the end: the rest is take
     r = await run(delta('你'), delta('好'), fnAdded(1, ''), fnDelta(1, GOOD_ARGS), last.response.output.length ? completed(...last.response.output, { ...fnItem(9, HOLE_ARGS) }) : last);
     assert.deepEqual([r.text, r.shown, r.toolCalls.map(call => call.rawArgs)], ['你好', ['你', '好'], [GOOD_ARGS]]);
   }
+}));
+
+test('late explicit Chat IDs settle provisional indices before arguments are assigned', () => withFetch(async () => {
+  const wait = '{"runIds":["A"],"timeoutMs":0}', read = '{"path":"note.txt"}';
+  for (const tail of [[tc(0, 'b', 'wait_agents'), tc(1, 'a', undefined, read)], [tc(1, 'a'), tc(0, 'b', 'wait_agents'), tc(1, undefined, undefined, read)]]) {
+    const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(tc(undefined, 'a', 'file_read'), tc(0, undefined, undefined, wait), ...tail, '[DONE]') }] });
+    assert.deepEqual(result.toolCalls.map(c => [c.id, c.name, c.rawArgs]), [['a', 'file_read', read], ['b', 'wait_agents', wait]]);
+  }
+  const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(tc(undefined, 'a', 'file_read'), tc(0, undefined, undefined, '{"path":'), tc(undefined, 'a', undefined, '"note.txt"}'), '[DONE]') }] });
+  assert.equal(result.toolCalls[0].rawArgs, read);
+  const mixed = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(tc(undefined, 'a', 'file_read'), tc(0, undefined, undefined, '{"path":"'), tc(undefined, 'a', undefined, 'note'), tc(0, undefined, undefined, '.txt"}'), tc(0, 'a'), '[DONE]') }] });
+  assert.equal(mixed.result.toolCalls[0].rawArgs, read);
 }));
 
 test('a call whose first piece has no index gets the arguments that come with one', () => withFetch(async () => {

@@ -1600,9 +1600,9 @@ async function providerRawCompletion(provider, history, options) {
   };
   const usages = [];
   // final: asking again does not help (no money, a wrong key or model, a refusal).
-  const failure = (error, said) => {
+  const failure = (error, said, final = false) => {
     const usage = mergeAuxCallUsage(usages);   // an empty or refused answer has been paid for, too
-    return { ok: false, error, ...(/^(?:HTTP 4|Anthropic refusal)/.test(said) && !providerCallIsTransient({ httpError: said }) ? { final: true } : {}), ...(usage ? { usage, model } : {}) };
+    return { ok: false, error, ...(final || /^(?:HTTP 4|Anthropic refusal)/.test(said) && !providerCallIsTransient({ httpError: said }) ? { final: true } : {}), ...(usage ? { usage, model } : {}) };
   };
   let nextBody = null, compatRetried = false, outputRetried = false;
   while (true) {
@@ -1627,10 +1627,12 @@ async function providerRawCompletion(provider, history, options) {
     const decoded = wire.decodeCompletion(r.parsed);
     usages.push(decoded.usage);
     const content = decoded.text.trim();
+    if (!content && providerWireContentFiltered(decoded.finishReason)) return failure('provider returned an empty completion', '', true);
     // 200 回体里装着失败(chat 顶层 {error}、Responses status:'failed'、Anthropic type:'error' / stop_reason:'refusal'):
     // 修前只剩一句「空补全」,真因(额度用尽 / 拒答 / 服务端报错)看不到。与 10 摘要调用的口径一致,带出 failedDetail。
     if (decoded.failed || (!content && decoded.failedDetail)) {
-      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText);
+      const err = r.parsed?.error || r.parsed?.last_error;
+      return failure(`provider returned a failed completion${decoded.failedDetail ? ': ' + redact(String(decoded.failedDetail).slice(0, 300)) : ''}`, decoded.failureText, [err?.code, err?.type].includes('insufficient_quota'));
     }
     // 命中策略给的输出上限(思考也计入上限的模型尤其容易):在这一发的副本上升一档再要一次;档位用完、或被网关学到的上限
     // 封住抬不上去,就照旧交回这份(调用方的解析自会失败)。

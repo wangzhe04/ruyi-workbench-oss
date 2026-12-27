@@ -80,6 +80,10 @@ test('a name is asked for again only where that can help, and a refused request 
     for (const [status, message] of [[402, '余额不足'], [401, 'invalid api key'], [404, 'no such model']]) assert.deepEqual(await ask(status, { error: { message } }), [1, []], String(status));
     for (const status of [503, 429]) assert.deepEqual(await ask(status, { error: { message: 'busy' } }), [3, []], String(status));
     assert.deepEqual(await ask(200, { type: 'message', stop_reason: 'refusal', content: [], usage: { input_tokens: 99, output_tokens: 3 } }, 'anthropic'), [1, [['thread-brief', 99, 3]]]);
+    const quota = await ask(200, { status: 'failed', error: { code: 'insufficient_quota', message: 'denied' } }, 'responses');
+    const filtered = await ask(200, { choices: [{ finish_reason: 'content_filter', message: { content: '' } }], usage: { prompt_tokens: 12, completion_tokens: 1 } });
+    assert.deepEqual(quota, [1, []]);
+    assert.deepEqual(filtered, [1, [['thread-brief', 12, 1]]]);
     assert.deepEqual(await ask(200, { choices: [{ message: { content: '' } }], usage: { prompt_tokens: 40, completion_tokens: 9 } }), [3, Array(3).fill(['thread-brief', 40, 9])], 'nothing came back, and each time was paid for');
   } finally { global.fetch = realFetch; app.__eval('completion => { providerRawCompletion = completion; }')(stub); }
 });

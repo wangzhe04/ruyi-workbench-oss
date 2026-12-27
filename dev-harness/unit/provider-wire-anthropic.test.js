@@ -257,15 +257,18 @@ test('[usage] observed standard warm/cold buckets are counted once and normaliza
 
 test('[usage] an answer that is stopped or cut off: what the service had said of the input counts, the output is estimated', async () => {
   const realFetch = global.fetch, provider = { ...GATEWAY, model: 'claude-sonnet-5-5' };
-  const row = async (how, words = '字'.repeat(1500), style = 'anthropic') => {
+  const row = async (how, words = '字'.repeat(1500), style = 'anthropic', tool = false) => {
     const usage = srv.createTurnUsage({ session: { id: 'sess_usage', turnSeq: 1 }, config: {}, provider, model: provider.model, route: { provider }, downstreamEvent() {} });
     const ctrl = new AbortController();
     const events = style === 'chat' ? [{ choices: [{ delta: { content: words } }], usage: { prompt_tokens: 100, completion_tokens: 0, prompt_tokens_details: { cached_tokens: 20 } } }] : [{ type: 'message_start', message: { usage: { input_tokens: 80, cache_read_input_tokens: 20, output_tokens: 1 } } },
       ...(words ? [{ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: words } }] : []),
       ...(how === 'whole' || how.endsWith('count') ? [{ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1024 } }] : []), ...(how === 'whole' ? [{ type: 'message_stop' }] : [])];
+    if (style === 'chat' && how.endsWith('count')) events.push({ choices: [{ delta: {}, finish_reason: 'stop' }] }, { choices: [], usage: { ...events[0].usage, completion_tokens: 345 } });
+    if (tool) events.splice(1, 2, { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', name: 'file_write', id: 't' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"content":"' + words } });
     global.fetch = async () => new Response(new ReadableStream({
       start(c) { c.enqueue(new TextEncoder().encode(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''))); },
-      pull(c) { if (how === 'reset') throw Object.assign(new TypeError('terminated'), { cause: { code: 'UND_ERR_SOCKET' } }); if (how.startsWith('stopped')) { ctrl.abort(); throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } c.close(); },
+      pull(c) { if (how.startsWith('reset')) throw Object.assign(new TypeError('terminated'), { cause: { code: 'UND_ERR_SOCKET' } }); if (how.startsWith('stopped')) { ctrl.abort(); throw Object.assign(new Error('aborted'), { name: 'AbortError' }); } c.close(); },
     }), { headers: { 'content-type': 'text/event-stream' } });
     usage.base(2000); usage.begin(() => 2000);
     const call = await srv.openAiStreamOnce({ chatUrl: 'https://gw.example.cn/v1/messages', headers: {}, body: { model: provider.model, messages: [], stream: true }, ctrl, protocol: srv.PROVIDER_WIRE_PROTOCOLS[style], rawSeqRef: { n: 0 }, touch() {},
@@ -281,6 +284,10 @@ test('[usage] an answer that is stopped or cut off: what the service had said of
     assert.deepEqual(await row('stopped after its last count'), [100, 20, 1024, false]);
     // Chat services that count in every piece, or only in the first: the last count is not the end of an answer that was stopped
     for (const how of ['closed', 'reset', 'stopped']) assert.deepEqual(await row(how, undefined, 'chat'), [100, 20, 1000, true], how);
+    const [input, cached, output, estimated] = await row('reset', undefined, 'anthropic', true);
+    assert.deepEqual([input, cached, estimated], [100, 20, true]);
+    assert.ok(output >= 1000, 'interrupted tool arguments count towards output');
+    assert.deepEqual(await row('reset after count', undefined, 'chat'), [100, 20, 345, false]);
   } finally { global.fetch = realFetch; }
 });
 
