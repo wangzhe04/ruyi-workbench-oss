@@ -33,7 +33,7 @@
     "public/js/steward-chips.js#createQuickSwitchChips": 492,
     "public/js/steward-composer.js#createStewardComposer": 446,
     "public/js/migration-center.js#bindMigrationCenter": 443,
-    "public/js/hyperlink-project.js#mountProject": 434,
+    "public/js/hyperlink-project.js#mountProject": 432,
     "public/js/steward-shell.js#createStewardShellDomain": 395,
     "public/js/settings-skills.js#createSettingsSkillsDomain": 387,
     "public/js/provider-settings.js#providerCard": 384,

@@ -5973,6 +5973,14 @@
       ]
     },
     {
+      "file": "04jbm-page-sentences.js",
+      "layer": "unclassified",
+      "provides": [
+        "PageSentences"
+      ],
+      "requires": []
+    },
+    {
       "file": "04jbn-hyperlink-names.js",
       "layer": "unclassified",
       "provides": [
@@ -5989,6 +5997,20 @@
         {
           "provider": "04jbf-hyperlink-findings.js",
           "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbm-page-sentences.js",
+          "symbol": "PageSentences",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bt-thread-folder.js",
+          "symbol": "elsewhere",
           "kinds": [
             "read"
           ]
