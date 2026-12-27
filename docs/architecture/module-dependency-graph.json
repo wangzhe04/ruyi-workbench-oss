@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6203,
+    "providedSymbols": 6204,
     "requiredSymbols": 6360,
     "edges": 1437,
     "forwardEdges": 66,
@@ -41299,6 +41299,7 @@
         "schedulerFireJournal",
         "schedulerFireOnce",
         "schedulerFirePreflight",
+        "schedulerFireReminder",
         "schedulerFireRowValid",
         "schedulerFiresChain",
         "schedulerFiresPath",

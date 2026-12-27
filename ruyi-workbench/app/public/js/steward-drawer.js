@@ -591,6 +591,29 @@ async function readDrawerSession(api, id, current, displayTitle) {
   return answer;
 }
 
+// 「接下来」那几行：定时任务里下次触发最近的两条，每行印「名字 · 相对时间」（判据与读口在 js/rail-pocket.js 一处）。
+function renderUpNext(tasks, t) {
+  const section = byId('stewardUpNext');
+  const list = byId('stewardUpNextList');
+  if (!section || !list) return 0;
+  const rows = upcomingSchedules(tasks, UP_NEXT_LIMIT, Date.now());
+  clear(list);
+  section.hidden = rows.length === 0;
+  if (!rows.length) return 0;
+  const document_ = doc();
+  const lang = (document_ && document_.documentElement && document_.documentElement.lang) || '';
+  for (const task of rows) {
+    const item = el('li', 'steward-upnext-row');
+    const glyph = icon('originSchedule', 13);
+    if (glyph) item.appendChild(glyph);
+    const when = scheduleWhenLabel(task.nextRunAt, lang);
+    item.appendChild(el('span', 'steward-upnext-text',
+      when ? t('stewardShell.drawer.upNextRow', { name: task.name, when }) : task.name));
+    list.appendChild(item);
+  }
+  return rows.length;
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -2404,33 +2427,12 @@ export function createStewardDrawer({
   //   · 判据与读口都在 js/rail-pocket.js 一处（口袋的计数与这两行同源）。
   //   · **不加计时器**：随焦点栏的 refreshOnce 一起刷（动作刷新），并在绑定时刷第一次。
   //   · 相对时间走 Intl.RelativeTimeFormat（scheduleWhenLabel），零新增时间文案键。
-  function renderUpNext(tasks) {
-    const section = byId('stewardUpNext');
-    const list = byId('stewardUpNextList');
-    if (!section || !list) return 0;
-    const rows = upcomingSchedules(tasks, UP_NEXT_LIMIT, Date.now());
-    clear(list);
-    section.hidden = rows.length === 0;
-    if (!rows.length) return 0;
-    const document_ = doc();
-    const lang = (document_ && document_.documentElement && document_.documentElement.lang) || '';
-    for (const task of rows) {
-      const item = el('li', 'steward-upnext-row');
-      const glyph = icon('originSchedule', 13);
-      if (glyph) item.appendChild(glyph);
-      const when = scheduleWhenLabel(task.nextRunAt, lang);
-      item.appendChild(el('span', 'steward-upnext-text',
-        when ? t('stewardShell.drawer.upNextRow', { name: task.name, when }) : task.name));
-      list.appendChild(item);
-    }
-    return rows.length;
-  }
   // 串行合并：上一发还没回来就不再开第二发（焦点栏一拍里可能被推送连着推好几次）。
   let upNextInflight = null;
   function refreshUpNext() {
     if (upNextInflight) return upNextInflight;
     upNextInflight = readScheduleTasks(api, state && state.config)
-      .then(tasks => renderUpNext(tasks))
+      .then(tasks => renderUpNext(tasks, t))
       .finally(() => { upNextInflight = null; });
     return upNextInflight;
   }
