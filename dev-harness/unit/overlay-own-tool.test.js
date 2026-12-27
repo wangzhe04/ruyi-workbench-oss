@@ -79,7 +79,7 @@ test('[O1] neither the script in the ZIP nor an old copy in the data folder is s
   assert.equal(checked.ok, false);
   assert.match(checked.errors.join(), /checksum mismatch/);
   assert.equal(checked.zipSha256, sha256(fs.readFileSync(zipPath)), 'also a refused ZIP shows its value');
-  const applied = await ask('apply', { zipPath });
+  const applied = await ask('apply', { zipPath, zipSha256: checked.zipSha256 });
   assert.equal(applied.ok, false); assert.equal(applied.rejected, true);
   assert.equal((await ask('rollback')).ok, false, 'there is nothing to go back to');
   assert.equal(started(), '');
@@ -95,7 +95,7 @@ test('[O2] a sound update works from the check to going back', windows, async ()
   assert.deepEqual([checked.preview.new, checked.preview.overwritten], [['app/public/added.txt'], ['app/public/hello.txt', 'tools/Manage-Overlay.ps1']]);
   assert.equal(checked.zipSha256, sha256(fs.readFileSync(zipPath)));
   assert.equal(fs.readFileSync(HELLO, 'utf8'), 'before', 'the check changes nothing');
-  const applied = await ask('apply', { zipPath });
+  const applied = await ask('apply', { zipPath, zipSha256: checked.zipSha256 });
   assert.equal(applied.ok, true, JSON.stringify(applied));
   assert.deepEqual([fs.readFileSync(HELLO, 'utf8'), fs.readFileSync(ADDED, 'utf8'), fs.readFileSync(TOOL, 'utf8')], ['after', 'new', newer]);
   const back = await ask('rollback');

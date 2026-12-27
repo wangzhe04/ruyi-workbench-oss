@@ -270,3 +270,35 @@ test('the service the steward used was deleted: something is missing, and the gu
   await press('ask');
   assert.equal(last().title, READY());
 });
+
+async function submitted(answer) {
+  const g = await guide(answer, 'provider');
+  page.type(field('key'), 'abcdefghijklmnop');
+  page.type(field('baseurl'), 'http://127.0.0.1:1111');
+  page.type(field('model'), 'typed');
+  return g;
+}
+for (const change of ['edit', 'back', 'close']) test('M3 no protocol retry after ' + change, async () => {
+  const { calls } = await submitted(() => ({ workingApiStyle: 'responses' }));
+  field('test').click();
+  if (change === 'edit') page.type(field('baseurl'), 'http://127.0.0.1:2222');
+  else if (change === 'back') field('back').click();
+  else wizard().__close();
+  await page.wait(20);
+  assert.deepEqual(calls.filter(c => c.url === '/api/provider/test').map(c => c.body.provider.baseUrl), ['http://127.0.0.1:1111']);
+});
+test('M3 stale model list is ignored', async () => {
+  await submitted({ ok: true, models: listed });
+  field('test').click();
+  page.type(field('baseurl'), 'http://127.0.0.1:2222');
+  await page.wait(20);
+  assert.equal(field('model').tagName, 'INPUT');
+  assert.equal(field('test').disabled, false);
+});
+test('M3 save keeps the submitted address during status refresh', async () => {
+  const { state } = await submitted({});
+  field('save').click();
+  page.type(field('baseurl'), 'http://127.0.0.1:2222');
+  await page.wait(20);
+  assert.equal(state.config.providers[0].baseUrl, 'http://127.0.0.1:1111');
+});

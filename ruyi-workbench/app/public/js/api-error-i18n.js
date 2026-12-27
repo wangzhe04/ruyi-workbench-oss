@@ -1,5 +1,6 @@
 // Localized API error presentation. Pure factory; callers supply parsing and translation.
 const API_ERROR_I18N = {
+  'overlay.zip_changed': 'settings.update.precheckFailed',
   'auth.token_invalid': 'error.api.authToken',
   'api.route_not_found': 'error.api.routeNotFound',
   'api.request_failed': 'error.api.requestFailed',
@@ -37,7 +38,7 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
-  'overlay.tool_missing',
+  'overlay.tool_missing', 'overlay.restricted',
   'model.engine_retired', 'model.thread_retired', 'model.not_chosen', 'model.service_gone', 'agent_run.service_gone',   // nobody to answer (13bw, 02e, 09)
   'provider.connection_invalid',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',

@@ -137,8 +137,16 @@ function Write-Audit($t, $entry) {
 # PSModulePath 自动加载的【脚本定义】函数——在 PSModulePath 被污染的机器(如 pwsh7 模块路径混入 CI
 # runner)上它会消失,而同一模块的编译型 cmdlet 仍正常,极难排查。.NET SHA256 是 BCL 内置、与
 # PSModulePath/版本无关,所有 Windows PowerShell 5.1 / pwsh 都可用。签名与 Get-FileHash 语义一致。
+function Stop-RestrictedUpdate {
+  if ($Json) { Write-Host '{"ok":false,"restricted":true}'; exit 1 }
+  Fail '这台电脑限制了更新操作，请改用完整安装包。 / This computer restricts updates. Please use the full installation package.'
+}
 function Get-Sha256Hex {
   param([string]$Path)
+  if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+    try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() }
+    catch { Stop-RestrictedUpdate }
+  }
   $stream = [System.IO.File]::OpenRead($Path)
   try {
     $algo = [System.Security.Cryptography.SHA256]::Create()
@@ -391,6 +399,7 @@ function Test-RollbackDataCompatible($t, $backup) {
     } catch { return $false }
   }
   if (-not $touchesServer) { return $true } # Frontend-only patch: the current server stays installed.
+  if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Stop-RestrictedUpdate }
   $current = Get-ServerPrivacyCapability $t (Join-Path $t 'app\server.js')
   $saved = Get-ServerPrivacyCapability $t $savedServer
   if ($current -eq 'unknown' -or $saved -eq 'unknown') { return $false }
@@ -415,7 +424,7 @@ function Do-Apply($t) {
     $m = Get-Manifest
     Info "Applying overlay v$($m.version) ($($m.fileCount) files) -> $t"
     if ((Port-Listening 8765) -or (Port-Listening 8799)) { Warn "A workbench server may be running. Close it before restarting so the new server.js loads." }
-    $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $ts = Get-Date -Format 'yyyyMMdd-HHmmssfff'
     $backup = Join-Path $t ".overlay-backups\$($m.version)-$ts"
     try {
       New-Item -ItemType Directory -Force -Path $backup | Out-Null
@@ -441,6 +450,7 @@ function Do-Apply($t) {
       Info "Backed up existing files -> $backup"
       # 2) Copy payload over the target. A running desktop shell holds RuyiDesktop.exe / WebView2Loader.dll open:
       #    those are moved aside and replaced (Copy-OverlayFile), and take effect when the shell is restarted.
+      if (Test-Path -LiteralPath $curMarker) { Remove-Item -LiteralPath $curMarker -Force }
       Remove-OverlayAsideFiles $t
       $replacedInUse = @()
       foreach ($f in $m.files) {
@@ -449,16 +459,18 @@ function Do-Apply($t) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         if (Copy-OverlayFile $src $dst $ts) { $replacedInUse += [string]$f.path }
       }
-      Copy-Item $script:manifestPath (Join-Path $t 'update-manifest.json') -Force
-      # 3) Marker + prune old backups (keep newest 5).
-      @{ version = $m.version; overlay = $m.overlay; appliedAt = (Get-Date).ToString('o'); backup = $backup } |
-        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $t '.overlay-applied.json') -Encoding UTF8
-      $backups = @(Get-ChildItem (Join-Path $t '.overlay-backups') -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending)
-      if ($backups.Count -gt 5) { $backups | Select-Object -Skip 5 | Remove-Item -Recurse -Force }
       # post-apply verify(静默取结果,不向 pipeline 散写)。对抗审查 BUG-2:verify 结果决定顶层 ok/审计 result,
       # 不再硬编码 ok -- copy 成功但写入损坏(磁盘位翻转/杀毒改写)时 verify 抓得到,审计如实记 verify_failed。
       $vr = Get-VerifyResult $t
       $applyOk = [bool]$vr.ok
+      if ($applyOk) {
+        Copy-Item $script:manifestPath (Join-Path $t 'update-manifest.json') -Force
+        # 3) Marker + prune old backups (keep newest 5).
+        @{ version = $m.version; overlay = $m.overlay; appliedAt = (Get-Date).ToString('o'); backup = $backup } |
+          ConvertTo-Json | Set-Content -LiteralPath (Join-Path $t '.overlay-applied.json') -Encoding UTF8
+        $backups = @(Get-ChildItem (Join-Path $t '.overlay-backups') -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending)
+        if ($backups.Count -gt 5) { $backups | Select-Object -Skip 5 | Remove-Item -Recurse -Force }
+      }
       $resultLabel = if ($applyOk) { 'ok' } else { 'verify_failed' }
       Write-Audit $t @{ action='apply'; version=$m.version; result=$resultLabel; fileCount=$m.fileCount; backup=$backup; error=$(if ($applyOk) { '' } else { ($vr.mismatches -join ', ') }) }
       $applyResult = [ordered]@{ ok = $applyOk; version = $m.version; backup = $backup; fileCount = $m.fileCount; restartNeeded = $true; replacedInUse = @($replacedInUse); verify = $vr }
@@ -474,11 +486,15 @@ function Do-Apply($t) {
       if (-not $Json) { Fail "apply failed: $err (backup at $backup)" }
     }
   }
-  if ($Json) { $applyResult | ConvertTo-Json -Depth 6 }
+  if ($Json) {
+    $applyResult | ConvertTo-Json -Depth 6
+    if ($applyResult.verify -and -not $applyResult.ok) { exit 1 }
+  }
   else {
     if ($applyResult.ok -eq $false) {
       if ($applyResult.rejected) { Fail "precheck rejected: $(($applyResult.errors) -join '; ')" }
       elseif ($applyResult.idempotent) { Fail "idempotent: $(($applyResult.warnings) -join '; ') (use -Force to reapply)" }
+      elseif ($applyResult.verify) { Fail "verify failed: $(($applyResult.verify.mismatches) -join '; ')" }
       elseif ($applyResult.failed) { Fail "apply failed: $($applyResult.error)" }
     }
   }
@@ -603,6 +619,10 @@ function Do-Audit($t) {
   }
 }
 
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+  $env:PSModulePath = Join-Path $PSHOME 'Modules'
+  if ($Action -in @('precheck', 'apply', 'verify') -and -not (Get-Command Get-FileHash -ErrorAction SilentlyContinue)) { Stop-RestrictedUpdate }
+}
 $t = Resolve-Target $Target
 switch ($Action) {
   'precheck' { Invoke-Precheck $t }

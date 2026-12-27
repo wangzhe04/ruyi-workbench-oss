@@ -158,7 +158,38 @@ async function importedSessionCwdAllowed(cwd, config) {
   return false;
 }
 
+const composerDraftChains = new Map();
+const composerDraftStore = DurableJsonStore.create({
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1,
+  defaultValue: () => ({ schema: 1, entries: {} }),
+  sanitize: ({ entries }) => {
+    const rows = Object.entries(entries || {}).filter(([id, row]) => /^(?:[a-zA-Z0-9_-]{1,128}|@box)$/.test(id)
+      && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
+    rows.sort((a, b) => a[1].at - b[1].at);
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };
+  },
+});
+async function composerDrafts({ changes, root }) {
+  const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
+  return runKeyedChain(composerDraftChains, place, async () => {
+    const { entries } = await composerDraftStore.read();
+    if (!changes) return { ok: true, root: place, entries };
+    if (root !== place) return { ok: false };
+    const next = Object.assign(Object.create(null), entries);
+    for (const [id, row] of Object.entries(changes)) {
+      if (Number.isSafeInteger(row?.at) && row.at >= (entries[id]?.at || 0) && typeof row.text === 'string' && row.text.length <= 100000) next[id] = row;
+    }
+    try { await composerDraftStore.write({ schema: 1, entries: next }); }
+    catch (error) { composerDraftStore.invalidate(); throw error; }
+    return { ok: true };
+  });
+}
+
 async function handleSessionApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/composer-drafts') {
+    const result = await composerDrafts(await readJsonBody(req));
+    return send(res, result.ok ? json(result) : apiFailure('api.request_failed', {}, 'Data folder changed', 409));
+  }
   if (req.method === 'GET' && pathname === '/api/sessions') {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));

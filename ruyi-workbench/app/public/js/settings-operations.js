@@ -20,7 +20,7 @@ export function createSettingsOperationsDomain({
   // 118a: 「重新打开引导」。组合根注入与两壳同一个 onboarding-wizard.js 实例。
   openOnboarding = () => {},
 } = {}) {
-  let overlayZipPath = '';
+  let overlayZipPath = '', approvedDigest = '', overlayRevision = 0;
   let mcpConnectorCache = [];
 
   /* ---------------- 更新中心 ---------------- */
@@ -81,7 +81,7 @@ export function createSettingsOperationsDomain({
         toast(apiErrText(result.error) || t('settings.update.pickFailed'), 'err');   // 走查 W1-3：error 是 {code,params,message} 信封，直接插值印 [object Object]
         return;
       }
-      overlayZipPath = result.path;
+      overlayZipPath = result.path; overlayRevision++; approvedDigest = '';
       const pathLabel = $('ovZipPath'); if (pathLabel) pathLabel.textContent = result.path;
       const applyButton = $('ovApplyBtn'); if (applyButton) applyButton.disabled = true;
       const precheckHint = $('ovPrecheckHint'); if (precheckHint) precheckHint.textContent = '';
@@ -96,6 +96,7 @@ export function createSettingsOperationsDomain({
       toast(t('settings.update.pickFirst'), 'err');
       return;
     }
+    const revision = ++overlayRevision; approvedDigest = '';
     const hint = $('ovPrecheckHint'); if (hint) hint.textContent = t('settings.update.prechecking');
     const previewBox = $('ovPreviewBox'); if (previewBox) previewBox.style.display = 'none';
     const applyButton = $('ovApplyBtn'); if (applyButton) applyButton.disabled = true;
@@ -104,7 +105,9 @@ export function createSettingsOperationsDomain({
         method: 'POST',
         body: JSON.stringify({ zipPath: overlayZipPath }),
       });
-      if (result.ok) {
+      if (revision !== overlayRevision) return;
+      if (result.ok && result.zipSha256) {
+        approvedDigest = result.zipSha256;
         if (hint) {
           hint.textContent = Array.isArray(result.warnings) && result.warnings.length
             ? result.warnings.join('; ')
@@ -125,10 +128,10 @@ export function createSettingsOperationsDomain({
         if (hint) hint.textContent = t('settings.update.precheckFailed');
         const errors = $('ovErrors');
         if (errors) { errors.style.display = 'block'; errors.textContent = (result.errors || []).join('; '); }
-        const disabledApply = $('ovApplyBtn'); if (disabledApply) disabledApply.disabled = true;
       }
       if (previewBox) { $('ovSha256').textContent = result.zipSha256 || '—'; previewBox.style.display = 'block'; }
     } catch (error) {
+      if (revision !== overlayRevision) return;
       if (hint) hint.textContent = t('settings.update.precheckFailed') + ': ' + apiErrText(error);
     }
   }
@@ -138,40 +141,37 @@ export function createSettingsOperationsDomain({
       toast(t('settings.update.pickFirst'), 'err');
       return;
     }
-    const forceCheckbox = $('ovForceChk');
-    const force = Boolean(forceCheckbox && forceCheckbox.checked);
+    if (!approvedDigest) return;
+    const force = Boolean($('ovForceChk')?.checked);
     const applyButton = $('ovApplyBtn');
     if (applyButton) { applyButton.disabled = true; applyButton.textContent = t('settings.update.applying'); }
     const resultBox = $('ovResultBox'); if (resultBox) resultBox.style.display = 'none';
     try {
       const result = await api('/api/overlay/apply', {
         method: 'POST',
-        body: JSON.stringify({ zipPath: overlayZipPath, force }),
+        body: JSON.stringify({ zipPath: overlayZipPath, zipSha256: approvedDigest, force }),
       });
       if (resultBox) resultBox.style.display = 'block';
       if (result.ok) {
         renderOverlayResult('ok', t('settings.update.applyOk', { p1: String(result.version) }));
         toast(t('settings.update.restartNeeded'), 'ok');
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
         refreshOverlayStatus();
       } else if (result.idempotent) {
         renderOverlayResult('warn', t('settings.update.idempotent'));
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
       } else if (result.rejected) {
         renderOverlayResult('err', t('settings.update.precheckFailed') + ': ' + (result.errors || []).join('; '));
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
       } else {
         const error = apiErrText(result.error) || (result.verify && result.verify.mismatches && result.verify.mismatches.length
           ? result.verify.mismatches.join('; ')
           : t('settings.update.applyFailed'));
         renderOverlayResult('err', t('settings.update.applyFailed') + ': ' + String(error), true);
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
         toast(t('settings.update.applyFailed'), 'err');
       }
     } catch (error) {
       renderOverlayResult('err', apiErrText(error));
       if (resultBox) resultBox.style.display = 'block';
-      if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
+    } finally {
+      if (applyButton) { applyButton.disabled = !approvedDigest; applyButton.textContent = t('settings.update.apply'); }
     }
   }
 

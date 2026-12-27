@@ -364,6 +364,21 @@ export function errorMessageOf(payload) {
 // Module-level singleton guard. Two shells may each build a domain instance; only one wizard may be open.
 let openBackdrop = null;
 
+// 每次提交只认自己的表单。关掉再打开、返回或换一家，都让上一份答复失效。
+function providerRequest(wiz, frame, saving) {
+  const request = {};
+  Object.assign(wiz, { request, saving, testing: !saving });
+  return () => openBackdrop === frame.backdrop && wiz.request === request;
+}
+function editProvider(wiz, setMessage, t, button, resetModels) {
+  if (wiz.saving) return;
+  Object.assign(wiz, { request: null, testing: false, tested: false, proof: '' });
+  setMessage('', '');
+  button.disabled = false;
+  button.textContent = t('onboarding.wizard.provider.test');
+  if (resetModels && wiz.models.length) { wiz.models = []; resetModels(); }
+}
+
 export function createOnboardingWizardDomain({
   state = { config: {}, sessions: [], status: null, playbooks: [] },
   api = async () => ({}),
@@ -526,9 +541,7 @@ export function createOnboardingWizardDomain({
       baseUrl: '',
       model: '',
       models: [],
-      testing: false,
-      tested: false,
-      saving: false,
+      testing: false, tested: false, saving: false, request: null,
       message: '',
       messageKind: '',
       messageAction: null, // 118e: {label, onClick} for the in-app manual jump on a local-endpoint failure
@@ -600,9 +613,7 @@ export function createOnboardingWizardDomain({
     function goto(delta) {
       const ids = activeStepIds();
       wiz.step = Math.max(0, Math.min(wiz.step + delta, ids.length - 1));
-      wiz.message = '';
-      wiz.messageKind = '';
-      wiz.messageAction = null;
+      Object.assign(wiz, { request: null, testing: false, saving: false, message: '', messageKind: '', messageAction: null });
       render();
     }
 
@@ -819,12 +830,12 @@ export function createOnboardingWizardDomain({
             description: preset.baseUrl || t('onboarding.wizard.provider.noBaseUrl'),
             extra: preset.keyOptional ? t('onboarding.wizard.provider.noKeyNeeded') : (preset.defaultModel || ''),
             onSelect: () => {
+              if (wiz.saving) return;
               wiz.presetId = preset.id;
               wiz.baseUrl = preset.baseUrl || '';
               wiz.model = preset.defaultModel || '';
               wiz.models = [];
-              wiz.tested = false;
-              wiz.messageAction = null;
+              Object.assign(wiz, { request: null, testing: false, tested: false, proof: '', message: '', messageAction: null });
               render();
             },
           }));
@@ -834,18 +845,20 @@ export function createOnboardingWizardDomain({
       }
 
       // The only always-visible field: the API key. Password type, with an explicit reveal toggle.
+      const edited = endpoint => editProvider(wiz, setMessage, t, testBtn, endpoint && (() => modelHost.replaceChildren(buildModelControl(edited))));
       const keyWrap = el('div', 'prov-key-wrap onboard-wiz-keywrap');
       const keyInput = el('input', 'onboard-wiz-key');
       keyInput.type = 'password';
       keyInput.autocomplete = 'off';
       keyInput.spellcheck = false;
       keyInput.value = wiz.apiKey;
+      keyInput.disabled = wiz.saving;
       // 118e: the two local presets need no key at all, so the placeholder must not imply one is required.
       const keyOptional = presetAllowsEmptyKey(currentPresetKey());
       keyInput.placeholder = keyOptional
         ? t('onboarding.wizard.provider.apiKeyOptionalPlaceholder')
         : t('onboarding.wizard.provider.apiKeyPlaceholder');
-      keyInput.oninput = () => { wiz.apiKey = keyInput.value; wiz.tested = false; };
+      keyInput.oninput = () => { wiz.apiKey = keyInput.value; edited(true); };
       const eye = el('button', 'prov-key-eye onboard-wiz-key-eye', '\u{1F441}');
       eye.type = 'button';
       eye.setAttribute('aria-label', t('onboarding.wizard.provider.showKey'));
@@ -866,19 +879,18 @@ export function createOnboardingWizardDomain({
       advanced.open = wiz.engineChoice === 'local' || wiz.models.length > 0 || !currentPreset().baseUrl;   // 「自定义」没有预填地址：地址就是要填的那一项
       advanced.append(el('summary', '', t('onboarding.wizard.provider.advanced')));
       const urlInput = el('input', 'onboard-wiz-baseurl');
-      urlInput.type = 'text';
-      urlInput.value = wiz.baseUrl;
+      Object.assign(urlInput, { type: 'text', value: wiz.baseUrl, disabled: wiz.saving });
       urlInput.placeholder = wiz.engineChoice === 'local' ? LOCAL_ENDPOINT_EXAMPLE : 'https://api.example.com/v1';
-      urlInput.oninput = () => { wiz.baseUrl = urlInput.value.trim(); wiz.tested = false; };
+      urlInput.oninput = () => { wiz.baseUrl = urlInput.value.trim(); edited(true); };
       advanced.append(fieldBlock(t('onboarding.wizard.provider.baseUrl'), urlInput));
       const modelHost = el('div', 'onboard-wiz-model-host');
-      modelHost.appendChild(buildModelControl());
+      modelHost.appendChild(buildModelControl(edited));
       advanced.append(fieldBlock(t('onboarding.wizard.provider.model'), modelHost));
       wrap.append(advanced);
 
       const testBtn = el('button', 'file-label onboard-wiz-test', wiz.testing ? t('onboarding.wizard.provider.testing') : t('onboarding.wizard.provider.test'));
       testBtn.type = 'button';
-      testBtn.disabled = wiz.testing;
+      testBtn.disabled = wiz.testing || wiz.saving;
       testBtn.onclick = () => testConnection();
       wrap.append(testBtn);
       return wrap;
@@ -886,7 +898,7 @@ export function createOnboardingWizardDomain({
 
     // A datalist-backed text input before a successful probe; a real <select> once the endpoint returned a
     // model list (same enrichment idea as provider-settings' testProvider, minus the settings-only chrome).
-    function buildModelControl() {
+    function buildModelControl(edited) {
       if (wiz.models.length) {
         const select = el('select', 'onboard-wiz-model');
         if (!wiz.model) wiz.model = wiz.models[0].id;
@@ -897,15 +909,14 @@ export function createOnboardingWizardDomain({
           option.value = model.id;
           select.appendChild(option);
         }
-        select.value = wiz.model;
-        select.onchange = () => { wiz.model = select.value; };
+        Object.assign(select, { value: wiz.model, disabled: wiz.saving });
+        select.onchange = () => { wiz.model = select.value; edited(false); };
         return select;
       }
       const input = el('input', 'onboard-wiz-model');
-      input.type = 'text';
-      input.value = wiz.model;
+      Object.assign(input, { type: 'text', value: wiz.model, disabled: wiz.saving });
       input.placeholder = t('onboarding.wizard.provider.modelPlaceholder');
-      input.oninput = () => { wiz.model = input.value.trim(); };
+      input.oninput = () => { wiz.model = input.value.trim(); edited(false); };
       return input;
     }
 
@@ -932,23 +943,22 @@ export function createOnboardingWizardDomain({
     function comparableUrl(url) {
       return typeof normalizeProviderDraftEndpoint === 'function' ? String(normalizeProviderDraftEndpoint({ baseUrl: url }).baseUrl || '') : String(url || '');
     }
-    function buildDraft() {
-      const preset = currentPreset();
+    function buildDraft(form = wiz, preset = currentPreset()) {
       const providers = asArray(asObject(state.config).providers);
       const existing = providers.map(p => p && p.id).filter(Boolean);
-      const reuse = reusableProviderFor(providers, preset && preset.id, wiz.baseUrl, comparableUrl);
+      const reuse = reusableProviderFor(providers, preset && preset.id, form.baseUrl, comparableUrl);
       const draft = reuse
         ? { ...reuse, models: asArray(reuse.models).map(m => ({ ...m })) }
         : (typeof providerDraftFromPreset === 'function' ? providerDraftFromPreset(preset, existing) : null);
       if (!draft) return null;
-      draft.baseUrl = wiz.baseUrl;
+      draft.baseUrl = form.baseUrl;
       if (typeof normalizeProviderDraftEndpoint === 'function') normalizeProviderDraftEndpoint(draft);
-      if (wiz.answered && wiz.answered.baseUrl === wiz.baseUrl) draft.apiStyle = wiz.answered.apiStyle;
-      if (!reuse || wiz.apiKey) draft.apiKey = wiz.apiKey;
-      if (wiz.model) draft.model = wiz.model;
-      if (wiz.models.length) {
+      if (form.answered && form.answered.baseUrl === form.baseUrl) draft.apiStyle = form.answered.apiStyle;
+      if (!reuse || form.apiKey) draft.apiKey = form.apiKey;
+      if (form.model) draft.model = form.model;
+      if (form.models.length) {
         const seen = new Set(asArray(draft.models).map(m => m && m.id));
-        for (const model of wiz.models) if (model.id && !seen.has(model.id)) { seen.add(model.id); draft.models.push({ id: model.id, label: model.label || model.id }); }
+        for (const model of form.models) if (model.id && !seen.has(model.id)) { seen.add(model.id); draft.models.push({ id: model.id, label: model.label || model.id }); }
       }
       return draft;
     }
@@ -990,17 +1000,17 @@ export function createOnboardingWizardDomain({
       return asArray(asObject(state.config).providers).filter(Boolean);
     }
 
-    async function testConnection() {
-      const draft = validateForm();
+    async function testConnection(draft = validateForm()) {
       if (!draft) return;
-      wiz.testing = true;
+      const valid = providerRequest(wiz, frame, false);
       render();
       try {
         const result = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: draft }) });
+        if (!valid()) return;
         // 向导里没有「协议」可选:服务端试出这个地址说的是哪种协议,就直接换上再测一遍(同一个地址只换一次)。
         if (result && result.workingApiStyle && !(wiz.answered && wiz.answered.baseUrl === wiz.baseUrl)) {
           wiz.answered = { baseUrl: wiz.baseUrl, apiStyle: result.workingApiStyle };
-          return await testConnection();
+          return testConnection({ ...draft, apiStyle: result.workingApiStyle });
         }
         wiz.proof = result && result.ok && result.answered === true ? draftProof(draft) : '';
         if (result && result.ok) {
@@ -1026,6 +1036,7 @@ export function createOnboardingWizardDomain({
         }
         setMessage(testFailureText(result, t, providerTestErrorText), 'err', downKey ? manualAction() : null);
       } catch (error) {
+        if (!valid()) return;
         wiz.testing = false;
         render();
         setMessage(apiErrText(error), 'err', localEndpointDownKey(currentPresetKey(), wiz.baseUrl) ? manualAction() : null);
@@ -1063,11 +1074,14 @@ export function createOnboardingWizardDomain({
         } catch { /* 无 DOM */ }
         return;
       }
-      wiz.saving = true;
+      const submitted = { ...wiz }, preset = currentPreset();
+      const valid = providerRequest(wiz, frame, true);
       render();
       const latest = await latestProviders();
-      draft = buildDraft() || draft;
+      if (!valid()) return;
+      draft = buildDraft(submitted, preset) || draft;
       const saved = await persist({ providers: [...latest.filter(p => p.id !== draft.id), draft], activeProvider: draft.id });
+      if (!valid()) return;
       wiz.saving = false;
       if (!saved) { render(); return; }
       // The plaintext key leaves the browser once and is never held for redraw.

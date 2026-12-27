@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 88,
+  "count": 89,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 38
+    "shared-lifecycle": 39
   },
   "entries": [
     {
@@ -933,6 +933,20 @@
       "recovery": "written again at the next start of the component",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "lets the first turn offer the tools of a component that is still starting; left out of backups"
+    },
+    {
+      "id": "composer-drafts",
+      "pattern": "<data>/composer-drafts.json",
+      "owner": "13d-core-domain-routes.js",
+      "anchor": "'composer-drafts.json'",
+      "schema": "schema 1: entries by thread and @box, with edit time and text",
+      "writePrimitive": "runKeyedChain and DurableJsonStore atomic write",
+      "corruption": "quarantine and use browser copy",
+      "capacity": "81 rows including clears, 100000 characters each",
+      "cache": "write-through process cache",
+      "recovery": "browser keys retained for 3.4",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "local copy shared across listening ports"
     },
     {
       "id": "context-calibration",

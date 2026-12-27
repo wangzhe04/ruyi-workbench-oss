@@ -12,7 +12,7 @@
 //   · 发出去、线程里还没有的那句不是草稿：它记在 words-in-flight.js，线程说没有它时才回到这里。
 //   · 打字时只有【写到盘上】晚一点：手停下 pause 毫秒才写，一直不停手也最多晚 longest 毫秒；离开输入框、换线程、发送、关窗当场写。
 //     内存里的这一份从不晚。整扇窗的那一份（wcw.draft，开机恢复用）同此。
-// 只存文字，只在本机（localStorage）。
+// 只存文字，只在本机。原来的两个键照写，工作台另存一份，换端口也能接着写。
 
 import { createWordsInFlight } from './words-in-flight.js';
 
@@ -79,9 +79,56 @@ export function createComposerDrafts({
   // 还没写到盘上的：哪几条线程，框里的字（wcw.draft）算不算。
   const unsaved = new Set();
   let boxUnsaved = false, saving = null, since = 0, held = boxHeld;
+  let mirror, clock = 0;
+  async function restore(api) {
+    try {
+      const { root, entries } = await api('/api/composer-drafts', { method: 'POST', body: '{}', signal: AbortSignal.timeout(3000) });
+      if (!root || !entries) return;
+      const oldRoot = storage?.getItem('wcw.draftRoot');
+      if (oldRoot && oldRoot !== root) { boot = ''; drafts = {}; }
+      // 同一个地址上次看见的版本。副本没写成，或 3.4 又改过本机这一份，不能让旧副本盖回来。
+      let stamps = {};
+      try { if (oldRoot === root) stamps = JSON.parse(storage.getItem('wcw.draftTimes') || '{}') || {}; } catch { /* 首次接手 */ }
+      const remember = () => {
+        stamps = Object.fromEntries(Object.entries(stamps).sort((a, b) => a[1] - b[1]).slice(-81));
+        try { storage?.setItem('wcw.draftTimes', JSON.stringify(stamps)); } catch { /* 本机存储已满 */ }
+      };
+      const local = { ...drafts, '@box': boot };
+      const missing = {};
+      for (const [id, text] of Object.entries(local)) if (text && !Object.hasOwn(entries, id)) missing[id] = text;
+      for (const [id, row] of Object.entries(entries)) {
+        clock = Math.max(clock, row.at, Number(stamps[id]) || 0);
+        if (stamps[id] >= row.at && (local[id] || '') !== row.text) { missing[id] = local[id] || ''; continue; }
+        stamps[id] = row.at;
+        if (id === '@box') boot = row.text;
+        else if (row.text) drafts[id] = row.text;
+        else delete drafts[id];
+      }
+      for (const id of Object.keys(drafts)) started.set(id, 0);
+      storage?.setItem('wcw.draftRoot', root);
+      remember();
+      if (boot) storage?.setItem('wcw.draft', boot); else storage?.removeItem('wcw.draft');
+      if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY);
+      mirror = words => {
+        clock = Math.max(Date.now(), clock + 1);
+        const changes = Object.fromEntries(Object.entries(words).map(([id, text]) => [id, { at: clock, text }]));
+        for (const id of Object.keys(words)) stamps[id] = clock;
+        remember();
+        const body = JSON.stringify({ root, changes });
+        return api('/api/composer-drafts', { method: 'POST', body, keepalive: body.length < 20000 }).catch(() => {});
+      };
+      if (Object.keys(missing).length) void mirror(missing);
+    } catch { /* 旧版服务或暂时不可用：保留原来的本机草稿 */ }
+  }
   function save() {
     clearTimeout(saving); saving = null;
-    if (boxUnsaved && !held) {
+    const boxChanged = boxUnsaved && !held;
+    if (mirror && (boxChanged || unsaved.size)) {
+      const words = Object.fromEntries([...unsaved].map(id => [id, drafts[id] || '']));
+      if (boxChanged) words['@box'] = String(input.value || '').slice(0, MAX_CHARS);
+      void mirror(words);
+    }
+    if (boxChanged) {
       boxUnsaved = false;
       try { const box = String(input.value || ''); if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); } catch { /* 同下 */ }
     }
@@ -102,7 +149,7 @@ export function createComposerDrafts({
     if (value.trim()) drafts[id] = value.slice(0, MAX_CHARS);
     if (!value.trim()) started.delete(id); else if (!started.has(id)) started.set(id, Date.now());
     const ids = Object.keys(drafts);
-    for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) delete drafts[old];
+    for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) { delete drafts[old]; unsaved.add(old); }
     unsaved.add(id);
     if (typing) saveSoon(); else save();
     for (const tell of watchers) tell(id);
@@ -173,7 +220,7 @@ export function createComposerDrafts({
   documentRef.addEventListener('visibilitychange', save);   // 切走、最小化、关窗；下面那两件是关窗时没有这一件的宿主
   try { for (const name of ['pagehide', 'beforeunload']) globalThis.addEventListener?.(name, save); } catch { /* 没有窗口的宿主 */ }
   // 发送之后输入框是被直接清空的，没有 input 事件；在飞时继续写的那几个字仍然算草稿。
-  input.addEventListener('ruyi:composer-sent', () => { const id = owner; if (creating) Object.assign(creating, { text: '', first: '', typed: false }); later(() => { if (id === owner) keep(id, input.value); else keep(id, ''); }); });
+  input.addEventListener('ruyi:composer-sent', () => { const id = owner; if (creating) Object.assign(creating, { text: '', first: '', typed: false }); later(() => { if (id === owner) { boxUnsaved = true; keep(id, input.value); save(); } else keep(id, ''); }); });
   const mark = () => { const text = String(input.value || ''); creating = { owner, text, first: text, typed: false }; };
   // 一条线程被删了：它的草稿、还没有定论的话跟着走。它若正在眼前，框里此刻的字（left）是写给它的，不带进下一条；人在这之后又接着写，才归接下来打开的那一条。
   documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); } flight.drop(id); keep(id, ''); });
@@ -278,7 +325,7 @@ export function createComposerDrafts({
   // 哪几条线程存着的草稿以这段字收尾。
   const keepers = text => Object.entries(drafts).filter(([, kept]) => kept.endsWith(text)).map(([id]) => id);
   const takeBox = () => { held = false; save(); };
-  const own = Object.freeze({ keepers, takeBox, show, write, save, wordsAhead, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, wordsAhead, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   byBox.set(input, own);
   return own;
 }

@@ -57,6 +57,16 @@ async function ready(child, root) {
     ok(rtC.port > port && rtC.port <= port + 9 && (await health(rtC.port))?.ok, 'another data root uses a fallback port and serves normally');
     ok(a.exitCode === null && (await health(port))?.overlayId === first.overlayId, 'a different-root workbench never kills the original workbench');
 
+    const autoRoot = path.join(ROOT, 'auto'), auto = spawn(autoRoot, 0), live = await ready(auto, autoRoot);
+    ok(live.port > 0 && (await health(live.port))?.ok, 'port zero publishes the assigned port');
+    const draft = async (rt, body) => (await fetch('http://127.0.0.1:' + rt.port + '/api/composer-drafts', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': rt.token }, body: JSON.stringify(body),
+    })).json();
+    const { root } = await draft(live, {});
+    ok((await draft(live, { root, changes: { T: { at: 1, text: 'unsent' } } })).ok, 'draft stored');
+    killOwnTree(auto); await auto.completed;
+    const rebound = await ready(spawn(autoRoot, port), autoRoot);
+    ok(rebound.port !== port && (await draft(rebound, {})).entries.T.text === 'unsent', 'draft survives a port change');
     const innocent = cp.spawn(process.execPath, ['-e', 'const h=require("http").createServer((q,s)=>s.end("hello"));h.listen(0,"127.0.0.1",()=>console.log(h.address().port));'], { windowsHide: true, env: baseEnv });
     innocent.completed = new Promise(resolve => innocent.once('close', resolve)); children.push(innocent);
     let innocentPort = 0; innocent.stdout.on('data', d => { innocentPort = Number(String(d).trim()); });

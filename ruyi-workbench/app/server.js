@@ -2238,6 +2238,7 @@ const { UserFolders, VcRuntime, withoutHomePath } = (() => {
 
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  { m: 'POST', p: '/api/composer-drafts', auth: 'token' },
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
   { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },
@@ -3123,7 +3124,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const asking = new Set();
     const server = netModule.createServer(socket => {
       asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
-      socket.end(closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+      const serving = !closing && Hooks.serving?.(canonical);
+      socket.end(serving || (closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds')); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
     });
     let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
@@ -3264,11 +3266,20 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       const socket = netModule.connect(endpoint); let said = '';
       const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
       const limit = leaseClock.setTimeout(done, 1000, '');
-      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      socket.on('data', part => { said = (said + part).slice(0, 96); });
       // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
       socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
       socket.once('close', () => done(said));
     });
+  }
+  async function currentListener(held, root) {
+    try {
+      if (!held || held.root !== await canonicalRoot(root)) return null;
+      const { host, port, pid, overlayId } = JSON.parse(await fsModule.promises.readFile(pathModule.join(held.root, 'runtime.json'), 'utf8'));
+      if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{12}$/.test(overlayId)) return null;
+      if (await word(held.endpoint) === 'holds:' + [pid, overlayId, host, port].join(':')) return { host, port };
+    } catch { /* no matching live owner */ }
+    return null;
   }
   function answers(port, host) {
     return new Promise(resolve => {
@@ -3336,7 +3347,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     return lease;
   }
-  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, currentListener, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -9505,10 +9516,14 @@ async function serveStatic(urlPath, req) {
 // "self-match" that Host, which is why the old self-consistency check let it through). By pinning Host to
 // 127.0.0.1/localhost/[::1] : RUNTIME.port we reject any rebound name outright. Node/CLI callers connect
 // straight to 127.0.0.1:port, so their Host header already matches — no legitimate caller is affected.
+function listenerUrl(host, port) {
+  return 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port + '/';
+}
 function hostAllowed(req) {
   const host = String(req.headers.host || '').toLowerCase();
   const p = RUNTIME.port;
-  return host === `127.0.0.1:${p}` || host === `localhost:${p}` || host === `[::1]:${p}`;
+  if (host === `127.0.0.1:${p}` || host === `localhost:${p}` || host === `[::1]:${p}`) return true;
+  return isLoopbackBindHost(RUNTIME.host) && host === new URL(listenerUrl(RUNTIME.host, p)).host;
 }
 // 安全走查 S13:Host 头是客户端自己写的,挡不住「绑了非回环地址 + 远端把 Host 写成 127.0.0.1:PORT」。
 // 所以再加一层看【TCP 对端地址】(req.socket.remoteAddress,内核给的,改不了):127.0.0.0/8、::1、::ffff:127.x 才算本机。
@@ -34408,7 +34423,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
 // localCommand 字段,而是一份住在用户主目录下的登记文件 —— 命令【只来自磁盘】,没有任何 HTTP 途径写它。
 //
 // 纪律:
-//   ① 绝不阻塞启动。startServer 里 void 调用;探活用 fetch(异步),拉起用 spawn(异步),一发 spawnSync 都没有
+//   ① 绝不阻塞启动。startServer 里 void 调用;探活用 toolboxSend(异步),拉起用 spawn(异步),一发 spawnSync 都没有
 //      (128f-⑬ 的教训:同步探测会把整个服务钉住)。进程退出那一刻的收尾也走 killChildTree(发出去就算,不等它)—— 那时已经没有请求要服务了。
 //   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上、而且那个进程和如意是同一个 Windows 账户的 → 直接用
 //      (owned:false,退出时也不杀它)。问不出是谁的就不用它,自己另起一个。
@@ -34436,7 +34451,7 @@ function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 // 'ours' = 端口上站着的就是这个组件;'other' = 有人报了【别的】组件名;'busy' = 有人占着、说不清是谁(可能就是它:正忙、还在加载);'down' = 端口空着。
 async function toolboxAsk(port, healthPath, componentTag, seen = {}) {
   try {
-    const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
+    const res = await toolboxSend(new URL('http://127.0.0.1:' + port + healthPath), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const text = (await res.text()).slice(0, 262144);
     const body = safeJsonParse(text, null);
     if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
@@ -34879,7 +34894,7 @@ async function toolboxUnloadForProvider(providerId, why) {
   if (!entry || !unloadPath || entry.state !== 'running') return { skipped: !entry ? 'unknown' : (!unloadPath ? 'no-unload-path' : entry.state) };
   const url = 'http://127.0.0.1:' + entry.port + unloadPath;
   try {
-    const res = await fetch(url, { method: 'POST', headers: { 'content-length': '0' }, signal: AbortSignal.timeout(5000) });
+    const res = await toolboxSend(new URL(url), { method: 'POST', signal: AbortSignal.timeout(5000) });
     const body = safeJsonParse((await res.text()).slice(0, 2048), null);
     const unloaded = Boolean(body && body.unloaded);
     logEvent({ kind: 'toolbox_service', action: 'unload', id, port: entry.port, status: res.status, unloaded, ...why });
@@ -34903,7 +34918,7 @@ async function toolboxHealthForProvider(providerId) {
   const svc = entry && entry.component && entry.component.service;
   if (!entry || entry.state !== 'running' || !svc) return { running: false, body: null };
   try {
-    const res = await fetch('http://127.0.0.1:' + entry.port + svc.health, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
+    const res = await toolboxSend(new URL('http://127.0.0.1:' + entry.port + svc.health), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const body = safeJsonParse((await res.text()).slice(0, 4096), null);
     return { running: true, body: res.ok && body && typeof body === 'object' && !Array.isArray(body) ? body : null };
   } catch { return { running: true, body: null }; }
@@ -108281,7 +108296,7 @@ async function listenOnNextFreePort(server, port, host, why) {
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
-  try { await attempt(); return port; }
+  try { await attempt(); return server.address().port; }
   catch (e) {
     // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
     if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
@@ -108403,7 +108418,7 @@ async function resetOrphanedMissionDrivers() {
 function resolveBindHost(opts) {
   const raw = opts && opts.host;
   const host = typeof raw === 'string' && raw.trim() ? raw.trim() : '127.0.0.1';
-  if (isLoopbackBindHost(host)) return host;
+  if (isLoopbackBindHost(host)) return host.replace(/^\[|\]$/g, '').toLowerCase();
   const flag = opts && opts['allow-remote'];
   const allowed = flag === true || (typeof flag === 'string' && !/^(0|false|off|no)$/i.test(flag.trim()));
   if (allowed) return host;
@@ -108534,7 +108549,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // v1.9 数据管家: boot sweep(fire-and-forget —— 慢盘/清理失败绝不阻塞 boot;结果落审计账 storage_sweep)。
   void storageSweep(config.storagePolicy).catch(() => {});
   void sweepStaleScriptFiles().catch(() => {});   // 走查 W1·F10:script_run 遗留的脚本明文(强杀 / 杀毒占着没删成的)按龄清掉
-  const requestedPort = Number(opts.port || process.env.PORT || DEFAULT_PORT);
+  const requestedPort = Number(opts.port ?? (process.env.PORT || DEFAULT_PORT));
   const host = bindHost;
   if (!isLoopbackBindHost(host)) console.log(`[warn] --allow-remote:正在监听非回环地址 ${host}。非本机对端拿不到页面 token(须自带头 token);请用防火墙限制来源,不要用同机反向代理转发(转发来的请求会被当成本机)。`);
   const server = http.createServer(async (req, res) => {
@@ -108582,7 +108597,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
-  const url = `http://${host}:${port}/`;
+  const url = listenerUrl(host, port);
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
@@ -108597,6 +108612,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  const servingRoot = await ServerOwnership.canonicalRoot(dataRoot());
+  ServerOwnership.Hooks.serving = root => root === servingRoot && server.listening && !ServerOwnership.Hooks.dataMoves?.()
+    ? 'holds:' + [process.pid, OVERLAY_ID, host, port].join(':') : '';
   void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
@@ -110433,7 +110451,7 @@ async function handleAudioTranscribe(req, res) {
 // 不复制第二套更新实现 -- 只编排 tools/Manage-Overlay.ps1 这一份受测核心(precheck/apply/rollback/verify/audit)。
 // 路由(全 token 级,同 checkpoints/rollback 破坏性档):
 //   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览与 zip 的 SHA-256(zipSha256)
-//   POST /api/overlay/apply      { zipPath, force? }          解压 + apply(PS1 内联 precheck 后才写入)
+//   POST /api/overlay/apply      { zipPath, zipSha256, force? }          解压 + apply(PS1 内联 precheck 后才写入)
 //   GET  /api/overlay/status                                  当前版本/备份/审计尾(直接读文件,无需 PS1)
 //   POST /api/overlay/rollback                                回滚到最近备份
 //
@@ -110449,6 +110467,9 @@ const OVERLAY_TOOL_DIR = () => path.join(dataRoot(), 'overlay-tool');
 const OVERLAY_PS1 = () => path.join(externalRoot(), 'tools', 'Manage-Overlay.ps1');
 const OVERLAY_PS1_TIMEOUT = 300000; // 5min(apply 含 backup+copy+verify;run_command 类对齐桥 650s 但 overlay 更可控)
 
+function overlayRestricted() {
+  return apiFailure('overlay.restricted', {}, '这台电脑限制了更新操作，请改用完整安装包。 / This computer restricts updates. Please use the full installation package.', 409);
+}
 // 程序自带的更新脚本不在时给出拒绝应答,在就给 null。没有它就什么都不做,也不解压。
 function overlayToolMissing() {
   return fs.existsSync(OVERLAY_PS1()) ? null : apiFailure('overlay.tool_missing', {},
@@ -110461,6 +110482,19 @@ async function overlayZipSha256(zipPath) {
   return digest.digest('hex');
 }
 
+// 预检与应用都只解压本次核对过的副本。
+async function stageOverlayZip(zipPath, extractDir, approved) {
+  try {
+    await fsp.mkdir(extractDir, { recursive: true });
+    const staged = path.join(extractDir, 'package.zip');
+    await fsp.copyFile(zipPath, staged);
+    const zipSha256 = await overlayZipSha256(staged);
+    if (approved !== undefined && approved !== zipSha256) return { changed: true };
+    const unpacked = path.join(extractDir, 'unpacked');
+    return { ...await extractOverlayZip(staged, unpacked), zipSha256, unpacked };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
 // 解压 zip 到 destDir(PowerShell Expand-Archive,零依赖)。返回 {ok, error?}。
 async function extractOverlayZip(zipPath, destDir) {
   try {
@@ -110469,8 +110503,8 @@ async function extractOverlayZip(zipPath, destDir) {
     const qs = s => String(s).replace(/'/g, "''");
     // Node 从 PowerShell 7 启动时会把新版 Archive 模块带给 Windows PowerShell 5.1。
     // 后者缺少该模块调用的 .NET 重载。仅在解压子进程中使用宿主自带的模块。
-    const ps = "$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules'); $ProgressPreference = 'SilentlyContinue'; " +
-      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
+    const ps = "$restricted = $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage'; $env:PSModulePath = Join-Path $PSHOME 'Modules'; $ProgressPreference = 'SilentlyContinue'; " +
+      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { if ($restricted) { 'ERR:overlay.restricted' } else { 'ERR:' + $_.Exception.Message } }";
     // 128f-⑬:execFileSync → 异步 execFile。修前解压一个覆盖包(最长 120 s)期间整个服务不答话 —— 更新中心自己的进度、
     // 其它面的请求与推送全部排队(同文件下方 runOverlayPs1 早就因为同一个理由改成了异步,见对抗审查 F4)。
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段
@@ -110574,21 +110608,21 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
     if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
-    const zipSha256 = await overlayZipSha256(zipPath);
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
-    const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
-    const overlayRoot = await findOverlayRoot(extractDir);
+    const ext = await stageOverlayZip(zipPath, extractDir);
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, ext.error === 'overlay.restricted' ? overlayRestricted() : apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
+    const overlayRoot = await findOverlayRoot(ext.unpacked);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
     const target = externalRoot();
     const r = await runOverlayPs1(OVERLAY_PS1(), 'precheck', overlayRoot, target, []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
     logEvent({ kind: 'overlay_precheck', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version });
+    if (r.json?.restricted) return send(res, overlayRestricted());
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json({ ...r.json, zipSha256 }));
+    return send(res, json({ ...r.json, zipSha256: ext.zipSha256 }));
   }
 
-  // POST /api/overlay/apply { zipPath, force? } -- 解压 + apply(PS1 内联 precheck 后才写入)。
+  // POST /api/overlay/apply { zipPath, zipSha256, force? } -- 解压 + apply(PS1 内联 precheck 后才写入)。
   if (req.method === 'POST' && pathname === '/api/overlay/apply') {
     const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const body = await readJsonBody(req);
@@ -110597,15 +110631,20 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
-    const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
-    const overlayRoot = await findOverlayRoot(extractDir);
+    const ext = await stageOverlayZip(zipPath, extractDir, body.zipSha256 || '');
+    if (ext.changed) {
+      await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
+      return send(res, apiFailure('overlay.zip_changed', {}, '预检失败 / Precheck failed', 409));
+    }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, ext.error === 'overlay.restricted' ? overlayRestricted() : apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
+    const overlayRoot = await findOverlayRoot(ext.unpacked);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
     const target = externalRoot();
     const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
     logEvent({ kind: 'overlay_apply', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version, force });
     if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'added' });
+    if (r.json?.restricted) return send(res, overlayRestricted());
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
     return send(res, json(r.json));
   }
@@ -110629,6 +110668,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
     logEvent({ kind: 'overlay_rollback', ok: !!(r.ok && r.json && r.json.ok) });
     if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'removed' });
+    if (r.json?.restricted) return send(res, overlayRestricted());
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
     return send(res, json(r.json));
   }
@@ -110794,7 +110834,38 @@ async function importedSessionCwdAllowed(cwd, config) {
   return false;
 }
 
+const composerDraftChains = new Map();
+const composerDraftStore = DurableJsonStore.create({
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1,
+  defaultValue: () => ({ schema: 1, entries: {} }),
+  sanitize: ({ entries }) => {
+    const rows = Object.entries(entries || {}).filter(([id, row]) => /^(?:[a-zA-Z0-9_-]{1,128}|@box)$/.test(id)
+      && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
+    rows.sort((a, b) => a[1].at - b[1].at);
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };
+  },
+});
+async function composerDrafts({ changes, root }) {
+  const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
+  return runKeyedChain(composerDraftChains, place, async () => {
+    const { entries } = await composerDraftStore.read();
+    if (!changes) return { ok: true, root: place, entries };
+    if (root !== place) return { ok: false };
+    const next = Object.assign(Object.create(null), entries);
+    for (const [id, row] of Object.entries(changes)) {
+      if (Number.isSafeInteger(row?.at) && row.at >= (entries[id]?.at || 0) && typeof row.text === 'string' && row.text.length <= 100000) next[id] = row;
+    }
+    try { await composerDraftStore.write({ schema: 1, entries: next }); }
+    catch (error) { composerDraftStore.invalidate(); throw error; }
+    return { ok: true };
+  });
+}
+
 async function handleSessionApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/composer-drafts') {
+    const result = await composerDrafts(await readJsonBody(req));
+    return send(res, result.ok ? json(result) : apiFailure('api.request_failed', {}, 'Data folder changed', 409));
+  }
   if (req.method === 'GET' && pathname === '/api/sessions') {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
@@ -142276,8 +142347,8 @@ const DataStop = (() => {
       wait(server);     // only the page itself: an old tab that goes on asking must not keep the process and the port
       return reply(200, 'text/html', page(found, english(req.headers['accept-language'])));
     });
-    const port = await listenWithFallback(server, Number(opts?.port || process.env.PORT || DEFAULT_PORT), host); Object.assign(RUNTIME, { host, port }); wait(server);
-    const shown = host.includes(':') ? `[${host}]` : host, url = `http://${shown}:${port}`; console.log(print(found) + `\n\n${url}`);
+    const port = await listenWithFallback(server, Number(opts?.port ?? (process.env.PORT || DEFAULT_PORT)), host); Object.assign(RUNTIME, { host, port }); wait(server);
+    const url = listenerUrl(host, port); console.log(print(found) + `\n\n${url}`);
     if (typeof DesktopLifetimeHooks.capture === 'function') DesktopLifetimeHooks.capture({ server, listener: { host, port } });
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };
@@ -142764,6 +142835,16 @@ async function startWorkbenchServe(argv) {
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
+async function notifyLaunchConflict() {
+  if (process.platform !== 'win32') return;
+  const lang = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh') ? 'zh-CN' : 'en-US';
+  const text = doctorLocaleCatalog(lang)['start.openConflict'];
+  const command = 'Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; '
+    + '$n.Icon = [System.Drawing.SystemIcons]::Warning; $n.Visible = $true; '
+    + '$n.ShowBalloonTip(5000, "Ruyi", $env:RUYI_NOTICE, "Warning"); Start-Sleep -Seconds 5; $n.Dispose()';
+  await new Promise(resolve => cp.execFile(programToStart('powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', command],
+    { windowsHide: true, timeout: 8000, env: { ...process.env, RUYI_NOTICE: text } }, () => resolve()));
+}
 async function serveFromCommandLine(argv) {
   // The window that started this process is answered first. startServer uses the same connection.
   await DesktopLifetimeHooks.connect();
@@ -142773,7 +142854,18 @@ async function serveFromCommandLine(argv) {
   await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
-  return startWorkbenchServe(argv);
+  if (!argv.open) return startWorkbenchServe(argv);
+  try { return await startWorkbenchServe(argv); }
+  catch (error) {
+    if (!['DATA_ROOT_IN_USE', 'DATA_ROOT_OWNER_UNKNOWN'].includes(error.code)) throw error;
+    const listener = await ServerOwnership.currentListener(error.held, dataRoot());
+    if (listener && isLoopbackBindHost(listener.host)) {
+      const url = listenerUrl(listener.host, listener.port);
+      if ((await spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' })).ok) return;
+    }
+    await notifyLaunchConflict();
+    throw error;
+  }
 }
 // P2-4: the explicit operational exit for the boot-root preference. It never opens
 // the data root, starts a serve, runs a migration or the ordinary doctor: it asks the

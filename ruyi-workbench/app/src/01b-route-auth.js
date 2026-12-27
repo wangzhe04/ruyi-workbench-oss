@@ -1,5 +1,6 @@
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  { m: 'POST', p: '/api/composer-drafts', auth: 'token' },
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
   { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },

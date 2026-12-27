@@ -29,7 +29,6 @@ namespace RuyiDesktop
         private Process original;
         private IntPtr startupHeldProcess, startupHeldThread;
         private bool disposed, closing, uncertain;
-        private readonly Stopwatch closeClock = new Stopwatch();
         private int outputClosed;
         private bool failureDiagnosticObserved, nodeDiagnosticObserved;
         private int lastCloseMembersCount=-1;
@@ -112,7 +111,7 @@ namespace RuyiDesktop
                     case "frame budget":reason="frame_budget";break;
                     case "listener":reason="listener";break;
                 }
-                if(!DiagnosticAllowed(stage,"unspecified|grant-accept|wait-exit|hello|read-request|request|members|reply-finished|client-exited|client-uncertain|forced|complete-members|stop-send|stop-timeout|startup|output-read|dispose-members|dispose-job"))stage="unspecified";
+                if(!DiagnosticAllowed(stage,"unspecified|grant-accept|wait-exit|hello|read-request|request|members|reply-finished|client-exited|client-uncertain|forced|complete-members|stop-send|startup|output-read|dispose-members|dispose-job"))stage="unspecified";
                 var handler=Observed;if(handler!=null)handler(new JavaScriptSerializer().Serialize(new {schema=1,phase="close-failure-diagnostic",origin="csharp",stage=stage,reason=reason,name=name,nativeCode=error is Win32Exception?(int?)((Win32Exception)error).NativeErrorCode:null,membersCount=lastCloseMembersCount<0?(int?)null:lastCloseMembersCount,membersContainsCurrent=lastCloseMembersCount<0?(bool?)null:lastCloseMembersContainsCurrent,membersElapsedMs=lastCloseMembersCount<0?(long?)null:lastCloseMembersElapsedMilliseconds}));
             }
             catch{ /* Diagnostic output cannot change unknown/retained behavior. */ }
@@ -168,7 +167,7 @@ namespace RuyiDesktop
             // reserved so a delayed legitimate client can never reach a replacement.
         }
         private void SendClose(Client client)
-        { if (client != null && client.Url != null) {closeClock.Restart();Write(client, new { schema = 1, seq = 0, kind = "close" });} }
+        { if (client != null && client.Url != null) {Write(client, new { schema = 1, seq = 0, kind = "close" });} }
         private void Serve(Grant grant)
         {
             NamedPipeServerStream pipe=grant.Endpoint;
@@ -553,7 +552,7 @@ namespace RuyiDesktop
             {
                 if (disposed) return true;
                 if(current==null&&original==null&&Members().Length==0)return true;
-                if (stopped == null) { stopped = new TaskCompletionSource<bool>(); closing = true;closeClock.Restart(); try { SendClose(current); } catch (Exception error) { Failed("stop-send",error); } }
+                if (stopped == null) { stopped = new TaskCompletionSource<bool>(); closing = true; try { SendClose(current); } catch (Exception error) { Failed("stop-send",error); } }
                 TryComplete();
                 pending = stopped.Task;
             }
@@ -568,7 +567,6 @@ namespace RuyiDesktop
                     // An unregistered descendant can exit without raising a host event.
                     TryComplete();
                     if(pending.IsCompleted)continue;
-                    if(closeClock.ElapsedMilliseconds>=60000){Failed("stop-timeout");return false;}
                 }
             }
         }

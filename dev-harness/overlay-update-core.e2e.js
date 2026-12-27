@@ -365,18 +365,20 @@ function zipOverlayPkg(pkgDir, zipPath) {
     ok(pcRel && pcRel.status === 400, 'C9 precheck 相对路径 -> 400');
 
     // apply(合法 zip)
-    const apApi = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP }, hdr);
+    const changed = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, zipSha256: '0'.repeat(64), force: true }, hdr);
+    ok(changed && changed.error?.code === 'overlay.zip_changed', 'C9b changed ZIP refused before apply');
+    const apApi = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, zipSha256: pcApi.zipSha256 }, hdr);
     ok(apApi && apApi.ok === true, 'C10 POST apply 合法 zip ok=true');
     ok(apApi && apApi.restartNeeded === true, 'C11 apply 返回 restartNeeded=true');
     ok(fs.readFileSync(path.join(DEPLOY, 'app', 'public', 'hello.txt'), 'utf8') === 'NEW-OVERLAY-DATA', 'C12 apply 写入新内容(经 API)');
     ok(fs.existsSync(path.join(DEPLOY, '.overlay-backups')), 'C13 apply 建备份目录(经 API)');
 
     // 幂等:同版本再 apply -> idempotent 拒绝
-    const apIdem = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP }, hdr);
+    const apIdem = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, zipSha256: pcApi.zipSha256 }, hdr);
     ok(apIdem && apIdem.ok === false && apIdem.idempotent === true, 'C14 apply 同版本幂等拒绝(idempotent=true)');
 
     // -Force 覆盖
-    const apForce = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, force: true }, hdr);
+    const apForce = await post(WP, '/api/overlay/apply', { zipPath: VALID_ZIP, zipSha256: pcApi.zipSha256, force: true }, hdr);
     ok(apForce && apForce.ok === true, 'C15 apply -Force 覆盖 ok=true');
 
     // status 反映当前版本 + 备份 + 审计
@@ -386,7 +388,7 @@ function zipOverlayPkg(pkgDir, zipPath) {
     ok(st1 && Array.isArray(st1.audit) && st1.audit.length >= 1, 'C18 status 列出审计条目');
 
     // 再 apply 第二个包(不同版本 + 不同内容),为 D 段 rollback 造一个「上一步状态」可验证
-    const ap2 = await post(WP, '/api/overlay/apply', { zipPath: VALID2_ZIP }, hdr);
+    const ap2 = await post(WP, '/api/overlay/apply', { zipPath: VALID2_ZIP, zipSha256: sha256(VALID2_ZIP) }, hdr);
     ok(ap2 && ap2.ok === true, 'C19 apply VALID2(v9.9.10) ok=true');
     ok(fs.readFileSync(path.join(DEPLOY, 'app', 'public', 'hello.txt'), 'utf8') === 'V2-DATA', 'C20 VALID2 写入 V2-DATA');
     const st2 = await get(WP, '/api/overlay/status', hdr);

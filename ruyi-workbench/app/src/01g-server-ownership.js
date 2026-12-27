@@ -41,7 +41,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const asking = new Set();
     const server = netModule.createServer(socket => {
       asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
-      socket.end(closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+      const serving = !closing && Hooks.serving?.(canonical);
+      socket.end(serving || (closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds')); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
     });
     let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
@@ -182,11 +183,20 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       const socket = netModule.connect(endpoint); let said = '';
       const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
       const limit = leaseClock.setTimeout(done, 1000, '');
-      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      socket.on('data', part => { said = (said + part).slice(0, 96); });
       // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
       socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
       socket.once('close', () => done(said));
     });
+  }
+  async function currentListener(held, root) {
+    try {
+      if (!held || held.root !== await canonicalRoot(root)) return null;
+      const { host, port, pid, overlayId } = JSON.parse(await fsModule.promises.readFile(pathModule.join(held.root, 'runtime.json'), 'utf8'));
+      if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-f0-9]{12}$/.test(overlayId)) return null;
+      if (await word(held.endpoint) === 'holds:' + [pid, overlayId, host, port].join(':')) return { host, port };
+    } catch { /* no matching live owner */ }
+    return null;
   }
   function answers(port, host) {
     return new Promise(resolve => {
@@ -254,5 +264,5 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     return lease;
   }
-  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, currentListener, announceClosing, canonicalRoot, endpointFor, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
