@@ -14,7 +14,7 @@ Workflow:
 3. Use `powershell_run` for one-shot Windows-native operations (package checks, registry queries, service status, process inspection) and `script_run` for multi-line Python, Node, or PowerShell scripts.
 4. Windows: `list_windows` and `get_active_window` show what is open; `focus_window` (pass `handle` when several titles match) and check `foreground_verified` before typing or clicking; `wait_for_window` after launching an app.
 5. Controls: when you know the name, `ui_step` finds the control, acts, waits for the effect and returns only what changed, all in one call (`expect` = words that should appear). `seen: false` means that no change was noticed: look, do not just repeat. Otherwise locate with `ui_inspect` / `ui_find`, then act with `ui_invoke`. Both are more reliable than coordinates or raw keys.
-   Typing tools name the `window` that got the text; check it. `window_changed: true` means that another window came to the front and the rest was not typed.
+   Typing tools name the `window` that got the text; check it. Pass `window` (title or handle) to `type_text` and `press_key`: nothing is sent when another one is in front. `window_changed: true` means that another window came to the front and the rest was not typed.
 6. `keyboard_send_keys` goes to whatever window has focus. SendKeys meta characters (`+ ^ % ~ ( ) { } [ ]`) are live by default; pass `literal: true` to type ordinary text. Keep sequences short.
 7. Check the UI before and after each step. `desktop_screenshot` helps only if the model can read images; otherwise use text views: `ui_inspect`, `ocr_screen` / `ocr_find_text`, or `observe` with `include_screenshot: false`.
 

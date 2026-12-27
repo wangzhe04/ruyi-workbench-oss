@@ -7,7 +7,7 @@ const { test } = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 process.env.WCW_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-ui-step-'));
 const app = require('../lib/server-internals').loadServerInternals(['toolDisabledByPolicy', 'accPolicyHiddenToolNames', 'claudeSwitchedOffTools', 'inferToolResources', 'bridgedToolTier',
-  'nativeToolGate', 'irreversibleToolKind', 'stewardExemptReason', 'DesktopHandsHooks', 'turnSettlers', 'ACC_DESKTOP_WRITE_TOOLS', 'ACC_DESKTOP_READ_TOOLS', 'ACC_NON_DESKTOP_TOOLS']);
+  'nativeToolGate', 'irreversibleToolKind', 'stewardExemptReason', 'DesktopHandsHooks', 'turnSettlers', 'ACC_DESKTOP_WRITE_TOOLS', 'ACC_DESKTOP_READ_TOOLS', 'ACC_NON_DESKTOP_TOOLS', 'getPromptPack']);
 const COMPONENT = 'ai-computer-control', full = name => `${COMPONENT}__${name}`, bridge = toolName => ({ serverId: COMPONENT, toolName });
 const both = ask => assert.deepEqual(ask('ui_step'), ask('ui_invoke'));
 
@@ -53,6 +53,16 @@ test('the stop key: while the desktop is off limits it is refused, and the turn 
 
 test('the record of what cannot be taken back', () => {
   assert.equal(app.irreversibleToolKind(full('ui_step')), 'desktop');
+  // Every tool that takes the desktop for itself leaves a line. To bring a window to the front changes nothing in it.
+  assert.deepEqual([...app.ACC_DESKTOP_WRITE_TOOLS].filter(name => !app.irreversibleToolKind(full(name))), ['focus_window']);
+});
+
+test('a model that cannot see pictures is told of it, before the way over coordinates', () => {
+  for (const locale of ['zh-CN', 'en-US']) {
+    const text = app.getPromptPack(locale).desktop.text;
+    assert.ok(text.includes('ui_step') && text.indexOf('ui_step') < text.indexOf('ocr_find_text'), locale);
+    assert.ok(text.length < 520, `${locale}: ${text.length} characters; it goes with every request that can use the desktop`);
+  }
 });
 
 test('each tool of the component stands in one list of the lease, and only in one', () => {
