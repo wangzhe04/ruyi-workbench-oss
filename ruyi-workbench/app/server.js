@@ -10556,9 +10556,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       }
     } finally { await handle.close(); }
   };
+  const stripBom = text => text.replace(/^\uFEFF/, '');
   // Rules 1 and 2. Gives back the old bytes (null: there is no file), so that the same write need not read them again.
   // atomicWriteJson does not make folders, therefore mkdir comes first. `other`: what begins like this is none of ours to judge.
-  const guardWrite = async (host, target, other = () => false) => {
+  const guardWrite = async (host, target, { other, json } = {}) => {
     await fsp.mkdir(pathModule.dirname(target), { recursive: true }).catch(() => {});
     let bytes;
     try { bytes = await fsp.readFile(target); }
@@ -10567,7 +10568,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       if (host.passReadError === true) throw error;   // these callers tell a held file (EBUSY) from a refusal by the code
       fail('storage_unavailable');
     }
-    if (!other(bytes) && holdsContainerKey(bytes)) refuseSealedText(host, bytes.toString('utf8'));
+    if (!other?.(bytes) && holdsContainerKey(bytes)) {
+      const text = bytes.toString('utf8');
+      refuseSealedText(host, json ? stripBom(text) : text);
+    }
     return bytes;
   };
   // One JSON object per file. settleOld: a write reads the old file first, so that a damaged one gets its copy before it is replaced.
@@ -10598,7 +10602,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       return fallback();
     };
     async function decode(rawText) {
-      rawText = rawText.replace(/^\uFEFF/, '');
+      rawText = stripBom(rawText);
       refuseSealedText(host, rawText);
       let parsed;
       try { parsed = JSON.parse(rawText); } catch (error) { return corrupt(error); }
@@ -10611,7 +10615,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       return decode(rawText);
     }
     async function write(value) {
-      const prepared = prepare(value), target = file(), old = await guardWrite(host, target);
+      const prepared = prepare(value), target = file(), old = await guardWrite(host, target, { json: true });
       if (settleOld && old) await decode(old.toString('utf8'));
       await host.writeJson(target, prepared);
       return prepared;
@@ -10672,7 +10676,7 @@ const WorkDataStore = ((fsp, pathModule) => {
     }
     async function write(bytes) {
       if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
-      const target = file(), old = await guardWrite(host, target, gzipMagic);
+      const target = file(), old = await guardWrite(host, target, { other: gzipMagic });
       if (old && gzipMagic(old) && holdsContainerKey(old)) try { host.validateLegacyBinary(old); } catch (error) { if (damaged(old, error)) fail('corrupt'); }
       if (host.validateLegacyBinary(bytes) !== true) fail('binary_shape');
       await host.writeJson(target, async function* () { yield bytes; }, { stream: true });   // the stream path keeps the raw bytes
@@ -13780,9 +13784,7 @@ function evictSessionBodyStateOverflow(keep) {
     sessionBodyPerfStats.stateEvictions++;
   }
 }
-// 写链内、记录缺失时(被上面淘汰过;或进程重启后没装载就直接存)按盘上的真内容重建记录 —— 与 loadSession 读完交出的
-// 那一份同形。前提:头是 v2、两个正文都读得出且行数与头声明的计数【完全相等】(多出的是未提交尾巴,要 loadSession
-// 截断;少了是坏)。任何一条不成立就不给,调用方照旧全量重写。只在写链里调:此刻没有别的写者,盘上就是已提交的状态。
+// 写链内按提交计数重建记录。历史不完整时仍保留已核对的消息以识别旧副本，历史修复交给 loadSession。
 async function recoverSessionBodyState(id, bp) {
   const cached = sessionBodyState.get(id);
   if (cached?.bodiesOk && cached.msg.stamp && cached.prov.stamp) {
@@ -13797,7 +13799,8 @@ async function recoverSessionBodyState(id, bp) {
   if (head?.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
-  if (!whole(msg, head.messageCount) || !whole(prov, head.providerHistoryCount)) return null;
+  if (!whole(msg, head.messageCount)) return null;
+  if (!whole(prov, head.providerHistoryCount)) return { msg: sessionBodyRecordFromRead(msg, null), prov: null, bodiesOk: false };
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
     prov: sessionBodyRecordFromRead(prov, null, { dangling: danglingTurnState(prov.entries.length, i => prov.entries[i]) }),
@@ -14015,25 +14018,23 @@ function isStrictSessionBodyPrefix(entries, record) {
 // saveSession 写链内调用（见调用点注释）。只在消息是严格前缀时动手；providerHistory 只在它也是严格前缀
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
-// 盘上正文是现读的、逐行拿原文与记录比(不信文件戳):行数相同且最后一行相同才补。
+// 补齐前核对两份正文，读不到或已变化就停止，避免用旧副本重写或留下只补了一半的副本。
 async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
   const msgRec = state.msg, provRec = state.prov;
+  if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
   if (!isStrictSessionBodyPrefix(messages, msgRec)) return false;
-  const disk = await readSessionBodyFile(bp.messages);
-  if (!disk || disk.corrupt || disk.unreadable || disk.locked || disk.lines.length !== msgRec.count
-    || !sessionBodyLineMatches(msgRec, msgRec.count - 1, disk.lines[msgRec.count - 1])) return false;
-  const addedMessages = disk.entries.length - messages.length;
-  messages.push(...disk.entries.slice(messages.length));
-  let addedProvider = 0;
-  if (isStrictSessionBodyPrefix(providerHistory, provRec)) {
-    const prov = await readSessionBodyFile(bp.provider);
-    if (prov?.locked) WorkDataStore.refuseSealed();
-    if (prov && !prov.corrupt && !prov.unreadable && prov.lines.length === provRec.count) {
-      addedProvider = prov.entries.length - providerHistory.length;
-      providerHistory.push(...prov.entries.slice(providerHistory.length));
-    }
-  }
-  logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages, addedProvider });
+  const tail = async (file, record, from) => {
+    const body = await readSessionBodyFile(file);
+    if (body?.locked) WorkDataStore.refuseSealed();
+    if (!body || body.corrupt || body.unreadable || body.tornAt != null || body.lines.length !== record.count
+      || body.lines.some((line, i) => !sessionBodyLineMatches(record, i, line))) throw storageFailure('storage.read_failed', file);
+    return body.entries.slice(from);
+  };
+  const newer = await tail(bp.messages, msgRec, messages.length);
+  const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
+  messages.push(...newer);
+  if (history.length) providerHistory.push(...history);
+  logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages: newer.length, addedProvider: history.length });
   return true;
 }
 
@@ -19233,9 +19234,9 @@ async function journalGcContents(sessionId, knownIndex) {
       const turns = [...new Set(index.map(e => Number(e.turnSeq)))].sort((a, b) => a - b);
       if (turns.length > JOURNAL_KEEP_TURNS) {
         const keep = new Set(turns.slice(turns.length - JOURNAL_KEEP_TURNS));
-        const kept = [];
+        await journalWriteIndex(sessionId, index.filter(e => keep.has(Number(e.turnSeq))));
         for (const e of index) {
-          if (keep.has(Number(e.turnSeq))) { kept.push(e); continue; }
+          if (keep.has(Number(e.turnSeq))) continue;
           if (!e.skipped && e.op !== 'create') {
             const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
             const st = await fsp.stat(gzp).catch(() => null);
@@ -19243,7 +19244,6 @@ async function journalGcContents(sessionId, knownIndex) {
             if (st) freedBytes += st.size;
           }
         }
-        await journalWriteIndex(sessionId, kept);
       }
     }
   } catch { /* the entries stay; the size is looked at below */ }

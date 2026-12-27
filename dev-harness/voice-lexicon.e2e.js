@@ -217,6 +217,9 @@ function logRows(kind) {
     fs.writeFileSync(path.join(HOME, 'voice-lexicon.json'), '\ufeff{"schema":1,"terms":{"workData":{"term":"workData"}}}');
     const bom = await getLexicon();
     ok(bom.status === 200 && bom.json.text === 'workData', 'J1 带 BOM 的词表能读出名为 workData 的词条');
+    const edited = await saveLexicon({ base: false }), reopened = await getLexicon();
+    ok(edited.status === 200 && reopened.status === 200 && !reopened.json.base.enabled && reopened.json.text === 'workData',
+      'J2 带 BOM 的词表能保存设置，重读时仍有 workData 词条');
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));
   } finally {

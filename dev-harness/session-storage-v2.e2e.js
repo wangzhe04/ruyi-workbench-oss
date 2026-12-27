@@ -246,6 +246,16 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
     ok(restored.title === 'restored' && restored.messages.map(m => m.content).join() === 'z1,z2,committed,reply',
       '(A18) 空历史文件在保存前已恢复，旧副本改标题仍保留已提交的回复');
 
+    restored.messages.push({ role: 'user', content: 'latest' });
+    restored.providerHistory.push({ role: 'user', content: 'latest' });
+    await srv.saveSession(restored);
+    fs.unlinkSync(bp4.provider);
+    s4d.title = 'stale';
+    const rejected = await srv.saveSession(s4d).then(() => null, error => error.code);
+    const recovered = await srv.loadSession('s4');
+    ok(rejected === 'storage.read_failed' && recovered.title === 'restored' && recovered.messages.map(m => m.content).join() === 'z1,z2,committed,reply,latest',
+      '(A19) 非空历史文件缺失时拒绝旧副本改名，重新打开仍有全部消息');
+
     // ============================== (B) 引擎转录 GC ==============================
     ok(srv.claudeProjectDirKey('E:\\Claude\\ruyi-workbench-oss') === 'E--Claude-ruyi-workbench-oss',
       '(B1) cwd → 项目目录键映射(与 CLI 实测一致)');

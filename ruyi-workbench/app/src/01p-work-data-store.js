@@ -59,9 +59,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       }
     } finally { await handle.close(); }
   };
+  const stripBom = text => text.replace(/^\uFEFF/, '');
   // Rules 1 and 2. Gives back the old bytes (null: there is no file), so that the same write need not read them again.
   // atomicWriteJson does not make folders, therefore mkdir comes first. `other`: what begins like this is none of ours to judge.
-  const guardWrite = async (host, target, other = () => false) => {
+  const guardWrite = async (host, target, { other, json } = {}) => {
     await fsp.mkdir(pathModule.dirname(target), { recursive: true }).catch(() => {});
     let bytes;
     try { bytes = await fsp.readFile(target); }
@@ -70,7 +71,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       if (host.passReadError === true) throw error;   // these callers tell a held file (EBUSY) from a refusal by the code
       fail('storage_unavailable');
     }
-    if (!other(bytes) && holdsContainerKey(bytes)) refuseSealedText(host, bytes.toString('utf8'));
+    if (!other?.(bytes) && holdsContainerKey(bytes)) {
+      const text = bytes.toString('utf8');
+      refuseSealedText(host, json ? stripBom(text) : text);
+    }
     return bytes;
   };
   // One JSON object per file. settleOld: a write reads the old file first, so that a damaged one gets its copy before it is replaced.
@@ -101,7 +105,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       return fallback();
     };
     async function decode(rawText) {
-      rawText = rawText.replace(/^\uFEFF/, '');
+      rawText = stripBom(rawText);
       refuseSealedText(host, rawText);
       let parsed;
       try { parsed = JSON.parse(rawText); } catch (error) { return corrupt(error); }
@@ -114,7 +118,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       return decode(rawText);
     }
     async function write(value) {
-      const prepared = prepare(value), target = file(), old = await guardWrite(host, target);
+      const prepared = prepare(value), target = file(), old = await guardWrite(host, target, { json: true });
       if (settleOld && old) await decode(old.toString('utf8'));
       await host.writeJson(target, prepared);
       return prepared;
@@ -175,7 +179,7 @@ const WorkDataStore = ((fsp, pathModule) => {
     }
     async function write(bytes) {
       if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
-      const target = file(), old = await guardWrite(host, target, gzipMagic);
+      const target = file(), old = await guardWrite(host, target, { other: gzipMagic });
       if (old && gzipMagic(old) && holdsContainerKey(old)) try { host.validateLegacyBinary(old); } catch (error) { if (damaged(old, error)) fail('corrupt'); }
       if (host.validateLegacyBinary(bytes) !== true) fail('binary_shape');
       await host.writeJson(target, async function* () { yield bytes; }, { stream: true });   // the stream path keeps the raw bytes

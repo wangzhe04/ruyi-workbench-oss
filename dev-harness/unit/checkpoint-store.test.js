@@ -88,6 +88,27 @@ test('a full disk costs the undo of this one change, not the ones before', async
   }
 });
 
+test('a busy index after turn 21 keeps every listed snapshot usable', async ctx => {
+  const t = await chat('busy index');
+  for (let turn = 1; turn <= 20; turn++) await t.change(turn, turn + '.txt', 'before', 'after');
+  const { readFile } = fsp;
+  let blocked = false;
+  const held = ctx.mock.method(fsp, 'readFile', async (file, ...args) => {
+    if (file === t.index && t.list().length === 21) {
+      blocked = true;
+      throw Object.assign(Error('held'), { code: 'EBUSY' });
+    }
+    return readFile(file, ...args);
+  });
+  const record = await api.journalRecord(t.id, 21, 'file_write', t.at('21.txt'), 'modify', 'before');
+  held.mock.restore();
+  assert.ok(record.ok && blocked);
+  assert.equal(t.list().length, 21);
+  assert.deepEqual(t.list().filter(row => !fs.existsSync(t.blob(row.turnSeq, row.entrySeq))), []);
+  assert.equal((await t.undo(1)).ok, true);
+  assert.equal(t.text('1.txt'), 'before');
+});
+
 test('the last twenty turns can be undone, one after the other; older copies are removed', async () => {
   const t = await chat('turns'); for (let turn = 1; turn <= 22; turn++) await t.change(turn, 'a.txt', 'v' + (turn - 1), 'v' + turn);
   const kept = Array.from({ length: 20 }, (_, i) => i + 3); assert.deepEqual(t.list().map(row => row.turnSeq), kept); assert.deepEqual(t.names(), [...kept.map(turn => `${turn}-0.gz`), 'index.json'].sort());
