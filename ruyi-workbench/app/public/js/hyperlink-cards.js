@@ -417,7 +417,7 @@ function search(host,filters,apply,run) {
     input.setAttribute('aria-label',text('file.search'));
     go.type='submit';
     form.append(input,go);
-    if (filters.query) form.append(button(text('clear'),()=>apply({})));
+    if (filters.query) form.append(button(text('clearSearch'),()=>apply({})));
     form.append(size);
     form.onsubmit=e=>{ e.preventDefault(); apply(input.value.trim()?{query:input.value.trim().slice(0,128)}:{}); };
   }

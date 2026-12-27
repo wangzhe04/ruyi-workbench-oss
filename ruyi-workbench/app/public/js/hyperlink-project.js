@@ -39,6 +39,12 @@ function moduleList(section,offered) {
   if (list.childElementCount) section.append(heading(text('module.title')),list);
 }
 
+function emptySearch(box,filters,search) {
+  const words=filters.query && Object.keys(filters).length===1;
+  box.append(heading(words?text('noResults',{query:filters.query}):text('noMatch')),
+    button(text(words?'clearSearch':'clear'),()=>search({})));
+}
+
 function wordsOf(row,panel) {
   const words=el('span','hl-words');
   words.append(...panel.entry(row));
@@ -61,7 +67,7 @@ export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
   stage.setAttribute('aria-live','off');
-  const folder=el('span','hl-folder',fileBasename(cwd) || t('tool.workspaceFolder')), message=el('span','hl-sub');
+  const folder=el('span','hl-folder',cwd?text('threadFolder',{name:fileBasename(cwd) || cwd}):t('tool.workspaceFolder')), message=el('span','hl-sub');
   folder.title=cwd;
   message.setAttribute('role','status');
   foot.append(folder,message);
@@ -307,7 +313,7 @@ export function mountProject(frame,{run,history=false}={}) {
       box.append(heading(['running','waiting','unasked'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
     } else if (missing) box.append(motionMissing());
     else if (view==='library' && !filterRun && Object.keys(filters).length) {
-      box.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
+      emptySearch(box,filters,search);
     } else {
       const actions=el('div','hl-tools'), motion=view!=='library' || shelf==='motion';
       if (!filterRun && view==='library' && motion && !home.only()) {

@@ -131,7 +131,7 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await evaluate(`(hl.making=[{run:${q(motionRun)},profile:'motion',state:'running',progress:.20}],1)`);
     await evaluate("(document.querySelector('#stewardDrawerInput').value='先等等',document.querySelector('#stewardDrawerMore').open=true,hl.none=true,hl.unfinished={running:1,waiting:2},document.querySelector('#stewardDrawerWorksBtn').click())");
     ok(await wait("document.querySelector('.hl-empty')?.dataset.unfinished==='1/2'"), 'an empty shelf knows about works that are not here yet');
-    ok(await evaluate("(()=>{const n=document.querySelector('.hl-empty');return n.textContent.includes('还有 1 个在做') && n.textContent.includes('2 个做完了，还没核对') && !!n.querySelector('[data-go=history]')})()"), 'and says how many');
+    ok(await evaluate("(()=>{const n=document.querySelector('.hl-empty');return n.textContent.includes('还有 1 件在做') && n.textContent.includes('2 件做完了，还没核对') && !!n.querySelector('[data-go=history]')})()"), 'and says how many');
     await shot('works-unfinished');
     ok(await wait("document.querySelector('.hl-making')?.textContent.includes('20%')"), 'the first job shows its progress');
     await evaluate('(hl.making[0].progress=.87,1)');

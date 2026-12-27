@@ -88,7 +88,11 @@ test('the block above the works: in progress by name, a failure in one line, and
   try {
     const box = mountMaking(host, { making: [going, stopped], failed: [memory, odd], failedMore: 2 }, { signal: life.signal, current: () => true, draft: text => drafts.push(text), record: r => opened.push('record ' + r), openRun: r => opened.push('open ' + r), able: () => true, putAway: true,
       query: async (action, params) => { if (action === 'select') { selected.push(params); return { ok: true }; } return next; } });
-    assert.match(box.textContent, /握手做了 46%/); assert.match(box.textContent, /4 个没做成/);
+    assert.match(box.textContent, /握手做了 46%/); assert.match(box.querySelector('.hl-failed').textContent, /4 件没做成/);
+    const toggle = box.querySelector('.hl-making-toggle');
+    assert.equal(toggle.textContent, '2 件在做 · 4 件没做成');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    toggle.click();
     const [one, two] = box.querySelectorAll('.hl-failed-one');
     assert.match(one.textContent, /后空翻 显卡一直忙.*再试/); assert.match(two.textContent, /<b>x<\/b> 原因这里认不出来问问原因/);
     assert.equal(box.querySelectorAll('b').length, 0);
@@ -98,6 +102,8 @@ test('the block above the works: in progress by name, a failure in one line, and
     assert.deepEqual(selected, [{ track: 'library', run: odd.run, putAway: true }]); assert.equal(box.querySelectorAll('.hl-failed-one').length, 1);
     mock.timers.tick(4000); await turns();
     assert.match(box.textContent, /握手做好了/);
+    assert.equal(toggle.textContent, '1 件没做成 · 1 件已完成');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
     assert.doesNotMatch(box.textContent, /转身做好了/, 'a stopped job can leave the queue without a result');
     box.querySelector(`[data-run="${going.run}"] button`).click();
     assert.deepEqual(opened, ['open ' + going.run]);
@@ -128,6 +134,35 @@ test('the first work shows new progress even when the unfinished count stays the
   assert.doesNotMatch(body.textContent, /87%/);
   assert.equal(asked.findLast(a => a.action === 'library').limit, 20, 'the first result requests a full page');
   assert.match(body.querySelector('.hl-entry').textContent, /Jump/);
+});
+
+test('an empty search quotes the words, and a range still uses the filter message', async t => {
+  const { mountProject } = await page.load('hyperlink-project.js'), { setLocale } = await page.load('i18n.js');
+  await page.load('hyperlink-motion.js');
+  answers.library = () => ({ ok: true, items: [], total: 0 });
+  t.after(() => { delete answers.library; return setLocale('zh-CN'); });
+  for (const [locale, message, clear, folder] of [
+    ['en-US', 'No results for “<jump>”', 'Clear', 'Thread folder · Clips'],
+    ['zh-CN', '没找到“<jump>”', '清掉', '线程文件夹 · Clips']
+  ]) {
+    await setLocale(locale);
+    const body = page.add('div'), foot = page.add('div'), find = selector => body.querySelector(selector);
+    const frame = { sessionId: 'words', thread: { cwd: 'C:\\Clips' }, backdrop: body, body, foot, onClose: close => { frame.close = close; t.after(close); } };
+    mountProject(frame);
+    await turns();
+    assert.equal(foot.querySelector('.hl-folder').textContent, folder);
+    find('.hl-search input').value = ' <jump> ';
+    find('.hl-search').onsubmit({ preventDefault() {} });
+    await turns();
+    assert.equal(find('.hl-empty h4').textContent, message);
+    assert.equal(find('.hl-empty button').textContent, clear);
+    assert.equal(find('.hl-search').querySelectorAll('button')[2].textContent, clear);
+    find('.hl-advanced input[type=number]').value = '10';
+    find('.hl-search').onsubmit({ preventDefault() {} });
+    await turns();
+    assert.equal(find('.hl-empty h4').textContent, locale==='en-US'?'No clips match these filters':'没有符合当前筛选条件的动作');
+    assert.equal(find('.hl-empty button').textContent, locale==='en-US'?'Clear filters':'清空筛选');
+  }
 });
 
 test('partial results from both progress lookups can be opened and are labelled partial', async t => {

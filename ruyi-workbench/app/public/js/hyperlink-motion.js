@@ -123,9 +123,11 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   actions.append(pin);
   side.append(how,actions);
   head.append(summary,side);
-  pane.append(head);
-  if (pinned?.ref===item.ref) pane.append(note(text('pinned')));
-  pane.append(error);
+  const take=el('div','hl-take');
+  pane.append(take);
+  take.append(head);
+  if (pinned?.ref===item.ref) take.append(note(text('pinned')));
+  take.append(error);
   const list=conclusions(item,olderFindings(item)), hints=facts(item,!!list);
   if (list) {
     const go=button(concluded(list),()=>{
@@ -137,14 +139,14 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
     if (flagged(list)) go.classList.add('hl-flag');
     hints.append(go);
   } else evidenceShortcut(hints,pane,item);
-  if (hints.childElementCount) pane.append(hints);
+  if (hints.childElementCount) take.append(hints);
 
   // ---- see it: the 3D view first, the rendered film one click away
   const media=el('section','hl-media');
   // Without the engine nothing can be opened. The small picture is what is left to look at.
   if (shell.away()) { pin.hidden=true; showLeft(pane,item,shell,signal); return; }
   let intervals=null, movie=null, playback=null, playhead=null;
-  const look=mountLook(pane,[{item,label:clipTitle(item)}],{...ctx,marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
+  const look=mountLook(take,[{item,label:clipTitle(item)}],{...ctx,marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
     onRange:bounds=>intervals?.setRange(bounds),seekFilm:frame=>seekFilm(frame)});
   signal.addEventListener('abort',()=>movie?.abort(),{once:true});
   const previews=matchingPreviews(item);
@@ -219,9 +221,11 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
     memory.mode='single';
     shell.showTab('brief').then(()=>shell.root.querySelector('.hl-brief [name=effort]')?.focus({preventScroll:true}));
   })});
-  mountSelection(delivery,item,ctx);
-  mountCatalog(delivery,item,{...ctx,openClip,catalogChanged:shell.renaming(item).changed,refresh:shell.refresh,filtered:shell.filtered});
-  pane.append(delivery);
+  take.append(delivery);
+  const options=el('section','hl-stack hl-options');
+  mountSelection(options,item,ctx);
+  mountCatalog(options,item,{...ctx,openClip,catalogChanged:shell.renaming(item).changed,refresh:shell.refresh,filtered:shell.filtered});
+  pane.append(options);
 
   function seekFilm(frame) {
     const selected=Number(media.querySelector('select')?.value || 0);
