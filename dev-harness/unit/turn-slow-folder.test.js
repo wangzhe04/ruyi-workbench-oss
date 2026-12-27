@@ -28,7 +28,7 @@ const folder = () => {
 fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({
   configSchema: 13, defaultWorkspace: folder(), locale: 'en-US', toolLoadingMode: 'full', stewardEnabledV1: true, stewardThreadBriefV1: false, permissionMode: 'bypass', stewardWorkspaceParallelV1: false,
   autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false }, searchBackend: { type: 'none' },
-  activeProvider: 'fixture', providers: [{ id: 'fixture', type: 'openai-compat', label: 'Fixture', model: 'fixture', baseUrl: 'http://127.0.0.1:1' }],
+  newThreadEngine: 'global', activeProvider: 'fixture', providers: [{ id: 'fixture', type: 'openai-compat', label: 'Fixture', model: 'fixture', baseUrl: 'http://127.0.0.1:1' }],
 }));
 app.__eval(`
   capabilitiesForSessionTurn = async () => null;

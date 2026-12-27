@@ -52,7 +52,8 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
         return realpath(dir, ...args);
       };
       const blocked = await engines.run('claude', { session: silent });
-      ok(!blocked.result.ok && !blocked.result.ran && !seen().length, 'An unverified working folder blocks CLI startup');
+      // Saving the rejected message advances turnSeq even when the CLI never starts.
+      ok(!blocked.result.ok && blocked.result.result === null && blocked.session.messages.at(-1)?.source === 'fallback' && !seen().length, 'An unverified working folder blocks CLI startup');
     } finally { fs.promises.realpath = realpath; }
     const recovered = await engines.run('claude', { session: silent });
     ok(recovered.result.ok && seen().some(row => row.argv), 'The CLI can start once the same folder answers');

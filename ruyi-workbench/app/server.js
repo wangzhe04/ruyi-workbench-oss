@@ -85939,7 +85939,7 @@ async function runSessionTurn(input) {
     assertSessionExecutionOwner(session.id, settleEntry);
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
-    if (pinnedRoute?.engine === 'openai' && !provider) throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);
+    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`); }
     if (!provider) await claimCliFolder(body.cwd || session.cwd, config, settleEntry);
     settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
