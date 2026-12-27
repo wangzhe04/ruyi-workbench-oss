@@ -428,6 +428,44 @@ def test_state_that_hangs():
                 check(got["at"] - t < 3.5 and "state" not in got["out"] and pc.agree.pressed == 1, f"{when}: the answer comes in time, and does not say how it stands ({got['at'] - t:.1f} s, {str(got['out'])[:90]})")
 
 
+def test_expected_words():
+    print("words that were expected")
+    for drawn in (False, True):
+        kind = "draws itself" if drawn else "plain"
+        fresh()
+        with Program(0, drawn) as pc:
+            pc.status.name = "Saved"
+            pc.save.press = lambda: setattr(pc.status, "enabled", False)
+            out = step(pc, "Save", expect="saved")
+            check(out["seen"] is False and "before" in out.get("advice", ""), f"{kind}: they stood there all the time, and only something else about them changed ({out.get('seen')})")
+        fresh()
+        with Program(0, drawn) as pc:
+            pc.save.press = lambda: pc.desk.gone(pc.window)
+            out = step(pc, "Save", expect="saved")
+            check(out.get("closed") is True and out["seen"] is False and "did not show up" in out.get("advice", ""), f"{kind}: the window closes without them ({out.get('seen')})")
+        fresh()
+        with Program(0, drawn) as pc:
+            box = Control(pc, "Window", "Note", children=[Control(pc, "Text", "please wait")])
+
+            def ask():
+                pc.others[pc.desk.add("Note", cls="#32770", owner=pc.window)] = box
+                pc.later(0.6, lambda: setattr(box.kids[0], "name", "All done."))
+            pc.save.press = ask
+            out = step(pc, "Save", expect="all done")
+            check(out["seen"] is True and "Text All done." in str(out["opened"]), f"{kind}: a dialog that says it a moment after it has opened ({out.get('seen')}, {step.took:.2f} s)")
+        fresh()
+        with Program(0, drawn) as pc:
+            pc.status.name = "Saved"
+            pc.save.press = lambda: (setattr(pc.status, "name", "saving…"), pc.later(0.4, lambda: setattr(pc.status, "name", "Saved")))
+            out = step(pc, "Save", expect="saved")
+            check(out["seen"] is True, f"{kind}: they were gone and came again ({out.get('seen')}, {step.took:.2f} s)")
+        fresh()
+        with Program(0, drawn) as pc:
+            pc.save.press = lambda: (setattr(pc.status, "name", "Saved."), pc.later(0.1, lambda: pc.desk.gone(pc.window)))
+            out = step(pc, "Save", expect="saved")
+            check(out["seen"] is True, f"{kind}: they came, and then the window closed ({out.get('seen')})")
+
+
 def test_other_document():
     print("another window of the same program opens while the act is still running")
     fresh()
@@ -485,4 +523,5 @@ def test_not_taken():
 
 
 if __name__ == "__main__":
-    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_state_that_hangs, test_other_document, test_not_taken)
+    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_state_that_hangs, test_expected_words,
+        test_other_document, test_not_taken)

@@ -73,7 +73,7 @@ class _Step(uia.Look):
         self.sheet = self.row = self.control = self.act = None
         self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
         self.looked, self.read_at, self.noticed, self.effects = [], 0.0, 0, set()      # effects: the keys of those that changed, and not by themselves
-        self.offer, self.chosen = None, False      # chosen: by its number in the last answer
+        self.offer, self.chosen, self.came, self.went = None, False, False, set()      # chosen: by its number in the last answer; came, went: the expected words
         if self.expect:
             self.done, self.limit = self._there, _EXPECT_S
 
@@ -140,7 +140,7 @@ class _Step(uia.Look):
             near = [(abs(place - at), row) for place, row in enumerate(near) if row.kind in uia_rows.TELLING and not row.part]
             self.looked = [self.row, *(row for _, row in sorted(near, key=lambda pair: pair[0])[:_EYES] if row is not self.row)]
             self.every = _AGAIN_S if self.sheet.small else None
-        self.had = {row.key: row.state for row in self.sheet.rows.values() if self._says(row)} if self.expect else {}
+        self.had = bool(self.expect) and any(map(self._says, self.sheet.rows.values()))
         return None
 
     def home(self):
@@ -264,23 +264,39 @@ class _Step(uia.Look):
         return self.expect in f"{row.name} {row.value}".casefold()
 
     def _there(self):
-        """The expected words are there, and they were not there before the act."""
-        watch = self.watch
-        if any(self.expect in text.casefold() and shown and watch.before.get(handle) != (shown, usable, text) for handle, (shown, usable, text) in watch.after.items()):
+        """The expected words have come since the act. Once seen they count, also when they, or the window with them, are gone again."""
+        self.came = self.came or self._look_for_words()
+        return self.came
+
+    def _shown(self, rows):
+        """rows: [(where, the words there before the act, the words there now)], None for not there. Words that stood there before and have not
+        changed are no news, whatever else happened to that control."""
+        for where, was, now in rows:
+            if not now or self.expect not in " ".join(now).casefold():
+                self.went.add(where)
+            elif where in self.went or not was or was != now and not changes.by_itself(was, now):
+                return True
+        return False
+
+    def _look_for_words(self):
+        watch, frame = self.watch, lambda row: (row[2],) if row and row[0] else None
+        if self._shown([(handle, frame(watch.before.get(handle)), frame(now)) for handle, now in watch.after.items()]) \
+                or self._shown([(eye, eye.was[:2], eye.now and eye.now[:2]) for eye in watch.eyes]) \
+                or any(self._says(row) for one in self._read_opened(again=True) for row in one.rows.values()):
             return True
-        if any(eye.now and eye.now != eye.was and self.expect in f"{eye.now[0]} {eye.now[1]}".casefold() for eye in watch.eyes):
-            return True
-        if any(self._says(row) for one in self._read_opened() for row in one.rows.values()):
-            return True
+        if watch.closed:
+            return False
         if self.sheet.plain:
             self._follow()
         if (watch.elsewhere or not self.sheet.plain) and time.perf_counter() - self.read_at > _AGAIN_S:
             self.deeper()
-        return any(self._says(row) and self.had.get(row.key) != row.state for row in self.sheet.rows.values())
+        return any(map(self._says, self.new.values())) or self._shown([(row.key, before[:2], row.state[:2]) for row, before in self.changed.values()])
 
-    def _read_opened(self):
+    def _read_opened(self, again=False):
+        """What stands in the windows that have opened. `again`: also in one that was read a moment ago, as it can be empty at first."""
         for handle in self.watch.opened[:2]:
-            if handle not in self.opened:
+            one = self.opened.get(handle)
+            if handle not in self.opened or again and (not one or one.small and time.monotonic() - one.at > _AGAIN_S):
                 try:
                     self.opened[handle], _ = uia_rows.sheet(handle, True)
                 except Exception:  # noqa: BLE001 — closed again
@@ -291,7 +307,7 @@ class _Step(uia.Look):
     def tell(self):
         """Only what changed. Runs after the act."""
         watch, out = self.watch, {}
-        seen = self._there() if self.expect and not watch.closed else None      # before the list is read once more: what it says then is no news
+        seen = self._there() if self.expect else None      # before the list is read once more: what it says then is no news
         if watch.closed:
             uia_rows.forget(self.window)
             out["closed"] = True
@@ -317,7 +333,7 @@ class _Step(uia.Look):
         if out["seen"] and len(out) == 1:
             out["advice"] = "Something changed, but not in a control that can be read. Look at the window."
         elif not out["seen"]:
-            out["advice"] = f"'{self.words}' did not show up within {_EXPECT_S:g} s" + (" (it stood there before, too)" if self.had else "") \
+            out["advice"] = f"'{self.words}' did not show up " + ("before the window closed" if watch.closed else f"within {_EXPECT_S:g} s") + (" (it stood there before, too)" if self.had else "") \
                 + ". The act was done once: look before you do it again." if self.expect else uia.ONLY_IDLE if self.changed else uia._NOT_SEEN
         return out
 
