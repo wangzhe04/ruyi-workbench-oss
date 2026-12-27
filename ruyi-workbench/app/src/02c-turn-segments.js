@@ -348,6 +348,12 @@ function settleHelperSegment(segment, evt) {
   if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
   if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
 }
+// Claude Code answers at once when it has sent an agent into the background: "Async agent launched successfully.", the number of the agent
+// and, further down, the file to watch. An answer can speak of all that, too, and ends with the number of its agent.
+function isAgentReceipt(text) {
+  const said = String(text || ''), agent = said.search(/^[ \t]*(?:agentId|agent_id|taskId|task_id)[ \t]*:/im), file = said.search(/^[ \t]*(?:output_file|outputFile)[ \t]*:/im);
+  return /^\s*(?:async|background|remote) (?:agent|task) (?:launched|started)(?: successfully)?[.!]?[ \t]*(?:\([^\n]*\))?[ \t]*(?:\r?\n|$)/i.test(said) || agent >= 0 && file > agent;
+}
 // How the run of a team goes, from one of its events.
 function noteCrewEvent(segment, evt) {
   if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦

@@ -15,11 +15,11 @@ const HEAD = `// Written by dev-harness/turn-segments-copy.js from app/src/02c-t
 // change it here: change it there and run  node dev-harness/turn-segments-copy.js --write
 `;
 // What the page asks for by name. The others only stand behind these.
-const OFFERED = ['createTurnSegmentBuilder', 'errorSegmentFacts', 'helperSegmentFacts', 'settleHelperSegment', 'noteCrewEvent'];
+const OFFERED = ['createTurnSegmentBuilder', 'errorSegmentFacts', 'helperSegmentFacts', 'settleHelperSegment', 'isAgentReceipt', 'noteCrewEvent'];
 function copyText(source = read(path.join(APP, 'src/02c-turn-segments.js'))) {
   // What stands in the file, piece by piece, and which names each piece declares (one line can declare several constants).
   const parts = [...source.matchAll(/^(?:function (\w+)|const .*?;$)/gms)].map(([line, name]) => ({ text: name ? functionBlock(source, name) : line, names: name ? [name] : line.match(/\b\w+(?= = )/g) }));
-  const wanted = new Set(parts.filter(part => part.names.includes('createTurnSegmentBuilder')));
+  const wanted = new Set(parts.filter(part => OFFERED.includes(part.names[0])));
   for (const user of wanted) for (const part of parts) if (part.names.some(name => new RegExp(`\\b${name}\\b`).test(user.text))) wanted.add(part);   // a set that grows is walked to its end
   return HEAD + parts.filter(part => wanted.has(part)).map(({ text, names }) => (OFFERED.includes(names[0]) ? 'export ' : '') + text).join('\n') + '\n';
 }

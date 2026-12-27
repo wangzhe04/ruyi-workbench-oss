@@ -1,17 +1,14 @@
 // The helpers of a turn. One card for a helper: what it was given, who it is, how it goes, its steps while it works and what it came to.
 // One card for a team: how its run goes, and in it the cards of its helpers. The same two functions draw them while the turn runs and in
 // the thread, from what is stored of a helper and of a run (segments of turn-segments.js: `facts`).
-import { helperSegmentFacts, noteCrewEvent, settleHelperSegment } from './turn-segments.js';
+import { helperSegmentFacts, isAgentReceipt, noteCrewEvent, settleHelperSegment } from './turn-segments.js';
 import { ownCard, personAt } from './turn-folds.js';
 import { stewardShortTitle } from './util.js';
 
 const taskWords = task => stewardShortTitle(String(task || '').replace(/\s+/g, ' '), 40), nameOf = facts => facts.role || taskWords(facts.task).slice(0, 20);
-// Claude Code answers at once when it has sent an agent into the background. That is a receipt, not what the agent came to. The server
-// knows it (04 nativeClaudeAgentResultInfo) and reports no end; in older threads some of them stand as results. Only its beginning counts,
-// and the line with the file to watch: a real answer can speak of background tasks, and ends with the number of the agent.
-const RECEIPT = [/^\s*(?:async|background)\s+(?:agent|task)\b[^\n]{0,160}\b(?:launched|started|running)\b/i, /^\s*(?:the\s+)?(?:agent|task)\b[^\n]{0,160}\bworking in the background\b/i, /(?:^|\n)\s*output_file\s*[:=]/i,
-  /^\s*(?:后台|异步)(?:代理|任务)?[^\n]{0,40}(?:已启动|运行中)/];
-const isNativeClaudeBackgroundAck = ({ driver, status, result }) => driver === 'claude' && status === 'done' && RECEIPT.some(one => one.test(String(result || '')));
+// The receipt of Claude Code for an agent in the background is not what the agent came to. The server knows it and reports no end; in older
+// threads some of them stand as results.
+const isNativeClaudeBackgroundAck = ({ driver, status, result }) => driver === 'claude' && status === 'done' && isAgentReceipt(result);
 
 function createCrewCards({ el, t, wrapPreWithCopy }) {
   const nodeWords = status => { const key = 'workflow.node.status.' + status, words = t(key); return words && !words.includes(key) ? words : String(status); };   // a state that this page does not know stands as it came

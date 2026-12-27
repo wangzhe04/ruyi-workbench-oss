@@ -77,7 +77,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   for (const name of ['work', 'data']) fs.mkdirSync(path.join(root, name));
   Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { PATH: '' });   // no program is looked for and asked its version
   fs.writeFileSync(path.join(root, 'data', 'config.json'), JSON.stringify({ privacyModeV1: 'off', defaultWorkspace: work, autoImportClaudeCodeMcp: false, autoImportMcpServers: false }));
-  const app = loadServerInternals(['createTurnSegmentBuilder', 'SessionExecutionHooks', 'createSession', 'saveSession', 'turnSettlers', 'flushWorkbenchLogs']);
+  const app = loadServerInternals(['createTurnSegmentBuilder', 'nativeClaudeAgentResultInfo', 'SessionExecutionHooks', 'createSession', 'saveSession', 'turnSettlers', 'flushWorkbenchLogs']);
 
   const page = installPage({ lang: 'zh-CN' });
   // The page asks the server every 15 seconds what waits for the person. That must not keep the test process alive.
