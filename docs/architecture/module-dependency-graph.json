@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 200,
-    "providedSymbols": 6172,
-    "requiredSymbols": 6307,
+    "providedSymbols": 6174,
+    "requiredSymbols": 6308,
     "edges": 1414,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2268,6 +2268,7 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
+        "rebuildSessionIndex",
         "reconcileMissionThreads",
         "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
@@ -2359,6 +2360,7 @@
         "sessionIndexMemo",
         "sessionIndexPath",
         "sessionIndexPlainSourceStamp",
+        "sessionIndexRebuild",
         "sessionIndexRebuildScanHook",
         "sessionIndexRebuildsActive",
         "sessionIndexRetireSeq",
@@ -29655,6 +29657,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -63893,6 +63902,7 @@
         "sessionProviderHistoryLength",
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",
+        "sessionTitleOverrides",
         "transitionInterventionState",
         "updateSessionMeta",
         "withLiveChoices",
