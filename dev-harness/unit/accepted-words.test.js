@@ -39,13 +39,15 @@ const stop = id => s.requestSessionExecutionStop(id, s.sessionExecutionSnapshot(
 
 test('stopped while the turn waits for a place: the sentence stands in the thread as stopped, with its files, once', async () => {
   const free = await busy('slow-a'), { id } = await thread('等位的'), file = { id: 'f1', name: '说明.txt', path: path.join(WORK, '说明.txt'), size: 3 }; fs.writeFileSync(file.path, '字');
-  const run = turn(id, '等位时说的', { attachments: [file] });
+  const run = turn(id, '等位时说的', { attachments: [file], sendId: 'first' });
   const waiting = await until(async () => { const got = await read(id); return got.relay?.wait ? got : null; });
-  assert.deepEqual(waiting.accepted, [{ text: '等位时说的', files: ['说明.txt'] }], 'the page can tell that they are its own words');
+  assert.deepEqual(waiting.accepted, [{ text: '等位时说的', files: ['说明.txt'], fileIds: ['f1'] }], 'the page can tell that they are its own words');
+  assert.equal(waiting.sendId, 'first'); assert.equal((await read(id, '?view=transcript')).sendId, 'first');
   assert.deepEqual((await read(id, '?view=live')).accepted, waiting.accepted); assert.deepEqual(waiting.session.messages, []);
   assert.equal(stop(id).queuedStopped, true); await run; await quiet(id);
   assert.deepEqual(await rows(id), [['user', '等位时说的', 1], ['assistant', '', 1, 'stopped']]);
   const kept = await s.loadSession(id); assert.equal(kept.messages[0].attachments[0].name, '说明.txt'); assert.equal(kept.turnSeq, 1);
+  assert.equal(kept.messages[0].sendId, 'first');
   assert.equal(run.events.at(-1).aborted, true); assert.equal((await read(id)).accepted, undefined);
   await free();
   // The next answer knows them, and they can be taken back.
@@ -73,7 +75,7 @@ for (const [engine, step] of [['the provider engine', 'journalRevertNoticesPeek'
 test('words that are only files are kept too, and the model hears of the files', async () => {
   const free = await busy('slow-d'), { id } = await thread('只有文件的'), file = { id: 'f2', name: '表.txt', path: path.join(WORK, '表.txt'), size: 3 }; fs.writeFileSync(file.path, '表');
   const run = turn(id, undefined, { attachments: [file] }), waiting = await until(async () => { const got = await read(id); return got.relay?.wait ? got : null; });
-  assert.deepEqual(waiting?.accepted, [{ text: '', files: ['表.txt'] }], 'the control: it waits'); stop(id); await run; await quiet(id);
+  assert.deepEqual(waiting?.accepted, [{ text: '', files: ['表.txt'], fileIds: ['f2'] }], 'the control: it waits'); stop(id); await run; await quiet(id);
   assert.deepEqual((await s.loadSession(id)).messages.map(m => [m.role, m.content, m.attachments?.[0]?.name]), [['user', '', '表.txt'], ['assistant', '', undefined]]);
   await free(); asked.length = 0; await turn(id, '看一下'); await quiet(id);
   assert.ok(asked.some(said => said.some(text => text.includes('表.txt')) && said.at(-1).includes('看一下')), JSON.stringify(asked).slice(0, 300));

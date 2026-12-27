@@ -2180,7 +2180,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const job = origin && origin.job;   // what a component would really make (04k describe). In memory only, like the question itself: no prompt outlives a restart
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
@@ -2247,7 +2247,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
         settle({ behavior: 'deny', message: 'scheduler authority revoked' });
       }
     }
-  });
+  }));
 }
 
 // What a call to a component would really make is worked out before anybody is asked (04k describe), without starting the component. It takes
@@ -2328,7 +2328,7 @@ function looksLikePlan(text) {
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
 function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
     registerIntervention(sessionId, 'plan', planId, { planSummary: String(markdown || '').slice(0, 500) });
@@ -2357,7 +2357,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
     pendingPlans.set(planId, entry);
-  });
+  }));
 }
 
 // v1.0-S6 (B): provider endpoint FAILOVER (备用端点故障转移). Strict boundary — we switch endpoints ONLY on a
@@ -2379,6 +2379,7 @@ function failoverConnectReason(err) {
   if (!err) return null;
   const code = String((err && err.code) || (err && err.cause && err.cause.code) || '').toUpperCase();
   if (code && FAILOVER_CONNECT_CODES.has(code)) return 'connect';
+  if (/^UND_ERR_(?:HEADERS|BODY)_TIMEOUT$/.test(code)) return null;   // it has the request and is slow (04h patientDispatcher): the same once more takes as long
   const msg = String((err && err.message) || '');
   if (/certificate|tls|ssl|self[- ]signed|handshake|DEPTH_ZERO|UNABLE_TO_VERIFY/i.test(msg)) return 'tls';
   // undici raises a bare "fetch failed" (with the real cause nested) for connect refusals/DNS — treat as connect.
@@ -2387,7 +2388,13 @@ function failoverConnectReason(err) {
 }
 // Session-scoped sticky endpoint memory: provider.id → last base that STREAMED successfully this serve
 // process. Not persisted (in-memory only, per spec). Cleared implicitly on process exit.
-const failoverStickyBase = new Map();
+const failoverStickyBase = Object.assign(new Map(), {
+  // For five minutes after the switch, then the main address is asked again: its fault was mostly a short one, and a backup can be worse (another price, no such model).
+  since: new Map(),
+  get(id) { return Date.now() - this.since.get(id) < 5 * 60000 ? Map.prototype.get.call(this, id) : undefined; },
+  set(id, base) { if (this.get(id) !== base) this.since.set(id, Date.now()); return Map.prototype.set.call(this, id, base); },
+});
+function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '') && failoverStickyBase.delete(id) ? 'refused' : null; }
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
@@ -2593,16 +2600,24 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
-  let buf = '', done = false;
+  let buf = '', done = false, unreadable = false;
   let sawEvent = false, head = '';   // 还没见到任何 data: 行时的原文(封顶),用来认「标错类型的 JSON / 网页」
   // A queue may send only heartbeats for a long time before the first token. They keep
   // the turn alive up to this limit. After the first output only output counts.
   const heartbeatUntil = Date.now() + (Number(process.env.WCW_STREAM_HEARTBEAT_MS) || 20 * 60 * 1000); // env is a test seam
-  let started = false;
+  let started = false, report;
   const progress = () => { started = true; touch(); };
   const wireDecoder = wire.createStreamDecoder({
-    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage, requestModel: body.model,
+    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage: (usage, early) => { report = { usage, early }; }, requestModel: body.model,
   });
+  const finish = () => {
+    const out = wireDecoder.finish();
+    if (report) {
+      const cut = report.early ?? (!done && !wireDecoder.over?.());
+      markUsage(report.usage, cut, cut ? out.toolCalls.map(tc => tc.rawArgs).join('') : '');
+    }
+    return out;
+  };
   // Process ONE decoded SSE event object (already JSON-parsed): raw_line first, then the protocol's event grammar.
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
@@ -2639,6 +2654,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (d === '[DONE]') return true;
       const evt = safeJsonParse(d);
       if (evt && processEvt(evt, d)) return true;
+      if (!evt && !wireDecoder.over?.() && (d.startsWith('{') || /"(?:choices|delta|tool_calls|arguments|partial_json)"\s*:/.test(d))) {
+        // Ignore non-finite counters only if the entire record can be identified as usage alone.
+        const counts = safeJsonParse(d.replace(/:\s*(?:NaN|-?Infinity)\b/g, ':null'));
+        if (!counts?.usage || Object.keys(counts).some(k => !['id', 'object', 'created', 'model', 'system_fingerprint', 'usage', 'choices'].includes(k))
+            || 'choices' in counts && !(Array.isArray(counts.choices) && !counts.choices.length)) unreadable = true;
+      }
     }
     return false;
   };
@@ -2650,8 +2671,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       // 把它并进 message(原错误对象照旧上抛,name / cause / 栈都在):回合的 errorMsg 与 errorClass 才看得出这是掉线。
       // 中止(用户 Stop / 看门狗)原样上抛,09 靠 e.name === 'AbortError' 认它。
       if (e && e.name !== 'AbortError' && e.cause) { try { e.message = providerThrownErrorText(e); } catch { /* 只读 message:保持原样 */ } }
+      const partial = finish();
       if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
-        const partial = wireDecoder.finish();
         if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
           return { ...partial, httpError: e.message, transportError: e.message, transportReason: 'connect', disconnected: true };
         }
@@ -2679,7 +2700,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const j = safeJsonParse(head.trim());   // 整份 JSON 回体,只是 content-type 没标成 json(text/plain 等)
     if (j && typeof j === 'object') return fromJson(j);
   }
-  const out = Object.assign(wireDecoder.finish(), compat);
+  const out = Object.assign(finish(), compat);
   if (out.toolCalls) out.toolCalls = withPlainArgs(out.toolCalls);
   // 截断的流:连接干净地关了,却既没有终止信号([DONE] / responses 的 completed·incomplete·failed / anthropic 的
   // message_stop)也没有 finish_reason —— 上游中途断了。修前半截回答被当作完整的成功回复落盘;现在走 httpError
@@ -2688,6 +2709,12 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
     // 一个字都还没出就断了:与首字节前的断线同一回事,重试不会重放任何内容。
     if (!out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
+  }
+  // What is left may say the opposite. Calls are turned down as incomplete (06x toolArgsRefusal), and the model asks again; words alone end like a cut connection.
+  if (unreadable && !out.httpError) {
+    const calls = (out.toolCalls || []).filter(tc => !tc.serverSide);
+    for (const tc of calls) tc.rawArgs += ' …';
+    if (!calls.length) out.httpError = 'stream ended unexpectedly (a piece of it could not be read)';
   }
   return out;
 }
@@ -2716,8 +2743,8 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
-    const t = String((typeof text === 'string' ? text : text.text) || '');
-    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content;
+    const t = String((typeof text === 'string' ? text : text.text) || ''), queueId = text.queueId;
+    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content, failedAttachmentIds;
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
@@ -2725,13 +2752,13 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
-    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -2766,51 +2793,12 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
 function agentRunDir(sessionId) { return path.join(paths.agentRuns, safeSessionId(sessionId)); }
 function agentRunFile(sessionId, runId) { return path.join(agentRunDir(sessionId), `${safeSessionId(runId)}.json`); }
 // Snapshot identity is anchored to the containing session and filename, never to untrusted JSON.
-// A per-operation owned lease binds digest-cache authentication to the credentials used by its read.
-async function agentRunSnapshotCredential() {
-  const credential = await WorkDataStore.acquireSnapshot();
-  try {
-    const stamp = String(credential.instanceId) + ':' + crypto.createHash('sha256').update(credential.key).digest('hex');
-    return { ...credential, stamp };
-  } catch (error) { await credential.release(); throw error; }
+function agentRunSnapshotStore(sessionId, runId) {
+  return WorkDataStore.createText({ file: () => agentRunFile(sessionId, runId), passReadError: true, writeJson: atomicWriteJson });
 }
-async function agentRunSnapshotStamp() {
-  const credential = await agentRunSnapshotCredential();
-  try { return credential.stamp; }
-  finally { await credential.release(); }
-}
-function agentRunSnapshotStore(sessionId, runId, metadata = {}) {
-  const sid = safeSessionId(sessionId), rid = safeSessionId(runId);
-  const operate = async (method, input) => {
-    let credential;
-    const resolveCredential = () => credential || (credential = agentRunSnapshotCredential().then(value => {
-      metadata.authStamp = value.stamp;
-      return value;
-    }));
-    const store = WorkDataStore.createText({
-      file: () => agentRunFile(sid, rid), purpose: 'task', schema: 1,
-      scopeId: sid, recordId: 'agent-run:' + rid,
-      chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-      keys: { snapshot: async () => {
-        const value = await resolveCredential();
-        return { key: value.key, instanceId: value.instanceId, release: () => {} }; // borrowed from this outer operation
-      }, unlock: async () => (await resolveCredential()).key, instance: async () => (await resolveCredential()).instanceId },
-      enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-      writeJson: atomicWriteJson,
-      validateSealedText: snapshotText => {
-        const run = safeJsonParse(snapshotText, null);
-        return !!run && typeof run === 'object' && !Array.isArray(run)
-          && run.id === rid && run.sessionId === sid && Array.isArray(run.nodes);
-      },
-    });
-    try { return await store[method](input); }
-    finally { if (credential) await credential.then(value => value.release(), () => {}); }
-  };
-  return Object.freeze({ read: () => operate('read'), write: snapshotText => operate('write', snapshotText), filePath: () => agentRunFile(sid, rid) });
-}
-async function readAgentRunSnapshot(sessionId, runId, metadata = {}) {
-  const run = safeJsonParse(await agentRunSnapshotStore(sessionId, runId, metadata).read(), null);
-  if (metadata.strict && (!run || run.id !== runId || run.sessionId !== sessionId || !Array.isArray(run.nodes))) {
+async function readAgentRunSnapshot(sessionId, runId, { strict } = {}) {
+  const run = safeJsonParse(await agentRunSnapshotStore(sessionId, runId).read(), null);
+  if (strict && (!run || run.id !== runId || run.sessionId !== sessionId || !Array.isArray(run.nodes))) {
     throw Object.assign(new Error('agent run snapshot unavailable'), { code: 'agent_run.snapshot_invalid' });
   }
   return run;
@@ -2966,10 +2954,10 @@ async function getAgentRoleLibrary(cwd, config, opts = {}) {
   for (const role of (Array.isArray(config.agentRoleOverrides) ? config.agentRoleOverrides : [])) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'global') : normalizeAgentRole(role, { source: 'global' }));
   }
-  for (const role of await readProjectAgentRoles(cwd)) {
+  for (const role of cwd ? await readProjectAgentRoles(cwd) : []) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'project') : role);
   }
-  const claudeNative = await readClaudeProjectAgentRoles(cwd);
+  const claudeNative = cwd ? await readClaudeProjectAgentRoles(cwd) : [];
   for (const role of claudeNative) if (!merged.has(role.id)) merged.set(role.id, role);
   const parentMode = (opts && opts.parentMode) || (config && config.permissionMode) || 'default';
   return [...merged.values()].filter(Boolean).map(role => annotateAgentRoleEffective(role, parentMode));
@@ -2982,6 +2970,18 @@ async function projectCwdDirectoryFailure(cwd) {
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
 const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
+// 存不下的那几份说出来,一份都不悄悄丢:两个角色算出同一个 id,或者多过 32 个(修前后一个盖掉前一个、第 33 个不见了,页面都说「已保存」)。null = 都存得下。
+function agentRolesRefused(rows, scope) {
+  const names = new Map();
+  for (const raw of rows) {
+    const role = normalizeAgentRole(raw, { source: scope });
+    if (!role) continue;
+    const typed = String(raw.id || raw.name || '').trim(), name = role.label === typed ? typed : `${role.label} (${typed})`;
+    if (names.has(role.id)) return apiFailure('agent_roles.same_id', { one: names.get(role.id), other: name, id: role.id }, `two roles have the same ID "${role.id}": ${names.get(role.id)} and ${name}; nothing was saved`, 400);
+    names.set(role.id, name);
+  }
+  return names.size > 32 ? apiFailure('agent_roles.too_many', { max: 32, count: names.size }, 'at most 32 roles; nothing was saved', 400) : null;
+}
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
   // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
@@ -3302,7 +3302,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
     let lastEventAt = Date.now();
     // Idle watchdog - a wedged CLI must not hang the whole DAG run forever (per-attempt).
-    const watchdog = setInterval(() => { if (!killed && Date.now() - lastEventAt > idleLimitMs) onAbort(); }, 5000);
+    const watchdog = setInterval(() => { if (!killed && AwakeTime.since(lastEventAt) > idleLimitMs) onAbort(); }, 5000);
     child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
     let stdinClosed = false;
     const closeStdin = () => {

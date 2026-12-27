@@ -63,7 +63,7 @@ function installPage(evaluate, work) {
         if(hl.hold) await hl.hold;
         const barred=m=>hl.looking===true||Array.isArray(hl.looking)&&hl.looking.includes(m), look=barred(a.profile||'motion')&&a.action!=='list';
         const page=l=>{ if(there&&hl.awayHas&&!hl.awayHas.includes(a.profile||'motion')) l=[]; return json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:!look&&!there,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{}),...(a.action==='library'&&(a.profile||'motion')==='motion'?{making:hl.making,failed:hl.failed,...(hl.gone?{away:true}:{})}:{}),
-          ...(a.action==='library'&&a.profile==='my-voice'?{making:hl.voiceMaking}:{}),...(look||there?{looking:true}:{}),...(there?{home:there}:{})}); };
+          ...(a.series && hl.series?{series:hl.series}:{}),...(a.action==='library'&&a.profile==='my-voice'?{making:hl.voiceMaking}:{}),...(look||there?{looking:true}:{}),...(there?{home:there}:{})}); };
         // hl.looking: this thread may not use the component (true: any, or their names). hl.homes: earlier folders with works of it, hl.away: a run
         // that is only there, hl.awayHas: the components that have works there. The real answers: hyperlink-page.e2e.js.
         const there=(hl.homes||[]).find(h=>h.id===a.home||hl.away&&a.run===hl.away);
@@ -73,6 +73,14 @@ function installPage(evaluate, work) {
         if(a.action==='works') return json({works:(hl.works||[]).filter(w=>a.runs.includes(w.run))});
         if(a.action==='covers') return json({covers:Object.fromEntries(a.refs.filter(ref=>hl.covers?.[ref]).map(ref=>[ref,{face:a.face,style:a.style,image:hl.covers[ref]}]))});
         if(a.action==='cover'){ (hl.covers||={})[a.ref]='data:image/png;base64,'+a.image; return json({ref:a.ref}); }
+        if(a.action==='select' && hl.series && a.work?.edition){
+          const row=library.find(x=>x.ref===a.ref);
+          if(row.catalog.revision!==a.expectedRevision || a.expectedFiling!==hl.series[0].filing) return json({ok:false},409);
+          hl.series.find(x=>x.ref===a.ref).edits.push({...a.work.edition,at:Date.now()});
+          for (const v of hl.series) v.filing=String(hl.calls.length);
+          row.catalog.revision++;
+          return json({ref:row.ref,catalog:row.catalog});
+        }
         if(a.action==='select' && a.track==='library'){ if(hl.naming) await later(hl.naming,o.signal); const row=all.find(x=>x.ref===a.ref); if(a.putAway) hl.failed=(hl.failed||[]).filter(f=>f.run!==a.run); else { if(a.expectedRevision!==(row.catalog?.revision||0)) return Response.json({ok:false,error:{code:'rlink.conflict',params:{}}},{status:409}); row.catalog={category:'',tags:[],favorite:false,...row.catalog,...a.catalog,revision:a.expectedRevision+1}; if(a.work) row.work={...row.work,...a.work,by:'user'}; const same=new Map(); for(const w of all) if(w.work?.name){ const n=(same.get(w.work.name)||0)+1; same.set(w.work.name,n); w.work={...w.work}; if(n>1) w.work.n=n; else delete w.work.n; } } return json({ref:row?.ref,run:row?.run,catalog:row?.catalog,work:row?.work,scope:'catalog_only'}); }
         if(a.action==='release'){ const j=jobs.find(j=>j.run===a.run); const released=!!j?.holdsGpu; if(j) delete j.holdsGpu; return json({run:a.run,released}); }
         if(a.action==='inspect'){ const receipt=jobs.find(j=>j.run===a.run); return json({receipt,...(there||barred(receipt?.profile)?{looking:true}:{}),...(there?{home:there}:{})}); }

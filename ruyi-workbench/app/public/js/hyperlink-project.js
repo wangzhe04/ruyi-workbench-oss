@@ -40,6 +40,26 @@ function moduleList(section,offered) {
   if (list.childElementCount) section.append(heading(text('module.title')),list);
 }
 
+function shelves(bar,offered,shelf,totals,noMotion,choose) {
+  const list=[...offered.values()].filter(m=>m.id==='motion' && !noMotion() || positive(totals.get(m.id)) || m.id===shelf || m.source==='declared' && m.available && rows(m.halves,4).includes('files'));
+  bar.replaceChildren();
+  bar.hidden=list.length<2;
+  for (const m of list) {
+    const b=button(general.moduleName(m),()=>choose(m.id));
+    b.dataset.module=m.id;
+    b.setAttribute('aria-pressed',String(m.id===shelf));
+    const n=totals.get(m.id);
+    if (positive(n)) b.append(' ',el('span','hl-id',String(n)));
+    bar.append(b);
+  }
+}
+
+function emptySearch(box,filters,search) {
+  const words=filters.query && Object.keys(filters).length===1;
+  box.append(heading(words?text('noResults',{query:filters.query}):text('noMatch')),
+    button(text(words?'clearSearch':'clear'),()=>search({})));
+}
+
 function wordsOf(row,panel) {
   const words=el('span','hl-words');
   words.append(...panel.entry(row));
@@ -62,7 +82,7 @@ export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
   stage.setAttribute('aria-live','off');
-  const folder=el('span','hl-folder',fileBasename(cwd) || t('tool.workspaceFolder')), message=el('span','hl-sub');
+  const folder=el('span','hl-folder',cwd?text('threadFolder',{name:fileBasename(cwd) || cwd}):t('tool.workspaceFolder')), message=el('span','hl-sub');
   folder.title=cwd;
   message.setAttribute('role','status');
   foot.append(folder,message);
@@ -223,19 +243,6 @@ export function mountProject(frame,{run,history=false}={}) {
     box.append(heading(text('noMotion')),note(text('noMotionHelp')),button(text('checkSetup'),()=>draft(text('setupDraft'))));
     return box;
   }
-  function shelves(bar) {
-    const list=[...offered.values()].filter(m=>m.id==='motion' && !noMotion() || positive(totals.get(m.id)) || m.id===shelf || m.source==='declared' && m.available && rows(m.halves,4).includes('files'));
-    bar.replaceChildren();
-    bar.hidden=list.length<2;
-    for (const m of list) {
-      const b=button(general.moduleName(m),()=>{ shelf=m.id; filters={}; shell.pinned=null; showTab('library'); });
-      b.dataset.module=m.id;
-      b.setAttribute('aria-pressed',String(m.id===shelf));
-      const n=totals.get(m.id);
-      if (positive(n)) b.append(' ',el('span','hl-id',String(n)));
-      bar.append(b);
-    }
-  }
   // ---- one page -----------------------------------------------------------------------------------------------------
   async function refresh() {
     if (!current()) return;
@@ -320,7 +327,8 @@ export function mountProject(frame,{run,history=false}={}) {
       box.append(heading(['running','waiting','unasked'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
     } else if (missing) box.append(motionMissing());
     else if (view==='library' && !filterRun && Object.keys(filters).length) {
-      box.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
+      for (const b of section.querySelectorAll('.hl-search [data-clear]')) b.hidden=true;
+      emptySearch(box,filters,search);
     } else {
       const actions=el('div','hl-tools'), motion=view!=='library' || shelf==='motion';
       if (!filterRun && view==='library' && motion && !home.only()) {
@@ -363,7 +371,8 @@ export function mountProject(frame,{run,history=false}={}) {
     above.addEventListener('input',()=>{ editing=true; },{once:true});
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
     const wish={...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)};
-    let data=library?await query('library',wish,signal):await query('list',{offset},signal);
+    let data=library?await query('library',{...wish,series:true},signal):await query('list',{offset},signal);
+    const series=data.series;
     if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
     if (motion && linked && !rows(data.items,limit).some(r=>r?.ref===linked && panel.valid(r))) {
       // A reference on a later page or one no longer available must never
@@ -382,11 +391,11 @@ export function mountProject(frame,{run,history=false}={}) {
     if (offset && offset>=total) { offset=0; return refresh(); }
     if (library && !filterRun && !Object.keys(filters).length) totals.set(id,total);
     // The other modules are looked up after the first page is on screen.
-    const first=!learned;
+    const first=!learned, chooseShelf=next=>{ shelf=next; filters={}; shell.pinned=null; showTab('library'); };
     learn().then(()=>{
       if (signal.aborted || !current()) return;
       fitTabs();
-      if (library) shelves(bar);
+      if (library) shelves(bar,offered,shelf,totals,noMotion,chooseShelf);
       if (editing) return;
       // Nothing moves yet, but another module has results: show those instead of an empty shelf.
       const other=first && motion && !list.length && !filterRun && !Object.keys(filters).length && [...totals].find(([k,n])=>k!=='motion' && positive(n));
@@ -397,14 +406,26 @@ export function mountProject(frame,{run,history=false}={}) {
     const list=rows(data.items,limit).filter(row=>library?panel.valid(row):runId(row?.run));
     resultCount?.(total);
     const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
+    let making;
     if (library && !Object.keys(filters).length) {
       const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?()=>{ if (!editing) refresh(); }:null;
-      mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
+      making=mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
         putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:!!(list.length || awaitFirst),awaitFirst});
     }
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
       return;
+    }
+    if (library && Array.isArray(series) && series.length) {
+      const {mountCollection}=await import('./hyperlink-collection.js');
+      if (signal.aborted) return;
+      const range=linkedRange;
+      linkedRange=null;
+      linked='';
+      return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,
+        active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
+        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount,
+        worksCount:n=>{ totals.set(id,n); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }});
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
     rail.append(sidebar);

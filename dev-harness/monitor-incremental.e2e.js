@@ -54,13 +54,13 @@ ok(/const AGENT_RUN_EVENTS_TAIL_BYTES = 512 \* 1024;/.test(src), 'S 尾窗/整�
 const eventReader = functionBlock(src, 'readAgentRunEvents'), eventWindow = functionBlock(src, 'agentRunEventWindow');
 const eventJournal = functionBlock(src, 'agentRunEventsJournal'), eventParser = functionBlock(src, 'parseEventWindow');
 ok(Boolean(eventReader && eventWindow && eventJournal) && eventReader.includes('runKeyedChain(agentRunEventChains, runId,')
-  && eventReader.includes('.withOperation(async operation =>') && eventJournal.includes('return WorkDataJournals.create(')
-  && eventReader.includes('AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES, operation')
+  && eventJournal.includes('return WorkDataJournals.create(')
+  && eventReader.includes('AGENT_RUN_EVENTS_TAIL_BYTES, AGENT_RUN_EVENTS_TAIL_BYTES)')
   && eventWindow.includes('if (size <= fullBytes) return { text: await fsp.readFile(file, \'utf8\'), droppedHead: false };'),
-  'S 同一真实 journal operation 内小文件整读(便宜恒完整)');
+  'S 同一条写链内小文件整读(便宜恒完整)');
 ok(eventReader.includes('if (!window.droppedHead || minSeq <= floor + 1) return finish(matched);')
-  && eventReader.includes('agentRunEventWindow(sessionId, runId, Infinity, 1, operation)'),
-  'S 尾窗回溯到 afterSeq+1 即完整,否则同 operation 回落全读(冷客户端保正确性)');
+  && eventReader.includes('agentRunEventWindow(sessionId, runId, Infinity, 1)'),
+  'S 尾窗回溯到 afterSeq+1 即完整,否则回落全读(冷客户端保正确性)');
 ok(eventWindow.includes('await readFileTail(file, tailBytes)') && eventWindow.includes("text: buf.toString('utf8', 0, bytesRead), droppedHead: true")
   && eventReader.includes('parseEventWindow(window.text, floor, window.droppedHead)')
   && eventParser.includes('const start = droppedHead ? 1 : 0;'),

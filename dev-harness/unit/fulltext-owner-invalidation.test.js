@@ -49,19 +49,14 @@ test('purge validates every owned file before the first deletion even if the inv
   const deletions=[],owner=ownerWithIO(f,{unlink:async file=>{deletions.push(file);return fs.unlink(file);}});
   await assert.rejects(owner.invalidate('Alias'),{code:'session_fulltext.owned_namespace_changed'});assert.deepEqual(deletions,[]);assert.deepEqual(await fs.readFile(manifestFile),before);assert.equal(await fs.readFile(foreign,'utf8'),'KEEP');
 }));
-for(const kind of ['malformed-json','missing-current-shard','key-authentication'])test('retirement check does not soften '+kind+' while current manifest remains authoritative',()=>withFixture(async f=>{
+for(const kind of ['malformed-json','missing-current-shard'])test('retirement check does not soften '+kind+' while current manifest remains authoritative',()=>withFixture(async f=>{
   await f.put('Stable',[row('stable current guarded needle')]);await f.index.step();
   const directory=path.join(f.sessions,'_fulltext-index-v1','Stable'),manifestFile=path.join(directory,'manifest.json'),before=await fs.readFile(manifestFile,'utf8');
-  const plaintext=kind==='key-authentication'?await f.fx.store.createText({file:()=>manifestFile,purpose:'search-index',schema:1,scopeId:'sessions',recordId:'fulltext-index:Stable:manifest',chunked:true,maxPlaintextBytes:4*1024*1024,keys:f.keys,enabled:async()=>true,writeJson:f.fx.atomicWriteJson}).read():before;
-  const manifest=JSON.parse(plaintext),shard=path.join(directory,manifest.generation+'.0.json');
-  const original=f.host.epoch;let errorCode;
+  const manifest=JSON.parse(before),shard=path.join(directory,manifest.generation+'.0.json');
+  let errorCode;
   if(kind==='missing-current-shard')await fs.unlink(shard);
   if(kind==='malformed-json')await fs.writeFile(shard,'{invalid-json');
-  if(kind==='key-authentication'){
-    const keyFailure=Object.assign(Error('simulated key failure'),{code:'work_data_key.unavailable'});
-    f.host.epoch=async sid=>{const value=await original(sid);f.host.epoch=original;f.keys.unlock=async()=>{throw keyFailure;};return value;};
-  }
   try{await f.index.search('stable current guarded needle');}catch(error){errorCode=error.code;}
-  assert.equal(errorCode,kind==='malformed-json'?'session_fulltext.record_invalid':kind==='key-authentication'?'work_data_key.unavailable':'session_fulltext.shard_invalid');
+  assert.equal(errorCode,kind==='malformed-json'?'session_fulltext.record_invalid':'session_fulltext.shard_invalid');
   assert.equal(await fs.readFile(manifestFile,'utf8'),before);
-},kind==='key-authentication'?{enabled:true}:undefined));
+}));

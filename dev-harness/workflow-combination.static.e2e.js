@@ -25,7 +25,7 @@ async function combined() {
     presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
     configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }), unroutedThreadRoute: () => undefined,
-    sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
+    sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), askTurnFolder: async () => true, folderSilent: () => false, sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
     maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},
@@ -46,7 +46,7 @@ async function combined() {
     },
   });
   Object.assign(box.PrivacyGateway, { enabled: () => false, covers: () => false });
-  const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
+  const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js'), governance = read('10-context-governance.js');
   Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')
     + '\nconst SecondFolderHooks = {};\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + constBlock(store,'isNetworkPlace') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
@@ -56,7 +56,7 @@ async function combined() {
     + '\n' + ['sessionTodosSignature', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch'].map(n => functionBlock(store, n)).join('\n')
     + '\n' + constBlock(read('06i-steward-core.js'), 'STEWARD_PERMISSION_RANK') + '\n' + functionBlock(read('06i-steward-core.js'), 'stewardPermissionRank')
     + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerPermissionModeFor') + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerTurnOutcome')
-    + '\n' + functionBlock(read('10-context-governance.js'), 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;\n' + read('10b-turn-end.js');
+    + '\n' + functionBlock(governance, 'checkTurnTarget') + '\n' + functionBlock(governance, 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;\n' + read('10b-turn-end.js');
   vm.runInNewContext(code, box, { timeout: 1000 });
   return { f, box, order, engineOwners, publications, authorities, setBefore: fn => { beforeEngine = fn; }, setAdmission: fn => { admission = fn; } };
 }

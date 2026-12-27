@@ -158,9 +158,7 @@ function stewardBasisOf(args, extra) {
 }
 
 function stewardDecisionJournal() {
-  return WorkDataJournals.create({ file: stewardDecisionsPath, context: { sessionId: 'steward', kind: 'steward-decisions' },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true), writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && !Array.isArray(row) && !!row.tool; } });
+  return WorkDataJournals.create({ file: stewardDecisionsPath });
 }
 function stewardPreflightDecision() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().preflight());
@@ -181,17 +179,17 @@ function stewardAppendDecision(row) {
     pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
   ActivityHooks.stewardDid(record);
-  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
+  stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(async () => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
-    await journal.preflight(operation);
+    await journal.preflight();
     const seq = stewardDecisionSeq + 1, line = JSON.stringify({ ...record, seq });
     await journal.append([line], async () => {
       await fsp.mkdir(stewardDir(), { recursive: true });
       await repairMissionChangeTornTail(file);
       await fsp.appendFile(file, line + '\n', 'utf8');
-    }, operation);
+    });
     stewardDecisionSeq = seq; record.seq = seq;
-  })).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
+  }).catch(error => { try { logEvent({ kind: 'steward_decision_append_failed', code: String(error && error.code || 'io') }); } catch { /* diagnostic only */ } }); // 记账失败绝不回滚已经做完的动作(与 usage ledger 同款 fire-and-forget 纪律)
   return record;
 }
 
@@ -225,8 +223,8 @@ function stewardMaskDecisionArgs(value, depth = 0) {
 
 async function stewardReadDecisionsText() {
   const next = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().readWindow(
-    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES, null, false,
-    () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES)));
+    STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES,
+    { read: () => readPlainTail(stewardDecisionsPath(), STEWARD_DECISIONS_FULL_READ_BYTES, STEWARD_DECISIONS_TAIL_BYTES) }));
   stewardDecisionChain = next.catch(() => {}); return next;
 }
 
@@ -359,7 +357,7 @@ function stewardMemoryScopeLabel(scope, config) {
 
 // ── 管家记忆存储(§4)────────────────────────────────────────────────────────────────────
 const stewardMemoryPath = () => path.join(stewardDir(), STEWARD_MEMORY_FILE);
-// M3-2d: 管家记忆接整文件适配器（purpose=memory / scope=global）。读-改-写链上，解不开必须冒泡：
+// 读-改-写链上，读不出来的（密文）必须冒泡：
 // 否则 mutator 会在空库上跑完再把空库写回，把已有记忆盖掉。
 const stewardMemoryStore = WorkDataStore.createJson({
   id: 'steward-memory',
@@ -370,11 +368,7 @@ const stewardMemoryStore = WorkDataStore.createJson({
   validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
   // 坏文件先原样另存一份:下一次写回会把它盖掉,那是用户的记忆,不能连底都没有。存不下来就当读失败(写的一边不许覆盖)。
   quarantine: keepDamagedCopy,
-  purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 // 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
 // 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
 async function stewardPanelGate(req) {
