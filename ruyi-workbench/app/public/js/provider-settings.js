@@ -1998,7 +1998,7 @@ const INSTANT_SETTINGS = Object.freeze([
 async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { if (field.refusedKey) toast(t(field.refusedKey), 'err'); refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
-  if (saved && field.key === 'theme') applyTheme(stored); if (saved && field.key === 'useClaudeCode') fillMainEngineSelects(), void refreshStatus().then(() => showClaudeLeftBehind({ t, api, toast, config: () => state.config, errText: apiErrText }));   // the server looks for the program now
+  if (saved && field.key === 'theme') applyTheme(stored); if (saved && field.key === 'useClaudeCode') void refreshStatus().then(() => showClaudeLeftBehind({ t, api, toast, config: () => state.config, errText: apiErrText }));   // the server looks for the program now
   refreshSettingsCatalog(); if (saved && ['allowCommandTools', 'allowDesktopTools'].includes(field.key)) void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });
   return saved;
 }
@@ -2946,8 +2946,9 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     globalThis.addEventListener('ruyi:settings-refresh', () => {
       void refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'));
     });
-    globalThis.addEventListener('i18n:change', () => {
-      if (typeof document !== 'undefined' && document.querySelector('.setcat-section') && state.config) refreshSettingsCatalog();
+    globalThis.addEventListener('i18n:change', event => {
+      // config.written can arrive before the save reply or come from another window.
+      if (typeof document !== 'undefined' && document.querySelector('.setcat-section') && state.config) { refreshSettingsCatalog(); if (event.detail?.claudeCodeChanged) fillMainEngineSelects(); }
     });
   } catch { /* 无 window（单测）时不挂 */ }
 

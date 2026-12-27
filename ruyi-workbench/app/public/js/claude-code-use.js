@@ -48,7 +48,7 @@ export function showClaudeCode(shown) {
   if (!root() || claudeCodeHidden() === !shown) return;
   if (shown) root().removeAttribute('data-claude-code'); else root().setAttribute('data-claude-code', 'off');
   setWording(shown ? null : PLAIN_WORDS, 'claude'); applyTranslations();
-  globalThis.dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: getLocale(), changed: false } }));   // whoever has written those sentences writes them again
+  globalThis.dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: getLocale(), changed: false, claudeCodeChanged: true } }));   // whoever has written those sentences writes them again
 }
 
 // Under the switch: is the program there? Looked for when the switch is turned on (the server forgets what it knew, 06k).
