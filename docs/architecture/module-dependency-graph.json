@@ -5,7 +5,7 @@
   "summary": {
     "modules": 200,
     "providedSymbols": 6172,
-    "requiredSymbols": 6305,
+    "requiredSymbols": 6306,
     "edges": 1414,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -45046,6 +45046,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -60995,6 +61002,7 @@
         "bridgedReadPathGate",
         "cliWriteTarget",
         "existsExecutableAsync",
+        "nativeWriteAlwaysAsks",
         "normalizeCwd"
       ],
       "direction": "backward"

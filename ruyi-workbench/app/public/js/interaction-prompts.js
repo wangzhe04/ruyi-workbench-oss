@@ -61,6 +61,24 @@ function appendLasting(body, sessBox, id) {
   sessBox.setAttribute('aria-describedby', lasting.id);
   body.appendChild(lasting);
 }
+function appendConsentOptions(body, item, job, canAlways) {
+  if (!consentLasts(item.payload)) return () => ({});
+  const option = (cls, label) => {
+    const wrap = el('label', cls), box = document.createElement('input');
+    box.type = 'checkbox';
+    wrap.append(box, document.createTextNode(' ' + label));
+    body.appendChild(wrap);
+    return box;
+  };
+  const thread = option('check', t('permission.allowSession'));
+  if (job) appendLasting(body, thread, item.id);
+  const always = canAlways(item) ? option('check perm-persist', t('permission.allowPersistent')) : null;
+  if (always) {
+    always.addEventListener('change', () => { if (always.checked) thread.checked = true; });
+    thread.addEventListener('change', () => { if (!thread.checked) always.checked = false; });
+  }
+  return () => ({ thread: thread.checked || always?.checked, always: always?.checked });
+}
 
 // 32 号文 §4（M2-a）：模态原语搬进叶子 js/modal.js，3.0 管家壳的危险操作确认（js/confirm-panel.js）
 // 与这里共用同一份。本域保留 2.0 自己的调用形状（title/body/foot/onCancel），实现只此一处。
@@ -90,7 +108,7 @@ export function createInteractionPromptsDomain({
 const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId], otherChecked, otherText, text } }
 // 3.5 新界面：同一条队列，画法和位置换成 ask-seats.js（对话末尾、框上面的卡片、管家右栏）。旧界面照旧走下面两个 render*。
 const seats = createAskSeats({
-  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways: item => Object.hasOwn(TOOL_VERB_MAP, item.payload.toolName), queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
+  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways, queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
   describe: item => describePermission(item), toolName: name => humanizeToolName(name), title: item => sessionTitleOf(item.sessionId) || item.title || '', folder: item => threadFolderOf(item.sessionId), attending: () => viewingTracker.attending(),
   decide: (item, behavior, extra) => tell(item.id, behavior, extra), pending: (sid, payload) => pendingGrant(sid, payload),
   lasting: (item, { thread, always }) => lastingYes(item, thread, always),
@@ -112,9 +130,13 @@ const promptQueue = createPromptQueue({
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
   allowToolForThread: async (sessionId, tool, payloads) => {
     const keep = !isToolProxy(tool);   // 代叫的只放行眼前这几条
-    if (keep) payloads.forEach(p => sessionAllowAdd(sessionId, p));
-    const results = await Promise.all(payloads.map(async p => ({ id: String(p.requestId || ''), ok: await decide(p.requestId, 'allow', keep ? { scope: 'session' } : undefined) })));
-    return results.filter(r => r.ok).map(r => r.id);
+    const results = await Promise.all(payloads.map(async p => {
+      const current = keep && pendingGrant(sessionId, p);
+      const got = await tell(p.requestId, 'allow', keep ? { scope: 'session' } : undefined);
+      if (got === 'told' && current && current()) sessionAllowAdd(sessionId, p);
+      return got && String(p.requestId);
+    }));
+    return results.filter(Boolean);
   },
 });
 shownQuestions(promptQueue); setTimeout(() => promptQueue.start(), 1500);   // 首拍对账：刷新前就挂着的、别的页面发起的申请
@@ -387,6 +409,10 @@ async function tell(requestId, behavior, extra, quiet = false) {
     return '';
   }
 }
+// CLI 请求也可能用原生工具名，但不会读取原生工具的永久规则。
+function canAlways({ payload }) {
+  return payload.canPersist !== false && Object.hasOwn(TOOL_VERB_MAP, payload.toolName);
+}
 // 点了「允许」、又勾了「不再问我」：记下这条线程的同意，排着的同一工具一并放行；勾了「以后都」的，存一条规则。
 async function lastingYes(item, thread, always) {
   const sid = item.sessionId, tool = item.payload.toolName || 'unknown';
@@ -399,7 +425,7 @@ async function lastingYes(item, thread, always) {
       void decide(queued.id, 'allow', { scope: 'session', standing: true, consent: 'thread' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
     }
   }
-  if (always) {
+  if (always && canAlways(item)) {
     // Persist a read/edit allow rule. normalizeConfig will drop it server-side if the tier disqualifies
     // it, so this is safe even if the tier badge and the server disagree. 真存下了才说「以后都允许」。
     // 本页以为早就记着(had)、存完却没有：别的窗口刚把它撤回了,撤回的作数(util.js rebaseSettings)。这一勾没有存下,要说出来。
@@ -487,26 +513,7 @@ function renderPermissionModal(item, ctx) {
   tech.appendChild(el('div', 's-title perm-rawname', tool));
   appendTechArgs(tech, { job, input: evt.input, preStyle });
   body.appendChild(tech);
-  // "本次线程自动允许" 与 "永久" 两个勾选都只给 read/edit 档(与收件坞「都允许」、永久规则同一条线)。
-  // 执行档(命令/脚本/桌面)不给:按工具名放行等于这条线程里之后任何【不同】的命令都静默执行。
-  const sessBox = document.createElement('input'); sessBox.type = 'checkbox';
-  let permBox = null;
-  // A persistent grant on a proxy would include unrelated targets of the same tier.
-  // Neither does one yes to a web request that carries data answer for the next one.
-  if (consentLasts(evt)) {
-    const sessWrap = el('label', 'check');
-    sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
-    body.appendChild(sessWrap);
-    if (job) appendLasting(body, sessBox, item.id);
-    // Only native rules survive normalization. A CLI bridge can ask under the same name without applying them.
-    if (evt.canPersist !== false && Object.hasOwn(TOOL_VERB_MAP, tool)) {
-      const permWrap = el('label', 'check perm-persist');
-      permBox = document.createElement('input'); permBox.type = 'checkbox';
-      permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
-      body.appendChild(permWrap);
-      permBox.addEventListener('change', () => { if (permBox.checked) sessBox.checked = true; });
-    }
-  }
+  const consent = appendConsentOptions(body, item, job, canAlways);
 
   const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';
   const deny = el('button', 'danger', t('permission.deny'));
@@ -537,7 +544,9 @@ function renderPermissionModal(item, ctx) {
   deny.onclick = event => { if (press.accepts(item.id, event)) void submit('deny', { message: t('permission.request.denied') }); };
   allow.onclick = async event => {
     if (!press.accepts(item.id, event)) return;
-    if (await submit('allow', sessBox.checked ? { scope: 'session' } : undefined)) await lastingYes(item, sessBox.checked, Boolean(permBox && permBox.checked));
+    const { thread, always } = consent();
+    const current = thread && pendingGrant(sid, evt);
+    if (await submit('allow', thread ? { scope: 'session' } : undefined) && current && current()) await lastingYes(item, thread, always);
   };
   return modal;
 }

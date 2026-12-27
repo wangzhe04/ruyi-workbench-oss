@@ -1898,15 +1898,15 @@ function pendingInterventionRefs(index, onlySession) {
 }
 // 一条待决的对外形状(字段与次序与修前逐字相同);实时字段每次现算。
 function pendingInterventionItem(slice, iv) {
-  const sessionId = slice.sessionId;
+  const sessionId = slice.sessionId, permission = iv.type === 'permission' ? pendingPermissions.get(String(iv.id)) : null;
   return {
     id: iv.id, type: iv.type || '', sessionId, missionId: slice.missionId || sessionId,
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' && pendingPermissions.get(String(iv.id))?.canPersist === false ? { canPersist: false } : {}),
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
+    ...(permission?.canPersist === false ? { canPersist: false } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
@@ -1916,7 +1916,7 @@ function pendingInterventionItem(slice, iv) {
     replanSummary: iv.type === 'replan' ? String(iv.summary || '') : '',
     replanTriggerType: iv.type === 'replan' ? String(iv.triggerType || '') : '',
     replanNodeId: iv.type === 'replan' ? String(iv.nodeId || '') : '',
-    deliverable: iv.type === 'permission' ? pendingPermissions.has(String(iv.id))
+    deliverable: iv.type === 'permission' ? Boolean(permission)
       : iv.type === 'question' ? pendingQuestions.has(String(iv.id))
         : iv.type === 'plan' ? pendingPlans.has(String(iv.id))
           : iv.type === 'pool' ? activeAgentRuns.has(String(iv.runId || ''))
@@ -1924,8 +1924,7 @@ function pendingInterventionItem(slice, iv) {
     live: activeChildren.has(sessionId), // 决策可送达性提示:活回合在,决策才能立刻被消费
     // 135(工作台「等你处理」队列的倒计时):内存登记簿里的截止时刻(ms)。权限的超时即自动拒绝、
     // 存档暂停会把它延长,提问靠心跳续期 —— 都只有这张登记簿知道真值,前端不自己猜。取不到为 0。
-    deadlineAt: Math.max(0, Number((iv.type === 'permission' ? pendingPermissions.get(String(iv.id))
-      : iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : null)?.deadlineAt) || 0),
+    deadlineAt: Math.max(0, Number((iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : permission)?.deadlineAt) || 0),
   };
 }
 
