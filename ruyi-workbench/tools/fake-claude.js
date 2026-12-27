@@ -118,6 +118,7 @@ function build(scenario) {
 
 function scenarioFromEnvAndPrompt(prompt) {
   let scenario = process.env.WCW_FAKE_SCENARIO || 'happy';
+  if (process.env.WCW_FAKE_SCENARIO_FIXED === '1') return scenario;   // "task" holds "ask": the prompt of a helper would start the scene that waits a minute for an answer
   for (const k of ['thinking', 'tools', 'error', 'ask', 'agents', 'agents-background', 'steer', 'cachehit', 'cacheheavy', 'stderrflood']) if (prompt.includes(k)) scenario = k;
   return scenario;
 }

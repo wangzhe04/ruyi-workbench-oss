@@ -11,11 +11,12 @@ fs.mkdirSync(HOME, { recursive: true });
 process.env.RUYI_HOME = HOME; // 必须在 require 前:paths.memory 在模块加载时定型
 
 const {
-  saveMemory, saveSession, loadMemoryRegistry, listMemoryRelations,
+  saveMemory, saveSession, loadMemoryRegistry, readMemoryRelations,
   proposeMemoryRelation, confirmMemoryRelation,
   proposeMemoryRelationTool, proposeMemoryRevision, proposeMemoryRelationRevoke,
   applyMemoryRelationProposal,
-} = require('../ruyi-workbench/app/server.js');
+} = require('./lib/server-internals').loadServerInternals(['saveMemory', 'saveSession', 'loadMemoryRegistry', 'readMemoryRelations', 'proposeMemoryRelation', 'confirmMemoryRelation',
+  'proposeMemoryRelationTool', 'proposeMemoryRevision', 'proposeMemoryRelationRevoke', 'applyMemoryRelationProposal']);
 
 let failures = 0;
 const ok = (v, label) => { if (v) console.log('PASS ' + label); else { failures++; console.error('FAIL ' + label); } };
@@ -57,8 +58,8 @@ const readBody = async (cwd, id) => {
 
   const applyRp = await applyMemoryRelationProposal(SID, rp.proposalId, PROJ);
   ok(applyRp.ok, 'apply relation_propose 成功');
-  const rels = await listMemoryRelations(PROJ, 'project', { includePending: false });
-  ok(rels.confirmed.some(r => r.from === id1 && r.to === id2 && r.type === 'supports'), 'relation_propose: confirmed 边已写入(跳过 pending)');
+  const rels = await readMemoryRelations('project', PROJ);
+  ok(rels.filter(r => r.confirmed === true).some(r => r.from === id1 && r.to === id2 && r.type === 'supports'), 'relation_propose: confirmed 边已写入(跳过 pending)');
 
   // ── 2. memory_revise ──
   const rv = await proposeMemoryRevision({ id: id2, scope: 'project', body: '记忆 M2 修订后', reason: '内容过时' }, await savedCtx(PROJ, 4));
@@ -91,8 +92,8 @@ const readBody = async (cwd, id) => {
 
   const applyRevoke = await applyMemoryRelationProposal(SID, rvEdge.proposalId, PROJ);
   ok(applyRevoke.ok, 'apply relation_revoke 成功');
-  const afterDelete = await listMemoryRelations(PROJ, 'project', { includePending: true });
-  ok(!afterDelete.relations.some(r => r.id === edgeId), 'relation_revoke: 边已删除');
+  const afterDelete = await readMemoryRelations('project', PROJ);
+  ok(!afterDelete.some(r => r.id === edgeId), 'relation_revoke: 边已删除');
 
   // ── 4. 非关系/维护 kind 拒绝 apply ──
   const badApply = await applyMemoryRelationProposal(SID, 'proposal-nonexistent', PROJ);
