@@ -22,6 +22,7 @@ _EXPECT_S = 2.0             # so long the expected words may take
 _AGAIN_S = 0.25             # how often the list of a program that draws itself is read while nothing was seen
 _EYES = 40
 _CHANGED, _NEW, _GONE, _CHOICE = 12, 30, 8, 25      # lines of an answer
+_offers = {}                # for each window the list of the last answer that asked for a choice (uia_rows.Offer)
 
 
 def _windows():
@@ -72,6 +73,7 @@ class _Step(uia.Look):
         self.sheet = self.row = self.control = self.act = None
         self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
         self.looked, self.read_at, self.noticed, self.effects = [], 0.0, 0, set()      # effects: the keys of those that changed, and not by themselves
+        self.offer, self.chosen = None, False      # chosen: by its number in the last answer
         if self.expect:
             self.done, self.limit = self._there, _EXPECT_S
 
@@ -94,23 +96,26 @@ class _Step(uia.Look):
             return False
         if not row.handle and time.monotonic() - self.sheet.at > uia_rows.MOMENT_S:      # a line of a list: nobody tells when there are others
             return False
+        before = row.name
         try:
-            before = row.look()
-        except uia_rows.Gone:
+            row.state = uia_rows.state(row.element)
+        except Exception:  # noqa: BLE001 — gone, or it does not answer
             return False
-        return not before or before[0] == row.name
+        return row.name == before
 
     def _sure(self, row):
         """The name begins with the words that were given, or it was chosen in another way. "Save" is not to press "Don't Save"."""
         start = lambda text: re.sub(r"^\W+", "", text).casefold()  # noqa: E731
-        return self.nth is not None or bool(self.ident) or self.action == "focus" or start(row.name).startswith(start(self.name))
+        return self.chosen or bool(self.ident) or self.action == "focus" or start(row.name).startswith(start(self.name))
 
     def find(self):
         """None, or the refusal. The control is looked at right before it is used; if it is not what the kept list says, everything is read again."""
         for fresh in (False, True):
             self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None and self._kept_order())
             rows = self._match()
-            at = 0 if self.nth is None and len(rows) == 1 else -1 if self.nth is None else int(self.nth)
+            offer = _offers.get(self.window) if self.nth is not None else None
+            self.chosen = bool(offer and offer.stands(self.sheet, rows))
+            at = (int(self.nth) if self.nth < _CHOICE else -1) if self.chosen else 0 if len(rows) == 1 and not offer and not self.nth else -1
             if 0 <= at < len(rows) and (new or self._known(rows[at])):
                 self.row = rows[at]
                 break
@@ -125,7 +130,7 @@ class _Step(uia.Look):
             return self._no_field()
         if not self.row.usable:
             return {"error": f"{uia_rows.said(self.row)}: it is there but switched off now; nothing was done"}
-        self.control = uia.control_of(self.row.element)
+        self.meant, self.control = uia_rows.meant(self.row, self.sheet), uia.control_of(self.row.element)
         self.begin = lambda: None      # it is all there
         self.apart, near = self.row.handle, list(self.sheet.rows.values())
         if self.sheet.plain:      # Windows itself says what changes there
@@ -138,18 +143,37 @@ class _Step(uia.Look):
         self.had = {row.key: row.state for row in self.sheet.rows.values() if self._says(row)} if self.expect else {}
         return None
 
+    def home(self):
+        return front.WINDOWS.around(self.row.holder or self.window)
+
+    def sure(self):
+        if not front.WINDOWS.exists(self.window):
+            raise uia.Refused("the window is not there any more; nothing was done")
+        if not front.WINDOWS.enabled(self.window):
+            raise uia.Refused("a dialog holds this window now: nothing can be done in it until that one is answered. Nothing was done.")
+        super().sure()
+
+    def _listed(self, rows):
+        """The controls to choose from, with the numbers that the next call can use."""
+        self.offer = uia_rows.Offer(self.sheet, rows)
+        count = self.sheet.lines()
+        in_line = lambda row: row.line and row.line is not row and next((f" (in: {uia_rows.short(words, 40)})" for _, words in uia_rows.line_of(row, count) if words != row.name), "") or ""  # noqa: E731
+        return [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") + in_line(row) for at, row in enumerate(rows[:_CHOICE])]
+
     def _kept_order(self):
         """A number counts in the order of a list that was read in one go."""
         kept = uia_rows._kept.get(self.window)
         return bool(kept and (kept.patched or not kept.plain))
 
     def _refuse(self, rows):
-        lines = [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") for at, row in enumerate(rows[:_CHOICE])]
-        if rows and self.nth is not None:
-            return {"error": f"nth={self.nth} out of range (0..{len(rows) - 1}); nothing was done", "candidates": lines}
         if rows:
-            many = f"{len(rows)} controls match" if len(rows) > 1 else "these words are only a part in the middle of a name"
-            return {"error": f"{many}; nothing was done. Give the whole name, automation_id or control_type, or choose with nth.", "candidates": lines}
+            old = self.nth is not None and _offers.get(self.window)
+            if self.chosen:
+                return {"error": f"nth={self.nth} out of range (0..{min(len(rows), _CHOICE) - 1}); nothing was done", "candidates": self._listed(rows)}
+            many = "these are not the controls that the last answer listed" if old else "nth counts in the list of an answer, and there was none before" if self.nth is not None \
+                else f"{len(rows)} controls match" if len(rows) > 1 else "these words are only a part in the middle of a name"
+            return {"error": f"{many}; nothing was done. " + ("Choose from this one." if self.nth is not None else "Give the whole name, automation_id or control_type, or choose with nth."),
+                    "candidates": self._listed(rows)}
         there = uia_rows.worth(self.sheet.rows.values())
         out = {"error": "no control matched; nothing was done", "controls": [uia_rows.said(row) for row in there[:_CHOICE]]}
         if len(there) > _CHOICE:
@@ -164,7 +188,7 @@ class _Step(uia.Look):
         fields = self._match()      # counted as the next call counts them
         return {"error": f"{words}: only these words match and no field has them as its name; nothing was done. Choose the field with "
                          "control_type='Edit' and nth, or with its automation_id.",
-                "fields": [f"{at}: {uia_rows.said(row)}" + (f" #{row.ident}" if row.name and row.ident else "") for at, row in enumerate(fields[:_CHOICE])]}
+                "fields": self._listed(fields)}
 
     # ── the way to act ──
     def way(self):
@@ -356,8 +380,14 @@ def ui_step(name: str | None = None, control_type: str | None = None, automation
     step, where = _Step(handle, name, control_type, automation_id, nth, action, expect), uia_rows.short(front.WINDOWS.title(handle), front.TITLE)
     refused = uia._run_bounded(step.find, uia._READ_TIMEOUT_S)
     if refused is uia._TIMEOUT_SENTINEL:
+        uia_rows.forget(handle)      # a thread that nobody waits for may still be at work on it
         return {"error": f"reading the controls took longer than {uia._READ_TIMEOUT_S} s; nothing was done. The window may not respond.", "window": where}
     if refused:
+        if step.offer:
+            _offers.pop(handle, None)
+            _offers[handle] = step.offer
+            if len(_offers) > 8:
+                del _offers[next(iter(_offers))]
         return {**refused, "window": where}
     act, control = uia._run_bounded(step.way, uia._READ_TIMEOUT_S), uia_rows.said(step.row, value=False)
     if act is uia._TIMEOUT_SENTINEL:      # what pressing means for it is not known, and it was not always asked to be pressed

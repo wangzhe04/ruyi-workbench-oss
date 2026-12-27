@@ -1,6 +1,7 @@
 """An invented program with a window of controls, which answers when it likes. It takes the place of the accessibility interface and of what
 Windows says about its windows, so no window is opened and nothing on the desktop is read. Not a test itself."""
 
+import sys
 import threading
 import time
 import types
@@ -92,7 +93,18 @@ class Control:
         return Value()
 
     def SetFocus(self):  # noqa: N802
+        self.program.focus, self.program.desk.keyboard = self, self.NativeWindowHandle
         return True
+
+    def SendKeys(self, text, interval=0.01, waitTime=0.5):  # noqa: N802,N803
+        self.SetFocus()
+        uia.auto.SendKeys(text, 0, 0)
+
+    def GetParentControl(self):  # noqa: N802
+        return next((one for one in [*self.program.all(), *(c for top in self.program.others.values() if isinstance(top, Control) for c in self.program.all(top))] if self in one.kids), None)
+
+    def GetRuntimeId(self):  # noqa: N802
+        return [42, self.handle]
 
 
 class Read:
@@ -145,7 +157,15 @@ class Program:
         self.agree = Control(self, "CheckBox", "I agree", "204", ticked=0, press=lambda: self.later(self.delay, self.tick))
         self.root = Control(self, "Window", "Document1 - Word", children=[self.field, self.save, self.idle, self.agree, self.status])
         self.root.NativeWindowHandle = self.root.handle = self.window
-        self.count = 0
+        self.count, self.desk.around = 0, self.around
+        self.focus, self.hit = None, "the last one"      # the control that has the keyboard, and the one that the program shows at any place (None: it does not say)
+
+    def around(self, handle):
+        """The window in which a control with a handle of its own stands."""
+        return next((top for top, start in ((self.window, self.root), *self.others.items()) if isinstance(start, Control) and any(one.handle == handle for one in self.all(start))), handle)
+
+    def at_point(self, x, y):
+        return [one for one in self.all() if one.BoundingRectangle.right > x][-1] if self.hit == "the last one" else self.hit
 
     def saved(self):
         self.count += 1
@@ -225,12 +245,18 @@ class Program:
     def __enter__(self):
         self.old = uia._AVAILABLE, uia._root, getattr(uia, "control_of", None), changes and changes.WINDOWS, uia_rows and uia_rows.client
         uia._AVAILABLE, uia._root, uia.control_of = True, lambda title: self.root, lambda element: element.control
+        self.library = [(name, getattr(uia, name)) for name in ("at_point", "focused", "same") if hasattr(uia, name)]
+        uia.at_point, uia.focused, uia.same = self.at_point, lambda: self.focus, lambda one, other: one is other
         if changes:
             changes.WINDOWS, uia_rows.client = self, lambda: types.SimpleNamespace(IUIAutomation=self)
             uia_rows._kept.clear()
+            for module in (uia, sys.modules.get("ai_computer_control.tools.ui_step")):
+                getattr(module, "_offers", {}).clear()
         return self
 
     def __exit__(self, *_):
         uia._AVAILABLE, uia._root, uia.control_of = self.old[:3]
+        for name, what in self.library:
+            setattr(uia, name, what)
         if changes:
             changes.WINDOWS, uia_rows.client = self.old[3:]

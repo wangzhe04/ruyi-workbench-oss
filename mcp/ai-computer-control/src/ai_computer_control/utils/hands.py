@@ -122,7 +122,32 @@ class Stopped(BaseException):
         self.why, self.more = why, {}      # `more`: what the answer has to say besides, for example that a picture in the clipboard is gone
 
 
+class NotSent(Exception):
+    """Windows has not taken an event."""
+
+
+class Late(BaseException):
+    """Nobody waits for this any more: the call has answered, or this part of it was given up. Like Stopped no Exception on purpose, so that nobody
+    on the way out tries another way."""
+
+
+class Term:
+    """How long something may still be changed: as long as somebody waits for it. A tool call is one, and each part of it that has a limit of its own.
+    It goes with the threads that work for it, as they take over the context. `begun`: something was sent or done."""
+    __slots__ = ("outer", "over", "begun")
+
+    def __init__(self):
+        self.outer, self.over, self.begun = _TERM.get(), False, False
+
+    def chain(self):
+        term = self
+        while term:
+            yield term
+            term = term.outer
+
+
 _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", default=None)
+_TERM: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_term", default=None)
 
 
 class Board:
@@ -495,6 +520,37 @@ class Hands:
         if self._stopped:
             raise Stopped(self._stopped)
 
+    # ── The last word before anything is changed ──────────────────────────────────────────────────────────────────────
+    def wanted(self):
+        """Raises when the person has stopped Ruyi since this call began, also when they have allowed it again meanwhile, and when nobody waits for
+        this any more: a window that did not answer in time wakes up, and a worker that was given up goes on where it was."""
+        self.check()
+        if self.stops != self._began():
+            raise Stopped("key")
+        if _TERM.get() and any(term.over for term in _TERM.get().chain()):
+            raise Late
+
+    def act(self):
+        """Right before each change. After give_up() has returned, nothing gets past this place."""
+        with self._lock:
+            self.wanted()
+            for term in _TERM.get().chain() if _TERM.get() else ():
+                term.begun = True
+
+    @staticmethod
+    def within(term, work, *args, **more):
+        """Does it, and what it starts, within this term."""
+        _TERM.set(term)
+        return work(*args, **more)
+
+    def give_up(self, term, held):
+        """Nobody waits for it any more. What it holds down is released, except `held`, what was down before. Returns whether anything was done."""
+        with self._lock:
+            if not term.over:
+                term.over = True
+                self._release(held)
+        return term.begun
+
     # ── The time in which Ruyi has its hands on the desktop ───────────────────────────────────────────────────────────
     def begin(self):
         """Returns when the stop key works, or when it is known that it cannot."""
@@ -639,8 +695,9 @@ class Hands:
             self._wait_for_fingers()
             self._look_where(vk)
         with self._lock:
-            self.check()
-            self.windows.key(vk, scan, flags)
+            self.act()
+            if self.windows.key(vk, scan, flags) is False:
+                raise NotSent("Windows did not take the key, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
             if up:
                 self._held.pop(name, None)
@@ -652,8 +709,9 @@ class Hands:
         if flags & ~0xC001:   # more than a move
             self._wait_for_fingers()
         with self._lock:
-            self.check()
-            self.windows.mouse(flags, dx, dy, data)
+            self.act()
+            if self.windows.mouse(flags, dx, dy, data) is False:
+                raise NotSent("Windows did not take the mouse event, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
             for down, up in _BUTTONS:
                 if flags & up:
@@ -664,7 +722,7 @@ class Hands:
     def move(self, x, y):
         self._ready()
         with self._lock:
-            self.check()
+            self.wanted()
             self.sent += 1
             return self.windows.move(x, y)
 
@@ -765,7 +823,8 @@ class Hands:
             yield None
             return
         call = _CALL.get() or {"stops": self.stops, "at": ticks()}
-        token = _CALL.set(call)
+        token, term = _CALL.set(call), Term()
+        within = _TERM.set(term)
         lasting = 0 if name == "launch_application" else 1      # it may wait for a console program for minutes
         self._busy += lasting
         acting = name in ACTS - _APART or name in ("batch_actions", "macro_run")
@@ -783,6 +842,8 @@ class Hands:
         finally:
             self._busy -= lasting
             self._acting -= acting
+            term.over = True      # what it has started and not waited for changes nothing any more
+            _TERM.reset(within)
             _CALL.reset(token)
 
     def tell(self, out, call):

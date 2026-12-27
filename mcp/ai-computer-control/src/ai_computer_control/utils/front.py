@@ -22,6 +22,7 @@ What is not seen: another tab of the same window. For Windows it is the same win
 import contextvars
 import ctypes
 import ntpath
+import os
 import sys
 import time
 from contextlib import contextmanager
@@ -64,11 +65,18 @@ class Windows:
         u.WindowFromPoint.argtypes, u.WindowFromPoint.restype = [w.POINT], w.HWND
         u.IsWindow.argtypes = u.IsWindowEnabled.argtypes = [w.HWND]
         u.GetGUIThreadInfo.argtypes = [w.DWORD, ctypes.POINTER(GuiThread)]
+        u.IsChild.argtypes = [w.HWND, w.HWND]
         u.GetClassNameW.argtypes = u.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, ctypes.c_int]
         u.FindWindowExW.argtypes, u.FindWindowExW.restype = [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR], w.HWND
         k.OpenProcess.argtypes, k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
         k.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
         k.CloseHandle.argtypes = [w.HANDLE]
+        a = self._a = ctypes.WinDLL("advapi32")
+        a.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+        a.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+        a.GetSidSubAuthorityCount.argtypes, a.GetSidSubAuthorityCount.restype = [ctypes.c_void_p], ctypes.POINTER(ctypes.c_ubyte)
+        a.GetSidSubAuthority.argtypes, a.GetSidSubAuthority.restype = [ctypes.c_void_p, w.DWORD], ctypes.POINTER(w.DWORD)
+        self._ours = 0
 
     def front(self):
         """The window that gets the keys now, 0 when none does."""
@@ -90,6 +98,16 @@ class Windows:
     def root(self, handle):
         """The end of the chain of owners."""
         return [handle, *self.owners(handle)][-1]
+
+    def thread(self, handle):
+        """The thread that works for this window."""
+        return self._u.GetWindowThreadProcessId(handle, None)
+
+    def typed_into(self, handle, inside=False):
+        """Whether the letters arrive in this control, which is a window for Windows. `inside`: or in one that stands in it."""
+        typed = GuiThread(ctypes.sizeof(GuiThread))
+        there = self._u.GetGUIThreadInfo(0, ctypes.byref(typed)) and typed.focus
+        return there and (there == handle or inside and bool(self._u.IsChild(handle, there))) or False
 
     def field(self, handle):
         """The class of the control in this window that has the keyboard, '' for none."""
@@ -123,6 +141,26 @@ class Windows:
             return path.value if self._k.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)) else ""
         finally:
             self._k.CloseHandle(process)
+
+    def rights(self, pid):
+        """The integrity level of a process, 0 when Windows does not tell. It lets keys and clicks through only to programs with no more than ours."""
+        process, token, said, size = self._k.OpenProcess(0x1000, False, pid), w.HANDLE(), ctypes.create_string_buffer(128), w.DWORD()
+        try:
+            if not process or not self._a.OpenProcessToken(process, 8, ctypes.byref(token)) or not self._a.GetTokenInformation(token, 25, said, 128, ctypes.byref(size)):
+                return 0
+            sid = ctypes.cast(said, ctypes.POINTER(ctypes.c_void_p))[0]
+            return self._a.GetSidSubAuthority(sid, self._a.GetSidSubAuthorityCount(sid)[0] - 1)[0]
+        finally:
+            for one in (token, process):
+                if one:
+                    self._k.CloseHandle(one)
+
+    def out_of_reach(self, handle):
+        """Whether this window belongs to a program with more rights than Ruyi has: Windows drops what is sent to it, and reports nothing."""
+        if not handle:
+            return False
+        self._ours = self._ours or self.rights(os.getpid())
+        return bool(self._ours) and self.rights(self.process(handle)) > self._ours
 
     def styles(self, handle):
         return self._u.GetWindowLongW(handle, -16), self._u.GetWindowLongW(handle, -20)
@@ -185,13 +223,14 @@ def framed(handle):
 
 _WHY = {"other": "Another program's window came to the front", "same": "Another window of the same program came to the front",
         "dialog": "A dialog of the same program came to the front", "list": "A list or a menu of the program has the keyboard and would take the Enter",
-        "behind": "The window with the field that was filled is not in front",
+        "rights": "The window in front belongs to a program with more rights than Ruyi (run as administrator), and Windows lets nothing through to it",
+        "behind": "The window with the field is not in front", "field": "The keyboard is not in the field any more",
         "none": "No window has the keyboard any more", "desk": "The desktop or the taskbar has the keyboard, and no window for a text is open there",
         "named": "The window that you named is not in front", "still": "No other window has come to the front since the shortcut"}
 GO_ON = "Look at both windows before you go on (focus_window takes the handle)."
 _INTO = " To type into the dialog, give its handle as 'window'."
 _NEXT = {"desk": "Bring the window for the text to the front first (focus_window, launch_application).", "named": "focus_window brings it there.",
-         "behind": "focus_window brings it there.",
+         "behind": "focus_window brings it there.", "rights": "The person has to do this step.",
          "still": "Look at the window in front. If it is the right one, do the rest in a call of its own."}
 
 
@@ -212,9 +251,10 @@ class Moved(Exception):
 class Place:
     """The window that the keys are meant for, and what belongs to it."""
 
-    def __init__(self, handle, once=False):
-        self.handle, self.once, self.names = handle, once, names(handle)
+    def __init__(self, handle, once=False, sure=None):
+        self.handle, self.once, self.names, self.sure = handle, once, names(handle), sure
         self.pid = WINDOWS.process(handle) if handle else 0      # now: it can be gone afterwards
+        self.silent = False         # nothing was typed into it yet: a tool has filled one of its fields in another way
         self.at = handle            # it, or the one that took over from it
         self.others = []            # those that got a part of the keys besides
         self.over = not handle and once      # a shortcut of Windows itself (Win+R) needs no window
@@ -226,6 +266,8 @@ class Place:
         handle = WINDOWS.front()
         if handle != self.at:
             self._judge(handle or now(), vk)
+        if self.sure and not self.sure():
+            raise Moved(self, handle, "field")
         self.over = self.once and vk not in MODIFIERS      # after Alt+Tab the other window is what was wanted
 
     def _judge(self, handle, vk):
@@ -286,26 +328,31 @@ def is_named(wanted, handle):
 
 
 @contextmanager
-def kept(handle=None, once=False, text=False, named=None, leaves=False):
+def kept(handle=None, once=False, text=False, named=None, leaves=False, sure=None):
     """The keys that this thread sends meanwhile are meant for the window in front, or for `handle`. Raises Moved instead of sending one to
     another. `once`: a shortcut, which counts as sent with its first key that is no modifier. `text`: letters, which the desktop itself does
-    not take. `named`: the window that the caller means, by handle or title. `leaves`: this shortcut brings another window to the front."""
+    not take. `named`: the window that the caller means, by handle or title. `leaves`: this shortcut brings another window to the front. `sure`: also asked before
+    each key, whether the keyboard is in the right field."""
     row = _row.get()
     place, left = (row.pop("place", None), row.get("left")) if row else (None, None)
-    if place:
+    if place and not handle:
         place.once, place.over = once, False
+        if place.silent and now() != place.at:
+            raise Moved(place, WINDOWS.front(), "behind")
         place.look(0x10)
     else:
         if left and not handle and not leaves and not _arrived(left):
             raise Moved(None, WINDOWS.front(), "still")
-        place = Place(handle or now(), once)
+        place = Place(handle or now(), once, sure)
         if not place.handle and not once:
             raise Moved(place, 0, "none")
-        if handle:
-            place.look(0x10)
+        if handle and now() != handle:
+            raise Moved(place, WINDOWS.front(), "behind")
     at = place.at
     if named not in (None, "") and not is_named(named, at):
         raise Moved(place, at, "named")
+    if not leaves and at and WINDOWS.out_of_reach(at):
+        raise Moved(place, at, "rights")
     if text and WINDOWS.class_name(at) in _SHELL and WINDOWS.field(at) != "Edit":      # an icon that is given a new name has a field
         raise Moved(place, at, "desk")
     with HANDS.aimed(place.look):
@@ -327,3 +374,26 @@ def forget():
     row = _row.get()
     if row:
         row.clear()
+
+
+def expect(window):
+    """A step has filled a field without the keyboard, or has given it the keyboard: the next keys of the same batch are meant for its window, also
+    when another one is in front. `window` is asked only in a batch."""
+    row = _row.get()
+    if row is not None and (handle := window()):
+        row["place"] = Place(handle)
+        row["place"].silent = True
+
+
+@contextmanager
+def held_from_here():
+    """Around a look at the screen and the keys after it: they are meant for the window that is in front now, before the look."""
+    row, handle = _row.get(), WINDOWS.front()
+    token = _row.set(row := {}) if row is None else None
+    try:
+        if handle and not row:
+            row["place"] = Place(handle)
+        yield
+    finally:
+        if token:
+            _row.reset(token)

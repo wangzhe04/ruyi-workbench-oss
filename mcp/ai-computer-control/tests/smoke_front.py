@@ -473,7 +473,7 @@ def test_other_ways():
 
     class Field:
         """A field that can only be filled with keys."""
-        NativeWindowHandle = 0
+        NativeWindowHandle, ControlTypeName = 0, "EditControl"
 
         def GetValuePattern(self):  # noqa: N802
             raise RuntimeError("none")
@@ -483,12 +483,19 @@ def test_other_ways():
             return types.SimpleNamespace(NativeWindowHandle=self.home, GetParentControl=lambda: None)
 
         def SetFocus(self):  # noqa: N802
+            keyboard_in.append(self)
             return True
 
-        def SendKeys(self, text, interval=0.01, waitTime=0.5):  # noqa: N802,N803
-            auto.SendKeys(text, 0, 0)
+    field, keyboard_in = Field(), []
+    typed, focused, same_one = uia.auto.SendKeys, uia.focused, uia.same
+    uia.auto.SendKeys, uia.focused, uia.same = lambda text, waitTime: auto.SendKeys(text, 0, 0), lambda: keyboard_in[-1], lambda one, other: one is other
+    try:
+        fill_with_keys(field)
+    finally:
+        uia.auto.SendKeys, uia.focused, uia.same = typed, focused, same_one
 
-    field = Field()
+
+def fill_with_keys(field):
     desk, fake = desk_and_hands()
     field.home = desk.word
     desk.at = desk.mail      # SetFocus did not bring the window to the front
@@ -497,7 +504,7 @@ def test_other_ways():
         out = uia._perform("set_value", field, "abc", info)
     except Exception as e:  # noqa: BLE001 — ui_invoke makes its answer of it
         out = {"error": str(e)}
-    check(not fake.log and out.get("window_changed") and same(out.get("in_front"), MAIL),
+    check(not fake.log and out["ok" if "ok" in out else "window_changed"] is False and same(out.get("in_front"), MAIL),
           f"ui_invoke: Ctrl+A and the text do not go to the window that happens to be in front ({len(fake.log)} events)")
     desk.at = desk.word
     out = uia._perform("set_value", field, "abc", info)

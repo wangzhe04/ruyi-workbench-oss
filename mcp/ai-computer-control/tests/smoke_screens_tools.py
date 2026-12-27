@@ -477,11 +477,18 @@ def test_controls():
         Name, ClassName, AutomationId, ControlTypeName, IsEnabled, IsOffscreen = "OK", "", "", "ButtonControl", True, False
         BoundingRectangle = types.SimpleNamespace(left=-1000, top=900, right=-920, bottom=930)
 
+        Element = NativeWindowHandle = 0
+
         def GetInvokePattern(self):  # noqa: N802
             raise RuntimeError("none")
 
-    found = {"controls": [Control()], "control_types": set(), "nodes_scanned": 1, "more": False, "node_cap": False, "depth_cut": False, "skipped_offscreen": 0, "skipped_disabled": 0}
-    with Patch((uia, "_AVAILABLE", True), (uia, "_root", lambda title: object()), (uia, "_locate", lambda root, **_: (found, None))):
+        def GetParentControl(self):  # noqa: N802
+            return None
+
+    same_as_before = types.SimpleNamespace(changed=lambda **_: None)
+    found = {"controls": [Control()], "line_of": [None], "lines": [], "control_types": set(), "nodes_scanned": 1, "more": False, "node_cap": False, "depth_cut": False, "skipped_offscreen": 0, "skipped_disabled": 0}
+    with Patch((uia, "_AVAILABLE", True), (uia, "_root", lambda title: object()), (uia, "_locate", lambda root, **_: (found, None)),
+               (uia, "_meant", lambda *_: same_as_before), (uia, "_hit", lambda *_: None)):
         pc = Computer(*LEFT)
         out = uia.ui_invoke("click", name="OK")
         check(out["ok"] and out["method"] == "mouse_click_fallback" and pc.desk.clicks == [(-960, 915)] and out["monitor"] == 1, f"it is clicked in the middle ({pc.desk.clicks})")

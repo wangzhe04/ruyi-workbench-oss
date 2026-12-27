@@ -51,11 +51,20 @@ $links = foreach ($words in 'Send now', 'Order now') { $t0 = New-Object Windows.
 $box = New-Object Windows.Controls.CheckBox; $box.Content = 'Agree'; [void]$panel.Children.Add($box); [H]::Status = New-Object Windows.Controls.TextBlock; [H]::Status.Text = 'done 0'; [void]$panel.Children.Add([H]::Status)
 [H]::On($links[0], $links[1], $box)
 foreach ($i in 1..60) { $b = New-Object Windows.Controls.Button; $b.Content = "Item $i"; $b.Width = 100; [void]$panel.Children.Add($b) }
+LIST
 $w.Content = $panel
 $w.Add_SourceInitialized({ $h = (New-Object Windows.Interop.WindowInteropHelper $w).Handle; [void][N]::SetWindowLong($h, -20, ([N]::GetWindowLong($h, -20) -bor 0x08000000))
   [void][N]::SetWindowPos($h, [IntPtr]1, 0, 0, 0, 0, 0x13); [Console]::Out.WriteLine([int64]$h); [Console]::Out.Flush() })
 $end = New-Object Windows.Threading.DispatcherTimer; $end.Interval = [TimeSpan]::FromSeconds(120); $end.Add_Tick({ $w.Close() }); $end.Start()
 [void]$w.ShowDialog()
+"""
+# Three lines of a list, all with the same name for the accessibility interface, each with a button that removes it.
+_LIST = """
+$script:list = New-Object Windows.Controls.ListBox; $list.Width = 400; $panel.Children.Insert(0, $list)
+foreach ($file in 'a.txt', 'b.txt', 'c.txt') { $line = New-Object Windows.Controls.StackPanel; $line.Orientation = 'Horizontal'
+  $words = New-Object Windows.Controls.TextBlock; $words.Text = $file; [void]$line.Children.Add($words)
+  $b = New-Object Windows.Controls.Button; $b.Content = 'Delete'; $b.Tag = $line; $b.Add_Click({ param($from) [H]::Status.Text = "deleted $($from.Tag.Children[0].Text)"; $script:list.Items.Remove($from.Tag) }); [void]$line.Children.Add($b)
+  [void]$list.Items.Add($line) }
 """
 
 
@@ -66,10 +75,10 @@ def check(cond, msg):
 
 
 class Window:
-    def __init__(self, extra=90, delay=0, wpf=False):
+    def __init__(self, extra=90, delay=0, wpf=False, lines=False):
         self.title, self.wpf = f"Ruyi smoke {os.getpid()} {time.time_ns() % 100000}", wpf
         if wpf:
-            script = _WPF.replace("TITLE", self.title).replace("DELAY", str(max(1, delay)))
+            script = _WPF.replace("TITLE", self.title).replace("DELAY", str(max(1, delay))).replace("LIST\n", _LIST if lines else "\n")
             cmd = ["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()]
         else:
             cmd = [sys.executable, "-X", "utf8", os.path.join(_ROOT, "tests", "ui_window.py"), self.title, str(extra), str(delay)]
@@ -168,6 +177,40 @@ def test_drawn():
         check(out["ok"] and out.get("changed") is True, "ui_invoke sees it as well")
 
 
+def test_lines():
+    print("a list (WPF) in which every line has a button of the same name")
+    with Window(wpf=True, lines=True) as w:
+        out = step(w, "Delete")
+        check(out["ok"] is False and out.get("candidates") == [f"{n}: Button Delete (in: {file})" for n, file in enumerate(("a.txt", "b.txt", "c.txt"))], f"they are listed with their lines {out.get('candidates')}")
+        out = step(w, "Delete", nth=1)
+        check(out["ok"] and any("deleted b.txt" in str(row) for row in out.get("changed", [])), f"number 1 is b.txt ({step.took:.0f} ms) {out.get('changed')}")
+        out = step(w, "Delete", nth=1)
+        check(out["ok"] is False and "last answer" in out["error"] and len(out["candidates"]) == 2, f"now it would be c.txt: nothing is done, the new list comes {out.get('candidates')}")
+        listed = uia.ui_invoke("invoke", name="Delete", control_type="Button", window_title=w.title, nth=5)
+        check(listed["ok"] is False and "out of range" in listed["error"], f"ui_invoke: a number that is not there {listed['error'][:60]}")
+
+
+def test_place():
+    print("where a control stands, and who has the keyboard, asked of real programs (their windows are put outside of every screen)")
+    import ctypes
+    place = ctypes.windll.user32.SetWindowPos
+    place.argtypes = [ctypes.c_void_p, ctypes.c_void_p, *[ctypes.c_int] * 4, ctypes.c_uint]
+    for wpf in (False, True):
+        with Window(wpf=wpf, extra=10) as w:
+            place(w.handle, None, -30000, -30000, 0, 0, 0x0015)      # NOSIZE | NOZORDER | NOACTIVATE
+            time.sleep(0.5)
+
+            def ask():
+                save, field = (uia._find_controls(uia._root(w.title), control_type=kind, name=name)["controls"][0] for kind, name in (("Button", "Save"), ("Edit", None)))  # noqa: B023
+                box = save.BoundingRectangle
+                at = (box.left + box.right) // 2, (box.top + box.bottom) // 2
+                return front.WINDOWS.under(*at) == w.handle, uia._window_of(save) == w.handle, uia.has_keyboard(field, "Edit"), uia._hit(save, *at)  # noqa: B023
+            under, window, keyboard, hit = uia._run_bounded(ask, 20)
+            check(under and window, f"{'WPF' if wpf else 'plain'}: the window under its place, and the one around it, are this one")
+            check(not keyboard, "its field does not have the keyboard, as the window is not in front")
+            check(hit == "the window does not say what is at this place", f"outside of the screens only the desktop is named, and that is no answer ({hit})")
+
+
 def test_failing():
     print("a program (WPF) whose own code does its work and fails afterwards")
     from ai_computer_control.utils import pointer
@@ -196,7 +239,7 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_labels, test_drawn, test_failing, test_slow)}
+    tests = {test.__name__: test for test in (test_plain, test_labels, test_drawn, test_lines, test_place, test_failing, test_slow)}
     for name in sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))

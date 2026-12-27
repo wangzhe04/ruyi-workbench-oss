@@ -15,8 +15,10 @@ In any case the one control that is about to be used is looked at before.
 
 import sys
 import time
+from collections import Counter
 
 from ai_computer_control.utils import changes, front
+from ai_computer_control.utils.hands import HANDS
 
 NAME, KIND, IDENT, HANDLE, ENABLED, AWAY, SECRET, VALUE, TICKS, TICKED, KEY = 30005, 30003, 30011, 30020, 30010, 30022, 30019, 30045, 30041, 30086, 30000
 _ASKED = (NAME, KIND, IDENT, HANDLE, ENABLED, AWAY, SECRET, VALUE, TICKS, TICKED, KEY)
@@ -28,6 +30,7 @@ KINDS = {50000 + at: name for at, name in enumerate((
 # What a program writes its answer into, or ticks. A Document is left out: reading a long one again and again would hold up the program.
 TELLING = frozenset({"Text", "Edit", "StatusBar", "ProgressBar", "CheckBox", "RadioButton", "ComboBox"})
 _WORDED = frozenset({"Button", "SplitButton", "CheckBox", "RadioButton", "ListItem", "MenuItem", "TreeItem", "TabItem", "DataItem", "Hyperlink", "ComboBox"})
+LINES = frozenset({"ListItem", "DataItem", "TreeItem"})
 _FRAMES = frozenset({"Pane", "Group", "Custom", "Separator", "ScrollBar", "Thumb", "TitleBar", "Window", "Header", "ToolTip", "SemanticZoom"})
 _LABELLED = frozenset({"Edit", "ComboBox", "List", "Slider", "Spinner", "Tree", "DataGrid", "Table", "Document", "Calendar", "ProgressBar"})      # named by the words before them
 _USED = frozenset({"Button", "CheckBox", "ComboBox", "Edit", "Hyperlink", "ListItem", "MenuItem", "RadioButton", "Slider", "Spinner", "TabItem",
@@ -66,7 +69,7 @@ def state(element):
 
 class Row:
     """One control as it was at the last look."""
-    __slots__ = ("key", "element", "kind", "ident", "handle", "part", "state", "holder", "aside")
+    __slots__ = ("key", "element", "kind", "ident", "handle", "part", "state", "holder", "aside", "line", "words")
 
     def __init__(self, element, around, number):
         get = element.GetCachedPropertyValue
@@ -76,6 +79,9 @@ class Row:
         self.part = bool(around and around.kind in _WORDED and self.kind in ("Text", "Image"))      # the words inside a button are the button
         self.holder = self.handle or (around.holder if around else 0)      # the nearest window around it, for Windows
         self.state = _state(get)
+        self.line, self.words = self if self.kind in LINES else around and around.line, None      # the line of a list in which it stands; its first words
+        if self.kind == "Text" and self.name and self.line and not self.line.words:
+            self.line.words = self
 
     name, value, ticked, usable = (property(lambda self, at=at: self.state[at]) for at in range(4))
 
@@ -93,6 +99,52 @@ class Row:
 
 class Gone(Exception):
     """This control is not there any more."""
+
+
+def often(lines):
+    """In how many lines of a list each name or first words stand. Each line: [(element, words)]."""
+    return Counter(words for one in lines for words in {words for _, words in one if words})
+
+
+def marks(line, count):
+    """By what a line of a list is known again: its own name and its first words, whichever no other line has (`count`: often). In some programs all
+    lines have the same name, in others it counts up while they load."""
+    known = [(element, words) for element, words in line if words]
+    return [(element, words) for element, words in known if count[words] < 2] or known
+
+
+class Meant:
+    """The control that was chosen, as it was at that time. The last look before the act compares: a program can use the same control again for the
+    next line of a list, or give the button another meaning. One without a name or a number is compared by what it has; one that cannot be read
+    any more counts as another one."""
+
+    def __init__(self, element, kind, ident, name, usable=True, line=()):
+        self.element, self.kind, self.ident, self.name, self.usable, self.line = element, kind, ident, name, usable, line
+
+    def changed(self, clicked=False):
+        """None, or why it is not to be used now. `clicked`: with the mouse, which reaches the window behind a control that is switched off."""
+        try:
+            client()
+            get = self.element.BuildUpdatedCache(_one).GetCachedPropertyValue
+            kind, ident, name, usable = KINDS.get(get(KIND), "Custom"), get(IDENT) or "", get(NAME) or "", bool(get(ENABLED))
+        except Exception as e:  # noqa: BLE001
+            return "the control is not there any more" if getattr(e, "hresult", None) in _NOT_THERE else "the control does not say any more what it is"
+        moved = self.line and not any(_words(element) == words for element, words in self.line)
+        other = name != self.name and not changes.by_itself((self.name,), (name,)) and not (self.kind in LINES and self.line and not moved)      # a line that counts up while it loads
+        if other or (kind, ident) != (self.kind, self.ident):
+            return f"the control has changed meanwhile: it was '{short(self.name, 60) or self.kind}' and is '{short(name, 60) or kind}' now"
+        if not usable and (self.usable or clicked):
+            return "the control is switched off now"
+        if moved:
+            return f"the control stands in another line now: it was '{short(self.line[0][1], 60)}'"
+        return None
+
+
+def _words(element):
+    try:
+        return state(element)[0]
+    except Exception:  # noqa: BLE001 — this line, or its first words, are not there any more
+        return None
 
 
 # Element not available, the program has ended, the object is cut off from its clients.
@@ -144,6 +196,9 @@ class Sheet:
                     self.cut = True
                     break
             level = below
+
+    def lines(self):
+        return often(_marks_of(one) for one in self.rows.values() if one.line is one)
 
     @property
     def plain(self):
@@ -226,10 +281,40 @@ def sheet(window, fresh=False):
             return one, False
         if time.monotonic() - one.at < MOMENT_S:
             return one, False
+    one = Sheet(window)
+    HANDS.wanted()      # reading takes its time: a list that nobody waited for is not kept, or two threads would work on it
     if len(_kept) >= 8:
         del _kept[min(_kept, key=lambda handle: _kept[handle].at)]
-    _kept[window] = one = Sheet(window)
+    _kept[window] = one
     return one, True
+
+
+def _marks_of(line):
+    return [(one.element, one.name) for one in (line, line.words) if one]
+
+
+def line_of(row, count):
+    """By what the line of the list is known again in which this control stands (Sheet.lines). [] when it stands in none."""
+    return marks(_marks_of(row.line), count) if row.line else []
+
+
+def meant(row, sheet):
+    """A row of this list as it is known again right before the act."""
+    return Meant(row.element, row.kind, row.ident, row.name, row.usable, line_of(row, sheet.lines()) if row.line else ())
+
+
+class Offer:
+    """The controls that an answer has listed with their numbers. A number is only good as long as the list is the same."""
+
+    def __init__(self, sheet, rows):
+        count = sheet.lines()
+        self.pid, self.rows = sheet.pid, [(row.kind, row.ident, row.name, row.key, [words for _, words in line_of(row, count)]) for row in rows]
+
+    def stands(self, sheet, rows):
+        def same(was, row):
+            *what, key, line = was
+            return what == [row.kind, row.ident, row.name] and (any(words in line for _, words in _marks_of(row.line)) if line and row.line else key == row.key)
+        return self.pid == sheet.pid and len(rows) == len(self.rows) and all(map(same, self.rows, rows))
 
 
 def forget(window):

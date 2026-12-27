@@ -11,7 +11,7 @@ import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import front
-from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, Stopped, adopt_pyautogui
+from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, NotSent, Stopped, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)
 
@@ -299,12 +299,12 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         use_clipboard: None = auto: paste for non-ASCII/CJK, multi-line or long (>200 chars) text (verbatim, no editor
             auto-indent), key by key for short single-line ASCII. True = force paste. False = force key by key (no CJK;
             editors may auto-indent). A single-line text ending in "\\n" is pasted without it and Enter is pressed.
-        window: The window you mean (part of its title, or handle), a dialog by its own: nothing is typed when another one is in front.
+        window: The window or dialog you mean (part of its title, or handle): nothing is typed when another one is in front.
 
     Returns:
         'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard), 'window', the one that got the text: check
-        it. When another window comes to the front, also a dialog of the same program, it stops: ok false, 'characters'
-        that arrived, the 'rest', 'in_front'. Look, then type the rest.
+        it. When another window comes to the front, also its own dialog, it stops: ok false, 'characters' that arrived,
+        the 'rest', 'in_front'. Look, then type the rest.
     """
     sent = {"characters": 0, "dropped": 0, "displaced": False}
     try:
@@ -324,7 +324,8 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
         e.more = _displaced(sent["displaced"])
         raise
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e), **_displaced(sent["displaced"])}
+        arrived = {"characters": sent["characters"], "of": len(text)} if isinstance(e, NotSent) else {}
+        return {"ok": False, "error": str(e), **arrived, **_displaced(sent["displaced"])}
 
 
 def _displaced(gone: bool) -> dict:

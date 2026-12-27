@@ -13,7 +13,7 @@ class Desk:
     """Same methods as front.Windows. `at` is the window in front, 0 for none."""
 
     def __init__(self):
-        self.rows, self.at, self.asked = {}, 0, 0
+        self.rows, self.at, self.asked, self.keyboard = {}, 0, 0, 0      # keyboard: the control, when it is a window for Windows
         self.word = self.at = self.add("Document1 - Word", "WINWORD.EXE", 10, cls="OpusApp")
         self.mail = self.add("Inbox", "OUTLOOK.EXE", 20)
 
@@ -54,6 +54,15 @@ class Desk:
 
     def field(self, handle):
         return self.rows[handle]["field"]
+
+    def thread(self, handle):
+        return self.rows[handle].get("thread", self.rows[handle]["pid"]) if handle in self.rows else 0
+
+    def typed_into(self, handle, inside=False):
+        return self.keyboard == handle
+
+    def out_of_reach(self, handle):
+        return bool(handle) and self.rows[handle].get("administrator", False)
 
     def process(self, handle):
         return self.rows[handle]["inside"] or self.rows[handle]["pid"]

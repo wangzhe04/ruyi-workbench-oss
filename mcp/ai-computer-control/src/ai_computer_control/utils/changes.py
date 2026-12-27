@@ -212,6 +212,14 @@ class Watch:
         return [handle for handle in self.tops_after if handle not in self.tops]
 
     @property
+    def held(self):
+        """Whether a window that has opened can be what holds the call: it belongs to this one, has switched it off, or is made by the thread that
+        works for it. Any other new window of the program has nothing to do with the act."""
+        there = front.WINDOWS
+        return bool(self.opened) and (there.exists(self.window) and not there.enabled(self.window)
+                                      or any(self.window in there.owners(one) or there.thread(one) == there.thread(self.window) for one in self.opened))
+
+    @property
     def closed(self):
         return bool(self.window and self.window not in self.after)
 
@@ -274,8 +282,7 @@ class Watch:
     def run(self, act, done=None, limit=LIMIT_S, hard=10.0, deeper=None, every=None, held=True):
         """Does it, and returns what it returned, or raises what it raised. `done`: this is what should become true; other changes do not end
         the wait. `deeper`: a dearer look, for what the others do not see; it is asked before the answer that nothing has changed, and every
-        `every` seconds until then. A call that does not come back while a new window of the program is there is held by that dialog: then
-        nobody waits for it. `held` False: a call that no dialog can hold, and without its answer nobody knows whether it was done (the mouse)."""
+        `every` seconds until then. A call that does not come back because a dialog holds it (`held`) is not waited for. `held` False: a call that no dialog can hold, and without its answer nobody knows whether it was done (the mouse)."""
         result, trouble, over = [], [], threading.Event()
         context = contextvars.copy_context()
 
@@ -288,7 +295,7 @@ class Watch:
                 finally:
                     over.set()
 
-        HANDS.sleep(0)      # nothing is done any more after the stop key, however long the look before it has taken
+        HANDS.wanted()      # nothing is done any more after the stop key, or when nobody waits for it, however long the look before it has taken
         start = asked = time.perf_counter()
         threading.Thread(target=work, name="ruyi-act", daemon=True).start()
         last = back = free = None      # when the last change was seen, the call came back, and nobody has to wait for the call any more
@@ -299,7 +306,7 @@ class Watch:
                 raise trouble[0]
             new, now = self.look(reports or ()), time.perf_counter()
             back = back or over.is_set() and now
-            self.returned, free = bool(back), free or back or held and self.opened and now
+            self.returned, free = bool(back), free or back or held and self.held and now
             if every and back and not new and not last and now - asked > every:
                 new, now = deeper(), time.perf_counter()
                 self.elsewhere, self.moved, asked = self.elsewhere or new, self.moved or new, now
