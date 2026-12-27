@@ -16792,6 +16792,11 @@ function stewardWatchNoteFrom(p) {
 // (改名、权限档、stewardLastTurn、threadBrief……)是真数据,不能跟着丢:在【新读】的副本上重放一次。
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
 const SESSION_META_STALE_REPLAYS = 2;
+// 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
+function tellThreadChoices(session, patch) {
+  if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+}
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
 }
@@ -16834,7 +16839,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
       logEvent({ kind: 'session_meta_replayed', sessionId: id, keys: Object.keys(p).slice(0, 8), attempt: replayDepth + 1 });
       return updateSessionMetaAttempt(id, patch, replayDepth + 1, options);
     }
-    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));
+    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);
     RUYI_EVENTS.emit('thread.state', { sessionId: id });   // 121-K2a:会话头刚变过,五态由订阅者现算
     // 121-K3(§4.4「工作台 → 管家」):用户刚按下「交给管家盯」。复用 missionAttachThread 已经在派的
     // 同名事件,只多一个 by:'user' 把两条来路分开(那一条是归并到事项,这一条是用户交接)。
@@ -16843,7 +16848,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     return session;
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
-  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));   // it holds from now on
+  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);   // it holds from now on
   if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
@@ -129357,6 +129362,11 @@ function eventStreamOnActiveChildEvent(reg, evt) {
   });
 }
 
+// What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
+// By name, one by one: nothing else of the settings goes over this line, no key and no address.
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions']);
+const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
+
 // ────────────────────────────────────────────────────────────────────────────
 // 订阅(模块加载期装,进程生命周期内不卸)。
 // ────────────────────────────────────────────────────────────────────────────
@@ -129371,7 +129381,8 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'config.written') { eventStreamPublish(name, {}); return; }   // saved on whatever page: a line that depends on the settings is asked again
+  if (name === 'config.written') { eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig) }); return; }   // saved on whatever page: a line that depends on the settings is asked again
+  if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   // steward.turn: a round of the steward himself has begun or is over.

@@ -697,10 +697,13 @@ export function createQuickSwitchChips({
   // ── 唯一的写口：PATCH /api/sessions/:id ────────────────────────────────────────
   // 权限档与引擎路由是【同一个端点、同一种形状】（13d 的 updateSessionMeta 一起处理），所以这里
   // 只有一个函数；抽屉与 117g/117h 都不许自己再写一条。
+  // The answer is about the thread it was asked for: another one may be on the page by then (these chips are used for one after the other), and then neither they nor their host take it
+  // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
+  let changesAsked = 0, changeAnswered = 0;
   async function patchSession(patch) {
-    if (!sessionId) return null;
+    const id = sessionId, turn = ++changesAsked; if (!id) return null;
     try {
-      const response = await api(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      const response = await api(`/api/sessions/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(patch.engineRoute ? { ...patch, engineRouteScope: 'thread' } : patch),
       });
@@ -708,12 +711,12 @@ export function createQuickSwitchChips({
         note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
         return null;
       }
-      session = response.session || session; const first = patch.engineRoute && noteFirstChoice(config(), session.engineRoute);
-      render();
-      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(session.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
-      try { onChanged(session); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ }
-      for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === sessionId) other.adopt(session);
-      return session;
+      const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute);
+      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
+      if (turn < changeAnswered) return saved; else changeAnswered = turn;
+      if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
+      for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
+      return saved;
     } catch (error) {
       note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;

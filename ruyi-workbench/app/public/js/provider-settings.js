@@ -505,12 +505,13 @@ async function setGlobalEngineDefault(engineValue, modelId) {
   return true;
 }
 async function followOpenedAgentRoute(type) {
-  if (!state.currentSession?.id) return;
+  const id = state.currentSession?.id; if (!id) return;
   const engineRoute = { engine: 'agent', agentCliType: normalizeAgentCliType(type), model: currentModelId() };
   try {
-    const result = await api(`/api/sessions/${encodeURIComponent(state.currentSession.id)}`, {
+    const result = await api(`/api/sessions/${encodeURIComponent(id)}`, {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify({ engineRoute }),
     });
+    if (state.currentSession?.id !== id) return;   // another thread is on the page by now
     if (result?.session) state.currentSession = result.session;
     else state.currentSession.engineRoute = engineRoute;
   } catch (error) { toast(t('toast.saveFail', { p1: apiErrText(error) }), 'err'); }

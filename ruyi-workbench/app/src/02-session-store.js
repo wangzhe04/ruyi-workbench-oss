@@ -2417,6 +2417,11 @@ function stewardWatchNoteFrom(p) {
 // (改名、权限档、stewardLastTurn、threadBrief……)是真数据,不能跟着丢:在【新读】的副本上重放一次。
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
 const SESSION_META_STALE_REPLAYS = 2;
+// 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
+function tellThreadChoices(session, patch) {
+  if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+}
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
 }
@@ -2459,7 +2464,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
       logEvent({ kind: 'session_meta_replayed', sessionId: id, keys: Object.keys(p).slice(0, 8), attempt: replayDepth + 1 });
       return updateSessionMetaAttempt(id, patch, replayDepth + 1, options);
     }
-    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));
+    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);
     RUYI_EVENTS.emit('thread.state', { sessionId: id });   // 121-K2a:会话头刚变过,五态由订阅者现算
     // 121-K3(§4.4「工作台 → 管家」):用户刚按下「交给管家盯」。复用 missionAttachThread 已经在派的
     // 同名事件,只多一个 by:'user' 把两条来路分开(那一条是归并到事项,这一条是用户交接)。
@@ -2468,7 +2473,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     return session;
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
-  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));   // it holds from now on
+  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);   // it holds from now on
   if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
