@@ -1345,7 +1345,7 @@ export function createChatStreamRuntime(deps = {}) {
         wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         break;
       case 'agent_workflow':
-        if (evt.state === 'start') sealLiveTextSegment(live);
+        if (!live.crews.has(String(evt.id || 'workflow'))) sealLiveTextSegment(live);
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;

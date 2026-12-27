@@ -175,15 +175,11 @@ export function createLiveCrew(deps) {
     node_end: (evt, crew) => t('workflow.run.progress', { done: crew.done += 1, total: crew.facts.nodeCount || 0, nodeId: evt.nodeId || '', status: evt.status ? nodeWords(evt.status) : t('workflow.run.endedDefault') }),
   };
   function handleAgentWorkflowEvent(evt, live) {
-    const id = String(evt.id || 'workflow'); let crew = live.crews.get(id);
-    if (!crew) {
-      if (evt.state !== 'start') return;
-      const facts = { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 1 }; noteCrewEvent(facts, evt);
-      crew = Object.assign(crewCard(facts), { done: 0 }); live.crews.set(id, crew); live.narrative.append(crew.d); crew.show();
-      return;
-    }
-    noteCrewEvent(crew.facts, evt);
-    if (evt.state === 'end') crew.show(); else if (CREW[evt.state]) crew.say(CREW[evt.state](evt, crew), crew.facts.background ? 'running' : '');
+    const id = String(evt.id || 'workflow'), known = live.crews.get(id), facts = known?.facts || { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 0 };
+    noteCrewEvent(facts, evt);
+    const crew = known || Object.assign(crewCard(facts), { done: 0 });   // also one that began in an earlier turn and is heard of again: the thread has a card for it
+    if (!known) { live.crews.set(id, crew); live.narrative.append(crew.d); }
+    if (!known || evt.state === 'end') crew.show(); else if (CREW[evt.state]) crew.say(CREW[evt.state](evt, crew), facts.background ? 'running' : '');
   }
   // The turn (or one round of it) is over. Nobody works on for it, except in the background, and of that the card of the team tells.
   function endCrew(live) {

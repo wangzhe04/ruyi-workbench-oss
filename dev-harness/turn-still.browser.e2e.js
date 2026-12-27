@@ -15,6 +15,8 @@ require('./lib/self-isolate-home.js');
 //      What he has opened stays open, the focus stays on its step, his line does not move
 //   T12 the same in the second turn of a thread, with a step open in the first answer as well: each answer keeps its own
 //   T13 with a helper in the turn: a step before it stays open; one of the helper's own, which are not stored, opens no other one
+//   T14 a plan: its words open and shut with the keyboard, before and after it is decided, and his line stays where it is when it folds
+//   T15 a team: a card that he has shut stays shut, words that he has marked in what a helper found stay marked, up to the end of the turn
 //   T5 English, a narrow window: the same folds, nothing wider than the window
 // Last line: `TURN STILL BROWSER E2E: ALL PASS`.
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -121,6 +123,27 @@ async function model(c) {
     await ev(`(${body}.scrollTop = 100, true)`); await hear(thought(6), thought(6)); await hear(uses('z'), gets('z'), says('Good.')); const open = await ev(`({ open: ${body}.parentNode.open, top: ${body}.scrollTop })`);
     ok(open.open && open.top === 100, `T8b he reads further up in it: it stays there, and open when it is over (got ${q(open)})`);
     await hear(thinks('Short.'), uses('y')); ok(await ev(`[...document.querySelectorAll('#messages .message.assistant:last-child .thinking')].at(-1).open === false`), 'T8c one that he does not touch closes'); await over();
+
+    /* ── T14 ── */
+    const plan = `document.querySelector('#messages .message.assistant:last-child .plan-card')`, planOpen = `${plan}.querySelector('details').open`, press = async () => { await fx.enter(); await sleep(60); };
+    await begin(); await hear({ type: 'meta', engine: 'openai', providerLabel: 'Fake' }, says(long), { type: 'plan', planId: 'p1', markdown: 'PLAN:\n\n' + Array.from({ length: 25 }, (_, i) => `${i + 1}. step ${i + 1}`).join('\n') }); await ev(`(${plan}.querySelector('summary').focus({ preventScroll: true }), true)`);
+    const steady = [await ev(planOpen)]; await press(); steady.push(await ev(planOpen)); await press(); steady.push(await ev(planOpen));
+    ok(q(steady) === '[true,false,true]' && await ev(`${plan}.querySelectorAll('.plan-card-foot button').length === 3 && ${plan}.querySelector('summary').textContent.includes('Fake')`), `T14a while it waits: open, with three buttons, and Enter folds and opens its words (got ${q(steady)})`);
+    await ev(`(${plan}.querySelector('.plan-card-foot .primary').focus({ preventScroll: true }), true)`); await hear({ type: 'plan_decision', planId: 'p1', decision: 'approve' });
+    ok(await ev(`!${planOpen} && !${plan}.querySelector('button') && document.activeElement === ${plan}.querySelector('summary')`), 'T14b decided: one line without buttons, and the keyboard is still at the card');
+    await press(); await hear(...steps('p1', 'p2'), says('Done.')); await over(); ok(await ev(`${planOpen} && ${plan}.querySelector('.plan-card-body').checkVisibility() && document.activeElement === ${plan}.querySelector('summary')`), 'T14c he has opened its words again: they stay open to the end of the turn');
+    await begin(); await hear({ type: 'plan', planId: 'p2', markdown: 'PLAN:\n\n' + Array.from({ length: 25 }, (_, i) => `${i + 1}. step ${i + 1}`).join('\n') }); await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); const box = document.getElementById('messages'); box.scrollTop += ${plan}.querySelector('.plan-card-foot').getBoundingClientRect().top - box.getBoundingClientRect().top - 100; return true; })()`); await sleep(300);
+    const wasHigh = await ev(`document.getElementById('messages').scrollHeight`); await hear({ type: 'plan_decision', planId: 'p2', decision: 'approve' }); const seenPlan = await ev(`(() => { const box = document.getElementById('messages').getBoundingClientRect(), at = ${plan}.getBoundingClientRect(); return { folded: !${planOpen}, inView: at.bottom > box.top && at.top < box.bottom, shorter: document.getElementById('messages').scrollHeight < ${wasHigh} }; })()`);
+    ok(seenPlan.folded && seenPlan.inView && seenPlan.shorter, `T14d he stands at its buttons: when it folds the card is still in front of him (got ${q(seenPlan)})`); await over();
+
+    /* ── T15 ── */
+    const helper = (id, more) => ({ type: 'subagent', id, state: 'start', task: 'look at ' + id, agentKey: id, runId: 'run1', ...more }), found = (id, more) => helper(id, { state: 'end', ok: true, result: `what ${id} found\n`.repeat(6), resultChars: 90, ...more }), run1 = (state, more) => ({ type: 'agent_workflow', id: 'run1', state, ...more });
+    const team = `document.querySelector('#messages .message.assistant:last-child .crew-card')`, one = id => `${team}.querySelector('.subagent-card[data-agent-key="${id}"]')`;
+    await begin(); await hear(uses('crew'), run1('start', { nodeCount: 3, concurrency: 2 }), helper('h1'), helper('h2'), found('h1')); await ev(`(${one('h1')}.querySelector('summary').click(), ${one('h2')}.querySelector('summary').click(), ${one('h2')}.querySelector('summary').click(), true)`);
+    await ev(`(() => { const pre = ${one('h1')}.querySelector('pre'), at = document.createRange(); at.selectNodeContents(pre); const s = getSelection(); s.removeAllRanges(); s.addRange(at); window.__marked = s.toString(); return true; })()`);
+    await hear(found('h2', { ok: false, result: 'it broke' }), helper('h3'), found('h3'), run1('end', { status: 'partial', succeeded: 2, failed: 1 }), { type: 'tool_result', id: 'crew', content: { ok: true, kind: 'agent_envelope', runId: 'run1', nodes: ['h1', 'h2', 'h3'].map(id => ({ nodeId: id, status: id === 'h2' ? 'failed' : 'succeeded', artifacts: [id + '.md'] })) } }, says('So.')); await over();
+    const crewNow = await ev(`({ open: ['h1', 'h2', 'h3'].map(id => ${team}.querySelector('.subagent-card[data-agent-key="' + id + '"]').open), marked: getSelection().toString() === window.__marked && window.__marked.length > 50, team: ${team}.open, says: ${team}.querySelector('.sa-status').textContent })`);
+    ok(q(crewNow.open) === '[true,false,false]' && crewNow.marked && crewNow.team, `T15 what he opened is open, what he shut is shut though that helper failed, and his words are marked (got ${q(crewNow)})`); await ev('getSelection().removeAllRanges(), true');
 
     /* ── T10, T11 ── */
     require('node:fs').writeFileSync(require('node:path').join(fx.work, 'here.txt'), 'what is in it\n'.repeat(20)); await ev('window.__real = true');
