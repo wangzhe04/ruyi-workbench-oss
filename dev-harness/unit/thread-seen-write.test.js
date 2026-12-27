@@ -46,3 +46,15 @@ test('a round that was taken back is no news: the thread does not go on saying t
   assert.equal((await S.rewindSession(old.id, 1, false)).ok, true);
   assert.equal((await S.readSessionHeadResilient(old.id)).seenTurnSeq, undefined);
 });
+
+test('taking back a round leaves an earlier one that nobody has looked at as news', async () => {
+  const at = i => new Date(1e12 + i).toISOString(), rounds = turns => turns.flatMap(turnSeq => [{ role: 'user', content: 'q' + turnSeq, turnSeq, createdAt: at(turnSeq * 2) }, { role: 'assistant', content: 'a' + turnSeq, turnSummary: { turnSeq }, createdAt: at(turnSeq * 2 + 1) }]);
+  // [the last round seen, taken back from here on] → what is noted as seen; four rounds in all
+  for (const [seenTurnSeq, back, want] of [[0, 2, 0], [1, 3, 1], [2, 4, 2], [1, 2, 4], [2, 3, 4], [3, 3, 4], [0, 1, 4]]) {
+    const made = await S.openThread({ by: 'user', title: 'one unseen', cwd: root }), session = await S.loadSession(made.id);
+    Object.assign(session, { turnSeq: 4, seenTurnSeq, messages: rounds([1, 2, 3, 4]) }); await S.saveSession(session);
+    const got = await S.rewindSession(made.id, back, false); assert.equal(got.ok, true, JSON.stringify(got).slice(0, 200));
+    const head = await S.readSessionHeadResilient(made.id);
+    assert.deepEqual([head.turnSeq, head.seenTurnSeq], [4, want], `seen ${seenTurnSeq}, taken back from ${back} on`);
+  }
+});
