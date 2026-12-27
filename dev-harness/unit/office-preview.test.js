@@ -198,7 +198,10 @@ test('file pane uses one scoped request, text nodes, scroll focus, refresh and l
     { type: 'slide', number: 2, blocks: [{ type: 'paragraph', text: 'Updated' }] },
   ], omittedSlides: 4 };
   await domain.renewFilePreview(box);
-  assert.match(box.textContent, /Sales.*hidden.*42.*3 rows.*2 columns.*Slide 2.*Updated.*4 slides/is);
+  assert.match(box.textContent, /Sales.*hidden.*Slide 2.*Updated.*4 slides/is);
+  assert.equal(box.querySelectorAll('td').length, 0, '只有点开的那一张进页面');
+  box.querySelectorAll('.fp-office-tabs button').find(button => /Sales/.test(button.textContent)).click();
+  assert.match(box.textContent, /42.*3 rows.*2 columns/s);
   assert.equal(box.querySelectorAll('td').length, 3);
   assert.equal(box.querySelector('td').rowSpan, 2);
   assert.equal(box.querySelector('td').colSpan, 2);
@@ -238,6 +241,8 @@ test('one request opens the preview and delivery never opens Office automaticall
   await gallery.renderArtifactsGallery(true);
   await page.wait(20);
   assert.match(preview.textContent, /visible row/);
+  assert.doesNotMatch(preview.textContent, /hidden row/, '别的工作表点开才建');
+  preview.querySelectorAll('.fp-office-tabs button').find(button => /Other/.test(button.textContent)).click();
   assert.match(preview.textContent, /hidden row/);
   assert.doesNotMatch(row.textContent, /visible row|hidden row/);
   session.messages[0].turnSummary.artifacts.push({ path: 'C:\\extra.docx', kind: 'docx' });
@@ -390,6 +395,7 @@ test('Office preview names each reason honestly and puts hidden layers in one li
   assert.doesNotMatch(marks, /可能已损坏|密码/);
   const macros = await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: '正文' }], hidden: ['macros'] });
   assert.match(macros, /文件里有宏，这里不运行[\s\S]*正文/);
+  assert.match(await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: '正文' }], hidden: ['drawings'] }), /有些文字在图形里，这里没有显示[\s\S]*正文/);
   await setLocale('en-US');
   assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'document_invalid' }), /damaged/i);
   assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'document_encrypted' }), /password/i);
@@ -398,6 +404,7 @@ test('Office preview names each reason honestly and puts hidden layers in one li
   assert.match(await show({ ok: true, kind: 'office', unavailable: true, reason: 'file_too_large' }), /too large/i);
   assert.match(await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: 'Body' }], hidden: ['comments'] }), /comments or tracked changes[\s\S]*Body/);
   assert.match(await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: 'Body' }], hidden: ['macros'] }), /macros[\s\S]*Body/);
+  assert.match(await show({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: 'Body' }], hidden: ['drawings'] }), /shapes[\s\S]*Body/);
 });
 
 test('a preview whose file is gone says it could not be previewed, never that the file is damaged', async () => {
@@ -418,4 +425,107 @@ test('a preview whose file is gone says it could not be previewed, never that th
   assert.doesNotMatch(box.textContent, /损坏|密码|锁定/);
   await domain.renderFilePreviewInto(box, 'C:\\c.docx', { load: async () => ({ ok: false, errorText: '文件已经不在了' }) });
   assert.match(box.querySelector('.fp-placeholder').textContent, /预览失败：文件已经不在了/);
+});
+
+const zipOf = parts => zipWrite(Object.entries(parts).map(([name, data]) => ({ name, data: Buffer.from(data) })));
+const SHEET_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+test('a quoted percent sign in a number format shows the decimals without multiplying by 100', async () => {
+  const parts = {
+    'xl/workbook.xml': `<workbook xmlns="${SHEET_NS}" xmlns:r="urn:rel"><sheets><sheet name="S" sheetId="1" r:id="r1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/styles.xml': `<styleSheet xmlns="${SHEET_NS}"><numFmts count="2"><numFmt numFmtId="164" formatCode="0.0&quot;%&quot;"/><numFmt numFmtId="165" formatCode="0.00%"/></numFmts>
+      <cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${SHEET_NS}"><sheetData><row r="1"><c r="A1" s="1"><v>12</v></c><c r="B1" s="1"><v>85</v></c><c r="C1" s="2"><v>0.125</v></c></row></sheetData></worksheet>`,
+  };
+  const result = await read('percent.xlsx', zipOf(parts));
+  assert.deepEqual(result.blocks[0].rows[0], ['12.0%', '85.0%', '12.50%']);
+});
+
+test('Word table rows and cells inside content controls are read', async () => {
+  const cell = text => `<w:sdt><w:sdtContent><w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc></w:sdtContent></w:sdt>`;
+  const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>
+    <w:sdt><w:sdtContent><w:tr>${cell('A')}<w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt>
+    <w:customXml><w:tr><w:tc><w:p><w:r><w:t>C</w:t></w:r></w:p></w:tc></w:tr></w:customXml>
+  </w:tbl></w:body></w:document>`;
+  const result = await read('controls.docx', asDoc(xml));
+  assert.deepEqual(result.blocks, [{ type: 'table', rows: [['A', 'B'], ['C']], merges: [] }]);
+  assert.equal(result.omittedParagraphs, 0);
+});
+
+test('words only the fallback copy of an alternate content block holds are shown', async () => {
+  const xml = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
+    <w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing/></mc:Choice>
+      <mc:Fallback><w:p><w:r><w:t>Visible fallback words</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>`;
+  assert.deepEqual((await read('fallback.docx', asDoc(xml))).blocks, [{ type: 'paragraph', text: 'Visible fallback words' }]);
+});
+
+test('words in an Excel text box and in PowerPoint SmartArt come into the preview', async () => {
+  const book = {
+    'xl/workbook.xml': `<workbook xmlns="${SHEET_NS}" xmlns:r="urn:rel"><sheets><sheet name="S" sheetId="1" r:id="r1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': `<worksheet xmlns="${SHEET_NS}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`,
+    'xl/worksheets/_rels/sheet1.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r1" Type="drawing" Target="../drawings/drawing1.xml"/></Relationships>',
+    'xl/drawings/drawing1.xml': '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:sp><xdr:txBody><a:p><a:r><a:t>Box words</a:t></a:r></a:p></xdr:txBody></xdr:sp></xdr:wsDr>',
+  };
+  const sheet = await read('drawing.xlsx', zipOf(book));
+  assert.deepEqual(sheet.blocks.map(block => block.type), ['sheet', 'paragraph']);
+  assert.deepEqual(sheet.blocks[1], { type: 'paragraph', text: 'Box words' });
+
+  const p = 'http://schemas.openxmlformats.org/presentationml/2006/main', a = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+  const deck = {
+    'ppt/presentation.xml': `<p:presentation xmlns:p="${p}" xmlns:r="urn:rel"><p:sldIdLst><p:sldId id="256" r:id="r0"/></p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r0" Type="slide" Target="slides/slide1.xml"/></Relationships>',
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="${p}" xmlns:a="${a}"><p:cSld><p:spTree/></p:cSld></p:sld>`,
+    'ppt/slides/_rels/slide1.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r1" Type="diagramData" Target="../diagrams/data1.xml"/></Relationships>',
+    'ppt/diagrams/data1.xml': `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="${a}"><dgm:ptLst><dgm:pt><dgm:t><a:p><a:r><a:t>Diagram words</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst></dgm:dataModel>`,
+  };
+  const slides = await read('smart.pptx', zipOf(deck));
+  assert.deepEqual(slides.blocks[0].blocks, [{ type: 'paragraph', text: 'Diagram words' }]);
+});
+
+test('slides are found through the presentation relationships, not by their part names', async () => {
+  const p = 'http://schemas.openxmlformats.org/presentationml/2006/main', a = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+  const parts = list => ({
+    'ppt/presentation.xml': `<p:presentation xmlns:p="${p}" xmlns:r="urn:rel"><p:sldIdLst>${list}</p:sldIdLst></p:presentation>`,
+    'ppt/_rels/presentation.xml.rels': '<Relationships xmlns="urn:rel"><Relationship Id="r0" Type="slide" Target="slides/slide.xml"/><Relationship Id="r1" Type="slide" Target="slides/extra page.xml"/></Relationships>',
+    'ppt/slides/slide.xml': `<p:sld xmlns:p="${p}" xmlns:a="${a}"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+    'ppt/slides/extra page.xml': `<p:sld xmlns:p="${p}" xmlns:a="${a}"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+  });
+  const two = await read('named.pptx', zipOf(parts('<p:sldId id="256" r:id="r0"/><p:sldId id="257" r:id="r1"/>')));
+  assert.deepEqual(two.blocks.map(block => block.blocks[0].text), ['First', 'Second']);
+  const empty = await read('empty.pptx', zipOf(parts('')));
+  assert.deepEqual([empty.blocks, empty.omittedSlides], [[], 0]);
+});
+
+test('a workbook or deck builds only the sheet or slide that is looked at, 50 rows at a time', async () => {
+  const { setLocale } = await page.load('i18n.js');
+  await setLocale('en-US');
+  const box = page.add('div', 'officePager');
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const rows = Array.from({ length: 120 }, (_, i) => ['r' + i]);
+  page.api = () => ({ ok: true, kind: 'office', blocks: [
+    { type: 'sheet', name: 'One', hidden: false, rows, merges: [], omittedRows: 1, omittedColumns: 2 },
+    { type: 'sheet', name: 'Two', hidden: false, rows: [['second']], merges: [] },
+  ] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.xlsx', { sessionId: 's1' });
+  assert.equal(box.querySelectorAll('td').length, 50, '只有当前这张表的前 50 行进页面');
+  assert.equal(box.textContent.includes('second'), false, '第二张表点开才建');
+  assert.match(box.textContent, /1 row omitted.*2 columns omitted/);
+  page.button(/50 more rows/, box).click();
+  assert.equal(box.querySelectorAll('td').length, 100);
+  page.button(/20 more rows/, box).click();
+  assert.equal(box.querySelectorAll('td').length, 120);
+  assert.equal(page.button(/more rows/, box), null, '都画完了，不再有按钮');
+  page.button('Two', box).click();
+  assert.deepEqual([...box.querySelectorAll('td')].map(cell => cell.textContent), ['second'], '换一张表，上一张的表从页面里去掉');
+  page.api = () => ({ ok: true, kind: 'office', blocks: [
+    { type: 'slide', number: 1, blocks: [{ type: 'paragraph', text: 'first slide' }] },
+    { type: 'slide', number: 2, blocks: [{ type: 'paragraph', text: 'second slide' }] },
+  ] });
+  await domain.renderFilePreviewInto(box, 'C:\\b.pptx', { sessionId: 's1' });
+  assert.match(box.textContent, /first slide/);
+  assert.doesNotMatch(box.textContent, /second slide/, '第二张幻灯片点开才建');
+  page.button('Slide 2', box).click();
+  assert.match(box.textContent, /second slide/);
+  assert.doesNotMatch(box.textContent, /first slide/, '换一张幻灯片，上一张去掉');
 });

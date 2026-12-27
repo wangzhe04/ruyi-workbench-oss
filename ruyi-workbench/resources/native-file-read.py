@@ -525,6 +525,27 @@ def numbered(name):
     return re.sub(r'\d+', lambda m: m[0].zfill(9), name)
 
 
+def part_links(names, tree, local, part):
+    """part 的 .rels 写着的部件(只留包里有的,按 Id 查);Target 相对 part 所在目录。读不出来当没有。"""
+    parent, base = posixpath.split(part)
+    rels = posixpath.join(parent, '_rels', base + '.rels')
+    if rels not in names:
+        return {}
+    there, links = {name.lower(): name for name in names}, {}
+    try:
+        for node in tree(rels).iter():
+            if local(node) == 'Relationship':
+                target = node.get('Target', '')
+                path = posixpath.normpath(target[1:] if target.startswith('/') else posixpath.join(parent, target))
+                if path.lower() in there:
+                    links[node.get('Id')] = there[path.lower()]
+    except ProjectionRefusal:
+        raise
+    except Exception:
+        return {}
+    return links
+
+
 def read_workbook(names, tree, local, size, preview=False):
     """表名与部件的对应(工作簿里的顺序)、共享文字、哪些样式是日期。哪一样读不出来就当没有,正文照读。"""
     parts = sorted((n for n in names if WORKSHEET.fullmatch(n)), key=numbered)
@@ -564,21 +585,32 @@ def read_workbook(names, tree, local, size, preview=False):
                     if is_date_format(custom[kind]) if kind in custom else kind in builtin:
                         dates.add(str(index))
                     elif preview:
-                        code = custom.get(kind, {'9': '0%', '10': '0.00%'}.get(kind, ''))
-                        code = re.sub(r'"[^"]*"|\\.|_.|\*.', '', code.split(';')[0])
-                        match = re.search(r'[0#](?:\.(0{0,15})(#{0,15}))?\s*%', code)
+                        match = percent_format(custom.get(kind, {'9': '0%', '10': '0.00%'}.get(kind, '')))
                         if match:
-                            percentages[str(index)] = len(match[1] or ''), len(match[2] or '')
+                            percentages[str(index)] = match
     return {'sheets': sheets, 'lost': lost, 'shared': shared, 'dates': dates, 'base1904': base1904, 'percentages': percentages}
 
 
-def preview_percent(value, digits, optional):
+def percent_format(code):
+    """小数位、可选位、倍数。0.0% 的 % 是运算符,数乘 100;0.0"%" 的 % 写在引号里是字面量,只添上符号,数不乘。"""
+    text = code.split(';')[0]
+    plain = re.sub(r'"[^"]*"|\\.|_.|\*.', '', text)
+    match = re.search(r'[0#](?:\.(0{0,15})(#{0,15}))?\s*%', plain)
+    if match:
+        return len(match[1] or ''), len(match[2] or ''), 100
+    if not re.search(r'"[^"]*%[^"]*"|\\%', text):
+        return None
+    match = re.search(r'[0#][0#,]*(?:\.(0{0,15})(#{0,15}))?\s*$', plain)
+    return (len(match[1] or ''), len(match[2] or ''), 1) if match else None
+
+
+def preview_percent(value, digits, optional, scale=100):
     number = Decimal(value)
     if not number.is_finite() or not -324 <= number.adjusted() <= 308:
         return value
     with localcontext() as context:
         context.rounding = ROUND_HALF_UP
-        text = format(number * 100, f'.{digits + optional}f')
+        text = format(number * scale, f'.{digits + optional}f')
     if optional:
         text = (text[:-optional] + text[-optional:].rstrip('0')).rstrip('.')
     return text + '%'
@@ -677,7 +709,7 @@ def sheet_table(root, book, local, limit, charge=None):
     return {'rows': [line + [''] * (width - len(line)) for line in rows], 'numbers': numbers, 'unsaved': unsaved, 'more': more}
 
 
-def preview_blocks(root, local, charge, raised=None, headings=None, limit=None):
+def preview_blocks(root, local, charge, raised=None, headings=None, limit=None, twice=frozenset()):
     """Use the same paragraph reader for prose and table cells. A cell owns its paragraphs."""
     blocks = []
     remaining = limit
@@ -690,13 +722,21 @@ def preview_blocks(root, local, charge, raised=None, headings=None, limit=None):
         charge(1, len(text))
         return text
 
+    def inside(node, name):
+        """Rows and cells may be wrapped in content controls (sdt, sdtContent) or customXml; a table inside a table is another table."""
+        for child in node:
+            if local(child) == name:
+                yield child
+            elif local(child) in ('sdt', 'sdtContent', 'customXml'):
+                yield from inside(child, name)
+
     def table(node):
         rows, merges, above = [], [], {}
-        for tr in (n for n in node if local(n) == 'tr'):
+        for tr in inside(node, 'tr'):
             if remaining == 0:
                 break
             line, current = [], {}
-            for cell in (n for n in tr if local(n) == 'tc'):
+            for cell in inside(tr, 'tc'):
                 if remaining == 0:
                     break
                 props = next((n for n in cell if local(n) == 'tcPr'), ())
@@ -707,7 +747,7 @@ def preview_blocks(root, local, charge, raised=None, headings=None, limit=None):
                 if not 1 <= width <= 1000 or not 1 <= height <= 65534:
                     raise ValueError('invalid table span')
                 charge(width * height)
-                text = '\n'.join(paragraph(p) for p in cell.iter() if local(p) == 'p' and remaining != 0)
+                text = '\n'.join(paragraph(p) for p in cell.iter() if local(p) == 'p' and p not in twice and remaining != 0)
                 if marks.get('vMerge') == 'continue' and col in above:
                     current[col] = above[col]
                     current[col][2] += 1
@@ -746,7 +786,7 @@ def preview_blocks(root, local, charge, raised=None, headings=None, limit=None):
                 blocks.append({'type': 'paragraph', 'text': text})
 
     def walk(node):
-        if remaining == 0:
+        if remaining == 0 or node in twice:
             return
         if local(node) == 'tbl':
             return table(node)
@@ -923,16 +963,37 @@ def read_zip(filename, opts):
                 if room < 0:
                     raise ProjectionRefusal('file_too_large')
 
+            def drawn_blocks(part):
+                """Excel 的文本框和图形、PowerPoint 的 SmartArt 与图表标题不在工作表或幻灯片部件里:顺着 .rels 找过去,
+                把里面的字按段落补上(drawn_text 不重复交图表里与单元格相同的那份分类)。"""
+                blocks, seen, todo = [], set(), [part]
+                while todo:
+                    for path in part_links(names, tree, local, todo.pop()).values():
+                        if path in seen or not DRAWN.fullmatch(path):
+                            continue
+                        seen.add(path)
+                        todo.append(path)   # 图形部件下面挂着图表
+                        try:
+                            lines = [line for line in drawn_text(tree(path), bool(book)) if line.strip()]
+                        except Exception:
+                            if 'drawings' not in hidden:
+                                hidden.append('drawings')
+                            continue
+                        charge(len(lines), sum(map(len, lines)))
+                        blocks.extend({'type': 'paragraph', 'text': line} for line in lines)
+                return blocks
+
             if book:
                 if book['lost'] or not order:
                     raise ValueError('incomplete workbook')
             elif ext == '.pptx':
-                links = 'ppt/_rels/presentation.xml.rels'
+                links = part_links(names, tree, local, required)
                 presentation = tree(required)
                 # Sections repeat slide IDs without relationships. Only the main list sets slide order.
-                presentation[:] = [node for node in presentation if local(node) == 'sldIdLst']
-                order = office_sections({required: presentation, links: tree(links)}, ext)
-                result['omittedSlides'] = max(0, len(order) - 60)
+                listed = [node for lst in (n for n in presentation if local(n) == 'sldIdLst') for node in lst]
+                targets = [links.get(next((v for k, v in node.attrib.items() if k.endswith('}id')), '')) for node in listed]
+                order = list(dict.fromkeys(t for t in targets if t and re.fullmatch(r'ppt/slides/[^/]+\.xml', t, re.I)))
+                result['omittedSlides'] = max(0, len(listed) - 60)
                 order = order[:60]
             else:
                 order = [required]
@@ -967,20 +1028,20 @@ def read_zip(filename, opts):
                 expected = 'worksheet' if book else 'sld' if ext == '.pptx' else 'document'
                 if local(root) != expected:
                     raise ValueError('invalid document part')
-                for node in root.iter():
-                    if local(node) == 'AlternateContent':
-                        del node[1:]  # Office stores a second copy of the same text box as a fallback.
+                twice = written_twice(root)   # 同一段字写给旧版 Office 的第二遍:只跳过这份重复,只写在第二遍里的照交
                 if book:
                     sheet = book['sheets'][index]
                     charge(1, len(sheet['name']))
                     result['blocks'].append({'type': 'sheet', 'name': sheet['name'], 'hidden': sheet['hidden'],
                                              **sheet_table(root, book, local, 200, charge)})
+                    result['blocks'] += drawn_blocks(name)
                 elif ext == '.pptx':
-                    result['blocks'].append({'type': 'slide', 'number': index + 1, 'blocks': preview_blocks(root, local, charge)})
+                    result['blocks'].append({'type': 'slide', 'number': index + 1,
+                                             'blocks': preview_blocks(root, local, charge, twice=twice) + drawn_blocks(name)})
                 else:
                     body = next(n for n in root if local(n) == 'body')
-                    result['blocks'] = preview_blocks(body, local, charge, raised, levels, limit=200)
-                    result['omittedParagraphs'] = max(0, sum(local(n) == 'p' for n in body.iter()) - 200)
+                    result['blocks'] = preview_blocks(body, local, charge, raised, levels, limit=200, twice=twice) + drawn_blocks(name)
+                    result['omittedParagraphs'] = max(0, sum(local(n) == 'p' and n not in twice for n in body.iter()) - 200)
                 continue
             lines, used = [], 0   # used:这个部件已经写了几行
             if ext in ('.xlsx', '.xlsm'):
@@ -1007,7 +1068,7 @@ def read_zip(filename, opts):
             pieces.append(f'## {titles.get(name, name)}\n' + '\n'.join(lines))
         if preview:
             if hidden:
-                result['hidden'] = sorted(hidden)
+                result['hidden'] = sorted(set(hidden))
             return result
         if not xmls:
             raise ValueError('document contains no readable parts')

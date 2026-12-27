@@ -489,6 +489,8 @@
   "file.office.columns.other": "还有 {{count}} 列未显示。",
   "file.office.slides.one": "还有 {{count}} 张幻灯片未显示。",
   "file.office.slides.other": "还有 {{count}} 张幻灯片未显示。",
+  "file.office.moreRows": "再看 {{count}} 行",
+  "file.office.drawings": "有些文字在图形里，这里没有显示",
   "file.preview.truncated": "（仅预览前 {{size}}，内容已截断）",
   "file.preview.unavailable": "无法预览此文件。",
   "file.reveal": "在资源管理器中定位",

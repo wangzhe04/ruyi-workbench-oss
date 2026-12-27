@@ -35,7 +35,10 @@ export function fileTreeFailureText(error, apiErrText = fallbackApiErrText) {
   return t('file.tree.readFailed', { reason: apiErrText(error) });
 }
 
-function officeTable({ rows, merges }) {
+// 一张表一次只建 50 行：31 张 200×30 的表一起塞进活页面，主线程要卡很久。下面的按钮一次再画 50 行。
+const OFFICE_ROWS_AT_ONCE = 50;
+
+function officeTable({ rows, merges = [] }, into, notes = () => {}) {
   const table = el('table'), spans = new Map();
   for (const [top, left, height, width] of merges) {
     for (let r = top; r < Math.min(rows.length, top + height); r++) {
@@ -43,20 +46,32 @@ function officeTable({ rows, merges }) {
     }
     spans.set(top + ',' + left, [height, width]);
   }
-  rows.forEach((cells, r) => {
-    const row = el('tr');
-    cells.forEach((value, c) => {
-      const span = spans.get(r + ',' + c);
-      if (span === null) return;
-      const cell = el('td', '', value ?? t('file.office.unsaved'));
-      // 一格最多约 40 个字母宽，长了用省略号截断（CSS: .fp-office td）：整段放进 title，鼠标停上去看得到全句。
-      if (value) cell.title = value;
-      if (span) [cell.rowSpan, cell.colSpan] = span;
-      row.appendChild(cell);
-    });
-    table.appendChild(row);
-  });
-  return table;
+  let drawn = 0, more = null;
+  function drawRows() {
+    more?.remove();
+    const end = Math.min(rows.length, drawn + OFFICE_ROWS_AT_ONCE);
+    for (; drawn < end; drawn++) {
+      const row = el('tr');
+      rows[drawn].forEach((value, c) => {
+        const span = spans.get(drawn + ',' + c);
+        if (span === null) return;
+        const cell = el('td', '', value ?? t('file.office.unsaved'));
+        // 一格最多约 40 个字母宽，长了用省略号截断（CSS: .fp-office td）：整段放进 title，鼠标停上去看得到全句。
+        if (value) cell.title = value;
+        if (span) [cell.rowSpan, cell.colSpan] = span;
+        row.appendChild(cell);
+      });
+      table.appendChild(row);
+    }
+    if (drawn < rows.length) {
+      more = el('button', 'mini', t('file.office.moreRows', { count: Math.min(OFFICE_ROWS_AT_ONCE, rows.length - drawn) }));
+      more.onclick = drawRows;
+      into.appendChild(more);
+    }
+  }
+  into.appendChild(table);
+  notes();
+  drawRows();
 }
 
 // 预览读不了时，每种原因说自己的话；只有真的读不出来（或者不是真正的文档）才说「可能已损坏」。
@@ -73,7 +88,8 @@ function officeHiddenKeys(hidden) {
   const keys = [];
   if (marks) keys.push('file.office.marks');
   if (layers.has('macros')) keys.push('file.office.macros');
-  if ([...layers].some(layer => layer !== 'comments' && layer !== 'macros' && !layer.startsWith('tracked-changes'))) keys.push('file.office.otherHidden');
+  if (layers.has('drawings')) keys.push('file.office.drawings');
+  if ([...layers].some(layer => !['comments', 'macros', 'drawings'].includes(layer) && !layer.startsWith('tracked-changes'))) keys.push('file.office.otherHidden');
   return keys;
 }
 
@@ -85,33 +101,67 @@ function renderOffice(body, result) {
   }
   const content = el('div', 'fp-office');
   for (const key of officeHiddenKeys(result.hidden)) content.appendChild(el('p', 'muted', t(key)));
-  const omitted = (key, count) => {
-    if (count) content.appendChild(el('p', 'muted', tCount(key, count)));
+  const omitted = (into, key, count) => {
+    if (count) into.appendChild(el('p', 'muted', tCount(key, count)));
   };
-  function draw(block, index) {
+  function draw(block, into, number) {
     if (block.type === 'slide') {
-      content.appendChild(el('h3', '', t('file.office.slide', { number: block.number })));
-      block.blocks.forEach(draw);
+      into.appendChild(el('h3', '', t('file.office.slide', { number: block.number })));
+      block.blocks.forEach(child => draw(child, into, block.number));
     } else if (block.type === 'table' || block.type === 'sheet') {
       if (block.type === 'sheet') {
-        const name = block.name || t('file.office.sheet', { number: index + 1 });
-        content.appendChild(el('h3', '', block.hidden ? t('file.office.hidden', { name }) : name));
+        const name = block.name || t('file.office.sheet', { number });
+        into.appendChild(el('h3', '', block.hidden ? t('file.office.hidden', { name }) : name));
       }
-      content.appendChild(officeTable(block));
-      omitted('file.office.rows', block.omittedRows);
-      omitted('file.office.columns', block.omittedColumns);
+      officeTable(block, into, () => {
+        omitted(into, 'file.office.rows', block.omittedRows);
+        omitted(into, 'file.office.columns', block.omittedColumns);
+      });
     } else if (block.type === 'list') {
       const list = el('ul');
       for (const item of block.items) list.appendChild(el('li', '', item));
-      content.appendChild(list);
+      into.appendChild(list);
     } else {
       const tag = block.type === 'heading' ? 'h' + Math.min(6, block.level) : 'p';
-      content.appendChild(el(tag, '', block.text));
+      into.appendChild(el(tag, '', block.text));
     }
   }
-  result.blocks.forEach(draw);
-  omitted('file.office.paragraphs', result.omittedParagraphs);
-  omitted('file.office.slides', result.omittedSlides);
+  // 图形里的字（Excel 文本框、SmartArt）服务端排在它的表后面，跟着那一页走。
+  const pages = [];
+  for (const block of result.blocks) {
+    if (block.type === 'paragraph' && pages.at(-1)?.block.type === 'sheet') pages.at(-1).after.push(block);
+    else pages.push({ block, after: [] });
+  }
+  const paged = pages.filter(page => page.block.type === 'sheet' || page.block.type === 'slide');
+  const drawPage = (page, into, number) => {
+    draw(page.block, into, number);
+    page.after.forEach(child => draw(child, into, number));
+  };
+  if (paged.length < 2) {
+    pages.forEach((page, index) => drawPage(page, content, index + 1));
+  } else {
+    // 只有点开的那一张进页面；换一张时上一张的表从 DOM 里去掉，别让 31 张表一起压在主线程上。
+    const tabs = el('div', 'fp-office-tabs'), panel = el('div');
+    const label = ({ block }, index) => block.type === 'slide' ? t('file.office.slide', { number: block.number })
+      : block.hidden ? t('file.office.hidden', { name: block.name || t('file.office.sheet', { number: index + 1 }) })
+      : block.name || t('file.office.sheet', { number: index + 1 });
+    const buttons = paged.map((page, index) => {
+      const button = el('button', 'mini', label(page, index));
+      button.onclick = () => show(index);
+      tabs.appendChild(button);
+      return button;
+    });
+    function show(index) {
+      buttons.forEach((button, at) => button.setAttribute('aria-pressed', String(at === index)));
+      panel.replaceChildren();
+      drawPage(paged[index], panel, index + 1);
+    }
+    pages.filter(page => !paged.includes(page)).forEach((page, index) => drawPage(page, content, index + 1));
+    content.append(tabs, panel);
+    show(Math.max(0, paged.findIndex(page => !page.block.hidden)));
+  }
+  omitted(content, 'file.office.paragraphs', result.omittedParagraphs);
+  omitted(content, 'file.office.slides', result.omittedSlides);
   body.appendChild(content);
   // 行下那一小段只取标题和第一段：表格格子里的字连在一起（「上海412455+10.4%」）读不成句子，表格本身在预览里看。
   const plain = result.blocks.flatMap(block => (block.type === 'slide' ? block.blocks : [block])).filter(block => !block.hidden);

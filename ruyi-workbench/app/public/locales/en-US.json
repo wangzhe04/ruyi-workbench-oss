@@ -489,6 +489,8 @@
   "file.office.columns.other": "{{count}} columns omitted.",
   "file.office.slides.one": "{{count}} slide omitted.",
   "file.office.slides.other": "{{count}} slides omitted.",
+  "file.office.moreRows": "Show {{count}} more rows",
+  "file.office.drawings": "Some text is inside shapes and is not shown here.",
   "file.preview.truncated": "(Previewing only the first {{size}}; content was truncated)",
   "file.preview.unavailable": "This file cannot be previewed.",
   "file.reveal": "Show in File Explorer",
