@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6194,
-    "requiredSymbols": 6365,
+    "providedSymbols": 6195,
+    "requiredSymbols": 6366,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -26175,6 +26175,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "buildUsageSummary",
           "kinds": [
             "call"
@@ -41282,6 +41289,7 @@
         "schedulerFireJournal",
         "schedulerFireOnce",
         "schedulerFirePreflight",
+        "schedulerFireReminder",
         "schedulerFireRowValid",
         "schedulerFiresChain",
         "schedulerFiresPath",
@@ -60490,6 +60498,7 @@
         "AGENT_LIMITS",
         "APP_NAME",
         "ActivityHooks",
+        "AwakeTime",
         "CONFIG_SCHEMA",
         "CheckpointDiffReviews",
         "CliBusinessHooks",

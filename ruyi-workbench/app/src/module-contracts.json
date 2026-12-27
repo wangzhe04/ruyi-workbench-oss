@@ -25887,6 +25887,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "buildUsageSummary",
           "kinds": [
             "call"
@@ -40936,6 +40943,7 @@
         "schedulerFireJournal",
         "schedulerFireOnce",
         "schedulerFirePreflight",
+        "schedulerFireReminder",
         "schedulerFireRowValid",
         "schedulerFiresChain",
         "schedulerFiresPath",

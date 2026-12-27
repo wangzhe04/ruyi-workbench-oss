@@ -621,17 +621,20 @@ function runKeyedChain(chains, key, work) {
 // night was not silent for eight hours. A tick that comes much too late shows that everything stood still, and when.
 const AwakeTime = (() => {
   const gaps = [];
-  let last = Date.now();
+  let last = Date.now(), ticker = null;
   function look() {
     const now = Date.now();
     while (gaps.length && gaps.at(-1).to > now) gaps.pop();
     if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
     return last = now;
   }
-  setInterval(look, 5000).unref();
+  // Loading this program starts no timer: the server does when it starts, or the first question. What was before the first tick is not known and is no sleep.
+  function watch() { if (ticker) return; last = Date.now(); ticker = setInterval(look, 5000); ticker?.unref?.(); }
   // Milliseconds since `at`, without the sleep in between.
-  const since = at => { const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
-  return Object.freeze({ since });
+  const since = at => {
+    watch(); const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
+  };
+  return Object.freeze({ since, watch });
 })();
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
@@ -45503,6 +45506,26 @@ Object.assign(RuyiHyperLink, (() => {
   const needsIndex=args=>['library','list','impact','graph','media','rebuild'].includes(args.action) ||
     args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
     args.action==='compare' && (args.ref || args.otherRef);
+  // The delivered files of this project that a module may list: newest first, one page at a time.
+  async function mediaPage({args,names,ctx,lookup,of,counted}) {
+    const media=[];
+    for (const name of names) {
+      ctx.signal?.throwIfAborted();
+      if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
+      const row=await lookup(name.slice(0,32));
+      if (!delivered(row) || row.legacy) continue;
+      const module=of(row.profile);
+      for (const a of row.artifacts) {
+        if (!a.sha256 || !module.media(row,a)) continue;
+        media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
+          durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
+          cueCount:row.timeline?.segments?.length??0});
+      }
+    }
+    const offset=bounded(args.offset,1e6)?args.offset:0;
+    return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
+      offset,total:media.length});
+  }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -45589,25 +45612,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (!row?.jobId) return missing();
         return {ok:true,schema,run:row.run,jobId:row.jobId,released:pendingGpu.delete(row.identity+'/'+row.jobId)};
       }
-      if (!select && args.action==='media') {
-        const media=[];
-        for (const name of names) {
-          ctx.signal?.throwIfAborted();
-          if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
-          const row=await lookup(name.slice(0,32));
-          if (!delivered(row) || row.legacy) continue;
-          const module=of(row.profile);
-          for (const a of row.artifacts) {
-            if (!a.sha256 || !module.media(row,a)) continue;
-            media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
-              durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
-              cueCount:row.timeline?.segments?.length??0});
-          }
-        }
-        const offset=bounded(args.offset,1e6)?args.offset:0;
-        return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
-          offset,total:media.length});
-      }
+      if (!select && args.action==='media') return await mediaPage({args,names,ctx,lookup,of,counted});
       if (!select && args.action==='tracks') {
         const tracks=[],latest=new Map();
         for (const file of await fsp.readdir(dir)) {
@@ -53441,7 +53446,7 @@ const PROMPT_ZH = {
     unavailable: (title, why) => `Playbook「${title}」现在跑不了:${why}`, explain: '把这个原因如实告诉用户;不要照这条 Playbook 的步骤做',
     missing: (count, labels) => `这个 Playbook 还缺 ${count} 个参数:${labels.join('、').slice(0, 300)}`,
     ask: '去问用户要这几项的值,拿到后带上 params 再调用 playbook_read;不要自己编',
-    reason: { network: '需要联网(当前离线)', desktopMcp: '需要桌面控制(未检测到 ai-computer-control)', vision: '需要视觉模型(当前引擎未开启视觉)' },
+    reason: { network: '需要联网(当前离线)', desktopMcp: '需要桌面控制(未检测到 Ruyi Computer Control)', vision: '需要视觉模型(当前引擎未开启视觉)' },
     fallback: '所需能力没就绪',
   },
   playbookIndex: {
@@ -53827,7 +53832,7 @@ const PROMPT_EN = {
     unavailable: (title, why) => `Cannot run “${title}”. ${why}`, explain: 'Explain the reason to the user and skip the steps.',
     missing: (count, labels) => `Missing ${count} required input${count === 1 ? '' : 's'} (${labels.join(', ').slice(0, 300)}).`,
     ask: 'Ask the user for the missing values, then call playbook_read again with params. Do not invent values.',
-    reason: { network: 'This playbook needs a network connection. You are offline.', desktopMcp: 'Desktop control requires ai-computer-control, which was not detected.', vision: 'This playbook needs vision, which is off for the current engine.' },
+    reason: { network: 'This playbook needs a network connection. You are offline.', desktopMcp: 'Desktop control requires Ruyi Computer Control, which was not detected.', vision: 'This playbook needs vision, which is off for the current engine.' },
     fallback: 'A required capability is unavailable.',
   },
   playbookIndex: {
@@ -107254,7 +107259,7 @@ async function noteProcessStart(file, record) {
 }
 
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
-  beginBootCliPathProbes();
+  AwakeTime.watch(); beginBootCliPathProbes();
   try {
     await ensureDirs();
   } catch (error) {
@@ -129515,6 +129520,22 @@ async function schedulerRunLook(task, live, fireBase) {
   return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
 }
 
+// reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
+async function schedulerFireReminder(task, fireBase, { schedMode, occKey, dueAt, startedMs }) {
+  await schedulerTaskAdmission(async () => {
+    await schedulerFirePreflight();
+    await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
+    schedulerEmitChanged(task.id, 'dispatched', '');
+    schedulerMaybeCrash('after-dispatch');
+    schedulerMaybeCrash('mid-run');
+    await schedulerNotify('onReminderDue', {
+      taskId: task.id, title: task.title, text: task.payload.text,
+      occurrenceKey: occKey, dueAt, firedAt: new Date(startedMs).toISOString(), mode: schedMode,
+      ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
+    });
+  });
+}
+
 // receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
 // (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
 async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
@@ -129595,18 +129616,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
 
     if (task.payload.kind === 'reminder') {
       // reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
-      await schedulerTaskAdmission(async () => {
-        await schedulerFirePreflight();
-        await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
-        schedulerEmitChanged(task.id, 'dispatched', '');
-        schedulerMaybeCrash('after-dispatch');
-        schedulerMaybeCrash('mid-run');
-        await schedulerNotify('onReminderDue', {
-          taskId: task.id, title: task.title, text: task.payload.text,
-          occurrenceKey: occKey, dueAt, firedAt: new Date(startedMs).toISOString(), mode: schedMode,
-          ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
-        });
-      });
+      await schedulerFireReminder(task, fireBase, { schedMode, occKey, dueAt, startedMs });
     } else if (task.target.steward === true) {
       ({ outcome, error, costTokens, refundDailyCounts } = await schedulerRunLook(task, schedTask, fireBase));
     } else {
