@@ -8328,4 +8328,5 @@
   ,"chat.toolCutOff": "回合结束时这一步还没做完，没有结果。"
   ,"mission.paused.budget": "已暂停：自动推进的额度用完了（{{done}}/{{max}} 个回合）"
   ,"mission.paused.stuck": "已暂停：连续 {{count}} 个回合没有进展"
+  ,"workflow.run.wentOn": "已转到后台"
 }

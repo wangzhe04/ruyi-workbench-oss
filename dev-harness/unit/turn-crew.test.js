@@ -40,7 +40,7 @@ test('the turn is over: who worked for it was interrupted; one that works in the
   assert.deepEqual([status(card), inside(card).map(status)], [t('narrative.status.cancelled'), [t('chat.nativeAgentInterrupted'), `${t('chat.subagent.done')} · ${t('chat.subagent.resultChars', { chars: 3 })}`]]); await run.end();
   const away = { background: true }, later = await two.begin(crew('start', away), helper('a', away), helper('b', away), helper('c', away), helped('c', away)); card = team(later.row);
   assert.equal(status(card), t('workflow.run.background', { count: 2 })); assert.deepEqual(inside(card).slice(0, 2).map(status), Array(2).fill(t('chat.agentBackground')));
-  inside(card)[1].open = true; await later.hear(over); assert.deepEqual([status(card), inside(card).map(title)], [t('narrative.status.background'), ['查b', '查c']], 'he looks at b, so it stays');
+  inside(card)[1].open = true; await later.hear(over); assert.deepEqual([status(card), inside(card).map(title), card.classList.contains('sa-background'), card.querySelector('.workflow-note')], [t('workflow.run.wentOn'), ['查b', '查c'], false, null], 'he looks at b, so it stays. Nothing in the card says that somebody works for it now');
   await later.end();
 });
 

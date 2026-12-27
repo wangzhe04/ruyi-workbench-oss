@@ -109,7 +109,7 @@ test('every turn: at its end and drawn from the thread', async t => {
 test('a helper in the background: once its turn is over the card of the team stands for it, unless it had come to its end', async () => {
   const cards = lines => lines.filter(line => /^ *subagent-card/.test(line)), team = [uses('o', 'orchestrate_agents'), crew('start', { background: true, nodeCount: 2 }), gets('o', { ok: true, accepted: true, runId: 'run' })];
   const away = { background: true }, { stored, message } = await two.turn([...team, helper('s', away), helper('w', { ...away, agentKey: 'n2' }), helped('s', { ...away, result: '结论' }), says('先走了')]);
-  assert.deepEqual(cards(stored), ['subagent-card (open): 🕸️助手分头做 · 2 个助手后台运行', '  subagent-card: 🤖查资料✓ 完成 · 2 字结论 · 研究员 · m1']);
+  assert.deepEqual(cards(stored), ['subagent-card (open): 🕸️助手分头做 · 2 个助手已转到后台', '  subagent-card: 🤖查资料✓ 完成 · 2 字结论 · 研究员 · m1']);
   // While the turn runs, a page that comes to it later still sees both at work.
   const running = { ...message, segments: message.segments.map(row => (row.status === 'background' ? { ...row, status: 'running' } : row)) };
   assert.equal(cards(two.drawStored(running, { readonly: true, running: true })).length, 3);

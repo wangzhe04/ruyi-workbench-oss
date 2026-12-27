@@ -149,6 +149,8 @@ test('the card of a team says why a helper has to come to an end', async () => {
     await run.hear({ type: 'agent_workflow', state: 'node_wrapup_forced', id: 'r', nodeId: 'n1', reason });
     assert.equal(one(run, '.sa-status').textContent, t('workflow.run.' + key, { nodeId: 'n1' }));
   }
+  await run.hear(helper('s', { agentKey: 'n1', runId: 'r' }), { type: 'agent_workflow', state: 'node_retry', id: 'r', nodeId: 'n1', attempt: 1, maxRetries: 2 });
+  assert.equal(one(run, '.sa-status').textContent, t('workflow.run.retry', { nodeId: '查资料', attempt: 1, maxRetries: 2 }), 'a helper is called by what it does, not by a number of ours');
   await run.end();
 });
 

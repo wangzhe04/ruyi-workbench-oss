@@ -8328,4 +8328,5 @@
   ,"chat.toolCutOff": "The turn ended before this step was done, so it has no result."
   ,"mission.paused.budget": "Paused: the budget for automatic turns is used up ({{done}}/{{max}} turns)"
   ,"mission.paused.stuck": "Paused: no progress in {{count}} turns in a row"
+  ,"workflow.run.wentOn": "Went on in the background"
 }
