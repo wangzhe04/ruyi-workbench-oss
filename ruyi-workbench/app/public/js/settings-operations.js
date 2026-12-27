@@ -6,7 +6,7 @@
 // 的全局作用域。基础能力直接依赖稳定模块；结构化 API 错误翻译与已有 MCP 导入器
 // 由组合根注入，避免反向依赖 app.js。
 import { $, el, toast } from './util.js';
-import { api, apiErrText as fallbackApiErrText } from './net.js';
+import { api, apiErrorInfo, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
 // 还有别处的同名连接器会接着起作用：留久一点让人看完。
@@ -171,7 +171,9 @@ export function createSettingsOperationsDomain({
         toast(t('settings.update.applyFailed'), 'err');
       }
     } catch (error) {
-      if (error.status === 409) approvedDigest = '';
+      // Only another archive needs another check. A folder that is busy, or a computer that restricts updates, keeps the
+      // archive that was checked, so pressing Apply again asks the same question again instead of doing nothing.
+      if (error.status === 409 && apiErrorInfo(error).code === 'overlay.zip_changed') approvedDigest = '';
       renderOverlayResult('err', apiErrText(error));
       if (resultBox) resultBox.style.display = 'block';
     } finally {

@@ -1140,7 +1140,7 @@ async function migrationSendToRecycleBin(root) {
 // Its folders are PROGRAM_FOLDERS (03).
 const MIGRATION_PACKAGE_FILES = Object.freeze(['ruyi.exe', 'winclaudeworkbench.exe', 'ruyidesktop.exe', 'ruyitower.exe', 'ruyitower-private.cmd', 'webview2loader.dll',
   'start-workbench.cmd', 'motion-studio.cmd', 'convert-encrypted-data.cmd', 'package.json', 'readme-start-here.txt', 'license', 'third-party-notices.md', 'security.md', 'support.md',
-  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', 'desktop.ini', 'thumbs.db']);
+  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock', 'desktop.ini', 'thumbs.db']);
 // The recycle bin takes the whole folder. What in it is the person's? A folder in use is named first, then what no package has at its top.
 async function migrationForeignInPackage(root, config) {
   const real = p => /^[\\/]{2}/.test(p) ? p : fsp.realpath(p).catch(() => p);   // never ask another computer

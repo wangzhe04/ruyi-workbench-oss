@@ -488,7 +488,11 @@ function Do-Apply($t) {
       }
     } catch {
       $err = [string]($_.Exception.Message)
-      if ($backup -ne $complete) { $backup = '' }
+      # A backup that never became whole is no backup: take it away again, so nothing of ours stays at the top of the folder.
+      if ($backup -ne $complete) {
+        Remove-Item -LiteralPath (Join-Path $t ".overlay-pending-$ts") -Recurse -Force -ErrorAction SilentlyContinue
+        $backup = ''
+      }
       Write-Audit $t @{ action='apply'; version=$m.version; result='failed'; fileCount=$m.fileCount; backup=$backup; error=$err }
       $applyResult = [ordered]@{ ok = $false; failed = $true; error = $err; backup = $backup }
       if (-not $Json) { Fail "apply failed: $err $(if ($backup) { "(backup at $backup)" })" }
@@ -641,7 +645,11 @@ if ($Action -in @('apply','rollback')) {
   }
   try {
     if ($Action -eq 'apply') { Do-Apply $t } else { Do-Rollback $t }
-  } finally { $lock.Dispose() }
+  } finally {
+    $lock.Dispose()
+    # A run that ended leaves nothing of its own at the top: the folder can still become an old version and go to the recycle bin.
+    Remove-Item -LiteralPath (Join-Path $t '.overlay.lock') -Force -ErrorAction SilentlyContinue
+  }
   return
 }
 switch ($Action) {

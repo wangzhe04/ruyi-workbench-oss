@@ -241,3 +241,75 @@ test('S2 the live lock and the current runtime record must name the same owner',
   assert.equal(await ask('other'), null);
   for (word of ['holds', 'closing', 'holds:42:999999999999:127.0.0.1:8766']) assert.equal(await ask('here'), null);
 });
+
+test('an old version that holds the overlay lock can still go to the recycle bin', async () => {
+  const center = read('app/src/13u-migration-center.js'), guard = read('app/src/03-bridge-guard.js');
+  const top = ['app', 'tools', 'package.json', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock'];
+  const { migrationForeignInPackage } = factory(center, ['migrationForeignInPackage'], {
+    path, fs: { existsSync: () => false }, fsp: { realpath: async at => at, readdir: async () => top },
+    samePathKey: value => String(value).toLowerCase(), migrationPathInside: () => false, listSessions: async () => [],
+    paths: { data: '/data' }, componentWorkRoot: () => '/components', toolboxComponentsDir: () => '/toolbox/components',
+    PROGRAM_FOLDERS: vm.runInNewContext(constBlock(guard, 'PROGRAM_FOLDERS') + ';PROGRAM_FOLDERS'),
+    MIGRATION_PACKAGE_FILES: vm.runInNewContext(constBlock(center, 'MIGRATION_PACKAGE_FILES') + ';MIGRATION_PACKAGE_FILES'),
+  });
+  assert.equal(await migrationForeignInPackage('/Ruyi-3.4.0', {}), null, 'the lock of an overlay run is nothing the person put there');
+  top.push('notes.txt');
+  const refused = await migrationForeignInPackage('/Ruyi-3.4.0', {});
+  assert.deepEqual([refused.error, refused.status, refused.params.names], ['unknown-entries', 409, 'notes.txt']);
+});
+
+test('an overlay run leaves neither its lock nor a half backup in the program folder', () => {
+  const ps1 = read('tools/Manage-Overlay.ps1');
+  const locked = sliceBlock(ps1, 'try { $lock = [IO.File]::Open', 'switch ($Action)');
+  assert.ok(locked.includes('$lock.Dispose()') && locked.indexOf("Remove-Item -LiteralPath (Join-Path $t '.overlay.lock')") > locked.indexOf('$lock.Dispose()'),
+    'the lock file stayed behind at the top of the program folder');
+  const apply = sliceBlock(ps1, 'function Do-Apply', 'function Do-Rollback');
+  const failed = sliceBlock(apply, '} catch {', "Write-Audit $t @{ action='apply'; version=$m.version; result='failed'");
+  assert.ok(failed.includes('Remove-Item -LiteralPath (Join-Path $t ".overlay-pending-$ts")'), 'an interrupted backup stayed at the top of the program folder');
+});
+
+test('unsent words in the data folder stay out of the tools of the model', () => {
+  const guard = read('app/src/03-bridge-guard.js'), tools = read('app/src/11-native-tools.js');
+  const data = path.resolve('ruyi-drafts-fixture', 'data'), alias = data + '-old';
+  const context = vm.createContext({ path, dataRoot: () => data, dataRootAliases: () => [alias], _dataRootReal: data });
+  vm.runInContext([functionBlock(guard, 'pathWithinRoot'), functionBlock(guard, 'isSensitiveDataPath'), constBlock(guard, 'WRITE_PROTECTED_DATA_DIRS'),
+    constBlock(guard, 'WRITE_PROTECTED_DATA_FILES'), functionBlock(guard, 'isWriteProtectedDataPath'), functionBlock(tools, 'sensitiveGlobsForRg')].join('\n'), context);
+  for (const base of [data, alias]) for (const name of ['composer-drafts.json', 'composer-drafts.json.corrupt', 'composer-drafts.json.4321.a1b2c3d4.tmp', 'composer-drafts.json::$DATA']) {
+    const file = path.join(base, name);
+    assert.equal(context.isSensitiveDataPath(file), true, file);
+    assert.equal(context.isWriteProtectedDataPath(file), true, file);
+  }
+  assert.equal(context.isSensitiveDataPath(path.join(data, 'uploads', 'composer-drafts.json')), false, 'uploads stay readable; only the drafts of the folder itself are private');
+  const globs = context.sensitiveGlobsForRg(path.dirname(data));
+  assert.ok(globs.includes('!/data/composer-drafts.json'), 'rg would search the unsent words');
+  assert.ok(globs.includes('!/data/composer-drafts.json*'), 'rg would search the copies a damaged file or a torn write leaves');
+});
+
+test('a busy program folder keeps the checked archive ready to press again', async () => {
+  const net = await import('data:text/javascript;base64,' + fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/net.js')).toString('base64'));
+  const refusal = code => Object.assign(new Error(JSON.stringify({ ok: false, error: { code, params: {}, message: 'from the server' } })), { status: 409 });
+  const controls = {}, sent = [];
+  let refuse = 'overlay.locked';
+  const api = (url, options) => {
+    if (url.endsWith('pick-file')) return { ok: true, path: 'C:/updates/overlay.zip' };
+    if (url.endsWith('precheck')) return { ok: true, zipSha256: 'c'.repeat(64) };
+    sent.push(JSON.parse(options.body));
+    if (refuse) throw refusal(refuse);
+    return { idempotent: true };
+  };
+  const ui = sliceBlock(read('app/public/js/settings-operations.js'), 'let overlayZipPath', 'async function overlayRollback');
+  const ops = Function('api', '$', 't', 'toast', 'el', 'apiErrorInfo', 'apiErrText', ui + 'return {overlayPickZip,overlayPrecheck,overlayApply}')(
+    api, id => controls[id] ||= { style: {}, replaceChildren() {} }, k => k, () => {}, () => ({}), net.apiErrorInfo, net.apiErrText);
+  await ops.overlayPickZip();
+  await ops.overlayPrecheck();
+  assert.equal(controls.ovApplyBtn.disabled, false);
+  await ops.overlayApply();
+  assert.equal(controls.ovApplyBtn.disabled, false, 'a busy folder left the Apply button dead');
+  refuse = '';
+  await ops.overlayApply();
+  assert.deepEqual(sent[1], sent[0], 'the second press asks again with the archive that was checked');
+  refuse = 'overlay.zip_changed';
+  await ops.overlayApply();
+  assert.equal(sent.length, 3);
+  assert.equal(controls.ovApplyBtn.disabled, true, 'another archive needs another check');
+});

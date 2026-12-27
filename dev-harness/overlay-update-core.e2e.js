@@ -465,6 +465,9 @@ function zipOverlayPkg(pkgDir, zipPath) {
   const back = runPs1('rollback', null, DEPLOY_E, ['-Force']);
   ok(back.json?.ok && fs.readFileSync(path.join(DEPLOY_E, 'app/public/hello.txt'), 'utf8') === 'ORIGINAL-E'
     && !fs.existsSync(path.join(DEPLOY_E, 'app/public/marker2.txt')), 'E13 rollback after failed verification restores the saved files');
+  // 旧版本后来要能整个进回收站(13u migrationForeignInPackage 逐个比顶层的名字):跑完的 apply / rollback 不许留下锁文件或半份备份。
+  const leftovers = fs.readdirSync(DEPLOY_E).filter(name => /^\.overlay-(?:lock$|pending-)/.test(name));
+  ok(leftovers.length === 0, `E14 跑完的 apply / rollback 在顶层不留 .overlay.lock 或 .overlay-pending-$ts(实测 ${JSON.stringify(leftovers)})`);
 
   // ── F 段: 运行中的桌面壳(走查第二波 B) ──
   // 应用内更新中心跑在桌面壳里:RuyiDesktop.exe 正在运行(映像被占用),覆盖包载荷里恰好带着它。修前 Copy-Item -Force 在
