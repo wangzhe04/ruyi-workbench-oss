@@ -29,7 +29,7 @@ const ROOT = path.resolve(__dirname, '..'), SERVER = 'ruyi-workbench/app/server.
 // them in another order, but an id that is swapped or used twice still shows. Hashes stay as they are, because most are made of an address or a
 // text, and there another value is a finding. Two are made of rows that hold ids and are numbered as well: the short ones of the notes in the prompt
 // ("turnNotes", the notes themselves are in the requests) and the stamp of the messages (m1.…). `loosely` numbers them too: then a hash that was made of a random id does not count.
-const ID = /(?<![\w-])[\w-]{16}\.[\w-]{24,}\.[\w-]{22,24}(?![\w-])|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|(?<=[A-Za-z][_-])[0-9a-f]{16}(?![0-9a-f])|(?<="|\\")[0-9a-f]{16}(?=\\?")|(?<=\bm1\.\d+\.)[0-9a-f]{40}/g;
+const ID = /(?<![\w-])[\w-]{16}\.[\w-]{24,}\.[\w-]{22,24}(?![\w-])|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|(?<=[A-Za-z][_-])[0-9a-f]{16}(?![0-9a-f])|(?<="|\\")[0-9a-f]{16}(?=\\?")|(?<=\bm1\.\d+\.)[0-9a-f]{40}|(?<="bodyCommit\\?":\\?")[0-9a-f]{24}/g;
 const HASH = new RegExp(ID.source + '|(?<![0-9a-f])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9a-f]{16})(?![0-9a-f])', 'g');
 function namer(random) {
   const names = new Map();
