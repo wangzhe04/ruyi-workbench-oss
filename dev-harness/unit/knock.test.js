@@ -2,7 +2,8 @@
 // 3.5 面5: who knocks on the line above the box, in which order, and what is counted (public/js/look-knock.js). The line itself: next-look-knock.browser.e2e.js.
 const { before, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage, tick } = require('../lib/page-dom');
+const { openPage, tick, PUBLIC } = require('../lib/page-dom');
+const { bracedBlock } = require('../lib/source-slice');
 const page = openPage({}); let knock = null;
 before(async () => { const { initI18n } = await page.load('i18n.js'); await initI18n('zh-CN'); knock = await page.load('look-knock.js'); });
 const NOW = 1_000_000_000, ask = (id, more = {}) => ({ id, sessionId: 's-' + id, name: '线程 ' + id, says: '问 ' + id, since: NOW - 60000, until: 0, ...more }), row = (id, mark, more = {}) => ({ sessionId: 's-' + id, name: '线程 ' + id, mark, says: '', kind: '', since: NOW - 5000, news: true, turn: 1, ...more });
@@ -50,6 +51,30 @@ test('what a thread comes to while the page is open is news, what it was before 
   assert.equal(line.origin('a'), 'schedule'); assert.equal(line.origin('nobody'), '');
   hear([['a', 'run', false, 2], ['b', '', false], ['d', 'fail', true]]); hear([['a', 'done', true, 2], ['b', '', false], ['d', 'fail', true]]); assert.deepEqual(now(), ['d', 'a']); await tick();
 });
+test('the narrow reminder grid keeps dismissal without Open and separates adjacent actions', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'css/looks/next.css'), 'utf8');
+  const narrow = bracedBlock(css, '@container frame (max-width: 760px)');
+  assert.ok(narrow.includes('.look-knock-shut'));
+  assert.doesNotMatch(narrow, /\.look-knock > \.look-knock-shut\s*\{\s*display:\s*none/);
+  assert.match(bracedBlock(narrow, '.look-queue-row > .look-word + .look-word'), /grid-column:\s*5/);
+});
+
+test('a standalone reminder behind a question can be dismissed even when Later fails', async () => {
+  const { createQuietCard } = await page.load('quiet-card.js'), seat = page.add('div', '', 'look-above');
+  const line = knock.createKnock({ on: () => true, place: () => seat, field: () => null, redraw: () => line.paint(line.who([ask('x')], '', true)) });
+  let attempts = 0;
+  const cards = createQuietCard({ api: async () => { attempts++; return { ok: false }; }, notifySettingsOf: () => ({ enabled: false }) });
+  cards.onFrame({ quiet: true, kind: 'reminder', taskId: 'offline', notice: 'due', ask: 'Check time' });
+  seat.querySelector('.look-knock-more').onclick();
+  const row = seat.querySelector('.look-queue').lastElementChild;
+  page.button('稍后', row).onclick(); await tick();
+  assert.equal(cards.cardCount(), 1);
+  const close = page.button('收起', row);
+  assert.ok(close); close.onclick();
+  assert.equal(cards.cardCount(), 0); assert.equal(attempts, 1);
+  line.leave();
+});
+
 test('two presses on Later schedule just one reminder, and a failed attempt can be retried', async () => {
   const { createQuietCard } = await page.load('quiet-card.js'), seat = page.add('div', '', 'look-above');
   const requests = [], api = () => new Promise(resolve => requests.push(resolve));

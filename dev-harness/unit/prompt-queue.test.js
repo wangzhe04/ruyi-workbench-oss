@@ -78,6 +78,22 @@ it('the new look waits for every page before removing a prompt missing from the 
   assert.ok(queue.has('other') && queue.has('late'), 'an incomplete index can add a request but cannot close one');
 });
 
+it('a slow final page cannot settle a live question offered during reconciliation', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 1000, finish;
+  const api = async url => url.includes('cursor=last') ? new Promise(resolve => { finish = resolve; }) : { pending: [], nextCursor: 'last' };
+  const queue = createPromptQueue({ api, doc: fakeDoc, now: () => now, seats: { on: () => true, paint() {}, viewing: () => [] } });
+  queue.offer(perm('old', 's', { deadlineAt: 60000 }));
+  now += 10000;
+  const reading = queue.reconcile();
+  await Promise.resolve();
+  queue.offer({ id: 'live', type: 'question', sessionId: 's', deadlineAt: 60000, payload: { questions: [{ question: 'Ready?' }] } });
+  now += 10000; finish({ pending: [] }); await reading;
+  assert.ok(queue.isSettled('old'));
+  assert.ok(queue.has('live') && !queue.isSettled('live'));
+});
+
 describe('prompt-queue 纯函数', () => {
   it('formatDuration: m:ss 与 h:mm:ss', async () => {
     const { formatDuration } = await load();

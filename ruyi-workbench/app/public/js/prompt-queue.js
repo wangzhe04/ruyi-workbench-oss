@@ -391,13 +391,13 @@ export function createPromptQueue({
     try { if (doc().hidden) { scheduleReconcile(); return; } } catch { /* ignore */ }
     lastReconcileAt = now();
     try {
+      const missing = new Set(items.keys());   // Live prompts arriving during the fetch are outside this snapshot.
       const { pending, complete } = await readPending(api, seats?.on());
-      const seen = new Set();
       for (const iv of pending) {
         if (!iv || (iv.type !== 'permission' && iv.type !== 'question')) continue;
         const id = String(iv.id || '');
         if (!id) continue;
-        seen.add(id);
+        missing.delete(id);
         const current = items.get(id);
         if (current) {
           // 截止时刻以登记簿为准（存档暂停延长、提问心跳续期都只在那边）；提问取两边更晚的那个。
@@ -411,10 +411,10 @@ export function createPromptQueue({
         if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
       }
       if (!complete) return;
-      for (const item of [...items.values()]) {
-        if (seen.has(item.id)) continue;
-        if (now() - item.addedAt < RECONCILE_GRACE_MS) continue;
-        settle(item.id);
+      for (const id of missing) {
+        const item = items.get(id);
+        if (!item || now() - item.addedAt < RECONCILE_GRACE_MS) continue;
+        settle(id);
       }
     } catch { /* 对账是兜底，拿不到就等下一拍 */ }
     finally { scheduleReconcile(); }

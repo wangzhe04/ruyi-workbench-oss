@@ -43,7 +43,8 @@ export function createAskSeats(own) {
   const first = id => id && (byId(selected)?.sessionId === id ? byId(selected) : list.find(item => item.sessionId === id)) || null;
   const threadOf = id => { const one = [own.state.currentSession, ...(own.state.sessions || [])].find(each => each && String(each.id) === id); return one ? { ...one, origin: knock.origin(id) || one.origin } : null; };
   const knock = createKnock({ on: isNextLook, uncover: () => cards.uncover(), place: () => above(), answer: id => { opened = id; repaint(); card?.focus({ preventScroll: true }); }, open: id => own.open(id), redraw: () => own.queue().redraw(), field: () => field() });
-  const cards = createAskCard({ ...own, peers: item => identicalCalls(item, list),
+  const needsField = item => own.activeTurns?.get(item.sessionId)?.claudeInteractive === false;
+  const cards = createAskCard({ ...own, needsField, peers: item => identicalCalls(item, list),
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
 
   /* ───── the talk ───── */
@@ -86,7 +87,22 @@ export function createAskSeats(own) {
     if (card.parentNode !== place) { place.append(card); cards.cut(piece); }
   }
   const pressed = event => ({ key: event.key, keyCode: event.keyCode, repeat: event.repeat, isComposing: event.isComposing, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, preventDefault: () => event.preventDefault() });
-  function close(back) { opened = ''; repaint(); if (back) field()?.focus({ preventScroll: true }); }
+  let returned = null;
+  function focusComposer(fromCard) {
+    const box = field();
+    if (fromCard) returned = { box, at: Date.now() };
+    box?.focus({ preventScroll: true });
+  }
+  function close(back) { opened = ''; repaint(); if (back) focusComposer(true); }
+
+  // A held key can outlast a warning. Guard the receiving box before either view handles Enter.
+  doc.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !isNextLook()) return;
+    if (!['promptInput', 'stewardComposerInput', 'stewardDrawerInput'].includes(event.target?.id)) return;
+    if (event.repeat || returned?.box === event.target && Date.now() - returned.at < PRESS_SETTLE_MS) {
+      event.preventDefault(); event.stopImmediatePropagation();
+    }
+  }, true);
 
   /* ───── all of them ───── */
   function repaint() {
@@ -106,7 +122,7 @@ export function createAskSeats(own) {
   function boxWords(item) {
     if (!item) return '';
     if (item.type !== 'question') return narrow?.matches ? 'look.ask.insteadShort' : item.payload?.toolName === 'file_delete' ? 'look.ask.insteadFiles' : 'look.ask.insteadBox';
-    const all = questionsOf(item.payload), now = all[cards.step(item)]; if (!isPlain(all)) return 'look.ask.above';
+    const all = questionsOf(item.payload), now = all[cards.step(item)]; if (!isPlain(all) || needsField(item)) return 'look.ask.above';
     return modeOfQuestion(now) === 'text' ? 'look.ask.ownOnly' : now.allowOther === false ? 'look.ask.pick' : narrow?.matches ? 'look.ask.ownShort' : 'look.ask.own';
   }
   // The piece has changed by what the person did in it: the next question stands in the same place, a list has opened. The keyboard stays with it, on its name and on no answer.
@@ -123,7 +139,7 @@ export function createAskSeats(own) {
     if (elsewhere) opened = '';
     own.settle(item);
     if (elsewhere && !gone) knock.say(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }));
-    if (lostFocus) field()?.focus({ preventScroll: true });
+    if (lostFocus) focusComposer(elsewhere);
   }
   // While somebody is at a question, its time does not run out (04 extendUserQuestion). Nobody at the computer and nothing begun: it does.
   function beat() {
@@ -138,7 +154,7 @@ export function createAskSeats(own) {
   // A draft left behind by a closed card must not start a new turn on the same press.
   function forget(id) {
     // The stream can settle the question before the answer request returns.
-    if (seatFor(id)?.contains(doc.activeElement)) field()?.focus({ preventScroll: true });
+    if (seatFor(id)?.contains(doc.activeElement)) focusComposer(card?.dataset.id === id);
     cards.forget(id);
     if (target?.item.id === id) ended = { sessionId: target.item.sessionId, type: target.item.type, at: Date.now() };
   }

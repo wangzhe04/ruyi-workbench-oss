@@ -90,7 +90,7 @@ export function createInteractionPromptsDomain({
 const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId], otherChecked, otherText, text } }
 // 3.5 新界面：同一条队列，画法和位置换成 ask-seats.js（对话末尾、框上面的卡片、管家右栏）。旧界面照旧走下面两个 render*。
 const seats = createAskSeats({
-  api, state, engine: engineLabel, drafts: askDrafts, canAlways: item => Object.hasOwn(TOOL_VERB_MAP, item.payload.toolName), queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
+  api, state, activeTurns, engine: engineLabel, drafts: askDrafts, canAlways: item => Object.hasOwn(TOOL_VERB_MAP, item.payload.toolName), queue: () => promptQueue, column: openDrawerSession, open: id => { openThread(id); }, errorText: apiErrText,
   describe: item => describePermission(item), toolName: name => humanizeToolName(name), title: item => sessionTitleOf(item.sessionId) || item.title || '', folder: item => threadFolderOf(item.sessionId), attending: () => viewingTracker.attending(),
   decide: (item, behavior, extra) => tell(item.id, behavior, extra), pending: (sid, payload) => pendingGrant(sid, payload),
   lasting: (item, { thread, always }) => lastingYes(item, thread, always),

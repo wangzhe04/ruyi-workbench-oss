@@ -27,7 +27,29 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     const knocks = (part, tries) => until(`document.querySelector('.look-knock')?.checkVisibility() && document.querySelector('.look-knock').textContent.includes(${JSON.stringify(part)})`, tries), click = selector => piece(`document.querySelector(${JSON.stringify(selector)}).click(); return true`);
     const places = () => piece(`return ['sessionTitle', 'promptInput', 'sendBtn'].map(id => $(id).getBoundingClientRect()).concat([...document.querySelectorAll('.message')].at(-1).getBoundingClientRect(), document.querySelector('.chat-pane .look-above').getBoundingClientRect()).map(r => [r.left, r.top, r.width, r.height].map(Math.round).join(' ')).join(' | ')`);
     const corner = () => piece(`return [...document.querySelectorAll('.prompt-dock:not([hidden]), .quiet-card, .modal-backdrop:not(.hidden)')].filter(node => node.checkVisibility()).length`);
-    await fx.setLens('classic'); await w.press(SALES); await w.shown(SALES); await sleep(400); await piece(`$('promptInput').focus(); return 1`); await type('顺便把南京那两家老客户'); await sleep(200);
+    await fx.setLens('classic'); await w.press(SALES); await w.shown(SALES);
+    await fx.resize(375, 780);
+    await fx.evaluate(`import('/js/quiet-card.js').then(({ createQuietCard }) => {
+      const cards = createQuietCard({ notifySettingsOf: () => ({ enabled: false }), api: async () => ({ ok: false }) });
+      const due = { quiet: true, kind: 'reminder', notice: 'due' };
+      cards.onFrame({ ...due, taskId: 'alone', ask: 'Standalone' });
+      cards.onFrame({ ...due, taskId: 'linked', ask: 'Linked', sessionId: '${ids[HOME]}' });
+      return true;
+    })`);
+    await knocks('Standalone'); await sleep(750); await click('.look-knock-more');
+    const separate = await piece(`const rows = [...document.querySelectorAll('.look-queue-row')];
+      return rows.length === 2 && rows.every(row => {
+        const buttons = [...row.querySelectorAll('button')].map(b => b.getBoundingClientRect());
+        return buttons.length === 2 && buttons[0].width > 0 && buttons[0].right <= buttons[1].left && buttons[1].right <= innerWidth;
+      })`);
+    ok(separate, 'N1 Later and Close or Open occupy separate positions in the narrow list');
+    await fx.escape(); await sleep(750); await click('.look-knock [data-focus^="later:"]');
+    const reachable = await piece(`const button = document.querySelector('.look-knock-shut'), r = button.getBoundingClientRect();
+      return button.checkVisibility() && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button`);
+    await click('.look-knock-shut');
+    ok(reachable && await knocks('Linked'), 'N2 Close dismisses a standalone reminder after scheduling fails');
+    await sleep(750); await click('.look-knock .act'); await fx.resize(1440, 900); await sleep(400);
+    await piece(`$('promptInput').focus(); return 1`); await type('顺便把南京那两家老客户'); await sleep(200);
 
     /* ═════ A ═════ */
     const before = await places(), empty = await line(); w.run(DUTY, '两问'); await asked(DUTY); await knocks(DUTY); await sleep(300); await shot('one');
@@ -51,6 +73,8 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     await sleep(300);
     ok(await piece("return Boolean(card?.querySelector('.look-choice:not(:disabled)'))"), 'C2a holding a number cannot answer the next question');
     await fx.key('2', { keyCode: 50, text: '2' });
+    await until(`!card && document.activeElement === $('promptInput')`); await fx.enter();
+    ok(await piece(`return $('promptInput').value === '顺便把南京那两家老客户'`), 'C2b the next Enter leaves the original draft unsent');
     ok(await knocks(`${DUTY}：答了「李明」`, 100) && /1 月 2 日谁值班？: 陈晓/.test(await heard('李明')), 'C3 what came of it is said in the same place'); await shot('said');
     ok(await knocks(SCAN, 150) && (await line()).text.includes('还有 1 件') && await piece(`return document.activeElement.id + $('promptInput').value`) === 'promptInput顺便把南京那两家老客户', 'C4 then the next one knocks; the words in the box are still there, and so is the keyboard');
 

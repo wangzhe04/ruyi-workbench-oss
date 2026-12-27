@@ -147,6 +147,13 @@ test('clearing the thread grant clears the wider grant too', async () => {
   assert.deepEqual(c.did[1], ['lasting', { thread: false, always: false }]);
 });
 
+test('thread consent explains the scope beyond the preview in both languages', async () => {
+  const c = await card(permission({ tier: 'edit', revertible: true }));
+  const label = c.on('[data-focus="thread"]').parentNode.textContent;
+  assert.match(label, /file_delete.*其他文件.*无法撤销/);
+  assert.match(en['look.ask.thread'], /eligible.*{{tool}}.*other files.*cannot be undone/i);
+});
+
 test('a late success after Stop does not grant the tool to the thread or save a rule', async () => {
   let valid = true;
   const c = await card(permission(), { pending: () => () => valid, decide: async () => { valid = false; return 'told'; } });
@@ -297,4 +304,81 @@ test('where it stands: what the open thread asks in the talk, one after the othe
   later(700); assert.equal(await questions.take('s', 'new', clock), false);
   assert.equal(said.length, 2);
   html.removeAttribute('data-look'); seats.paint([]); assert.ok(!page.document.querySelector('.look-asked, .look-card, .look-knock')); assert.equal($('messages').classList.contains('has-ask'), false); assert.equal(questions.box(), '');
+});
+
+async function composerPage(context) {
+  const { createAskSeats } = await page.load('ask-seats.js'), { questions } = await page.load('thread-say.js');
+  const doc = page.document, html = doc.documentElement, activeTurns = new Map();
+  page.fromIndex(); html.setAttribute('data-shell-mode', 'classic'); html.setAttribute('data-look', 'next');
+  page.add('div', '', 'look-above', doc.querySelector('.chat-pane .composer'));
+  const field = doc.getElementById('promptInput');
+  const settle = item => { seats.forget(item.id); seats.paint([]); };
+  const seats = createAskSeats({ api, activeTurns, state: { currentSession: { id: 's' } }, title: item => item.sessionId,
+    queue: () => ({ redraw() {} }), column: () => '', drafts: new Map(), settle, errorText: String });
+  context.after(() => { html.removeAttribute('data-look'); seats.paint([]); });
+  return { seats, questions, activeTurns, field, settle };
+}
+
+for (const local of [true, false]) test('focus returning from a card protects the draft after ' + (local ? 'Enter' : 'remote settlement'), async context => {
+  const { field, seats, settle } = await composerPage(context);
+  field.value = 'private draft';
+  let sends = 0;
+  field.addEventListener('keydown', () => { sends++; field.value = ''; });
+  const item = { ...question([{ question: 'Where?' }]), sessionId: 'other' };
+  seats.paint([item]); seats.open(item); later(900);
+  const box = page.document.querySelector('.look-card textarea');
+  box.focus(); page.type(box, 'here');
+  if (local) { page.fire(box, 'keydown', { key: 'Enter' }); await tick(); }
+  else settle(item);
+  assert.equal(said.length, local ? 1 : 0);
+  assert.equal(page.document.activeElement, field);
+  page.fire(field, 'keydown', { key: 'Enter' }); later(500); page.fire(field, 'keydown', { key: 'Enter' });
+  assert.deepEqual([sends, field.value], [0, 'private draft']);
+  later(200); page.fire(field, 'keydown', { key: 'Enter' }); assert.equal(sends, 1);
+});
+
+for (const ended of [false, true]) test('held Enter cannot confirm an old draft after a question ' + (ended ? 'ends' : 'arrives'), async context => {
+  const { seats, questions, settle } = await composerPage(context);
+  const field = page.document.getElementById(ended ? 'stewardDrawerInput' : 'promptInput');
+  const { bindEnterToSubmit } = await page.load('steward-chips.js');
+  const item = question([{ question: 'What?' }]), begun = clock;
+  later(100); seats.paint([item]); if (ended) settle(item);
+  const results = [];
+  bindEnterToSubmit(field, () => questions.take('s', 'draft', begun).then(value => results.push(value), error => results.push(error.status)));
+  page.fire(field, 'keydown', { key: 'Enter' }); await tick();
+  assert.deepEqual(results, [409]);
+  for (const ms of [500, 50, 50, 300]) { later(ms); page.fire(field, 'keydown', { key: 'Enter', repeat: true }); await tick(); }
+  assert.deepEqual(results, [409]); assert.equal(said.length, 0);
+  page.fire(field, 'keydown', { key: 'Enter' }); await tick();
+  assert.equal(results.length, 2); assert.equal(said.length, ended ? 0 : 1);
+  if (ended) assert.equal(results[1], false);
+});
+
+test('the repeat guard leaves line breaks, composition and the old look alone', async context => {
+  await composerPage(context);
+  const field = page.document.getElementById('stewardComposerInput');
+  const press = extra => field.dispatchEvent(new page.Event('keydown', { key: 'Enter', repeat: true, bubbles: true, ...extra }));
+  assert.equal(press(), false);
+  assert.equal(press({ shiftKey: true }), true);
+  assert.equal(press({ isComposing: true }), true);
+  page.document.documentElement.removeAttribute('data-look');
+  assert.equal(press(), true);
+});
+
+test('a non-interactive Claude turn takes text on the question card without steering', async context => {
+  const { seats, activeTurns, questions, field } = await composerPage(context);
+  field.value = 'draft';
+  const item = question([{ question: 'Which folder?' }]);
+  activeTurns.set('s', { engine: 'claude', claudeInteractive: true });
+  seats.paint([item]); assert.ok(!page.document.querySelector('.look-asking textarea'));
+  activeTurns.get('s').claudeInteractive = false;
+  seats.paint([item]); later(900);
+  const box = page.document.querySelector('.look-asking textarea');
+  assert.ok(box); assert.equal(questions.box(), 'look.ask.above');
+  assert.ok(!page.document.querySelector('.look-asking').textContent.includes(zh['look.ask.below']));
+  page.type(box, 'reports'); page.fire(box, 'keydown', { key: 'Enter' }); await tick();
+  assert.equal(said.length, 1);
+  const [[url, body]] = said;
+  assert.deepEqual([url, body.sessionId, body.questionId, body.answers[0].otherText], ['/api/chat/answer', 's', item.id, 'reports']);
+  assert.equal(field.value, 'draft');
 });

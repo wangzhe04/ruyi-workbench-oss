@@ -85,7 +85,8 @@ export function createKnock({ on, place, answer, open, redraw, field, uncover })
       if (at && one.mark !== 'wait' && shown[at - 1].mark === 'wait') list.append(el('hr'));
       const row = el('div', 'look-queue-row'), when = el('span', 'look-queue-when' + (one.left && one.left <= LAST ? ' is-soon' : ''), one.left ? t('look.knock.left', { time: long(one.left) }) : one.mark === 'wait' && one.since ? t('look.knock.waited', { time: long(Math.max(0, now - one.since)) }) : one.mark === 'done' ? t('look.knock.isDone') : '');
       if (one.left) when.dataset.until = String(one.until);
-      row.append(...[sign(one.mark), words('look-queue-name', one.name), words('look-queue-says', one.mark === 'done' ? one.says : sentence(one)), when, later(one), act(one)].filter(Boolean)); list.append(row);
+      const action = act(one) || (one.later ? button(t('look.side.shut'), '', 'shut:' + one.key, () => { closePopover(); shut(one); }) : null);
+      row.append(...[sign(one.mark), words('look-queue-name', one.name), words('look-queue-says', one.mark === 'done' ? one.says : sentence(one)), when, later(one), action].filter(Boolean)); list.append(row);
     }
     if (active) (list.querySelector(`[data-focus="${CSS.escape(active)}"]`) || list.querySelector('button'))?.focus({ preventScroll: true });
   }

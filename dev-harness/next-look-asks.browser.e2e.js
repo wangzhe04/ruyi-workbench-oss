@@ -70,10 +70,14 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     ok(on === 'yes' && fs.existsSync(path.join(dirs[SCAN], LARGE)) && (await pending()).length === 1 && await piece(`return piece.querySelector('.look-asked-hold').textContent`) === zh['look.ask.notEnter'], 'C3 1, 2 and Enter allow nothing, also on the button itself; it says how one does it');
     await piece(`$('promptInput').focus(); return 1`); await type('先挪到一个文件夹里'); await fx.enter(); await sleep(900);
     ok(await piece(`return $('promptInput').value`) === '先挪到一个文件夹里' && (await pending()).length === 1 && await piece(`return document.querySelector('.toast-tray, #toastTray').innerText`).then(text => text.includes('「不删」') && text.includes('「删掉」')), 'C4 words instead of a press: it says first that they will be a no, and they stay in the box');
+    await piece(`$('promptInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); return true`);
+    await sleep(250);
+    ok((await pending()).length === 1 && await piece(`return $('promptInput').value === '先挪到一个文件夹里'`), 'C4a held Enter cannot confirm the warning after 900 ms');
     await fx.enter(); ok(await gone() && (await heard('先挪到一个文件夹里')).includes('"ok":false') && fs.existsSync(path.join(dirs[SCAN], LARGE)), 'C5 the same words again: a no with this reason. The file is still there');
     await goTo(SCAN, '删大'); await piece(`piece.querySelector('[data-answer="yes"]').focus(); return 1`); await key(' ', 32, ' ');
     let left = true; for (let i = 0; i < 60 && left; i++) { await sleep(100); left = fs.existsSync(path.join(dirs[SCAN], LARGE)); } ok(!left && await gone(), 'C6 the space bar on the button says yes');
     await goTo(SCAN, '删'); const names = await piece(`return { title: piece.querySelector('.look-asked-title').textContent, seen: piece.querySelectorAll('.look-names > span').length, cut: piece.querySelectorAll('.look-names > span')[1].textContent, red: Boolean(piece.querySelector('.look-asked-lost')), note: piece.querySelector('.look-asked-note').textContent }`);
+    ok(await piece(`return /其他文件.*无法撤销/.test(piece.querySelector('[data-focus="thread"]').parentElement.textContent)`), 'C6a the thread grant warns about other files and irreversible changes');
     ok(names.title === `要删掉「扫描件」里的 ${SCANS.length} 个文件` && names.seen === 6 && /…/.test(names.cut) && names.cut.endsWith('盖章版）.pdf') && !names.red && names.note === zh['look.ask.kept'], `C7 the names, six at first; a long one keeps its end; what the program keeps is not red (${JSON.stringify(names)})`);
     const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both');
     await sleep(700);

@@ -119,13 +119,14 @@ export function createAskCard(own) {
       }
       node.append(list);
     }
-    const links = el('div', 'look-asked-links'), last = step + 1 === all.length, hint = !options.length ? (at === 'talk' ? say('below') : '') : mode === 'multiple' ? say('several') : !last ? say('oneNext') : say(pics ? 'onePicture' : 'one');
+    const inline = at !== 'talk' || own.needsField?.(item) || m.text;
+    const links = el('div', 'look-asked-links'), last = step + 1 === all.length, hint = !options.length ? (inline ? '' : say('below')) : mode === 'multiple' ? say('several') : !last ? say('oneNext') : say(pics ? 'onePicture' : 'one');
     if (mode === 'multiple') { done = button('look-even', say('done'), 'done', byPress(item, 'done', send)); press.watch(done, item.id + 'done'); done.disabled = m.sending || !given().length; links.append(done); }
     if (pics) { const zoom = button('look-word', say('larger', { n: options.length }), 'larger', () => larger(item, options, node.querySelector('.look-choices'))); zoom.disabled = m.sending; links.append(zoom); }
     if (step > 0) { const back = button('look-word', say('back'), 'back', () => { m.at = step - 1; m.chosen = new Set(m.given[m.at].selectedOptionIds); m.text = m.given[m.at].otherText; own.changed({ stepped: item }); }); back.disabled = m.sending; links.append(back); }
     const says = el('span', 'look-asked-hint', hint); links.append(says); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; links.append(left); }
     node.append(links);
-    if (free && (at !== 'talk' || m.text)) {
+    if (free && inline) {
       const field = el('div', 'look-asked-field'), box = document.createElement('textarea'), go = button('look-asked-send', '', 'send', byPress(item, 'send', send)), glyph = icon('arrowUp', 16);
       press.watch(go, item.id + 'send');
       box.rows = 1; box.maxLength = 4000; box.value = m.text; box.placeholder = String(now.otherPlaceholder || say(options.length ? 'own' : 'ownOnly')); box.setAttribute('aria-label', box.placeholder); box.dataset.focus = 'own'; box.disabled = m.sending; if (glyph) go.append(glyph);
@@ -245,7 +246,7 @@ export function createAskCard(own) {
   }
   const factsOf = (item, at) => {
     const m = mind(item), of = [getLocale(), item.id, m.sending, m.taken];
-    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0] : [getLocale(), item.id];
+    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id];
     return [...of, m.all, m.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
   };
   // node: what this function gave last time, or null. It is touched only when something in it has changed; the keyboard stays where it was.
