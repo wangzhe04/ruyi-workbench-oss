@@ -230,6 +230,17 @@ test('[cache] 网关明确拒收 cache_control 才移除断点；保持思考、
   assert.equal(wire.retryOn400(body, 'cache_control requires a longer prompt'), null, '不将阈值问题误当兼容拒收');
 });
 
+test('[cache] after a gateway has turned cache_control down, the next request still carries the whole system prompt', () => {
+  const url = 'https://strict.example/v1/messages';
+  const encode = () => wire.encodeMessages({ model: 'claude-sonnet-5-5', messages: [{ role: 'system', content: 'BASE' }, { role: 'user', content: 'U' }], stream: true, provider: GATEWAY,
+    cachePrompt: { rules: 'RULES', references: '' }, cacheEndpoint: url });
+  const first = encode();
+  assert.deepEqual(first.system.map(block => [block.text, !!block.cache_control]), [['BASE', true], ['RULES', false]]);
+  const retry = wire.retryBeforeToolsOn400(first, 'system.0.cache_control: extra inputs are not permitted', { url });
+  assert.deepEqual(retry.system, [{ type: 'text', text: 'BASE' }, { type: 'text', text: 'RULES' }]);
+  assert.deepEqual(encode().system, retry.system, 'to the letter what the retry has sent, so the prefix stays the same');
+});
+
 test('[usage] observed standard warm/cold buckets are counted once and normalization is idempotent', () => {
   const warm = { input_tokens: 2, cache_read_input_tokens: 5424, cache_creation_input_tokens: 0, output_tokens: 4,
     cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 } };

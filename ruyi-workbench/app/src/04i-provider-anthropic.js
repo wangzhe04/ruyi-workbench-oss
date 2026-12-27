@@ -341,7 +341,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   const cache = stream === true && anthropicModelTraits(model).claude;
   if (system.trim()) body.system = cache && !omitCacheMarkers ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (cache && cachePrompt && typeof cachePrompt.rules === 'string' && cachePrompt.rules.trim()) {
-    if (!Array.isArray(body.system)) body.system = [];
+    if (!Array.isArray(body.system)) body.system = body.system ? [{ type: 'text', text: system }] : [];
     body.system.push({ type: 'text', text: cachePrompt.rules });
   }
   let stableUserBlock = null;
