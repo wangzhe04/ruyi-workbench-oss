@@ -169,7 +169,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.5 作品页里在做的、没做成的、名字，和对话里那张卡的小图（前值 4dd0dcb2…）：views/hyperlink.css。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 合并（两边的前值 549a70cf… 与 4dd0dcb2…）：css/views/chat-shell.css = HEAD；css/views/chat-narrative.css = HEAD；css/states/chat-live.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 097ff856… 与 bb3e2cb6…）：css/views/chat-shell.css  = MERGE_HEAD；css/views/chat-narrative.css  = MERGE_HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = '99e07241ee11cfd9e06e53568747a0d38b934cb75597f472cd88e34740c46164';
+// 3.5 作品页的缩略图、版本对比和窄窗口布局（前值 99e07241…）。仅将 views/hyperlink.css 换回 cf95e9c0a 即复现前值。
+const LEGACY_STYLES_SHA256 = '8a76d17578b3f260dcf0c99b06cbb226e8938a9042e4779b80e39f698bc7e399';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
