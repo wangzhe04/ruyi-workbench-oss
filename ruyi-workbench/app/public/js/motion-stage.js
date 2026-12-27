@@ -780,7 +780,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,o
   if (autoplay && !still()) play();
 
   return {
-    root, canvas, dispose, play, pause, ready:bodiesReady,
+    root, canvas, dispose, play, pause, paintLane, ready:bodiesReady,
     get frame() { return source(time); },
     get playing() { return playing; },
     get quality() { return quality; },

@@ -101,6 +101,7 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     const say=(action,more)=>post({sessionId,action,drag:opened.drag,...more});
     const moved=await say('move',{drags:drags.map(d=>({...d,evil:'x',path:'C:/x'}))});
     ok(moved.ok && moved.said===2 && JSON.stringify(helper.asked.at(-1).drags)===JSON.stringify(drags),'D10 a move passes the known fields only');
+    ok((await say('check',{drags})).mayKeep===true,'D10a a final check returns current permission');
     for (const bad of [[{...drags[0],part:'head'}],[{...drags[0],frame:-1}],[{...drags[0],reach:0}],[{...drags[0],position:[0,0]}],[{...drags[0],position:[0,'1',0]}],Array(25).fill(drags[0]),'x'])
       ok((await say('move',{drags:bad})).error?.code==='rlink.drag_list',`D11 refused: ${JSON.stringify(bad).slice(0,70)}`);
     const stranger=await app.createSession({title:'stranger',cwd});
@@ -114,7 +115,8 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     helpers.answer=row=>row.do==='open'?{frames:60}:row.do==='plan'?planOf(one.master)(row.drags):{first:1,end:2};
 
     /* ── keep ── */
-    const key=n=>hash('keep'+n).slice(0,32), ledger=()=>fs.readdirSync(path.join(home,'hyperlink',hash(fs.realpathSync(cwd)))).length, before=ledger();
+    const key=n=>hash('keep'+n).slice(0,32), records=()=>fs.readdirSync(path.join(home,'hyperlink',hash(fs.realpathSync(cwd))));
+    const ledger=()=>records().filter(name=>!name.startsWith('drag-')).length, before=ledger(), operations=records().length-before;
     const [kept,twice]=await Promise.all([say('keep',{drags,key:key(1)}),say('keep',{drags,key:key(1)})]);
     const [first,second]=calls;
     ok(kept.ok && /^rlink:[a-f0-9]{32}:0$/.test(kept.ref) && twice.ref===kept.ref && calls.length===2 && jobs===2,'D15 [Keep] makes one new version, also when it is pressed twice '+JSON.stringify([kept,calls.length,jobs]).slice(0,240));
@@ -123,15 +125,17 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     ok(second?.name==='motion_compose' && second.args.clips[0].source===between?.path && second.args.expectedSources[between.path]===between.sha256 && second.args.targets[0].falloffFrames===10,'D17 hands and feet go to motion_compose, on what the first one made');
     ok(calls.every(c=>c.args.unreal===false && c.args.blender===false),'D18 files that the source did not have are not made');
     ok(ledger()===before+2 && !app.RuyiHyperLink.openJobs(sessionId).length && !app.HyperLinkThreads.heard(sessionId,99).some(row=>calls.some(c=>hash('ruyi.hyperlink.v1/motion/'+c.args.idempotencyKey).slice(0,32)===row.jobId)),'D19 the records are there, and the thread is not woken and told nothing: it was the person');
+    ok(records().length-ledger()===operations+1,'D19a one recovery record for both jobs and both presses');
     calls.length=0;
     await change(sessionId,{permissionMode:'plan'});
+    ok((await say('check',{drags})).mayKeep===false,'D19b a final check sees permission removed since open');
     ok((await say('keep',{drags,key:key(2)})).error?.code==='rlink.drag_look' && !calls.length && (await open()).mayKeep===false,'D20 a thread that only looks keeps nothing, and the page knows it before');
     await change(sessionId,{permissionMode:'default'});
     ok((await say('keep',{drags:[drags[1]],key:key(3)})).ok && calls.map(c=>c.name).join()==='motion_compose','D21 where the thread would ask first, the click of the person is the answer');
     // The thread is told to only look while the first of two jobs runs: the second one is not begun.
     calls.length=0; const usual=client.callTool;
     client.callTool=async(name,args)=>{ if (name==='motion_keyframe') await change(sessionId,{permissionMode:'plan'}); return usual(name,args); };
-    ok((await say('keep',{drags,key:key(8)})).error?.code==='rlink.drag_unkept' && calls.map(c=>c.name).join()==='motion_keyframe','D21b a right that is taken away in between holds at once');
+    ok((await say('keep',{drags,key:key(8)})).state==='unknown' && calls.map(c=>c.name).join()==='motion_keyframe','D21b a right that is taken away in between holds at once');
     client.callTool=usual; await change(sessionId,{permissionMode:'default'});
     calls.length=0; fails.add('motion_compose');
     ok((await say('keep',{drags:[drags[1]],key:key(4)})).error?.code==='rlink.drag_unkept','D22 a job that fails is said to have failed');
@@ -142,8 +146,9 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     calls.length=0; fails.add('motion_compose'); let made=jobs;
     ok((await say('keep',{drags,key:key(9)})).error?.code==='rlink.drag_half' && jobs===made+1,'D22c only the hips were done: the page hears that such a version is there');
     fails.clear();
+    ok((await say('kept',{drags,key:key(9)})).error?.code==='rlink.drag_half' && calls.length===2,'D22c2 checking the partial result starts no job');
     const whole=await say('keep',{drags,key:key(9)}), hipsJobs=calls.filter(c=>c.name==='motion_keyframe').map(c=>c.args.idempotencyKey);
-    ok(whole.ok && jobs===made+2 && new Set(hipsJobs).size===1,'D22d the next try makes the second job only '+JSON.stringify([whole.ok,jobs-made,hipsJobs.length]));
+    ok(whole.ok && jobs===made+2 && hipsJobs.length===1 && new Set(hipsJobs).size===1,'D22d the next try makes the second job only '+JSON.stringify([whole.ok,jobs-made,hipsJobs.length]));
     /* ── a page that is left while a version is made ── */
     calls.length=0; let go; const slow=new Promise(resolve=>go=resolve);
     client.callTool=async(name,args)=>{ if (name==='motion_compose') await slow; return usual(name,args); };
@@ -159,6 +164,7 @@ const planOf=source=>rows=>({keyframe:rows.some(d=>d.part==='hips')?{base:{sourc
     ok((await say('keep',{drags:[],key:key(6)})).error?.code==='rlink.drag_list' && (await say('keep',{drags,key:'x'})).error?.code==='rlink.drag_list','D23 nothing to keep, or no key: refused');
     fs.appendFileSync(path.join(engine,'studio',one.master),'!');
     calls.length=0;
+    ok((await say('check',{drags})).error?.code==='rlink.stale','D23b the final check rejects a replaced source');
     ok((await say('keep',{drags,key:key(7)})).error?.code==='rlink.stale' && !calls.length,'D24 a file that changed meanwhile is not worked on');
     fs.writeFileSync(path.join(engine,'studio',one.master),'npz '+one.id);
 

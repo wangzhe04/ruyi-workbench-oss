@@ -573,13 +573,13 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .md-handle[hidden], .md-reach[hidden], .md-issues[hidden], .md-list[hidden] { display: none; }
 .md-name { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 4px); padding: 1px 7px; border-radius: var(--r-pill); background: var(--ms-glass); color: var(--ms-ink); font-size: var(--fs-xs); white-space: nowrap; opacity: 0; pointer-events: none; }
 .md-handle:is(:hover, :focus-visible, .md-held) .md-name { opacity: 1; }
-.md-reach { position: absolute; top: 4px; height: 18px; clip-path: inset(-6px -8px); pointer-events: none; }
+.md-reach { position: absolute; top: 4px; height: 18px; clip-path: inset(-6px -26px); pointer-events: none; }
 .md-reach svg { position: absolute; top: 0; height: 100%; max-width: none; }
 .md-reach path { fill: var(--ms-range); stroke: var(--ms-fill); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.md-grip { position: absolute; top: -3px; width: 14px; height: 24px; margin-left: -7px; cursor: ew-resize; pointer-events: auto; touch-action: none; }
-.md-grip::after { content: ""; position: absolute; left: 5px; top: 3px; width: 4px; height: 18px; border-radius: 2px; background: var(--ms-fill); }
-.md-grip[data-end="in"] { left: 0; }
-.md-grip[data-end="out"] { left: 100%; }
+.md-grip { position: absolute; top: -3px; width: 24px; height: 24px; cursor: ew-resize; pointer-events: auto; touch-action: none; }
+.md-grip::after { content: ""; position: absolute; left: 10px; top: 3px; width: 4px; height: 18px; border-radius: 2px; background: var(--ms-fill); }
+.md-grip[data-end="in"] { left: min(-12px, calc(50% - 24px)); }
+.md-grip[data-end="out"] { left: max(50%, calc(100% - 12px)); }
 .md-grip:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; border-radius: var(--r-sm); }
 .md-still .md-grip { display: none; }
 .md-panel { display: grid; gap: var(--sp-2); justify-items: start; padding-top: var(--sp-2); font-size: var(--fs-sm); }

@@ -15,7 +15,7 @@ const MotionDrag = (() => {
   // What the helper refuses, in the codes that the page has words for. Anything else is a fault, and its text stays here.
   const refusals = { changed: 'rlink.stale', robot: 'rlink.drag_robot', long: 'rlink.drag_long', list: 'rlink.drag_list', large: 'rlink.drag_long' };
   const visits = new Map();   // number of a visit -> {drag, thread, ref, sha256, engine, helper, opened, users, used, looked, keeping}
-  const lines = new Map(), versions = new Map();   // thread and key of a [Keep] -> {work: its answer, failed, tries}
+  const lines = new Map(), versions = new Map();   // thread and key of a [Keep] -> its answer while the request runs
 
   function startHelper({ command, cwd }) {
     const env = {};
@@ -57,10 +57,12 @@ const MotionDrag = (() => {
         return await answer;
       } };
   }
+  const waitingForSlot = [];
   function leave(visit) {
     if (!visits.delete(visit.drag)) return;
     clearTimeout(visit.timer);
     visit.helper.end();
+    waitingForSlot.shift()?.();
   }
   // Nobody asks for a while: it ends. The page opens it again when somebody goes on.
   function touch(visit) {
@@ -109,6 +111,10 @@ const MotionDrag = (() => {
     let visit = [...visits.values()].find(v => v.thread === id && v.sha256 === body.sha256 && v.ref === body.ref && v.engine === now.engine && !v.helper.over);
     if (!visit) {
       for (const old of [...visits.values()].filter(v => !v.keeping).sort((a, b) => a.used - b.used)) if (visits.size >= mostHelpers) leave(old);
+      if (visits.size >= mostHelpers) {
+        await new Promise(resolve => waitingForSlot.push(resolve));
+        return open(id, body);
+      }
       let child; try { child = host.start({ command: now.entry.command, cwd: now.entry.cwd }); } catch { return failure('rlink.drag_failed'); }
       visit = { drag: crypto.randomBytes(16).toString('hex'), thread: id, ref: body.ref, sha256: body.sha256, engine: now.engine, helper: helperOf(child), looked: Date.now(), users: 0, keeping: 0 };
       visit.opened = visit.helper.ask({ do: 'open', source: now.a.path, sha256: now.a.sha256 });
@@ -128,11 +134,16 @@ const MotionDrag = (() => {
     void look(visit.thread, visit).then(now => { if (now.code || now.engine !== visit.engine) leave(visit); }, () => leave(visit));
   }
   async function ask(visit, action, drags) {
-    lookAgain(visit);
+    if (action === 'move') lookAgain(visit);
     const said = await visit.helper.ask({ do: action, drags });
     if (!said) { leave(visit); return failure('rlink.drag_failed'); }
     if (!said.ok) return failure(refusals[said.code] || 'rlink.drag_failed');
     const { id, ...answer } = said;
+    if (action === 'check') {
+      const now = await look(visit.thread, visit);
+      if (now.code || now.engine !== visit.engine) return failure(now.code || 'rlink.stale');
+      answer.mayKeep = now.mayKeep;
+    }
     return answer;
   }
 
@@ -142,15 +153,40 @@ const MotionDrag = (() => {
     return { session: now.session, config: now.config, workingDir: now.ctx.workingDir, byPerson: true, canPoll: () => true,
       recheck: async () => { const later = await HyperLinkPage.standing(now.session.id, { action: 'drag' }, true, false); if (later?.stamp !== now.stamp || later.real !== now.real || !mayKeep(later)) throw new Error('access changed'); } };
   }
-  // The motion that a job made, {over: true} when the job ended without one, or nothing when nobody knows how it went.
-  async function finished(client, ctx, name, args) {
-    let said = await RuyiHyperLink.call(client, { serverId: server, toolName: name }, { ...args, rlinkWait: 300 }, ctx);
-    for (let i = 0; i < 5 && said?.pending && said.rlink?.jobId; i++) said = await RuyiHyperLink.call(client, { serverId: server, toolName: 'kimodo_status' }, { id: said.rlink.jobId, rlinkWait: 300 }, ctx);
+  const uncertain = (pending = false) => ({ ok: true, state: pending ? 'pending' : 'unknown' });
+  // Record the expected job before sending it. A lost answer can only lead to a status request.
+  async function finished(client, ctx, name, args, step, store, record) {
+    const status = () => RuyiHyperLink.call(client, { serverId: server, toolName: 'kimodo_status' }, { id: step.id, rlinkWait: 300 }, ctx);
+    let said;
+    if (step.id) said = await status();
+    else {
+      step.id = RuyiHyperLinkModules.builtin('motion').keyed(args.idempotencyKey);
+      await store.write(record);
+      said = await RuyiHyperLink.call(client, { serverId: server, toolName: name }, { ...args, rlinkWait: 300 }, ctx);
+      if (said?.rlink?.jobId && said.rlink.jobId !== step.id) return uncertain();
+    }
+    for (let i = 0; i < 5 && said?.pending; i++) said = await status();
     const master = said?.ok && !said.pending && said.rlink?.artifacts?.find(a => a.role === 'master' && a.type === 'motion.clip');
-    return master ? { ...master, run: said.rlink.run } : { over: ['failed', 'cancelled'].includes(said?.state) };
+    if (master && (!step.ref || step.ref === master.ref && step.sha256 === master.sha256)) {
+      Object.assign(step, { ref: master.ref, sha256: master.sha256 });
+      await store.write(record);
+      return { ...master, run: said.rlink.run };
+    }
+    if (!step.ref && ['failed', 'cancelled'].includes(said?.state)) {
+      step.failed = true;
+      await store.write(record);
+      return { over: true };
+    }
+    return uncertain(!!said?.pending);
   }
-  // `tries`: how often a job of this list has failed. A failed one is asked for anew, one that worked is not made twice.
-  async function make(visit, now, drags, key, tries) {
+  async function make(visit, now, drags, key, inquiry, stamp) {
+    const file = path.join(await HyperLinkReceipts.project(now.ctx), 'drag-' + HyperLinkReceipts.short(visit.thread + ' ' + key) + '.json');
+    const store = DurableJsonStore.create({ id: 'motion-drag', file, schemaVersion: 1, strictRead: true, cache: false,
+      defaultValue: { schema: 1, stamp, jobs: [] }, validate: r => idPattern.test(r.stamp) && Array.isArray(r.jobs) && r.jobs.length <= 2 &&
+        r.jobs.every(j => idPattern.test(j?.id) && whole(j.attempt, 0, Number.MAX_SAFE_INTEGER)) });
+    const record = await store.read();
+    if (record.stamp !== stamp) return failure('rlink.drag_list');
+    if (inquiry && !record.jobs.length) return { ok: true, none: true };
     const plan = await ask(visit, 'plan', drags);
     if (plan.code) return plan;
     const steps = [['motion_keyframe', plan.keyframe], ['motion_compose', plan.compose]].filter(([, args]) => args);
@@ -164,36 +200,60 @@ const MotionDrag = (() => {
     let from = now.a, last = null;
     for (const [i, [name, args]] of steps.entries()) {
       const source = { source: from.path }, input = name === 'motion_compose' ? { clips: [source], targets: args.targets } : { base: { ...source, blendFrames: args.base.blendFrames }, poses: args.poses };
-      const job = JSON.stringify(['drag', key, i, from.sha256, ...(tries[i] ? [tries[i]] : [])]);
-      last = await finished(client, callerOf(now), name, { ...input, ...formats, expectedSources: { [from.path]: from.sha256 }, idempotencyKey: HyperLinkReceipts.short(job) }).catch(() => ({}));
-      if (!last.path) {
-        if (last.over) tries[i] = (tries[i] || 0) + 1;
-        return failure(i ? 'rlink.drag_half' : 'rlink.drag_unkept');
-      }
+      const previous = record.jobs[i], failed = () => failure(i ? 'rlink.drag_half' : 'rlink.drag_unkept');
+      if (inquiry && (!previous || previous.failed)) return failed();
+      const step = previous && !previous.failed ? previous : (record.jobs[i] = { attempt: previous ? previous.attempt + 1 : 0 });
+      const job = JSON.stringify(['drag', key, i, from.sha256, ...(step.attempt ? [step.attempt] : [])]);
+      last = await finished(client, callerOf(now), name, { ...input, ...formats, expectedSources: { [from.path]: from.sha256 }, idempotencyKey: HyperLinkReceipts.short(job) }, step, store, record);
+      if (!last.path) return last.over ? failed() : last;
       from = last;
     }
     return { ok: true, ref: last.ref, run: last.run, sha256: last.sha256, steps: steps.length, ...(unreal && !root ? { ordinary: true } : {}) };
   }
   async function keep(visit, body, drags) {
     if (!drags?.length || !idPattern.test(body.key)) return failure('rlink.drag_list');
-    const now = await look(visit.thread, visit);
-    if (now.code) return now;
-    if (!now.mayKeep) return failure('rlink.drag_look');
     // Pressed twice it is one version. Another window with a list of its own waits for its turn.
     const name = visit.thread + ' ' + body.key, before = versions.get(name);
-    if (before && !before.failed) return await before.work;
-    const mine = { failed: false, tries: before?.tries || {} };
-    mine.work = runKeyedChain(lines, visit.drag, () => make(visit, now, drags, body.key, mine.tries)).catch(() => failure('rlink.drag_unkept')).then(said => { mine.failed = !!said.code; return said; });
-    versions.set(name, mine);
-    if (versions.size > 100) versions.delete(versions.keys().next().value);
+    const stamp = HyperLinkReceipts.short(JSON.stringify([visit.ref, visit.sha256, visit.engine, drags]));
+    if (before && before.stamp !== stamp) return failure('rlink.drag_list');
+    if (before && !before.retry) return await before.work;
+    const mine = { stamp };
     visit.keeping++;
-    try { return await mine.work; } finally { visit.keeping--; if (visit.users > 0 || visit.keeping) touch(visit); else leave(visit); }
+    mine.work = runKeyedChain(lines, visit.drag, async () => {
+      const now = await look(visit.thread, visit);
+      if (now.code) return now;
+      if (!now.mayKeep) return failure('rlink.drag_look');
+      if (visit.engine !== now.engine) return failure('rlink.stale');
+      return make(visit, now, drags, body.key, body.action === 'kept', stamp);
+    }).catch(() => uncertain()).then(said => {
+      mine.retry = !!(said.code || said.state || said.none);
+      if (said.state) mine.query = { drag: visit.drag, drags };
+      return said;
+    });
+    versions.set(name, mine);
+    if (versions.size > 100) for (const [k, v] of versions) if (v.done) { versions.delete(k); break; }
+    try { return await mine.work; }
+    finally {
+      mine.done = true;
+      visit.keeping--;
+      if (visit.users < 1 && !visit.keeping) leave(visit);
+      else {
+        touch(visit);
+        if (!visit.keeping) waitingForSlot.shift()?.();
+      }
+    }
   }
 
   async function answer(id, body) {
     if (body.action === 'open') return await open(id, body);
     // Whoever left while a version was being made, and comes back: is it still being made, is it there, did it fail? This makes nothing.
-    if (body.action === 'kept') return await versions.get(id + ' ' + body.key)?.work || { ok: true, none: true };
+    if (body.action === 'kept') {
+      const old = versions.get(id + ' ' + body.key);
+      if (!body.drags) {
+        if (!old?.query) return await old?.work || { ok: true, none: true };
+        body = { ...old.query, ...body, drags: old.query.drags };
+      }
+    }
     const visit = idPattern.test(body.drag) && visits.get(body.drag);
     if (!visit || visit.thread !== id) return failure('rlink.drag_gone');
     // Another window may still use the same helper.
@@ -201,7 +261,7 @@ const MotionDrag = (() => {
     touch(visit);
     const drags = listOf(body.drags);
     if (!drags) return failure('rlink.drag_list');
-    return body.action === 'keep' ? await keep(visit, body, drags) : await ask(visit, body.action, drags);
+    return ['keep', 'kept'].includes(body.action) ? await keep(visit, body, drags) : await ask(visit, body.action, drags);
   }
   return Object.freeze({ actions: new Set(['open', 'move', 'check', 'keep', 'kept', 'close']), answer, setHost: given => { Object.assign(host, given); }, endAll: () => { for (const visit of [...visits.values()]) leave(visit); } });
 })();

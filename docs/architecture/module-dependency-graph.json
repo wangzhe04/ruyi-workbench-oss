@@ -5,8 +5,8 @@
   "summary": {
     "modules": 193,
     "providedSymbols": 6017,
-    "requiredSymbols": 6004,
-    "edges": 1309,
+    "requiredSymbols": 6006,
+    "edges": 1310,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -41591,6 +41591,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readJsonBody",
           "kinds": [
             "call"
@@ -41643,6 +41650,13 @@
           "symbol": "mcpToolAllowed",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ja-hyperlink-modules.js",
+          "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -60578,6 +60592,7 @@
       "from": "13cb-motion-drag.js",
       "to": "01-config.js",
       "symbols": [
+        "DurableJsonStore",
         "readJsonBody",
         "safeSessionId",
         "send"
@@ -60600,6 +60615,14 @@
         "getBridgedClient",
         "mcpEntryFingerprint",
         "mcpToolAllowed"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cb-motion-drag.js",
+      "to": "04ja-hyperlink-modules.js",
+      "symbols": [
+        "RuyiHyperLinkModules"
       ],
       "direction": "backward"
     },

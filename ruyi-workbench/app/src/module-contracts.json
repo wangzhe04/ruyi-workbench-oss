@@ -41243,6 +41243,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readJsonBody",
           "kinds": [
             "call"
@@ -41295,6 +41302,13 @@
           "symbol": "mcpToolAllowed",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ja-hyperlink-modules.js",
+          "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
           ]
         },
         {

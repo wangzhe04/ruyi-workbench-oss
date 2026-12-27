@@ -158,3 +158,51 @@ test('two windows with the same take do not take drags from each other', async (
   saveDrags(take, { ...mine, rows: [] }, '', storage);
   assert.deepEqual([savedDrags(take, 60, storage).key, there()], ['', 'hips@10']);
 });
+
+test('M3 shared revisions survive stale writes and cleanup in either window', async () => {
+  const { savedDrags, saveDrags, createList } = await model;
+  const db = new Map(), storage = { getItem: k => db.get(k), setItem: (k, v) => db.set(k, v) };
+  const read = () => savedDrags('take', 60, storage), open = () => createList(60, read().drags);
+  const save = (list, key) => saveDrags('take', list, key, storage);
+  const a = open(), key = 'b'.repeat(32);
+  a.add('left-hand', 10, [0,1,0], 15).position = [0,2,0]; save(a);
+  const b = open(), stale = open();
+  save(a, key);
+  b.widen(b.rows[0], 25); save(b);
+  assert.equal(read().key, key, 'pending key lost');
+  assert.equal(read().drags[0].reach, 15);
+  save({ ...a, rows: [] });
+  assert.equal(read().drags[0].reach, 25);
+  stale.add('hips', 20, [0,1,0], 10).position = [0,2,0]; save(stale);
+  assert.deepEqual(read().drags.map(d => d.reach), [25,10]);
+  const c = open(), d = open();
+  c.widen(c.rows[0], 30); save(c);
+  d.add('right-hand', 10, [0,1,0], 9).position = [0,2,0]; save(d);
+  assert.equal(read().drags.find(r => r.part === 'left-hand').reach, 30);
+});
+
+test('S5 invalid contact masks are rejected before replacing the pose', async () => {
+  const { dragScene, apply } = await model, { parseView } = await data;
+  const [person] = dragScene(parseView(await viewFile()), await opened()).characters;
+  const before = person.world.slice(), full = await answer({ lift: .1, joint: 20 });
+  for (const mask of [new Uint8Array(59), new Uint8Array(60).fill(16)])
+    assert.throws(() => apply(person, before, { ...full, contacts: b64(mask) }));
+  assert.deepEqual(person.world, before);
+});
+
+test('S6 floor issue names the affected foot', async () => {
+  const { verdict } = await model, metrics = { slideMetres: 0, beyondDegrees: 0 };
+  const r = verdict({ before: metrics, after: metrics, short: [], moved: [], sunk: { frame: 1, metres: .04, part: 'right-foot' } });
+  assert.equal(r.issues[0].part, 'right-foot');
+});
+
+test('S7 separated preview intervals leave the gap alone', async () => {
+  const { dragScene, apply } = await model, { parseView } = await data;
+  const [person] = dragScene(parseView(await viewFile()), await opened()).characters, before = person.world.slice();
+  const intervals = await Promise.all([1,50].map(first => answer({ first, end: first+4, joint: 20, lift: .1 })));
+  apply(person, before, { intervals });
+  for (const f of [2,25,51]) {
+    const i = (f*22+20)*3+1;
+    near(person.world[i]-before[i], f === 25 ? 0 : .1, .001);
+  }
+});

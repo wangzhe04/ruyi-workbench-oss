@@ -129,6 +129,8 @@ function fakeEngine(evaluate, character) {
 
     // ---- pulled and brought back: no drag, and the figure stands as it did ----------------------------------------------------------------
     const still = "[...document.querySelectorAll('.md-handle')].map(n=>{const r=n.getBoundingClientRect();return Math.round(r.x)+','+Math.round(r.y)}).join(' ')", stood = await evaluate(still);
+    await pull('[data-part=left-hand]', 40, -20, { held: () => fx.key('Escape', { keyCode: 27 }) });
+    ok(await wait(`${still}===${q(stood)}`) && !(await asked('check')).length, 'Escape leaves the stage open and cancels the gesture');
     await pull('[data-part=left-hand]', 70, -60, { back: true, held: async () => { for (const until = Date.now() + 9000; Date.now() < until && !(await asked('move')).length;) await sleep(20); await sleep(80); } });
     await sleep(300); await evaluate("(()=>{const s=document.querySelector('.ms-slider');s.value=30;s.dispatchEvent(new Event('input',{bubbles:true}))})()"); await sleep(300);   // drawn anew: the handles lie where the figure is
     ok(await wait(`${still}===${q(stood)}`) && await evaluate("document.querySelector('[data-go=keep]').disabled && document.querySelector('[data-go=undo]').disabled && !document.querySelector('.md-status').textContent"), 'a hand that is brought back to its start is no drag, and the figure is not left in the moved pose');
@@ -158,9 +160,11 @@ function fakeEngine(evaluate, character) {
     ok(await evaluate("[...document.querySelectorAll('.md-panel [hidden]')].length>0 && document.querySelector('.md-list').hidden"), 'one drag needs no list');
 
     // ---- nearer and farther -----------------------------------------------------------------------------------------------------------
+    ok(await evaluate("[...document.querySelectorAll('.md-grip')].map(g=>g.getAttribute('aria-valuenow')).join()==='15,45'"), 'the two grips expose the start and end');
     const far = (await asked('check')).at(-1).drags[0].position;
     await pull('[data-part=right-hand]', 0, 30, { more: { modifiers: 8 } });
     await checked();
+    ok((await asked('check')).at(-1).drags.length===1, 'editing the same hand and frame replaces its target');
     const deep = (await asked('check')).at(-1).drags.at(-1).position, moved = Math.hypot(...deep.map((v, k) => v - far[k]));
     ok(moved > .05 && Math.abs(deep[1] - far[1]) < moved * .6, 'with Shift the hand comes nearer instead of going down ' + JSON.stringify([far, deep]));
     await click('[data-go=undo]'); await checked();
@@ -268,15 +272,16 @@ function fakeEngine(evaluate, character) {
     await pull('[data-part=left-hand]', -40, -30); await checked(); await evaluate('drag.fails=true'); await click('[data-go=keep]'); await click('[data-go=leave]');
     ok(await wait("/没有做成/.test(document.querySelector('.hl-folder').parentElement.innerText)") && await entries() === 5, 'a version that failed is told there, too');
     await start2();
-    ok(await checked() && await evaluate("document.querySelector('[data-go=keep]').disabled===false") && /上次拖的 1 笔还在/.test(await status()), 'and its drags are still there: ' + await status());
-    await click('[data-go=undo]'); await click('[data-go=leave]');
+    ok(await wait("/没有做成/.test(document.querySelector('.md-status').textContent)") && await evaluate("document.querySelector('[data-go=keep]').disabled===false && document.querySelector('[data-go=undo]').disabled") && /上次拖的 1 笔还在/.test(await status()) && (await asked('kept')).at(-1).key===(await asked('keep')).at(-1).key, 'and its drags are still there: ' + await status());
+    await click('[data-go=leave]');
 
     // ---- a full list can be kept, as the page says ------------------------------------------------------------------------------------------------------
-    await evaluate("localStorage.setItem('ruyi.motionDrags',JSON.stringify({[hl.library.at(-1).sha256]:{at:Date.now(),drags:Array.from({length:24},(_,i)=>({id:String(i).padStart(16,'0'),part:'left-hand',frame:i*2,reach:3,position:[0,1.2,0],from:[0,1,0]}))}}))");
+    await evaluate("localStorage.setItem('ruyi.motionDrags',JSON.stringify({[JSON.stringify((({sessionId,ref,sha256})=>[sessionId,ref,sha256])(drag.asked.findLast(a=>a.action==='open')))]:{at:Date.now(),drags:Array.from({length:24},(_,i)=>({id:String(i).padStart(16,'0'),part:'left-hand',frame:i*2,reach:3,position:[0,1.2,0],from:[0,1,0]}))}}))");
     await start2(); await checked(); await pull('[data-part=right-foot]', 10, -10).catch(() => {});
     ok(/一次最多拖 24 笔，先留下或撤回几笔/.test(await status()) && await evaluate("!document.querySelector('[data-go=keep]').disabled"), 'a full list says so, and can be kept: ' + await status());
-    for (let i = 0; i < 24; i++) await click('[data-go=undo]');
+    ok(await evaluate("document.querySelector('[data-go=undo]').disabled"), 'another window does not inherit undo operations');
     await click('[data-go=leave]');
+    await evaluate("localStorage.setItem('ruyi.motionDrags','{}')");
 
     // ---- what a hand holds ---------------------------------------------------------------------------------------------------------------------------
     await evaluate("drag.things=[{name:'crate',held:[['right-hand',0,60]]}]"); await start2();

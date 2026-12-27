@@ -48,11 +48,12 @@ async function pageWith(ref,data,limit,more) {
 // A dragged motion was kept while the person already looked at something else, also in a window that was opened since (motion-drag.js). Its line
 // joins the list, and nothing that is open changes. Works of an earlier folder are on screen: the new one is not among them.
 function hearKept({sessionId,current,refusal,openClip},signal,message,join) {
-  window.addEventListener('motion:kept',({detail:{sessionId:from,ref,away,error}})=>{
+  window.addEventListener('motion:kept',({detail:{sessionId:from,ref,away,error,message:outcome}})=>{
     if (from!==sessionId || !current()) return;
     join()?.catch(()=>{ /* the next visit reads again */ });
     if (!away) return;
-    if (error) feedback(message,error);
+    if (outcome) message.replaceChildren(text('drag.'+outcome));
+    else if (error) feedback(message,error);
     else message.replaceChildren(text('drag.there'),...(refusal()?[]:[' ',button(text('drag.see'),()=>openClip(ref))]));
   },{signal});
 }

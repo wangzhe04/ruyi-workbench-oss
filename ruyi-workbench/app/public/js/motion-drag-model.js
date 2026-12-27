@@ -38,12 +38,19 @@ function placesOf({offsets,origins,count},frames) {
 }
 // The changed frames of an answer in place of those before, everything else as it was before any drag.
 export function apply(person,before,reply) {
-  const {first,end}=reply, row=person.count*3, frames=before.length/row;
-  if (!whole(first,0,frames-1) || !whole(end,first+1,frames)) throw Error('frames');
-  const part=parseView({schema:viewSchema,fps:30,frames:end-first,characters:[{joints:person.joints,parents:[...person.parents],origins:reply.origins,positions:reply.positions}]}).characters[0];
-  const places=placesOf(part,end-first);
+  const row=person.count*3, frames=before.length/row, intervals=reply.intervals ?? [reply];
+  if (!Array.isArray(intervals) || !whole(intervals.length,1,longestList)) throw Error('intervals');
+  let previous=0;
+  const updates=intervals.map(({first,end,origins,positions,contacts})=>{
+    if (!whole(first,previous,frames-1) || !whole(end,first+1,frames)) throw Error('frames');
+    previous=end;
+    const part=parseView({schema:viewSchema,fps:30,frames:end-first,characters:[{joints:person.joints,parents:[...person.parents],origins,positions,contacts:first===0 && end===frames?contacts:null}]}).characters[0];
+    if (part.contacts?.some(n=>n>15)) throw Error('contacts');
+    return {first,places:placesOf(part,end-first),contacts:part.contacts};
+  });
+  if (updates[0].contacts) person.contacts=updates[0].contacts;
   person.world.set(before);
-  person.world.set(places,first*row);
+  for (const {first,places} of updates) person.world.set(places,first*row);
 }
 
 // What a hand or the body holds goes with its holder in the new version. Where, only the engine knows. While a drag moves the holder, the thing
@@ -69,27 +76,48 @@ export function pull(matrix,from,dx,dy,width,height,deep=false) {
 // How far and where to, as the person sees it: {way, cm}. `heading` is where the hips look, 0 is +Z.
 export function told(change,heading) {
   const [x,y,z]=change, s=Math.sin(heading), c=Math.cos(heading), ways=[['up','down',y],['ahead','back',x*s+z*c],['left','right',x*c-z*s]];
-  return ways.map(([more,less,v])=>({way:v<0?less:more,cm:Math.round(Math.abs(v)*100)})).filter(r=>r.cm>0);
+  const precision=Math.hypot(...change)>.002 && ways.every(([, ,v])=>Math.abs(v)<.005)?10:1;
+  return ways.map(([more,less,v])=>({way:v<0?less:more,cm:Math.round(Math.abs(v)*100*precision)/precision})).filter(r=>r.cm>0);
 }
 
 // The drags in their order. Each one starts from the motion itself: where the part was, where it was put, and how far that reaches in time.
-// `had`: the numbers of all drags this list ever held.
+const number=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('');
 export function createList(frames,rows=[]) {
-  const had=new Set(rows.map(d=>d.id)), number=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('');
   const reachOf=n=>clamp(Math.round(n),1,longestReach), moved=d=>Math.hypot(...sub(d.position,d.from))>.002;
   return {
-    rows, moved, had,
+    rows, moved, revisions:loaded.get(rows) || new Map(),
     add(part,frame,from,reach) {
+      const existing=rows.find(d=>d.part===part && d.frame===frame);
+      if (existing) return existing;
       if (rows.length>=longestList) return null;
       const drag={id:number(),part,frame,reach:reachOf(reach),from:[...from],position:[...from]};
       rows.push(drag);
-      had.add(drag.id);
       return drag;
     },
     undo:()=>rows.pop(),
     widen(drag,reach) { drag.reach=reachOf(reach); },
     span:drag=>[Math.max(0,drag.frame-drag.reach),Math.min(frames-1,drag.frame+drag.reach)],
     wire:()=>rows.filter(moved).map(({part,frame,reach,position})=>({part,frame,reach,position:position.map(v=>Math.round(v*1e5)/1e5)}))
+  };
+}
+
+// Only completed edits in this window belong to Undo.
+export function editHistory(rows) {
+  const past=[];
+  let current=structuredClone(rows);
+  return {
+    get available() { return past.length>0; },
+    commit() {
+      if (JSON.stringify(rows)===JSON.stringify(current)) return false;
+      past.push(current);
+      current=structuredClone(rows);
+      return true;
+    },
+    undo() {
+      if (!past.length) return;
+      current=past.pop();
+      rows.splice(0,rows.length,...structuredClone(current));
+    }
   };
 }
 
@@ -104,7 +132,7 @@ export function verdict({before,after,short,moved,turned=[],slipped=[],sunk=null
   const far=(key,rows)=>rows.map(r=>({key,part:r.part,frame:r.frame,cm:tenth(r.metres*100)})), joints=turned.filter(r=>r.joint!==beyond.joint);
   const issues=[...far('short',short),...far('moved',moved),...far('slipped',slipped)];
   if (joints.length) issues.push({key:'turned',joints:joints.map(r=>({joint:r.joint,frame:r.frame,before:degrees(r.before),after:degrees(r.after)}))});
-  if (sunk) issues.push({key:'floor',frame:sunk.frame,cm:tenth(sunk.metres*100)});
+  if (sunk) issues.push({key:'floor',...(sunk.part?{part:sunk.part}:{}),frame:sunk.frame,cm:tenth(sunk.metres*100)});
   return {slide,beyond,issues};
 }
 // Hands, feet and hips that are now inside a box of the take and were not before: the deepest place for each part and thing.
@@ -123,24 +151,48 @@ export function through(scene,before,first,end) {
 }
 
 // ---- the list of a take stays in this browser until it is kept or taken back ------------------------------------------
-// Several windows can have the same take open, each with a list of its own. Whoever writes leaves the drags that this window never had where they
-// are. Each drag has a number for that. `key`: these were asked to be kept, under this key.
+// Remember the exact revisions this window read or wrote, separately from Undo.
+const loaded=new WeakMap();
+const fields=({id,part,frame,reach,position,from})=>({id,part,frame,reach,position,from});
 const shelf='ruyi.motionDrags', shelved=20;
-const read=storage=>{ try { const all=JSON.parse(storage.getItem(shelf) || '{}'); return all && typeof all==='object' && !Array.isArray(all)?all:{}; } catch { return {}; } };
+const read=storage=>{ const raw=storage.getItem(shelf); try { const all=JSON.parse(raw || '{}'); return all && typeof all==='object' && !Array.isArray(all)?all:{}; } catch { return {}; } };
 const stored=entry=>Array.isArray(entry?.drags)?entry.drags:[];
 // The drags to go on with: those that are being kept, otherwise all.
-export function savedDrags(sha256,frames,storage=globalThis.localStorage) {
+export function savedDrags(scope,frames,storage=globalThis.localStorage) {
   const sound=d=>/^[a-f0-9]{16}$/.test(d?.id) && parts.includes(d.part) && whole(d.frame,0,frames-1) && whole(d.reach,1,longestReach) && place(d.position) && place(d.from);
-  const rows=stored(read(storage)[sha256]).filter(sound), last=rows.findLast(d=>/^[a-f0-9]{32}$/.test(d.key)), key=last?.key || '';
-  return {key,drags:(key?rows.filter(d=>d.key===key):rows).slice(-longestList).map(({id,part,frame,reach,position,from})=>({id,part,frame,reach,position,from}))};
+  let all;
+  try { all=read(storage); } catch { return {key:'',drags:[]}; }
+  const rows=stored(all[scope]).filter(sound), last=rows.findLast(d=>/^[a-f0-9]{32}$/.test(d.key)), key=last?.key || '';
+  const candidates=key?rows.filter(d=>d.key===key):rows;
+  const selected=candidates.filter((d,i)=>i===candidates.findLastIndex(r=>r.part===d.part && r.frame===d.frame)).slice(-longestList);
+  const drags=selected.map(fields);
+  loaded.set(drags,new Map([[scope,new Map(selected.map(d=>[d.id,d]))]]));
+  return {key,drags};
 }
-export function saveDrags(sha256,{rows,had,moved},key='',storage=globalThis.localStorage) {
+export function saveDrags(scope,{rows,revisions,moved},key='',storage=globalThis.localStorage) {
   try {
-    const all=read(storage), others=stored(all[sha256]).filter(d=>!had.has(d?.id));
-    const drags=[...others,...rows.filter(moved).map(({id,part,frame,reach,position,from})=>({id,part,frame,reach,position,from,...(key?{key}:{})}))];
-    delete all[sha256];
-    if (drags.length) all[sha256]={at:Date.now(),drags};
-    const names=Object.keys(all).sort((a,b)=>(all[b].at||0)-(all[a].at||0)).slice(0,shelved);
+    const all=read(storage), drags=stored(all[scope]), known=new Map(revisions.get(scope));
+    const next=new Map(rows.filter(moved).map(d=>[d.id,fields(d)]));
+    for (const id of new Set([...known.keys(),...next.keys()])) {
+      const old=known.get(id), row=next.get(id), index=old?drags.findIndex(d=>d?.id===old.id):-1;
+      const same=index>=0 && JSON.stringify(drags[index])===JSON.stringify(old);
+      if (!row) {
+        if (same) drags.splice(index,1);
+        known.delete(id);
+        continue;
+      }
+      if (old && (old.key || '')===key && JSON.stringify(fields(old))===JSON.stringify({...row,id:old.id})) continue;
+      // A competing edit gets its own revision and can be cleared independently.
+      const idHere=same?old.id:old?number():id;
+      const entry=structuredClone({...row,id:idHere,revision:number(),...(key?{key}:{})});
+      if (same) drags[index]=entry; else drags.push(entry);
+      known.set(id,entry);
+    }
+    delete all[scope];
+    if (drags.length) all[scope]={at:Date.now(),drags};
+    const names=Object.keys(all).sort((a,b)=>(all[b].at||0)-(all[a].at||0)).filter((n,i)=>i<shelved || stored(all[n]).some(d=>d?.key));
     storage.setItem(shelf,JSON.stringify(Object.fromEntries(names.map(n=>[n,all[n]]))));
-  } catch { /* a browser without a memory: the list lives as long as the page */ }
+    revisions.set(scope,known);
+    return true;
+  } catch { return false; }
 }

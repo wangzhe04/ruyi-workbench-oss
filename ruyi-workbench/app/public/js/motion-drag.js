@@ -8,8 +8,8 @@ import { mountStage, bodyFor } from './motion-stage.js';
 import { openTake } from './motion-stage-scene.js';
 import { jointAt } from './motion-stage-data.js';
 import { headingOf, rolesOf } from './motion-stage-body.js';
-import { project, clamp, sub } from './motion-stage-math.js';
-import { parts, handles, dragScene, apply, pull, told, createList, verdict, carried, through, savedDrags, saveDrags, longestReach } from './motion-drag-model.js';
+import { project, clamp, sub, normal, madd } from './motion-stage-math.js';
+import { parts, handles, dragScene, apply, pull, told, createList, editHistory, verdict, carried, through, savedDrags, saveDrags, longestReach } from './motion-drag-model.js';
 
 const words=(key,values)=>t('hl.drag.'+key,values);
 const partName=part=>words('part.'+part);
@@ -33,18 +33,66 @@ function createEngine(item,sessionId,signal,waking) {
 }
 
 // Questions while the pointer moves: one at a time, and always the newest. So the pace is the one the engine can keep.
-function createPump(ask,arrive,fail) {
-  let busy=null, again=false;
+export function createPump(ask,arrive,fail) {
+  let busy=null, again=false, generation=0;
   async function run() {
-    try { do { again=false; const reply=await ask(); if (reply) arrive(reply); } while (again); }
+    try {
+      do {
+        again=false;
+        const mine=generation;
+        try {
+          const reply=await ask();
+          if (reply && mine===generation) arrive(reply);
+        } catch (error) { if (mine===generation) throw error; }
+      } while (again);
+    }
     catch (error) { again=false; fail(error); }
     finally { busy=null; }
   }
-  return {next() { if (busy) again=true; else busy=run(); return busy; }, idle:()=>busy || Promise.resolve()};
+  return {cancel() { generation++; again=false; }, next() { if (busy) again=true; else busy=run(); return busy; }, idle:()=>busy || Promise.resolve()};
+}
+
+// Only a release on the captured pointer commits a gesture.
+export function createGesture(signal,snapshot,heldClass='md-held') {
+  let owner=null;
+  function finish(commit) {
+    if (!owner) return;
+    const {node,id,done,restore}=owner;
+    owner=null;
+    node.classList.remove(heldClass);
+    try { node.releasePointerCapture(id); } catch { /* capture already lost */ }
+    if (commit) done(); else restore();
+  }
+  const cancel=()=>finish(false), options={capture:true,signal};
+  window.addEventListener('blur',cancel,{signal});
+  window.addEventListener('pagehide',cancel,{signal});
+  document.addEventListener('visibilitychange',()=>{ if (document.hidden) cancel(); },{signal});
+  window.addEventListener('keydown',e=>{ if (owner && e.key==='Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancel(); } },options);
+  window.addEventListener('pointerdown',e=>{
+    if (owner && owner.id!==e.pointerId) { e.preventDefault(); e.stopImmediatePropagation(); cancel(); }
+  },options);
+  signal.addEventListener('abort',cancel,{once:true});
+  return {cancel,get active() { return !!owner; },
+    bind(node,start,move,done) {
+      const matches=e=>owner?.node===node && owner.id===e.pointerId;
+      node.addEventListener('pointerdown',e=>{
+        if (owner || e.button || e.isPrimary===false) return;
+        e.preventDefault(); e.stopPropagation();
+        node.focus({preventScroll:true});
+        const restore=snapshot();
+        if (!start(e)) return;
+        owner={node,id:e.pointerId,done,restore};
+        node.classList.add(heldClass);
+        try { node.setPointerCapture(e.pointerId); } catch { cancel(); }
+      });
+      node.addEventListener('pointermove',e=>{ if (matches(e)) move(e); });
+      for (const type of ['pointerup','pointercancel','lostpointercapture'])
+        node.addEventListener(type,e=>{ if (matches(e)) finish(type==='pointerup'); });
+    }};
 }
 
 // Five round buttons over the picture. The mouse pulls one, the arrow keys move the one that has the focus.
-function createHandles(view,{point,begin,move,end}) {
+function createHandles(view,gesture,{point,begin,move,end}) {
   const layer=el('div','md-handles'), buttons=new Map();
   let matrix=null, held=null;
   const size=()=>[Math.max(1,view.clientWidth),Math.max(1,view.clientHeight)];
@@ -58,33 +106,24 @@ function createHandles(view,{point,begin,move,end}) {
     b.title=words('handle',{part:partName(part)});
     b.setAttribute('aria-label',b.title);
     b.append(name);
-    b.addEventListener('pointerdown',e=>{
-      if (e.button || !matrix || held) return;
-      e.preventDefault(); e.stopPropagation();
-      b.focus({preventScroll:true});
-      if (!begin(part)) return;
+    gesture.bind(b,e=>{
+      if (!matrix || !begin(part)) return false;
       const at=seen(point(part));
-      held={id:e.pointerId,x:e.clientX-at[0],y:e.clientY-at[1],last:e.clientY};
-      b.setPointerCapture(e.pointerId);
-      b.classList.add('md-held');
-    });
-    b.addEventListener('pointermove',e=>{
-      if (held?.id!==e.pointerId || !b.classList.contains('md-held')) return;
+      held={x:e.clientX-at[0],y:e.clientY-at[1],last:e.clientY};
+      return true;
+    },e=>{
       // The part stays under the pointer, also when the picture moves meanwhile. With Shift it goes nearer or away, and is held there anew.
       if (e.shiftKey) { move(from=>pull(matrix,from,0,e.clientY-held.last,...size(),true)); const at=seen(point(part)); held.x=e.clientX-at[0]; held.y=e.clientY-at[1]; }
       else move(from=>{ const at=seen(from); return pull(matrix,from,e.clientX-held.x-at[0],e.clientY-held.y-at[1],...size()); });
       held.last=e.clientY;
       place();
-    });
-    const lift=e=>{ if (held?.id!==e.pointerId) return; held=null; b.classList.remove('md-held'); end(); };
-    b.addEventListener('pointerup',lift);
-    b.addEventListener('pointercancel',lift);
+    },()=>end());
     b.addEventListener('keydown',e=>{
       const step={ArrowUp:[0,-4],ArrowDown:[0,4],ArrowLeft:[-4,0],ArrowRight:[4,0]}[e.key];
       if (!step || !matrix || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault(); e.stopPropagation();
-      if (!begin(part,true)) return;
-      move(from=>pull(matrix,from,...step,...size(),e.shiftKey && !!step[1]));
+      if (gesture.active || !begin(part,true)) return;
+      move(from=>madd(from,normal(sub(pull(matrix,from,...step,...size(),e.shiftKey && !!step[1]),from)),.01));
       end(true);
     });
     layer.append(b);
@@ -104,7 +143,7 @@ function createHandles(view,{point,begin,move,end}) {
 }
 
 // The part of the track that a drag reaches, with a grip at each end. Both ends move together: it fades out evenly before and after.
-function createReach(track,last,widen) {
+function createReach(track,last,gesture,widen) {
   const band=el('div','md-reach'), grips=[-1,1].map(side=>{ const g=el('span','md-grip'); g.dataset.end=side<0?'in':'out'; return g; });
   const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg'), curve=document.createElementNS(ns,'path');
   svg.setAttribute('viewBox','0 0 100 100');
@@ -115,32 +154,30 @@ function createReach(track,last,widen) {
   band.append(svg,...grips);
   band.hidden=true;
   track.append(band);
-  let shown=null;
+  let shown=null, locked=false;
   for (const grip of grips) {
     grip.tabIndex=0;
     grip.setAttribute('role','slider');
     grip.setAttribute('aria-label',words(grip.dataset.end==='in'?'reachIn':'reachOut'));
-    grip.setAttribute('aria-valuemin','1');
-    grip.setAttribute('aria-valuemax',String(longestReach));
     grip.title=words('reach');
-    grip.addEventListener('pointerdown',e=>{ if (e.button || !shown) return; e.preventDefault(); e.stopPropagation(); grip.focus({preventScroll:true}); grip.setPointerCapture(e.pointerId); grip.classList.add('md-held'); });
-    grip.addEventListener('pointermove',e=>{
-      if (!grip.classList.contains('md-held') || !shown) return;
+    let x,reach;
+    gesture.bind(grip,e=>{
+      if (locked || !shown) return false;
+      x=e.clientX; reach=shown.reach;
+      return true;
+    },e=>{
       e.stopPropagation();
-      const box=track.getBoundingClientRect(), frame=clamp((e.clientX-box.left)/Math.max(1,box.width),0,1)*last;
-      widen(shown,Math.abs(frame-shown.frame),false);
-    });
-    const lift=()=>{ if (!grip.classList.contains('md-held')) return; grip.classList.remove('md-held'); if (shown) widen(shown,shown.reach,true); };
-    grip.addEventListener('pointerup',lift);
-    grip.addEventListener('pointercancel',lift);
+      const delta=(e.clientX-x)*last/Math.max(1,track.getBoundingClientRect().width);
+      widen(shown,reach+(grip.dataset.end==='out'?delta:-delta),false);
+    },()=>widen(shown,shown.reach,true));
     grip.addEventListener('keydown',e=>{
-      const step={ArrowUp:1,ArrowDown:-1,ArrowRight:grip.dataset.end==='out'?1:-1,ArrowLeft:grip.dataset.end==='out'?-1:1}[e.key];
+      const step={ArrowUp:1,ArrowDown:-1,ArrowRight:1,ArrowLeft:-1}[e.key]*(grip.dataset.end==='out'?1:-1);
       if (!step || !shown) return;
       e.preventDefault(); e.stopPropagation();
-      widen(shown,shown.reach+step,true);
+      if (!gesture.active) widen(shown,shown.reach+step,'soon');
     });
   }
-  return {lock(on) { band.classList.toggle('md-still',on); },
+  return {lock(on) { locked=on; band.classList.toggle('md-still',on); },
     show(drag) {
       shown=drag;
       band.hidden=!drag || last<1;
@@ -152,7 +189,14 @@ function createReach(track,last,widen) {
       const wide=drag.reach*2/last*100, seen=100-Math.max(0,left)-Math.max(0,100-left-wide);
       svg.style.width=wide/Math.max(.1,seen)*100+'%';
       svg.style.left=Math.min(0,left)/Math.max(.1,seen)*100+'%';
-      for (const grip of grips) grip.setAttribute('aria-valuenow',String(drag.reach));
+      const {frame,reach}=drag, start=Math.max(0,frame-reach), end=Math.min(last,frame+reach);
+      for (const grip of grips) {
+        const first=grip.dataset.end==='in', at=first?start:end;
+        grip.setAttribute('aria-valuemin',String(first?Math.max(0,frame-longestReach):Math.min(last,frame+1)));
+        grip.setAttribute('aria-valuemax',String(first?Math.max(0,frame-1):Math.min(last,frame+longestReach)));
+        grip.setAttribute('aria-valuenow',String(at));
+        grip.setAttribute('aria-valuetext',words('range',{at,start,end,reach}));
+      }
     }};
 }
 
@@ -166,6 +210,8 @@ const issueText=r=>words('issue.'+r.key,{part:r.part?partName(r.part):'',thing:r
 // What stands below the picture: the last drag in words, both numbers before and after, what did not work out, the list and the buttons.
 function createPanel(actions) {
   const root=el('div','md-panel'), now=el('p','md-now'), numbers=el('div','md-numbers'), issues=el('ul','md-issues'), list=el('ol','md-list'), bar=el('div','hl-tools md-actions'), status=el('p','md-status');
+  now.setAttribute('aria-live','polite');
+  now.setAttribute('aria-atomic','true');
   status.setAttribute('role','status');
   const undo=button(words('undo'),actions.undo), keep=button(words('keep'),actions.keep,'primary'), leave=button(words('leave'),actions.leave);
   undo.dataset.go='undo'; keep.dataset.go='keep'; leave.dataset.go='leave';
@@ -242,9 +288,9 @@ function shadowOf(scene,redraw) {
 export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,current,leave,openClip}) {
   const life=new AbortController(), alive=()=>!life.signal.aborted && host.isConnected && current();
   signal.addEventListener('abort',()=>life.abort(),{once:true});
-  let woken=()=>{};
+  let woken=()=>{}, saving;
   const engine=createEngine(item,sessionId,life.signal,()=>woken());
-  life.signal.addEventListener('abort',()=>engine.close(),{once:true});
+  life.signal.addEventListener('abort',()=>saving?saving.finally(engine.close):engine.close(),{once:true});
   const back=at=>{ life.abort(); leave(at); };
   const waiting=el('div','hl-look-wait md-wait');
   waiting.append(progress(words('opening')),button(words('leave'),()=>back(frame)));
@@ -257,12 +303,19 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
   });
 
   function begin(reply) {
-    const scene=dragScene(shown,reply), [person]=scene.characters, joints=handles(person), roles=rolesOf(person), before=person.world.slice(), {frames}=scene;
-    const saved=savedDrags(item.sha256,frames), list=createList(frames,saved.drags), stageHost=el('div','md-stage');
+    const scene=dragScene(shown,reply), [person]=scene.characters, joints=handles(person), roles=rolesOf(person), before=person.world.slice(), contacts=person.contacts, {frames}=scene;
+    let storage;
+    try { storage=localStorage; } catch { storage=null; }
+    const scope=JSON.stringify([sessionId,item.ref,item.sha256]), saved=savedDrags(scope,frames,storage), list=createList(frames,saved.drags), history=editHistory(list.rows), stageHost=el('div','md-stage');
+    function persist(key='',clear=false) {
+      const snapshot={...list,rows:clear?[]:structuredClone(list.rows)};
+      const write=()=>saveDrags(scope,snapshot,key,storage);
+      return navigator.locks?navigator.locks.request('ruyi.motionDrags',write).catch(()=>false):write();
+    }
     // key: of the version that this list becomes. asleep: the engine is being opened again, and the page has said so.
     let chosen=list.rows.at(-1) || null, found=null, turn=0, key=saved.key, keeping=false, typing=0, holding=null, handle=null, stage=null, asleep=false;
     const heading=drag=>headingOf(roles,before.subarray(drag.frame*person.count*3,(drag.frame+1)*person.count*3));
-    const panel=createPanel({undo,keep:()=>void keep('keep'),leave:()=>back(stage.frame),choose:drag=>{ chosen=drag; stage.seek(drag.frame); paint(); }});
+    const panel=createPanel({undo,keep:()=>{ if (!keeping) saving=keep('keep'); },leave:()=>back(stage.frame),choose:drag=>{ if (gesture.active) return; chosen=drag; stage.seek(drag.frame); paint(); }});
     host.replaceChildren(stageHost,panel.root);
     stage=mountStage(stageHost,{takes:[{scene,label}],signal:life.signal,label,autoplay:false,onDraw:matrix=>handle?.seenBy(matrix)});
     if (!stage) { back(frame); return; }
@@ -270,65 +323,82 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
     stage.set({shadow:shadowOf(scene,redraw)});
     stage.follow(true);   // near the person: a hand is pulled more finely there
     stage.frameAll(true);
-    const reach=createReach(stage.root.querySelector('.ms-track'),frames-1,(drag,n,done)=>{ if (keeping) return; list.widen(drag,n); changed(done); });
-    handle=createHandles(stage.root.querySelector('.ms-view'),{
+    const gesture=createGesture(life.signal,()=>{
+      glide.stop();
+      const rows=structuredClone(list.rows), selected=list.rows.indexOf(chosen), pose=person.world.slice(), checked=found, savedKey=key;
+      return ()=>{
+        turn++; clearTimeout(typing); pump.cancel(); glide.stop();
+        holding=null;
+        list.rows.splice(0,list.rows.length,...rows);
+        chosen=rows[selected] || null;
+        key=savedKey; found=checked; asleep=false;
+        person.world.set(pose);
+        if (!alive()) return;
+        paint(); redraw();
+        if (found) tell(); else if (rows.length) void check(); else panel.say('');
+      };
+    });
+    const reach=createReach(stage.root.querySelector('.ms-track'),frames-1,gesture,(drag,n,done)=>{ if (keeping) return; list.widen(drag,n); changed(done); });
+    handle=createHandles(stage.root.querySelector('.ms-view'),gesture,{
       point:part=>holding?.part===part?holding.position:jointAt(person,frames,stage.frame,joints[part]),
       begin:start, move:change=>{ holding.position=change(holding.position).map((v,k)=>clamp(v,k===1 && holding.part==='hips'?.15:-999,999)); changed(false); }, end:lift
     });
-    woken=()=>{ if (alive() && !keeping) { asleep=true; panel.say('opening',{undo:true}); } };
+    woken=()=>{ if (alive() && !keeping) { asleep=true; panel.say('opening',{undo:history.available}); } };
     const pump=createPump(()=>{ const drags=list.wire(); return drags.length?engine.ask('move',{drags}):null; },
-      answer=>{ if (!alive()) return; if (asleep) { asleep=false; panel.say('',{undo:true}); } arrive(answer); },broke);
+      answer=>{ if (!alive()) return; if (asleep) { asleep=false; panel.say('',{undo:history.available}); } arrive(answer); },broke);
 
-    // A handle is taken: a new drag from where the part is now. With the keys the same one goes on.
-    function start(part,typed) {
+    let origin;
+    function start(part) {
       if (keeping) return false;
       stage.pause();
-      const last=list.rows.at(-1), at=stage.frame;
-      if (typed && last?.typed && last.part===part && last.frame===at) holding=last;
-      else {
-        const next=list.add(part,at,jointAt(person,frames,at,joints[part]),chosen?.reach || usualReach);
-        if (!next) { panel.say('full',{undo:true,keep:!!found && reply.mayKeep}); return false; }
-        if (typed) next.typed=true;
-        holding=next;
-      }
+      const at=stage.frame;
+      holding=list.add(part,at,jointAt(person,frames,at,joints[part]),chosen?.reach || usualReach);
+      if (!holding) { panel.say('full',{undo:history.available,keep:!!found && reply.mayKeep}); return false; }
+      origin=holding.position;
       chosen=holding;
       return true;
     }
     function lift(typed) {
       const done=holding;
       holding=null;
+      if (!typed && !list.moved({...done,from:origin})) done.position=origin;
       if (list.moved(done)) { changed(typed?'soon':true); return; }
       // It is back where it was, and no drag. What was shown on the way is taken back, and the rest of the list is checked again.
-      if (list.rows.at(-1)===done) list.undo();
+      list.rows.splice(list.rows.indexOf(done),1);
       chosen=list.rows.at(-1) || null;
       if (found) paint(); else changed(true);
     }
     const arrive=answer=>glide.over(stage.frame,()=>apply(person,before,answer));
-    function changed(done) {
+    function changed(done,record=true) {
+      if (done && (!record || history.commit())) key='';
       turn++;
       found=null;
-      key='';
       paint();
-      panel.say(asleep?'opening':'',{undo:list.rows.length>0});
+      panel.say(asleep?'opening':'',{undo:history.available});
       clearTimeout(typing);
-      if (done===true) void check(); else if (done==='soon') { void pump.next(); typing=setTimeout(()=>void check(),350); } else void pump.next();
+      if (done===true) void check(); else if (done==='soon') { persist(key); void pump.next(); typing=setTimeout(()=>void check(),350); } else void pump.next();
     }
     // The whole motion once more, from the motion itself. Until it is through nothing can be kept.
+    let checking;
     async function check() {
-      const mine=turn, drags=list.wire(), say=()=>{ if (!keeping) panel.say(asleep?'opening':drags.length?'checking':'',{undo:drags.length>0}); };
-      saveDrags(item.sha256,list,key);
+      if (!alive() || gesture.active) return;
+      const mine=turn, drags=list.wire(), say=()=>{ if (!keeping) panel.say(asleep?'opening':drags.length?'checking':'',{undo:history.available}); };
+      persist(key);
       say();
       try {
+        if (checking) await checking.catch(()=>{});
         await pump.idle();
         if (mine!==turn || !alive()) return;
-        if (!drags.length) { glide.over(stage.frame,()=>person.world.set(before)); return; }
+        if (!drags.length) { person.contacts=contacts; stage.paintLane(); glide.over(stage.frame,()=>person.world.set(before)); return; }
         say();
-        const answer=await engine.ask('check',{drags});
+        const answer=await (checking=engine.ask('check',{drags}));
         if (mine!==turn || !alive()) return;
         asleep=false;
         arrive(answer);
         glide.stop();
+        stage.paintLane();
         const spans=drags.map(list.span);
+        if (typeof answer.mayKeep==='boolean') reply.mayKeep=answer.mayKeep;
         found=verdict(answer);
         found.issues.push(...through(scene,before,Math.min(...spans.map(s=>s[0])),Math.max(...spans.map(s=>s[1]))+1));
         redraw();
@@ -337,26 +407,30 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
       } catch (error) { if (mine===turn) broke(error); }
     }
     function undo() {
-      if (keeping || !list.rows.length) return;
-      list.undo();
-      chosen=list.rows.at(-1) || null;
+      if (gesture.active) { gesture.cancel(); return; }
+      if (keeping || !history.available) return;
+      const selected=chosen?.id;
+      history.undo();
+      chosen=list.rows.find(d=>d.id===selected) || list.rows.at(-1) || null;
       if (chosen) stage.seek(chosen.frame);
-      changed(true);
+      changed(true,false);
     }
     const lock=on=>{ keeping=on; handle.lock(on); reach.lock(on); };
     // 'keep' makes the new version. 'kept' asks what became of it, when the person left meanwhile and has come back. It goes on without the page,
     // so the key stands beside the saved list before it begins, and the window is told when it ends (hyperlink-project.js).
     async function keep(action) {
       const drags=list.wire(), kept=detail=>window.dispatchEvent(new CustomEvent('motion:kept',{detail:{sessionId,away:!alive(),...detail}}));
-      if (action==='keep' && (keeping || !found) || !drags.length) return;
+      if (action==='keep' && (keeping || gesture.active || !found) || !drags.length) return;
+      const fresh=!key;
       key ||= freshKey();
-      saveDrags(item.sha256,list,key);
+      const stored=action==='keep'?persist(key):true;
       lock(true);
       panel.say('keeping');
       try {
+        if (!await stored) { if (fresh) key=''; lock(false); broke({code:'rlink.drag_unkept'},true); return; }
         const made=await engine.ask(action,{drags,key},{signal:undefined});
-        if (made.none) { if (alive()) { lock(false); if (found) tell(); else void check(); } return; }
-        saveDrags(item.sha256,{...list,rows:[]});
+        if (made.none || made.state || !made.ref) { uncertain(made.state); return; }
+        await persist('',true);
         kept({ref:made.ref});
         if (!alive()) return;
         panel.say('kept');
@@ -364,19 +438,34 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
         if (made.ordinary) panel.status.append(' ',words('ordinary'));
         panel.status.append(' ',button(words('see'),()=>{ life.abort(); openClip(made.ref); },'primary'));
       } catch (error) {
-        // The answer was that it failed: told once. After a lost line nobody knows, and the key stays with the list.
-        if (/^rlink\.drag_(?:unkept|half)$/.test(apiErrorInfo(error).code)) { saveDrags(item.sha256,list); kept({error}); }
+        const code=apiErrorInfo(error).code;
+        if (action==='keep' && /^rlink\.(?:stale|limited|disabled|drag_(?:look|list|failed))$/.test(code)) {
+          if (fresh) { key=''; await persist(); }
+          lock(false);
+          if (alive()) broke(error);
+          return;
+        }
+        if (!/^rlink\.drag_(?:unkept|half)$/.test(code)) { uncertain(); return; }
+        kept({error});
         if (!alive()) return;
         lock(false);
         broke(error,true);
+        if (action==='kept') panel.status.prepend(words('again',{n:list.rows.length}));
       }
+    }
+    function uncertain(state) {
+      const message=state==='pending'?'pending':'unknown';
+      if (!alive()) { window.dispatchEvent(new CustomEvent('motion:kept',{detail:{sessionId,away:true,message}})); return; }
+      panel.say(message);
+      panel.status.append(' ',button(words('ask'),()=>void keep('kept')));
     }
     function broke(error,mayAgain=false) {
       if (!alive()) return;
       asleep=false;
-      panel.say('',{undo:true,keep:mayAgain && !!found});
+      panel.say('',{undo:history.available,keep:mayAgain && !!found});
       feedback(panel.status,error);
-      if (!mayAgain) panel.status.append(button(text('retry'),()=>void check()));
+      if (apiErrorInfo(error).code==='rlink.stale') panel.status.append(button(text('openReference'),()=>{ life.abort(); openClip(item.ref); }));
+      else if (!mayAgain) panel.status.append(button(text('retry'),()=>void check()));
     }
     function paint() {
       reach.show(chosen);
@@ -384,7 +473,7 @@ export function mountDrag(host,{item,label,scene:shown,frame,sessionId,signal,cu
     }
     // What the check came to. What is said about a new version stays.
     function tell() {
-      if (!keeping) panel.say(!reply.mayKeep?'mayNot':found.issues.length || found.slide.worse || found.beyond.worse?'checkedBad':'checked',{undo:true,keep:reply.mayKeep});
+      if (!keeping) panel.say(!reply.mayKeep?'mayNot':found.issues.length || found.slide.worse || found.beyond.worse?'checkedBad':'checked',{undo:history.available,keep:reply.mayKeep});
     }
     host.addEventListener('keydown',e=>{
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase()!=='z') return;

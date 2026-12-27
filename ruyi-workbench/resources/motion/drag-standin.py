@@ -203,10 +203,14 @@ class Clip:
             data = self.lowered[3] = pose_tracks(r, p, self.sk, FPS, 0.)
         return (fit_targets(data, self.sk, targets)[0] if targets else r), p
 
-    def window(self, drags):
-        first = min((d["frame"]-d["reach"] for d in drags), default=0)
-        end = max((d["frame"]+d["reach"]+1 for d in drags), default=1)
-        return max(0, first), min(self.n, end)
+    def windows(self, drags):
+        spans = []
+        for first, end in sorted((max(0, d["frame"]-d["reach"]), min(self.n, d["frame"]+d["reach"]+1)) for d in drags):
+            if spans and first <= spans[-1][1]:
+                spans[-1][1] = max(end, spans[-1][1])
+            else:
+                spans.append([first, end])
+        return spans or [[0, 1]]
 
     def picture(self, first, end, xyz):
         """These frames in the form of a viewer file: places in millimetres from the pelvis."""
@@ -241,10 +245,10 @@ class Clip:
         return dict(short=short, moved=moved)
 
     def measure(self, r, data):
-        """Frame by frame: metres each foot slides, degrees each joint is beyond its limit, and the height of the lower foot."""
+        """Frame by frame: metres each foot slides, degrees each joint is beyond its limit, and the height of each sole joint."""
         excess, self.joints = beyond(r, data["global_rot_mats"], self.sk)
         soles = [self.sk.bone_order_names.index(side+name) for side in ("Left", "Right") for name in ("Foot", "ToeBase")]
-        return slide(data["posed_joints"], self.sk), excess, data["posed_joints"][:, soles, 1].min(axis=1)
+        return slide(data["posed_joints"], self.sk), excess, data["posed_joints"][:, soles, 1]
 
     def numbers(self, measured):
         """The two numbers of a whole motion."""
@@ -266,8 +270,9 @@ class Clip:
             if by.sum() > .01:
                 slipped.append(dict(part=foot, frame=int(by.argmax())+1, metres=round(float(by.sum()), 4)))
         sunk = np.where((low < -.01) & (low < self.old[2]-.01), low, 0.)
+        frame, sole = np.unravel_index(sunk.argmin(), sunk.shape)
         return dict(turned=sorted(turned, key=lambda row: row["before"]-row["after"]), slipped=slipped,
-                    sunk=dict(frame=int(sunk.argmin()), metres=round(float(-sunk.min()), 4)) if sunk.any() else None)
+                    sunk=dict(frame=int(frame), part=LIMBS[2+sole//2], metres=round(float(-sunk.min()), 4)) if sunk.any() else None)
 
     def opened(self):
         sk, whole = self.sk, self.picture(0, self.n, self.base["posed_joints"])
@@ -280,9 +285,13 @@ class Clip:
 
     def move(self, drags):
         r, p = self.solve(drags)
-        first, end = self.window(drags)
-        xyz = pose_tracks(r[first:end], p[first:end], self.sk, FPS, 0.)["posed_joints"]
-        return dict(self.picture(first, end, xyz), **self.missed(drags, xyz, first))
+        intervals = []
+        for first, end in self.windows(drags):
+            xyz = pose_tracks(r[first:end], p[first:end], self.sk, FPS, 0.)["posed_joints"]
+            intervals.append(self.picture(first, end, xyz))
+        if len(intervals) == 1:
+            return dict(intervals[0], **self.missed(drags, xyz, first))
+        return dict(intervals=intervals)
 
     def check(self, drags):
         """The whole clip once more, from the motion itself, with everything a person has to know before it is kept."""
