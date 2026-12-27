@@ -103,6 +103,12 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       // What this page has added since the first line is not in its list.
       for (const said of draw.takeOwnSaid(begunAt)) if (!waiting.some(other => same(other, said))) waiting.push(said);
       const left = waiting.filter(said => { const at = heard.findIndex(other => same(other, said)); if (at >= 0) heard.splice(at, 1); return at < 0; });
+      // An unreadable attachment leaves only the text. Match exact deliveries first, then only unambiguous ones.
+      for (const { text, files } of heard) {
+        if (files?.length) continue;
+        const matches = left.filter(said => said.text === text);
+        if (matches.length === 1) left.splice(left.indexOf(matches[0]), 1);
+      }
       render(); mount(id); if (dropped && !turn.shortened) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }

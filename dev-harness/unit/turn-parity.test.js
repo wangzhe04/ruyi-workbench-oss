@@ -100,9 +100,18 @@ test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
   for (const list of [KNOWN, TOLD_LATER]) assert.deepEqual(Object.keys(list).filter(name => !TURNS[name]), []);
   for (const [name, [script, options]] of Object.entries(TURNS)) await t.test(name, async () => {
-    const { live, before, sameRow, stored, rows, message, folds } = await two.turn(script, options);
+    const { live, before, sameRow, stored, rows, message, folds, row } = await two.turn(script, options);
     assert.ok(live.length && stored.length, 'both drew something');
-    assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
+    const persisted = live.slice();
+    if (name === 'a helper') {
+      const card = row.querySelector('.subagent-card');
+      assert.equal(card.open, false);
+      card.open = true;
+      assert.equal(card.querySelector('.tool-card .tc-detail')?.querySelectorAll('pre').at(-1).textContent, 'ok');
+      // The thread stores the conclusion. The nested step stays in the live row.
+      assert.deepEqual(persisted.splice(1, 1), ['  tool file_read [完成] · 1.2s -> ok']);
+    }
+    assert.deepEqual(difference(persisted, stored), KNOWN[name]?.[1] || []);
     assert.deepEqual(difference(before, live), TOLD_LATER[name]?.[1] || []); assert.ok(sameRow, 'the row in which the turn ran becomes the stored one');
     // The page hears the events that the thread is made of, no more and no fewer. After Stop or a broken connection it hears nothing.
     const heard = two.folded(rows);

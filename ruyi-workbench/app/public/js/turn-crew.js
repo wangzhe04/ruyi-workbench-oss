@@ -213,8 +213,6 @@ export function createLiveCrew(deps) {
     for (const helper of live.helpers.values()) {
       if (helper.over) continue;
       helper.over = true;
-      // Only the result is stored. Leave the temporary steps in place while their card is in use.
-      if (!personAt(helper.d)) for (const step of helper.body.querySelectorAll('.tool-card')) step.remove();
       if (helper.facts.status !== 'running') helper.show(true);
       else if (!helper.facts.background) { helper.facts.status = 'cancelled'; helper.show(true); }
       else if (live.crews.has(helper.facts.workflowId) && !personAt(helper.d)) helper.d.remove();
