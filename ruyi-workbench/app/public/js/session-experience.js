@@ -743,7 +743,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     // Keep the checkpoint's displayed/action path and the most recent entry.
     if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
         (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
-      const creation = file.editOnly && file.op === 'create' && !file.partlyReverted;
+      const creation = file.editOnly && file.op === 'create' && file.lastOp !== 'modify' && !file.partlyReverted;
       fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
     }
   }

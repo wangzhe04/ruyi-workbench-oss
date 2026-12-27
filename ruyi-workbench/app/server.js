@@ -20120,7 +20120,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, preparedBef
   for (const row of reverted) if (left.has(row.path)) { row.partial = true; row.remainingEntrySeq = left.get(row.path); }
   // An exhausted checkpoint chain can still end after a command. Count that path only once, outside the restored files.
   const summary = guardSession?.messages?.findLast(m => Number(m?.turnSummary?.turnSeq) === tSeq)?.turnSummary;
-  const partial = new Set((Array.isArray(summary?.filesChanged) ? summary.filesChanged : []).filter(f => f?.editOnly && f.op !== 'create' && !left.has(f.path)).map(f => f.path));
+  const partial = new Set((Array.isArray(summary?.filesChanged) ? summary.filesChanged : []).filter(f => f?.editOnly && (f.op !== 'create' || f.lastOp === 'modify') && !left.has(f.path)).map(f => f.path));
   if (!partial.size) return { ok: reverted.length > 0, reverted, failed };
   const reported = new Map(failed.filter(row => row.reason.startsWith('unclear')).map(row => [row.path, row]));
   for (const row of reverted) if (row.tool === 'turn_baseline') partial.delete(row.path);
