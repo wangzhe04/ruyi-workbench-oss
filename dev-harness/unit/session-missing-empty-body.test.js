@@ -152,7 +152,9 @@ test('[M3] 重建走的慢路径崩溃于头提交之前:空快照让 .prevbody 
   assert.equal(fs.existsSync(bp.messages + '.prevbody') || fs.existsSync(bp.provider + '.prevbody'), false, '恢复后快照不留');
 });
 
-test('[M4] 空 provider 文件消失后用旧副本改标题，保留已追加的消息并重建空文件', async () => {
+for (const restored of [false, true]) test(restored
+  ? '[M4b] 缺席的空 provider 文件在保存前已恢复，旧副本改标题仍保留已追加的消息'
+  : '[M4] 空 provider 文件消失后用旧副本改标题，保留已追加的消息并重建空文件', async () => {
   const { id } = await cliThread('original', ['m1']);
   const stale = await api.loadSession(id);
   const turn = await api.loadSession(id);
@@ -161,6 +163,10 @@ test('[M4] 空 provider 文件消失后用旧副本改标题，保留已追加�
   const { provider } = api.sessionBodyPaths(id);
   assert.equal(fs.statSync(provider).size, 0);
   fs.unlinkSync(provider);
+  if (restored) {
+    assert.deepEqual((await api.loadSession(id)).providerHistory, []);
+    fs.writeFileSync(provider, '');
+  }
   stale.title = 'renamed';
   await api.saveSession(stale);
   api.dropSessionBodyState(id);

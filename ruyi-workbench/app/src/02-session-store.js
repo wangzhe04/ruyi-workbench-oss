@@ -1114,14 +1114,14 @@ async function recoverSessionBodyState(id, bp) {
   const prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), head?.providerHistoryCount);
   if (msg?.locked || prov?.locked) WorkDataStore.refuseSealed();
   if (msg?.unreadable || prov?.unreadable) throw storageFailure('storage.read_failed', msg?.unreadable ? bp.messages : bp.provider);
-  if (head?.storageVersion !== SESSION_STORAGE_VERSION || (cached?.bodiesOk === false && !prov?.absent)) return null;
+  if (head?.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
   if (!whole(msg, head.messageCount) || !whole(prov, head.providerHistoryCount)) return null;
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
     prov: sessionBodyRecordFromRead(prov, null, { dangling: danglingTurnState(prov.entries.length, i => prov.entries[i]) }),
-    bodiesOk: !prov.absent,   // 缺席的空历史不妨碍补齐旧副本，但要整份重写才能重建文件。
+    bodiesOk: cached?.bodiesOk !== false && !prov.absent,   // 待重写只禁用追加，核对过的正文仍可补齐旧副本。
   };
   setSessionBodyState(id, state);
   sessionBodyPerfStats.stateRecoveries++;

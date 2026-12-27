@@ -237,6 +237,15 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
     ok(refused === 'work_data_store.downgrade_refused' && retried.title === 'retry' && retried.messages.map(m => m.content).join() === 'z1,z2,committed,reply',
       '(A17) 会话头拒写后，恢复原头并重试改名仍保留已提交的回复');
 
+    fs.unlinkSync(bp4.provider);
+    await srv.loadSession('s4');
+    fs.writeFileSync(bp4.provider, '');
+    s4b.title = 'restored';
+    await srv.saveSession(s4b);
+    const restored = await srv.loadSession('s4');
+    ok(restored.title === 'restored' && restored.messages.map(m => m.content).join() === 'z1,z2,committed,reply',
+      '(A18) 空历史文件在保存前已恢复，旧副本改标题仍保留已提交的回复');
+
     // ============================== (B) 引擎转录 GC ==============================
     ok(srv.claudeProjectDirKey('E:\\Claude\\ruyi-workbench-oss') === 'E--Claude-ruyi-workbench-oss',
       '(B1) cwd → 项目目录键映射(与 CLI 实测一致)');
