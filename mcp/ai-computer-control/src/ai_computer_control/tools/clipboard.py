@@ -41,6 +41,10 @@ def get_clipboard() -> dict:
     except Exception:
         pass
 
+    if text_err is not None and not has_image and not has_files:   # 没读出来不等于空的
+        return {"ok": False, "text": "", "text_error": text_err, "retryable": True,
+                "error": "剪贴板没读出来(不等于空的),可能正被别的程序占用。稍后再试;读到之前不要往剪贴板里写,免得盖掉用户复制的内容。"}
+
     out = {"ok": True, "text": text or ""}
     if has_image:
         out["has_image"] = True
@@ -51,8 +55,6 @@ def get_clipboard() -> dict:
         out["note"] = "剪贴板里是文件路径列表 (见 files)。"
     if not text and not has_image and not has_files:
         out["empty"] = True
-        if text_err:
-            out["text_error"] = text_err
     return out
 
 

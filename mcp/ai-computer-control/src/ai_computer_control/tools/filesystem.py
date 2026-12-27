@@ -231,6 +231,31 @@ def read_file(path: str, encoding: str = "utf-8", max_bytes: int = 1_000_000,
         return {"error": str(e)}
 
 
+def _append_codec(path: str, encoding: str) -> str:
+    """The encoding for text that goes behind what is in the file already: the file's own one, as read_file sees it, and never a
+    second byte-order mark in the middle. A new or empty file gets what was asked for."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(1 << 20)
+    except FileNotFoundError:
+        return encoding
+    if not head:
+        return encoding
+    bom, asked = _sniff_bom(head), codecs.lookup(encoding).name
+    if bom:
+        order = "be" if head.startswith((codecs.BOM_UTF16_BE, codecs.BOM_UTF32_BE)) else "le"
+        return "utf-8" if bom[0] == "utf-8-sig" else f"{bom[0]}-{order}"
+    if asked in ("utf-16", "utf-32"):
+        return f"{asked}-le"
+    if asked not in ("utf-8", "utf-8-sig"):
+        return encoding
+    try:
+        own = _decode_text(head, "utf-8", truncated=True)[1]
+    except ValueError:      # binary
+        return "utf-8"
+    return encoding if own == asked else own
+
+
 @mcp.tool(audit=True)
 def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = False,
                allow_protected: bool = False) -> dict:
@@ -240,7 +265,7 @@ def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = 
         path: File path to write.
         content: Text content.
         encoding: Text encoding (default utf-8).
-        append: If True, append instead of overwriting.
+        append: If True, append instead of overwriting; the text takes the encoding the file already has.
         allow_protected: Bypass the protected-path guard on the destination (default off).
 
     Returns:
@@ -251,11 +276,11 @@ def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = 
         return {"error": f"refused to write: destination {reason}. Pass allow_protected=true to override."}
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        mode = "a" if append else "w"
         if not append and os.path.exists(path):
             return {"error": f"refused: '{path}' already exists. write_file would overwrite it. Delete it first, use append=true, or pass the merged content."}
         import tempfile
-        encoded = content.encode(encoding)
+        codec = _append_codec(path, encoding) if append else encoding
+        encoded = content.encode(codec)
         dirn = os.path.dirname(os.path.abspath(path)) or "."
         fd, tmp = tempfile.mkstemp(dir=dirn, prefix=".write-", suffix=".tmp")
         try:
@@ -274,7 +299,10 @@ def write_file(path: str, content: str, encoding: str = "utf-8", append: bool = 
             raise
         # v1.5.1: echo output_path so the workbench 产物收割 (ARTIFACT_OUTPUT_PATH_KEYS) picks this
         # file up. 此前只回 bytes_written / success, 产出的文件从不进产物页签。
-        return {"success": True, "bytes_written": len(content.encode(encoding)), "output_path": os.path.abspath(path)}
+        out = {"success": True, "bytes_written": len(encoded), "output_path": os.path.abspath(path)}
+        if codec != encoding:
+            out["encoding"] = codec      # what was used instead of the requested one
+        return out
     except Exception as e:
         return {"error": str(e)}
 

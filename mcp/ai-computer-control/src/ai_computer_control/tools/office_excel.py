@@ -18,6 +18,7 @@ from ai_computer_control.server import mcp
 from ai_computer_control.tools.safety import protected_path_reason
 from ai_computer_control.tools import office_style as style_tokens
 from ai_computer_control.tools import office_io
+from ai_computer_control.tools import office_package
 
 
 def _protected_write_guard(path: str, allow_protected: bool):
@@ -50,6 +51,28 @@ def _require_openpyxl():
 def _is_number(value) -> bool:
     """True if the cell value is a real number (int/float, not bool)."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+_BEAUTIFY_MAX_CELLS = 3_000_000
+
+
+def _shown_width(value, number_format) -> int:
+    """Display width of a cell: CJK chars are ~2 cells wide in Excel's default font."""
+    width = sum(2 if ord(ch) > 0x2E7F else 1 for ch in str(value))
+    # 把关直修(v1.7 审美关真机撞出):cell 若带数字格式(千分位/货币/小数/百分号,write_excel
+    # 落笔时设的),显示宽度按【格式化后】算——否则 beautify 重算列宽时把 write_excel 已算对的
+    # 宽度按原始值 "1250" 盖窄,渲染成 ######。与 document.py write_excel 同一近似公式。
+    fmt = str(number_format or "")
+    if isinstance(value, (int, float)) and fmt and fmt != "General":
+        try:
+            dec = 2 if "0.00" in fmt else (1 if "0.0" in fmt else 0)
+            body = f"{abs(float(value)):,.{dec}f}"
+            symbol = 1 if any(x in fmt for x in ("¥", "$", "％", "%")) else 0
+            sign = 1 if float(value) < 0 else 0
+            width = max(width, len(body) + symbol + sign)
+        except Exception:  # noqa: BLE001
+            pass
+    return width
 
 
 @mcp.tool(audit=True)
@@ -104,21 +127,22 @@ def excel_beautify(
     Side = mods["Side"]
     get_column_letter = mods["get_column_letter"]
 
+    book = package = None
     try:
-        wb = mods["load_workbook"](path)
-        if sheet is not None:
-            if sheet not in wb.sheetnames:
-                wb.close()
-                return {"error": f"工作表不存在：{sheet}。可用：{wb.sheetnames}"}
-            ws = wb[sheet]
-        else:
-            ws = wb.active
+        package = office_package.Package(path)
+        book = mods["load_workbook"](path, read_only=True)     # 只用来读值和数字格式
+        if sheet is not None and sheet not in book.sheetnames:
+            return {"error": f"工作表不存在：{sheet}。可用：{book.sheetnames}"}
+        title = sheet if sheet is not None else book.active.title
+        page = office_package.Sheet(package, title)
 
-        max_row = ws.max_row
-        max_col = ws.max_column
+        # 只到有内容的最后一格为止:远处有一个只设了格式的格子,也不把中间几十亿个空格子造出来。
+        max_row, max_col = page.last_row, page.last_col
         if max_row < header_row or max_col < 1:
-            wb.close()
             return {"error": "工作表没有可美化的数据（为空或表头行超出范围）"}
+        if (max_row - header_row + 1) * max_col > _BEAUTIFY_MAX_CELLS:
+            return {"error": f"「{title}」有内容的范围到 {get_column_letter(max_col)}{max_row}，超过 {_BEAUTIFY_MAX_CELLS // 10000} 万格，"
+                             "没有改。请看看远处是不是误填了东西，或把要美化的数据另存成小一点的表。"}
 
         # --- shared style objects (build once) ---
         # v1.7.1 表头版式选择器: 'fill' (business/vibrant) = 主色满底白粗字 (v1.6 原样);
@@ -147,100 +171,56 @@ def excel_beautify(
         right_mid = Alignment(horizontal="right", vertical="center")
         center_mid = Alignment(horizontal="center", vertical="center")
 
-        # Detect numeric columns from the data body (majority of non-empty cells numeric -> numeric col).
-        numeric_col = {}
-        for col in range(1, max_col + 1):
-            num, total = 0, 0
-            for row in range(header_row + 1, max_row + 1):
-                v = ws.cell(row=row, column=col).value
-                if v is None or v == "":
-                    continue
-                total += 1
-                if _is_number(v):
-                    num += 1
-            numeric_col[col] = (total > 0 and num >= total / 2)
-
-        # --- header row ---
-        for col in range(1, max_col + 1):
-            c = ws.cell(row=header_row, column=col)
-            c.font = header_font
-            c.fill = header_fill
-            c.alignment = center_mid
-            c.border = header_border
-
-        # --- data rows: zebra (recomputed, idempotent), font, alignment, border ---
-        for i, row in enumerate(range(header_row + 1, max_row + 1)):
-            striped = (i % 2 == 1)  # first data row plain, second tinted, ...
-            for col in range(1, max_col + 1):
-                c = ws.cell(row=row, column=col)
-                c.font = body_font
-                c.fill = zebra_fill if striped else no_fill
-                c.alignment = right_mid if numeric_col.get(col) else left_mid
-                c.border = border
-
-        # --- column widths: fit to content, cap 50 ---
-        for col in range(1, max_col + 1):
-            longest = 0
-            for row in range(header_row, max_row + 1):
-                cell = ws.cell(row=row, column=col)
+        # One pass over the values: numeric columns (majority of non-empty body cells) and the widest text.
+        numbers, filled, longest = [0] * (max_col + 1), [0] * (max_col + 1), [0] * (max_col + 1)
+        source = book[title]
+        source.reset_dimensions()   # 声明的大小不可信
+        for at, row in enumerate(source.iter_rows(min_row=header_row, max_row=max_row, max_col=max_col), header_row):
+            for col, cell in enumerate(row, 1):
                 v = cell.value
                 if v is None:
                     continue
-                # Count display width: CJK chars are ~2 cells wide in Excel's default font.
-                s = str(v)
-                width = sum(2 if ord(ch) > 0x2E7F else 1 for ch in s)
-                # 把关直修(v1.7 审美关真机撞出):cell 若带数字格式(千分位/货币/小数/百分号,write_excel
-                # 落笔时设的),显示宽度按【格式化后】算——否则 beautify 重算列宽时把 write_excel 已算对的
-                # 宽度按原始值 "1250" 盖窄,渲染成 ######。与 document.py write_excel 同一近似公式。
-                fmt = str(cell.number_format or "")
-                if isinstance(v, (int, float)) and fmt and fmt != "General":
-                    try:
-                        dec = 2 if "0.00" in fmt else (1 if "0.0" in fmt else 0)
-                        body = f"{abs(float(v)):,.{dec}f}"
-                        symbol = 1 if any(x in fmt for x in ("¥", "$", "％", "%")) else 0
-                        sign = 1 if float(v) < 0 else 0
-                        width = max(width, len(body) + symbol + sign)
-                    except Exception:
-                        pass
-                longest = max(longest, width)
-            # +2 padding; floor 8, cap 50.
-            ws.column_dimensions[get_column_letter(col)].width = min(max(longest + 2, 8), 50)
+                longest[col] = max(longest[col], _shown_width(v, cell.number_format))
+                if at > header_row and v != "":
+                    filled[col] += 1
+                    numbers[col] += _is_number(v)
+        numeric_col = [filled[col] > 0 and numbers[col] >= filled[col] / 2 for col in range(max_col + 1)]
 
-        # --- freeze the header row (everything at/above header stays; scroll starts below) ---
-        ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
+        # header row; data rows: zebra (first data row plain, second tinted, ...), font, alignment, border.
+        styles = office_package.Styles(package)
+        header = styles.look(header_font, header_fill, header_border, center_mid)
+        body = {(striped, right): styles.look(body_font, zebra_fill if striped else no_fill, border, right_mid if right else left_mid)
+                for striped in (False, True) for right in (False, True)}
+        page.dress(header_row, max_col, max_row, styles,
+                   lambda row, col: header if row == header_row else body[(row - header_row) % 2 == 0, numeric_col[col]])
 
-        # --- auto-filter over the used range (header .. last data row) ---
-        first = f"A{header_row}"
-        last = f"{get_column_letter(max_col)}{max_row}"
-        ws.auto_filter.ref = f"{first}:{last}"
-
-        # b2-P1: 原子写 — 先存同目录临时文件再 os.replace,失败不破坏原文件;finally 保证 wb.close()
-        import tempfile
-        dirn = os.path.dirname(os.path.abspath(path)) or "."
-        fd, tmp = tempfile.mkstemp(dir=dirn, prefix=".xlsx-", suffix=".tmp")
-        os.close(fd)
-        try:
-            wb.save(tmp)
-            office_io.replace_with_retry(tmp, path)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except Exception:
-                pass
-            raise
-        finally:
-            wb.close()
+        # +2 padding; floor 8, cap 50.
+        page.widths([min(max(n + 2, 8), 50) for n in longest[1:]])
+        page.freeze(header_row)     # everything at/above the header stays; scroll starts below
+        # 「套用表格格式」的区域自己带着筛选按钮;整张表再加一个,Excel 会说文件坏了。
+        if not any(t[0] <= max_col and t[1] <= max_row and t[3] >= header_row for t in page.tables()):
+            page.filter(f"A{header_row}:{get_column_letter(max_col)}{max_row}")
+        styles.store()
+        page.store()
+        book.close()
+        office_io.atomic_save(path, package.save)
         return {
             "success": True,
             "path": os.path.abspath(path),
             "output_path": os.path.abspath(path),
-            "sheet": ws.title,
+            "sheet": title,
             "style": resolved_style,
             "rows": max_row,
             "cols": max_col,
         }
+    except office_package.NotEditable as e:
+        return {"error": str(e)}
     except Exception as e:  # noqa: BLE001
         return office_io.io_failure(e, path, prefix="美化失败：")
+    finally:
+        for opened in (book, package):
+            if opened is not None:
+                opened.close()
 
 
 def _rich_title(text: str, font_name: str):
@@ -416,6 +396,7 @@ def excel_chart(
     try:
         from openpyxl.chart import BarChart, LineChart, PieChart, ScatterChart, Series, Reference
         from openpyxl.chart.series import DataPoint
+        from openpyxl.utils import coordinate_to_tuple
     except Exception as e:  # noqa: BLE001
         return {"error": f"图表功能需要 openpyxl.chart（应随离线包安装）。导入失败：{e}"}
 
@@ -424,10 +405,11 @@ def excel_chart(
     palette = biz["chart_palette"]
     chart_font_name = biz["body_font"]
 
+    wb = package = None
     try:
-        wb = mods["load_workbook"](path)
+        package = office_package.Package(path)
+        wb = mods["load_workbook"](path, read_only=True, data_only=True)     # 只用来读表名和表头
         if sheet not in wb.sheetnames:
-            wb.close()
             return {"error": f"工作表不存在：{sheet}。可用：{wb.sheetnames}"}
         ws = wb[sheet]
 
@@ -526,51 +508,14 @@ def excel_chart(
         chart.height = 8   # cm
         chart.width = 15   # cm
 
-        # b3-P2: 同 sheet + 同 anchor 重复插表会静默叠加多个图表 —— 先查已有图表锚点,重叠即明确提示
-        # (openpyxl 的 chart.anchor 是 'H2' 字符串或 Anchor 对象;Anchor 对象取其 ._from.col/row 反推单元格)。
+        # b3-P2: 同 sheet + 同 anchor 重复插表会静默叠加多个图表 —— add_chart 先查已有图表的左上角。
         try:
-            _anchor_cell = str(target_cell).upper()
-            _anchors = set()
-            for _c in getattr(ws, "_charts", []) or []:
-                _a = getattr(_c, "anchor", None)
-                if isinstance(_a, str):
-                    _anchors.add(_a.upper())
-                elif _a is not None:
-                    try:
-                        _col = int(_a._from.col) + 1
-                        _row = int(_a._from.row) + 1
-                        from openpyxl.utils import get_column_letter as _gcl
-                        _anchors.add(f"{_gcl(_col)}{_row}")
-                    except Exception:
-                        pass
-            if _anchor_cell in _anchors:
-                wb.close()
-                return {"error": f"锚点 {target_cell!r} 已有图表。重复调用会在同一位置叠加,请换一个 target_cell(或先删除旧图)。"}
-        except Exception:
-            pass  # 检测尽力而为,绝不让它阻断正常插表
-
-        try:
-            ws.add_chart(chart, str(target_cell))
+            row, column = coordinate_to_tuple(str(target_cell).strip().upper().replace("$", ""))
         except Exception as e:  # noqa: BLE001
-            wb.close()
             return {"error": f"target_cell 非法：{target_cell!r}（{e}），应形如 'H2'"}
-
-        # b2-P1: 原子写 — 先存同目录临时文件再 os.replace,失败不破坏原文件;finally 保证 wb.close()
-        import tempfile
-        dirn = os.path.dirname(os.path.abspath(path)) or "."
-        fd, tmp = tempfile.mkstemp(dir=dirn, prefix=".xlsx-", suffix=".tmp")
-        os.close(fd)
-        try:
-            wb.save(tmp)
-            office_io.replace_with_retry(tmp, path)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except Exception:
-                pass
-            raise
-        finally:
-            wb.close()
+        office_package.add_chart(package, sheet, chart, row, column)
+        wb.close()
+        office_io.atomic_save(path, package.save)
         return {
             "success": True,
             "path": os.path.abspath(path),
@@ -581,5 +526,11 @@ def excel_chart(
             "x_title": applied_x,
             "y_title": applied_y,
         }
+    except office_package.NotEditable as e:
+        return {"error": str(e)}
     except Exception as e:  # noqa: BLE001
         return office_io.io_failure(e, path, prefix="插入图表失败：")
+    finally:
+        for opened in (wb, package):
+            if opened is not None:
+                opened.close()

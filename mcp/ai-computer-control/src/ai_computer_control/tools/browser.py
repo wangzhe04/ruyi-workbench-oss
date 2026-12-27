@@ -32,6 +32,7 @@ async_playwright = None  # type: ignore  # bound on first use
 # Global browser state (only ever touched under _lock, once _AVAILABLE is True).
 _browser = None
 _page = None
+_cdp_pages = []  # Only pages this connection created, independent of the selected tab.
 _playwright = None
 _backend = ""
 _lock = asyncio.Lock()  # Py3.10+: not bound to a loop at construction; safe at module import.
@@ -112,6 +113,13 @@ def _unavailable(mode: str | None = None) -> dict:
     return out
 
 
+async def _new_page():
+    page = await _browser.new_page()
+    if _backend == "cdp":
+        _cdp_pages.append(page)
+    return page
+
+
 async def _ensure_browser(mode: str | None = None):
     """Ensure the browser is launched and return the active page.
 
@@ -136,6 +144,7 @@ async def _ensure_browser(mode: str | None = None):
                 if chosen == "cdp":
                     endpoint = os.environ.get("ACC_BROWSER_CDP_URL", "http://127.0.0.1:9222").strip()
                     _browser = await _playwright.chromium.connect_over_cdp(endpoint)
+                    _cdp_pages.clear()
                 else:
                     executable = _managed_executable(chosen)
                     if chosen in {"managed", "custom"} and not executable:
@@ -150,7 +159,7 @@ async def _ensure_browser(mode: str | None = None):
                     f"browser backend '{chosen}' is not available: " + str(e)
                 ) from e
         pages = _all_pages()
-        _page = pages[-1] if pages else await _browser.new_page()
+        _page = pages[-1] if pages else await _new_page()
     return _page
 
 
@@ -218,7 +227,7 @@ async def browser_open(url: str, new_tab: bool = True, mode: str | None = None) 
             page = await _ensure_browser(chosen)
             preserved_workbench = await _is_workbench_page(page)
             if new_tab or preserved_workbench:
-                _page = await _browser.new_page()
+                _page = await _new_page()
             await _page.goto(url, wait_until="domcontentloaded", timeout=30000)
             return {
                 "success": True, "url": _page.url, "title": await _page.title(), "mode": chosen,
@@ -550,16 +559,20 @@ async def browser_close() -> dict:
             return _unavailable()
         async with _lock:
             try:
-                if _page and not _page.is_closed():
-                    await _page.close()
+                closed = 0
+                for page in _cdp_pages:
+                    if not page.is_closed():
+                        await page.close()
+                        closed += 1
                 if _playwright:
                     await _playwright.stop()
+                _cdp_pages.clear()
                 _browser = None
                 _page = None
                 _playwright = None
                 _backend = ""
-                return {"success": True, "mode": "cdp", "closed": False,
-                        "hint": "The user's browser (CDP-attached) was left open; only the tool's page/tab was closed and the connection detached."}
+                return {"success": True, "mode": "cdp", "closed": False, "tabs_closed": closed,
+                        "hint": "Detached from CDP and left the user's browser and pre-existing tabs open."}
             except Exception as e:
                 return {"error": str(e)}
     if not _AVAILABLE:
