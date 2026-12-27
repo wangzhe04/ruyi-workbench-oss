@@ -1,12 +1,13 @@
-// The name of an open work. Pressing it makes it a field: Enter or leaving it saves, Esc keeps the old one. What a person
+// The name of an open work, and what a new one changes in the list. Pressing it makes it a field: Enter or leaving it saves, Esc keeps the old one. What a person
 // wrote is never written over by a model or by the rules (src/04ju).
 import { el } from './util.js';
 import { t } from './i18n.js';
 import { rows } from './hyperlink-core.js';
-import { workNote, workTitle } from './work-names.js';
+import { workElsewhere, workNote, workTitle } from './work-names.js';
 
 // `own`: the name that is shown for a work without one. ctx: query, signal, current, renames, say(text), and
-// changed(item) after a new name.
+// changed(item) after a new name. Whoever names several works types and goes straight on to the next one. So the name is
+// kept, told and shown in the list although this work is no longer open: `signal` and `current` only count for the focus.
 export function nameLine(item,own,ctx,prefix='') {
   const line=el('h4','hl-heading hl-name'), title=()=>workTitle(item.work) || own(item);
   const show=()=>{
@@ -27,7 +28,13 @@ export function nameLine(item,own,ctx,prefix='') {
     field.focus();
     field.select();
     const back=focus=>{ over=true; show(); if (focus) line.querySelector('button')?.focus({preventScroll:true}); };
-    const now=async()=>rows((await ctx.query('library',{...(item.type==='motion.clip'?{}:{profile:item.profile}),run:item.run,limit:40},ctx.signal).catch(()=>null))?.items,40).find(row=>row?.ref===item.ref);
+    const now=async()=>rows((await ctx.query('library',{...(item.type==='motion.clip'?{}:{profile:item.profile}),run:item.run,limit:40}).catch(()=>null))?.items,40).find(row=>row?.ref===item.ref);
+    // Its card in the conversation (turn-works.js), the list and every other place that shows it are called the same.
+    const tell=fresh=>{
+      Object.assign(item,fresh);
+      globalThis.dispatchEvent?.(new CustomEvent('ruyi:work-named',{detail:{run:item.run,ref:item.ref,work:item.work}}));
+      ctx.changed?.(item);
+    };
     async function keep(focus) {
       if (over) return;
       const name=field.value.trim();
@@ -35,21 +42,17 @@ export function nameLine(item,own,ctx,prefix='') {
       over=true;
       field.disabled=true;
       try {
-        const done=await ctx.query('select',{track:'library',ref:item.ref,run:item.run,digest:item.digest,expectedRevision:item.catalog?.revision||0,work:{name}},ctx.signal);
+        const done=await ctx.query('select',{track:'library',ref:item.ref,run:item.run,digest:item.digest,expectedRevision:item.catalog?.revision||0,work:{name}});
         // The number behind equal names counts the other works too, so the server is asked once more.
-        const fresh=await now();
-        Object.assign(item,{catalog:done.catalog,work:fresh?.work || {...item.work,...done.work}});
-        // Its card in the conversation (turn-works.js) is called the same.
-        globalThis.dispatchEvent?.(new CustomEvent('ruyi:work-named',{detail:{run:item.run,ref:item.ref,work:item.work}}));
-        if (!ctx.current()) return;
+        const fresh=await now(), {n,...old}=item.work || {};
+        tell({catalog:done.catalog,work:fresh?.work || {...old,...done.work}});
         ctx.say?.(t('hl.name.saved',{name:workTitle(item.work)}));
-        ctx.changed?.(item);
       } catch (error) {
-        if (ctx.signal.aborted || !ctx.current()) return;
-        const conflict=error?.detail?.code==='rlink.conflict';
-        if (conflict) { const fresh=await now(); if (fresh) { Object.assign(item,{catalog:fresh.catalog,work:fresh.work}); ctx.changed?.(item); } }
+        const conflict=error?.detail?.code==='rlink.conflict', fresh=conflict && await now();
+        if (fresh) tell({catalog:fresh.catalog,work:fresh.work});
         ctx.say?.(t(conflict?'hl.name.conflict':'hl.name.failed'));
       }
+      if (ctx.signal.aborted || !ctx.current()) return;
       show();
       if (focus) line.querySelector('button')?.focus({preventScroll:true});
     }
@@ -62,12 +65,18 @@ export function nameLine(item,own,ctx,prefix='') {
     field.onblur=()=>void keep(false);
   }
   show();
+  // Its number moves when another work gets or loses the same name.
+  globalThis.addEventListener?.('ruyi:work-named',event=>{
+    if (event.detail?.ref!==item.ref) return;
+    item.work=event.detail.work;
+    if (!line.querySelector('input')) show();
+  },{signal:ctx.signal});
   return line;
 }
 // The line below the name, and where the work was made from.
 export function aboutLine(item,open) {
-  const box=el('p','hl-sub hl-about'), said=workNote(item.work,words=>t('hl.name.said',{said:words})), from=item.work?.from;
-  if (said) box.append(el('span','',said));
+  const box=el('p','hl-sub hl-about'), said=workNote(item.work,words=>t('hl.name.said',{said:words})), where=workElsewhere(item.work,title=>t('hl.name.elsewhere',{title})), from=item.work?.from;
+  for (const line of [said,where]) if (line) box.append(el('span','',line));
   if (from?.name && from.ref && open) {
     const go=el('button','hl-word',t('hl.name.from',{name:workTitle(from)}));
     go.type='button';
@@ -76,4 +85,28 @@ export function aboutLine(item,open) {
     box.append(go);
   }
   return box.childElementCount?box:null;
+}
+// The second line of an entry in the list: which other conversation made the work, and what is different about it or what was
+// said. Nothing where neither is known.
+export const entryNote=work=>[workElsewhere(work,title=>t('hl.name.elsewhere',{title})),workNote(work,words=>t('hl.name.said',{said:words}))].filter(Boolean).join(' · ');
+// The entries of a list after one work got a name or a label: its own, and all others, because equal names carry a number that
+// moves with them. Cards elsewhere hear of every one that is called differently now.
+//   list, entryOf(row) -> its entry, words(row) -> the words of an entry, ask() -> the library as the workbench has it now
+export function renewal({list,entryOf,words,ask}) {
+  const repaint=fresh=>{
+    const row=list.find(one=>one.ref===fresh?.ref), entry=row && entryOf(row);
+    if (!entry) return false;
+    Object.assign(row,{work:fresh.work,catalog:fresh.catalog});
+    const now=words(row), role=now.querySelector('.hl-role');
+    if (role) role.textContent=entry.dataset.role || '';
+    entry.querySelector('.hl-words')?.replaceWith(now);
+    return true;
+  };
+  return async changed=>{
+    repaint(changed);
+    for (const fresh of rows((await ask().catch(()=>null))?.items,40)) {
+      const was=JSON.stringify(list.find(row=>row.ref===fresh?.ref)?.work);
+      if (repaint(fresh) && was!==JSON.stringify(fresh.work)) globalThis.dispatchEvent(new CustomEvent('ruyi:work-named',{detail:{run:fresh.run,ref:fresh.ref,work:fresh.work}}));
+    }
+  };
 }

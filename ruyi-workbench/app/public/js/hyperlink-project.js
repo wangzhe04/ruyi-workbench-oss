@@ -11,6 +11,7 @@ import * as general from './hyperlink-cards.js';
 import { createHome } from './hyperlink-home.js';
 import { mountMaking } from './hyperlink-making.js';
 import { fillPictures } from './hyperlink-pictures.js';
+import { renewal } from './hyperlink-rename.js';
 import { workTitle } from './work-names.js';
 
 // Module panels that ship with the workbench. A declared module has none and gets the general cards.
@@ -96,11 +97,13 @@ export function mountProject(frame,{run,history=false}={}) {
   }
   window.addEventListener('pagehide',close,{once:true,signal:lifetime.signal});
   window.addEventListener('i18n:change',event=>{ if (event.detail?.changed) close(); },{signal:lifetime.signal});
+  // Without a signal the question goes on when the page changes or the window closes: something is kept, and nothing is drawn.
   async function query(action,params,signal) {
-    if (!current() || signal.aborted) throw new DOMException('','AbortError');
+    if (signal && (!current() || signal.aborted)) throw new DOMException('','AbortError');
     const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...(action==='modules'?{}:home.params()),...params,...(action==='library' && params.query?{titles:kindTitles()}:{}),action,sessionId})});
-    if (!current() || signal.aborted) throw new DOMException('','AbortError');
+    if (signal && (!current() || signal.aborted)) throw new DOMException('','AbortError');
     if (data?.ok!==true) throw Object.assign(new Error(),{detail:data});
+    if (!signal) return data;
     if (action==='inspect') recorded=data.receipt?.profile || '';
     home.heard(data,{...params,action});
     fitTabs();
@@ -122,11 +125,11 @@ export function mountProject(frame,{run,history=false}={}) {
   let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
     sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{},
-    say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:row=>({renames:!home.elsewhere(),say:shell.say,changed:()=>repaint(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
+    say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:()=>({renames:!home.elsewhere(),say:shell.say,changed:row=>renew(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
-  // One entry of the list after its work got another name.
-  let repaint=()=>{};
+  // The list after a work got another name or label.
+  let renew=()=>{};
   function showTab(key,planId='') {
     view=key; offset=0; filterRun=''; focusRun=''; activeRef=''; linked=''; linkedSha=''; linkedRange=null; focusPlan=planId;
     return refresh();
@@ -344,7 +347,8 @@ export function mountProject(frame,{run,history=false}={}) {
     if (library) { above.append(bar); section.append(above); }
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
-    let data=library?await query('library',{...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)},signal):await query('list',{offset},signal);
+    const wish={...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)};
+    let data=library?await query('library',wish,signal):await query('list',{offset},signal);
     if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
     if (motion && linked && !rows(data.items,limit).some(r=>r?.ref===linked && panel.valid(r))) {
       // A reference on a later page or one no longer available must never
@@ -389,11 +393,7 @@ export function mountProject(frame,{run,history=false}={}) {
     section.append(split);
     if (total>limit) rail.append(pager(total,limit));
     entries=new Map();
-    repaint=row=>{
-      const entry=entries.get(row.ref), words=wordsOf(row,panel), role=words.querySelector('.hl-role');
-      if (role) role.textContent=entry?.dataset.role || '';
-      entry?.querySelector('.hl-words')?.replaceWith(words);
-    };
+    renew=library?renewal({list,entryOf:row=>entries.get(row.ref),words:row=>wordsOf(row,panel),ask:()=>query('library',wish,signal)}):()=>{};
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
       for (const [k,b] of entries) {

@@ -17,8 +17,7 @@ import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSumma
 import { text, note, heading, button, opName, statusText, date, feedback, badge, group } from './hyperlink-controls.js';
 import { metricList, clipTitle, clipKind, partialStatus } from './hyperlink-evidence.js';
 import { mountLook, stageMarks, takePicture, restPictures } from './hyperlink-look.js';
-import { aboutLine, nameLine } from './hyperlink-rename.js';
-import { workNote } from './work-names.js';
+import { aboutLine, entryNote, nameLine } from './hyperlink-rename.js';
 import { coverOf, readCovers } from './work-covers.js';
 
 const stale=()=>Object.assign(new Error('stale'),{detail:{code:'rlink.stale'}});
@@ -36,7 +35,7 @@ function entry(row) {
   const line=el('span','hl-line'), caption=el('strong','',clipTitle(row)), parts=[line];
   caption.prepend(el('span','hl-role'));
   // Two lines for each: the name with its length, and what is different about it, or when it was made.
-  const said=workNote(row.work,words=>text('name.said',{said:words}));
+  const said=entryNote(row.work);
   line.append(caption,el('span','hl-id',(row.frames/row.fps).toFixed(1)+' s'));
   parts.push(el('span','hl-sub'+(said?' hl-said':''),said || [date(row.updated),row.work?.name?'':row.run.slice(0,6)].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(partialStatus(row),'warn'));
@@ -221,7 +220,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
     shell.showTab('brief').then(()=>shell.root.querySelector('.hl-brief [name=effort]')?.focus({preventScroll:true}));
   })});
   mountSelection(delivery,item,ctx);
-  mountCatalog(delivery,item,{...ctx,openClip,catalogChanged:changed=>catalogLine(shell.entryOf(item.ref)?.querySelector('.hl-words'),changed.catalog),refresh:shell.refresh,filtered:shell.filtered});
+  mountCatalog(delivery,item,{...ctx,openClip,catalogChanged:shell.renaming(item).changed,refresh:shell.refresh,filtered:shell.filtered});
   pane.append(delivery);
 
   function seekFilm(frame) {
@@ -264,9 +263,12 @@ function showLeft(pane,item,shell,signal) {
   const picture=el('div'), records=el('div','hl-tools'), {wrap,panel}=group('findings.numbers');
   records.append(button(text('inspectTask'),()=>shell.record(item.run)));
   panel.append(metricList(item),origin(item));
-  pane.append(picture,note(text('away.picture')),wrap,records);
+  const about=note('');
+  pane.append(picture,about,wrap,records);
   void readCovers([item],shell.query,signal).then(()=>{
-    const cover=!signal.aborted && coverOf(item)?.image, image=cover && el('img','hl-left-cover');
+    if (signal.aborted) return;
+    const cover=coverOf(item)?.image, image=cover && el('img','hl-left-cover');
+    about.textContent=text(image?'away.picture':'away.noPicture');
     if (!image) return;
     image.src=cover;
     image.alt=clipTitle(item);
@@ -372,7 +374,7 @@ async function showStudio(section,shell,signal) {
 let planning=null;
 export const panel={
   valid:validClip, preferred:preferredClip, search:mountSearch, entry, show:showTake, record:showRecord, studio:showStudio,
-  labels:(node,row)=>catalogLine(node,row.catalog), picture:takePicture, rest:restPictures, opName, statusText,
+  labels:(node,row)=>catalogLine(node,row.catalog,row.work?.name), picture:takePicture, rest:restPictures, opName, statusText,
   warm:()=>import('./hyperlink-brief.js'),
   async brief(section,shell,signal) {
     // Fetched once. After that the page stands in the same moment as the click.

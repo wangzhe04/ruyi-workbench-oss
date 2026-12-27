@@ -2,7 +2,8 @@
 // HyperLink without a server: a few takes, sounds, jobs and modules made of formulas, and a page that answers from them.
 // In the page `hl` tells what was asked (calls, reads, contexts) and changes the answers: hold (a promise), slow (ms per file),
 // broken, lost, noGl, none (empty lists), unfinished (what an empty library says about jobs), timeline (what the timeline action returns),
-// making and failed (what stands above the works), works (the answer for the card of a turn), covers (kept pictures by reference).
+// making and failed (what stands above the works), works (the answer for the card of a turn), covers (kept pictures by reference),
+// gone (the component was removed), naming (ms until a name is saved). Works of the same name get their number here as from the server.
 const { createHash } = require('node:crypto');
 const { viewFile, motionFile } = require('./motion-stage-fixture');
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -61,7 +62,7 @@ function installPage(evaluate, work) {
         hl.calls.push(a);
         if(hl.hold) await hl.hold;
         const barred=m=>hl.looking===true||Array.isArray(hl.looking)&&hl.looking.includes(m), look=barred(a.profile||'motion')&&a.action!=='list';
-        const page=l=>{ if(there&&hl.awayHas&&!hl.awayHas.includes(a.profile||'motion')) l=[]; return json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:!look&&!there,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{}),...(a.action==='library'&&(a.profile||'motion')==='motion'?{making:hl.making,failed:hl.failed}:{}),
+        const page=l=>{ if(there&&hl.awayHas&&!hl.awayHas.includes(a.profile||'motion')) l=[]; return json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:!look&&!there,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{}),...(a.action==='library'&&(a.profile||'motion')==='motion'?{making:hl.making,failed:hl.failed,...(hl.gone?{away:true}:{})}:{}),
           ...(look||there?{looking:true}:{}),...(there?{home:there}:{})}); };
         // hl.looking: this thread may not use the component (true: any, or their names). hl.homes: earlier folders with works of it, hl.away: a run
         // that is only there, hl.awayHas: the components that have works there. The real answers: hyperlink-page.e2e.js.
@@ -72,7 +73,7 @@ function installPage(evaluate, work) {
         if(a.action==='works') return json({works:(hl.works||[]).filter(w=>a.runs.includes(w.run))});
         if(a.action==='covers') return json({covers:Object.fromEntries(a.refs.filter(ref=>hl.covers?.[ref]).map(ref=>[ref,{face:a.face,style:a.style,image:hl.covers[ref]}]))});
         if(a.action==='cover'){ (hl.covers||={})[a.ref]='data:image/png;base64,'+a.image; return json({ref:a.ref}); }
-        if(a.action==='select' && a.track==='library'){ const row=all.find(x=>x.ref===a.ref); if(a.putAway) hl.failed=(hl.failed||[]).filter(f=>f.run!==a.run); else { if(a.expectedRevision!==(row.catalog?.revision||0)) return Response.json({ok:false,code:'rlink.conflict'},{status:409}); row.catalog={category:'',tags:[],favorite:false,...row.catalog,revision:a.expectedRevision+1}; row.work={...row.work,...a.work,by:'user'}; delete row.work.n; } return json({catalog:row?.catalog,work:row?.work,scope:'catalog_only'}); }
+        if(a.action==='select' && a.track==='library'){ if(hl.naming) await later(hl.naming,o.signal); const row=all.find(x=>x.ref===a.ref); if(a.putAway) hl.failed=(hl.failed||[]).filter(f=>f.run!==a.run); else { if(a.expectedRevision!==(row.catalog?.revision||0)) return Response.json({ok:false,code:'rlink.conflict'},{status:409}); row.catalog={category:'',tags:[],favorite:false,...row.catalog,revision:a.expectedRevision+1}; row.work={...row.work,...a.work,by:'user'}; const same=new Map(); for(const w of all) if(w.work?.name){ const n=(same.get(w.work.name)||0)+1; same.set(w.work.name,n); w.work={...w.work}; if(n>1) w.work.n=n; else delete w.work.n; } } return json({catalog:row?.catalog,work:row?.work,scope:'catalog_only'}); }
         if(a.action==='release'){ const j=jobs.find(j=>j.run===a.run); const released=!!j?.holdsGpu; if(j) delete j.holdsGpu; return json({run:a.run,released}); }
         if(a.action==='inspect'){ const receipt=jobs.find(j=>j.run===a.run); return json({receipt,...(there||barred(receipt?.profile)?{looking:true}:{}),...(there?{home:there}:{})}); }
         if(a.action==='compare') return json({candidates:[a.ref,a.otherRef].map(r=>all.find(x=>x.ref===r))});

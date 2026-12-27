@@ -63,7 +63,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     ok(entries[0].startsWith('挥手') && entries[0].includes('手举得更高') && entries[1].startsWith('走路') && entries[1].includes('先来一个走路') && !entries.join().includes('候选'), 'every entry has a name and what is different, or what was said: ' + q(entries));
     ok(await wait("document.querySelectorAll('.hl-entry .hl-drawn img').length===2"), 'and a picture');
     const making = await text('.hl-making');
-    ok(making.includes('握手 做了 46%') && making.includes('2 个没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 没说是为什么'), 'work in progress and failures stand above: ' + making);
+    ok(making.includes('握手 做了 46%') && making.includes('2 个没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 原因这里认不出来'), 'work in progress and failures stand above: ' + making);
     ok(await evaluate("(f=>f[0].querySelector('[data-draft=again]') && f[1].querySelector('[data-draft=why]') && !f[1].querySelector('[data-draft=again]'))([...document.querySelectorAll('.hl-failed-one')])") !== null && await evaluate("document.querySelectorAll('.hl-failed-one [data-draft=again]').length") === 1, '"try again" stands only where it can help');
     await shot('names-window');
     await evaluate("(window.stage=document.querySelector('.hl-look .ms'),hl.making=[],1)");
@@ -87,6 +87,43 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await evaluate("(f=>{f.value='小游戏';f.closest('form').requestSubmit();return 1})(document.querySelector('.hl-search input[type=search]'))");
     ok(await wait("document.querySelectorAll('.hl-entry').length===1 && document.querySelector('.hl-entry strong').textContent==='走路'") && await evaluate("(c=>c.query==='小游戏' && c.titles.kimodo_generate==='动作生成' && c.titles.image==='图片')(hl.calls.findLast(c=>c.action==='library'))"), 'the search is asked for words of the person, and learns what the page calls each kind');
     ok(await evaluate("!document.querySelector('.hl-making')"), 'a search shows what it found and nothing else');
+
+    // ---- several names in a row: type, then press the next work with the mouse ------------------------------------------------------
+    await click('.hl-dialog .modal-head button');
+    await evaluate("(hl.naming=350,1)");
+    await click('#hyperlinkProjectBtn');
+    ok(await wait("document.querySelectorAll('.hl-entry').length===2 && !!document.querySelector('.hl-name-press')"), 'the page opens again');
+    // '@1' is the second entry of the list, anything else a selector.
+    const press = async what => {
+      const { x, y } = await evaluate(`(n=>{const r=n.getBoundingClientRect();return {x:r.x+Math.min(r.width/2,60),y:r.y+r.height/2}})(${what[0] === '@' ? `document.querySelectorAll('.hl-entry')[${what.slice(1)}]` : `document.querySelector(${q(what)})`})`);
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await fx.cdp.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+    };
+    const titles = () => evaluate("[...document.querySelectorAll('.hl-entry strong')].map(n=>n.textContent)");
+    for (const [here, next, name] of [[0, 1, '招手'], [1, 0, '招手']]) {
+      await press('@' + here); await wait(`document.querySelectorAll('.hl-entry')[${here}].getAttribute('aria-pressed')==='true' && !!document.querySelector('.hl-name-press')`);
+      await press('.hl-name-press'); await wait("!!document.querySelector('.hl-name-field')");
+      await fx.cdp.send('Input.insertText', { text: name });
+      await press('@' + next);
+      ok(await wait(`document.querySelectorAll('.hl-entry')[${next}].getAttribute('aria-pressed')==='true'`), 'the next work is open');
+    }
+    ok(await wait("[...document.querySelectorAll('.hl-entry strong')].map(n=>n.textContent).join()==='招手,招手 2'"), 'both names stand in the list, the second one with its number: ' + q(await titles()));
+    ok(await wait("/改好了，现在叫「招手 2」/.test(document.querySelector('.hl-footer').textContent)"), 'and the page says so');
+    await press('@0'); await wait("document.querySelector('.hl-name-press')?.textContent==='招手'");
+    await press('.hl-name-press'); await wait("!!document.querySelector('.hl-name-field')"); await fx.cdp.send('Input.insertText', { text: '🏃‍♀️戊戊' }); await press('@1');
+    ok(await wait("[...document.querySelectorAll('.hl-entry strong')].map(n=>n.textContent).join()==='🏃‍♀️戊戊,招手' && document.querySelector('.hl-name-press')?.textContent==='招手'"), 'the number of the other one goes, in the list and in the open work, and an emoji stays whole: ' + q(await titles()));
+    await press('.hl-name-press'); await wait("!!document.querySelector('.hl-name-field')"); await fx.cdp.send('Input.insertText', { text: '再见' });
+    await press('.hl-dialog .modal-head button');
+    ok(await wait("!document.querySelector('.hl-dialog') && hl.library[1].work.name==='再见'"), 'a name is also kept when the window is closed right away');
+    await evaluate("(hl.naming=0,1)");
+
+    // ---- without the engine --------------------------------------------------------------------------------------------------------
+    await evaluate(`(hl.gone=true,hl.keptCovers=hl.covers,hl.covers={},1)`);
+    await evaluate(`(hl.library.forEach((row,i)=>{ row.sha256=i?row.sha256:'${'f'.repeat(64)}'; }),1)`);
+    await click('#hyperlinkProjectBtn');
+    ok(await wait("document.querySelector('.hl-pane')?.innerText.includes('没有存下小图。装回动作引擎')") && await evaluate("!document.querySelector('.hl-left-cover') && !document.querySelector('.hl-pane').innerText.includes('只有这张小图')"), 'a work that was never drawn: the page says that there is no picture');
+    await press('@1');
+    ok(await wait("!!document.querySelector('.hl-left-cover') && document.querySelector('.hl-pane').innerText.includes('只有这张小图')"), 'and shows the picture of the other one');
+    await evaluate(`(hl.library[0].sha256=${q(first.sha256)},hl.covers=hl.keptCovers,delete hl.gone,1)`);
 
     // ---- the kept pictures, and a narrow window ----------------------------------------------------------------------------
     await click('.hl-dialog .modal-head button');

@@ -24,7 +24,7 @@ export function metricList(item) {
   parts.append(list);
   return parts;
 }
-// What a take is called: by its name (work-names.js). Without one by a label or category, then which candidate it is or how it
+// What a take is called: by its name (work-names.js). Without one by a label or category and which candidate it is, or by how it
 // was made. Someone in a scene, or the car or door of a fit, is told beside it.
 export function clipTitle(item) {
   const word=v=>typeof v==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .-]{0,47}$/u.test(v)?v:'';
@@ -32,7 +32,7 @@ export function clipTitle(item) {
   const who=performerName(item), kit=typeof item.kit==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .,()'+\u2026-]{0,79}$/u.test(item.kit)?item.kit:'';
   const called=workTitle(item.work);
   if (called) return [called,who && text('performer',{name:who}),kit].filter(Boolean).join(' · ');
-  const rest=positive(item.candidate) ? text('candidate',{n:item.candidate}) : own || who || kit?'':opName(item);
+  const named=own || who || kit, rest=[named?'':opName(item),positive(item.candidate) && (named || item.candidate>1)?text('candidate',{n:item.candidate}):''].filter(Boolean).join(' · ');
   return [own,who && text('performer',{name:who}),kit,rest].filter(Boolean).join(' · ');
 }
 export function soleLimitField(values) {

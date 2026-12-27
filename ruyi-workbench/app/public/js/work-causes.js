@@ -15,8 +15,8 @@ export function causeText(row) {
   return typeof code==='string' && hasTranslation(key)?t(key):plain(row?.reason,300) || t('works.cause.none');
 }
 // The same request can go well another time: there is room again, it is its turn, or chance does better. It cannot where the
-// computer lacks something, and nobody knows where no reason was given.
-const again=new Set(['gpu_memory','gpu_out_of_memory','gpu_busy','gpu_queue_full','disk_full','quality_rejected','worker_not_started','worker_never_started','worker_stopped','prompt_batch_timeout']);
+// computer lacks something or the same amount runs out of time again, and nobody knows where no reason was given.
+const again=new Set(['gpu_memory','gpu_out_of_memory','gpu_busy','gpu_queue_full','gpu_queue_busy','disk_full','quality_rejected','worker_not_started','worker_never_started','worker_stopped']);
 export const canRepeat=row=>row?.state==='failed' && again.has(row.cause?.code);
 const job=row=>plain(row?.jobId,64) || plain(row?.run,32).slice(0,8);
 // Words for the message box. Nothing starts by itself.

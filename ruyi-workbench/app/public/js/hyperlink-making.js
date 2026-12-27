@@ -47,7 +47,7 @@ export function mountMaking(host,data,ctx) {
     if (ctx.putAway) {
       const away=button('×',async()=>{
         away.disabled=true;
-        try { await query('select',{track:'library',run:row.run,putAway:true},signal); failed=failed.filter(f=>f!==row); if (current()) paint(); } catch { away.disabled=false; }
+        try { await query('select',{track:'library',run:row.run,putAway:true}); failed=failed.filter(f=>f!==row); if (current()) paint(); } catch { away.disabled=false; }
       },'mini hl-word hl-seen');
       away.setAttribute('aria-label',t('hl.making.seen',{name}));
       away.title=away.getAttribute('aria-label');

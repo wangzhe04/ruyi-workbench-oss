@@ -29,14 +29,15 @@ export function catalogFilters(host,filters) {
 
 // Keep user-authored labels separate from measured motion properties and from
 // any text handed to an agent. The same digest can belong to multiple takes.
-export function catalogLine(entry,card) {
+// `title`: what the work is called. In older works that is a label, and it does not stand there twice.
+export function catalogLine(entry,card,title='') {
   if (!entry) return;
   entry.querySelector('.hl-labels')?.remove();
   if (!validCatalog(card)) return;
   const line=el('span','hl-labels');
   if (card.favorite) line.append(badge('★ '+text('favorite')));
-  if (card.category) line.append(el('span','hl-sub',card.category));
-  else if (card.tags.length) line.append(el('span','hl-sub','#'+card.tags[0]));
+  const tag=card.tags.find(one=>one!==title), words=[card.category,tag && '#'+tag].filter(Boolean);
+  if (words.length) line.append(el('span','hl-sub',words.join(' · ')));
   if (line.childElementCount) entry.append(line);
 }
 
@@ -119,14 +120,15 @@ export function mountCatalog(host,item,ctx) {
     for (const f of fields) f.disabled=true;
     status.replaceChildren(progress());
     try {
-      const response=await query('select',args,signal);
-      if (!active()) return;
+      // Saved and shown in the list also when another work was opened meanwhile.
+      const response=await query('select',args);
       if (!matchesCatalog(response,args)) throw Error('catalog response');
       item.catalog=response.catalog;
+      ctx.catalogChanged(item);
+      if (!active()) return;
       reset();
       for (const f of fields) f.disabled=false;
       updateSummary();
-      ctx.catalogChanged(item);
       status.replaceChildren(note(text('catalogSaved',{n:response.catalog.revision})));
       if (ctx.filtered) status.append(button(text('updateLibrary'),ctx.refresh));
     } catch (e) {

@@ -19,6 +19,9 @@ test('titles, the line below, and what a file is called', async () => {
   for (const [name, file, n] of [['挥手', '挥手.glb'], ['挥手', '挥手-2.glb', 2], ['a<b>:"c"/\\|?*d', 'abcd.glb'], ['..挥手. ', '挥手.glb'], ['con', 'con_.glb'], ['COM1', 'COM1_.glb'], ['nul.txt', 'nul.txt_.glb'], ['???', 'Ruyi-x.glb'], ['', 'Ruyi-x.glb']])
     assert.equal(workFile({ name, n }, 'glb', 'Ruyi-x'), file, name);
   assert.equal(workFile({ name: '挥手' }, '../x', 'y'), '挥手');
+  // Emoji that are made of two stay one picture, and none is cut in half.
+  assert.equal(workTitle({ name: '🏃‍♀️戊戊', n: 2 }), '🏃‍♀️戊戊 2'); assert.equal(workFile({ name: '🏃‍♀️戊戊' }, 'glb', 'x'), '🏃‍♀️戊戊.glb'); assert.equal(workTitle({ name: '👨🏽‍🚀 a\u200db \u200d' }), '👨🏽‍🚀 a b');
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|\u200d$/.test(workTitle({ name: 'x' + '🏃‍♀️'.repeat(40) }))); assert.equal([...workTitle({ name: '🏃'.repeat(60) })].length, 48);
   assert.deepEqual(['村口.PNG', 'a.b.mp3', 'x', undefined].map(extensionOf), ['PNG', 'mp3', '', '']);
 });
 
@@ -29,11 +32,11 @@ test('a reason in plain words, and "try again" only where it can help', async ()
   assert.equal(causeText(failed({ code: 'gpu_memory', value: 1843, limit: 2560, unit: 'MiB' })), '显存不够：空着 1.8 GB，要用 2.5 GB。关掉别的程序再试');
   assert.equal(causeText(failed({ code: 'quality_rejected', value: 4 })), '试了 4 次，都没过检查');
   assert.equal(causeText(failed(undefined, { reason: 'The voice is not installed.' })), 'The voice is not installed.');
-  assert.equal(causeText(failed({ code: 'something_new' })), '没说是为什么');
+  for (const cause of [undefined, { code: 'something_new' }, { code: 'job_failed' }]) assert.equal(causeText(failed(cause)), '原因这里认不出来', 'nobody says that it gave no reason');
   assert.deepEqual([{ state: 'unknown' }, { state: 'invalid' }].map(causeText), ['没有问到结果', '文件被改过，或者不见了']);
-  const codes = ['gpu_memory', 'gpu_out_of_memory', 'gpu_busy', 'gpu_queue_full', 'cuda_unavailable', 'disk_full', 'quality_rejected', 'worker_not_started', 'worker_never_started', 'worker_stopped', 'prompt_batch_failed', 'prompt_batch_timeout'];
+  const codes = ['gpu_memory', 'gpu_out_of_memory', 'gpu_busy', 'gpu_queue_full', 'cuda_unavailable', 'disk_full', 'quality_rejected', 'worker_not_started', 'worker_never_started', 'worker_stopped', 'prompt_batch_failed', 'prompt_batch_timeout', 'gpu_queue_busy', 'gpu_memory_unknown', 'artifact_changed', 'job_failed'];
   for (const code of codes) assert.ok(hasTranslation('works.cause.' + code), code);
-  assert.deepEqual(codes.filter(code => !canRepeat(failed({ code }))), ['cuda_unavailable', 'prompt_batch_failed']);
+  assert.deepEqual(codes.filter(code => !canRepeat(failed({ code }))), ['cuda_unavailable', 'prompt_batch_failed', 'prompt_batch_timeout', 'gpu_memory_unknown', 'artifact_changed', 'job_failed']);
   assert.ok(![failed(), failed({ code: 'x' }), { state: 'unknown', cause: { code: 'gpu_busy' } }, { state: 'cancelled' }, null].some(canRepeat));
   assert.equal(againDraft(failed({}, { work: { said: '来个后空翻' } }), '后空翻'), '请把没做成的「后空翻」再做一次。我当时说的是：来个后空翻（上次的作业：j1）');
   assert.match(whyDraft(failed(), '后空翻'), /「后空翻」没有做成（作业 j1）.*先不要重做/);
@@ -74,7 +77,7 @@ test('the block above the works: in progress by name, a failure in one line, and
       query: async (action, params) => { if (action === 'select') { selected.push(params); return { ok: true }; } return next; } });
     assert.match(box.textContent, /握手做了 46%/); assert.match(box.textContent, /4 个没做成/);
     const [one, two] = box.querySelectorAll('.hl-failed-one');
-    assert.match(one.textContent, /后空翻 显卡一直忙.*再试/); assert.match(two.textContent, /<b>x<\/b> 没说是为什么问问原因/);
+    assert.match(one.textContent, /后空翻 显卡一直忙.*再试/); assert.match(two.textContent, /<b>x<\/b> 原因这里认不出来问问原因/);
     assert.equal(box.querySelectorAll('b').length, 0);
     one.querySelector('[data-draft=again]').click(); two.querySelector('[data-draft=why]').click();
     assert.match(drafts[0], /再做一次.*j-b/); assert.match(drafts[1], /先不要重做/);
@@ -115,6 +118,33 @@ test('the name is changed by pressing it', async () => {
   const from = []; const about = aboutLine({ work: { name: '挥手', change: '更高', from: { ref: 'r', name: '走路', n: 2 } } }, ref => from.push(ref));
   assert.match(about.textContent, /更高从「走路 2」改来/); about.querySelector('button').click(); assert.deepEqual(from, ['r']);
   assert.equal(aboutLine({}, () => {}), null);
+});
+
+test('a new name is kept when the person goes straight on to the next work', async () => {
+  const { nameLine } = await page.load('hyperlink-rename.js'), pane = new AbortController(), changed = [], said = [], named = [], signals = [];
+  const item = { ref: 'rlink:' + run('a') + ':0', run: run('a'), digest: sha('d'), type: 'motion.clip', catalog: { revision: 3 }, work: { name: '乙乙', n: 2, change: '更高' } };
+  let answer = null; const held = new Promise(done => { answer = done; }), hear = event => named.push(event.detail.work.name);
+  globalThis.addEventListener('ruyi:work-named', hear);
+  const ctx = { renames: true, current: () => true, signal: pane.signal, say: text => said.push(text), changed: i => changed.push(i.work), query: async (action, params, signal) => { signals.push(signal); if (action !== 'select') throw new Error('gone'); await held; return { catalog: { revision: 4 }, work: { name: params.work.name, change: '更高', by: 'user' } }; } };
+  const line = page.add('div'); line.append(nameLine(item, () => 'x', ctx));
+  line.querySelector('button').click(); line.querySelector('input').value = '甲甲'; line.querySelector('input').onblur(); pane.abort(); answer(); await settle();
+  globalThis.removeEventListener('ruyi:work-named', hear);
+  assert.ok(signals.every(signal => !signal?.aborted), 'the save does not end with the open work');
+  assert.deepEqual([changed, named, item.catalog.revision], [[{ name: '甲甲', change: '更高', by: 'user' }], ['甲甲'], 4], 'the list hears of it, without the number of the old name'); assert.match(said.at(-1), /甲甲/);
+  // The open work follows when its number moves.
+  const open = { ...item, ref: 'rlink:' + run('b') + ':0', work: { name: '挥手', n: 2 } }, other = page.add('div'); other.append(nameLine(open, () => 'x', { ...ctx, signal: new AbortController().signal }));
+  globalThis.dispatchEvent(new CustomEvent('ruyi:work-named', { detail: { run: open.run, ref: open.ref, work: { name: '挥手' } } }));
+  assert.equal(other.textContent, '挥手');
+});
+
+test('the line of labels does not repeat the title, and another conversation is named', async () => {
+  const { catalogLine } = await page.load('hyperlink-catalog.js'), { clipTitle } = await page.load('hyperlink-evidence.js'), { entryNote, aboutLine } = await page.load('hyperlink-rename.js');
+  const line = (card, title) => { const entry = page.add('div'); catalogLine(entry, { category: '', tags: [], favorite: false, revision: 1, ...card }, title); return entry.textContent; };
+  assert.deepEqual([line({ category: '战斗', tags: ['老板选的'] }), line({ category: '战斗', tags: ['老板选的', '重'] }, '老板选的'), line({ tags: ['老板选的'] }, '老板选的'), line({ tags: ['重'] })], ['战斗 · #老板选的', '战斗 · #重', '', '#重']);
+  const nameless = { operation: 'kimodo_generate', candidate: 1 };
+  assert.deepEqual([clipTitle(nameless), clipTitle({ ...nameless, candidate: 2 }), clipTitle({ ...nameless, catalog: { tags: ['重'] } }), clipTitle({ ...nameless, work: { name: '挥手', n: 3 } })], ['动作生成', '动作生成 · 候选 2', '重 · 候选 1', '挥手 3']);
+  assert.equal(entryNote({ name: '挥手', change: '更高', elsewhere: '边做边改' }), '在「边做边改」里做的 · 更高'); assert.equal(entryNote({ name: '挥手', change: '更高' }), '更高'); assert.equal(entryNote(undefined), '');
+  assert.match(aboutLine({ work: { name: '挥手', elsewhere: '边做边改' } }).textContent, /在「边做边改」里做的/);
 });
 
 test('the card in the conversation: the name of now, the state of now, the kept picture, and "try again"', async () => {

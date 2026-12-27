@@ -9,8 +9,8 @@ import { text, note, heading, button, badge, group, label, progress, feedback, d
   opName, statusText } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes, saveBlob } from './hyperlink-files.js';
 import { conclusions, mountFindings, whose } from './hyperlink-findings.js';
-import { aboutLine, nameLine } from './hyperlink-rename.js';
-import { extensionOf, workFile, workNote, workTitle } from './work-names.js';
+import { aboutLine, entryNote, nameLine } from './hyperlink-rename.js';
+import { extensionOf, workFile, workTitle } from './work-names.js';
 import { againDraft, canRepeat, causeText } from './work-causes.js';
 
 const kinds=['audio','video','image','text','model','data'];
@@ -308,7 +308,7 @@ function entry(row) {
   const line=el('span','hl-line'), caption=el('strong','',titleOf(row)), parts=[line];
   caption.prepend(el('span','hl-role'));
   line.append(caption,el('span','hl-id',positive(row.durationMs)?lasts(row.durationMs):''));
-  const said=workNote(row.work,words=>text('name.said',{said:words}));
+  const said=entryNote(row.work);
   parts.push(el('span','hl-sub'+(said?' hl-said':''),said || [date(row.updated),positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(statusText('partial'),'warn'));
   if (failedOf(row).length || rows(row.findings,64).some(f=>f?.status==='failed')) parts.push(badge(text('file.flagged'),'warn'));
