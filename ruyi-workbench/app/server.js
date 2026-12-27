@@ -78329,7 +78329,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const resourceSlot = resourcePool.admit();
       if (!resourceSlot) break;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
-      delete node.noProgressAborted;
+      delete node.noProgressAborted; delete node.idleAborted;
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
