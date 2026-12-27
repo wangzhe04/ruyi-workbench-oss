@@ -5,7 +5,7 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 6131,
-    "requiredSymbols": 6159,
+    "requiredSymbols": 6160,
     "edges": 1372,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -29067,6 +29067,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "withLiveChoices",
           "kinds": [
             "call"
           ]
@@ -62362,6 +62369,7 @@
         "sessionTextPrefix",
         "transitionInterventionState",
         "updateSessionMeta",
+        "withLiveChoices",
         "withSessionMutateLock"
       ],
       "direction": "backward"
