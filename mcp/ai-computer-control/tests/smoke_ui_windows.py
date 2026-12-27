@@ -1,0 +1,203 @@
+"""ui_step and ui_invoke with real windows: small ones of our own (ui_window.py, and one made with WPF) that stay behind the others and never take the
+keyboard. No mouse, no keyboard, no clipboard. Not part of the CI subset: it needs the package uiautomation and a desktop.
+
+Run: python -X utf8 tests/smoke_ui_windows.py [test_…]
+"""
+
+import base64
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_ROOT, "src"))
+os.environ["WCW_DATA_DIR"], os.environ["ACC_STOP_KEY"] = tempfile.mkdtemp(prefix="acc_smoke_ui_"), "off"      # no hot key and no label
+
+import ai_computer_control.server  # noqa: E402,F401
+from ai_computer_control.tools import uia  # noqa: E402
+from ai_computer_control.tools.ui_step import ui_step  # noqa: E402
+from ai_computer_control.utils import front, uia_rows  # noqa: E402
+from ai_computer_control.utils.hands import HANDS  # noqa: E402
+
+if not uia._AVAILABLE or sys.platform != "win32":
+    print("SKIP: uiautomation is not installed")
+    raise SystemExit(0)
+
+
+def _refuse(*_a, **_k):
+    raise RuntimeError("no real mouse and no real keyboard in this test")
+
+
+HANDS.key = HANDS.mouse = HANDS.move = _refuse
+_FAILURES = []
+_WPF = """
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+Add-Type 'using System; using System.Runtime.InteropServices; public static class N { [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int g, uint f); }'
+Add-Type -ReferencedAssemblies PresentationFramework, PresentationCore, WindowsBase, System.Xaml 'using System; using System.Windows; using System.Windows.Controls; using System.Windows.Controls.Primitives; using System.Windows.Documents;
+public static class H { public static int Count; public static TextBlock Status;
+  static RoutedEventHandler Work(Exception e) { return (s, a) => { Status.Text = "done " + ++Count; throw e; }; }
+  public static void On(Hyperlink one, Hyperlink two, ToggleButton box) { one.Click += Work(new InvalidOperationException()); two.Click += Work(new NotImplementedException()); box.Checked += Work(new InvalidOperationException()); } }'
+$w = New-Object Windows.Window; $w.Title = 'TITLE'; $w.Width = 900; $w.Height = 400; $w.ShowActivated = $false; $w.ShowInTaskbar = $false
+$panel = New-Object Windows.Controls.WrapPanel
+$name = New-Object Windows.Controls.TextBox; $name.Width = 180; [Windows.Automation.AutomationProperties]::SetName($name, 'Name'); [void]$panel.Children.Add($name)
+$script:n = 0; $script:status = New-Object Windows.Controls.TextBlock; $status.Text = 'not saved'; $status.Width = 200
+$script:t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpan]::FromMilliseconds(DELAY); $t.Add_Tick({ $script:t.Stop(); $script:n++; $script:status.Text = "saved $($script:n)" })
+$save = New-Object Windows.Controls.Button; $save.Content = 'Save'; $save.Add_Click({ $script:t.Start() }); [void]$panel.Children.Add($save)
+$add = New-Object Windows.Controls.Button; $add.Content = 'Add'; $add.Add_Click({ $b = New-Object Windows.Controls.Button; $b.Content = 'Fresh'; [void]$panel.Children.Add($b) }); [void]$panel.Children.Add($add)
+[void]$panel.Children.Add($status)
+$links = foreach ($words in 'Send now', 'Order now') { $t0 = New-Object Windows.Controls.TextBlock; $l = New-Object Windows.Documents.Hyperlink; $l.Inlines.Add($words); $t0.Inlines.Add($l); [void]$panel.Children.Add($t0); $l }
+$box = New-Object Windows.Controls.CheckBox; $box.Content = 'Agree'; [void]$panel.Children.Add($box); [H]::Status = New-Object Windows.Controls.TextBlock; [H]::Status.Text = 'done 0'; [void]$panel.Children.Add([H]::Status)
+[H]::On($links[0], $links[1], $box)
+foreach ($i in 1..60) { $b = New-Object Windows.Controls.Button; $b.Content = "Item $i"; $b.Width = 100; [void]$panel.Children.Add($b) }
+$w.Content = $panel
+$w.Add_SourceInitialized({ $h = (New-Object Windows.Interop.WindowInteropHelper $w).Handle; [void][N]::SetWindowLong($h, -20, ([N]::GetWindowLong($h, -20) -bor 0x08000000))
+  [void][N]::SetWindowPos($h, [IntPtr]1, 0, 0, 0, 0, 0x13); [Console]::Out.WriteLine([int64]$h); [Console]::Out.Flush() })
+$end = New-Object Windows.Threading.DispatcherTimer; $end.Interval = [TimeSpan]::FromSeconds(120); $end.Add_Tick({ $w.Close() }); $end.Start()
+[void]$w.ShowDialog()
+"""
+
+
+def check(cond, msg):
+    print(f"  [{'ok  ' if cond else 'FAIL'}] {msg}")
+    if not cond:
+        _FAILURES.append(msg)
+
+
+class Window:
+    def __init__(self, extra=90, delay=0, wpf=False):
+        self.title, self.wpf = f"Ruyi smoke {os.getpid()} {time.time_ns() % 100000}", wpf
+        if wpf:
+            script = _WPF.replace("TITLE", self.title).replace("DELAY", str(max(1, delay)))
+            cmd = ["powershell", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", base64.b64encode(script.encode("utf-16-le")).decode()]
+        else:
+            cmd = [sys.executable, "-X", "utf8", os.path.join(_ROOT, "tests", "ui_window.py"), self.title, str(extra), str(delay)]
+        self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+        self.handle = int(self.process.stdout.readline())
+        time.sleep(1.5 if wpf else 0.3)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        check(front.WINDOWS.front() != self.handle, "the window has never come to the front")
+        if self.wpf:
+            self.process.kill()
+        else:
+            self.process.stdin.close()
+            try:
+                self.process.wait(5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+
+
+def step(shown, name=None, **how):
+    t = time.perf_counter()
+    out = ui_step(name, window=how.pop("window", shown.handle), **how)
+    step.took = (time.perf_counter() - t) * 1000
+    return out
+
+
+def test_plain():
+    print("a plain program")
+    with Window() as w:
+        first = step(w, "Save"), step.took
+        out = step(w, "Save", window=w.title)
+        check(first[0].get("changed") == [{"control": "Text saved 1", "was": "not saved"}] and out.get("changed") == [{"control": "Text saved 2", "was": "saved 1"}],
+              f"press and see: {first[1]:.0f} ms with reading the list, then {step.took:.0f} ms {out}")
+        out = step(w, "Name", action="set_value", text="Ada")
+        check(out["ok"] and out.get("confirmed") is True and out["did"] == "set_value", f"fill ({step.took:.0f} ms)")
+        out = step(w, "Agree")
+        check(out["ok"] and out.get("state") == "on" and out["changed"] == [{"control": "CheckBox Agree [on]"}], f"tick ({step.took:.0f} ms) {out.get('changed')}")
+        out = step(w, "Next page")
+        check(set(out.get("new", [])) == {"Text City", "Edit City", "Button Back"} and "CheckBox Agree [on]" in out.get("gone", []) and "Button Next page" in out["gone"],
+              f"another page ({step.took:.0f} ms): new {out.get('new')}, gone {out.get('gone')}")
+        out = step(w, "City", action="set_value", text="Paris")
+        check(out["ok"] and out.get("confirmed") is True, "and its field is filled")
+        out = step(w, "Ask")
+        box = (out.get("opened") or [{}])[0]
+        check(box.get("title") == w.title + " two" and box.get("controls") == ["Text The file is there already.", "Button Yes"], f"a window opens ({step.took:.0f} ms) {box}")
+        out = step(w, "Yes", window=box["handle"])
+        check(out["ok"] and out.get("closed") is True, "and is closed by its button")
+        out = step(w, "Lock")
+        check("Button Save [cannot be used]" in [row["control"] for row in out.get("changed", [])], f"a button is switched off by another {out.get('changed')}")
+        check(step(w, "Save")["ok"] is False, "and cannot be pressed any more")
+        out = step(w, "Item 9")
+        check(out["ok"] and out["seen"] is False and step.took < 3000, f"a button without effect ({step.took:.0f} ms)")
+        kept = uia_rows._kept[w.handle]
+        names = sorted((row.kind, row.name, row.state) for row in kept.rows.values())
+        fresh = uia._run_bounded(lambda: uia_rows.Sheet(w.handle), 15)
+        check(names == sorted((row.kind, row.name, row.state) for row in fresh.rows.values()), "after all this the kept list is the same as a new one")
+        old, uia_rows._BROWSERS = uia_rows._BROWSERS, ("RuyiSmokeWindow",)
+        try:
+            some = uia._run_bounded(lambda: uia_rows.Sheet(w.handle), 15)
+        finally:
+            uia_rows._BROWSERS = old
+        check(some.cut or len(some.rows) == len(fresh.rows), f"read level by level it is the same, too ({len(some.rows)} controls)")
+
+
+def test_labels():
+    print("a plain program that gives a field another name")
+    stands = lambda w: uia._run_bounded(lambda: uia._read_back_value(uia._find_controls(uia._root(w.title), control_type="Edit")["controls"][0])[0], 10)
+    for how in ("ui_step", "somebody else"):
+        with Window(extra=10) as w:
+            step(w, "Name", control_type="Edit", action="set_value", text="Ada")
+            if how == "ui_step":
+                step(w, "Continue")
+            else:
+                uia.ui_invoke("invoke", name="Continue", control_type="Button", window_title=w.title)
+            out = step(w, "Name", control_type="Edit", action="set_value", text="Bob")
+            check(out["ok"] is False and "Edit IBAN = Ada" in out.get("controls", []) and stands(w) == "Ada", f"{how} has pressed 'Continue': the name goes into no other field {out.get('error')} {stands(w)!r}")
+            out = step(w, "IBAN", action="set_value", text="DE00")
+            check(out["ok"] and out["control"] == "Edit IBAN" and stands(w) == "DE00", f"the field is found by its new name ({step.took:.0f} ms) {out.get('error', '')}")
+
+
+def test_drawn():
+    print("a program that draws its controls itself (WPF)")
+    with Window(wpf=True) as w:
+        first = step(w, "Save"), step.took
+        out = step(w, "Save")
+        check(first[0].get("changed") == [{"control": "Text saved 1", "was": "not saved"}] and out.get("changed") == [{"control": "Text saved 2", "was": "saved 1"}],
+              f"press and see: {first[1]:.0f} ms, then {step.took:.0f} ms")
+        out = step(w, "Add")
+        check(out["seen"] and out.get("new") == ["Button Fresh"], f"a new button, of which nobody is told ({step.took:.0f} ms) {out.get('new')}")
+        out = step(w, "Name", action="set_value", text="Ada")
+        check(out["ok"] and out.get("confirmed") is True, f"fill ({step.took:.0f} ms)")
+        out = uia.ui_invoke("invoke", name="Add", control_type="Button", window_title=w.title)
+        check(out["ok"] and out.get("changed") is True, "ui_invoke sees it as well")
+
+
+def test_failing():
+    print("a program (WPF) whose own code does its work and fails afterwards")
+    from ai_computer_control.utils import pointer
+    clicks, click, under = [], pointer.click, front.WINDOWS.under
+    with Window(wpf=True) as w:
+        pointer.click, front.WINDOWS.under = lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1], lambda x, y: w.handle      # a click would be noted, not sent
+        try:
+            done = lambda: [m["name"] for m in uia.ui_find(name="done ", window_title=w.title)["matches"]]
+            for number, (tool, name) in enumerate((("ui_invoke", "Send now"), ("ui_step", "Order now")), 1):
+                out = step(w, name, control_type="Hyperlink") if tool == "ui_step" else uia.ui_invoke("invoke", name=name, control_type="Hyperlink", window_title=w.title)
+                check(out["ok"] is False and "look before" in out["error"] and "mouse_click" not in str(out) and not clicks and done() == [f"done {number}"], f"{tool}: done once, no click after it {done()} {out['error'][:80]}")
+            out = uia.ui_invoke("toggle", name="Agree", control_type="CheckBox", window_title=w.title)
+            check(out["ok"] is False and out.get("state") == "on" and "mouse_click" not in str(out) and not clicks and done() == ["done 3"], f"a box: it is ticked, and that is said {out.get('state')} {done()}")
+        finally:
+            pointer.click, front.WINDOWS.under = click, under
+
+
+def test_slow():
+    print("programs that answer after 0.8 seconds")
+    for wpf in (False, True):
+        with Window(delay=800, wpf=wpf) as w:
+            good = [step(w, "Save").get("changed") == [{"control": f"Text saved {n}", "was": f"saved {n - 1}" if n > 1 else "not saved"}] for n in range(1, 4)]
+            good.append(uia.ui_invoke("invoke", name="Save", control_type="Button", window_title=w.title).get("changed") is True
+                        and uia.ui_find(name="saved 4", window_title=w.title)["count"] >= 1)
+            check(all(good), f"{'WPF' if wpf else 'plain'}: seen each time {good}")
+
+
+if __name__ == "__main__":
+    tests = {test.__name__: test for test in (test_plain, test_labels, test_drawn, test_failing, test_slow)}
+    for name in sys.argv[1:] or tests:
+        tests[name]()
+    print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))
+    raise SystemExit(1 if _FAILURES else 0)
