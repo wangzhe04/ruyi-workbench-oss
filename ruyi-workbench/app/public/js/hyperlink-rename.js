@@ -2,6 +2,7 @@
 // wrote is never written over by a model or by the rules (src/04ju).
 import { el } from './util.js';
 import { t } from './i18n.js';
+import { apiErrorInfo } from './net.js';
 import { rows } from './hyperlink-core.js';
 import { workElsewhere, workNote, workTitle } from './work-names.js';
 
@@ -50,7 +51,7 @@ export function nameLine(item,own,ctx,prefix='') {
         tell(latest?{catalog:fresh.catalog,work:fresh.work}:{catalog:done.catalog,work:{...old,name:done.work.name,by:done.work.by}});
         ctx.say?.(t('hl.name.saved',{name:workTitle(item.work)}));
       } catch (error) {
-        const conflict=error?.detail?.code==='rlink.conflict', fresh=conflict && await now();
+        const conflict=apiErrorInfo(error?.detail || error).code==='rlink.conflict', fresh=conflict && await now();
         if (fresh) tell({catalog:fresh.catalog,work:fresh.work});
         ctx.say?.(t(conflict?'hl.name.conflict':'hl.name.failed'));
       }
