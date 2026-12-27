@@ -174,6 +174,7 @@ function postStream(port, payload) {
     ok(compactEvents.length > 0, 'at least one compact event (' + compactEvents.length + ')');
     const hadEvaporate = compactEvents.some(e => e.mode === 'evaporate');
     ok(hadEvaporate, 'compact event with mode "evaporate" present (' + compactEvents.map(e => e.mode).join(',') + ')');
+    ok(!compactEvents.some(e => e.mode === 'summary'), 'shortened tool results leave enough room without a summary');
     // sanity: compact events that report a result carry beforeTokens > afterTokens numbers.
     // (started/failed 是进度事件:started 只有 beforeTokens —— L2 摘要调用前发,前端据此显示「压缩中」;failed 带 error。)
     const resultEvents = compactEvents.filter(e => e.phase !== 'started' && e.phase !== 'failed');

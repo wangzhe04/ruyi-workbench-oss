@@ -155,6 +155,7 @@
 - **摘要**：小写的 SHA-256。每次回答 `done` 之前都要重新核对文件。对不上就回 `state: "failed"` 和以 `artifact_changed` 结尾的 `code`。
 - **检查**：`reason` 写成一句人能照着做的话，会直接给用户看。
 - **失败**：`state: "failed"` 时把原因写进 `error`，一句话。`ok` 写 `true` 或 `false` 都可以。面板的记录里会显示它。
+- **失败的代号**（3.5 起读）：旁边可以再写 `cause: {"code", "value", "limit", "unit"}`。`code` 的写法同检查名，`value`、`limit` 是有限的数，`unit` 最多 12 字。认得的代号（`gpu_memory`、`gpu_out_of_memory`、`gpu_busy`、`gpu_queue_full`、`cuda_unavailable`、`disk_full`、`quality_rejected`、`worker_not_started`、`worker_never_started`、`worker_stopped`、`prompt_batch_failed`、`prompt_batch_timeout`）页面用自己的话说，再做一次有用的还会给「再试」；不认得的照旧显示 `error`。
 - **提醒**：答案里可以带 `warnings`，最多 24 句、每句 300 字的纯文字。模型看到的是 `{"kind":"component","reason":"…"}`，它们不进项目记录。
 - **组件的名字**：`name` 是中文界面用的，`nameEn` 是英文界面用的，可以不写。
 - **标题**：文件可以带 `name`，最多 80 字，例如这句台词的开头。没有标题时面板只写「声音」。换标题不算换文件。

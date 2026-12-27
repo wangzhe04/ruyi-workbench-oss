@@ -10,7 +10,7 @@ import { showStewardFigure } from './steward-avatar.js';
 // 121 走查1-⑤：工作台里「改好了」这句回执的落点。管家两处宿主写 #stewardDrawerNote（那块面
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
-import { chatProviders, elementById, toast } from './util.js';
+import { announceConfigChanged, chatProviders, elementById, toast } from './util.js';
 import { createModelLine } from './model-choice.js';
 import { paintTalk } from './look-talk.js';   // the one line of the new look (3.5)
 import { createQuietChoices } from './quiet-choices.js';   // and the two sentences under its box
@@ -88,18 +88,41 @@ export function createThreadHead({
   // 时取的 —— 修前谁也没把它对上，于是「切了没生效」：后端与 chip 都是新的，中栏与状态行是旧的
   // （真浏览器实测 walkthrough-round1.browser 的 F3/F5/F6）。退役前 2.0 那条路（navigation-controls.js
   // 的 setEngineModel）本来就有这一步 `state.currentSession.engineRoute = engineRoute`，K5 把控件
-  // 换成 chips 工厂时漏了它。**只回填这一次真会改的两样**，不整份替换 —— 组合根手里那份带着
+  // 换成 chips 工厂时漏了它。**只回填这一次真会改的几样**，不整份替换 —— 组合根手里那份带着
   // messages 等现场，整份换会把它们冲掉。
+  // CHOICES: what the sentences below the box and their menus speak of. A choice that is not there was taken back (the level: the default holds again).
+  // lastSaid: what was said last about a thread, by an answer or by the program (heard); also of one that is not on the page, which may come back to it while an answer is on its way.
+  // A copy of the thread that was read before that and arrives a moment after it does not bring the old choices back. While a turn runs a change does not move updatedAt (02 keeps it until the turn is over), so equal counts as older; and only for as long as an answer can be on its way.
+  // Answers and news carry the number of their change (choicesAt, 02): what comes late, from either side, does not undo what was done later in another window.
+  const CHOICES = ['permissionMode', 'engineRoute', 'stewardWatch'], LATE_MS = 15000;
+  const lastSaid = new Map(); let fed = null;
+  const put = (session, from) => { for (const key of CHOICES) if (from[key] == null) delete session[key]; else session[key] = from[key]; return session; };
+  const choicesOf = session => JSON.stringify(CHOICES.map(key => session?.[key] ?? null));
   function adoptSession(next) {
-    if (!next || !state) return null;
-    const current = state.currentSession;
-    if (!current || String(current.id || '') !== String(next.id || '')) return null;
-    if ('engineRoute' in next) current.engineRoute = next.engineRoute;
-    if ('permissionMode' in next) current.permissionMode = next.permissionMode;
-    return current;
+    const id = String(next?.id || ''), before = lastSaid.get(id), current = state?.currentSession; if (!id) return null;
+    if (!(before && next.choicesAt < before.choicesAt)) { lastSaid.delete(id); lastSaid.set(id, put({ updatedAt: String(next.updatedAt || ''), at: Date.now(), choicesAt: next.choicesAt || before?.choicesAt }, next)); }
+    if (lastSaid.size > 100) lastSaid.delete(lastSaid.keys().next().value);
+    return current && String(current.id || '') === id ? put(current, lastSaid.get(id)) : null;
+  }
+  // The choices of a thread were changed (thread.choices, 13r), maybe in another window. A menu that shows the old ones does not stay open.
+  function heard(frame) {
+    if (!frame?.sessionId) return false;
+    const before = choicesOf(state?.currentSession);
+    if (!adoptSession({ ...frame, id: frame.sessionId })) return false;
+    if (choicesOf(state.currentSession) !== before) { chips.closeMenu(); render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ } }
+    return true;
+  }
+  // The settings were saved, maybe in another window: what a thread without choices of its own goes by, and whether the steward may say yes (config.written, 13r).
+  function settingsHeard(frame) {
+    const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
+    const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key])); if (!news.length) return false;
+    for (const key of news) config[key] = rights[key];
+    const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules', 'useClaudeCode'].includes(key)); if (rightsToo) chips.closeMenu();
+    render(); announceConfigChanged(rightsToo ? 'push' : 'model'); return true;   // push: what stands open about the rights elsewhere is written anew (steward-settings.js)
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
-    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false });
+    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
+    late: () => byId('turnActivityBar')?.dataset.rights || '', cliRuns: () => ({ cli: true, openai: false })[byId('turnActivityBar')?.dataset.engine] ?? null, waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({
     quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
@@ -112,10 +135,9 @@ export function createThreadHead({
   });
   // The line above the input box of the workbench, while no model answers this thread (model-choice.js).
   const modelLine = createModelLine({ host: () => byId('modelLine'), t, session: currentSession, config: () => state?.config, choose: () => chips.open('model'), connect: openServices, hasModels: () => chatProviders(state?.config).length > 0 });
-  // chip 已经绑在哪条会话上。只在【换了会话】时重喂 —— 在 chip 上改完档之后，chip 手里那一份是
-  // PATCH 响应（最新），而 state.currentSession 还是打开会话时取的那一份；无条件回喂会把刚改好的
-  // 值按回旧值（117g 踩过一次，判据原样搬过来）。
-  let boundChipId = '';
+  // The chips are fed whenever the page holds another copy of it or other choices: state.currentSession is the one place where the choices are kept (adoptSession puts there
+  // what was changed here), so nothing can be set back to an old value. They used to be fed only when the thread was another one: after a change in another window, or after the steward had been told to
+  // leave the thread alone, sentence and menu went on speaking of before.
   let watchBusy = false;
   let watchPending = null; // Latest interaction until its authoritative row refresh completes.
 
@@ -190,7 +212,7 @@ export function createThreadHead({
     }
     if (state && state.currentSession && String(state.currentSession.id) === id) {
       if (turningOn && draft.note) draft.clear();
-      state.currentSession = response.session || state.currentSession;
+      state.currentSession = response.session || state.currentSession; adoptSession({ ...state.currentSession, choicesAt: response.choicesAt });
     }
     // 开关翻面要在同一拍看得见：管家条画的是【索引行】上的 watched，所以写完让左栏重取一发。
     try { await refreshRows(); } catch { /* 取不到就等下一拍推送（thread.state）来刷 */ }
@@ -309,16 +331,20 @@ export function createThreadHead({
     const row = rowOf(id);
     renderIdentity(row);
     renderStewardBand(row); paintTalk(row, another); if (state?.config) modelLine.paint();
-    if (id !== boundChipId) { boundChipId = id; chips.setSession(session); }
-    // 128f-⑫（审计 C）：没换会话时修前 chip 一笔都不重画 —— 可 chip 上「跟随全局」那一档显示的是全局默认，设置页存完、
-    // 引导向导存完（组合根 onEngineConfigChanged → 本函数）它就该换字。所有实例一起按当前配置重画（纯文本，零请求）。
-    else rerenderAllQuickSwitchChips();
+    const last = lastSaid.get(id); if (session && session !== fed && last && Date.now() - last.at < LATE_MS && String(session.updatedAt || '') <= last.updatedAt) put(session, last);
+    fed = session; chips.setSession(session);
+    // 128f-⑫（审计 C）：chip 上「跟随全局」那一档显示的是全局默认，设置页存完、引导向导存完（组合根 onEngineConfigChanged → 本函数）
+    // 它就该换字。所有实例一起按当前配置重画（纯文本，零请求）。
+    rerenderAllQuickSwitchChips();
     return id;
   }
+
+  const follow = events => { events.on('thread.choices', heard); events.on('config.written', settingsHeard); };
 
   function bindThreadHead() {
     const host = byId('threadChips');
     if (host) chips.mount(host);
+    doc()?.addEventListener('ruyi:turn-rights', render);
     // 换会话的信号：#sessionTitle 的文本由 session-experience.js 的 renderCurrentSession 单点写入，
     // 观察它即可 —— 不必也不该在这里缓存第二份会话，更不必给组合根加第二条接线（117g 的先例）。
     const title = byId('sessionTitle');
@@ -331,7 +357,7 @@ export function createThreadHead({
   }
 
   return Object.freeze({
-    bindThreadHead,
+    bindThreadHead, follow,
     render, modelSent: modelLine.sent,
     chips,
     // 只读句柄：当前这条线程的管家条说的是哪一句（真夹具按它断言三态，不去猜文案）。

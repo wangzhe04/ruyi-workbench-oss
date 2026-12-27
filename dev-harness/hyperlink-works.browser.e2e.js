@@ -128,10 +128,15 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await close();
     await evaluate("(hl.homes=[],hl.away='',1)");
     // A wish of the window goes into the box of that thread and is not sent.
+    await evaluate(`(hl.making=[{run:${q(motionRun)},profile:'motion',state:'running',progress:.20}],1)`);
     await evaluate("(document.querySelector('#stewardDrawerInput').value='先等等',document.querySelector('#stewardDrawerMore').open=true,hl.none=true,hl.unfinished={running:1,waiting:2},document.querySelector('#stewardDrawerWorksBtn').click())");
     ok(await wait("document.querySelector('.hl-empty')?.dataset.unfinished==='1/2'"), 'an empty shelf knows about works that are not here yet');
-    ok(await evaluate("(()=>{const n=document.querySelector('.hl-empty');return n.textContent.includes('还有 1 个在做') && n.textContent.includes('2 个做完了，还没核对') && !!n.querySelector('[data-go=history]')})()"), 'and says how many');
+    ok(await evaluate("(()=>{const n=document.querySelector('.hl-empty');return n.textContent.includes('还有 1 件在做') && n.textContent.includes('2 件做完了，还没核对') && !!n.querySelector('[data-go=history]')})()"), 'and says how many');
     await shot('works-unfinished');
+    ok(await wait("document.querySelector('.hl-making')?.textContent.includes('20%')"), 'the first job shows its progress');
+    await evaluate('(hl.making[0].progress=.87,1)');
+    ok(await wait("document.querySelector('.hl-making')?.textContent.includes('87%')"), 'an empty shelf follows progress without a count change');
+    await evaluate('(hl.making=[],1)');
     await evaluate("(hl.none=false,hl.unfinished=null,document.querySelector('.hl-empty [data-go=history]').click())");
     ok(await wait("document.querySelector('.hl-nav [data-section=history]').getAttribute('aria-pressed')==='true' && document.querySelectorAll('.hl-entry').length>1"), 'its button leads to the records');
     await evaluate("([...document.querySelectorAll('.hl-entry')].find(n=>/line-7|working|waiting/.test(n.textContent)||true).click())");
@@ -216,5 +221,5 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await fx.resize(390, 800);
     ok(await evaluate("(()=>{const n=document.querySelector('#stewardDrawerWorks');return !n.checkVisibility() || n.scrollWidth<=n.clientWidth+1})()"), 'and fit a narrow window');
   } catch (error) { suite.fail(error.stack || error.message); }
-  finally { if (fx) await fx.close(); suite.done(); }
+  finally { if (fx) await fx.close(); suite.done({ exit: true }); }
 })();

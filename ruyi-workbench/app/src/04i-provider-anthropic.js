@@ -341,7 +341,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   const cache = stream === true && anthropicModelTraits(model).claude;
   if (system.trim()) body.system = cache && !omitCacheMarkers ? [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] : system;
   if (cache && cachePrompt && typeof cachePrompt.rules === 'string' && cachePrompt.rules.trim()) {
-    if (!Array.isArray(body.system)) body.system = [];
+    if (!Array.isArray(body.system)) body.system = body.system ? [{ type: 'text', text: system }] : [];
     body.system.push({ type: 'text', text: cachePrompt.rules });
   }
   let stableUserBlock = null;
@@ -586,9 +586,11 @@ function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestM
   const reportUsage = () => {
     if (usageMarked || (!usageStart && !usageDelta)) return;
     usageMarked = true;
-    markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)));
+    // Cut off before the last count: the input is known, of the output only what it was at the start. Whoever keeps the book estimates it.
+    markUsage(normalizeAnthropicUsage(anthropicMergeUsage(usageStart, usageDelta)), emitted && usageDelta?.output_tokens == null);
   };
   return {
+    over: () => Boolean(stopReason),
     feed(evt) {
       const t = evt && evt.type;
       if (t === 'message_start') {

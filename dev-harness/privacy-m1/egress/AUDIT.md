@@ -36,7 +36,7 @@ M2/A3 将四处正文 POST 接线收敛到 `04h-provider-http.js / providerModel
 |---|---|---|
 | `04h-provider-http.js / providerPostJsonOnce / providerModelPostOnce` | `05 providerFixCompletion`、`06 providerRawCompletion` 经共用非流式 helper；更上层摘要/纠错/起草消费者依然需要正确 scope | 统一边界先保护完整正文、编码，再 `assertPolicyAvailable`；headers 的服务认证与模型正文分开；不能据此证明任意调用者 scope 正确 |
 | `07-autonomy.js / probeProviderCompletion / providerModelPostOnce` | 模型兼容性探测，协议登记表生成 ping 请求体 | 每次正文发送经过统一边界；探测 URL/认证头另属接收方元数据披露 |
-| `07-autonomy.js / openAiStreamOnce / providerModelPostOnce` | `09-workflow.js / runOpenAiTurn`；`08-agent-runs.js / runSubAgentCore` 的普通与重试调用均使用它；内部 `doFetch` 负责重新发送 | `doFetch` 每发均调用统一边界；流式/非流式、工具拒绝等兼容重发要复用此处，不能只检查第一次业务入口 |
+| `07-autonomy.js / openAiStreamOnce / providerModelPostOnce` | `12d-turn-send.js / createTurnSender`（`09-workflow.js / runOpenAiTurn` 的一部分）；`08-agent-runs.js / runSubAgentCore` 的普通与重试调用均使用它；内部 `doFetch` 负责重新发送 | `doFetch` 每发均调用统一边界；流式/非流式、工具拒绝等兼容重发要复用此处，不能只检查第一次业务入口 |
 | `10-context-governance.js / singleSummaryCall / providerModelPostOnce` | `providerSummaryCallCore`、摘要/压缩和多轮合并路径；受信号/预算约束 | 每次摘要正文在发送前经过统一边界；历史来源投影与 scope 生命周期不由清册静态证明 |
 
 生成清册同时列出上述 helper 的调用点；包装函数是生产关系证据，不能再当作新的物理 HTTP 出口相加。模型清单探测/HEAD、原始音频 POST、实时 PCM、MCP HTTP、Web 工具和机器人不应混进这四个模型业务入口来声称它们都受保护。

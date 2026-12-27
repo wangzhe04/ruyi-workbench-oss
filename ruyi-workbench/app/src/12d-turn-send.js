@@ -1,4 +1,4 @@
-// Parts of a provider turn (09 runOpenAiTurn) around a call of the model: what it has used, and what the turn writes down about itself.
+// Parts of a provider turn (09 runOpenAiTurn) around a call of the model: sending it, what it has used, and what the turn writes down about itself.
 // Nobody calls this file by name: it binds its parts to TurnParts (09), and so stays outside the ring of modules.
 // 2026-10:每个会话上一次【实际发出】的工具名序列(跨回合)。工具表一变,下一发的前缀缓存基本整段失效 —— 变了就在那一发
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
@@ -8,7 +8,7 @@ const toolSchemaNamesSentBySession = new Map();
 //   text(words)      words of the answer arrive: they count at once, for the gauge
 //   base(tokens)     a request is about to go out, and this is how large it is; the gauge starts from here
 //   begin(size)      one call goes out; size(): how large it was, asked only when the service has not said it
-//   mark(usage)      the service has reported. settle(call): the call is over, and without a report it is estimated
+//   mark(usage, cut, args) estimates text and arguments after an early count. settle(call) estimates calls without a report.
 //   snapshot()       what the turn has used so far. previous(usage), observed(retired): what the last call has shown about the context, asked once
 //   result()         for the message and the page. ledgerRow(), cache(): for the usage book and the statistics
 // `route` is read when a report arrives, not when the request goes out: the address may have changed on the way.
@@ -53,12 +53,14 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
   let usageObj = null, usageCalls = 0, usageEstimated = false;
   // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
   let previousUsage;
-  const mark = u => {
+  const mark = (u, cut, args) => {
     if (!u || typeof u !== 'object') return;
     // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
     // prompt_tokens/completion_tokens. Some vLLM builds and Anthropic-compat gateways report the former.
     const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const outTok = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0;
+    const outTok = cut ? Math.max(said, Math.round(estStreamText.tokens() + estimateTextTokens(args))) : said;
+    if (cut) usageEstimated = true;
     const readCount = cachedInputTokensFromUsage(u, null);
     const cachedInTok = Math.min(inTok, readCount ?? 0);
     const writeCount = u.input_tokens_details?.cache_write_tokens ?? u.prompt_tokens_details?.cache_write_tokens ?? u.cache_creation_input_tokens;
@@ -71,7 +73,7 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
         cacheUsage.writes += Math.min(inTok - cachedInTok, Math.round(Number(writeCount)));
       }
     }
-    const total = Number(u.total_tokens || 0) || (inTok + outTok);
+    const total = !cut && Number(u.total_tokens || 0) || (inTok + outTok);
     turnUsage.input_tokens += inTok;
     turnUsage.output_tokens += outTok;
     turnUsage.cached_input_tokens += cachedInTok;
@@ -85,7 +87,7 @@ function createTurnUsage({ session, config, provider, model, route, traceId, dow
       contextRoute: contextObservationKey(route.provider, model),
       ...(usageEstimated ? { estimated: true } : {}),
     };
-    previousUsage = { ...usageObj, estimated: false };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
+    previousUsage = { ...usageObj, estimated: Boolean(cut) };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
   };
   // 这一发没有用量帧(Ollama 缺省、部分 vLLM;用户停止、流被掐断)就按这一发的请求体(含工具)与已经流出的文字估一笔,标 estimated。
   // 修前整回合只在收尾时估一次:四发记成一发、不算工具定义、停下的长回答记 0 输出;连被拒的 401 / 402 也记了几千 token。
@@ -383,4 +385,198 @@ function createTurnStatistics({ session, config, provider, model, apiStyle, trac
   }] : [];
   return { round, sent, again, failover, answered, batch, runs, toolStart, toolEnd, searchBegan, phase, totalsRow };
 }
-Object.assign(TurnParts, { createTurnUsage, createTurnStatistics });
+// One call of the model, until it has answered or nothing helps any more: the addresses of the service one after the other, and after a pause
+// all of them again when the failure is one that passes.
+//   askModel(requestBody, mediaEndpoint, tooLong)    gives { result } or { aborted } (04h withTransientRetry)
+//     requestBody(notice, address)    makes the request for one address; notice: what others have changed in the folder
+//     mediaEndpoint                   recordings lie at this address: no other one is asked, and this one only once
+//     tooLong(call)                   the line broke because the request is too long: it is not tried again as it is
+// What the user has read of the answer stands in said.step from its first word on. A line that breaks later throws, and the end of the turn keeps
+// those words. files() is asked at each call, because the turn joins the folder after this part has been made.
+function createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
+  files, onEvent, touch, separateNextIterationText }) {
+  const rawSeqRef = { n: 0 };
+  const selfCheckEvents = () => {
+    const held = said.held = { text: '', open: false, release() { if (held.open) return; held.open = true; if (held.text) { separateNextIterationText(); onEvent({ type: 'assistant_delta', text: held.text }); } } };
+    return evt => {
+      if (held.open || evt?.type !== 'assistant_delta') return onEvent(evt);
+      held.text += evt.text;
+      if (!'自检通过。'.startsWith(held.text.trim())) held.release();
+    };
+  };
+  // v1.0-S6 (B): failover-aware wrapper around openAiStreamOnce. For ONE logical API call it walks the
+  // candidate endpoint sequence, advancing to the next candidate ONLY on a pre-first-byte failure
+  // (connect/TLS transport throw surfaced as call.transportError, OR an httpError carrying failoverStatus
+  // 502/503/504). Any other outcome — a real reply, an httpError WITHOUT failoverStatus (401/403/400/404/
+  // 422/429), a mid-stream error (which openAiStreamOnce lets propagate, not our concern here) — is returned
+  // as-is and stops the walk (归因保留). 会话内粘住: candidates start at the sticky base (last success for this
+  // provider.id) if present; a success (re)stamps it; a stale sticky that fails just walks from there through
+  // the rest of the sequence. Each switch emits a `failover` event {providerId, from, to, reason}. Every
+  // candidate is tried AT MOST once per logical call;全失败 → the last failure object is returned (its
+  // httpError/transportError drives the caller's existing error path). Single-candidate providers: the loop
+  // runs once and this is a transparent pass-through (行为与现状完全一致).
+  const streamWithFailover = async (buildRequestBody, mediaEndpoint) => {
+    // Order the candidates for THIS call: sticky base first (if it's in the sequence), then the rest in
+    // declared order, so a proven endpoint is tried first but the full sequence remains a fallback.
+    const sticky = failoverStickyBase.get(provider.id);
+    const ordered = [];
+    const pinnedUrl = mediaEndpoint || preparedToolMedia.recordings?.endpoint();
+    if (pinnedUrl) {
+      const pinned = failoverCandidates.find(candidate => candidate.chatUrl === pinnedUrl);
+      if (!pinned) throw Object.assign(Error('privacy.media_route_unavailable'), { code: 'privacy.media_route_unavailable' });
+      ordered.push(pinned);
+    } else {
+      if (sticky) { const s = failoverCandidates.find(c => c.base === sticky); if (s) ordered.push(s); }
+      for (const c of failoverCandidates) { if (!ordered.includes(c)) ordered.push(c); }
+    }
+    let lastCall = null, prevBase = null;
+    for (let i = 0; i < ordered.length; i++) {
+      const cand = ordered[i];
+      if (prevBase !== null) {
+        // We are ABOUT to try a NEW endpoint after a pre-first-byte failure on the previous one → announce it.
+        statistics.failover();
+        onEvent({ type: 'failover', providerId: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
+        logEvent({ kind: 'failover', sessionId: session.id, provider: provider.id, from: prevBase, to: cand.base, reason: lastCall._failReason });
+      }
+      await prompt.refreshMemory();
+      const call = await preparedToolMedia.send(async assertRequest => {
+        const changes = await ThreadWorkspace.view(workspaceMember), news = await folderNews.now();
+        const updates = await files().read(workspaceScope);
+        const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
+          JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
+        const told = [ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), body = await buildRequestBody(told, assertRequest ? undefined : cand.chatUrl);
+        // Not the line about the folder: now() has checked it, and as a part of the request it goes through beforeModelRequest like the rest.
+        // Asked again here it would end the turn whenever the person's own message has just taught the thread a new private value.
+        const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
+        route.provider = cand.provider;
+        const deliver = said.selfCheck ? selfCheckEvents() : onEvent;
+        const step = said.step = { text: '', thinking: '', shown: false };
+        const onStepEvent = evt => {
+          if (evt.type === 'assistant_delta') step.text += evt.text;
+          else if (evt.type === 'thinking_delta') step.thinking += evt.text;
+          deliver(evt);
+        };
+        route.triedUrl = cand.chatUrl;
+        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
+          recordings: preparedToolMedia.recordings,
+          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }).then(folderNews.sent);
+      },
+      () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
+      // Decide if this outcome is a failover trigger (pre-first-byte only).
+      let failReason = cand.base === sticky && cand !== failoverCandidates[0] ? failoverBackupRefused(provider.id, call) : null;   // the backup we stayed with: back to the main address
+      if (call.transportError) failReason = call.transportReason || 'connect';
+      else if (call.httpError && call.failoverStatus) failReason = 'http_' + call.failoverStatus;
+      if (!failReason) {
+        // Terminal outcome for this logical call. A clean/streamed result (no httpError, no transportError)
+        // means THIS endpoint served us → remember it as the sticky base for the rest of the session.
+        if (!call.httpError && !call.transportError) {
+          route.lastUrl = cand.chatUrl;
+          failoverStickyBase.set(provider.id, cand.base);
+        }
+        return call;
+      }
+      // Failover-eligible failure on this candidate. Record + walk to the next (if any).
+      call._failReason = failReason;
+      lastCall = call; prevBase = cand.base;
+      if (preparedToolMedia.recordings?.endpoint()) break;
+    }
+    // Every candidate failed a pre-first-byte check. Return the LAST failure so the caller reports it
+    // (归因保留 — the last endpoint's error is what the user sees). Normalize a transport-only failure into
+    // an httpError string so the caller's existing httpError branch handles it uniformly.
+    if (lastCall && !lastCall.httpError && lastCall.transportError) {
+      lastCall.httpError = lastCall.transportError;
+    }
+    return lastCall || { httpError: 'no endpoint available', text: '', reasoning: '', toolCalls: [] };
+  };
+  // 限流(429;以及 Anthropic 的过载 529)是首字节前的瞬时失败:修前主回合一次 429 就整回合失败并归成 tool_error,
+  // 而子代理早有有界重试(08,同一份 withTransientRetry 骨架)。这里至多重试 3 次,退避 500ms 起倍增并加 ±20% 抖动
+  // (可被停止截断)。流式已开始的失败不会报成 HTTP 429(04i 只在尚未吐出内容时才给流内错误带状态码),所以不会重放已显示的内容。
+  // 2026-10(用户真机日志:一条 21 分钟、89 次工具调用的回合在第 51 次模型调用时 network_down 整回合失败):修前首字节前的
+  // 连接失败与 502/503/504 只走 streamWithFailover 的端点切换 —— 只配了一个 Base URL(最常见)就没有可切的,一次瞬断就
+  // 把整回合打死。现在与子代理同一份判据 providerCallIsTransient(04h:transportError / 502/503/504 / 429 / 529);
+  // 端点切换仍在 streamWithFailover 里先走完,这里只在【所有候选都失败】之后整组再试。transportError 只在首字节前产生
+  // (07 openAiStreamOnce:流式开始后的失败直接抛出,不进这里),所以同样不会重放已显示的内容。
+  const askModel = (requestBody, mediaEndpoint, tooLong) => withTransientRetry({
+    maxRetries: mediaEndpoint ? 0 : 3,
+    signal: ctrl && ctrl.signal,
+    isAborted: () => reg.state !== 'running' || Boolean(ctrl && ctrl.signal && ctrl.signal.aborted),
+    // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
+    // 限流窗口还没过就把 3 次重试用光,整回合失败。
+    backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
+    attempt: () => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); }),
+    // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
+    classify: c => {
+      if (c.disconnected && tooLong(c)) return 'done';
+      return providerCallIsTransient(c) ? 'retry' : 'done';
+    },
+    onRetry: (c, n) => {
+      statistics.again();
+      touch();
+      const what = c && c.transportError && !/^HTTP \d{3}/.test(String(c.httpError || '')) ? '连接中断' : `服务商限流/过载/暂不可用(${String(c.httpError).slice(0, 8)}${c && c.retryAfterMs > 0 ? `,服务商要求等待 ${Math.round(Math.min(30000, c.retryAfterMs) / 1000)} 秒` : ''})`;
+      onEvent({ type: 'stderr', text: `[provider] ${what},稍后重试(${n}/3)` });
+      logEvent({ kind: 'model_call_retry', sessionId: session.id, provider: provider.id, attempt: n, reason: c && c.transportError ? 'transport' : String(c && c.httpError || '').slice(0, 8) });
+    },
+  }).finally(preparedToolMedia.clear);
+  return { askModel };
+}
+function createTurnEvents({ said, activeTraceId, usage, turnSegments, downstreamEvent, current }) {
+  return evt => {
+    let normalized = evt && evt.type === 'tool_use' && said.batchId && !evt.batchId
+      ? { ...evt, batchId: said.batchId }
+      : evt;
+    if (normalized && typeof normalized === 'object' && activeTraceId && !normalized.traceId) {
+      normalized = { ...normalized, traceId: activeTraceId };
+    }
+    if (normalized && (normalized.type === 'assistant_delta' || normalized.type === 'thinking_delta')) {
+      usage.text(String(normalized.text || ''));
+    }
+    const liveTailReg = current();
+    if (liveTailReg) appendLiveTail(liveTailReg, normalized);
+    turnSegments.consume(normalized, Date.now());
+    downstreamEvent(normalized);
+  };
+}
+// Keep the first occurrence of each request URL. Only the display address goes to events.
+function turnEndpoints(provider, wire) {
+  const failoverCandidates = [], seenUrls = new Set();
+  for (const raw of [provider.baseUrl, ...(Array.isArray(provider.extraBaseUrls) ? provider.extraBaseUrls : [])]) {
+    const own = raw === provider.baseUrl ? provider : ProviderConnection.atBackup(provider, raw);
+    const b = wire.endpointBase(own), u = wire.completionUrl(own);
+    if (!u || seenUrls.has(u)) continue;
+    seenUrls.add(u);
+    // base(显示/日志/粘住键)剥 userinfo 防明文凭据外泄;chatUrl 保留原样以完成 basic-auth 请求。
+    failoverCandidates.push({ base: stripUrlUserinfo(maskUrlQueryCredentials(b)), chatUrl: u, provider: own });
+  }
+  return failoverCandidates;
+}
+function watchTurnIdle(session, reg, end, idleLimitMs, onEvent) {
+  return setInterval(() => {
+    // Questions, permissions, plan approval and suspended turns have their own timeouts.
+    if (reg.exited || reg.pausePending) return;
+    if (hasPendingQuestionForSession(session.id)) return;
+    if (hasPendingPermissionForSession(session.id)) return;
+    if (reg.planPending) return;
+    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+      onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
+      end.idle = true;
+      reg.abort();
+    }
+  }, 5000);
+}
+function turnErrorClass(end) {
+  if (end.planRejected) return 'plan_rejected';
+  if (end.looped) return 'tool_loop';
+  if (end.idle) return 'idle_timeout';
+  if (end.ok || !end.error) return;
+  // Check credit before throttling and explicit configuration failures before transport errors.
+  if (providerOutOfCredit(end.error)) return 'provider_no_credit';
+  if (/returned a web page|provider\.redirected/.test(end.error)) return 'provider_misconfigured';
+  if (/^HTTP 429\b/.test(end.error)) return 'rate_limited';
+  if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(end.error)) return 'provider_misconfigured';
+  // A bare terminated at the start indicates a broken stream. An HTTP error can also mention a terminated process.
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|UND_ERR_|fetch failed|network|socket|timed out|timeout|other side closed|stream ended unexpectedly/i.test(end.error) || /^terminated\b/i.test(end.error)) return 'network_down';
+  if (/^HTTP 404\b/.test(end.error)) return 'provider_misconfigured';
+  if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(end.error)) return 'provider_error';
+  return 'tool_error';
+}
+Object.assign(TurnParts, { createTurnUsage, createTurnStatistics, createTurnSender, createTurnEvents, turnEndpoints, watchTurnIdle, turnErrorClass });

@@ -232,13 +232,17 @@ test('[R10] 总览复用没变过的会话头,改过的照样读到新值', asyn
   }
   await srv.stewardVisit({ force: true });
   const reads = [];
-  const orig = fsp.readFile;
+  const orig = fsp.readFile, open = fsp.open;   // count both file reads and reads via open handles
   fsp.readFile = function (file, ...rest) { reads.push(String(file)); return orig.call(this, file, ...rest); };
+  fsp.open = function (file, ...rest) { reads.push(String(file)); return open.call(this, file, ...rest); };
   try {
     await srv.stewardVisit({ force: true });
-  } finally { fsp.readFile = orig; }
-  const headReads = reads.filter(f => ids.some(id => f.endsWith(id + '.json'))).length;
-  assert.ok(headReads <= ids.length, `第二次到访总览不再逐条重读会话头(读了 ${headReads} 次;修前每条两次)`);
+  } finally { Object.assign(fsp, { readFile: orig, open }); }
+  // 事项文件也叫 <id>.json，只有 sessions 里的那份是会话头。
+  for (const id of ids) {
+    const headReads = reads.filter(file => file === path.join(root, 'sessions', id + '.json')).length;
+    assert.ok(headReads <= 1, `第二次到访总览读取了 ${headReads} 次会话头 ${id}`);
+  }
   const y = await srv.loadSession(ids[0]);
   y.title = 'r10-renamed';
   await srv.saveSession(y);

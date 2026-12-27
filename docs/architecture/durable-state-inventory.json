@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 88,
+  "count": 87,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 38
+    "shared-lifecycle": 37
   },
   "entries": [
     {
@@ -121,20 +121,6 @@
       "recovery": "encrypted previous config retains original revisions; password-encrypted portable export and side-effect-free preview followed by journaled merge transaction and application UI",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "credential references preserve runtime behavior without persisting config plaintext"
-    },
-    {
-      "id": "work-data-key-v1",
-      "pattern": "<data>/work-data-key-v1.json",
-      "owner": "02-session-store.js",
-      "anchor": "'work-data-key-v1.json'",
-      "schema": "object / schema 1 (DPAPI CurrentUser wrapped 32-byte work-data master + random instanceId; no user content)",
-      "writePrimitive": "DurableJsonStore strictRead cache:false quarantine:false; written only by the explicit enable flow (WorkDataKeys.ensure); a read or a record write never creates it",
-      "corruption": "malformed, oversized, wrong schema or failed DPAPI unprotect reject with work_data_key.*; no plaintext fallback and no silent key reset",
-      "capacity": "one key envelope; 64KiB read cap; one instanceId per data root",
-      "cache": "master cache bound to exact validated key envelope; owned operation snapshots; clear zeroes only cached master and prevents late unprotect cache refill",
-      "recovery": "losing the key leaves ciphertext in place; rotation and recovery packages are M3-3 scope",
-      "lifecycle": "shared-lifecycle",
-      "exemptionReason": "independent lifecycle from the credential vault master"
     },
     {
       "id": "external-bots",
@@ -950,13 +936,13 @@
     },
     {
       "id": "hyperlink-receipts",
-      "pattern": "<data>/hyperlink/<sha256(workspace realpath)>/<32hex run>.json, track-<sha256(track)>-<revision>.json, plan-<32hex>.json, catalog revisions and brief-<64hex>-<step>.json",
+      "pattern": "<data>/hyperlink/<sha256(workspace realpath)>/<32hex run>.json, track-<sha256(track)>-<revision>.json, plan-<32hex>.json, catalog revisions, brief-<64hex>-<step>.json and covers/<sha256>-<style>-<light|dark>.png",
       "owner": "04jc-hyperlink-receipts.js",
       "anchor": "path.join(paths.data, 'hyperlink')",
-      "schema": "schema ruyi.hyperlink.v1 receipts: SHA-256 digests, byte lengths, frame/cue/chunk timings, relative engine job paths, an editor project alias and immutable numbered selection heads, catalog labels, plans and scoped motion budget slots; no prompts, transcript text, media or absolute paths",
+      "schema": "schema ruyi.hyperlink.v1 receipts: SHA-256 digests, byte lengths, frame/cue/chunk timings, relative engine job paths, an editor project alias and immutable numbered selection heads, catalog labels (3.5: the name of a work and one line about what is different, from the call or the person), plans and scoped motion budget slots, and small PNG stills that the page drew; 3.5: the numbers of the thread and round that made a work, the bare name of a generated file, and why a job failed as a code; no prompts, words of the person, transcript text or absolute paths",
       "writePrimitive": "receipts: runKeyedChain per file -> atomicWriteJson (a terminal state wins); selection heads: exclusive wx claim of the revision, then atomicWriteJson with fsync over that claim (never a hard link); a controlled action claims a unique wx slot with fsync before dispatch",
       "corruption": "a link, non-file, empty, oversized, bad-JSON or unknown-schema file is a miss for that file only (bad JSON is copied once to <name>.corrupt beside it); list/graph count it as unreadable; graph/impact/rebuild fall back past a damaged newest head to the newest readable revision; a damaged head blocks only its own direct read and the next selection advances past it; gaps or malformed budget slots stop the controlled workflow",
-      "capacity": "at most 17 claims per brief; 128KiB per receipt; 128 artifacts, 24 checks and 48 timeline layers per record; no automatic retention (the user removes it with the project)",
+      "capacity": "at most 17 claims per brief; 128KiB per receipt; 128 artifacts, 24 checks and 48 timeline layers per record; 48KiB per still, and of 4000 stills the oldest tenth goes; no automatic retention (the user removes it with the project)",
       "cache": "read directory on query; validate receipt summaries against file identity and stat metadata; preflight drafts expire in 15 minutes and never replace recorded slots",
       "recovery": "stale atomicWriteJson and pre-release hard-link stages are swept by the next selection; <name>.corrupt copies stay until the user removes the project records (root hygiene reports the whole hyperlink directory as one excluded group and never lists or cleans them); disabled in privacy mode and with RUYI_HYPERLINK=0",
       "lifecycle": "dedicated-exemption",

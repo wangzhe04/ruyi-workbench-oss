@@ -38,7 +38,7 @@ test('a settings jump chip leaves room for the sticky jump bar', () => {
   const panel = { querySelector: () => null, querySelectorAll: () => targets, insertBefore(node) { inserted = node; }, firstChild: null };
   const document = { getElementById: id => (id === 'stab-x' ? panel : targets.find(t => t.id === id) || null), createElement: make };
   vm.runInNewContext(fn + '\n;buildSettingsJumpList("stab-x")', {
-    document, SETTINGS_JUMP_PANELS: { 'stab-x': 'section' }, jumpTargetLabel: node => 'label ' + node.id, matchMedia: () => ({ matches: false }),
+    document, SETTINGS_JUMP_PANELS: { 'stab-x': 'section' }, jumpTargetLabel: node => 'label ' + node.id, matchMedia: () => ({ matches: false }), claudeCodeHidden: () => false,
   });
   assert.ok(inserted && inserted.children.length === 3, 'jump bar built');
   inserted.children[2].listeners.click();

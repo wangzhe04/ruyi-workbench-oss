@@ -21,6 +21,7 @@ import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
 import { createFront, createQuietRail } from './rail-rows.js';   // the list of the new look (3.5)
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { RAIL_REDRAW } from './look-places.js';
+import { talkOnScreen } from './thread-opening.js';
 import { stewardStopControl } from './steward-drawer.js';
 import { stewardReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
@@ -259,6 +260,8 @@ function railMoreButton(item, actions, t, afterClose) {
   return button;
 }
 
+// The list knows of a round that the open talk does not have: whoever reads it (session-experience.js; the right side reads by itself) shall read it again.
+const talkMissed = id => doc()?.dispatchEvent(new CustomEvent('ruyi:talk-missed', { detail: { id } }));
 // What the foot of the new list and its "seen" ask of the service.
 function quietCalls(api, stopSteward) {
   return { stopSteward,
@@ -1175,7 +1178,7 @@ export function createStewardBoard({
     actions.appendChild(boardButton('stewardShell.board.prioritize', () => prioritize(sessionId), { action: 'prioritize' }, 'up'));
     // 「停止」这一枚停的是【这条线程】，所以是实心方块；管家本人的停机在头部，那一枚是电源符。
     const threadStop = boardButton('stewardShell.board.stop', () => stopThread(sessionId, row.execution), { action: 'stop' }, 'stop');
-    actions.appendChild(threadStop);
+    actions.appendChild(threadStop); threadStop.classList.toggle('hidden', !(row.execution || wait || threadState === 'running'));   // only while there is something to stop
     stewardStopControl(threadStop, sessionId, t, tail, row.execution);
     // 2026-09-24（用户：「有按钮的话默认直接打开工作台里的对应线程」）：菜单里的「打开」＝在工作台
     // 打开这条线程（两视角同义，见 openInWorkbenchRow）。修前它与「在工作台打开」并排：一枚只换右栏
@@ -1565,9 +1568,9 @@ export function createStewardBoard({
   }
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
-  const front = createFront({ byId, isStewardMode, drawer, selected: () => railSelectedId(), pinned: () => pinnedId });   // whose talk stands in front of the person
+  const front = createFront({ byId, isStewardMode, drawer, talk: () => talkOnScreen(state), pinned: () => pinnedId });   // whose talk stands in front of the person
   const quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
-    looking: front.shown, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward) });
+    looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward) });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
@@ -1693,7 +1696,7 @@ export function createStewardBoard({
   function openRow(sessionId) {
     const id = String(sessionId || '');
     if (!id) return '';
-    quietRail.opened(front.away() ? null : rows.concat(hitRows.rows()).find(row => String(row.sessionId) === id));
+    quietRail.opened(rows.concat(hitRows.rows()).find(row => String(row.sessionId) === id));
     if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
     const hit = railFilter()?.hits.get(id);
     Promise.resolve(openSession(id, hit?.reference ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });

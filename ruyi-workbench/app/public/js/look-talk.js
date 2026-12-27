@@ -3,6 +3,7 @@
 import { applyTranslations, t } from './i18n.js';
 import { icon } from './icons.js';
 import { closePopover, popover } from './popover.js';
+import { questions } from './thread-say.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
 //   the line     the name with its menu; at the right 过程 and 成果, which open and shut the right side
@@ -55,9 +56,10 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   const says = input.getAttribute('data-i18n-attr');
   later(() => { input.setAttribute('data-i18n-attr', says); applyTranslations(input); });
   let begun = false, running = false, order = () => {};
+  listen(doc, 'ruyi:asks', () => words());
   listen(stop, 'click', () => { input.focus({ preventScroll: true }); order(); });
   const words = () => {
-    const key = `placeholder:${running ? 'look.box.midway' : begun ? 'look.box.more' : 'chat.placeholder'}`;
+    const key = `placeholder:${questions.box() || (running ? 'look.box.midway' : begun ? 'look.box.more' : 'chat.placeholder')}`;   // box(): the thread asks something, and the box answers it
     if (input.getAttribute('data-i18n-attr') !== key) { input.setAttribute('data-i18n-attr', key); }
     const text = t(key.slice(12)); if (input.placeholder !== text) input.placeholder = text;
   };
@@ -94,7 +96,7 @@ export function furnishTalk(moves) {
   const full = make('p', 'look-full'), pin = item('look.thread.pin', () => acts.patch(id(), { pinned: !session().pinned }).catch(acts.sorry), 'pin');
   const folder = item('look.thread.openFolder', () => acts.api('/api/open-path', { method: 'POST', body: JSON.stringify({ target: 'workspace', sessionId: id() }) }).catch(acts.sorry), 'folder'), where = make('span', 'look-aside'); folder.append(where);
   const another = item('look.thread.another', () => begin(String(row?.missionId || '')), 'another');
-  const remove = item('look.thread.remove', () => { if (globalThis.confirm(t('session.delete.confirm'))) acts.remove(id()); }, 'remove'); remove.classList.add('is-lost');
+  const remove = item('look.thread.remove', () => { if (globalThis.confirm(t('session.delete.ask', { title: title.textContent.trim() || t('session.untitled') }))) acts.remove(id()); }, 'remove'); remove.classList.add('is-lost');
   menu.append(full, item('look.thread.rename', () => acts.rename(name, session()), 'rename'), pin);
   move($('threadStewardBand'), menu);
   const watch = $('threadStewardWatch'), watched = own(watch.nextElementSibling); later(() => applyTranslations(watched)); set(watch, 'role', 'menuitemcheckbox'); set(watched, 'data-i18n', 'look.thread.watch');

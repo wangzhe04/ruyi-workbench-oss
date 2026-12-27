@@ -70,7 +70,7 @@ async function main() {
     const api = async (route, body) => (await requestJson('http://127.0.0.1:' + port, token, route, body, 30000)).value;
     const sid = (await api('/api/sessions', { title: 'retry', cwd: project })).session.id;
     // 「每步都问」档:重跑要先征得同意。能直接新开的档位(改文件不问 / 智能自动 / 全自动)不再问,见文末与 unit。
-    const ask = mode => fetch('http://127.0.0.1:' + port + '/api/sessions/' + sid, { method: 'PATCH', headers: { 'x-wcw-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ permissionMode: mode }) });
+    const ask = mode => fetch('http://127.0.0.1:' + port + '/api/sessions/' + sid, { method: 'PATCH', headers: { 'x-wcw-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ permissionMode: mode, confirm: true }) });
     await ask('default');
     const first = await api('/api/agent-workflow/launch', { sessionId: sid, token, envelope: true, nodes: [
       { id: 'root', task: 'RETRY-ROOT', outputSchema: { type: 'object', required: ['ok'] } },

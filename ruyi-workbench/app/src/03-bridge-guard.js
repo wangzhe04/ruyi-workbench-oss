@@ -495,7 +495,7 @@ async function resolveContainmentPath(rawPath) {
     for (;;) {
       try {
         const real = await fsp.realpath(probe);
-        return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false };
+        return { path: missing.length ? path.join(real, ...missing) : real, unresolvable: false, resolved: true };
       } catch (err) {
         // 这一段本身在盘上、realpath 却解不开 → 悬空链接。跟着链接走,别把它当成「还不存在」。先 lstat 再看错误码:
         // Windows 上悬空 junction 的 realpath 错误码不保证是 ENOENT,不能让它落进下面「其它错误 → 词法回退」那一支。
@@ -1541,7 +1541,9 @@ function writePathTargets(toolName, args, table) {
 async function preflightWriteBoundary(toolName, args, ctx) {
   const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
   if (!keys || !args || typeof args !== 'object') return null;
-  for (const target of writeTargetsOfCall(toolName, args, keys)) {
+  const targets = writeTargetsOfCall(toolName, args, keys);
+  if (targets.length && ctx?.recover && !await ctx.recover(ctx.signal)) return { ok: false, code: 'workspace_file_busy', error: 'workspace_file_busy' };
+  for (const target of targets) {
     let p;
     try { p = typeof WriteBoundaryHooks.resolvePath === 'function' ? await WriteBoundaryHooks.resolvePath(target, ctx) : path.resolve(target); } catch { continue; }
     const g = await guardFileToolPath(p, ctx, { tool: toolName, write: true });
@@ -1691,6 +1693,9 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
 function isDesktopComponentTool(bridgedName, config) {
   const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
   return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
+}
+function hasDesktopMcpServer(servers) {
+  return Object.entries(servers || {}).some(([id, entry]) => id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry));
 }
 // v2.7 (workspace permissions): exec gate. A configured workspace with execute === false denies the exec-tier
 // command/shell tools (powershell_run / script_run / shell_*) when their effective cwd resolves inside it.
@@ -2126,7 +2131,12 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-      cut(file.transcript, file.transcriptChars);
+      let whole = '';
+      if (file.path && file.transcriptBytes) try {
+        const name = transcriptFileOf(file), stat = fs.statSync(name);
+        if (stat.isFile() && stat.size === file.transcriptBytes) whole = '; the whole of it is in the file ' + name;
+      } catch { /* only the preview is available */ }
+      cut(file.transcript, file.transcriptChars, whole);
     } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
