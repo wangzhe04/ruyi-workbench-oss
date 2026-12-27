@@ -248,7 +248,7 @@ function renderAsk(host,ctx,item,memory) {
   seconds.name='askSeconds';
   seconds.placeholder=text('ask.anyLength');
   seconds.oninput=()=>{ memory.askSeconds=seconds.value; };
-  for (const key of examples) ideas.append(button(text('ask.example.'+key),()=>{ box.value=memory.ask=text('ask.example.'+key); go.disabled=false; box.focus(); }));
+  for (const key of examples) ideas.append(button(text('ask.example.'+key),()=>{ box.value=memory.ask=text('ask.example.'+key); go.disabled=false; box.dispatchEvent(new Event('input',{bubbles:true})); box.focus(); }));
   const go=button(text('ask.go'),null,'primary');
   go.type='submit';
   go.disabled=!box.value.trim();
@@ -381,9 +381,9 @@ function renderSingle(host,ctx,item,memory) {
   const sample=button(text('briefExample'),()=>{
     if (json.value.trim()) return;
     json.value=JSON.stringify(exampleFor(purpose.value,seconds.checkValidity()?seconds.valueAsNumber:2),null,2);
-    changed();
+    json.dispatchEvent(new Event('input',{bubbles:true}));
   });
-  const clear=button(text('briefClear'),()=>{ json.value=''; changed(); });
+  const clear=button(text('briefClear'),()=>{ json.value=''; json.dispatchEvent(new Event('input',{bubbles:true})); });
   edit.append(sample,clear);
   advanced.panel.append(referenceLabel,referenceInfo,kinds,directionGrid,note(text('directionInput')),
     toggle(text('briefConstrained'),'constrained',values.constrained===true),

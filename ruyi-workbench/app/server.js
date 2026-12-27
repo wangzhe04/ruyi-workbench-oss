@@ -13724,25 +13724,9 @@ function sessionMessageStampLine(message) {
   const line = JSON.stringify(message);
   return line === undefined ? 'null' : line; // 与数组元素的序列化同口径(undefined/函数在数组里写成 null)
 }
-// 整份 messages 的戳;不可序列化 → null(调用方不发戳,下次自然走全量)。
-function sessionMessagesStamp(messages) {
-  const list = Array.isArray(messages) ? messages : [];
-  try {
-    const hash = crypto.createHash('sha1');
-    for (const message of list) hash.update(sessionMessageStampLine(message) + '\n');
-    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
-  } catch { return null; }
-}
 // 增量取的判定。fromRaw / stampRaw 是查询串原样;任何一处不成立(不是非负整数、N 超出现有条数、戳的版本或条数
 // 对不上、前 N 条的哈希对不上、有条目不可序列化)都返回 null = 调用方回全量。成立时返回尾巴与新整份的戳
 // (同一趟哈希接着算下去,不再多走一遍)。
-// perf:第四参 body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
-// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
-// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
-// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
-// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
-// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
-// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
 function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const list = Array.isArray(messages) ? messages : [];
   const text = String(fromRaw == null ? '' : fromRaw);
@@ -13750,9 +13734,21 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
   const from = Number(text);
   const claimed = String(stampRaw == null ? '' : stampRaw);
   if (from > list.length || !claimed.startsWith(`${SESSION_MESSAGES_STAMP_VERSION}.${from}.`)) return null;
+  const stamp = sessionMessagesStamp(list, body, { from, claimed });
+  return stamp && { from, count: list.length, tail: list.slice(from), stamp };
+}
+// 整份 messages 的戳。不可序列化或前缀不符 → null。
+// perf:body(可选)只由 loadSession 的 omitProviderHistory 视图给出(sessionOmittedProviderHistory(s).body):
+// 盘上 messages 正文的原始字节 buf + 行尾偏移 lineEndBytes + 行数 count,并且装载时已经证明了两件事 ——
+// ① messages[0..count) 就是这 count 行逐行 JSON.parse 的结果、装载没有改过它们(normalize/惰性清理一旦要改,
+// 那个视图整个让位给完整装载);② 每一行都是 JSON.stringify 的原样输出(canonical,见 sessionBodyState 头注)。
+// 于是「JSON(m[i]) + '\n'」逐字节就是盘上第 i 行加换行,前缀戳直接对字节取 sha1,不再逐条 stringify + 转 utf8
+// (2000 条 / 15 MB:≈ 45 ms → ≈ 9 ms)。count 之后的条目(装载时合并进来的后台任务回执)照旧逐条序列化。
+// 两条路算出的是同一个 sha1 输入,结果逐字节相同(unit/session-body-line-cache 在形状表上逐格比对)。
+function sessionMessagesStamp(messages, body = null, prefix = null) {
+  const list = Array.isArray(messages) ? messages : [];
   const disk = body && Buffer.isBuffer(body.buf) && Array.isArray(body.lineEndBytes)
-    && Number.isInteger(body.count) && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
-  if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+    && Number.isInteger(body.count) && body.count >= 0 && body.count <= list.length && body.lineEndBytes.length >= body.count ? body : null;
   try {
     const hash = crypto.createHash('sha1');
     const byteEnd = k => (k > 0 ? disk.lineEndBytes[k - 1] : 0);
@@ -13764,10 +13760,13 @@ function sessionMessagesDelta(messages, fromRaw, stampRaw, body = null) {
       }
       for (let i = a; i < b; i++) hash.update(sessionMessageStampLine(list[i]) + '\n');
     };
-    feed(0, from);
-    if (`${SESSION_MESSAGES_STAMP_VERSION}.${from}.${hash.copy().digest('hex')}` !== claimed) return null;
-    feed(from, list.length);
-    return { from, count: list.length, tail: list.slice(from), stamp: `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}` };
+    if (prefix) {
+      if (disk) sessionBodyPerfStats.deltaStampFromBytes++; else sessionBodyPerfStats.deltaStampSerialized++;
+      feed(0, prefix.from);
+      if (`${SESSION_MESSAGES_STAMP_VERSION}.${prefix.from}.${hash.copy().digest('hex')}` !== prefix.claimed) return null;
+    }
+    feed(prefix?.from ?? 0, list.length);
+    return `${SESSION_MESSAGES_STAMP_VERSION}.${list.length}.${hash.digest('hex')}`;
   } catch { return null; }
 }
 // 进程内「已落盘正文」状态:id → { msg: 记录, prov: 记录, bodiesOk }。
@@ -13865,13 +13864,13 @@ function evictSessionBodyStateOverflow(keep) {
   }
 }
 // 写链内按提交计数重建记录。历史不完整时仍保留已核对的消息以识别旧副本，历史修复交给 loadSession。
-async function recoverSessionBodyState(id, bp) {
+async function recoverSessionBodyState(id, bp, incomingCount) {
   const cached = sessionBodyState.get(id);
   if (cached?.bodiesOk && cached.msg.stamp && cached.prov.stamp) {
     const [msg, prov] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
     if (msg === cached.msg.stamp && prov === cached.prov.stamp) return cached;
   }
-  const head = await readSessionHeadResilient(id);
+  const head = safeJsonParse(await readForUpdate(sessionPath(id), () => readSessionHeadText(id)), null);
   const msg = await readSessionBodyFile(bp.messages);
   const prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), head?.providerHistoryCount);
   if (msg?.locked || prov?.locked) WorkDataStore.refuseSealed();
@@ -13879,7 +13878,10 @@ async function recoverSessionBodyState(id, bp) {
   if (head?.storageVersion !== SESSION_STORAGE_VERSION) return null;
   const whole = (body, count) => body && !body.corrupt && !body.unreadable && !body.locked && body.tornAt == null
     && Number.isInteger(count) && body.entries.length === count;
-  if (!whole(msg, head.messageCount)) return null;
+  if (!whole(msg, head.messageCount)) {
+    if (incomingCount < head.messageCount) throw storageFailure('storage.read_failed', bp.messages);
+    return null;
+  }
   if (!whole(prov, head.providerHistoryCount)) return { msg: sessionBodyRecordFromRead(msg, null), prov: null, bodiesOk: false };
   const state = {
     msg: sessionBodyRecordFromRead(msg, null),
@@ -14098,7 +14100,7 @@ function isStrictSessionBodyPrefix(entries, record) {
 // saveSession 写链内调用（见调用点注释）。只在消息是严格前缀时动手；providerHistory 只在它也是严格前缀
 // 时一并补齐 —— 它会被合法地缩短（被停止的回合弹掉悬空的 user 行、压缩），消息更短才是
 // 「这是一份旧副本」的证据。就地往调用方的数组里补，返回 true 表示补过（头计数要重算）。
-// 补齐前核对两份正文，读不到或已变化就停止，避免用旧副本重写或留下只补了一半的副本。
+// 两份都读完、逐行核对后才改数组。只补了一份就失败，重试时会认不出旧副本。
 async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) {
   const msgRec = state.msg, provRec = state.prov;
   if (!provRec && messages.length < msgRec.count) throw storageFailure('storage.read_failed', bp.provider);
@@ -14112,8 +14114,8 @@ async function rebaseStaleSessionBody(id, bp, state, messages, providerHistory) 
   };
   const newer = await tail(bp.messages, msgRec, messages.length);
   const history = isStrictSessionBodyPrefix(providerHistory, provRec) ? await tail(bp.provider, provRec, providerHistory.length) : [];
-  messages.push(...newer);
-  if (history.length) providerHistory.push(...history);
+  for (const row of newer) messages.push(row);
+  for (const row of history) providerHistory.push(row);
   logEvent({ kind: 'session_stale_copy_rebased', sessionId: id, addedMessages: newer.length, addedProvider: history.length });
   return true;
 }
@@ -14614,6 +14616,7 @@ async function sessionDiskIdsExpectedInIndex(diskIds, indexIds) {
   return out;
 }
 
+let sessionIndexRebuild = null;
 // List sessions for the sidebar (7 meta fields each). FAST PATH: a valid index whose id-set matches the
 // session files on disk exactly. FALLBACK: scan every real session file (source of truth) and rebuild the index.
 async function listSessions() {
@@ -14655,10 +14658,23 @@ async function listSessions() {
     }
   }
   // Index missing / corrupt / drifted from disk → authoritative scan of the real files, then rebuild the index.
+  const generation = sessionIndexInvalidationSeq;
+  let scan = sessionIndexRebuild;
+  if (!scan || scan.generation !== generation || scan.seq !== sessionIndexWriteSeq
+    || scan.all.length !== all.length || !all.every((name, i) => scan.all[i] === name)) {
+    scan = sessionIndexRebuild = { generation, seq: sessionIndexWriteSeq, all, result: rebuildSessionIndex(all, files, generation) };
+  }
+  try {
+    const rebuilt = await scan.result;
+    return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
+  } finally { if (sessionIndexRebuild === scan) sessionIndexRebuild = null; }
+}
+
+async function rebuildSessionIndex(all, files, generation) {
+  const names = new Set(all);
   const scanSeq = sessionIndexWriteSeq;   // 128f-⑧:开扫之后排进来的写,写回时要叠上去(见 sessionIndexWriteSeq 头注)
   sessionIndexRebuildsActive += 1;
-  const sessions = [];
-  let rebuilt = sessions;
+  const byId = new Map();
   const badSeen = new Set();   // 这一趟确定性判坏的 id(扫完用它换掉已知坏头表里对应的条目)
   const sealed = sealedFilesIn('sessions');
   try {
@@ -14674,8 +14690,8 @@ async function listSessions() {
       }
       let item = parseSessionHeadForIndex(raw, fileId);
       // 头坏了,而说过的话(或 2.x 的完整旧文件)还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
-      const words = all.includes(fileId + '.messages.ndjson');
-      if (!item && all.includes(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
+      const words = names.has(fileId + '.messages.ndjson');
+      if (!item && names.has(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
       // 这一刻接不回来(被别的程序占着、磁盘满):照上次的那一行列着,标题、文件夹和档位才不会在下次启动前丢掉。点开时再接。
       if (!item && words && await fsp.stat(sessionPath(fileId)).then(() => true, () => false)) item = await sessionLastKnownRow(fileId);
       // 更早那次启动留下的档位也许过时了。这一行要写进新的列表,到那里就看不出它旧了:宽的档位在这里就收回到「每一步都问」。
@@ -14683,28 +14699,31 @@ async function listSessions() {
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
-      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak') && !all.includes(fileId + '.messages.ndjson')) await noteSessionIndexBadHead(fileId); continue; }
-      sessions.push(meta);
+      if (!meta) { badSeen.add(fileId); if (!names.has(file + '.v1bak') && !words) await noteSessionIndexBadHead(fileId); continue; }
+      byId.set(String(meta.id), meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
-    sessionIndexLastKnown = new Map();   // 每一行都已经在新索引里了
-    await withSessionIndexLock(() => {
-      const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
+    const applyWrites = () => {
       for (const [id, write] of sessionIndexLatestWrite) {
         if (!write || write.seq <= scanSeq) continue;
         if (write.val === SESSION_TOMBSTONE) byId.delete(id); else byId.set(id, write.val);
       }
-      rebuilt = [...byId.values()];
-      return writeSessionIndex(rebuilt);
+    };
+    await withSessionIndexLock(async () => {
+      if (generation !== sessionIndexInvalidationSeq) return;
+      applyWrites();
+      await writeSessionIndex([...byId.values()]);
+      sessionIndexLastKnown = new Map();
     }).catch(() => {}); // best-effort rebuild
+    applyWrites(); // A rename or deletion can commit while the index file is being replaced.
+    return [...byId.values()];
   } finally {
     sessionIndexRebuildsActive -= 1;
     if (sessionIndexRebuildsActive === 0) sessionIndexLatestWrite.clear();
   }
-  return sortSessionMetas(rebuilt.map(sessionMeta).filter(meta => !sessionMetaIsSteward(meta))); // 116f: 同上,只滤返回值
 }
 
 // 计划条(session.todos)的指纹:管家「没做完就续」只认【这一回合里动过的】计划(13p stewardContinueUnfinishedGate)——
@@ -17605,7 +17624,8 @@ async function saveSession(session, opts) {
       await ensureSessionV1Backup(id);
       session.__v1bakPending = false;
     }
-    const state = await recoverSessionBodyState(id, bp);
+    const canShrink = rewindBump || opts?.shrinkBody || Number.isInteger(opts?.ifUnwrittenSince);
+    const state = await recoverSessionBodyState(id, bp, canShrink ? Infinity : messages.length);
     // 旧副本补齐：调用方手里的消息是盘上正文的【严格前缀】（更短、逐行相同）= 它装载之后别的写者又追加过，
     // 它自己并没有删消息（有意删的只有撤回 rewindBump 与管家归档 opts.shrinkBody）。以前这里走慢路径，用旧数组
     // 整份重写 —— 别人刚追加的消息全丢。现在先把盘上多出来的尾巴补进它的数组再写：两边的改动都留下。
@@ -38817,7 +38837,7 @@ const HyperLinkFiles=(()=>{
     png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',
     txt:'text/plain; charset=utf-8',srt:'text/plain; charset=utf-8',vtt:'text/vtt; charset=utf-8',json:'application/json'};
   const extension=name=>(/\.([a-z0-9]{1,8})$/i.exec(name)||[])[1]?.toLowerCase()||'';
-  const mimeOf=name=>types[extension(name)]||'application/octet-stream';
+  const mimeOf=(name,kind)=>kind==='audio' && extension(name)==='webm'?'audio/webm':types[extension(name)]||'application/octet-stream';
   const playable=name=>/^(?:video|audio|image)\//.test(mimeOf(name));
 
   // A small JSON file below a folder. Advisory only: it can retire a spinner but never create a verified result.
@@ -45458,7 +45478,8 @@ Object.assign(RuyiHyperLink, (() => {
         const {row,a}=found, module=of(row.profile), target=module.soundOf?.(row,a)||a;
         const at=await placeOf(open,row,a,ctx,true);
         if (!at) return problem('file_missing','The file of this reference is gone, was changed or lies outside this project.',{ref,sha256:target.sha256});
-        return {ok:true,schema,ref,profile:row.profile,kind:kindOf(module,target),type:target.type,mime:HyperLinkFiles.mimeOf(at.file),bytes:at.st.size,
+        const kind=kindOf(module,target);
+        return {ok:true,schema,ref,profile:row.profile,kind,type:target.type,mime:HyperLinkFiles.mimeOf(at.file,kind),bytes:at.st.size,
           sha256:target.sha256,name:path.basename(at.file),path:at.file};
       }
       async function inspectTrack(prefix) {
@@ -45757,7 +45778,7 @@ Object.assign(RuyiHyperLink, (() => {
       const current=await lookup(saved.run);
       if (!delivered(current) || current.digest!==saved.digest) return null;
     }
-    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
+    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file,kindOf(module,target));
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
@@ -92173,7 +92194,7 @@ const FileVisualIo = (() => {
     if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
     return '';
   }
-  async function readBounded(p, cap) {
+  async function readBounded(p, cap, stableSize = false) {
     const fh = await io.open(p, 'r');
     try {
       const st = await fh.stat();
@@ -92183,6 +92204,7 @@ const FileVisualIo = (() => {
       let n = 0;
       while (n < buf.length) { const r = await fh.read(buf, n, buf.length - n, n); if (!r.bytesRead) break; n += r.bytesRead; }
       if (n > cap) throw Object.assign(new Error(`file exceeds ${cap} bytes`), { code: 'file_too_large' });
+      if (stableSize && (n !== st.size || (await fh.stat()).size !== n)) throw Object.assign(new Error('file changed during read'), { code: 'file_changed' });
       return buf.subarray(0, n);
     } finally { await fh.close(); }
   }
@@ -92451,7 +92473,7 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, readBounded, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();
 
 // Local media diagnostics and parse-only source checks. No desktop or network I/O.
@@ -98113,15 +98135,16 @@ const CODE_TOOL_HANDLERS = {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
       }
       let audio = null;
-      try { audio = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
+      try { audio = await privacyLocalIo(p, false, () => FileVisualIo.readBounded(p, ASR_MAX_BODY_BYTES, true)); }
       catch (e) {
+        if (e?.code === 'file_too_large') return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
+        if (e?.code === 'file_changed') return { ok: false, code: e.code, error: e.message, path: p };
         if (e && e.code === 'ENOENT') return { ok: false, error: '文件不存在', path: p, hint: '文件不存在;先用 glob 或 file_list 确认路径' };
         // 2026-10 走查(R2):路径是个目录(叫 x.wav 的文件夹)/ 被占用 / 无权限 —— 修前是裸 EISDIR 异常。
         const f = fileToolFsFailure(e, p); if (f) return f;
         throw e;
       }
       if (!audio.length) return { ok: false, error: '空音频文件', path: p };
-      if (audio.length > ASR_MAX_BODY_BYTES) return { ok: false, error: '音频超过 25 MB 上限', path: p, maxBytes: ASR_MAX_BODY_BYTES };
       const config = await readConfig();
       const resolved = resolveAsrProvider(config);
       if (resolved.failure) return { ok: false, error: resolved.failure.message, code: resolved.failure.code };
@@ -106104,8 +106127,8 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/migrate {id, fromKey, cwd} —— 迁移一条项目记忆到当前 cwd 的项目组。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/migrate') {   // 对抗轮 P3: 放行删除约定穿透
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
-    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
+    if (!allowed || moved) return send(res, allowed ? memoryFolderMoved() : json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // the question named the project it goes to
     const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
     return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
@@ -109300,7 +109323,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
-    withLiveChoices({ id }),
+    withLiveChoices({ id }), sessionTitleOverrides.get(id),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -109583,14 +109606,18 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
+      // 抽屉保留的正文只在盘面、覆盖项和收尾状态都没变时可复用。隐私显示不能复用。
+      const transcriptTag = stamp => stamp && !displayPrivate ? sessionEnvelopeEtag(id, stamp, null, null, null, true) : null;
       // perf(前端长会话):?view=live —— 经典壳看「别处起的回合」时每条 thread.live 推送(约 1 次/秒)来一发,只读信封上的在跑部分
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && askedView === 'live') {
-        const liveParts = sessionEnvelopeLiveParts(id);
-        const head = liveParts.live ? await readSessionHeadResilient(id) : null;
-        if (head && typeof head === 'object') {
+      const known = askedView === 'transcript' && !deltaKey && !displayPrivate && deltaQuery?.get('transcriptStamp');
+      if (sinceRaw == null && (askedView === 'live' || known)) {
+        const head = sessionEnvelopeLiveParts(id).live ? await readSessionHeadResilient(id) : null;
+        const matches = !known || head && known === transcriptTag(await sessionEnvelopeStamp(id));
+        const liveParts = sessionEnvelopeLiveParts(id); // The turn can finish during either read.
+        if (liveParts.live && matches && head && typeof head === 'object') {
           MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
@@ -109618,10 +109645,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
-      if (envelopeStamp && !displayPrivate) {
-        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
-        if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
-      }
+      const transcriptStamp = transcriptView && preLive.live && transcriptTag(envelopeStamp);
+      const preEtag = envelopeStamp && !displayPrivate && sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
+      if (preEtag && pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
@@ -109646,8 +109672,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const liveParts = sessionEnvelopeLiveParts(id);
       const { live, liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
-      const envelopeHeaders = displayPrivate ? { 'cache-control': 'no-store' }
-        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView), 'cache-control': 'no-store' } : {};
+      // A choice can change while the transcript loads. Never label the old answer with the new choice.
+      const envelopeHeaders = { 'cache-control': 'no-store' };
+      if (preEtag && preEtag === sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView)) envelopeHeaders.etag = preEtag;
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -109696,7 +109723,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
       return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
-        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+        ...(live && transcriptStamp ? { transcriptStamp } : {}),
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
@@ -111149,14 +111177,15 @@ function pendingInterventionRefs(index, onlySession) {
 }
 // 一条待决的对外形状(字段与次序与修前逐字相同);实时字段每次现算。
 function pendingInterventionItem(slice, iv) {
-  const sessionId = slice.sessionId;
+  const sessionId = slice.sessionId, permission = iv.type === 'permission' ? pendingPermissions.get(String(iv.id)) : null;
   return {
     id: iv.id, type: iv.type || '', sessionId, missionId: slice.missionId || sessionId,
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
+    ...(permission?.canPersist === false ? { canPersist: false } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
@@ -111166,7 +111195,7 @@ function pendingInterventionItem(slice, iv) {
     replanSummary: iv.type === 'replan' ? String(iv.summary || '') : '',
     replanTriggerType: iv.type === 'replan' ? String(iv.triggerType || '') : '',
     replanNodeId: iv.type === 'replan' ? String(iv.nodeId || '') : '',
-    deliverable: iv.type === 'permission' ? pendingPermissions.has(String(iv.id))
+    deliverable: iv.type === 'permission' ? Boolean(permission)
       : iv.type === 'question' ? pendingQuestions.has(String(iv.id))
         : iv.type === 'plan' ? pendingPlans.has(String(iv.id))
           : iv.type === 'pool' ? activeAgentRuns.has(String(iv.runId || ''))
@@ -111174,8 +111203,7 @@ function pendingInterventionItem(slice, iv) {
     live: activeChildren.has(sessionId), // 决策可送达性提示:活回合在,决策才能立刻被消费
     // 135(工作台「等你处理」队列的倒计时):内存登记簿里的截止时刻(ms)。权限的超时即自动拒绝、
     // 存档暂停会把它延长,提问靠心跳续期 —— 都只有这张登记簿知道真值,前端不自己猜。取不到为 0。
-    deadlineAt: Math.max(0, Number((iv.type === 'permission' ? pendingPermissions.get(String(iv.id))
-      : iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : null)?.deadlineAt) || 0),
+    deadlineAt: Math.max(0, Number((iv.type === 'question' ? pendingQuestions.get(String(iv.id)) : permission)?.deadlineAt) || 0),
   };
 }
 
@@ -114754,7 +114782,10 @@ function stewardMemoryScopeLabel(scope, config) {
   // 常用文件夹那张表的字段叫 path(修前找的是 cwd,永远对不上,屏上只剩 8 位编号)。先找记下它的那个文件夹,再找同一个项目的别的文件夹。
   const folders = rows.map(row => (typeof row === 'string' ? row : String((row && (row.path || row.cwd)) || ''))).filter(Boolean);
   const cwd = folders.find(folder => stewardMemoryScopeOf(folder) === normalized) || folders.find(folder => stewardMemoryScopeMatches({ scope: normalized }, stewardMemoryScopeOf(folder)));
-  if (cwd) return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
+  // 人给项目起过名字(记忆页「给项目改名」),就用那个名字,别处看到的也是它。
+  const folder = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() || cwd : '', given = memoryFolderRows().get(memoryProjectOfKey(normalized.slice(STEWARD_SCOPE_PROJECT_PREFIX.length)))?.name || '';
+  if (given && given !== folder) return `,只在「${stewardSanitizeText(given)}」${folder ? `(文件夹「${stewardSanitizeText(folder)}」)` : ''}里成立`;
+  if (folder) return `,只在「${stewardSanitizeText(folder)}」里成立`;
   return `,只在某个项目里成立(${normalized.slice('project:'.length, 'project:'.length + 8)})`;
 }
 
@@ -125719,7 +125750,7 @@ function sayRefusedAs({ error, reason, params }) {
 //                                       -> moved, left (held by another program), sealed (cannot be read); both follow by themselves
 //        separate  { take }             this folder gets a project of its own; take: with the notes that were written down here
 //        keep | fresh                   a new folder stands at the old address (or the slip is damaged): go on with the notes | begin with none
-//        rename    { name, project? }   delete { project?, expect }   dismiss (do not ask again here)
+//        rename    { name, project? }   delete { project?, expect, keepProject? (its name and folders stay) }   dismiss (do not ask again here)
 //
 // A crash in the middle of moving: the slip (06da folder.json) is written first and says where everything belongs. As long as a note still
 // lies in the old group the next look at the project moves it on (MemoryFolderHooks.sweep). The same brings in what 3.3 wrote there after
@@ -125911,11 +125942,11 @@ async function listMemoryProjects() {
   const out = (await Promise.all(keys.map(async key => {
     const notes = await memoryNotesOf(key).catch(() => []), row = memoryFolderRows().get(key) || {};
     const unread = (await memoryNoteIds(key)).length - notes.length + (await memoryNotesOnTheWay(key)).length;   // there, but in no list
-    const folders = await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }));   // no disk is asked here: this runs at every change of thread
-    if (!notes.length && !(unread > 0) && (!row.name || row.virtual)) return null;
+    const folders = (await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }))).filter(Boolean);   // no disk is asked here: this runs at every change of thread
+    if (!notes.length && !(unread > 0) && ((!row.name && folders.length < 2) || (row.virtual && !folders.length))) return null;
     // Named after its own folder; if that one has left, after one that is still there.
-    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders.find(Boolean)?.path || await memoryGroupPath(key) || '';
-    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders: folders.filter(Boolean),
+    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders[0]?.path || await memoryGroupPath(key) || '';
+    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders,
       lastUsedAt: notes.reduce((last, note) => (note.updatedAt > last ? note.updatedAt : last), used.get(key) || '') };
   }))).filter(Boolean);
   // Two projects of the same name are told apart by the folder above, everywhere.
@@ -126054,27 +126085,36 @@ const memoryFolderActions = {
     const { moved, stay, left, sealed } = body.take === true ? await takeMemoryNotesBack(folder, key) : { moved: [], stay: 0, left: 0 };
     return { ok: true, moved: moved.length, stay, left, ...(sealed ? { sealed } : {}) };
   },
-  async rename({ key, target, body }) {
+  async rename({ cwd, folder, key, target, body }) {
     const name = fmVal(body.name).slice(0, MEMORY_PROJECT_NAME_MAX), project = body.project ? target : key;
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     if (!name) return memoryFolderRefusal('request.field_required', 'name is required', { field: 'name' });
-    await updateMemoryFolder(project, row => { row.name = name; });
+    await updateMemoryFolder(project, row => {
+      row.name = name;
+      if (project === folder && !row.path) row.path = path.resolve(cwd);
+    });
     return { ok: true };
   },
   async delete({ key, target, body }) {
     const project = body.project ? target : key;
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const groups = [...new Set([project, ...[...memoryFolderRows().keys()].filter(own => memoryProjectOfGroup(own) === project)])];
-    const count = (await Promise.all(groups.map(memoryNoteIds))).flat().length;   // everything that goes: also what cannot be read (unread in the list)
+    const notes = await Promise.all(groups.map(memoryNoteIds)), count = notes.flat().length;   // includes unread notes
     if (body.expect !== count) return { ...memoryFolderRefusal('memory.project_changed', 'the number of notes has changed; look again before deleting', { count }), conflict: true };
     await MemoryFolderHooks.forgetStewardProject?.(own => memoryProjectOfKey(own) === project);
     let left = 0;
-    for (const group of groups) {
-      for (const id of await memoryNoteIds(group)) if (!await unlinkMemoryNote(group, id)) left++;
+    for (const [index, group] of groups.entries()) {
+      for (const id of notes[index]) if (!await unlinkMemoryNote(group, id)) left++;
       if (!left) await removeMemoryRelationFile(group);
     }
     if (left) return { ...memoryFolderRefusal('memory.project_partly_deleted', 'some notes are held by another program', { left }), unlinkFailed: true };
     await mutateMemoryUsageState(entries => { let changed = false; for (const name of Object.keys(entries)) if (groups.some(group => name.startsWith('project:' + group + ':'))) changed = delete entries[name]; return changed; });
+    if (body.keepProject === true) {
+      for (const group of groups) if (memoryFolderRows().get(group)?.late) await updateMemoryFolder(group, row => { row.late = 0; });
+      // Emptied is not new: the line above the input box does not say so, and the folder does not go over to the notes of another checkout by itself.
+      for (const own of memoryProjectFolders(project)) if (!memoryFolderRows().get(own)?.damaged) await updateMemoryFolder(own, row => { row.apart = true; });
+      return { ok: true, deleted: count };
+    }
     // The folders begin anew, each for itself. One that only turned away from its old group (use) keeps its own empty one.
     for (const group of groups) if (memoryFolderRows().has(group)) await updateMemoryFolder(group, row => { Object.assign(row, { into: '', name: row.virtual ? row.name : '', renamed: undefined, late: 0, auto: false, from: '', rest: undefined }); });
     return { ok: true, deleted: count };
@@ -126088,6 +126128,7 @@ async function changeMemoryFolder(cwd, body) {
   try {
     return await withMemoryFolders(async () => {
       const folder = projectKeyForCwd(cwd), key = memoryProjectOfKey(folder), wanted = String(body.project || '');
+      if (body.projectKey && body.projectKey !== key) return { ...memoryFolderRefusal('memory.folder_moved', 'this folder now uses another project'), conflict: true };
       const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfGroup(wanted) : '';
       const result = await memoryFolderActions[action]({ cwd, folder, key, target, body });
       logEvent({ kind: 'memory_folder', action, ok: result.ok, code: result.errorCode, moved: result.moved, deleted: result.deleted });
@@ -134624,7 +134665,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    // stricterAnswer can ask under a native name. Its folder boundary still applies, but the bridge ignores toolAllowRules.
+    const alwaysAsk = writeTarget.alwaysAsk || bridgeTier === 'edit' && await nativeWriteAlwaysAsks(body.toolName, body.input, { session: reg.session, config, workingDir: reg.session?.cwd });
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
@@ -134638,7 +134681,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.
@@ -136474,7 +136517,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;
       };
       check();await show(literal,cap,'words');
-      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(listed,hints,'some');
+      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil)&&(!options.previewHints||options.previewHints(cut,literal.map(part=>part.sid))))await show(listed,hints,'some');
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),rereading=new Set();
       const coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse,observed:observedManifests,manifests,mutation,pendingIds,rereading,unread:new Set(ordered.slice(cut))});check();
       for(const verify of sourceChecks)if(!await verify())throw fail('source_changed');
@@ -137178,7 +137221,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     async function searchOnce(query,limit,check,deadline,timeout,options) {
       const token=local.getStore(),cap=current(token),q=String(query||'').trim();cap.query=q;cap.headEvidence=null;cap.codeHints=[];
       if(q.length>256)throw fail('query_invalid');
-      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true,quick=options.quick===true&&cap.threadSearch;
+      const enabled=cap.config.sessionSearchIndexV1!==false,paused=cap.config.sessionSearchIndexPausedV1===true;
+      let quick=options.quick===true&&cap.threadSearch;
       if(q.length<2)return{ok:true,query:q,results:[],indexed:0,scope:scope(enabled),reason:'query_too_short'};
       check();
       // 151 阶段 4A(150 S6/S7):线程搜索不在请求里建索引 —— 只 kick 后台调度器,这一发只付词法的成本。
@@ -137192,6 +137236,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       try{
         // A scope that names its conversations is asked for just these; it does not go on from anywhere.
         const listedOnly=!!cap.restingCatalog,metas=(await metadata(check,timeout)).sort(newestFirst),scopePart=partFrom(metas,listedOnly?'':options.from),order=scopePart.order.map(meta=>meta.id),rank=new Map(order.map((id,n)=>[id,n]));
+        const preview=quick&&cap.kind==='ui'&&!listedOnly;
         const asked=SearchWords.plan(q,typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:undefined),heads=new Map(metas.map(meta=>[meta.id,headMatch(asked,meta,!enabled)]));
         const ceiling=Math.min(50,Math.max(1,Math.floor(Number(limit)||20))),asks=cap.threadSearch&&!asked.codes.length&&SearchWords.wholeQuestion(q);
         // A question about a code: its hints from messages and those from names and summaries are put in order together.
@@ -137205,7 +137250,9 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           // Whatever has been found by then is shown: the last part of the time belongs to proving and sending it. In the end every
           // source is looked at once more, which takes about as long as the opening did.
           const opening=cap.together?cap.opening??=Date.now()-cap.startedAt:Date.now()-cap.startedAt,whole=deadline-cap.startedAt,reserve=Math.min(whole*0.5,Math.max(Math.min(4000,whole*0.3),opening*2)),scanUntil=deadline-reserve;
-          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick?0:10,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
+          // A page that continues from a cursor must have its own partial-word hints, including matches in titles.
+          const previewHints=preview?(cut,ids)=>cut<order.length||new Set([...ids,...order.filter(id=>heads.get(id).literal)]).size>=10:null;
+          const ask=async(until=scanUntil)=>{await acquire();return index.search(q,token,ceiling,{check,timeout,order,scanUntil:until,proveUntil:Math.max(deadline-reserve*0.6,until),scanned:check.scanned,hints:quick&&!preview?0:10,previewHints,pick,skipTurn:options.skipTurn,lexicalOnly:quick,also:cap.together});};
           const asking=Date.now();found=await ask();const took=Date.now()-asking;
           const pending=found.coverage.pendingSessions;
           // The first search of a scope has waited for them already, and holds the index still until the answer is out.
@@ -137240,6 +137287,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         };
         const results=[];for(const item of listed){const row=rows.get(item.id)?.row||await headRow(item.id,'words');if(row)results.push(row);else literal.delete(item.id);}
         if(pick&&!found)pick({some:[],reached:part});
+        if(preview&&(end<order.length||coverage.complete&&literal.size>=10))quick=false;
+        if(quick)some.length=0;
         if(!quick&&literal.size<10){const texts=codeOrder?some.splice(0):some;for(const id of codeOrder||part){if(some.length>=10)break;if(literal.has(id)||some.some(row=>row.id===id))continue;const row=texts.find(row=>row.id===id)||(heads.get(id).some?await headRow(id,'some'):null);if(row)some.push(row);}}
         let changed=0,indexState=null;if(found){indexState=index.mutationState();changed=(await index.revalidate(found,token,{check,timeout})).changed;}
         await prove(cap);   // proved: from here on it goes out, even if that took a little longer
