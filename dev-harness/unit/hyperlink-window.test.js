@@ -370,3 +370,78 @@ test('oversized video points to Show in folder and preview-only limits still sug
   assert.ok(sound.textContent.includes(t('hl.file.big')));
   sound.remove();
 });
+
+test('an idea chosen by a button, the example and clear count as written', async () => {
+  try {
+    // An idea chosen by a button.
+    const idea = t('hl.ask.example.chair'), box = await planning();
+    page.button(idea).click();
+    assert.equal(box.value, idea);
+    page.lens('steward');
+    page.lens('workbench');
+    assert.equal((await planning()).value, idea);
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null, 'discarding the brief clears it');
+
+    // The example in the detailed plan.
+    const openPlan = async single => {
+      frame = openWindow({});
+      (await until(() => document.querySelector('[data-section=brief]'))).click();
+      await until(() => document.querySelector('.hl-brief'));
+      if (single) {
+        document.querySelector('[data-mode=single]').click();
+        await until(() => document.querySelector('textarea[name=constraints]'));
+      }
+      return document.querySelector('textarea[name=constraints]');
+    };
+    let json = await openPlan(true);
+    page.button(t('hl.briefExample')).click();
+    const sample = json.value;
+    assert.ok(sample.length > 0);
+    page.lens('steward');
+    page.lens('workbench');
+    json = await openPlan(false);
+    assert.ok(json, 'the detailed plan is kept after a view switch');
+    assert.equal(json.value, sample);
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null);
+
+    // Clear, on a value that did not itself count as written.
+    json = await openPlan(true);
+    json.value = '{"scene":[]}';
+    json.closest('form').dispatchEvent(new page.Event('input'));
+    assert.equal(page.button(t('hl.briefClear')).disabled, false);
+    page.button(t('hl.briefClear')).click();
+    assert.equal(json.value, '');
+    page.lens('steward');
+    page.lens('workbench');
+    json = await openPlan(false);
+    assert.ok(json, 'clear counts as written and keeps the detailed plan');
+    assert.equal(json.value, '');
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null);
+
+    // A timing key added by a button.
+    json = await openPlan(true);
+    const form = json.closest('form'), mode = form.querySelector('[data-time=mode]');
+    mode.value = 'keys';
+    form.dispatchEvent(new page.Event('input'));
+    assert.equal(form.querySelector('.hl-map-keys input').disabled, false);
+    page.button(t('hl.mapAdd')).click();
+    assert.equal(form.querySelectorAll('.hl-map-keys li').length, 2);
+    page.lens('steward');
+    page.lens('workbench');
+    json = await openPlan(false);
+    assert.ok(json, 'a key added by a button counts as written');
+    assert.equal(document.querySelector('[data-time=mode]').value, 'keys');
+    assert.equal(document.querySelectorAll('.hl-map-keys li').length, 2);
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null);
+  } finally {
+    if (frame) { frame.unsaved = false; frame.close(); }
+  }
+});
