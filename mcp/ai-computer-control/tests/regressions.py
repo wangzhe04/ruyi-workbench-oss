@@ -488,8 +488,8 @@ class Regression(unittest.TestCase):
         from openpyxl import Workbook
         p = self.root / "sheets.xlsx"
         wb = Workbook()
-        wb.active["B1"] = "主" * 50000
-        wb.create_sheet("Notes")["B1"] = "中" * 50000
+        wb.active["B1"] = "主" * 32767
+        wb.create_sheet("Notes")["B1"] = "中" * 32767
         wb.save(p)
         read = tools["excel_read"]
         r = read(str(p), sheet="Notes", range="B1")
@@ -502,7 +502,7 @@ class Regression(unittest.TestCase):
                 break
             self.assertEqual(cursor["sheet"], "Notes")
             r = read(str(p), **cursor)
-        self.assertEqual("".join(parts), "中" * 50000)
+        self.assertEqual("".join(parts), "中" * 32767)
         self.assertIsNone(r["truncated"])
 
     def test_quantity_headers_stay_numeric(self):
