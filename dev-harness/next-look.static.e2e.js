@@ -77,6 +77,14 @@ const each = selector => { const out = []; let depth = 0, last = 0; for (let i =
   const LOOKED_AT = ['settings.anthropicEndpoint.hint'], left = Object.keys(zh).filter(key => /顶栏|齿轮|停机键|右上角|左上角|盾牌/.test(zh[key]) && !gone.includes(key) && !LOOKED_AT.includes(key));
   ok(!left.length, `3 no other sentence of the page does${left.length ? ' → ' + left.join(', ') : ''}`);
 
+  // One level, one name. In the new look the shield, Settings, the first steps and the records say what the sentence below the box says; the page of today keeps its words.
+  const OLD = { zh: /智能自动|全自动|只做计划/, en: /smart auto|full(?:y )?[- ]?auto|plan only|ask me every step|edit files without asking/i }, named = look.LEVEL_WORDS, fresh = Object.values(named);
+  ok(Object.keys(named).every(key => zh[key] && en[key]) && fresh.every(key => zh[key] && en[key] && !OLD.zh.test(zh[key]) && !OLD.en.test(en[key])), '3 every text that stands for one with an old name is there in both languages and has none of the old names');
+  ok(['plan', 'default', 'acceptEdits', 'auto', 'bypass'].every(mode => named[`stewardShell.permission.${mode}.label`] === `look.rights.${mode}` && named[`stewardShell.permission.${mode}.hint`] === `look.rights.${mode}.hint`), '3 the shield and Settings call the five levels what the menu below the box calls them');
+  const SAYS_OTHER = ['hl.savePlan'], still = Object.keys(zh).filter(key => (OLD.zh.test(zh[key]) || OLD.en.test(en[key])) && !named[key] && !Object.keys(look.LOOK_WORDS).includes(key) && !SAYS_OTHER.includes(key));   // hl.savePlan: a plan of motions
+  ok(!still.length, `3 no other text of the page says an old name${still.length ? ' → ' + still.join(', ') : ''}`);
+  ok(!fresh.concat('look.rights.waits').some(key => /一定等|永远/.test(zh[key]) || /always wait/i.test(en[key])), '3 none of them promises that something always waits: it goes by how a command is written');
+
   /* ═════ 4 its colours ═════ */
   const GROUNDS = ['--bg', '--panel', '--panel-2', '--panel-3', '--accent-soft', '--look-side', '--look-on', '--look-hover'];
   const PAIRS = [...GROUNDS.flatMap(ground => [['--ink', ground], ['--ink-2', ground], ['--muted', ground]]), ...['--bg', '--panel', '--panel-2', '--look-side'].flatMap(ground => ['--link', '--accent', '--danger-fg', '--warn-fg', '--ok-fg', '--info-fg', '--gold', '--ink-3'].map(text => [text, ground])),
