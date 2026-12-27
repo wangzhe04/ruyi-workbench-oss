@@ -1,8 +1,4 @@
-// Ruyi HyperLink: what a work is called, what is different about it, and which words of the person it came from.
-// A name and the line about the difference are labels (04ju): the tool that makes something takes them along (`rlinkWork`),
-// they stay here and no component sees them, and a name that the person gave is never written over. Records hold neither
-// names nor words. They only say in which thread and round a work was made, and the words are looked up there (04jbm says
-// which of them are the person's own).
+// HyperLink keeps rlinkWork in the catalog. Fallback titles come from the turn and stay out of the ledger.
 const HyperLinkNames=(()=>{
   const {sentence}=HyperLinkFindings, reference=/^rlink:[a-f0-9]{32}:\d{1,3}$/;
   // The argument, as every tool that makes something shows it to a model. It is part of each request, so it is short.
@@ -53,13 +49,13 @@ const HyperLinkNames=(()=>{
       return [...text].slice(0,8).join('').replace(/(?:的|了|吧|一下|看看|和|在|把|跟)+$/u,'');
     }
     do { before=text; text=text.replace(opening,''); } while (text!==before && text);
-    return text.split(/\s+/).slice(0,4).join(' ').slice(0,28).replace(closing,'').trim();
+    return [...text.split(/\s+/).slice(0,4).join(' ')].slice(0,28).join('').replace(closing,'').trim();
   }
   const nowhere=/```[\s\S]*?(?:```|$)|https?:\S+|[A-Za-z]:\\\S+|\S*\w[\\/]\w\S*/g;   // code, addresses and paths
   const flat=text=>{ const all=typeof text==='string'?text.slice(0,2000):''; return sentence((/[`\\/]/.test(all)?all.replace(nowhere,' '):all).replace(/[\r\n]+/g,'。'),2000); }, parts=text=>flat(text).split(cuts).map(part=>part.trim()).filter(Boolean);
   // A part that asks for one thing: "再来一个跑步", "now make a bow".
-  const counted=/^(?:一\s*)?(?:个|只|段|张|套|条|版|种|次|首|组|份|幅)(?!人)/u, countedToo=/^(?:(?:please|can|could|would|you|i|want|need|make|create|give|do|draw|now|then|next|also|and|me|us)\s+)*(?:an?|one|another)\s/i;
-  const asks=part=>counted.test(bare(part)) || countedToo.test(part);
+  const countedToo=/^(?:(?:please|can|could|would|you|i|want|need|make|create|give|do|draw|now|then|next|also|and|me|us)\s+)*(?:an?|one|another)\s/i;
+  const asks=part=>one.test(bare(part)) || countedToo.test(part);
   // In a long message the part that asks for something comes first, before what is told about the game.
   const fromWords=text=>{ const all=parts(text); for (const part of all.length>3?[...all.filter(asks),...all]:all) { const name=agreed.test(part)?'':short(part); if (says(name) && !agreed.test(name)) return name; } return ''; };
   // The things that one message lists, by name and in its order: "a wave, a bow and a run", "three moves: wave, bow, run". Nothing
@@ -73,16 +69,11 @@ const HyperLinkNames=(()=>{
     return all.length>1?all:[];
   }
   // What is spoken is called by its beginning, as it is written.
-  const spoken=text=>{ const first=parts(text)[0]||''; return han.test(first)?[...first].slice(0,8).join(''):first.split(/\s+/).slice(0,4).join(' ').slice(0,28); };
+  const spoken=text=>{ const first=parts(text)[0]||''; return han.test(first)?[...first].slice(0,8).join(''):[...first.split(/\s+/).slice(0,4).join(' ')].slice(0,28).join(''); };
   const stem=file=>{ const name=sentence(typeof file==='string'?file.replace(/\.[A-Za-z0-9]{1,5}$/,'').replace(/_+/g,' '):'',40); return says(name)?name:''; };
 
   // ---- the works of one folder ----
-  // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows, by run: {words,
-  // thread, round, title}. Rows are [{row,a,making}]: `a` is missing where a job has no file yet, `making` is false for a job that
-  // leaves no work. `reader` is the thread of the model that asks, and nothing for the page: what somebody said in one thread
-  // is not for a model in another, but it is counted, so that both mean the same work by "挥手 2". Returns a function (row,a) ->
-  // {name, by, n, change, said, from: {ref, name, n}, elsewhere, again}, or nothing for a work that nobody named. Where it was
-  // made from is what the record proves, and otherwise what the call or the message said.
+  // Count every title in its thread. A model can only read titles derived from messages in its own thread.
   const keyOf=(row,a)=>a?a.ref:'job:'+row.run, jobOf=row=>row.jobId||row.run, same=(...key)=>key.join('|').normalize('NFKC').toLowerCase();
   async function called(works,labels,said,reader) {
     const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map(), taken=new Set();
@@ -91,7 +82,6 @@ const HyperLinkNames=(()=>{
     const all=[...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y)).map(({row,a,making})=>{
       const {words:told='',thread=row.thread||'',round=row.round,title=''}=words.get(row.run)||{}, at=thread && round?thread+'|'+round:'', label=labels(row,a), job=jobOf(row);
       if (a?.path) maker.set([row.profile,a.path,a.sha256].join('|'),{ref:a.ref,job});
-      if (label?.name) taken.add(same(row.profile,thread,label.name));
       if (at && making!==false) { if (!rounds.has(at)) rounds.set(at,new Map()); if (!rounds.get(at).has(job)) rounds.get(at).set(job,{row}); }
       return {row,a,label,told,thread,title,at,job};
     });
@@ -109,26 +99,30 @@ const HyperLinkNames=(()=>{
     for (const {row,a,label,told,thread,title,at,job} of all) {
       const {own,from:about,changes,wish,redo,foreign}=PageSentences.meant(told), proven=madeOf(row,row.sources?.[0])?.ref, file=stem(a?.name), base=within(row,at);
       // Nobody named it: another try is called like the one that failed, a change like the work that was changed.
-      const like=redo?jobs.get(redo.job) || {name:says(redo.name)?redo.name:'',by:'said',origin:thread}:changes?named.get(about):base && named.get(base.ref);
+      const like=redo?jobs.get(row.profile+'/'+redo.job) || {name:says(redo.name)?redo.name:'',by:'said',origin:thread}:changes?named.get(about):base && named.get(base.ref);
       const name=label?.name || file || like?.name || (changes || foreign || base?'':fromRound(own,at,job)), by=label?.name?label.by:file?'file':like?.name?like.by:'said', origin=!label?.name && like?.origin || thread;
       const show=name && !hidden(by,origin), change=label?.change || (about && wish && !hidden('said',thread)?sentence(own,80):''), from=proven || label?.from || about;
       const known={...(show?{name,by:by==='said' && like?.name?'source':by}:{}),...(change?{change}:{}),...(own && reader===undefined?{said:sentence(own,160)}:{}),...(from && from!==a?.ref?{from:{ref:from}}:{}),
         ...(redo && reader===undefined?{again:redo.job}:{}),...(reader===undefined?title?{elsewhere:sentence(title,40)}:{}:show && thread && thread!==reader?{elsewhere:true}:{})};
       // The search looks into more of the words than the page shows. They do not go along with the work.
-      if (own && reader===undefined) Object.defineProperty(known,'words',{value:own});
-      // The second of the same name in a thread gets a number, and no title is given twice. Several people of one scene are one
-      // work, and so are two records of one file.
-      let n;
-      if (name && a) {
-        const like=same(row.profile,thread,name), own=a.performer?job:a.path?a.path+'|'+a.sha256:a.ref, all=seen.get(like)||new Map();
-        seen.set(like,all);
-        if (!all.has(own)) { let next=Math.max(0,...all.values())+1; while (next>1 && taken.has(like+' '+next)) next++; all.set(own,next); }
-        if (all.get(own)>1) n=all.get(own);
-      }
-      if (show && n) known.n=n;
-      if (a) named.set(a.ref,{name,by,origin,n});
-      for (const id of [job,row.run.slice(0,8)]) if (!jobs.has(id)) jobs.set(id,{name,by,origin});
+      if (reader===undefined) Object.defineProperty(known,'words',{value:[own,...label?.names||[]].join(' ')});
+      if (a && name) { named.set(a.ref,{name,by,origin}); taken.add(same(row.profile,thread,name)); }
+      for (const id of [job,row.run.slice(0,8)]) { const key=row.profile+'/'+id; if (!jobs.has(key)) jobs.set(key,{name,by,origin}); }
       if (Object.keys(known).length) out.set(keyOf(row,a),known);
+    }
+    // Reserve literal titles first. A scene and duplicate records of one file each count once.
+    for (const {row,a,thread,job} of all) {
+      const label=a && named.get(a.ref);
+      if (!label) continue;
+      const key=same(row.profile,thread,label.name), id=a.performer?job:a.path?a.path+'|'+a.sha256:a.ref;
+      if (!seen.has(key)) seen.set(key,{ids:new Map(),next:1});
+      const group=seen.get(key);
+      if (!group.ids.has(id)) {
+        while (group.next>1 && taken.has(key+' '+group.next)) group.next++;
+        group.ids.set(id,group.next++);
+      }
+      const n=group.ids.get(id), shown=out.get(a.ref);
+      if (n>1) { label.n=n; if (shown?.name) shown.n=n; }
     }
     for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
     return (row,a)=>out.get(keyOf(row,a));

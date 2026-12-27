@@ -66,7 +66,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     ok(making.includes('握手 做了 46%') && making.includes('2 个没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 原因这里认不出来'), 'work in progress and failures stand above: ' + making);
     ok(await evaluate("(f=>f[0].querySelector('[data-draft=again]') && f[1].querySelector('[data-draft=why]') && !f[1].querySelector('[data-draft=again]'))([...document.querySelectorAll('.hl-failed-one')])") !== null && await evaluate("document.querySelectorAll('.hl-failed-one [data-draft=again]').length") === 1, '"try again" stands only where it can help');
     await shot('names-window');
-    await evaluate("(window.stage=document.querySelector('.hl-look .ms'),hl.making=[],1)");
+    await evaluate(`(window.stage=document.querySelector('.hl-look .ms'),hl.works.push({...hl.making[0],state:'done',main:{ref:'rlink:${id('going')}:0'}}),hl.making=[],1)`);
     ok(await wait("/握手 做好了/.test(document.querySelector('.hl-making').innerText.replace(/\\s+/g,' '))", 250) && await evaluate("document.querySelector('.hl-look .ms')===window.stage"), 'when it is done this line says so, and the open work is not touched');
     await click(`.hl-failed-one[data-run="${id('odd')}"] .hl-seen`);
     ok(await wait("document.querySelectorAll('.hl-failed-one').length===1 && document.querySelector('.hl-making').innerText.includes('1 个没做成')"), 'a failure that was seen goes');

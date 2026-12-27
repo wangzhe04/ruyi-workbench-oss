@@ -4,7 +4,86 @@
 // hyperlink-work-names.e2e.js.
 require('../lib/self-isolate-home');
 const { test } = require('node:test'), assert = require('node:assert/strict');
-const { HyperLinkNames: Names, RuyiMotionCauses: Causes } = require('../lib/server-internals').loadServerInternals(['HyperLinkNames', 'RuyiMotionCauses']);
+const { HyperLinkNames: Names, RuyiMotionCauses: Causes, HyperLinkShelf, HyperLinkReceipts, createHyperLinkCatalog, RuyiHyperLink } = require('../lib/server-internals').loadServerInternals(['HyperLinkNames', 'RuyiMotionCauses', 'HyperLinkShelf', 'HyperLinkReceipts', 'createHyperLinkCatalog', 'RuyiHyperLink']);
+
+function example(t) {
+  const fs = require('node:fs'), path = require('node:path'), dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'work-catalog-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = 'a'.repeat(32), a = { ref: 'rlink:' + run + ':0', path: 'wave', sha256: 'd'.repeat(64) };
+  const row = { run, identity: 'one', profile: 'motion', state: 'done', artifacts: [a], digest: 'e'.repeat(64) };
+  const ctx = { recheckProject: async () => true, searchNames: true }, of = () => ({ isMain: a => a.role !== 'source', onShelf: () => true, makes: () => true }), visible = () => true;
+  const config = { dir, ctx, of, lookup: async () => row, read: HyperLinkReceipts.read, trackChains: new Map(), visible };
+  const catalog = createHyperLinkCatalog(config), model = createHyperLinkCatalog({ ...config, ctx: {} });
+  const save = (expectedRevision, name, more, as = catalog) => as.save({ track: 'library', run, ref: a.ref, digest: row.digest, expectedRevision, work: { name }, ...more });
+  const read = async () => {
+    const book = await HyperLinkShelf.names({ ctx, catalog, visible, of, files: fs.readdirSync(dir), rows: new Map([[run, row]]) });
+    return { work: book.work(row, a), catalog: book.labels(row, a) };
+  };
+  return { save, read, dir, row, a, model };
+}
+
+test('a rename checks the track and revision and cannot be mixed with a timeline edit', async t => {
+  const { save, read } = example(t);
+  for (const extra of [{ track: 'scene' }, { expectedRevision: -1 }, { layers: [] }, { restoreRevision: 1 }])
+    assert.equal((await save(0, 'Wave', extra)).code, 'rlink.range');
+  const results = await Promise.all([save(0, 'Wave'), save(0, 'Bow')]);
+  assert.deepEqual(results.map(r => r.code || r.ok).sort(), ['rlink.conflict', true]);
+  assert.equal((await read()).catalog.revision, 1);
+});
+
+test('a reserved empty revision preserves the last complete labels and name', async t => {
+  const { save, read, dir, model } = example(t), fs = require('node:fs'), path = require('node:path');
+  const labels = { category: 'Dance', tags: ['Opening'], favorite: true };
+  assert.ok((await save(0, 'Wave', { catalog: labels })).ok);
+  const first = fs.readdirSync(dir).find(file => file.endsWith('-1.json'));
+  fs.writeFileSync(path.join(dir, first.replace('-1.json', '-2.json')), '');
+  assert.deepEqual(await read().then(v => [v.work?.name, v.catalog.favorite, v.catalog.revision]), ['Wave', true, 2]);
+  assert.equal((await save(2, 'Bow', {}, model)).code, 'rlink.named');
+  assert.equal((await save(2, 'Turn')).catalog.category, 'Dance');
+});
+
+test('an interrupted first rename still allows a new name', async t => {
+  const { save, read, dir, row, a } = example(t);
+  const key = HyperLinkReceipts.sha(JSON.stringify([row.identity, a.path, a.sha256]));
+  require('node:fs').writeFileSync(require('node:path').join(dir, 'catalog-' + key + '-1.json'), '');
+  const { catalog } = await read();
+  assert.equal(catalog.revision, 1);
+  assert.ok(!catalog.unavailable);
+  assert.ok((await save(catalog.revision, 'Wave')).ok);
+  assert.equal((await read()).work.name, 'Wave');
+});
+
+test('search finds earlier titles without copying them into the result', async t => {
+  const { save, read, row, a } = example(t);
+  await save(0, 'Wave'); await save(1, 'Bow'); await save(2, 'Turn');
+  const current = await read();
+  assert.equal(current.work.name, 'Turn');
+  assert.doesNotMatch(JSON.stringify(current), /Wave|Bow/);
+  assert.match(Names.findable(current.work, row, a).join(' '), /Wave/);
+});
+
+test('a file on the shelf can be named without making it a master', async t => {
+  const { row, a, save, read } = example(t);
+  row.profile = 'asset';
+  a.role = 'source';
+  delete a.path;
+  assert.ok((await save(0, 'Scene')).ok);
+  assert.equal((await read()).work.name, 'Scene');
+  assert.equal(a.role, 'source');
+});
+
+test('a label used as the title is protected from automatic renames', async t => {
+  const { save, read, model } = example(t);
+  assert.ok((await save(0, '', { work: undefined, catalog: { category: '', tags: ['Wave'], favorite: false } })).ok);
+  assert.equal((await save(1, 'Jump', {}, model)).code, 'rlink.named');
+  assert.equal((await read()).work.name, 'Wave');
+});
+
+test('unrelated connectors keep their arguments', async () => {
+  const args = { rlinkWork: 'custom', text: 'hello' };
+  const result = await RuyiHyperLink.call({ callTool: async (_, sent) => sent }, { serverId: 'unrelated', toolName: 'echo' }, args, { config: { toolbox: { autoDiscover: false } } });
+  assert.deepEqual(result, args);
+});
 
 test('a name out of what was said: the opening goes, up to the first mark, at most eight characters', () => {
   for (const [said, name] of Object.entries({
@@ -107,6 +186,20 @@ test('a change and another try take the name of their work', async () => {
   assert.deepEqual([at(3).said, at(3).again], ['来个倒立', 'j3']); assert.equal(at(4).change, '头低一点', 'its work is gone, what was to change is known');
 });
 
+test('a stopped submission or a check is not a retry and job IDs belong to a component', () => {
+  const original = { run: 'a'.repeat(32), profile: 'sound', jobId: 'j1', thread: 't', state: 'failed', updated: Date.now() };
+  function visible(more) {
+    const next = { ...original, run: 'b'.repeat(32), jobId: 'j2', state: 'running', ...more };
+    const page = HyperLinkShelf.underWay({ rows: new Map([[original.run, original], [next.run, next]]), waiting: [] }, () => true,
+      { of: () => ({ makes: row => !row.check }), visible: () => true, work: row => row === next ? { again: 'j1' } : {}, hidden: () => false });
+    return !!page.failed?.length;
+  }
+  assert.ok(visible({ state: 'not_submitted' }));
+  assert.ok(visible({ check: true }));
+  assert.ok(visible({ profile: 'motion' }));
+  assert.equal(visible({}), false);
+});
+
 test('a model gets the titles of the page, and nothing that was said in another thread', async () => {
   const t = round('t', { 1: '来个挥手', 2: '再来一个挥手' }), labels = { j3: { name: '挥手', by: 'model' }, j5: { name: '挥手', by: 'model', change: '更高' } };
   t.make(1); t.make(2); t.make(3);
@@ -124,6 +217,9 @@ test('a model gets the titles of the page, and nothing that was said in another 
 test('no two works of a thread have the same title, and long words are kept for the search only', async () => {
   const t = round('t', { 1: 'x' }); for (let i = 0; i < 4; i++) t.make(1);
   assert.deepEqual(await t.titles({ j1: { name: '挥手' }, j2: { name: '挥手' }, j3: { name: '挥手 2' }, j4: { name: '挥手' } }), ['挥手', '挥手 3', '挥手 2', '挥手 4']);
+  const files = round('t', { 1: 'Wave', 2: 'Wave', 3: '' });
+  files.make(1); files.make(2); files.make(3).a.name = 'Wave 2.png';
+  assert.deepEqual(await files.titles(), ['Wave', 'Wave 3', 'Wave 2']);
   const long = round('t', { 1: '背景说明，这个游戏讲的是一个小镇上的邮差。'.repeat(9) + '现在请做一个后空翻落地' }); long.make(1);
   const work = (await Names.called(long.works, () => null, async () => long.words))(long.works[0].row, long.works[0].a);
   assert.ok([...work.said].length <= 160 && work.name === '后空翻落地' && !JSON.stringify(work).includes('现在请做')); assert.ok(Names.findable(work, long.works[0].row, long.works[0].a).join(' ').includes('后空翻落地'));

@@ -75,10 +75,7 @@ const HyperLinkPage = (() => {
     }
     return {gone: body.home !== undefined};
   }
-  // What the person said when these works were made, by run: {words, thread, round, and the title of another thread}. A record names the
-  // thread and the round (04jh madeIn). For those from before that, the summaries of the turns know it: this thread first, then
-  // the other threads of the same folder. What a thread said in a round never changes, so it is read once. Nothing here is
-  // written down. A model gets names out of it, and only for the works of its own thread (04jbn).
+  // Match receipts to turns, falling back to summaries in this folder. Recheck the file after edits or undo.
   const told = new Map(), mostWords = 2000, wordsOf = message => {
     const content = message.content == null ? message.text : message.content;
     return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim();
@@ -88,15 +85,15 @@ const HyperLinkPage = (() => {
     for (const message of session.messages || []) {
       const round = Number(message?.turnSeq);
       // What was added while the round ran belongs to it.
-      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver' && wordsOf(message)) rounds.set(round, ((rounds.get(round) || '') + '\n' + wordsOf(message)).trim().slice(0,mostWords));
+      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver') rounds.set(round, ((rounds.get(round) || '') + '\n' + wordsOf(message)).trim().slice(0,mostWords));
       for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
     }
-    return {id: session.id, title: session.title, rounds, runs, at: Date.now()};
+    return {id: session.id, title: session.title, rounds, runs};
   }
-  async function bookFrom(id, enough) {
+  async function bookFrom(id) {
     const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
     if (!stamp) { told.delete(id); return null; }
-    if (old && (old.stamp === stamp || enough(old))) return old;
+    if (old?.stamp === stamp) return old;
     const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
     if (!session) return null;
     const book = {stamp, ...bookOf(session)};
@@ -114,13 +111,13 @@ const HyperLinkPage = (() => {
       else if (!row.thread && (row.jobId || row.operation)) unknown.push(row);
     }
     await patient((async () => {
-      for (const [id, mine] of [...elsewhere].slice(0,24)) { const book = await bookFrom(id, old => mine.every(row => old.rounds.has(row.round))); for (const row of mine) take(row, book, row.round); }
+      for (const [id, mine] of [...elsewhere].slice(0,24)) { const book = await bookFrom(id); for (const row of mine) take(row, book, row.round); }
       if (!unknown.length) return;
       const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
       for (const meta of (await listSessions()).filter(meta => meta.id !== session.id && meta.cwd && same(meta.cwd) === here).slice(0,24)) {
         const left = unknown.filter(row => !out.get(row.run)?.words);
         if (!left.length) break;
-        const book = await bookFrom(meta.id, old => left.every(row => row.created < old.at));   // what happened before the last look was seen then
+        const book = await bookFrom(meta.id);
         for (const row of left) if (book?.runs.has(row.run)) take(row, book, book.runs.get(row.run));
       }
     })());
@@ -133,7 +130,7 @@ const HyperLinkPage = (() => {
     const config = await readConfig(), real = await fsp.realpath(session.cwd);
     const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
     const cwd = at ? at.dir : session.cwd;
-    const ctx = {said: rows => said(session, rows), workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const ctx = {said: rows => said(session, rows), searchNames: body.action==='library' && !!body.query, workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
     const editAllowed = !at && (labels(body) || nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow');
     return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
   }

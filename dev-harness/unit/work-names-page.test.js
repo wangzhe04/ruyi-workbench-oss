@@ -16,9 +16,12 @@ test('titles, the line below, and what a file is called', async () => {
   assert.equal(workNote({ name: '挥手', said: '帮我做一个挥手' }, say), '「帮我做一个挥手」');
   assert.equal(workNote({ name: '后空翻', by: 'said', said: '来个后空翻' }, say), '', 'the name already says it');
   assert.equal(workNote(undefined, say), '');
-  for (const [name, file, n] of [['挥手', '挥手.glb'], ['挥手', '挥手-2.glb', 2], ['a<b>:"c"/\\|?*d', 'abcd.glb'], ['..挥手. ', '挥手.glb'], ['con', 'con_.glb'], ['COM1', 'COM1_.glb'], ['nul.txt', 'nul.txt_.glb'], ['???', 'Ruyi-x.glb'], ['', 'Ruyi-x.glb']])
+  assert.equal(workNote({ said: '走、跑' }, say), '「走、跑」');
+  assert.equal(workNote({ name: '挥手', by: 'source', said: '慢点' }, say), '「慢点」');
+  for (const [name, file, n] of [['挥手', '挥手.glb'], ['挥手', '挥手-2.glb', 2], ['a<b>:"c"/\\|?*d', 'abcd.glb'], ['..挥手. ', '挥手.glb'], ['con', 'con_.glb'], ['COM1', 'COM1_.glb'], ['nul.txt', 'nul_.txt.glb'], ['???', 'Ruyi-x.glb'], ['', 'Ruyi-x.glb']])
     assert.equal(workFile({ name, n }, 'glb', 'Ruyi-x'), file, name);
   assert.equal(workFile({ name: '挥手' }, '../x', 'y'), '挥手');
+  assert.equal(workFile({ name: 'CON.take' }, 'glb', 'x'), 'CON_.take.glb');
   // Emoji that are made of two stay one picture, and none is cut in half.
   assert.equal(workTitle({ name: '🏃‍♀️戊戊', n: 2 }), '🏃‍♀️戊戊 2'); assert.equal(workFile({ name: '🏃‍♀️戊戊' }, 'glb', 'x'), '🏃‍♀️戊戊.glb'); assert.equal(workTitle({ name: '👨🏽‍🚀 a\u200db \u200d' }), '👨🏽‍🚀 a b');
   assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|\u200d$/.test(workTitle({ name: 'x' + '🏃‍♀️'.repeat(40) }))); assert.equal([...workTitle({ name: '🏃'.repeat(60) })].length, 48);
@@ -70,10 +73,11 @@ test('the block above the works: in progress by name, a failure in one line, and
   const { mountMaking } = await page.load('hyperlink-making.js'), host = page.add('section'), life = new AbortController(), drafts = [], opened = [], selected = [];
   const going = { run: run('a'), jobId: 'j-a', operation: 'kimodo_generate', state: 'running', kind: 'running', progress: .46, work: { name: '握手' } };
   const memory = { run: run('b'), jobId: 'j-b', operation: 'kimodo_generate', state: 'failed', cause: { code: 'gpu_busy' }, work: { name: '后空翻' } }, odd = { run: run('c'), jobId: 'j-c', operation: 'kimodo_generate', state: 'failed', work: { name: '<b>x</b>' } };
-  let next = { making: [], failed: [memory] };
+  const stopped = { ...going, run: run('d'), work: { name: '转身' } };
+  let next = { making: [], failed: [memory], items: [{ run: going.run, work: { name: '握手' } }] };
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
-    const box = mountMaking(host, { making: [going], failed: [memory, odd], failedMore: 2 }, { signal: life.signal, current: () => true, draft: text => drafts.push(text), record: r => opened.push('record ' + r), openRun: r => opened.push('open ' + r), able: () => true, putAway: true,
+    const box = mountMaking(host, { making: [going, stopped], failed: [memory, odd], failedMore: 2 }, { signal: life.signal, current: () => true, draft: text => drafts.push(text), record: r => opened.push('record ' + r), openRun: r => opened.push('open ' + r), able: () => true, putAway: true,
       query: async (action, params) => { if (action === 'select') { selected.push(params); return { ok: true }; } return next; } });
     assert.match(box.textContent, /握手做了 46%/); assert.match(box.textContent, /4 个没做成/);
     const [one, two] = box.querySelectorAll('.hl-failed-one');
@@ -85,6 +89,7 @@ test('the block above the works: in progress by name, a failure in one line, and
     assert.deepEqual(selected, [{ track: 'library', run: odd.run, putAway: true }]); assert.equal(box.querySelectorAll('.hl-failed-one').length, 1);
     mock.timers.tick(4000); await turns();
     assert.match(box.textContent, /握手做好了/);
+    assert.doesNotMatch(box.textContent, /转身做好了/, 'a stopped job can leave the queue without a result');
     box.querySelector(`[data-run="${going.run}"] button`).click();
     assert.deepEqual(opened, ['open ' + going.run]);
     life.abort();
@@ -99,7 +104,7 @@ test('the name is changed by pressing it', async () => {
   const item = { ref: 'rlink:' + run('a') + ':0', run: run('a'), digest: sha('d'), type: 'motion.clip', catalog: { revision: 3 }, work: { name: '挥手', n: 2, change: '更高', from: { ref: 'rlink:' + run('b') + ':0', name: '挥手' } } };
   let fails = null;
   const ctx = { renames: true, current: () => true, signal: new AbortController().signal, say: text => said.push(text), changed: i => changed.push(i.work.name),
-    query: async (action, params) => { sent.push([action, params]); if (action === 'select' && fails) throw Object.assign(new Error('x'), { detail: { code: fails } }); return action === 'select' ? { catalog: { revision: 4 }, work: { name: params.work.name, by: 'user' } } : { items: [{ ...item, catalog: { revision: 9 }, work: { name: '招手', by: 'user' } }] }; } };
+    query: async (action, params) => { sent.push([action, params]); if (action === 'select' && fails) throw Object.assign(new Error('x'), { detail: { code: fails } }); return action === 'select' ? { catalog: { revision: 4 }, work: { name: params.work.name, by: 'user' } } : { items: [{ ...item, catalog: { revision: fails ? 9 : 4 }, work: { name: '招手', by: 'user' } }] }; } };
   const line = page.add('div'); line.append(nameLine(item, () => '候选 1', ctx, 'A · '));
   const press = () => line.querySelector('button'), field = () => line.querySelector('input'), key = (name, more) => { field().onkeydown({ key: name, preventDefault() {}, stopPropagation() {}, ...more }); };
   assert.equal(line.textContent, 'A · 挥手 2');
@@ -135,6 +140,33 @@ test('a new name is kept when the person goes straight on to the next work', asy
   const open = { ...item, ref: 'rlink:' + run('b') + ':0', work: { name: '挥手', n: 2 } }, other = page.add('div'); other.append(nameLine(open, () => 'x', { ...ctx, signal: new AbortController().signal }));
   globalThis.dispatchEvent(new CustomEvent('ruyi:work-named', { detail: { run: open.run, ref: open.ref, work: { name: '挥手' } } }));
   assert.equal(other.textContent, '挥手');
+});
+
+test('a late refresh cannot put a number back after another rename', async () => {
+  const { renewal } = await page.load('hyperlink-rename.js');
+  const row = { ref: 'entry', catalog: { revision: 1 }, work: { name: 'Wave', n: 3 } }, entry = page.add('div'), pending = [];
+  const renew = renewal({ list: [row], entryOf: () => entry, words: () => page.add('div'), ask: () => new Promise(resolve => pending.push(resolve)) });
+  const first = renew({ ref: 'a' }), last = renew({ ref: 'b' });
+  pending[1]({ items: [{ ...row, work: { name: 'Wave' } }] }); await last;
+  pending[0]({ items: [{ ...row, work: { name: 'Wave', n: 2 } }] }); await first;
+  assert.deepEqual(row.work, { name: 'Wave' });
+});
+
+test('typing a name does not accept a concurrent revision', async () => {
+  const { nameLine } = await page.load('hyperlink-rename.js'), requests = [];
+  const item = { run: run('f'), ref: 'rlink:' + run('f') + ':0', digest: sha('c'), catalog: { revision: 1 }, work: { name: 'First' } };
+  const ctx = { renames: true, current: () => true, signal: new AbortController().signal, query: async (action, body) => {
+    if (action === 'select') { requests.push(body); throw Object.assign(Error(), { detail: { code: 'rlink.conflict' } }); }
+    return { items: [item] };
+  } };
+  const line = nameLine(item, () => '', ctx);
+  line.querySelector('button').click();
+  const field = line.querySelector('input');
+  field.value = 'Third';
+  item.catalog = { revision: 2 }; item.work = { name: 'Second' };
+  field.onblur(); await turns();
+  assert.equal(requests[0].expectedRevision, 1);
+  assert.equal(line.textContent, 'Second');
 });
 
 test('the line of labels does not repeat the title, and another conversation is named', async () => {

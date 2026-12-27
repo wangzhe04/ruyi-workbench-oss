@@ -15,7 +15,7 @@ export const workTitle=work=>{ const name=plain(work?.name,48); return name && n
 export function workNote(work,say) {
   const change=plain(work?.change,90), said=plain(work?.said,160);
   // A name that was taken out of these words already says most of them.
-  return change || (said && [...said].length>[...plain(work.name,48)].length+(work.by==='said'?9:3)?say(said):'');
+  return change || (said && (!work.name || work.by==='source' || [...said].length>[...plain(work.name,48)].length+(work.by==='said'?9:3))?say(said):'');
 }
 // Which conversation made it, where that is not the open one.
 export const workElsewhere=(work,say)=>{ const title=plain(work?.elsewhere,40); return title?say(title):''; };
@@ -23,6 +23,6 @@ export const workElsewhere=(work,say)=>{ const title=plain(work?.elsewhere,40); 
 export function workFile(work,ext,fallback) {
   const kind=/^[a-z0-9]{1,5}$/i.test(ext||'')?'.'+ext.toLowerCase():'', name=plain(work?.name,48).replace(/[<>:"/\\|?*]+/g,'').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');
   if (!name) return fallback+kind;
-  return (/^(?:con|prn|aux|nul|com\d|lpt\d)$/i.test(name.split('.')[0])?name+'_':name)+(positive(work.n) && work.n>1?'-'+work.n:'')+kind;
+  return name.replace(/^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?= *(?:\.|$))/i,'$&_')+(positive(work.n) && work.n>1?'-'+work.n:'')+kind;
 }
 export const extensionOf=file=>/\.([A-Za-z0-9]{1,5})$/.exec(typeof file==='string'?file:'')?.[1] || '';

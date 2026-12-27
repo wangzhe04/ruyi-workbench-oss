@@ -8,7 +8,7 @@
 //   E  without the engine works, names and pictures stay
 //   F  sounds and pictures: the name of the file, and what a sound says
 //   G  works asked for with the buttons of the page, several works out of one sentence, and that the page and the model mean the
-//      same work by the same title; labels and failures from version 3.4
+//      same work by the same title, including records without names
 require('./lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
 const { loadServerInternals } = require('./lib/server-internals');
@@ -103,6 +103,10 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
 
     const again2 = await round(other, '再来一个走路', 'their walk');
     ok((await byRun(again2.run)).work.name === '走路' && (await byRun(again2.run)).work.n === undefined, 'B7 the numbers of equal names count within one thread');
+    const changedThread = await app.loadSession(other);
+    changedThread.title = '另一个标题';
+    await app.saveSession(changedThread);
+    ok((await byRun(theirs.run)).work.elsewhere === changedThread.title, 'B8 the next look uses the current thread title');
 
     /* ── C: from before ── */
     const old = await round(mine, '我还想要一个很累的走路', 'old'), oldFile = path.join(ledger, old.run + '.json'), before = JSON.parse(fs.readFileSync(oldFile, 'utf8'));
@@ -165,8 +169,15 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     ok(of(voice.run).work.name === '快跟我来' && of(voice.run).name === '快跟我来.mp3' && of(village.run).work.name === '村口' && of(village.run).work.by === 'file', `F1 a file goes by its label or its own name (got ${JSON.stringify(media.map(m => m.work?.name))})`);
     ok(of(third.run).work.name === '草图' && of(third.run).work.change === '更亮' && receipts().find(r => r.run === village.run).artifacts[0].name === '村口.png' && !JSON.stringify(receipts()).includes('背景/'), 'F2 the call can name it, and the record holds the name of the file without its folder');
     ok((await ask(mine, { action: 'library', profile: 'generated', query: '村口' })).total === 1 && (await ask(mine, { action: 'library', profile: 'generated', query: '图片', titles: { image: '图片', audio: '声音' } })).total === 2, 'F3 the search finds the file and what the page calls its kind');
+    const twin = await make('背景/河边.png', image, { kind: 'image' }), original = of(village.run);
+    const rename = { action: 'select', track: 'library', run: original.run, ref: original.ref, digest: original.digest, expectedRevision: 0, work: { name: '大门' } };
+    ok((await ask(mine, { ...rename, layers: [] })).error?.code === 'rlink.range', 'F4 a rename cannot also change the timeline');
+    const competing = await Promise.all([ask(mine, rename), ask(mine, rename)]);
+    ok(competing.map(r => r.status).sort().join() === '200,409', 'F5 only one simultaneous rename can save the same revision');
+    const named = (await ask(mine, { action: 'works', runs: [village.run, twin.run] })).works;
+    ok(named.find(w => w.run === village.run)?.work.name === '大门' && named.find(w => w.run === twin.run)?.work.name === '河边', 'F6 files with the same bytes keep distinct names');
 
-    /* ── G: the page, the model and version 3.4 agree ── */
+    /* ── G: titles on the page and in tool results ── */
     const texts = JSON.parse(fs.readFileSync(path.join(__dirname, '../ruyi-workbench/app/public/locales/zh-CN.json'), 'utf8')), say = (key, values) => texts[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name] ?? '');
     const start = async title => (await app.createSession({ title, cwd })).id, itemsOf = async (id, more) => (await ask(id, { action: 'library', limit: 40, ...more })).items, itemOf = async (id, run) => (await itemsOf(id, { run }))[0];
     const titled = item => item.work?.name ? item.work.name + (item.work.n > 1 ? ' ' + item.work.n : '') : '', told2 = async (id, body) => app.RuyiHyperLink.concise(body, await app.RuyiHyperLink.inspect(body, { session: await app.loadSession(id), config, workingDir: cwd }, config));
@@ -199,14 +210,17 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const marked = await app.RuyiHyperLink.inspect({ track: 'library', ref: (await itemOf(both, tagged.run)).ref, run: tagged.run, digest: (await itemOf(both, tagged.run)).digest, expectedRevision: (await itemOf(both, tagged.run)).catalog.revision, catalog: { category: '战斗', tags: ['老板选的', '重'], favorite: false } }, { session: await app.loadSession(both), config, workingDir: cwd }, config, true);
     ok((await itemOf(both, tagged.run)).work.name === '老板选的', `G10 a label that the person wrote in an older version is the name (got ${JSON.stringify((await itemOf(both, tagged.run)).work)} ${marked.ok})`);
     await mark(waves[0].run, { work: { name: '老板要的那个挥手' } });
-    // Version 3.4 knows no names and writes the next revision without one.
+    // A favorite flag was saved without a work field.
     const mineFile = fs.readdirSync(ledger).filter(n => /^catalog-[a-f0-9]{64}-1\.json$/.test(n)).find(n => fs.readFileSync(path.join(ledger, n), 'utf8').includes('老板要的那个挥手')), first1 = JSON.parse(fs.readFileSync(path.join(ledger, mineFile), 'utf8')); delete first1.work;
     fs.writeFileSync(path.join(ledger, mineFile.replace(/-1\.json$/, '-2.json')), JSON.stringify({ ...first1, revision: 2, catalog: { ...first1.catalog, favorite: true } }));
     const back = await itemOf(both, waves[0].run); await mark(waves[0].run, { work: { change: '更高' } }); const after = await itemOf(both, waves[0].run);
-    ok(back.work.name === '老板要的那个挥手' && back.work.by === 'user' && back.catalog.favorite && after.work.name === '老板要的那个挥手' && after.work.change === '更高' && after.catalog.revision === 3, `G11 a name of the person outlives a visit of version 3.4 (got ${JSON.stringify([back.work, after.work])})`);
-    const sunk = await round(both, '翻墙', 'g sunk', { end: { error: 'nobody knows this sentence' } }), sunkFile = path.join(ledger, sunk.run + '.json'), sunkRow = JSON.parse(fs.readFileSync(sunkFile, 'utf8')), before34 = (await ask(both, { action: 'library' })).failed?.some(f => f.run === sunk.run);
+    ok(back.work.name === '老板要的那个挥手' && back.work.by === 'user' && back.catalog.favorite && after.work.name === '老板要的那个挥手' && after.work.change === '更高' && after.catalog.revision === 3, `G11 a name survives a label-only revision (got ${JSON.stringify([back.work, after.work])})`);
+    const sunk = await round(both, '翻墙', 'g sunk', { end: { error: 'nobody knows this sentence' } }), sunkFile = path.join(ledger, sunk.run + '.json'), sunkRow = JSON.parse(fs.readFileSync(sunkFile, 'utf8')), visible = (await ask(both, { action: 'library' })).failed?.some(f => f.run === sunk.run);
     delete sunkRow.thread; delete sunkRow.round; fs.writeFileSync(sunkFile, JSON.stringify(sunkRow));
-    ok(before34 && !(await ask(both, { action: 'library' })).failed?.some(f => f.run === sunk.run) && (await ask(both, { action: 'list' })).items.some(i => i.run === sunk.run), 'G12 a failure of version 3.4, which did not say why, stays in the records and does not stand on the page');
+    ok(visible && !(await ask(both, { action: 'library' })).failed?.some(f => f.run === sunk.run) && (await ask(both, { action: 'list' })).items.some(i => i.run === sunk.run), 'G12 failures with no thread or cause stay in the records only');
+    await mark(waves[0].run, { work: { name: '招呼' } });
+    const oldTitle = await itemsOf(both, { query: '老板要的那个挥手' });
+    ok(oldTitle.length === 1 && oldTitle[0].run === waves[0].run && oldTitle[0].work.name === '招呼' && !JSON.stringify(oldTitle).includes('老板要的那个挥手'), 'G13 an old title finds the current work without returning its history');
   } catch (e) { suite.fail(e.stack || e.message); }
   finally {
     server.closeAllConnections(); server.close();

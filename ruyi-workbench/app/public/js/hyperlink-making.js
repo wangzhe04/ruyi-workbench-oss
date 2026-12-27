@@ -27,6 +27,7 @@ export function mountMaking(host,data,ctx) {
   let making=rows(data.making,16).filter(row=>runId(row?.run)), failed=rows(data.failed,8).filter(row=>runId(row?.run)), more=count(data.failedMore)?data.failedMore:0, ready=[];
   if (!making.length && !failed.length) return null;
   box.setAttribute('aria-label',t('hl.making.title'));
+  const dismissed=new Set();
   function lineOf(row,done) {
     const line=el('div','hl-making-one'), name=nameOf(row);
     line.dataset.run=row.run;
@@ -47,7 +48,12 @@ export function mountMaking(host,data,ctx) {
     if (ctx.putAway) {
       const away=button('×',async()=>{
         away.disabled=true;
-        try { await query('select',{track:'library',run:row.run,putAway:true}); failed=failed.filter(f=>f!==row); if (current()) paint(); } catch { away.disabled=false; }
+        try {
+          await query('select',{track:'library',run:row.run,putAway:true});
+          dismissed.add(row.run);
+          failed=failed.filter(f=>f.run!==row.run);
+          if (!signal.aborted && current()) paint();
+        } catch { away.disabled=false; }
       },'mini hl-word hl-seen');
       away.setAttribute('aria-label',t('hl.making.seen',{name}));
       away.title=away.getAttribute('aria-label');
@@ -69,21 +75,31 @@ export function mountMaking(host,data,ctx) {
   }
   paint();
   host.append(box);
+  let timer;
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   function again() {
-    if (!making.length || ctx.watch===false) return;
-    const timer=setTimeout(async()=>{
+    if (!making.length || ctx.watch===false || signal.aborted) return;
+    timer=setTimeout(async()=>{
       if (signal.aborted || !current()) return;
       if (document.hidden) { again(); return; }
       try {
         const now=await query('library',{...ctx.params,limit:1},signal), next=rows(now.making,16).filter(row=>runId(row?.run)), broken=rows(now.failed,8).filter(row=>runId(row?.run));
         const over=making.filter(row=>!next.some(n=>n.run===row.run) && !broken.some(f=>f.run===row.run));
-        const before=JSON.stringify([making,failed]);
-        ready=[...ready,...over]; making=next; failed=broken; more=count(now.failedMore)?now.failedMore:0;
-        if (over.length || before!==JSON.stringify([making,failed])) paint();
-      } catch { return; /* the next visit reads again */ }
+        // A job can also disappear after a stop or when the list is full.
+        const made=new Map(rows(now.items,1).map(item=>[item.run,item]));
+        const missing=over.map(row=>row.run).filter(run=>!made.has(run));
+        while (missing.length) {
+          const answer=await query('works',{runs:missing.splice(0,12)},signal);
+          for (const row of rows(answer.works,12)) if (row.main) made.set(row.run,row);
+        }
+        if (signal.aborted || !current()) return;
+        const before=JSON.stringify([making,failed,more]);
+        ready.push(...over.filter(row=>made.has(row.run)).map(row=>made.get(row.run)));
+        making=next; failed=broken.filter(row=>!dismissed.has(row.run)); more=count(now.failedMore)?now.failedMore:0;
+        if (before!==JSON.stringify([making,failed,more])) paint();
+      } catch { /* keep following after a missed answer */ }
       again();
     },4000);
-    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   }
   again();
   return box;
