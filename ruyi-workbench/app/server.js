@@ -111163,9 +111163,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
       const movedFrom = body && typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
-      let session;
-      try { session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }); }
-      catch (error) { if (error?.code !== 'permission.confirm_required') throw error; return send(res, apiFailure(error.code, { permissionMode: error.permissionMode }, error.message, 409)); }
+      const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
+      if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
