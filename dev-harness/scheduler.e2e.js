@@ -343,9 +343,13 @@ function startProvider(port) {
     ok(reconciledOf(fastRows, eFast.id).length >= 1 && fastElapsedMs < SLOWTURN_MS,
       `E2 C18:同拍里排在慢任务后面的快任务(reminder)在慢任务(${SLOWTURN_MS}ms)完成前就已 reconciled` +
       `(实测耗时 ${fastElapsedMs}ms;fires 里 eFast reconciled 行数 ${reconciledOf(fastRows, eFast.id).length})`);
+    setClock(Date.parse(eSlow.nextRunAt) - 30000);
     const slowRows = await waitFires(r => reconciledOf(r, eSlow.id).length >= 1, SLOWTURN_MS + 8000);
     const slowRun = reconciledOf(slowRows, eSlow.id)[0];
     ok(!!slowRun && slowRun.outcome === 'succeeded', `E3 慢任务最终自己也跑完了,只是不再挡道(实测 ${slowRun && slowRun.outcome})`);
+    const next = (await listTasks()).tasks.find(t => t.id === eSlow.id)?.nextRunAt;
+    ok(Date.parse(next) === Date.parse(eSlow.nextRunAt) + 5 * MINUTE, 'E4 运行中时钟回拨，慢任务仍推进到下一次');
+    setClock(clock);
     for (const t of [eSlow, eFast]) await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + t.id, null, token);
 
     /* ═════════ I prompt 起真回合 ═════════ */

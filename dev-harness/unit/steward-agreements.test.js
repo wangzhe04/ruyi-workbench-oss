@@ -115,6 +115,10 @@ test('[5] only the person ends what he wanted: by a press, or a hold by a messag
   assert.deepEqual(again(), [id], 'the thread that stopped in the meantime is looked at again');
   assert.equal((await add(now, { kind: 'hold', sessionId: id, quote: '旧照片归档先别动' })).error, 'taken_off');
   assert.equal((await page('POST', '/api/steward/agreements/remove', { id: wish.id })).status, 200); assert.equal((await page('POST', '/api/steward/agreements/remove', { id: wish.id })).status, 200, 'twice is once');
+  await app.StewardHooks.agreementsDue();
+  assert.deepEqual(again(), [id], 'another write preserves the pending recovery of an ended hold');
+  await app.stewardNoteHandled(app.stewardNextBatch());
+  assert.ok(stored().find(row => row.id === hold.id).toldAt);
   assert.equal((await page('POST', '/api/steward/agreements/remove', { id: 'agr_nothing' })).status, 404);
   assert.match(await block(), /用户从清单上拿掉的[\s\S]*以后表格都加合计行/); assert.doesNotMatch(await block(), /用户的要求/);
   assert.equal((await add(now, { kind: 'wish', quote: '以后表格都加合计行' })).error, 'taken_off'); assert.ok((await add(await says('还是照旧：以后表格都加合计行'), { kind: 'wish', quote: '以后表格都加合计行' })).ok, 'he said it again');
@@ -176,6 +180,41 @@ for (const mode of ['before the new deadline', 'after the new deadline', 'mixed 
   app = await world.start();
   await app.StewardHooks.agreementsDue();
   assert.ok(!app.stewardRunnerRuntime.queue.some(row => row.payload.agreementId === id), 'no replay after restart');
+});
+
+for (const kind of ['promise', 'open']) for (const state of ['removed', 'done', 'restored']) test(`[6d] a rescheduled ${kind} is ${state} before the queue drains`, async () => {
+  const nine = at(1, 9), first = wall(nine), later = first.slice(0, -2) + '05', text = '核对材料清单';
+  const move = async until => (await add(await inboxTurn(), { kind, text, until })).id;
+  const id = await move(first), entry = () => stored().find(row => row.id === id);
+  assert.ok(id);
+  mock.timers.enable({ apis: ['Date'], now: nine.getTime() });
+  await app.StewardHooks.agreementsDue();
+  const original = app.stewardNextBatch();
+  assert.deepEqual(original.map(row => row.payload.agreementUntil), [first]);
+  assert.equal(await move(later), id);
+  if (state === 'restored') {
+    app.stewardRunnerRuntime.queue.push(...original);
+    mock.timers.setTime(nine.getTime() - 2000);
+    assert.equal(await move(first), id);
+    mock.timers.setTime(nine.getTime() + 1000);
+    await app.StewardHooks.agreementsDue();
+    const batch = app.stewardNextBatch();
+    assert.deepEqual(batch.map(row => row.payload.agreementUntil), [first]);
+    assert.notEqual(batch[0], original[0]);
+    await app.StewardHooks.agreementsTold(original);
+    assert.equal(entry().toldAt, undefined);
+    await app.StewardHooks.agreementsTold(batch);
+    assert.ok(entry().toldAt);
+    return;
+  }
+  await app.StewardHooks.agreementsTold(original);
+  mock.timers.setTime(nine.getTime() + 300000);
+  await app.StewardHooks.agreementsDue();
+  assert.deepEqual(app.stewardRunnerRuntime.queue.map(row => row.payload.agreementUntil), [later]);
+  if (state === 'removed') await page('POST', '/api/steward/agreements/remove', { id });
+  else await end(await inboxTurn(), { id });
+  assert.equal(entry().state, state);
+  assert.deepEqual(app.stewardNextBatch(), []);
 });
 
 test('[7] the room is limited when something is written, so nothing is left out later; the half of the person and the half of the steward do not push each other out', async () => {

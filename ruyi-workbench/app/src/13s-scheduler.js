@@ -1280,7 +1280,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
     if (schedMode !== 'manual') {
-      const nextMs = nextFireAt(task.schedule, finishedMs);
+      const nextMs = nextFireAt(task.schedule, Math.max(finishedMs, schedDueMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
     task.updatedAt = new Date(finishedMs).toISOString();

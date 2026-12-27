@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6137 | 6161 | 1372 | 66 | 0 | 1 |
+| 197 | 6136 | 6161 | 1372 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -175,7 +175,7 @@
 | 157 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 158 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
 | 159 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
-| 160 | `13o1-steward-agreements.js` | unclassified | 73 | 58 | 19 |
+| 160 | `13o1-steward-agreements.js` | unclassified | 72 | 58 | 19 |
 | 161 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 162 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
 | 163 | `13r-event-stream.js` | transport | 28 | 25 | 9 |

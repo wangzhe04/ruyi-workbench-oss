@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6137,
+    "providedSymbols": 6136,
     "requiredSymbols": 6161,
     "edges": 1372,
     "forwardEdges": 66,
@@ -39481,7 +39481,6 @@
         "handleStewardAgreementRoutes",
         "stewardAgreementActs",
         "stewardAgreementAdd",
-        "stewardAgreementAskKey",
         "stewardAgreementChain",
         "stewardAgreementEnd",
         "stewardAgreementHolds",
