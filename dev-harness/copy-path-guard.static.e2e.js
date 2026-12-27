@@ -328,16 +328,16 @@ function cjkCodeLineNumbers(source) {
 // 按原文登记，不按行号：修前每次在它们上面加一行代码都要来改行号，光记「又挪了几行」就写了四十多行注释。
 // 原文改一个字就要重新登记，所以白名单也没法拿来豁免别的文案。
 const ALLOWED_CJK_CODE = Object.freeze({
-  'chat-stream-runtime.js': {
+  'turn-crew.js': {
     [String.raw`|| /(?:后台|异步)(?:代理|任务)?.{0,40}(?:已启动|运行中)/.test(text);`]:
-      '匹配 SSE 文本用的词表',
+      '认出 Claude Code「已放到后台」那张回执用的词表',
   },
 });
 // 前端架构债第一批（i18n 收口）新增扫描面（纯新增，白名单一律为空）：本批把这些文件里剩下的硬编码中文
 // 全部改走 t()／tCount()，这里把它们也纳入「代码行零中文」的门，防止回潮。
 const CJK_CLEANED_FILES = ['agent-workflows.js', 'artifact-changes.js', 'chat-render-primitives.js',
   'chat-static-renderer.js', 'session-experience.js', 'settings-operations.js', 'usage-dashboard.js',
-  'steward-settings.js', 'turn-activity.js'];
+  'steward-settings.js', 'turn-activity.js', 'turn-crew.js', 'turn-plan.js'];
 const CJK_SCAN_TARGETS = [
   ['chat-stream-runtime.js', chatStreamSrc],
   ['workbench.js', workbenchSrc],

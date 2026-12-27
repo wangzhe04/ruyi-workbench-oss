@@ -85,7 +85,7 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const load = name => page.load(name + '.js'), i18n = await load('i18n'), { t, tCount } = i18n;
   await i18n.setLocale('zh-CN');
   const { $, el, fmtTokens, escapeHtml } = await load('util'), { state } = await load('state'), narrative = await load('turn-narrative'), { turnErrorView } = await load('turn-error');
-  const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), I = await load('interaction-prompts'), { createTurnActivity, describeTurnActivity } = await load('turn-activity');
+  const P = await load('chat-render-primitives'), S = await load('chat-static-renderer'), L = await load('chat-stream-runtime'), T = await load('tool-runtime'), { createTurnActivity, describeTurnActivity } = await load('turn-activity');
   Object.assign(state, { config: { providers: [], subagentMaxPerTurn: 0 }, streaming: false, attachments: [], sessions: [] });
   let chosen = 'fake';   // the provider the page would use now
   icon ||= name => el('i', 'icon-' + name);
@@ -106,12 +106,11 @@ async function openTwoDrawings({ renderMarkdown = text => String(text), setCompo
   const statics = S.createChatStaticRenderer({ ...prims, el, t, tCount, icon, highlightIn, renderMarkdown, privacyFailure, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId,
     turnSummaryCard, errorCard, cliMissingCard, buildNarrativeSteerSegment: (...args) => live.buildNarrativeSteerSegment(...args), humanizeToolName: name => name, bindMermaidDocument });
   const tools = T.createToolRuntimeDomain({ setComposerHint, decidePlan, renderMarkdown, highlightIn, sealLiveTextSegment: (...args) => live.sealLiveTextSegment(...args) });
-  const prompts = I.createInteractionPromptsDomain({});
   const box = $('messages'), none = new Proxy({}, { get: () => () => [] });
   let feed = null, clock = 0;
   const api = async url => (url === '/api/stop' ? { ok: true, stopped: true } : { session: feed.session });
   live = L.createChatStreamRuntime({ ...prims, ...statics, $, el, t, state, api, apiErrText: error => String(error?.message || error), privacyFailure, agentCliMeta: () => ({ id: 'claude', alwaysInteractive: true }), currentEngineMeta: meta, currentWorkspace: () => work,
-    cliMissingCard, errorCard, turnSummaryCard, fmtTokens, handleAgentWorkflowEvent: prompts.handleAgentWorkflowEvent, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
+    cliMissingCard, errorCard, turnSummaryCard, fmtTokens, createTurnActivity, describeTurnActivity, handlePermissionRequest: nothing, handlePlanEvent: tools.handlePlanEvent, resolvePlanIntervention: tools.resolveClassicPlanIntervention,
     expirePendingPlanCards: tools.expirePendingPlanCards, humanizeToolName: name => name, highlightIn, renderMarkdown, iconTextBtn: nothing, isProviderMode: () => true, isUntitledTitle: () => false, latestUsage: () => null, loadAutonomyGrants: nothing,
     activeTurnUserIsPersisted: narrative.activeTurnUserIsPersisted, turnTouched: narrative.turnTouched, maybeScrollToBottom: nothing, pushRawEvent: nothing, refreshSessions: async () => {}, renderAttachments: nothing, renderAutonomyBar: nothing, renderContextMeter: nothing,
     renderCurrentSession: () => { calls.drawnAgain += 1; }, renderMissionBar: nothing, renderResumeBanner: nothing, renderSessions: nothing, renderStepBar: nothing, updateContextMeter: nothing, updateJumpLatest: nothing, scrollMessagesToBottom: nothing,

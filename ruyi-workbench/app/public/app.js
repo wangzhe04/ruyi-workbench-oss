@@ -350,7 +350,6 @@ const {
   errorCard: (...args) => errorCard(...args),
   privacyFailure,
   fmtTokens,
-  handleAgentWorkflowEvent: (...args) => handleAgentWorkflowEvent(...args),
   handlePermissionRequest: (...args) => handlePermissionRequest(...args),
   handlePlanEvent: (...args) => handlePlanEvent(...args),
   expirePendingPlanCards: (...args) => expirePendingPlanCards(...args), turnCut: (id, turn) => turnCut(id, turn),   // 停止/失败收尾:本回合未决的计划卡标成已失效;流断了的回合,存好以后换上线程里那份
@@ -533,7 +532,6 @@ const {
   decidePermission, permissionView, openPrompt,
   decidePlan,
   focusFirstInteractive,
-  handleAgentWorkflowEvent,
   handlePermissionRequest,
   humanizeToolName,
   installFocusTrap,

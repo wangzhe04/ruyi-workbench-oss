@@ -1,6 +1,7 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder } from './turn-segments.js';
+import { createLiveCrew, stopHelpers } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
 
@@ -93,20 +94,6 @@ function waitingAgain({ text, files = [] }, own, t) {
   return { text, typed: written ? '' : text, files: [], lost: files };
 }
 
-// A helper that was at work when its turn ended does not go on. One in the background does: that of a team reports later (the card of
-// the team, background-tray.js), of one that a command line program sent there nothing more is heard, and its card says so, as after a reload.
-function stopHelpers(live, t) {
-  for (const helper of (live?.subCards || new Map()).values()) {
-    const away = helper.d.classList.contains('sa-background');
-    if (helper.settled || !helper.status || away && !helper.unheard) continue;
-    if (away) { helper.settled = true; helper.d.classList.remove('sa-background'); helper.status.classList.remove('running'); }
-    const words = t(away ? 'chat.helperWentOn' : 'chat.nativeAgentInterrupted');
-    helper.status.textContent = `${words}${helper.roleTag || ''}${helper.tierTag || ''}${helper.modelTag || ''}${helper.driverTag || ''}${helper.dependencyTag || ''}`;
-    if (away) continue;
-    helper.status.classList.remove('ok', 'running', 'warn'); helper.status.classList.add('err'); helper.d.classList.add('sa-err');
-  }
-}
-
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
 // One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
 // without one is of no engine (the task driver between two rounds) and in no answer. `at`: when it came, also when it is played again.
@@ -142,7 +129,6 @@ export function createChatStreamRuntime(deps = {}) {
     activeTurnUserIsPersisted = () => false, turnTouched = () => false,
     emitSessionStream = () => {},
     fmtTokens,
-    handleAgentWorkflowEvent,
     handlePermissionRequest,
     handlePlanEvent,
     // 回合停止 / 失败收尾:把本回合壳里还没决定的计划卡标成已失效(tool-runtime.js);缺省空实现(vm 直跑的单测不注入)。
@@ -258,6 +244,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
+  const { handleSubagentEvent, handleAgentWorkflowEvent } = createLiveCrew({ el, t, wrapPreWithCopy });
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
   const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
@@ -1343,19 +1330,19 @@ export function createChatStreamRuntime(deps = {}) {
         // hold the sub-turn's own tool_use/tool_result (routed here by subagentId). `end` stamps the head with
         // ✓/✗ + a short conclusion summary. See handleSubagentEvent.
         if (evt.state === 'start') sealLiveTextSegment(live);
-        handleSubagentEvent(evt, live, streamSessionId);
+        wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 子代理卡入列也走粘性跟随
         break;
       case 'subagent_progress':
         // v1.4.6 (C): a tool-less Claude sub-turn reporting streamed-text growth. Refresh its card head so the
         // live chat view shows "生成中 · N 字" instead of a silent stall until the ✓/✗ (routed by subagentId).
-        handleSubagentEvent(evt, live, streamSessionId);
+        wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         break;
       case 'subagent_no_progress':
       case 'adaptive_tool_budget':
         // 112b: 子代理「连续几轮没动静」与「工具预算被自适应改了」。两族此前都落进 default 被丢弃 ——
         // 用户看到的是一张卡片长时间不动,却没有任何解释。都走同一条子代理卡片状态行。
-        handleSubagentEvent(evt, live, streamSessionId);
+        wbNativeClaudeOnSubagent(evt, streamSessionId); handleSubagentEvent(evt, live);
         break;
       case 'agent_workflow':
         if (evt.state === 'start') sealLiveTextSegment(live);
@@ -1675,131 +1662,6 @@ export function createChatStreamRuntime(deps = {}) {
   // Dynamic modals are tagged 'dynamic' and carry a __cancel hook so Escape/✕/backdrop resolve the
   // held server request (deny/cancel) instead of leaving the CLI child hanging.
 
-
-  function isNativeClaudeBackgroundAck(evt) {
-    if (!evt || evt.native !== true || evt.engine !== 'claude' || typeof evt.result !== 'string') return false;
-    const text = evt.result;
-    return /\b(?:async|background)\s+(?:agent|task)\b[\s\S]{0,160}\b(?:launched|started|running)\b/i.test(text)
-      || /\b(?:agentId|output_file)\s*[:=]/i.test(text)
-      || /\b(?:agent|task)\b[\s\S]{0,160}\bworking in the background\b/i.test(text)
-      || /(?:后台|异步)(?:代理|任务)?.{0,40}(?:已启动|运行中)/.test(text);
-  }
-
-  function handleSubagentEvent(evt, live, streamSessionId) {
-    wbNativeClaudeOnSubagent(evt, streamSessionId);
-    const id = evt.id || '';
-    if (evt.type === 'subagent_progress') {
-      // v1.4.6 (C): keyed by subagentId (not id); refresh the sub-card head with the streamed-text milestone
-      // so a long tool-less Claude sub-turn shows "生成中 · N 字" instead of a silent stall until the ✓/✗.
-      const host = live.subCards.get(evt.subagentId);
-      if (host && host.status) host.status.textContent = `${(evt.noteCode && t('chat.subagent.note.' + evt.noteCode, { chars: Number(evt.chars) || 0, secs: Number(evt.secs) || 0, reason: String(evt.reason || '') })) || evt.note || t('chat.subagent.generating', { chars: Number(evt.chars) || 0 })}${host.roleTag || ''}${host.tierTag || ''}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-      return;
-    }
-    if (evt.type === 'subagent_no_progress' || evt.type === 'adaptive_tool_budget') {
-      // 112b: 与 subagent_progress 同一条状态行,同样按 subagentId 定位(不是 id)。
-      const host = live.subCards.get(String(evt.subagentId || ''));
-      if (!host || !host.status) return;
-      const tags = `${host.roleTag || ''}${host.tierTag || ''}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-      if (evt.type === 'subagent_no_progress') {
-        host.status.textContent = t('turnActivity.subagent.stalled', { p1: Number(evt.count) || 0 }) + tags;
-        host.status.classList.remove('ok', 'err'); host.status.classList.add('warn');
-      } else {
-        host.status.textContent = t('turnActivity.subagent.budget', { p1: Number(evt.previousLimit) || 0, p2: Number(evt.nextLimit) || 0 }) + tags;
-      }
-      return;
-    }
-    if (evt.state === 'start') {
-      if (live.subCards.has(id)) return; // idempotent (a duplicate start should never re-open)
-      const d = el('details', 'subagent-card'); d.open = false; // collapsed by default (spec)
-      const sum = el('summary', 'subagent-head');
-      const task = String(evt.task || '').replace(/\s+/g, ' ').trim();
-      const taskShort = task.length > 40 ? task.slice(0, 40) + '…' : task;
-      // 安全走查 S3:项目角色被线程权限夹过时,卡片显示的是夹后的档位(evt.toolTier 已是夹后值),并如实注明。
-      const tierTag = evt.agentKey ? (evt.roleClamped ? t('chat.subagent.roleClamped') : '') : (evt.toolTier ? ` · ${evt.toolTier}` : '') + (evt.roleClamped ? t('chat.subagent.roleClamped') : '');
-      const roleTag = (evt.roleLabel || evt.roleId) ? ` · ${evt.roleLabel || evt.roleId}` : '';
-      const modelTag = evt.model ? ` · ${evt.model}` : '';
-      const driverTag = evt.native && evt.engine === 'claude' ? t('chat.claudeNative') : '';
-      // 有角色名就说角色名；编号（[api]）和档位（exec）是内部的词，留在悬停提示里。
-      const keyTag = '';
-      if (evt.agentKey) { d.dataset.agentKey = String(evt.agentKey); d.title = [evt.agentKey, evt.toolTier].filter(Boolean).join(' · '); }
-      const nameOf = key => [...live.subCards.values()].find(card => card.d.dataset.agentKey === String(key))?.name || String(key);
-      const dependencyTag = Array.isArray(evt.dependsOn) && evt.dependsOn.length ? t('chat.subagent.dependsOn', { deps: evt.dependsOn.map(nameOf).join(', ') }) : '';
-      sum.append(
-        el('span', 'sa-icon', '🤖'),
-        el('span', 'sa-title', `${keyTag}${t('chat.subtask',{desc:taskShort||t('chat.noDescription')})}`),
-        el('span', 'sa-status', `${t('chat.subagent.running')}${roleTag}${tierTag}${modelTag}${driverTag}${dependencyTag}`),
-      );
-      d.appendChild(sum);
-      const body = el('div', 'subagent-body');
-      d.appendChild(body);
-      live.toolsWrap.appendChild(d);
-      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, unheard: evt.native === true && evt.engine !== 'claude', name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
-      if (evt.background === true) {
-        // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
-        d.classList.add('sa-background'); d.dataset.behind = 'true';   // also when it has come to its end (turn-words.js thoughtGoesOn)
-        const st = sum.querySelector('.sa-status');
-        if (st) { st.textContent = t('chat.agentBackground') + `${roleTag}${tierTag}${modelTag}${driverTag}${dependencyTag}`; st.classList.add('running'); }
-      }
-      return;
-    }
-    if (evt.state === 'background') {
-      const host = live.subCards.get(id);
-      if (host) {
-        host.d.classList.add('sa-background');
-        if (host.status) {
-          host.status.textContent = `${t('chat.claudeBackgroundRunning')}${host.roleTag || ''}${host.tierTag || ''}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-          host.status.classList.remove('ok', 'err');
-          host.status.classList.add('running');
-        }
-      }
-      return;
-    }
-    if (evt.state === 'retry') {
-      // v1.4.5: a Claude/CLI sub-agent's transient failure is being retried inline (bounded). Surface it
-      // on the card head so the user sees "retrying" rather than a silent stall before the final ✓/✗.
-      const host = live.subCards.get(id);
-      if (host && host.status) host.status.textContent = t('chat.subagent.retrying', { attempt: evt.attempt || '', max: evt.maxAttempts || '', reason: (String(evt.error || evt.reason || '')).slice(0, 80) });
-      return;
-    }
-    if (evt.state === 'end') {
-      const host = live.subCards.get(id);
-      if (!host) return;
-      const ok = evt.ok === true;
-      const backgroundAck = ok && isNativeClaudeBackgroundAck(evt);
-      host.settled = true;
-      host.d.classList.remove('sa-background', 'sa-ok', 'sa-err');
-      host.d.classList.add(backgroundAck ? 'sa-background' : (ok ? 'sa-ok' : 'sa-err'));
-      // Native Claude Agent/Task calls do not stream the child's internal tool events through the
-      // parent CLI. The tool_result is either a real conclusion or a background-launch receipt.
-      // Keep it visible and distinguish those states; textContent preserves the normal XSS boundary.
-      if (typeof evt.result === 'string' && evt.result) {
-        if (!host.resultWrap) {
-          host.resultWrap = el('div', 'sa-result');
-          host.resultLabel = el('div', 'sa-result-label');
-          host.resultPre = el('pre', 'sa-result-text');
-          host.resultWrap.append(host.resultLabel, wrapPreWithCopy(host.resultPre));
-          host.body.appendChild(host.resultWrap);
-        }
-        host.resultLabel.textContent = backgroundAck ? t('chat.claudeCliReceipt') : (ok ? t('chat.subtaskConclusion') : t('chat.subtaskError'));
-        host.resultPre.textContent = evt.result;
-        if (evt.resultTruncated) {
-          const note = el('div', 'sa-result-note', t('chat.resultTooLong'));
-          if (host.resultNote) host.resultNote.replaceWith(note);
-          else host.resultWrap.appendChild(note);
-          host.resultNote = note;
-        }
-      }
-      if (host.status) {
-        const chars = Number(evt.resultChars) || 0;
-        host.status.textContent = backgroundAck
-          ? `${t('chat.subagent.backgroundHandedOff')}${host.roleTag || ''}${host.tierTag}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`
-          : `${ok ? t('chat.subagent.done') : t('status.failed')} · ${t('chat.subagent.resultChars', { chars })}${host.roleTag || ''}${host.tierTag}${host.modelTag || ''}${host.driverTag || ''}${host.dependencyTag || ''}`;
-        host.status.classList.remove('running', 'ok', 'err');
-        host.status.classList.add(backgroundAck ? 'running' : (ok ? 'ok' : 'err'));
-      }
-      if (!ok) host.d.open = true; // surface a failed sub-turn automatically
-    }
-  }
 
   /* ---------------- bindings ---------------- */
   return {
