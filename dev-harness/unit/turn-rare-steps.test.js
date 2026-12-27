@@ -1,7 +1,8 @@
 'use strict';
-// Three steps of a provider turn (runOpenAiTurn) that no test had gone through: the calls behind a loop that was stopped, a tool that is
-// left behind when the user presses Stop, and a grant that is used up. They are held here from the outside: what the page, the hooks, the
-// log and the model see, and what is on the disk.
+// Steps of a provider turn (runOpenAiTurn) that no test had gone through: the calls behind a loop that was stopped, a tool that is
+// left behind when the user presses Stop, a grant that is used up, a call that the user has changed, a connector that wants to write without
+// a full path or asks the user something in the middle of a call, and a task that is not there. They are held here from the outside: what
+// the page, the hooks, the log, the connector and the model see, and what is on the disk.
 require('../lib/self-isolate-home');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,8 +28,9 @@ before(async () => {
   config.providers = [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'k', model: 'fake-model', models: ['fake-model'], enabled: true }];
   useConfig();
   app = loadServerInternals(['createSession', 'loadSession', 'runSessionTurn', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'normalizeGrant', 'autonomyGrants', 'readConfig',
-    'decideIntervention', 'resourceLeases', 'flushWorkbenchLogs'], { withEval: true });
-  global.__rareSteps = { log: record => logged.push(record), hang: null };
+    'decideIntervention', 'normalizeQuestionAnswer', 'resourceLeases', 'mcpClients', 'buildBridgedCatalog', 'flushWorkbenchLogs'], { withEval: true });
+  global.__rareSteps = { log: record => logged.push(record), hang: null, lab: null };
+  app.__eval('{ const real = collectBridgedToolsForTurn; collectBridgedToolsForTurn = async config => __rareSteps.lab || real(config); }');
   app.__eval('{ const real = logEvent; logEvent = record => { __rareSteps.log(record); return real(record); }; }');
   app.__eval('{ const real = toolCall; toolCall = async (name, args, ctx) => { if (String(args?.path || "").endsWith("hang.txt")) await __rareSteps.hang(); return real(name, args, ctx); }; }');
   app.AgentLoopHooks.registerAgentLoopHook({ id: 'rare-steps', preToolCall: ctx => { hooks.push(['before', ctx.toolCallId, ctx.disposition]); }, postToolCall: ctx => { hooks.push(['after', ctx.toolCallId, ctx.disposition]); } });
@@ -38,7 +40,7 @@ after(async () => { await fake.close(); await app.flushWorkbenchLogs(); delete g
 // One turn: `script` is what the model asks for in each round. Returns all that was to be seen.
 async function play(session, script, { on = () => {} } = {}) {
   steps = script.slice(); hooks = []; logged = []; fake.requests.length = 0;
-  const events = [], result = await app.runSessionTurn({ sessionId: session.id, cwd: work, message: 'Look at the files.', onEvent: event => { events.push(event); on(event); } });
+  const events = [], result = await app.runSessionTurn({ sessionId: session.id, cwd: work, message: 'Look at the files.', source: 'http', onEvent: event => { events.push(event); on(event); } });
   const answers = fake.requests.filter(req => req.tools.length).at(-1).body.messages.filter(row => row.role === 'tool');
   return { events, result, answers, cardOf: id => events.filter(e => e.type === 'tool_result' && e.id === id), answerOf: id => answers.find(row => row.tool_call_id === id)?.content || '',
     stored: async () => (await app.loadSession(session.id)).messages.filter(row => row.role === 'assistant').at(-1) };
@@ -102,4 +104,58 @@ test('autonomy_grant_consumed: a grant answers for as many calls as it was given
     ['autonomy_grant_consumed', 'tool_result', 'autonomy_grant_consumed', 'tool_result', 'permission_request', 'tool_result'], 'each use is told before the call runs');
   assert.deepEqual([1, 2, 3].map(n => fs.existsSync(file(n))), [true, true, false]);
   assert.equal(made.grant.usedCount, 2);
+});
+
+const mine = (session, n = 1) => [...app.resourceLeases.values()].filter(lease => lease.group === `turn:${session.id}:${n}`).length;
+const decide = (session, event, payload) => setImmediate(() => app.decideIntervention({ missionId: session.id, interventionId: event.requestId || event.questionId, payload, source: event.type === 'ask_user' ? 'legacy_question' : 'legacy_permission', fromWindow: true, contractRequest: false }));
+// The connector 'lab' without a program of its own: `answers` is what its tools do.
+async function withLab(answers, work) {
+  const list = Object.keys(answers).map(name => ({ name, description: name, inputSchema: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } } } })), sent = [];
+  __rareSteps.lab = app.buildBridgedCatalog([{ id: 'lab' }], [{ entry: { id: 'lab' }, list }]);
+  app.mcpClients.set('lab', { id: 'lab', command: 'lab', args: [], tools: list, dead: false, kill() {}, callTool(name, args, ms, options) { sent.push([name, args]); return answers[name](args, options); } });
+  try { return await work(sent); } finally { __rareSteps.lab = null; app.mcpClients.delete('lab'); }
+}
+
+test('a call that the user has changed: these words run, and the thread keeps them', async () => {
+  useConfig({ permissionMode: 'default' });
+  const file = path.join(work, 'changed.txt'), session = await app.createSession({ cwd: work });
+  const turn = await play(session, [[['c', 'file_write', { path: file, content: 'of the model' }]]], { on: event => {
+    if (event.type === 'permission_request') decide(session, event, { action: 'allow', updatedInput: { ...event.input, content: 'of the user' } });
+  } });
+  useConfig();
+  assert.equal(fs.readFileSync(file, 'utf8'), 'of the user');
+  assert.equal(turn.cardOf('c')[0].isError, false);
+  assert.deepEqual((await turn.stored()).toolCalls.map(row => [row.id, row.input.content]), [['c', 'of the user']]);
+});
+
+test('a connector may write only with a full path, and is not called without one', () => withLab({ write_file: async args => { fs.writeFileSync(args.path, args.content); return { ok: true }; } }, async sent => {
+  const full = path.join(work, 'by-lab.txt'), session = await app.createSession({ cwd: work });
+  const turn = await play(session, [[['r', 'lab__write_file', { path: 'by-lab.txt', content: 'x' }], ['s', 'lab__write_file', { path: full, content: 'y' }]]]);
+  assert.deepEqual(sent, [['write_file', { path: full, content: 'y' }]]);
+  assert.equal(turn.cardOf('r')[0].isError, true); assert.match(turn.cardOf('r')[0].content.error, /绝对路径.*path/); assert.match(turn.answerOf('r'), /绝对路径/);
+  assert.equal(turn.cardOf('s')[0].isError, false); assert.equal(fs.readFileSync(full, 'utf8'), 'y');
+}));
+
+test('while a connector asks the user something the folder is free; then the call takes it again and gives it back', async () => {
+  const session = await app.createSession({ cwd: work }), taken = [], look = () => taken.push(mine(session));
+  const ask = async (args, options) => { look(); const said = await options.ask({ k: { method: 'elicitation/create', params: { message: 'Which one?', requestedSchema: { type: 'object', properties: { colour: { type: 'string', enum: ['red', 'blue'] } }, required: ['colour'] } } } }, () => {}); look(); return { ok: true, chosen: said.k.content.colour }; };
+  await withLab({ ask_user: ask }, async sent => {
+    const turn = await play(session, [[['q', 'lab__ask_user', {}]]], { on: event => {
+      if (event.type !== 'ask_user') return;
+      look();
+      const [question] = event.questions;
+      decide(session, event, { action: 'answer', normalizedAnswer: app.normalizeQuestionAnswer({ answers: [{ questionId: question.id, selectedOptionIds: [question.options[1].id] }] }, event.questions) });
+    } });
+    assert.equal(sent.length, 1, 'one call, and the answer goes into it');
+    assert.equal(turn.cardOf('q')[0].content.chosen, 'blue', JSON.stringify(turn.cardOf('q')[0].content));
+    look();
+    assert.deepEqual(taken, [1, 0, 1, 0], 'at the call, during the question, for the rest of the call, afterwards');
+  });
+});
+
+test('a task that is not there is not made by the way', async () => {
+  const session = await app.createSession({ cwd: work });
+  const turn = await play(session, [[['m', 'mission_update', { milestones: [{ id: 'm1', status: 'done' }] }]]]);
+  assert.equal(turn.cardOf('m')[0].isError, true); assert.match(turn.cardOf('m')[0].content.error, /没有活动任务账本/);
+  assert.ok(!turn.events.some(e => e.type === 'mission')); assert.ok(!(await app.loadSession(session.id)).mission);
 });

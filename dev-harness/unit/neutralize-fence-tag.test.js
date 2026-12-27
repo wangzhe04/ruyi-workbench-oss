@@ -108,15 +108,15 @@ ok(typeof neutralizeFenceTag === 'function', '① server.js 导出了 neutralize
     ok(src.includes(s.needle), '⑦b ' + s.file + ' 调用点已迁移到 neutralizeFenceTag: ' + s.needle);
   }
 
-  // 六处不应再各自手写同款字面量正则(排除 00-boot.js 自身的实现)。
-  const callerFiles = ['06d-memory-domain.js', '06e-mission-domain.js', '06-provider-engine.js', '09-workflow.js'];
+  // 哪个文件都不应再手写同款字面量正则(排除 00-boot.js 自身的实现)。只点名六处所在的文件的话,代码一搬家锁就看不见了。
+  const callerFiles = fs.readdirSync(path.join(app, 'src')).filter(f => f.endsWith('.js') && f !== '00-boot.js');
   let leftoverLiterals = 0;
   for (const f of callerFiles) {
     const src = fs.readFileSync(path.join(app, 'src', f), 'utf8');
     const m = src.match(/replace\(\/<\(\\\/\?\)/g);
     if (m) leftoverLiterals += m.length;
   }
-  ok(leftoverLiterals === 0, '⑦c 06d/06e/06/09 里不再残留手写的 `<(\\/?)…` 字面量正则(got ' + leftoverLiterals + ' 处)');
+  ok(leftoverLiterals === 0, '⑦c 00 以外的源文件里不再残留手写的 `<(\\/?)…` 字面量正则(got ' + leftoverLiterals + ' 处)');
 }
 
 console.log('\nNEUTRALIZE-FENCE-TAG UNIT: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
