@@ -5,6 +5,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
 const fsp = require('node:fs/promises');   // the same object as in server.js
 const { cleanup, base, git, repo } = require('../lib/sub-workspace-fixture');
+const { duringCliCall } = require('../lib/folder-turns');
 const api = require('../lib/server-internals').loadServerInternals(['registerWorkspaceAttribution', 'cliWorksInSecond', 'captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex']);
 test.after(cleanup);
 process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '15000';   // a slow computer is not what is tested here
@@ -31,7 +32,7 @@ async function turn(dir, { start = work => work(), during = () => {}, files = ''
   const leave = api.registerWorkspaceAttribution(id, dir, dir);
   try {
     const done = api.cliWorksInSecond({ id, cwd: dir }, {}, { name: 'Bash', input: { command: 'edit ' + files } });
-    during(); done();
+    await duringCliCall(during); done();
     await end(() => api.reconcileWorkspaceTurnBaseline(seen, id, 1));
   } finally { leave(); }
   const rows = await api.journalReadIndex(id);

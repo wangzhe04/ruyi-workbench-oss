@@ -1951,7 +1951,7 @@
   "changes.revert.reason.notSaved": "Could not save the undo record. Check your files.",
   "storage.policyChanged": "This setting changed. Refresh and try again.",
   "chat.rewindCheckFailed": "Could not check the thread. Refresh and try again.",
-  "chat.rewindNotesHeld": "Could not clear the notes. Try rewinding again later.",
+  "chat.rewindNotesHeld": "Could not clear the thread notes. Try rewinding again later.",
   "toast.policySaveFail": "Failed to save policy: {{err}}",
   "toast.policySaved": "Retention policy saved",
   "toast.presetApplied": "Preset applied: {{p1}}{{p2}}",

@@ -1951,7 +1951,7 @@
   "changes.revert.reason.notSaved": "没能保存撤销记录，请检查文件。",
   "storage.policyChanged": "这项设置刚刚改过，请刷新后再试。",
   "chat.rewindCheckFailed": "无法确认线程状态，请刷新后再试。",
-  "chat.rewindNotesHeld": "无法清除会话笔记，请稍后再回溯。",
+  "chat.rewindNotesHeld": "无法清除线程笔记，请稍后再回溯。",
   "toast.policySaveFail": "保存策略失败：{{err}}",
   "toast.policySaved": "保留策略已保存",
   "toast.presetApplied": "已应用预设：{{p1}}{{p2}}，请填入密钥后保存",
