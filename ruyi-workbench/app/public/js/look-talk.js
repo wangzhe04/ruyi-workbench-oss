@@ -79,10 +79,29 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   } };
 }
 
+function stewardName({ later, make, add, move, listen }) {
+  const narrow = globalThis.matchMedia?.('(max-width: 760px)');
+  const header = $('stewardHeader'), anchor = add(make('div', 'look-steward-name'), header, header.firstChild);
+  const name = make('button', 'look-name', { type: 'button', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'lookStewardMenu' }, make('strong', '', { 'data-i18n': 'shell.lens.steward' }));
+  const down = icon('caret', 14); if (down) name.append(down);
+  const menu = make('div', 'look-menu', { id: 'lookStewardMenu', role: 'dialog', hidden: '', 'data-i18n-attr': 'aria-label:shell.lens.steward' });
+  anchor.append(name, menu);
+  for (const node of [header.querySelector('.steward-header-text'), $('stewardDecisionsBtn'), $('stewardNewConversation'), $('stewardOldTalks'), $('stewardUpNext')]) move(node, menu);
+  const kept = [...menu.children];
+  listen(name, 'click', () => popover(name, () => menu.append(...kept), { layer: { mount: anchor, node: menu },
+    onOpen: () => { name.setAttribute('aria-expanded', 'true'); $('stewardDecisionsBtn').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') }));
+  listen(menu, 'click', event => { if (event.target.closest('button')) closePopover(); }, true);
+  const place = () => { if (!menu.hidden) closePopover(); if (narrow?.matches) $('railOpenBtn').before(anchor); else header.prepend(anchor); };
+  if (narrow) listen(narrow, 'change', place);
+  later(() => { if (!menu.hidden) closePopover(); });
+  place(); applyTranslations(anchor);
+}
+
 export function furnishTalk(moves) {
   const { later, make, word, add, move, set, listen } = moves, shell = doc.querySelector('.app-shell'), frame = $('appFrame'), pane = $('toolPane'), head = $('threadHead'), title = $('sessionTitle');
   if (!shell || !pane || !head || !title) return;
   const translated = [], own = node => { translated.push(node); return node; };
+  stewardName(moves);
 
   /* the name, and its menu */
   const name = own(add(make('button', 'look-name', { type: 'button', id: 'threadNameBtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'threadMenu' }), head.querySelector('.topbar-title'), head.querySelector('.th-crumb')));

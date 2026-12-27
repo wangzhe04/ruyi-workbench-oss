@@ -2181,6 +2181,7 @@ export function createStewardDrawer({
     return { sessionId, at: Date.now(), session, resumable, snapshot, pendingForThread, displayTitle, missionRow, missionRows, sessionExecution, sessionExecutionObservation, readQuality: JSON.parse(JSON.stringify(drawerReadQuality)), serverInstanceId: drawerServerInstanceId };
   }
   // opts.focus：显式换焦点（用户点了行／页签／「打开」）时才移焦。缺省 'auto' = 只在用户没在打字时移。
+  let opener = null;
   async function openThread(nextId, opts = {}) {
     const id = String(nextId || '');
     if (!id) return;
@@ -2188,6 +2189,7 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
     if (!drawer) return;
+    if (isNextLook() && !drawer.contains(doc().activeElement)) opener = doc().activeElement?.closest('.look-return button, .steward-board-thread-title');
     pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
@@ -2261,6 +2263,10 @@ export function createStewardDrawer({
     // 117h：docked 那一份被关掉 = 用户「关掉」了「现在这一件」（Esc 与 × 也算），本机偏好由
     // steward-board.js 记；抽屉自己不认识 localStorage。
     if (wasOpen) { try { onClosed(mountMode); } catch { /* 宿主收摊失败不该把抽屉留在半开 */ } }
+    if (wasOpen && opener && isNextLook() && isStewardMode()) {
+      const back = opener; opener = null;
+      if (back.isConnected && back.getClientRects().length) { back.focus({ preventScroll: true }); return; }
+    }
     if (!focusComposer) return;
     const input = byId('stewardComposerInput');
     if (input && typeof input.focus === 'function') input.focus();
@@ -2354,7 +2360,11 @@ export function createStewardDrawer({
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
-        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
+        if (event.key === 'Escape' && isOpen()) {
+          if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)')) return;
+          if (isNextLook() && (event.defaultPrevented || event.isComposing || !byId('stewardDrawer').checkVisibility({ visibilityProperty: true }))) return;
+          event.stopPropagation(); closeDrawer({ focusComposer: true });
+        }
       });
       document_.addEventListener('visibilitychange', syncPolling);
     }

@@ -2024,7 +2024,8 @@ export function createStewardBoard({
     // 2026-09-24：三态。「有可看的」（管家视角 ＋ 够宽 ＋ 有焦点）之上再问一次用户偏好 ——
     // 收起时那一栏不 hidden（窄条要在），但抽屉那一份照「没接住」处理：关掉 docked、回 overlay 挂法，
     // 表也随之停（抽屉零后台活动的纪律不因为藏在 44px 后面就破例）。
-    const canShow = isStewardMode() && wideEnough() && Boolean(focusId);
+    const inList = quietRail.on() && !pinnedId && threadViews().some(one => one.sessionId === focusId && one.state === 'needs_you');
+    const canShow = isStewardMode() && wideEnough() && Boolean(focusId) && !inList;
     const collapsed = canShow && sideCollapsed();
     const show = canShow && !collapsed;
     now.hidden = !canShow;
@@ -2088,7 +2089,7 @@ export function createStewardBoard({
     // 换成另一条重新停靠 —— 用户看到的就是「关不掉」。窄条不成立的那一档（1000–1180 的抽屉带）
     // 保留旧语义：松开钉子，焦点回落自动挑选。
     if (stripAllowed()) { setSideCollapsed(true); return true; }
-    if (slidOut) slideSide(false);   // 替他滑出来的那一层，×／Esc 就把它收回去；他自己用顶栏钮开的照旧
+    if (slidOut || quietRail.on()) slideSide(false);   // also when opened from the header
     front.put(pinnedId = '');
     syncNow();
     return true;
@@ -2362,6 +2363,7 @@ export function createStewardBoard({
         const id = event && event.detail && event.detail.sessionId;
         if (!id || drawer?.yields?.(event.detail)) return;
         pinnedUnverified = true;
+        if (quietRail.on() && event.detail.asked && sideCollapsedActive()) setSideCollapsed(false, { sync: false });
         if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
         focusThread(id, event.detail.auto === true);   // auto: the steward's own doing, not opened by the person
         void verifyPinnedRow();

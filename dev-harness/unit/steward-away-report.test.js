@@ -143,6 +143,14 @@ test('lines of 3.3 do not say who it was: they are not told as the work of the s
   assert.deepEqual([did.map(row => [row.tool, row.count]), unsigned], [[['steward_thread_rename', 1]], iso(at - 2 * MIN)]);
 });
 
+test('only permission grants made by the steward in the absence interval count', () => {
+  const at = Date.now(), grant = { at: iso(at), tool: 'steward_decide', args: { type: 'permission', action: 'allow' }, pressed: false, basis: { byHand: false } };
+  const count = rows => srv.stewardAwayDid(rows.map(row => ({ ...grant, ...row })), at - HOUR, at).nods;
+  assert.equal(count([{}, { at: iso(at - MIN) }, { at: iso(at - HOUR) }, { at: iso(at + MIN) }, { pressed: true },
+    { basis: { byHand: true } }, { args: { type: 'permission', action: 'deny' } }, { args: { type: 'question', action: 'answer' } }]), 2);
+  assert.equal(count([{}, { basis: {} }]), null);
+});
+
 test('a usage ledger that cannot be read is told as unread, not as 0', async () => {
   const file = path.join(usage, iso(Date.now()).slice(0, 7) + '.jsonl'), config = await srv.readConfig(), real = fs.promises.readFile, open = fs.promises.open;
   fs.appendFileSync(file, JSON.stringify({ ts: iso(Date.now()), sessionId: 'steward', cost: 1, currency: 'CNY', kind: 'aux', note: 'steward' }) + '\n');

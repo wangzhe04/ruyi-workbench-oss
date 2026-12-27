@@ -19,6 +19,7 @@ export { WORDS as LOOK_WORDS };
 // Who knows that a thread or a new task goes to Claude Code, which asks nobody at 危险的才问, says that instead (js/steward-chips.js judgesItself).
 const level = 'stewardShell.permission.';
 const NAMES = Object.freeze({
+  'stewardShell.compose.placeholder': 'look.return.box',
   ...Object.fromEntries(['plan', 'default', 'acceptEdits', 'auto', 'bypass'].flatMap(mode => [[`${level}${mode}.label`, `look.rights.${mode}`], [`${level}${mode}.hint`, `look.rights.${mode}.hint`]])),
   [`${level}confirmTitle`]: 'look.rights.auto.title', [`${level}confirm3`]: 'look.rights.auto.stops', [`${level}confirm4`]: 'look.rights.auto.logged', [`${level}confirmOk`]: 'look.rights.auto.yes', [`${level}confirmCancel`]: 'look.rights.no',
   [`${level}bypassConfirmTitle`]: 'look.rights.bypass.title', [`${level}bypassConfirm2`]: 'look.rights.bypass.floor', [`${level}bypassConfirm3`]: 'look.rights.bypass.undo', [`${level}bypassConfirmOk`]: 'look.rights.bypass.yes',

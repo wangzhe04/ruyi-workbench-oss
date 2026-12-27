@@ -18,7 +18,7 @@ import { createPressGuard } from './prompt-press.js';
 import { autoGrow, el, toast } from './util.js';
 
 const TAKEN_MS = 180;                                  // so long one sees which one was taken
-const NAMES = Object.freeze({ talk: 6, card: 6, side: 4 });   // so many names are in sight before one asks for all
+const NAMES = Object.freeze({ talk: 6, card: 6, side: 4, row: 6 });   // so many names are in sight before one asks for all
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 // To whom an answer goes, and whether it arrived. js/interaction-prompts.js (the window of the page of today) sends through here, too.
@@ -99,7 +99,7 @@ export function createAskCard(own) {
     const all = questionsOf(item.payload), step = Math.min(m.at, all.length - 1), now = all[step], mode = modeOfQuestion(now), options = mode === 'text' ? [] : optionsOf(now), pics = inPictures(now), free = now.allowOther !== false || mode === 'text';
     const words = String(now.question || now.header || ''), context = String(item.payload.context || '').trim();
     head(node, words, all.length > 1 ? say('nth', { n: step + 1, all: all.length }) : '');
-    if (at === 'card' && context) { const why = el('p', 'look-asked-why', context); why.title = context; node.append(why); }
+    if ((at === 'card' || at === 'row') && context) { const why = el('p', 'look-asked-why', context); why.title = context; node.append(why); }
     const given = () => options.filter(one => m.chosen.has(one.id)), send = () => { const text = free ? m.text.trim() : ''; if (given().length || text) void settle(item, given(), text); };
     let done = null;
     if (options.length) {
@@ -178,7 +178,7 @@ export function createAskCard(own) {
     const got = await own.decide(item, yes ? 'allow' : 'deny', yes ? (m.thread ? { scope: 'session' } : undefined) : { message: said ? say('instead', { words: said }) : t('permission.request.denied') });
     if (!got) { Object.assign(m, { sending: false, taken: '' }); own.changed(); return ''; }
     if (got === 'told' && yes && (!current || current())) own.lasting(item, { thread: m.thread, always: m.always });
-    own.answered(item, { no: !yes, gone: got === 'gone' });
+    own.answered(item, { no: !yes, gone: got === 'gone', said: wordsOf(item)[yes ? 'yes' : 'no'] });
     return got;
   }
   // The same thing asked for more than once in this thread (reading and editing only): one yes for those that stand there now, no more.
@@ -246,6 +246,7 @@ export function createAskCard(own) {
   /* ───── the piece ───── */
   function head(node, words, aside) {
     const title = el('h3', 'look-asked-title'), sign = el('i', 'look-asked-sign'), text = el('span', '', words); sign.setAttribute('aria-hidden', 'true'); text.id = `lookAsked-${node.dataset.at}`; title.append(sign, text); if (aside) title.append(el('small', '', aside));
+    if (node.dataset.at === 'row') text.id += '-' + node.dataset.id;
     node.setAttribute('aria-labelledby', text.id); node.append(title);
   }
   const factsOf = (item, at) => {
@@ -309,5 +310,5 @@ export function createAskCard(own) {
   // The short form, for one line: what is asked, and whether it can be brought back.
   const inShort = item => { if (item.type === 'question') { const all = questionsOf(item.payload); return String(all[Math.min(mind(item).at, all.length - 1)]?.question || all[0]?.header || ''); } const w = wordsOf(item); return w.lostShort ? say('shortLost', { what: w.title, lost: w.lostShort }) : w.title; };
   function checkPictures() { if (large && !large.choices.isConnected) { large.close(); press.changed(); } }
-  return Object.freeze({ draw, cut, forget, inShort, take, checkPictures, uncover: press.changed, step: item => mind(item).at, begun: id => { const m = memory.get(id); return Boolean(m && (m.at || m.text || m.chosen.size)) || own.drafts.has(id); } });
+  return Object.freeze({ draw, cut, forget, inShort, wordsOf, take, checkPictures, uncover: press.changed, step: item => mind(item).at, extended: item => mind(item).thread, begun: id => { const m = memory.get(id); return Boolean(m && (m.at || m.text || m.chosen.size)) || own.drafts.has(id); } });
 }

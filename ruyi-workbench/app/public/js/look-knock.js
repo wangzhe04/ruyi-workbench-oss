@@ -40,7 +40,8 @@ export function moreWords(rest) {
   const waits = rest.filter(one => one.mark === 'wait').length;
   return !rest.length ? null : waits ? ['look.knock.more', waits] : rest.every(one => one.mark === 'done') ? ['look.knock.done', rest.length] : ['look.knock.others', rest.length];
 }
-const long = ms => (ms < 60000 ? t('look.ask.seconds', { n: Math.max(0, Math.ceil(ms / 1000)) }) : ms < 5400000 ? t('look.ask.minutes', { n: Math.round(ms / 60000) }) : t('look.knock.hours', { n: Math.round(ms / 3600000) }));
+export const waitTime = ms => (ms < 60000 ? t('look.ask.seconds', { n: Math.max(0, Math.ceil(ms / 1000)) }) : ms < 5400000 ? t('look.ask.minutes', { n: Math.round(ms / 60000) }) : t('look.knock.hours', { n: Math.round(ms / 3600000) }));
+const long = waitTime;
 
 // on(): the new look. place() → where the line stands now, or null. answer(id): the card above the box. open(sessionId). redraw(): paint again.
 export function createKnock({ on, place, answer, open, redraw, focusComposer, uncover }) {
@@ -52,10 +53,10 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
   rowNews.hear = (all, wordOf) => {
     if (!on()) { first = true; return; }
     rows = all.map(row => {
-      const { mark, need } = wordOf(row), id = String(row.sessionId), turn = `${mark}:${Math.max(0, Number(row.turnSeq) || 0)}`, was = before.get(id);
+      const { mark, need, word } = wordOf(row), id = String(row.sessionId), turn = `${mark}:${Math.max(0, Number(row.turnSeq) || 0)}`, was = before.get(id);
       const news = first || was === undefined && !need ? false : was === turn ? Boolean(before.get(id + ' news')) : true; before.set(id, turn); before.set(id + ' news', news);
       return { sessionId: id, origin: String(row.origin || ''), name: String(row.displayTitle || row.title || ''), mark: need || mark === 'wait' ? mark : '', kind: String(row.asksYou?.kind || ''), news, turn: Math.max(0, Number(row.turnSeq) || 0), since: Date.parse(row.updatedAt) || 0,
-        says: mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : '' };
+        word, state: mark, says: mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : '' };
     });
     if (rows.length) first = false; redraw();   // an empty list is one that has not been read yet
   };
@@ -116,7 +117,7 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
   function moreButton(count = moreWords(shown)) { if (!count) return null; const node = button(t(count[0], { n: count[1] }), 'look-knock-more', 'more', openList); node.setAttribute('aria-haspopup', 'true'); node.setAttribute('aria-expanded', String(!list.hidden)); return node; }
 
   return Object.freeze({
-    paint, moreButton,
+    paint, moreButton, rows: () => rows,
     // A card without a thread: the person's own reminder, or a word of the steward.
     who: (asks, here, work) => whoKnocks({ asks, rows, cards: cards.map(card => (card.sessionId ? card : { ...card, name: t(card.kind === 'reminder' ? 'look.knock.reminder' : 'shell.lens.steward') })), here, work, away }),
     origin: id => rows.find(row => row.sessionId === id)?.origin || '',

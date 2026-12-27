@@ -18,6 +18,8 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
+import { isNextLook, LOOK_EVENT } from './look.js';
+import { presentReturn } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
@@ -2660,6 +2662,7 @@ export function createStewardConversation({
     for (const act of onboardingActs()) acts.push(act);
     acts.push({ kind: 'dismiss', label: t('stewardShell.chat.gotIt') });
     renderActs(row, acts);
+    if (isNextLook()) presentReturn(row, visit, id => focusThread(id, false, true), true);
   }
 
   // 「开始引导」那一枚（零到一枚）。两个入口共用同一份判据与同一份文案：
@@ -3091,6 +3094,9 @@ export function createStewardConversation({
   }
 
   function bindStewardConversation() {
+    doc()?.addEventListener(LOOK_EVENT, () => {
+      if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, id => focusThread(id, false, true), isNextLook());
+    });
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
     feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
     feedEl()?.addEventListener('click', event => { if (event.target.closest?.('button')) rowPressed(event.target.closest('.steward-msg')); }, true);   // 哪一枚都算：回执里的「撤回」、交付卡上的也是

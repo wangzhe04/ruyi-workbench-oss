@@ -1222,6 +1222,7 @@ async function stewardPendingList() {
         sessionId: sid,
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
+        requestedAt: iv.requestedAt, deadlineAt: iv.deadlineAt,
         type: String(iv.type || ''),
         title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),

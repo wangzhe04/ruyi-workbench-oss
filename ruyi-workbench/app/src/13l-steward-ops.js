@@ -573,6 +573,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       undoRef,
       basis: {
         interventionId, interventionVersion: Number(body.interventionVersion) || 0,
+        ...(type === 'permission' && action === 'allow' ? { byHand } : {}),
         // 127 波 2-quater B2:代批的依据整份进账本(行动流水 UI 读它画类别与理由)。tainted 恒 false ——
         // 走到这里说明闸 8 已经放行(命中不含两类外联时闸 8 根本不问,也记 false:这条命令不在污染规则的范围里)。
         ...(delegation ? {
