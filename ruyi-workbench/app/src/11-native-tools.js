@@ -453,10 +453,6 @@ function powershellMissingOr(result, hint) {
 // (见 shellVisibleTo),修前上限却是全进程共用的 —— 会话 B 被「已达上限 3」拒绝,自己的 shell_list 却是空的、也杀不掉 A 开的。
 // 全局另设一个安全上限(防止多会话 / 多子代理合起来把机器的进程撑爆),它与每会话上限取大者。
 const SHELL_GLOBAL_MAX = 32;
-// -EncodedCommand 把命令按 UTF-16LE 再 Base64,体积约 2.67 倍;Windows 命令行总长上限 32767 字符(Linux 单个参数 128KB 的 E2BIG)。
-// 编码后超过这个值直接给人话,不让 CreateProcess 抛「文件名或扩展名太长」。≈ 12000 字符的命令。
-const SHELL_ENCODED_COMMAND_MAX = 32000;
-
 // Spawn a persistent powershell child. Returns { ok, shellId, name, cwd } or { ok:false, error, hint }.
 // 异步:要等到子进程【真的起来了】(spawn 事件)才回 ok —— 没有 powershell.exe 时 spawn 的 ENOENT 是异步 error 事件,修前回 ok:true 却是个死会话。
 async function shellStart(args, config, ctx = {}) {
@@ -492,6 +488,8 @@ async function shellStart(args, config, ctx = {}) {
   const mode = command ? 'background' : 'interactive';
   const timeoutMs = Math.min(24 * 60 * 60 * 1000, Math.max(1000, Number(args.timeoutMs) || SHELL_IDLE_MS));
   const launchArgs = ['-NoLogo', '-NoProfile'];
+  let scriptFile = '';
+  const dropScript = () => { if (scriptFile) fsp.unlink(scriptFile).catch(() => {}); };
   if (!command) {
     // 交互式 shell:没有脚本可前置,用 -NoExit -Command 先跑一遍 UTF-8 输出编码前导,然后照常读 stdin(2026-10 实测:
     // 提示符与回显的格式与不带它时一致,启动时不多出任何输出)。注意不能用 -EncodedCommand:它会让 PowerShell 往 stderr
@@ -504,17 +502,12 @@ async function shellStart(args, config, ctx = {}) {
   } else {
     // A finite command has an actual completion/exit code; shell_poll.running now describes the job,
     // rather than an interactive prompt that stays alive forever after its command completed.
-    // 第一行前面接 UTF-8 输出编码前导(00-boot PS_UTF8_OUTPUT_PREAMBLE):同一行、不加换行,用户命令的行号不漂。
-    // 不需要像 04 withQuietProgress 那样豁免 param()/using —— 用户命令在 `& { }` 里,不是脚本的第一条语句。
-    // 进度静音:-EncodedCommand 会把进度对象写成 CLIXML(`#< CLIXML <Objs …`)混进 shell_poll 的输出。
-    const script = PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue';$ErrorActionPreference = 'Stop'\n$global:LASTEXITCODE = 0\ntry {\n& {\n" + command
-      + "\n}\nif (-not $?) { exit 1 }\nexit $LASTEXITCODE\n} catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }";
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    if (encoded.length > SHELL_ENCODED_COMMAND_MAX) {
-      return { ok: false, code: 'command_too_long', error: `命令太长(${command.length} 字符),超过命令行长度上限(约 12000 字符)`,
-        hint: '把长脚本用 script_run 执行(代码落成文件再运行,没有这个长度限制),或先 file_write 写成 .ps1 再在 shell_start 里 & 调用它' };
-    }
-    launchArgs.push('-NonInteractive', '-EncodedCommand', encoded);
+    // 与 powershell_run 同一种跑法(04 runPowerShell):带 BOM 的临时脚本,同一个开头(UTF-8 输出、进度静音)、同一个结尾(最后一条原生命令的退出码,
+    // robocopy 复制成功不算失败)。修前是 -EncodedCommand 加 Stop:带 2>&1 的命令一有警告就断,robocopy 一律算失败,长命令放不下。
+    scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
+    try { fs.writeFileSync(scriptFile, '\uFEFF' + DesktopShell.withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8'); }
+    catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
+    launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }
   let child;
   try {
@@ -524,6 +517,7 @@ async function shellStart(args, config, ctx = {}) {
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
   } catch (e) {
+    dropScript();
     return { ok: false, error: (e && e.message) ? e.message : 'spawn failed' };
   }
   // shell_send 往一个刚关了 stdin 的子进程里写 → 异步 EPIPE 落在 stdin 的 'error' 上(try/catch 接不住),
@@ -560,7 +554,7 @@ async function shellStart(args, config, ctx = {}) {
   const finalize = (code, note) => {
     if (finalized) return;
     finalized = true;
-    shellRests(sess);
+    shellRests(sess); dropScript();
     clearTimeout(deadline);
     if (sess.spawnFailed) return; // 根本没起来的进程不算一次「作业完成」:不弹完成通知、不留死会话(shellStart 已回 ok:false)
     if (exitTimer) { clearTimeout(exitTimer); exitTimer = null; }
@@ -608,7 +602,7 @@ async function shellStart(args, config, ctx = {}) {
     child.once('error', e => resolve(e || new Error('spawn failed')));
   });
   if (spawnErr) {
-    clearTimeout(deadline); shellRests(sess);
+    clearTimeout(deadline); shellRests(sess); dropScript();
     shellSessions.delete(shellId);
     if (spawnErr.code === 'ENOENT') return powershellUnavailable();
     return { ok: false, error: `无法启动 PowerShell:${(spawnErr && spawnErr.message) || spawnErr}` };

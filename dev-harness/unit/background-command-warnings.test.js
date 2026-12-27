@@ -1,0 +1,29 @@
+'use strict';
+// 165 points 78 and 79: a command in the background is run the way powershell_run runs it, and an open shell is no idle one while a program works in it.
+require('../lib/self-isolate-home');
+const { test, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-shell-warnings-'));
+Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1' });
+const { loadServerInternals } = require('../lib/server-internals');
+const app = loadServerInternals(['shellStart', 'shellPoll', 'shellSend', 'shellSessions', 'killAllShellSessions', 'shellIdleReaper']);
+const skip = process.platform !== 'win32', sleep = ms => new Promise(done => setTimeout(done, ms)), node = `& '${process.execPath}'`;
+const until = async look => { for (const end = Date.now() + 40000; !look() && Date.now() < end;) await sleep(50); return look(); };
+after(() => app.killAllShellSessions());
+async function run(command) {
+  const started = await app.shellStart({ command, cwd: root }, {}, {}); assert.equal(started.ok, true, JSON.stringify(started));
+  const row = app.shellSessions.get(started.shellId); assert.ok(await until(() => !row.running), command); return { code: row.exitCode, said: row.buf };
+}
+
+test('78: a warning on the error stream does not end a command that writes its log with 2>&1', { skip }, async () => {
+  const log = path.join(root, 'log.txt'), done = await run(`${node} -e "console.error('one warning'); setTimeout(() => console.log('trained'), 300)" 2>&1 | Out-File -Encoding utf8 '${log}'; Write-Output 'after it'`);
+  assert.match(fs.readFileSync(log, 'utf8'), /trained/); assert.match(done.said, /after it/); assert.equal(done.code, 0);
+});
+test('78: what failed says so: its own code, a command that does not exist, an error that ends the script; a robocopy that copied is no failure', { skip }, async () => {
+  assert.equal((await run(`${node} -e "process.exit(7)"`)).code, 7);
+  const missing = await run('no-such-program-here --x'); assert.equal(missing.code, 1); assert.match(missing.said, /no-such-program-here/);
+  const thrown = await run("throw 'broken on purpose 中文'"); assert.equal(thrown.code, 1); assert.match(thrown.said, /broken on purpose 中文/);
+  fs.mkdirSync(path.join(root, 'from')); fs.writeFileSync(path.join(root, 'from', 'a.txt'), 'a');
+  assert.equal((await run(`robocopy '${path.join(root, 'from')}' '${path.join(root, 'to')}' /njh /njs`)).code, 0); assert.ok(fs.existsSync(path.join(root, 'to', 'a.txt')));
+  assert.match((await run("Write-Output '" + 'x'.repeat(13000) + "'")).said, /x{100}/, 'a long command needs no file of its own any more');
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter(name => name.startsWith(`ruyi-ps-${process.pid}-`)), [], 'no script is left behind');
+});
