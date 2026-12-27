@@ -7,6 +7,7 @@ import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, val
 import { apiErrorInfo } from './net.js';
 import { isNextLook } from './look.js';
 import { namedQuestion } from './direct-question.js';
+import { roundsHeld } from './thread-opening.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 import { motionTitle } from './motion-card.js';
@@ -1720,7 +1721,7 @@ export function createStewardDrawer({
     renderActivity();
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
-    pages.sync(); memory.sync(); drawnTalk = session;
+    pages.sync(); memory.sync(); drawnTalk = session && { turnSeq: roundsHeld(session, resumable) };
     if (held) keepPlace(held);
   }
 

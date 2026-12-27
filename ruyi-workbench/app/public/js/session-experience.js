@@ -42,7 +42,7 @@ import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
-import { createThreadOpening } from './thread-opening.js';
+import { createThreadOpening, roundsHeld } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -1429,7 +1429,7 @@ function syncLivePolling() {
 // 可中栏那条对话与右栏页签在管家视角下不在屏上，本函数照旧不拉（见上面第二条）。修前切回工作台，看到的仍是切走之前
 // 那一份，要换一次会话才重读。现在记一笔「离开期间它动过」，切回工作台那一刻重读一次（reloadCurrentSessionAfterAway）。
 let currentChangedWhileAway = false;
-async function pushLiveTurn(sessionId) {
+async function pushLiveTurn(sessionId, missed = false) {
   const id = String(state.currentSession?.id || '');
   if (!id || String(sessionId || '') !== id) return false;
   const doc = globalThis.document || null;
@@ -1438,7 +1438,7 @@ async function pushLiveTurn(sessionId) {
   if (activeTurns.has(id) || state.streaming) return false;
   if (liveTurnPushBusy) { liveTurnPushAgain = true; return false; }
   liveTurnPushBusy = true;
-  try { await refreshLiveTurn(); } finally { liveTurnPushBusy = false; }
+  try { await refreshLiveTurn(missed); } finally { liveTurnPushBusy = false; }
   if (liveTurnPushAgain) { liveTurnPushAgain = false; return pushLiveTurn(id); }
   return true;
 }
@@ -1524,7 +1524,7 @@ async function reloadCurrentSessionAfterAway() {
   try { refreshToolPane(); } catch { /* 页签重读失败不该把中栏打回去 */ }
   return true;
 }
-bindLiveEventStream();
+bindLiveEventStream(); document.addEventListener('ruyi:talk-missed', event => void pushLiveTurn(event.detail?.id, true));
 // #sessionTitle 带 data-i18n(没有会话时的「未命名线程」占位),applyTranslations 每次都会把它改回占位文案;开机第二次
 // setLocale(changed:false)不重画会话,于是刷新后线程头一直写着「未命名线程」(真浏览器走查实测)。标题是数据,事件到了就写回。
 window.addEventListener('i18n:change', () => {
@@ -1532,7 +1532,8 @@ window.addEventListener('i18n:change', () => {
 });
 // 一拍：重取信封 → 还在跑就只刷这张气泡（整份重绘会抹掉阅读位置，长会话还很贵）；
 // 已经跑完就把服务端刚落盘的正文整份换上来，临时气泡随之消失。
-async function refreshLiveTurn() {
+// missed：左栏说有一轮做完了、这里还没有它（推送断过，没看见它在跑）：读回来的那份多了就换上。平时不这么换：屏上可能还留着没存的那一句说明。
+async function refreshLiveTurn(missed = false) {
   // A push for the previous session must not invalidate the user's in-flight selection read.
   // Coalesce it into one refresh after that selection settles; instance changes still invalidate it.
   if (sessionOpenPending === sessionOpenSeq) { sessionOpenRefreshPending = true; return; }
@@ -1550,7 +1551,7 @@ async function refreshLiveTurn() {
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutTurns.pending(id)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutTurns.pending(id) || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {

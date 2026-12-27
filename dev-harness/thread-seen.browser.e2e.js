@@ -11,6 +11,8 @@ require('./lib/self-isolate-home.js');
 //   G finished while the settings lie over the talk: seen when they are closed
 //   L pressed in the workbench, but the talk cannot be read, or is not there yet: still news; it is there: seen
 //   M the same on the right of the steward view
+//   O the open talk has missed a round (the line was down while it ran): news, until the page has read it, which it does by itself
+//   P opened while the round runs: seen when it is finished, in both views; Q on the right behind "changes": news, until one goes back to the talk
 // What stands on the right without the person having opened it, and a round that is taken back: thread-seen-right.browser.e2e.js.
 const fs = require('fs');
 const path = require('path');
@@ -124,7 +126,7 @@ const { ok } = t;
     /* ═════ L, M pressed, and the talk does not come ═════ */
     // What the page asks the service about this thread fails, or waits until it is let go.
     const reads = (view, title, how) => view.evaluate(`(() => { const real = window.realFetch ||= window.fetch; window.letGo?.(); const gate = '${how}' === 'wait' ? new Promise(done => { window.letGo = done; }) : null;
-      window.fetch = (at, ...rest) => !String(at?.url || at).includes('/api/sessions/${ids[title]}') || '${how}' === 'come' ? real(at, ...rest) : gate ? gate.then(() => real(at, ...rest)) : Promise.reject(new TypeError('Failed to fetch')); return true; })()`);
+      window.fetch = (at, ...rest) => !String(at?.url || at).includes('${ids[title]}') || '${how}' === 'come' ? real(at, ...rest) : gate ? gate.then(() => real(at, ...rest)) : Promise.reject(new TypeError('Failed to fetch')); return true; })()`);
     const stays = async at => await seenAt('旧事二') === at - 1 && (await bold(fx)).includes('旧事二') && (await bold(two)).includes('旧事二');
     for (const [letter, view, where] of [['L', two, 'in the workbench'], ['M', fx, 'on the right of the steward view']]) {
       at = await round('旧事二');
@@ -136,6 +138,26 @@ const { ok } = t;
       await view.evaluate('window.letGo(), true');
       ok(await until(async () => await seenAt('旧事二') === at && !(await bold(view)).includes('旧事二')), `${letter}3 it is there: seen (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
       await reads(view, '旧事二', 'come'); await press(view, '独自一条'); await until(() => view.evaluate(`window.state.currentSession?.id === '${ids['独自一条']}' || document.getElementById('stewardDrawer').dataset.sessionId === '${ids['独自一条']}'`));
+    }
+    /* ═════ O a round that the open talk has missed ═════ */
+    await press(two, '旧事一'); await until(() => two.evaluate(`window.state.currentSession?.id === '${ids['旧事一']}'`)); await sleep(500);
+    await reads(two, '旧事一', 'fail'); at = await round('旧事一');
+    ok(await seenAt('旧事一') === at - 1 && (await bold(two)).includes('旧事一') && await two.evaluate(`window.state.currentSession.turnSeq < ${at}`), `O1 the open talk could not read the new round: news (${await seenAt('旧事一')}/${at}, ${await bold(two)})`);
+    await reads(two, '旧事一', 'come');
+    ok(await until(async () => await seenAt('旧事一') === at && !(await bold(two)).includes('旧事一')) && await two.evaluate(`window.state.currentSession.turnSeq === ${at} && document.querySelectorAll('#messages .message.assistant').length >= ${at}`), `O2 it reads it by itself, shows it, and then it is seen (${await seenAt('旧事一')}/${at}, ${await bold(two)})`);
+
+    /* ═════ P, Q opened while it runs, and behind another page of the right side ═════ */
+    for (const [letter, view, rest] of [['P', two, '旧事一'], ['Q', fx, '独自一条']]) {
+      at = (await head('旧事二')).turnSeq + 1; const running = run('旧事二', 'late'); await until(async () => (await lines(view)).some(one => one.name === '旧事二' && one.kind === 'run'));
+      await press(view, '旧事二'); await running;
+      ok(await until(async () => await seenAt('旧事二') === at && !(await bold(view)).includes('旧事二')), `${letter}1 opened while it runs, and it finishes there: seen (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
+      if (view === fx) {
+        await click(fx, '#stewardDrawerPages [data-page="changes"]'); at = await round('旧事二');
+        ok(await stays(at), `Q2 finished while "changes" covers the talk: news (${await seenAt('旧事二')}/${at}, ${await bold(fx)})`);
+        await click(fx, '#stewardDrawerPages [data-page="overview"]');
+        ok(await until(async () => await seenAt('旧事二') === at && !(await bold(fx)).includes('旧事二')), `Q3 back on the talk: seen (${await seenAt('旧事二')}/${at}, ${await bold(fx)})`);
+      }
+      await press(view, rest); await sleep(800);
     }
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
