@@ -790,16 +790,14 @@ async function sweepLogsStore(policy, result) {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
     if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
-    // Deletion is a mutation: OFF sealed data and unresolved write recovery are
-    // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // A day that holds an encrypted row is not deleted: refused here, before the whole file is read for the proof.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
-    if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
+    if (proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
     await proof.check({ exact: true });
-    // Recheck mutation admission after the read proof's awaits as well: readable
-    // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight(null, { complete: true });
+    // And once more: the file may have been replaced while it was read.
+    await workbenchAuditJournal(p).preflight({ complete: true });
     // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
     const st = await fsp.stat(p).catch(() => null);
     if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
@@ -906,11 +904,7 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
   quarantine: keepDamagedCopy,
-  purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
 async function engineTranscriptLedgerRead() {
   try {
@@ -1205,14 +1199,7 @@ function userPlaybookStore(fileName) {
   // id. Bind the actual filename without restricting that existing read format.
   return WorkDataStore.createText({
     file: () => path.join(paths.playbooks, fileName),
-    purpose: 'workflow', schema: 1, scopeId: 'user',
-    recordId: 'playbook:' + crypto.createHash('sha256').update(fileName).digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => !!normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null)),
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 
 async function readUserPlaybookText(fileName) {
@@ -1328,28 +1315,31 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
+// What the two tools say about playbooks (12), in the person's language.
+const playbookToolWords = config => getPromptPack(config?.locale).playbookTool;
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
-  let reason = '';
   let rank = 0;
   const fact = (value, onFalse) => { rank = Math.max(rank, value === true ? 0 : PLAYBOOK_STATUS_RANK.indexOf(value === false ? onFalse : 'unknown')); };
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
       if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
-      if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
+      if (caps && caps.network && caps.network.online === false) missingCaps.push('network');
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
       if (playbookDesktopStarting(caps)) { fact(null); continue; }   // 还在起:unknown,不灰(见头注 3.1 例外)
-      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '未检测到桌面控制（Ruyi Computer Control）'; }
+      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) missingCaps.push('desktopMcp');
       fact(caps && caps.desktopMcp ? caps.desktopMcp.present : undefined, 'needs_config');
     } else if (r === 'vision') {
-      if (!caps || !caps.provider || caps.provider.vision !== true) { missingCaps.push('vision'); if (!reason) reason = '需要视觉模型(当前引擎未开启视觉)'; }
+      if (!caps || !caps.provider || caps.provider.vision !== true) missingCaps.push('vision');
       const p = caps ? caps.provider : undefined;
       fact(p === null ? false : (p && typeof p === 'object' ? p.vision : undefined), 'needs_config');
     }
   }
+  const reason = missingCaps[0] === 'desktopMcp' ? '未检测到桌面控制（Ruyi Computer Control）'
+    : PROMPT_ZH.playbookTool.reason[missingCaps[0]] || '';   // always these words: the page finds its own text by them. The tools say it in the person's language
   return { available: !reason, unavailableReason: reason, missingCaps, status: PLAYBOOK_STATUS_RANK[rank] };
 }
 
@@ -2272,7 +2262,7 @@ async function readProjectGuide(dir, cap, added = false) {
       const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
-      if (added && !text.trim()) continue;
+      if (!text.trim()) continue;   // an empty CLAUDE.md does not hide an AGENTS.md
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
@@ -2601,14 +2591,12 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [记忆层]
   const memoryTurnTail = !!(options && options.memoryTurnTail === true);
+  const index = renderMemoryIndex(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
   if (memoryCheck && !memoryTurnTail) {
-    const checkSec = buildMemoryCheckPrompt(memoryCheck, config);
+    const checkSec = buildMemoryCheckPrompt(memoryCheck, config, index.omitted);
     if (checkSec) add('turn', checkSec);
   }
-  if (Array.isArray(memoryEntries) && memoryEntries.length) {
-    const memSec = buildMemoryPromptSection(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
-    if (memSec) add('turn', memSec);
-  }
+  if (index.text) add('turn', index.text);
   // [工作台记忆核心能力] — 内置工具是唯一入口；写入永远经过候选卡片与用户确认。
   if (Array.isArray(tools) && tools.some(t => t && t.function && t.function.name === 'workbench_memory_propose')) {
     add('rules', getPromptPack(config && config.locale).memoryCoreGuide({

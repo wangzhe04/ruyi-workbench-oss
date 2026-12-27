@@ -3,6 +3,7 @@ import { el } from './util.js';
 import { text, note, heading, button, badge, group, label, numberField, opName, statusText } from './hyperlink-controls.js';
 import { previewCoverage, shortlistSoles, unmetLabels, versionRows } from './hyperlink-brief-model.js';
 import { count, positive } from './hyperlink-core.js';
+import { workTitle } from './work-names.js';
 import { candidateMetrics, skeletonName, reviewFailure, matchingPreviews, contactSignal, performerName } from './hyperlink-model.js';
 
 export function metricList(item) {
@@ -23,12 +24,15 @@ export function metricList(item) {
   parts.append(list);
   return parts;
 }
-// What a take is called: its own label or category first, then which candidate it is or how it was made.
+// What a take is called: by its name (work-names.js). Without one by a label or category, then which candidate it is or how it
+// was made. Where the person's sentence stands below because it gave no name, its kind says more than "candidate 1". Someone in a scene, or the car or door of a fit, is told beside it.
 export function clipTitle(item) {
   const word=v=>typeof v==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .-]{0,47}$/u.test(v)?v:'';
   const own=word(item.name) || word(item.labels?.[0]) || word(item.catalog?.tags?.[0]) || word(item.catalog?.category);
   const who=performerName(item), kit=typeof item.kit==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ .,()'+\u2026-]{0,79}$/u.test(item.kit)?item.kit:'';
-  const rest=positive(item.candidate) ? text('candidate',{n:item.candidate}) : own || who || kit?'':opName(item);
+  const called=workTitle(item.work);
+  if (called) return [called,who && text('performer',{name:who}),kit].filter(Boolean).join(' · ');
+  const take=positive(item.candidate)?text('candidate',{n:item.candidate}):'', rest=item.work?.said && !own?[opName(item),item.candidate>1?take:''].filter(Boolean).join(' · '):take || (own || who || kit?'':opName(item));
   return [own,who && text('performer',{name:who}),kit,rest].filter(Boolean).join(' · ');
 }
 export function soleLimitField(values) {

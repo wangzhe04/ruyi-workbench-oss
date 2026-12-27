@@ -371,14 +371,6 @@ test('production build path: FORMAT3 rows match the reference, yields to the eve
   a.ok(revokedAt > 0, 'large source slicing yielded and the revocation was injected at that yield');
   a.equal(yields, revokedAt, 'the check right after the yield stops slicing; no further window is produced');
   a.equal(fs.existsSync(path.join(f.sessions, '_fulltext-index-v1', 'Revoked', 'manifest.json')), false);
-  // 写入策略变化(明文 → 加密):下一次建索引在切片前清空两份缓存,旧策略下缓存的正文不留。
-  a.ok(namespace.canonicalCacheSize() > 0);
-  clears = policyClears; f.enable(true);
-  await f.put('Policy', [{ role: 'user', id: 'm0', content: '策略变化' + small.slice(0, 1500) }]);
-  f.catalog.splice(0, f.catalog.length, 'Policy');
-  await f.index.prepare(null);
-  a.ok(policyClears > clears, 'a work-data policy change clears both caches before slicing');
-  a.equal(namespace.canonicalCacheSize(), 1, 'only the post-change text remains cached');
 });
 
 test('a search that read a session before invalidate does not put its text back into the slice cache after the clear', async t => {

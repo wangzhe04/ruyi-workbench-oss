@@ -219,7 +219,7 @@ test('empty is only said when everything was compared', async t => {
   const { f, say, related, ready } = await setup(t); for (let n = 0; n < 9; n++) await say('Far' + n, 'weather ' + n); assert.equal((await ready()).state, 'ready');
   // No time to compare: every file of numbers takes longer than it should.
   f.hooks.maintenanceResume(f.hooks.maintenancePause()); let now = Date.now(); f.context.Date = class extends Date { static now() { return now; } };
-  const read = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (options.recordId.endsWith('vectors')) now += 2500; return made.read(); } }; } };
+  const read = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (options.file().endsWith('vectors.json')) now += 2500; return made.read(); } }; } };
   const late = await related('another question'); assert.equal(late.state, 'timeout', JSON.stringify(late)); assert.ok(late.count.unsearched > 0); assert.ok(late.count.prepared <= late.count.sessions - late.count.unsearched);
 });
 
@@ -253,7 +253,7 @@ test('a new message without numbers makes its conversation count as not prepared
 
 test('numbers that could not be written for a moment are made again, without a change anywhere else', async t => {
   const { f, say, related, ids } = await setup(t); let failed = 0; const make = f.context.WorkDataStore.createText;   // a virus scanner holds the file
-  f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = make(options); return { ...made, write: async (...given) => { if (options.recordId.endsWith('A:vectors') && failed < 2) { failed++; throw Object.assign(Error('in use'), { code: 'EPERM' }); } return made.write(...given); } }; } };
+  f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = make(options); return { ...made, write: async (...given) => { if (/[\\/]A[\\/]vectors\.json$/.test(options.file()) && failed < 2) { failed++; throw Object.assign(Error('in use'), { code: 'EPERM' }); } return made.write(...given); } }; } };
   await say('A', 'near this topic'); await say('B', 'weather'); const later = f.stopClock(); let value;
   // Many questions in the same moment do not use up the attempts: the file is still held.
   for (let n = 0; n < 1500 && !(failed && value.count?.prepared === 1); n++) { await f.ui('zzzz'); value = await related(); await sleep(40); }
@@ -270,7 +270,7 @@ test('a refused passage does not take the literal answer of the same request wit
 
 test('the text index does not fail over the file of the numbers', async t => {
   const { f, say, related, ready, ids } = await setup(t); await say('A', 'weather'); await ready();
-  const make = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = make(options); return !options.recordId.endsWith('vectors') ? made : { ...made, write: async () => { throw Object.assign(Error('locked'), { code: 'EPERM' }); }, replace: async () => { throw Object.assign(Error('locked'), { code: 'EPERM' }); } }; } };
+  const make = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = make(options); return !options.file().endsWith('vectors.json') ? made : { ...made, write: async () => { throw Object.assign(Error('locked'), { code: 'EPERM' }); }, replace: async () => { throw Object.assign(Error('locked'), { code: 'EPERM' }); } }; } };
   await f.put('A', [{ id: 'm', role: 'user', content: 'weather' }, { id: 'n', role: 'user', content: 'a green lamp' }], { head: { title: 'A', kind: 'mission', cwd: f.directory } });
   const value = await f.ui('green lamp'); assert.deepEqual(ids(value), ['A']); assert.equal(value.coverage.pendingSessions, 0);
   const near = await related(); assert.equal(near.count.prepared, 0, 'its new message has no numbers yet');
