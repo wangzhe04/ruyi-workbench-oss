@@ -286,10 +286,10 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
       ok(at > 0 && /tokenOk\(req\)/.test(src13d.slice(Math.max(0, at - 700), at)),
         'f3 ' + fn + ' 的 HTTP 入口就在它前面那道 tokenOk(UI header token)门后');
     }
-    const toolFacing = ['09-workflow.js', '11-native-tools.js', '12-tool-dispatch.js', '13f-native-tool-schemas.js',
-      '13j-steward-tool-base.js', '13k-steward-threads.js', '13l-steward-ops.js', '13t-steward-schedule.js'];
-    const leaked = toolFacing.filter(name => /(createMissionContainer|patchMissionContainer|missionMergeInto)\(/.test(readSrc(name)));
-    ok(leaked.length === 0, 'f3 模型工具面零处写容器验收项(实 ' + JSON.stringify(leaked) + ')');
+    // 反过来问:除了正身(02)、上面那三条路由(13d)与导出表(14),哪个文件都不提这三个写入口。只点名几个「模型工具面」文件的话,
+    // 代码一搬家锁就看不见了(mission_update 那一支从 09 搬到 12e 时正是这样)。
+    const writers = srcNames.filter(name => /\b(createMissionContainer|patchMissionContainer|missionMergeInto)\b/.test(readSrc(name).replace(/\/\/.*$/gm, '')));
+    ok(writers.sort().join() === '02-session-store.js,13d-core-domain-routes.js,14-main.js', 'f3 模型工具面零处写容器验收项(提到写入口的文件:' + writers.join(' ') + ')');
     // f4:四态的判据只许有一份 —— 前端不许自己按 checkType 推。
     const facts = readPub('thread-facts.js'), drawer = readPub('steward-drawer.js');
     ok(/function buildMissionAcceptanceProjection\(/.test(readSrc('02-session-store.js')),
