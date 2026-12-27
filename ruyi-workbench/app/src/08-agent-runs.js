@@ -785,7 +785,9 @@ async function markInterruptedAgentRuns() {
       await saveAgentRun(run).catch(() => {}); // 29b 顺手修: boot 防炸(同上)
       // 模型以 background:true 起的 run 被重启打断、又不会自动续跑:补一份 interrupted 信封进后台任务账本 —— 修前模型对用户说过
       // 「代理在后台跑」,之后再没有任何人告诉它这些代理已经没了。信封在用户下一句话时随回合开头送达(interrupted 不唤醒,见 10)。
-      if (run.background === true && !(bootConfig && bootConfig.autonomyAutoResume === true) && EventStreamHooks.notifyAgentRunEnvelope) {
+      // 「重启后接着跑」开着也只有会自己接上的才不说(autoResumeInterruptedRuns 同一判据):修前会写会跑命令的那些停在那里等人,没有人知道。
+      const goesOn = bootConfig?.autonomyAutoResume === true && run.resumeTier === 'auto_resumable' && (Number(run.autoResumeCount) || 0) < AUTO_RESUME_MAX;
+      if (run.background === true && !goesOn && EventStreamHooks.notifyAgentRunEnvelope) {
         try { await EventStreamHooks.notifyAgentRunEnvelope(run.sessionId, run, buildAgentRunEnvelope(run)); } catch { /* 旁路,boot 防炸 */ }
       }
   });
