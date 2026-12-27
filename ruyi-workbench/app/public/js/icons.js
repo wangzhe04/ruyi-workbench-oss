@@ -263,6 +263,7 @@ const ICONS = {
     ['path', { d: 'M7.5 9h9' }],
     ['path', { d: 'M6 19h12' }],
   ],
+  arrowUp: [['path', { d: 'M12 19V5.5M6 11.5l6-6 6 6' }]],   // send, in the new look (3.5)
   up: [
     ['path', { d: 'M12 20V7.5' }],
     ['path', { d: 'M6.8 12.7 12 7.5l5.2 5.2' }],

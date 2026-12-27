@@ -269,9 +269,9 @@ ok(['createQuickSwitchChips', 'doc', 'byId', 'el', 'clear', 'chipsWorthPrinting'
   'D1 快切 chip 与「跟全局一样吗」判据都是 steward-chips.js 的同一份（紧凑模式：权限＋模型，引擎收进模型菜单）；看板零第二套回落规则、零第二份判据定义');
 ok(count(boardCode, /method: 'PATCH'/g) === 0 && !/permissionMode/.test(boardCode),
   'D2 看板不自己 PATCH 线程权限（唯一写口仍是 steward-chips.js）');
-ok(/if \(compact \|\| route\.none\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
+ok(/if \(compact \|\| route\.none \|\| quiet\(\)\) \{[\s\S]{0,240}buildEngineMenu\(menu\);/.test(chips)
   && /if \(!compact\) host\.appendChild\(buildChip\('engine'/.test(chips),
-  'D3 紧凑模式（和还没有模型的线程）把引擎收进模型菜单，而不是另写一份引擎菜单');
+  'D3 紧凑模式（和还没有模型的线程，和 3.5 新样子的「更多模型和引擎」）把引擎收进模型菜单，而不是另写一份引擎菜单');
 ok(/import \{ stewardThreadRunAction, stewardThreadStop \} from '\.\/steward-drawer\.js';/.test(board)
   && typeof drawerMod.stewardThreadRunAction === 'function' && typeof drawerMod.stewardThreadStop === 'function'
   && typeof drawerMod.pausableRunOf === 'function',
