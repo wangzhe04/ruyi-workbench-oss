@@ -25,6 +25,27 @@ async function both(script) {
   return [live, stretches(run.row), stretches(two.rowOf({ role: 'assistant', segments: builder.snapshot(), toolCalls }).querySelector('.msg-main'))];
 }
 
+test('drawing a frame never slices the growing answer', async t => {
+  const run = await two.begin(says('初')), live = run.turn.live;
+  const slice = String.prototype.slice;
+  let slices = 0, expected = '初';
+  try {
+    String.prototype.slice = function (...args) {
+      if (this === live.bufferText) slices++;
+      return slice.apply(this, args);
+    };
+    for (let i = 0; i < 12; i++) {
+      await run.hear(says('🙂'), says(String(i)));
+      expected += '🙂' + i;
+      assert.equal(live.bubble.textContent, expected);
+    }
+  } finally { String.prototype.slice = slice; }
+  run.now(says('尾'), uses('x'));
+  await run.end();
+  assert.equal(parsed[0], expected + '尾');
+  assert.equal(slices, 0);
+});
+
 test('a stretch goes on until something new stands behind it, and only then', async t => {
   for (const [name, script, lines] of [
     ['a card further up says something new', [ledger(false), thinks('一'), ledger(true), thinks('二'), says('三'), ledger(true), says('四')], ['·', 'thinking | 一二', 'bubble: 三四']],

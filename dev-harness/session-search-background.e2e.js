@@ -86,6 +86,8 @@ const vectorFiles = home => { const root = path.join(home, 'sessions', '_fulltex
     // 墙钟上界豁免：60 s 是 151 阶段 4 的验收界,低负载实得约 3.5 s,失败形态是后台不推进(修前无人搜索时永远建不完)
     ok(elapsed <= 60000, `A2b 后台建完 ≤60 s(${elapsed} ms)`);
     const settled = await request(server.port, route('回滚预案', false), server.token);
+    const preview = await request(server.port, route('回滚预案', true), server.token);
+    ok(preview.json?.coverage?.complete && !preview.json.lexicalPreview && JSON.stringify(preview.json.results) === JSON.stringify(settled.json.results), '完整命中不重搜，返回的行逐字相同');
     ok(settled.json && settled.json.coverage && settled.json.coverage.complete === true, 'A2c 之后的搜索覆盖完整');
     ok(settled.json && settled.json.results && settled.json.results.length === 30, `A2d 小会话都搜得到(前 30 条,${settled.json && settled.json.results && settled.json.results.length})`);
     const bigHit = await request(server.port, route('大文本独有词甲乙丙丁', false), server.token);

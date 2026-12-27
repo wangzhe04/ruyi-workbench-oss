@@ -2207,6 +2207,7 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
+        "rebuildSessionIndex",
         "reconcileMissionThreads",
         "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
@@ -2301,6 +2302,7 @@
         "sessionIndexMemo",
         "sessionIndexPath",
         "sessionIndexPlainSourceStamp",
+        "sessionIndexRebuild",
         "sessionIndexRebuildScanHook",
         "sessionIndexRebuildsActive",
         "sessionIndexRetireSeq",
@@ -29425,6 +29427,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "ThreadBatchProposals",
           "kinds": [
             "read"
@@ -44746,6 +44755,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "existsExecutableAsync",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]

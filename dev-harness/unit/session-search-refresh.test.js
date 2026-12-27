@@ -9,6 +9,56 @@ async function fixture(responses) {
   return { search, input, timers, urls, requests: () => requests, async tick() { assert.ok(timers.size); const [id, run] = timers.entries().next().value; timers.delete(id); await run(); } };
 }
 const pending = (indexed, phase = 'idle') => ({ phase, complete: false, sessions: 400, indexedSessions: indexed, pendingSessions: 400 - indexed });
+
+// Run the UI consumer and scheduler together. Only the index and its catalogue are in memory.
+async function searchPasses(cut, t) {
+  const { functionBlock } = require('../lib/source-slice');
+  const src = require('node:fs').readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/13as-session-fulltext-consumers.js'), 'utf8');
+  const passes = [];
+  const searchOnce = Function('passes', 'cut', `
+    const local = { getStore() {} }, current = () => ({ kind:'ui', threadSearch:true, config:{}, startedAt:0 });
+    const metas = Array.from({length:12}, (_, i) => ({ id: 's' + i.toString(16) }));
+    const metadata = () => metas, newestFirst = () => 0, writtenAt = () => '';
+    const SearchWords = { plan: () => ({ codes: [] }), wholeQuestion: () => false };
+    const headMatch = () => ({ shown: [] }), relatedMetadata = (_, id, meta) => meta;
+    const prove = () => {}, scope = () => ({}), unreadNames = () => ({});
+    const index = {
+      mutationState: () => ({}), revalidate: () => ({ changed:0 }), backgroundKick() {},
+      literalOf: found => found,
+      search(q, token, limit, { order, hints, previewHints }) {
+        passes.push(order[0]);
+        const stop = cut && order[0] === 's0' ? 4 : order.length;
+        const literal = order.slice(0, stop);
+        const results = literal.map(id => ({ match:'words', reference:{ session:{ id } } }));
+        if (cut && order[0] === 's0' && hints && (!previewHints || previewHints(stop, literal))) results.push({ match:'some', reference:{ session:{ id:'hint' } } });
+        return { results, literal, stoppedAt: order[stop] ?? null, coverage: { complete: stop === order.length, pendingSessions:0 } };
+      }
+    };
+    ${functionBlock(src, 'partFrom')}
+    ${functionBlock(src, 'searchOnce')}
+    return searchOnce;
+  `)(passes, cut);
+  const { createSessionSearch } = await load(), timers = [], related = [];
+  let now = 0;
+  const search = createSessionSearch({ queryText: () => 'budget', changed() {}, dropLater() {},
+    later(run, ms) { timers.push(() => { now += ms; return run(); }); },
+    async api(url) {
+      const args = new URL(url, 'http://local').searchParams;
+      if (args.has('part')) { related.push(now); return { ok:true, results:[], state:'ready' }; }
+      return searchOnce('budget', 50, () => {}, 10000, null, { quick:args.has('preview'), from:args.get('from') });
+    } });
+  search.schedule();
+  while (timers.length && passes.length < 4) await timers.shift()();
+  assert.equal(search.current().results.length, 12);
+  t.diagnostic(JSON.stringify({ passes, relatedAt: related }));
+  return { passes, related: related.length, hints: search.current().some.map(row => row.id) };
+}
+test('complete literal hits ask for related rows without a second scan', async t => {
+  assert.deepEqual(await searchPasses(false, t), { passes:['s0'], related:1, hints:[] });
+});
+test('a cut preview keeps hints and continues at the first unsearched row', async t => {
+  assert.deepEqual(await searchPasses(true, t), { passes:['s0','s4'], related:1, hints:['hint'] });
+});
 test('goes on while the index grows, and stops without progress or when the text changed', async () => {
   const same = { ok: true, results: [{ id: 'hit' }], coverage: pending(20) }, capped = await fixture([same]); capped.search.schedule();
   while (capped.timers.size) await capped.tick();
