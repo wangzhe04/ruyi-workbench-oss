@@ -168,7 +168,13 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   // The same in the menu with all models: the small x that takes a model away, the group that is folded, the settings with their list.
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const field = menu('model').querySelector('input'), select = page.document.createElement('select'), away = page.document.createElement('button'); menu('model').append(select, away);
   for (const one of [select, away]) assert.equal(key('model', 'Enter', one), false); assert.equal(key('model', 'ArrowDown', select), false, 'a list keeps its arrows'); assert.deepEqual(sent, []);
-  assert.equal(key('model', 'Enter', field), true, 'from the field it takes the first line, as before'); assert.equal(sent.length, 1);
+  // From the field: the model that was found. Not the engines that stand above the field, not "follow the default" above the results; and nothing where nothing was looked for or found.
+  const type = words => { field.value = words; field.oninput(); return key('model', 'Enter', field); }, stands = () => page.document.activeElement?.dataset?.modelId;
+  type(''); type('nobody has this one'); assert.deepEqual(sent, [], 'nothing found: nothing is chosen, least of all another engine');
+  assert.equal(key('model', 'ArrowDown', field), true); assert.equal(page.document.activeElement, field, 'and the arrow stays where one types');
+  field.value = 'm7'; field.oninput(); key('model', 'ArrowDown', field); assert.equal(stands(), 'm7', 'the arrow goes to what was found'); type('m7');
+  assert.deepEqual(sent.map(([, , body]) => JSON.parse(body).engineRoute), [{ engine: 'openai', providerId: 'p', model: 'm7' }]);
+  chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const empty = menu('model').querySelector('input'); key('model', 'ArrowDown', empty); assert.equal(page.document.activeElement.dataset.modelFollow, '1', 'nothing typed: the first line below the field, not the engine above it');
 });
 
 test('the menu of the model: at most twelve things to press; everything else stands behind one line', async () => {

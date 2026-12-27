@@ -471,6 +471,13 @@ export function stewardVisibleOptions(node, out = []) {
   return out;
 }
 
+// Where a key goes from the field in which one looks for a model: to the first model that was found. The engines above the field, "follow the default" and "make it the default" are
+// no results: Enter took the first line of the whole menu, and that was another engine. Nothing typed: the arrows go to the first line below the field, Enter does nothing.
+function fromSearch(field, enter) {
+  const list = Array.from(field.parentNode?.children || []).find(node => String(node.className || '').split(' ').includes('steward-chip-list')), below = stewardVisibleOptions(list);
+  return String(field.value || '').trim() ? below.find(node => node.dataset.modelId) || null : enter ? null : below[0] || null;
+}
+
 // 菜单要画成什么样，全部在这里算完；渲染那一半只是把它翻译成节点（一处判据，三个宿主同一份）。
 // 入参 options 是「这个端点的全部模型」，顺序即分组顺序（当前 route 的 provider 排在前）。
 export function stewardModelMenuView({
@@ -1179,7 +1186,7 @@ export function createQuickSwitchChips({
     const menu = el('div', 'steward-chip-menu');
     menu.setAttribute('role', 'menu');
     menu.dataset.kind = kind;
-    // 117x-M2 键盘：↑↓ 在【看得见的】选项之间移动、Enter 选定（焦点还在搜索框时选第一条）。
+    // 117x-M2 键盘：↑↓ 在【看得见的】选项之间移动、Enter 选定（焦点还在搜索框时选搜到的第一个模型，见 fromSearch）。
     // 挂在菜单本体上、且只挂这一次（菜单节点跨开合复用，挂在每次 build 里会越叠越多）。
     // Esc 不在这里 —— 它走 stewardEscapeStack 那条栈（本文件顶部注释写了为什么是栈），不新开通道。
     menu.onkeydown = event => {
@@ -1188,15 +1195,14 @@ export function createQuickSwitchChips({
       if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
       const items = stewardVisibleOptions(menu);
       if (!items.length) return;
-      const on = doc() ? doc().activeElement : null, at = items.indexOf(on);
-      // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，或停在菜单本身，才替人按第一条。
-      if (on && on.tagName === 'SELECT' || key === 'Enter' && on !== menu && !(on && on.tagName === 'INPUT')) return;
-      if (key === 'Enter') {
-        if (event.preventDefault) event.preventDefault();
-        items[0].click();
+      const on = doc() ? doc().activeElement : null, at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
+      // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
+      if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
+      if (event.preventDefault) event.preventDefault();
+      if (searching) {
+        const found = fromSearch(on, key === 'Enter'); if (found) { if (key === 'Enter') found.click(); else found.focus(); }
         return;
       }
-      if (event.preventDefault) event.preventDefault();
       const next = key === 'ArrowDown'
         ? (at < 0 ? 0 : Math.min(items.length - 1, at + 1))
         : (at <= 0 ? 0 : at - 1);
