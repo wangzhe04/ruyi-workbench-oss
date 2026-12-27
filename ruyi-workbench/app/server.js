@@ -68615,7 +68615,9 @@ function createLoopGuard(kind) {
       const polling = exempt || waited || busy;
       // An error is news, unless the same arguments bring the same one again.
       const now = polling ? null : result?.ok === false ? JSON.stringify([tc.name, tc.rawArgs, result.error ?? result.code ?? '']) : rules.resultFingerprint(result, tc.name);
-      const again = now !== null && now === print, long = stale >= NO_PROGRESS_WARN_AT;
+      const again = now !== null && now === print;
+      if (bare === 'shell_send' && !again) count = 1;   // the program in the shell answered something else: Enter for the next question is no repetition
+      const long = stale >= NO_PROGRESS_WARN_AT;
       let warning = '';
       if (count === LOOP_GUARD_LIMITS.WARN_AT && !polling && (!rules.loopWarnOnly(bare) || !now || again)) warning = say.again;
       print = now;

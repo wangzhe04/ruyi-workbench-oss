@@ -134,3 +134,11 @@ test('a result fetched again after a compaction: a word at the second time, refu
     for (const step of [{ exempt: true }, { waits: true }]) assert.deepEqual(check(read, step, [], ''), {});
   }
 });
+
+// 165 point 140: `npm init` in an open shell asks six questions, and Enter answers each. Only a shell that says the same again and again goes round in circles.
+test('the same key sent to a program in a shell counts only while the program answers the same', () => {
+  const enter = call('shell_send', { shellId: 's', input: '\n' }), questions = createLoopGuard('turn'), stuck = createLoopGuard('turn');
+  for (let i = 0; i < 9; i++) { const step = questions.before(enter, { shellId: 's', input: '\n' }); assert.equal(step.refusal, undefined, 'question ' + i); assert.equal(questions.after(step, { ok: true, output: 'question ' + i + '?' }).warning, ''); }
+  let refused = 0; for (let i = 0; i < 6 && !refused; i++) { const step = stuck.before(enter, { shellId: 's', input: '\n' }); if (step.refusal) refused = i; else stuck.after(step, { ok: true, output: '> ' }); }
+  assert.ok(refused >= 4, 'nothing new: stopped as before (' + refused + ')');
+});
