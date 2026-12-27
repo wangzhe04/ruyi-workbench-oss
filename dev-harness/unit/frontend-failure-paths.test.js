@@ -753,7 +753,7 @@ test('⑯ 「查看改动」：清空的预览不接迟到的回复，另一处�
   globalThis.open = () => null;
   ctx.after(() => { delete globalThis.open; a.remove(); b.remove(); });
   const entry = { turnSeq: 1, entrySeq: 1, path: 'C:\\a\\x.txt', op: 'modify' };
-  const data = { ok:true, isText:true, before:'a\nb\nc\nd\ne', after:'a\nb\nc\nd\nE' };
+  const data = { ok:true, isText:true, before:'a\nb\nc\nd\ne\nf', after:'a\nb\nc\nd\ne\nF' };
   apiHandler = url => url.includes('sessionId=sA') ? gate.promise : data;
   const pending = a.domain.openChangeDiff(entry, 'sA', a.preview);
   await a.domain.openChangeDiff(entry, 'sB', b.preview);
