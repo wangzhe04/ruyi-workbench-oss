@@ -2496,7 +2496,7 @@ async function readProjectAgentWorkflows(cwd) {
 // 有没有可删的副本，被同 id 项目副本遮住的个人副本在合并库里看不见，只能靠这份清单（删除路由本来就按范围删）。
 async function getAgentWorkflowLayers(cwd) {
   const personal = await readPersonalAgentWorkflows();
-  const project = await readProjectAgentWorkflows(cwd);
+  const project = cwd ? await readProjectAgentWorkflows(cwd) : [];
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
   for (const file of personal.sealed || []) merged.delete(file.slice(0, -5));   // 用户那份是密文:不拿同名的内置模板顶替(同 06 loadAllPlaybooks)
   for (const wf of personal) merged.set(wf.id, wf);

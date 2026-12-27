@@ -176,18 +176,17 @@ test('broken or foreign settings fall back to automatic and normal speed', async
   assert.deepEqual(readAloudPrefs({ getItem() { throw new Error('denied'); } }), { voice: '', rate: 1 });
 });
 
-test('an answer that has just ended gets one button, beside "Copy" if that row is there already', async () => {
-  const page = require('../lib/page-dom').installPage(), { offerReadAloud } = await load();
-  const session = { id: 's', messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', turnSeq: 1 }] };
-  for (const [name, bars] of [['no row yet', 0], ['the row of the finished turn', 1]]) {
-    const main = page.document.createElement('div');
-    if (bars) { const bar = main.appendChild(page.document.createElement('div')); bar.className = 'msg-actions'; bar.appendChild(page.document.createElement('button')); }
-    offerReadAloud(main, session); offerReadAloud(main, session);
-    assert.equal(main.querySelectorAll('.msg-actions').length, 1, name);
-    assert.equal(main.querySelectorAll('.msg-actions .read-aloud').length, 1, name);
-    assert.equal(main.querySelectorAll('button').length, 1 + bars, name);
-  }
-  const main = page.document.createElement('div');
-  offerReadAloud(main, { id: 's', messages: [...session.messages, { role: 'user', content: 'c' }] });
-  assert.equal(main.children.length, 0, 'the last word is the user\'s: nothing to read');
+test('the answer has one read-aloud button beside Copy after each update', async () => {
+  const page = require('../lib/page-dom').installPage(), { el } = await page.load('util.js');
+  const { createChatStaticRenderer } = await page.load('chat-static-renderer.js');
+  const { renderStaticMessage } = createChatStaticRenderer({ el, renderMarkdown: String, highlightIn() {}, metaFromMessage: () => null,
+    messageShell: () => { const row = el('div'), main = el('div', 'msg-main'); row.append(el('div'), main); return { row, main }; },
+    msgActions: () => { const bar = el('div', 'msg-actions'); bar.append(el('div', 'privacy-copy-options'), el('button')); return bar; } });
+  const draw = (role, row) => renderStaticMessage({ role, content: 'a' }, 'key', 'signature', { row });
+  const row = draw('assistant');
+  assert.equal(draw('assistant', row), row);
+  assert.equal(row.querySelectorAll('.msg-actions').length, 1);
+  assert.equal(row.querySelectorAll('.read-aloud').length, 1);
+  assert.equal(row.querySelector('.privacy-copy-options').nextElementSibling.dataset.key, 'key');
+  assert.equal(draw('user').querySelector('.read-aloud'), null);
 });

@@ -122,7 +122,7 @@ const reconciledOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r
 const registeredOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r.phase === 'registered');
 
 // ── fake OpenAI 兼容引擎(按用户消息里的暗号分叉)────────────────────────────────────────────
-let holdTarget, moveTarget;
+let holdTarget, moveTarget, duringPrompt;
 let emptyAfterWrites = 0;   // K 组:每次触发写一个新文件(同一路径同内容会被幂等跳过)
 function startProvider(port) {
   const server = http.createServer(async (req, res) => {
@@ -148,6 +148,7 @@ function startProvider(port) {
       return res.end('{"error":{"message":"network unreachable"}}');
     }
     if (userText.includes('SLOWTURN')) await sleep(SLOWTURN_MS);
+    if (userText.includes('PLAIN 生成周报草稿') && duringPrompt) await duringPrompt();
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const id = 'chatcmpl-sched';
     res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }) + '\n\n');
@@ -228,6 +229,7 @@ function startProvider(port) {
   const PROVIDER_PORT = await getFreePort();
   // 基准时刻取一个【固定的工作日中午】,不用真实当下 —— 判据里要算「明天同一时刻」,
   // 用真实当下会在夏令时/月末那几天变成薛定谔的断言。
+  process.env.TZ = 'America/Nuuk';
   let clock = new Date(2026, 4, 4, 12, 0, 0, 0).getTime();   // 2026-05-04 周一 12:00 本地
   setClock(clock);
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -267,6 +269,12 @@ function startProvider(port) {
       schedule: { kind: 'once', date: `${onceAt.getFullYear()}-${String(onceAt.getMonth() + 1).padStart(2, '0')}-${String(onceAt.getDate()).padStart(2, '0')}`, at: `${String(onceAt.getHours()).padStart(2, '0')}:${String(onceAt.getMinutes()).padStart(2, '0')}` },
       payload: { kind: 'reminder', text: '该交周报了' },
     };
+    setClock(Date.parse('2026-03-29T01:01Z'));
+    for (const schedule of [{ kind: 'daily', at: '23:30' }, { kind: 'weekly', days: [6], at: '23:30' }]) {
+      const preview = (await request(WB_PORT, 'POST', '/api/scheduler/tasks/preview', { ...onceBody, schedule }, token)).json;
+      ok(preview.times?.[0] === '2026-03-29T01:30:00.000Z', `B0 本地 ${schedule.kind} 预览保留跨午夜的周六时点`);
+    }
+    setClock(clock);
     const onceRes = await create(onceBody);
     ok(onceRes.status === 200 && onceRes.json && onceRes.json.ok, 'B1 建一条 once reminder');
     const onceId = onceRes.json.task.id;
@@ -285,6 +293,11 @@ function startProvider(port) {
       const list = await listTasks();
       const task = list.tasks.find(t => t.id === onceId);
       ok(!!task && task.nextRunAt === '', 'B5 once 跑过之后 nextRunAt 变空(它没有下一次)');
+      setClock(clock - 10 * MINUTE);
+      for (const enabled of [false, true]) {
+        const changed = (await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + onceId, { enabled }, token)).json.task;
+        ok(changed?.enabled === enabled && changed.nextRunAt === '', `B5a 回拨后切换 enabled=${enabled}，一次提醒仍已完成`);
+      }
     }
     clock += 3 * DAY; setClock(clock);
     await sleep(TICK_MS * 6);
@@ -350,9 +363,13 @@ function startProvider(port) {
     ok(reconciledOf(fastRows, eFast.id).length >= 1 && fastElapsedMs < SLOWTURN_MS,
       `E2 C18:同拍里排在慢任务后面的快任务(reminder)在慢任务(${SLOWTURN_MS}ms)完成前就已 reconciled` +
       `(实测耗时 ${fastElapsedMs}ms;fires 里 eFast reconciled 行数 ${reconciledOf(fastRows, eFast.id).length})`);
+    setClock(Date.parse(eSlow.nextRunAt) - 30000);
     const slowRows = await waitFires(r => reconciledOf(r, eSlow.id).length >= 1, SLOWTURN_MS + 8000);
     const slowRun = reconciledOf(slowRows, eSlow.id)[0];
     ok(!!slowRun && slowRun.outcome === 'succeeded', `E3 慢任务最终自己也跑完了,只是不再挡道(实测 ${slowRun && slowRun.outcome})`);
+    const next = (await listTasks()).tasks.find(t => t.id === eSlow.id)?.nextRunAt;
+    ok(Date.parse(next) === Date.parse(eSlow.nextRunAt) + 5 * MINUTE, 'E4 运行中时钟回拨，慢任务仍推进到下一次');
+    setClock(clock);
     for (const t of [eSlow, eFast]) await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + t.id, null, token);
 
     /* ═════════ I prompt 起真回合 ═════════ */
@@ -362,6 +379,17 @@ function startProvider(port) {
     });
     ok(promptRes.status === 200, 'I1 建一条 prompt 任务');
     const promptId = promptRes.json.task.id;
+    const originalDue = Date.parse(promptRes.json.task.nextRunAt);
+    duringPrompt = async () => {
+      duringPrompt = null;
+      setClock(originalDue - 2 * MINUTE);
+      const patch = await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + promptId, { schedule: { kind: 'cron', expr: '* * * * *' } }, token);
+      ok(Date.parse(patch.json?.task?.nextRunAt) === originalDue - MINUTE, 'I1a 回拨后改计划，下一次在原时点之前');
+      setClock(originalDue - 3 * MINUTE);
+      const edited = await request(WB_PORT, 'PATCH', '/api/scheduler/tasks/' + promptId, { schedule: { kind: 'cron', expr: '* * * * *', tz: 'UTC' } }, token);
+      ok(Date.parse(edited.json?.task?.nextRunAt) === originalDue - 2 * MINUTE, 'I1b 修改时区后，原时点前还有两次');
+      setClock(originalDue - 1.5 * MINUTE);
+    };
     clock = Date.parse(promptRes.json.task.nextRunAt) + 1000; setClock(clock);
     rows = await waitFires(r => reconciledOf(r, promptId).length >= 1, 30000);
     const promptRun = reconciledOf(rows, promptId)[0];
@@ -375,7 +403,10 @@ function startProvider(port) {
     ok(!!session && session.launchedBy === 'steward',
       'I5 launchedBy 仍是 steward —— 13i 第四源按它收 done/failed,这条路不能断');
     ok(usageRows().length > 0, 'I6 prompt 载荷【有】用量台账(与 H2 的 reminder 零用量成对)');
+    const edited = (await listTasks()).tasks.find(t => t.id === promptId);
+    ok(Date.parse(edited?.nextRunAt) === originalDue - MINUTE, 'I7 原回合收尾时保留改过的时间');
     await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + promptId, null, token);
+    setClock(clock);
 
     // Keep a pinned thread busy while the one-time task misses its first two attempts.
     const target = { mode: 'existing-session', sessionId: promptRun.sessionId };

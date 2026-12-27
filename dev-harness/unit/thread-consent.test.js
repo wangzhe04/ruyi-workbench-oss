@@ -24,6 +24,20 @@ test('it holds for the same action, and ends when the server says so or a reques
   assert.ok(changed.length >= 4 && changed.every(id => id === 'a'));
 });
 
+test('a late approval cannot restore consent after Stop, a stricter mode or a withdrawal', async () => {
+  const { createThreadConsent } = await load(), consent = createThreadConsent();
+  const pending = consent.pending('a', ask('r:1'));
+  consent.end('b', 'r:2'); assert.equal(pending(), true);
+  consent.end('a', 'r:3'); assert.equal(pending(), false);
+  const fresh = consent.pending('a', ask('r:1'));
+  assert.equal(fresh(), true);
+  consent.covers('a', ask('r:4')); assert.equal(fresh(), false);
+  const local = consent.pending('a', ask('r:4'));
+  consent.end('a'); assert.equal(local(), false);
+  const global = consent.pending('a', ask('r:4'));
+  consent.end('', 'r:5'); assert.equal(global(), false);
+});
+
 test('taking it back by hand, for one thread and for all of them; a restarted server ends it', async () => {
   const { createThreadConsent } = await load(), consent = createThreadConsent();
   consent.add('a', ask('r:1')); consent.add('b', ask('r:1'));

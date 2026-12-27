@@ -73,7 +73,7 @@ test('actual agent launch service and workflow close admission before owner IO',
 });
 
 const inboxDrain=[...['stewardInboxRetryCounts','STEWARD_RETRY_MAX_MS','STEWARD_REFUSALS_BEFORE_SPLIT','stewardAskedAgainElsewhere','stewardRefusals'].map(name=>constBlock(source('13q-steward-runner-turn.js'),name)),...['stewardRequeueFailedInboxBatch','stewardNoteRefusal','stewardNextBatch','stewardPauseAfterFailure','stewardQueuedWork','stewardInboxRetryDelay','stewardOnInboxBatch','stewardScheduleInboxDrain'].map(name=>functionBlock(source('13q-steward-runner-turn.js'),name)),'stewardScheduleInboxDrain'].join(';\n');
-const drainRuntime=queue=>({queue,taken:[],suspects:[],alone:new Set(),worked:0,retryAt:0,stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1}),drainNames={stewardRuntime:{unheard:new Set()},stewardSeqOf:()=>0,STEWARD_DEBOUNCE_MS:5};   // what 13m and 13i hold
+const drainRuntime=queue=>({queue,taken:[],suspects:[],alone:new Set(),worked:0,retryAt:0,stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1}),drainNames={stewardRuntime:{unheard:new Set()},stewardSeqOf:()=>0,STEWARD_DEBOUNCE_MS:5,StewardHooks:{agreementSuperseded:()=>false}};
 test('events that the steward cannot handle now do not hold up a pause; they are tried again after it',async()=>{
  const runtime=drainRuntime([]),timers=[],delays=[],work={};let answer='failed',started=0;
  const f=fixture();f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{steward:work.count()},dirty:0});

@@ -462,6 +462,7 @@ async function schedulerReadFireRows() {
 }
 
 // ── 装载与启动恢复 ──────────────────────────────────────────────────────────
+const schedulerOnceSpent = task => task.schedule.kind === 'once' && task.state.nextFireAt === '';
 // 归一化会【现算】nextFireAt(见 06j 的 ⑥ 段),而启动恢复恰恰要看磁盘上那个【旧的】nextFireAt
 // (它 <= 现在 就等于「那一刻没人来触发」)。所以装载时归一化之后要把两个字段按盘上的值放回去。
 // 这一步不能省:省了就永远算不出「错过」,J10 会静默变成「从不补跑」。
@@ -469,6 +470,7 @@ function schedulerRestorePersistedState(schedTask, schedRawTask, stored) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
   if (Number.isFinite(persistedNext)) { schedTask.state.nextFireAt = new Date(persistedNext).toISOString(); stored.push(schedTask); }
+  else if (rawState.nextFireAt === '' && schedTask.schedule.kind === 'once') schedTask.state.nextFireAt = '';
   // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
   // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
   else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
@@ -1418,8 +1420,11 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       task.state.enabled = false; ActivityHooks.record('ruyi', 'schedule', { did: 'off' });      // 熔断优先于重试(29 号文 §10)
     }
     // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
-    if (!moved && (schedMode !== 'manual' || byHand)) {
-      const nextMs = again || nextFireAt(task.schedule, expired?.dueMs ?? finishedMs);
+    const rolledBack = schedMode !== 'manual' && finishedMs < schedDueMs;
+    if (rolledBack || (!moved && (schedMode !== 'manual' || byHand))) {
+      const editedMs = moved ? nextFireAt(task.schedule, finishedMs) : null;
+      const fromMs = expired?.dueMs ?? (rolledBack ? schedDueMs : finishedMs);
+      const nextMs = again || (editedMs != null && editedMs < schedDueMs ? editedMs : nextFireAt(task.schedule, fromMs));
       task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
     }
     task.updatedAt = new Date(finishedMs).toISOString();
@@ -1879,7 +1884,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       const again = normalized.task.state.again, moved = again && JSON.stringify(normalized.task.target) !== JSON.stringify(current.target);
       if (moved) normalized.task.state.again = { at: again.at, dueMs: again.dueMs, tries: again.tries };   // 换了去处:原来那条线程的号数说的不是新的这一条
       if (JSON.stringify(normalized.task.schedule) !== JSON.stringify(current.schedule)) schedulerDropAgain(normalized.task);
-      else normalized.task.state.nextFireAt = resumedFromPause ? schedulerResumedAt(normalized.task, schedulerClockNow()) : current.state.nextFireAt;
+      else normalized.task.state.nextFireAt = resumedFromPause && !schedulerOnceSpent(current) ? schedulerResumedAt(normalized.task, schedulerClockNow()) : current.state.nextFireAt;
       normalized.task.state.inFlightRunId = current.state.inFlightRunId;
       // 从熔断里被重新打开:连败计数清零,否则下一次失败立刻再熔断。
       if (normalized.task.state.enabled && !current.state.enabled) normalized.task.state.consecutiveFailures = 0;

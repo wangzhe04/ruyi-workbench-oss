@@ -64,7 +64,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     el: () => new Element(), autoGrow() {}, isProviderMode: () => true,
     agentCliMeta: () => ({ id: 'claude' }), currentEngineMeta: () => ({}), currentWorkspace: () => '',
     iconTextBtn() {}, authHeaders: () => ({}), updateJumpLatest() {}, renderSessions() {}, renderAttachments() {}, scrollMessagesToBottom() {}, maybeScrollToBottom() {}, compactNarrativeProcessRuns() {},
-    messageShell: () => ({ row: new Element(), main: new Element() }),
+    messageShell: () => ({ row: new Element(), main: new Element() }), buildNarrativeSteerSegment: () => new Element(),
     renderStaticMessage: message => { rows.push(message); const row = new Element(); fx.drawn.push(row); return row; },
     // 一回合收尾要用到的
     settleLiveThinking() {}, highlightIn() {}, renderMarkdown() {}, renderStepBar() {}, renderContextMeter() {}, latestUsage: () => null, refreshSessions: async () => {}, noteMaintenanceFailure: (...args) => fx.paused.push(args), renderMissionBar() {}, noteDisplayTitle() {}, renderResumeBanner() {}, renderCurrentSession: () => { fx.renders += 1; }, ...more,
