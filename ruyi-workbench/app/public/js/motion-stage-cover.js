@@ -4,6 +4,7 @@
 import { samplePose, jointAt, present } from './motion-stage-data.js';
 import { headingOf } from './motion-stage-body.js';
 import { hidden } from './motion-stage-scene.js';
+import { fitDistance, orbitEye } from './motion-stage-math.js';
 
 // The four views a cover is taken from, as turns away from the front.
 export const coverSides=Object.freeze([-.5,.5,-1.02,1.02]);
@@ -137,4 +138,35 @@ export function coverPlan(take) {
   // When the whole figure went up, down or along with it, a limb alone would hang in the air.
   if (list.length) plan.after={limb:limbOfTip[tip],whole:list.some(e=>gap(hipsAt(e.frame),hipsAt(frame))>.2*size),frames:list};
   return plan;
+}
+
+// Where the camera of a cover stands, so that everybody of the chosen moment and everything behind them is inside of the picture.
+export function coverView(take,plan,{lens,aspect,pitch}) {
+  const {scene}=take, points=[], least=[Infinity,Infinity], most=[-Infinity,-Infinity];
+  const add=(frame,joints=null)=>take.people.forEach(p=>{
+    if (!present(p.person,frame)) return;
+    const pose=samplePose(p.person,scene.frames,frame);
+    for (let i=0;i<p.person.count;i++) if (!joints || joints(p,i)) points.push([pose[i*3],pose[i*3+1],pose[i*3+2]]);
+  });
+  add(plan.frame);
+  for (const q of points) [0,2].forEach((axis,k)=>{ least[k]=Math.min(least[k],q[axis]); most[k]=Math.max(most[k],q[axis]); });
+  for (const past of plan.earlier) add(past.frame);
+  // Only the ends of a single limb matter for the framing.
+  for (const past of plan.after?.frames || []) add(past.frame,plan.after.whole?null
+    :(p,i)=>p.roles && (i===p.roles.L.hand || i===p.roles.R.hand || i===p.roles.L.toe || i===p.roles.R.toe));
+
+  const size=Math.max(...take.people.map(p=>p.figure?p.figure.size:1));
+  const right=[Math.cos(plan.yaw),0,-Math.sin(plan.yaw)], along=points.map(q=>q[0]*right[0]+q[2]*right[2]);
+  const low=Math.min(...along), high=Math.max(...along), top=Math.max(...points.map(q=>q[1]))+.14*size-take.ground;
+  // The middle of what is seen, on the line through the figures of the chosen moment.
+  const middle=[0,1].map(k=>(least[k]+most[k])/2), shift=(low+high)/2-(middle[0]*right[0]+middle[1]*right[2]);
+  const target=[middle[0]+right[0]*shift,take.ground+top/2,middle[1]+right[2]*shift];
+  // What stands nearer to the eye than the middle looks larger, so it needs more room than its own size.
+  const half=Math.tan(lens*Math.PI/360), ahead=[Math.sin(plan.yaw),Math.cos(plan.yaw)];
+  let distance=fitDistance({tall:Math.max(top/2+.04*size,.9*size),wide:(high-low)/2+.2*size},lens,aspect,pitch);
+  for (const q of points) {
+    const near=(q[0]-target[0])*ahead[0]+(q[2]-target[2])*ahead[1], aside=(q[0]-target[0])*right[0]+(q[2]-target[2])*right[2];
+    distance=Math.max(distance,near+(Math.abs(aside)+.14*size)/(half*aspect),near+(Math.abs(q[1]-target[1])+.12*size)/half);
+  }
+  return {target,distance,eye:orbitEye({target,yaw:plan.yaw,pitch,distance}),middle:[middle[0],take.ground,middle[1]],size};
 }
