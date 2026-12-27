@@ -213,7 +213,6 @@ const SessionFullTextIndex = ((io,p,c) => {
   // 150 S5(2D 复审 F3):撤销、暂停、进出维护、写入策略变化时清空两份切片缓存(本模块与 06h9),已删或已改策略的会话明文
   // 不留在堆里;关闭索引后没人再调切片,条目由 unref 定时清扫在闲置期满后清掉。
   const clearCanonicalCaches=()=>{clearSliceCache();if(typeof SemanticOriginalWindows!=='undefined'&&typeof SemanticOriginalWindows.clearSliceCache==='function')SemanticOriginalWindows.clearSliceCache();};
-  let canonicalCachePolicy;
   // The preparation has been through the library. What failed for a moment (a file that another program holds) does not wait for the
   // library to change; and whoever asked meanwhile does not wait for that.
   function preparationPassed(st,catalog){
@@ -278,7 +277,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     return {inHand,together};
   }
   function create(host){
-    if(!host||['validSessionId','root','enabled','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
+    if(!host||['validSessionId','root','writeJson','catalog','epoch','scan','scope','authorize','assertAuthorized','project','assertScope','sourceSequence','noise','terms'].some(name=>typeof host[name]!=='function'))throw fail('host_invalid');
     const searchProofs=new WeakMap();
     const canonical=id;const valid=value=>canonical(value)&&host.validSessionId(value)===value;
     const attachmentSource=host.attachmentSource;
@@ -354,7 +353,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     // Name and summary of a conversation are passages of their own, with their text as the key.
     function* headWindows(sid,heads){for(const [field,text]of heads)for(const {at,next}of semanticWindows(text))yield {key:hash(JSON.stringify(['head-window-v1',sid,field,at,next,hash(text)])),field,text:text.slice(at,next)};}
     // 4A 复审 F2:按新一代窗口键裁剪向量文件;读不出(坏件、缺钥匙)就整份删掉,裁空也删。
-    async function pruneVectors(sid,keep,policy){
+    async function pruneVectors(sid,keep){
       // The text is new, so the conversation is not prepared any more. Remembered, not written: a text index must not fail over the numbers.
       passages.evict(sid);backgroundState.fresh.delete(sid);backgroundState.encoded.set(sid,{tries:1});let value;try{value=await read(sid,VECTOR_FILE,VECTOR_BYTES);}catch(error){if(error?.code==='session_fulltext.paused')throw error;value=undefined;}
       if(value===null)return;const entry=SessionPassages.unpack(value,sid,value?.space),rows=entry?SessionPassages.rowsOf(entry):SessionPassages.rowsOfOldFile(value,sid,value?.space);
@@ -363,7 +362,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       const kept=rows.filter(row=>keep.has(row.key)||row.mark&SessionPassages.HEAD);
       if(!kept.length){await removeOwned(sid,[VECTOR_FILE]);return;}
       if(entry&&kept.length===rows.length)return;
-      await write(sid,VECTOR_FILE,SessionPassages.pack(kept,{sessionId:sid,space:value.space,basis:entry?.basis||'0'.repeat(64),complete:false}),VECTOR_BYTES,policy);
+      await write(sid,VECTOR_FILE,SessionPassages.pack(kept,{sessionId:sid,space:value.space,basis:entry?.basis||'0'.repeat(64),complete:false}),VECTOR_BYTES);
     }
     const beginMutation=()=>{mutationSerial++;mutationActive++;return()=>{mutationActive--;mutationSerial++;};};
     const mutationState=()=>({serial:mutationSerial,active:mutationActive});
@@ -398,9 +397,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       }
     }
     const pathFor=(sid,name)=>p.join(host.root(),'_fulltext-index-v1',...(sid?[sid]:[]),name);
-    const storage=(sid,name,max=SHARD_BYTES,policy=undefined)=>WorkDataStore.createText({file:()=>pathFor(sid,name),purpose:'search-index',schema:SCHEMA,scopeId:'sessions',recordId:'fulltext-index:'+(sid?sid+':':'')+name.replace(/\.json$/,''),chunked:true,maxPlaintextBytes:max,keys:host.keys,enabled:policy===undefined?host.enabled:()=>policy,writeJson:host.writeJson});
-    const read=async(sid,name,max,directoriesVerified=false)=>{try{await namespace(sid,name,max,directoriesVerified);const text=await storage(sid,name,max).read();if(Buffer.byteLength(text)>max)throw fail('capacity');let value;try{value=JSON.parse(text);}catch{if(sid&&name==='manifest.json')return malformedManifest;throw fail('record_invalid');}return value;}catch(error){if(error.code==='ENOENT')return null;throw error;}};
-    const write=async(sid,name,value,max,policy=undefined,check=undefined)=>{if(sid!==null||name!=='state.json')await markBuilding();const text=JSON.stringify(value);if(Buffer.byteLength(text)>max)throw fail('capacity');if(policy!==undefined&&await host.enabled()!==policy)throw fail('policy_changed');await namespace(sid,name,max);check?.();await storage(sid,name,max,policy).write(text);};
+    const storage=(sid,name)=>WorkDataStore.createText({file:()=>pathFor(sid,name),passReadError:true,writeJson:host.writeJson});
+    const read=async(sid,name,max,directoriesVerified=false)=>{try{await namespace(sid,name,max,directoriesVerified);const text=await storage(sid,name).read();if(Buffer.byteLength(text)>max)throw fail('capacity');let value;try{value=JSON.parse(text);}catch{if(sid&&name==='manifest.json')return malformedManifest;throw fail('record_invalid');}return value;}catch(error){if(error.code==='ENOENT')return null;throw error;}};
+    const write=async(sid,name,value,max,check=undefined)=>{if(sid!==null||name!=='state.json')await markBuilding();const text=JSON.stringify(value);if(Buffer.byteLength(text)>max)throw fail('capacity');await namespace(sid,name,max);check?.();await storage(sid,name).write(text);};
     function manifest(value,sid){
       if(!value)return null;
       const shape=keys(value),legacy=shape==='attachments,chunks,epoch,generation,messages,schema,sessionId,shards,sourceRevision',obsolete=shape==='attachments,chunks,epoch,format,generation,messages,schema,sessionId,shards,sourceRevision'&&[1,2].includes(value.format),currentFields='attachments,chunks,epoch,format,generation,messages,normalizer,schema,sessionId,shards,sourceRevision';
@@ -423,9 +422,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       return await host.epoch(sid)!==selected.epoch;
     };
     // 151 阶段 3F:state.json 只记「paused / building / idle」这一个落盘标记。修前每一发 step/prepare 都无条件先写
-    // building、收尾再写 idle,冷起的运行时只做冷读与搜索也会把它重写一遍(加密档每次重封,大小不变、字节与 revision 变)。
+    // building、收尾再写 idle,冷起的运行时只做冷读与搜索也会把它重写一遍。
     // 现在:①只在内容真变时才写——persistedPhase 记本实例确知的盘上值(undefined=不知道,null=文件不存在),
-    // 不知道时先回读一次;回读失败(坏件、缺钥匙……)就当不知道,照修前直接写,错误面与修前相同。
+    // 不知道时先回读一次;回读失败(坏件……)就当不知道,照修前直接写,错误面与修前相同。
     // ②盘上已确知是「未暂停」(idle/building)时,building 改为惰性:一次运行开始只记 buildingPending,直到第一处真正
     // 改动 owned 命名空间(写 shard/manifest、清会话目录)之前才落 building,所以落盘的 building 仍然先于任何改动;
     // 整发没有改动就不落。盘上不确知(文件不存在、读不出)或是 paused 时,照修前在运行开头就写 building
@@ -433,10 +432,7 @@ const SessionFullTextIndex = ((io,p,c) => {
     // 写失败一律退回「不知道」,下一次照旧回读或重写。本命名空间只由本进程这一个实例写(第二个 serve 在恢复前被拒)。
     let persistedPhase,buildingPending=false;
     const savedPhase=saved=>{if(saved&&(keys(saved)!=='phase,schema'||saved.schema!==SCHEMA||!['paused','building','idle'].includes(saved.phase)))throw fail('state_invalid');return saved?saved.phase:null;};
-    // 读出的载体形态(密封/明文)与当前策略不符时也当「不知道」:读取器两种都收,但修前每发都会按当前策略重写,
-    // 明文 state 在加密档下会被重封、密封 state 在关闭档下会以 downgrade_refused 拒绝 —— 这两条照修前走写入路径。
-    const stateCarrierSealed=async()=>{const handle=await io.open(pathFor(null,'state.json'),'r');try{const head=Buffer.alloc(256),{bytesRead}=await handle.read(head,0,head.length,0);return /^\{[^\n]*"workData"\s*:\s*3\b/.test(head.subarray(0,bytesRead).toString('utf8'));}finally{await handle.close();}};
-    const knownPhase=async()=>{if(persistedPhase===undefined){try{const phase=savedPhase(await read(null,'state.json',1024));persistedPhase=phase===null||await stateCarrierSealed()===(await host.enabled()===true)?phase:undefined;}catch{persistedPhase=undefined;}}return persistedPhase;};
+    const knownPhase=async()=>{if(persistedPhase===undefined){try{persistedPhase=savedPhase(await read(null,'state.json',1024));}catch{persistedPhase=undefined;}}return persistedPhase;};
     const state=async phase=>{
       if(phase!=='building')buildingPending=false;
       if(await knownPhase()===phase)return;
@@ -491,18 +487,16 @@ const SessionFullTextIndex = ((io,p,c) => {
       // Validate every old owned name before building. Keep the bad pointer and
       // all old bytes until a completely verified new generation is published.
       const stale=prior===malformedManifest?await ownedNames(sid,check):null;
-      const identities=new Set(),previewAttachments=attachmentWitness(),previewBudget=attachmentBudget(),policy=await host.enabled();
+      const identities=new Set(),previewAttachments=attachmentWitness(),previewBudget=attachmentBudget();
       // 4A 复审 F2:这条会话已有向量文件时,记下新一代全部窗口的向量键;提交时同一 exclusive 里把向量文件裁到只剩这些键
       // (改掉/删掉的消息的向量不留盘),裁空就删文件。
       const vectorKeys=vectorStoreEnabled&&await vectorFileExists(sid)?new Set():null;
-      if(canonicalCachePolicy!==undefined&&canonicalCachePolicy!==policy)clearCanonicalCaches();canonicalCachePolicy=policy;
       const preview=await host.scan(sid,async(row,ordinal)=>{
         check();if(typeof row?.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id)){if(identities.has(row.id))throw fail('message_owner_ambiguous');identities.add(row.id);}
         if(!host.noise(row))previewAttachments.add(ordinal,await selectedAttachments(attachmentCandidates(row,previewBudget)));
       },{check});
       const attachmentRevision=previewAttachments.finish();
-      if(!preview||preview.epoch!==before||!HEX.test(preview.revision||'')||typeof preview.requiresEncryption!=='boolean'||typeof policy!=='boolean')throw fail('source_invalid');
-      if(preview.requiresEncryption&&policy!==true)throw fail('source_policy_conflict');
+      if(!preview||preview.epoch!==before||!HEX.test(preview.revision||''))throw fail('source_invalid');
       if(await host.epoch(sid)!==before)throw fail('source_changed');
       if(prior?.epoch===before&&compatible(prior)&&prior.attachmentRevision===attachmentRevision&&!attachmentRetryDue(prior))return false;
       if(prior&&compatible(prior)&&prior.epoch!==before&&prior.attachments===0&&prior.messages===preview.count&&
@@ -512,7 +506,7 @@ const SessionFullTextIndex = ((io,p,c) => {
           if(options.background)await backgroundRevoked();
           if(await host.epoch(sid)!==before)throw fail('source_changed');
           const finish=beginMutation();
-          try{await write(sid,'manifest.json',{...prior,epoch:before},MANIFEST_BYTES,policy,check);}
+          try{await write(sid,'manifest.json',{...prior,epoch:before},MANIFEST_BYTES,check);}
           finally{finish();}
         };
         if(options.deferCommit){options.deferCommit({commit,abort:async()=>{}});return 'deferred';}
@@ -522,7 +516,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       const generation=c.randomBytes(16).toString('hex'),shards=[],owned=[],observedAttachments=attachmentWitness(),buildBudget=attachmentBudget();
       let rows=[],bytes=0,messages=0,attachments=0,attachmentsIndexed=0,attachmentsDeferred=false,chunks=0,turn=0,turnBasis='legacy-inferred',committed=false,deferred=false,sliceYieldAt=Date.now()+16;
       const flush=async()=>{if(!rows.length)return;check();const ordinal=shards.length,name=generation+'.'+ordinal+'.json',value={schema:SCHEMA,sessionId:sid,generation,ordinal,rows},text=JSON.stringify(value);if(Buffer.byteLength(text)>SHARD_BYTES)throw fail('capacity');
-        owned.push(name);await write(sid,name,value,SHARD_BYTES,policy);shards.push({ordinal,sha256:hash(text),records:rows.length});rows=[];bytes=0;};
+        owned.push(name);await write(sid,name,value,SHARD_BYTES);shards.push({ordinal,sha256:hash(text),records:rows.length});rows=[];bytes=0;};
       try{
         const proof=await host.scan(sid,async(row,ordinal)=>{
           check();if(!integer(ordinal)||!row||typeof row!=='object')throw fail('source_invalid');
@@ -548,7 +542,7 @@ const SessionFullTextIndex = ((io,p,c) => {
             }
           }
         },{check});
-        await flush();check();if(!proof||proof.epoch!==before||!HEX.test(proof.revision||'')||proof.count!==messages||proof.revision!==preview.revision||proof.requiresEncryption!==preview.requiresEncryption
+        await flush();check();if(!proof||proof.epoch!==before||!HEX.test(proof.revision||'')||proof.count!==messages||proof.revision!==preview.revision
           ||observedAttachments.finish()!==attachmentRevision||await host.epoch(sid)!==before)throw fail('source_changed');
         const value={schema:SCHEMA,format:FORMAT,normalizer:NORMALIZER,sessionId:sid,epoch:before,sourceRevision:proof.revision,generation,messages,attachments,chunks,shards,
           ...(attachmentSource&&attachments?{attachmentRevision,attachmentsIndexed,...(attachmentsDeferred?{attachmentsRetryAt:Date.now()+30000}:{})}:{})};
@@ -557,10 +551,10 @@ const SessionFullTextIndex = ((io,p,c) => {
         // —— 前端连续轮询时空档很短,逐条等空档会让后台一轮只提交一两条。提交时只再核暂停/撤权与 epoch(会话预算不再计时)。
         const commitCheck=options.deferCommit?checkPaused:check;
         const commit=async()=>{if(options.background){commitCheck();await backgroundRevoked();if(await host.epoch(sid)!==before)throw fail('source_changed');}
-          const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,policy,commitCheck);committed=true;}finally{finish();}
+          const finish=beginMutation();try{await write(sid,'manifest.json',value,MANIFEST_BYTES,commitCheck);committed=true;}finally{finish();}
           if(prior===malformedManifest)await removeOwned(sid,stale.filter(name=>name!=='manifest.json'&&name!==VECTOR_FILE));
           else if(prior)await removeOwned(sid,prior.shards.map(row=>prior.generation+'.'+row.ordinal+'.json'));
-          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys,policy);else backgroundState.encoded.delete(sid);};
+          /* the text is there now: what failed without it does not count */if(vectorKeys)await pruneVectors(sid,vectorKeys);else backgroundState.encoded.delete(sid);};
         if(typeof options.deferCommit==='function'){deferred=true;options.deferCommit({commit,abort:async()=>{if(!committed)await removeOwned(sid,owned);}});return 'deferred';}
         if(options.background)await exclusive(commit);else await commit();
         return true;
@@ -1111,9 +1105,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(outcome!=='done'){st.fresh.delete(sid);st.fresh.set(sid,work);/* 点名的会话可能插到一条长会话中间:两条都留着 */while(st.fresh.size>2)st.fresh.delete(st.fresh.keys().next().value);if(!work.unsaved||work.unsaved<VECTOR_WRITE_PASSAGES&&Date.now()-work.since<VECTOR_WRITE_MS)return outcome;}
       const kept=[];for(const window of list){const row=have.get(window.key);if(row&&row.codes.length===(kept[0]?.codes.length??row.codes.length))kept.push({...row,mark:window.mark,place:window.place});}
       await revoked();if(await host.epoch(sid)!==epoch)return 'skip';
-      const record=SessionPassages.pack(kept,{sessionId:sid,space,basis:work.basis,complete:outcome==='done'}),policy=await host.enabled();
+      const record=SessionPassages.pack(kept,{sessionId:sid,space,basis:work.basis,complete:outcome==='done'});
       const written=await exclusive(async()=>{await revoked();const current=await currentManifest(sid);if(current===malformedManifest||current?.generation!==work.generation)return false;
-        if(kept.length)await write(sid,VECTOR_FILE,record,VECTOR_BYTES,policy,checkPaused);else await removeOwned(sid,[VECTOR_FILE],checkPaused);return true;});
+        if(kept.length)await write(sid,VECTOR_FILE,record,VECTOR_BYTES,checkPaused);else await removeOwned(sid,[VECTOR_FILE],checkPaused);return true;});
       if(!written){st.fresh.delete(sid);return 'skip';}
       work.unsaved=0;work.since=Date.now();if(outcome==='done')st.fresh.delete(sid);if(passages.has(sid,space))passages.put(sid,SessionPassages.unpack(record,sid,space));return outcome;
     }
@@ -1242,10 +1236,9 @@ function bindSessionFullTextIndex(disclosure) {
   if(!disclosure||Object.keys(disclosure).some(name=>!names.includes(name)&&!['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].includes(name))||names.some(name=>typeof disclosure[name]!=='function')||['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver','restrictedCatalog'].some(name=>disclosure[name]!==undefined&&typeof disclosure[name]!=='function'))
     throw Object.assign(Error('session_fulltext.scope_binding_required'),{code:'session_fulltext.scope_binding_required'});
   const projection=Object.fromEntries([...names,...['authorizedEpoch','authorizedEmpty','headTextsInScope','passOver'].filter(name=>disclosure[name])].map(name=>[name,disclosure[name]])),source=createSessionFullTextSource();
-  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,keys:workDataKeys,writeJson:atomicWriteJson,
+  const instance=SessionFullTextIndex.create({...projection,root:()=>paths.sessions,writeJson:atomicWriteJson,
     validSessionId:safeSessionId,noise:sessionSearchRowIsNoise,terms:retrievalTerms,
     ...(typeof paths.uploads==='string'?{attachmentSource:createSessionFullTextAttachmentSource()}:{}),
-    enabled:async()=>{const config=await readConfig();return WorkDataRootHooks.mode?WorkDataRootHooks.mode(config.workDataEncryptionV1):config.workDataEncryptionV1===true;},
     epoch:source.epoch,scan:source.scan,sourceSequence:source.sequence,
     // 151 阶段 4A:后台建索引与持久向量。配置每片现读(索引关/暂停/语义关即停);空闲 = 没有在飞的回合;片经维护准入;
     // 编码只给非管家会话(管家线程不进线程搜索);运行时没就绪时搜索不等它。

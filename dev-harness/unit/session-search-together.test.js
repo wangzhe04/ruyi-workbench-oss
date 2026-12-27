@@ -10,12 +10,14 @@ const PIECE = /_fulltext-index-v1[\\/][^\\/]+[\\/][a-f0-9]{32}\.\d+\.json$/, MAN
 
 // Counts what is opened for reading, and can hold back a file until it is let go.
 async function watched(work) {
-  const real = fs.open, opened = [], held = [];
+  const real = { open: fs.open, readFile: fs.readFile }, opened = [], held = [];
   const watch = { count: wanted => opened.filter(file => wanted.test(file)).length, opened, clear: () => { opened.length = 0; },
     // Holds back the next file of this name. reached: somebody waits for it.
     hold(wanted) { const gate = { wanted, used: false }; gate.open = new Promise(resolve => { gate.release = resolve; }); gate.reached = new Promise(resolve => { gate.reach = resolve; }); held.push(gate); return gate; } };
-  fs.open = async function (file, ...rest) { const flags = rest[0]; if (!flags || flags === 'r') { opened.push(String(file)); const gate = held.find(one => !one.used && one.wanted.test(String(file))); if (gate) { gate.used = true; gate.reach(); await gate.open; } } return real.call(this, file, ...rest); };
-  try { return await work(watch); } finally { fs.open = real; for (const gate of held) gate.release(); }
+  const look = async file => { opened.push(String(file)); const gate = held.find(one => !one.used && one.wanted.test(String(file))); if (gate) { gate.used = true; gate.reach(); await gate.open; } };
+  fs.open = async function (file, ...rest) { if (!rest[0] || rest[0] === 'r') await look(file); return real.open.call(this, file, ...rest); };
+  fs.readFile = async function (file, ...rest) { await look(file); return real.readFile.call(this, file, ...rest); };
+  try { return await work(watch); } finally { Object.assign(fs, real); for (const gate of held) gate.release(); }
 }
 const say = (content, more = {}) => ({ id: 'm', role: 'user', turnSeq: 1, content, ...more });
 async function library(t, threads = 40) {

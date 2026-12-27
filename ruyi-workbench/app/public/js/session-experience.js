@@ -374,8 +374,8 @@ const threadCopies = createThreadCopies({ api }), threadOpening = createThreadOp
 function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
 async function openSession(id, opts = {}) {
   const restore = Boolean(opts && opts.restore === true);
-  if (restore && sessionChoices > 0) return;
-  if (!restore) sessionChoices += 1;
+  if (!restore) sessionChoices += 1; else if (sessionChoices > 0) return;
+  if (threadBeingCreated() && !threadInMaking.selected) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created'));   // 不等那条新的了：从这一下起写的、加的归刚点的这条
   const seq = ++sessionOpenSeq;
   invalidateImageOperations();
   sessionOpenPending = seq; if (!restore) threadOpening.begin(id, seq);
@@ -936,10 +936,10 @@ function turnErrorButtons(view, progressed, offer, providerId = '') {
 }
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
-function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
+function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false, questionOmitted = false, offer = null } = {}) {   // offer：别处借这张卡时只摆这几枚钮（管家的右栏：不摆「重试」，那按的是工作台中间那条对话）
   const privacy = privacyFailure(rawError) || unnamedPrivacyFailure(rawError);
   const { failed, provider } = failedProvider(state.config?.providers || [], { providerId, raw: privacy ? '' : rawError, currentEngineMeta });
-  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
+  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, questionOmitted, local: isLocalEndpointUrl(provider?.baseUrl) });
   if (view) {
     const card = el('div', 'error-card turn-error-card');
     card.dataset.kind = view.kind;
@@ -1096,7 +1096,7 @@ function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? 
 function newSession(options = {}) {
   const making = { seq: 0, done: null }, work = createThread(options, making);
   // 等输入框换了手（announceThreadShown 排的那一拍）才算好：在那之前框里的字还记在旧线程名下。
-  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => { if (!made && threadInMaking === making) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created')); resolve(made); }, 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
+  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => { if (!made && threadBeingCreated() === making.done) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created')); resolve(made); }, 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
   threadInMaking = making;
   return work;
 }
@@ -1108,7 +1108,7 @@ async function createThread(options, making) {
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
   invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
-  state.currentSession = res.session;
+  state.currentSession = res.session; making.selected = true;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
   try { localStorage.setItem('wcw.lastSession', res.session.id); } catch { /* ignore */ }

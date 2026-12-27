@@ -229,6 +229,8 @@ test('[H5] providerRawCompletion 各端点形状的出站请求逐字节(身份�
 test('[H5] providerRawCompletion 错误文本(脱敏、超时、抛错、空补全、不认 SSE)', async () => {
   let r = await run([{ status: 500, body: ERR_BODY }], () => providerRawCompletion(P.A, RAW_HIST));
   assert.deepEqual(r.result, { ok: false, error: 'HTTP 500: bad key «redacted» happened' });
+  r = await run([{ status: 401, body: ERR_BODY }], () => providerRawCompletion(P.A, RAW_HIST));
+  assert.deepEqual(r.result, { ok: false, error: 'HTTP 401: bad key «redacted» happened', final: true });
   r = await run([{ status: 200, body: 'not json' }], () => providerRawCompletion(P.A, RAW_HIST));
   assert.deepEqual(r.result, { ok: false, error: 'provider returned an empty completion' });
   r = await run([{ status: 200, body: SSE, ct: 'text/event-stream' }], () => providerRawCompletion(P.A, RAW_HIST));
@@ -245,7 +247,7 @@ test('[H5] providerRawCompletion 错误文本(脱敏、超时、抛错、空补�
 
 test('[H5b] 2026-10 走查(w1-provider):200 回体里装着失败 → 报真因,不再是「空补全」(chat 顶层 error、Responses failed、脱敏、截断)', async () => {
   let r = await run([{ status: 200, body: JSON.stringify({ error: { message: 'You exceeded your current quota', code: 'insufficient_quota', type: 'insufficient_quota' } }) }], () => providerRawCompletion(P.A, RAW_HIST));
-  assert.deepEqual(r.result, { ok: false, error: 'provider returned a failed completion: You exceeded your current quota' });
+  assert.deepEqual(r.result, { ok: false, error: 'provider returned a failed completion: You exceeded your current quota', final: true });
   r = await run([{ status: 200, body: JSON.stringify({ error: 'bad key ' + ['sk', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-') }) }], () => providerRawCompletion(P.A, RAW_HIST));
   assert.match(r.result.error, /^provider returned a failed completion: bad key /);
   assert.doesNotMatch(r.result.error, /abcdefghijklmnop/, '失败详情经脱敏');

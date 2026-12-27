@@ -187,13 +187,10 @@ function typeExpressionLiterals(text) {
   ok(inbox.includes("path.join(paths.data, STEWARD_DIR_NAME)") && !inbox.includes("paths.steward"),
     'D5 <data>/steward 不进 paths 常量表(否则 ensureDirs 会在开关关时也建目录)');
   ok(inbox.includes('repairMissionChangeTornTail'), 'D5 inbox 追加复用 session-changes 同款 NDJSON 原语(不新造)');
-  // M3-2d: 游标改走 WorkDataStore.createText（开关关时内部仍是 atomicWriteJson，字节不变）。
-  // The tick borrows its already-owned operation lease through the same host.
-  ok(constBlock(inbox, 'stewardCursorStore').includes('WorkDataStore.createText(stewardCursorHost)')
-      && constBlock(inbox, 'stewardCursorHost').includes("recordId: 'steward-cursor'")
-      && functionBlock(inbox, 'stewardSaveCursor').includes('await stewardCursorStorage(operation).write(')
-      && functionBlock(inbox, 'stewardCursorStorage').includes('...stewardCursorHost'),
-    'D5 游标经 WorkDataStore.createText 落盘（关闭开关时等价于原 atomicWriteJson 字节）');
+  // 游标走 WorkDataStore.createText（里面就是 atomicWriteJson）。
+  ok(constBlock(inbox, 'stewardCursorStore').includes('WorkDataStore.createText({ file: stewardCursorPath, writeJson: atomicWriteJson })')
+      && functionBlock(inbox, 'stewardSaveCursor').includes('await stewardCursorStore.write('),
+    'D5 游标经 WorkDataStore.createText 落盘');
 
   const main = read('14-main.js');
   ok(/startStewardInbox\(await readConfig\(\)\)/.test(main), 'D5 14-main 在 startServer 返回后调用 startStewardInbox(config)');
@@ -306,7 +303,7 @@ function typeExpressionLiterals(text) {
     'D7 管家族里恰好一处成败的落盘写入端,且只补记没跑成回合的派活(stewardRecordFailedLaunch)');
   {
     const end = read('10b-turn-end.js');
-    ok(!/source !== 'steward' && source !== 'scheduler'/.test(end) && end.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: row }'),
+    ok(!/source !== 'steward' && source !== 'scheduler'/.test(end) && end.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: row, ...held }'),
       'D7 回合核心对管家派的回合同样写成败账,launchedBy 经 outcomeMeta 与账同一次落盘');
   }
   // 3.2:身份不再由两条建线程的路径各写一遍,而是 02 THREAD_OPENERS 一张表、跟着第一次落盘走(行为由 unit/thread-one-entry 钉着)。

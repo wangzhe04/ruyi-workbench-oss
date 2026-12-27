@@ -129,8 +129,9 @@ function sessionEnvelopeLiveParts(id) {
     : null;
   // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
   const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
-    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
-  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')),
+      ...(said.attachments?.length ? { fileIds: said.attachments.map(file => String(file?.id || '')) } : {}) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, sendId: waiting?.sendId, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
 
 // 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
@@ -349,7 +350,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const count = (n, list) => (Number.isInteger(n) ? n : (Array.isArray(list) ? list.length : 0));
           const historyLength = count(head.providerHistoryCount, head.providerHistory);
           return displayReply({
-            ok: true, view: 'live', execution, executionObservation,
+            ok: true, view: 'live', execution, executionObservation, sendId: liveParts.sendId,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
@@ -438,7 +439,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (delta) {
           const { providerHistory: _providerHistory, ...sessionHead } = session;
           return displayReply({
-            ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
+            ok: true, execution, executionObservation, sendId: liveParts.sendId, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
@@ -447,7 +448,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      return displayReply({ ok: true, execution, executionObservation, session: displaySession,
+      return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
         ...(live && transcriptStamp ? { transcriptStamp } : {}),
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages, sessionOmittedProviderHistory(session)?.body) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
@@ -1559,8 +1560,8 @@ async function decideIntervention(command = {}) {
     }
   }
 
-  const current = (await readInterventions(missionId).catch(() => []))
-    .find(iv => iv && String(iv.id) === interventionId);
+  const rows = await readInterventions(missionId, { strict: true }).catch(() => null); if (!rows) return interventionCommandFailure('persist_failed', 503, {}, 'the record of this request cannot be read right now; nothing was applied, try again');   // 不是「已经不在等了」:页面留着卡片
+  const current = rows.find(iv => iv && String(iv.id) === interventionId);
   if (!current || String(current.sessionId || missionId) !== missionId) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
   }

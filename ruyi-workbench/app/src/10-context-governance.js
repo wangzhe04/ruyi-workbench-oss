@@ -1265,7 +1265,7 @@ async function rememberObservationSnapshot(session, history, prefix) {
     const anchor=crypto.createHash('sha256').update(JSON.stringify([session.id,selected.head.createdAt])).digest('hex');
     const guard=async()=>{if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});};
     const digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
-    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
+    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
     if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
     const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
     items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
@@ -1326,7 +1326,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   const read=async proof=>{
     const prefix=proof.prefix,m=/^history:(\d+):([a-f0-9]{16})$/.exec(prefix);if(!m)throw Error('observation_recall.invalid_owner');
     const dir=journalDir(id),file=path.join(dir,`history-${m[1]}-${m[2]}.json.gz`);
-    try{for(const target of [dir,file]){const st=await fsp.lstat(target);if(st.isSymbolicLink()||target===dir&&!st.isDirectory()||target===file&&(!st.isFile()||st.nlink!==1)||!samePath(await fsp.realpath(target),target))throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});}const history=await journalReadHistory(id,path.basename(file),null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});if(crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==proof.digest)throw Object.assign(Error('observation_recall.owner_mismatch'),{code:'observation_recall.owner_mismatch'});return history;}
+    try{for(const target of [dir,file]){const st=await fsp.lstat(target);if(st.isSymbolicLink()||target===dir&&!st.isDirectory()||target===file&&(!st.isFile()||st.nlink!==1)||!samePath(await fsp.realpath(target),target))throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});}const history=await journalReadHistory(id,path.basename(file),{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});if(crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==proof.digest)throw Object.assign(Error('observation_recall.owner_mismatch'),{code:'observation_recall.owner_mismatch'});return history;}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   };
   await check();const fragments=[],seen=new Set();let chars=0,truncated=unique.size>refs.length,missing=0;
@@ -4182,7 +4182,8 @@ const CompactionPlan = (() => {
       prefixSummaryTarget: summaryTarget(room, defaults.prefixDirectiveBelowTokens),
       boundary,
       task,
-      kept: boundary>0 || pending ? history.slice(boundary) : [],
+      kept: pending || (boundary > 0 && boundary < history.length) ? history.slice(boundary)
+        : history.length === 1 ? openQuestionShortened(history, options, tailBudget) : [],
       // 126-111c:开关在这儿把门(与 111a/111b 同一个模具)。关时恒为空数组 -> reseed 零注入。
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
@@ -4922,6 +4923,19 @@ async function presentAttachments(rows) {
   const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
   return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
 }
+async function checkRetryTarget(id, seq) {
+  const head = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+  if (head?.wakeHeldAt && head.wakeHeldAt === head.turnSeq) throw Object.assign(new Error('retry held'), { code: 'RETRY_HELD' });
+  if (!head || (Number(head.turnSeq) || 0) !== seq) throw Object.assign(new Error('thread changed'), { code: 'DELIVERY_CHANGED' });
+}
+async function checkTurnTarget(loadedSession, body, storedConfig) {
+  if (typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
+  if (Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  if (body.expectedDelivery) {
+    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
+    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  }
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -4952,12 +4966,7 @@ async function runSessionTurn(input) {
   // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
   // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
   await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
-  if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
-  if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  if (loadedSession && body.expectedDelivery) {
-    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
-    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  }
+  if (loadedSession) await checkTurnTarget(loadedSession, body, storedConfig);
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -5023,6 +5032,7 @@ async function runSessionTurn(input) {
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (source === 'scheduler' && Number.isSafeInteger(body.expectedTurnSeq)) await checkRetryTarget(session.id, body.expectedTurnSeq);
   if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -5181,7 +5191,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -5192,7 +5202,7 @@ async function runSessionTurn(input) {
   const settleEntry = {
     promise: new Promise(r => { settleResolve = r; }), startedAt: Date.now(), source, requestMeta: body.requestMeta || null,
     driverRunId, sessionId: session.id, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
-    turnSeqAtStart: Number(session.turnSeq) || 0,
+    turnSeqAtStart: Number(session.turnSeq) || 0, sendId: body.sendId,
     userWords: [...overtaken, ...userWords],
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
@@ -5253,7 +5263,7 @@ async function runSessionTurn(input) {
     }
     for (const words of overtaken) {
       if (session.messages.some(m => m.role === 'user' && m.content === words.content && String(m.createdAt || '') >= words.createdAt)) continue;
-      session.messages.push({ role: 'user', content: words.content, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
+      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
     }
     // perf(前端长会话):经典壳(只有 source 'http' 这条流有它在读)把这一份会话当作回合收尾时增量取的底子 ——
     // messagesStamp 是 02 sessionMessagesStamp 对【这一刻】messages 的前缀戳,与下面这次同步序列化是同一拍
@@ -5290,6 +5300,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
+    if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`); }
@@ -5562,6 +5573,7 @@ async function runAgentWake(sessionId, reason) {
   if (wakeConfig && wakeConfig.agentAutoWake === false) return { ok: false, skipped: 'disabled' };
   const session = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!session || session.kind === 'steward') return { ok: false, skipped: 'no_session' };
+  if (session.wakeHeldAt && session.wakeHeldAt === session.turnSeq) return { ok: false, skipped: 'user_stopped' };   // the same after a restart, when the table above is empty (10b, 02 rewind)
   const candidates = await EventStreamHooks.pendingAgentWakeJobs(session);
   // Another wake may have advanced the attempt set while the ledger read awaited.
   const attempted = agentWakeAttempted.get(sessionId) || new Set();
@@ -5735,6 +5747,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
       agentTeam: body.agentTeam,

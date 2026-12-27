@@ -53,7 +53,10 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     async function refreshAuthorizedEpoch(sid,token,access) {
       const cap=current(token);if(access.revision!==cap.access.revision||access.scopeId!==cap.access.scopeId)throw fail('scope_changed');
       if(cap.exactSid&&sid!==cap.exactSid)return null;
-      await cap.grant.revalidate();cap.assert();const selected=await headOf(sid);cap.assert();
+      await cap.grant.revalidate();cap.assert();
+      // A conversation that cannot be read (an empty or a cut head, a file that is held) is left out and counted: it is no reason to find nothing in
+      // all the others. Asked for alone, it is told as before.
+      const selected=await headOf(sid).catch(error=>{if(cap.exactSid||!/^(?:session_fulltext_source\.(?:source_invalid|session_owner_required|owner_alias|capacity)|EBUSY|EPERM|EACCES)$/.test(String(error?.code)))throw error;(cap.unreadable||=new Set()).add(sid);return null;});cap.assert();
       if(!selected||selected.head.kind==='steward'||selected.head.rawKind==='steward')return null;
       const metadata=host.metadata(selected.head),project=host.projectKey(metadata.cwd);
       if(cap.filter&&project!==cap.filter)return null;
@@ -260,6 +263,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           }
           if(cap.lexicalOnly)cap.pending=index.pendingOf?.(found)||[];
           coverage=paused?{...found.coverage,phase:'paused'}:found.coverage;
+          if(cap.unreadable)coverage={...coverage,complete:false,background:{...coverage.background,skippedSessions:(coverage.background?.skippedSessions||0)+cap.unreadable.size}};
         }
         cap.headEvidence=new Map([...heads].map(([id,head])=>[id,new Set(head.shown)]));
         // Conversations of this part: everything from the asked place up to the one where time ran out.

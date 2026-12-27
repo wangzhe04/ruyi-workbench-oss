@@ -24,7 +24,8 @@
 // 3.1 复审:8 -> 9。有账本卡片的 lastRun 换了选法(最早那一次 -> 最新执行,08 missionLatestRun),运行摘要多了 kind ——
 // 两者都是五态 lastRunIncomplete 的输入。不升号的话,已经收工、会话文件不再变的线程会一直拿着旧卡片里那一次
 // 最早的运行,被说成停工或收工的依据就是错的那一次。代价同前:升级后首次读全量重建一次。
-const PRETENDER_INDEX_SCHEMA = 9;
+// 3.5:9 -> 10。置顶的线程一直有卡片(165 号文 102 点)。
+const PRETENDER_INDEX_SCHEMA = 10;
 const PRETENDER_INDEX_DIR = '.pretender';
 const PRETENDER_INDEX_FILE = 'projection-index.json';
 const PRETENDER_PAGE_DEFAULT = 100;
@@ -128,20 +129,6 @@ async function pretenderFileStamp(file) {
   } catch { return '-'; }
 }
 
-// Derived run facts may outlive the decrypted object. Cache only their source/key identity;
-// cold reuse first authenticates the underlying snapshots, and warm reads check current credentials.
-const pretenderRunSourceAuth = new Map(); // sessionId -> { sourceStamp, authStamp }
-async function pretenderCheckRunSourceAuth() {
-  const sealed = [...pretenderRunSourceAuth].filter(([, value]) => value.authStamp);
-  if (!sealed.length) return;
-  const stamp = await agentRunSnapshotStamp();
-  for (const [sid, value] of sealed) {
-    if (value.authStamp !== stamp) {
-      pretenderIndexRuntime.dirtySessions.add(sid);
-    }
-  }
-}
-
 async function pretenderSessionSourceStamp(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return '-';
@@ -156,21 +143,7 @@ async function pretenderSessionSourceStamp(sessionId) {
   let files = [];
   try { files = (await fsp.readdir(dir)).filter(f => /^run_[a-f0-9]+\.json$/i.test(f)).sort(); } catch { files = []; }
   for (const file of files) parts.push('r=' + file + ':' + await pretenderFileStamp(path.join(dir, file)));
-  const sourceStamp = pretenderHash(parts.join('|'));
-  const known = pretenderRunSourceAuth.get(sid);
-  let authStamp = known && known.sourceStamp === sourceStamp ? known.authStamp : null;
-  if (authStamp && authStamp !== await agentRunSnapshotStamp()) authStamp = null;
-  if (authStamp === null) {
-    authStamp = '';
-    for (const file of files) {
-      const metadata = {};
-      try { await readAgentRunSnapshot(sid, file.slice(0, -5), metadata); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* Legacy IO/shape remains skippable, and so is one sealed snapshot in plain data. */ }
-      if (metadata.authStamp) authStamp = metadata.authStamp;
-    }
-    pretenderRunSourceAuth.set(sid, { sourceStamp, authStamp });
-  }
-  return authStamp ? pretenderHash([sourceStamp, authStamp]) : sourceStamp;
+  return pretenderHash(parts.join('|'));
 }
 
 // sessions 目录里「有会话头或有 Intervention journal」的会话 id(一次 readdir,不 stat)。
@@ -193,7 +166,6 @@ async function scanPretenderSessionSources() {
   pretenderIndexRuntime.knownMasks = masks;
   for (const sid of [...pretenderIndexRuntime.headMtimes.keys()]) if (!masks.has(sid)) pretenderIndexRuntime.headMtimes.delete(sid);
   const ids = [...masks.keys()].sort();
-  for (const sid of pretenderRunSourceAuth.keys()) if (!masks.has(sid)) pretenderRunSourceAuth.delete(sid);
   const sources = {};
   let cursor = 0;
   const workers = Array.from({ length: Math.min(16, Math.max(1, ids.length)) }, async () => {
@@ -213,12 +185,15 @@ async function scanPretenderSessionSources() {
 // 两者的偏差只在「文件写过但 updatedAt 没动」这种退化情形,而那恰恰也算「最近动过」。
 // N 取自配置(config.threadIndexRecent,清洗块已 clamp 到 [10,200]);读不到配置就用默认 30,
 // 绝不因为配置读失败把索引缩成空(fail-open:这里是可见性窗口,不是权限门)。
-async function pretenderRecentSessionIds() {
+async function pretenderRecentLimit() {
   const config = await readConfig().catch(() => null);
   const raw = Number(config && config.threadIndexRecent);
-  const limit = Number.isFinite(raw)
+  return Number.isFinite(raw)
     ? Math.min(THREAD_INDEX_RECENT_MAX, Math.max(THREAD_INDEX_RECENT_MIN, Math.round(raw)))
     : THREAD_INDEX_RECENT_DEFAULT;
+}
+async function pretenderRecentSessionIds() {
+  const limit = await pretenderRecentLimit();
   // 性能批 P2:mtime 取自 headMtimes(每次算源指纹时记下的),不再每次刷新都把全部会话头 stat 一遍。
   // 这张表在每次全量扫描、名单比对新增、脏页刷新时都会被更新,覆盖的正是 sessions 目录里现存的会话头。
   const rows = [...pretenderIndexRuntime.headMtimes.entries()];
@@ -278,9 +253,11 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
   // M3-2c: 唯一解密读口。逐会话隔离 —— 单个坏头不能把整次索引重建打 reject;孤儿会话(无头文件)用
   // readSessionHeadText 直接拿 ENOENT,不走 resilient 那 80ms 退避。
   let head = null;
-  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
+  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (STORAGE_READ_TRANSIENT.has(String(error?.code))) return undefined; if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
   // 决定记录里有密文行:这一条标成「记录不完整」(degraded,也就不会去压实它),其余会话照常。
-  let ivMeta = await readInterventionsWithMeta(sid).catch(async error => { if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
+  // undefined:文件这一刻被别的程序占着。不当成「没有这条线程」「没有待决」记下来,调用方留着旧的那一片,下一轮再读。
+  let ivMeta = await readInterventionsWithMeta(sid, { strict: true }).catch(async error => { if (STORAGE_READ_TRANSIENT.has(String(error?.code)) || error?.code === 'intervention.state_unavailable') return undefined; if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
+  if (!ivMeta) return undefined;
   if ((!head || !head.id) && ivMeta.bytes === 0) return null;
   // External/legacy journals also get bounded maintenance on a rebuild. Never compact degraded authority.
   if (!ivMeta.degraded && interventionJournalWorthCompacting(ivMeta)) {   // 判据与 02 自己的周期压实同一个(修前这里也是 ×3,永不触发)
@@ -315,7 +292,7 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
     now: Date.now(),
     watched,
     inFlight,
-    recent: recentIds instanceof Set ? recentIds.has(sid) : false,
+    recent: recentIds instanceof Set ? recentIds.has(sid) || head?.pinned === true : false,
   });
 const runs = carded ? await listAgentRuns(sid).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; }) : [];
   const card = carded
@@ -358,40 +335,11 @@ function validatePretenderIndex(value) {
   return value.sessions.every(row => row && typeof row.sessionId === 'string' && typeof row.revision === 'string');
 }
 
-function pretenderIndexStore(onSealed, onMode, onCredential) {
-  let usedStamp = "";
-  return WorkDataStore.createText({file:pretenderIndexPath, purpose:'search-index', schema:1, scopeId:'global', recordId:'pretender-index',
-    chunked:true,maxPlaintextBytes:256*1024*1024,
-    keys:{snapshot:async()=>{
-      const lease=await WorkDataStore.acquireSnapshot();
-      usedStamp=lease.instanceId+':'+crypto.createHash('sha256').update(lease.key).digest('hex');
-      if (onCredential) onCredential(usedStamp);
-      if(pretenderIndexRuntime.workDataAuthStamp && usedStamp!==pretenderIndexRuntime.workDataAuthStamp) {try { await lease.release(); } catch { /* preserve changed authority */ } throw Object.assign(new Error('work_data_key.changed'),{code:'work_data_key.changed',apiCode:'work_data_key.changed',statusCode:503});}
-      return lease;
-    },unlock:()=>WorkDataStore.requireKeys().unlock(),instance:()=>WorkDataStore.requireKeys().instance()},
-    enabled:async()=>{const enabled=(await readConfig()).workDataEncryptionV1===true;if(onMode)onMode(enabled);return enabled;},writeJson:atomicWriteJson,
-    validateSealedText:text=>{const value=JSON.parse(text);if(!validatePretenderIndex(value))return false;if(onSealed)onSealed(usedStamp);return true;},
-  });
-}
-async function pretenderCheckIndexAuth() {
-  let enabled;
-  try {enabled=(await readConfig()).workDataEncryptionV1===true;}
-  catch {throw Object.assign(new Error('work_data_store.switch_unavailable'),{code:'work_data_store.switch_unavailable',apiCode:'work_data_store.switch_unavailable',statusCode:503});}
-  if (!enabled && !pretenderIndexRuntime.workDataAuthRequired) { pretenderIndexRuntime.workDataAuthStamp = ''; return; }
-  const lease=await WorkDataStore.acquireSnapshot();
-  let failed = false;
-  try {
-    const stamp=lease.instanceId+':'+crypto.createHash('sha256').update(lease.key).digest('hex');
-    if(pretenderIndexRuntime.workDataAuthStamp && pretenderIndexRuntime.workDataAuthStamp!==stamp) pretenderIndexRuntime.value=null;
-    pretenderIndexRuntime.workDataAuthStamp=stamp;
-  }
-  catch (error) { failed = true; throw error; }
-  finally {try { await lease.release(); } catch { if (!failed) throw Object.assign(new Error('work_data_store.snapshot_release'), {code:'work_data_store.snapshot_release',apiCode:'work_data_store.snapshot_release',statusCode:503}); }}
-}
+const pretenderIndexStore = () => WorkDataStore.createText({ file: pretenderIndexPath, passReadError: true, writeJson: atomicWriteJson });
 
 async function readPretenderIndexDisk() {
   try {
-    const value = safeJsonParse(await pretenderIndexStore(stamp => { pretenderIndexRuntime.workDataAuthRequired = true; pretenderIndexRuntime.workDataAuthStamp = stamp; }).read(), null);
+    const value = safeJsonParse(await pretenderIndexStore().read(), null);
     return validatePretenderIndex(value) ? value : null;
   } catch (error) {
     if (!String(error?.code || '').startsWith('work_data')) return null;
@@ -454,22 +402,16 @@ async function writePretenderIndexFileNow(value) {
   const file = pretenderIndexPath();
   // writers:改名落盘到记下新 diskStamp 之间,盘上那份与 diskStamp 对不上是我们自己造成的,别当成「用户动了缓存」。
   pretenderIndexRuntime.writers += 1;
-  let sealedWrite = false, authStamp = '';
   try {
     await fsp.mkdir(path.dirname(file), { recursive: true });
     // 性能批 P2:紧凑 JSON(索引是可删缓存、没人读它;atomicWriteJson 缺省的两格缩进让 7 MB 的索引多出四成字节与序列化时间)
-    await pretenderIndexStore(null, enabled => { sealedWrite = enabled; }, stamp => { authStamp = stamp; }).write(JSON.stringify(value));
-    pretenderIndexRuntime.workDataAuthRequired = sealedWrite;
-    pretenderIndexRuntime.workDataAuthStamp = sealedWrite ? authStamp : '';
+    await pretenderIndexStore().write(JSON.stringify(value));
     pretenderIndexRuntime.counters.persists += 1;
     pretenderIndexRuntime.writeFailed = false;
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return true;
   } catch {
     pretenderIndexRuntime.writeFailed = true;
-    // A custom cleanup may fail after publication. Drop the warm projection on
-    // any failed sealed write: the next request must inspect/authenticate disk.
-    if (sealedWrite) { pretenderIndexRuntime.value = null; pretenderIndexRuntime.workDataAuthStamp = ''; }
     // Cache write failure never compromises authority or blocks reads. Keep the current in-memory projection.
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return false;
@@ -532,7 +474,7 @@ async function rebuildPretenderIndexFull(reason, knownSources) {
     while (cursor < ids.length) {
       const sid = ids[cursor++];
       const slice = await buildPretenderSessionSlice(sid, sources[sid], usageMap.get(sid), recentIds);
-      if (slice) { sources[sid] = slice.sourceStamp; sessions.push(slice); }
+      if (slice) { sources[sid] = slice.sourceStamp; sessions.push(slice); } else delete sources[sid];   // 不留它的指纹,下一轮会再读一次
     }
   });
   await Promise.all(workers);
@@ -557,6 +499,8 @@ async function refreshPretenderIndexSlices(base, dirtyIds, usageIds, reason) {
   const stamps = new Map();
   await pool(async sid => { stamps.set(sid, await pretenderSessionSourceStamp(sid)); });
   const recentIds = await pretenderRecentSessionIds();
+  // 前面的删掉了,后面的补进窗口:它们自己没变过,也要造卡片。修前「清理历史」之后左栏是空的。
+  for (const row of rows.values()) if (!row.card && recentIds.has(row.sessionId) && !stamps.has(row.sessionId)) { ids.push(row.sessionId); stamps.set(row.sessionId, await pretenderSessionSourceStamp(row.sessionId)); }
   await pool(async sid => {
     const stamp = stamps.get(sid);
     if (!fs.existsSync(sessionPath(sid)) && !fs.existsSync(interventionFilePath(sid))) { delete sources[sid]; rows.delete(sid); return; }
@@ -564,7 +508,7 @@ async function refreshPretenderIndexSlices(base, dirtyIds, usageIds, reason) {
     const previous = rows.get(sid);
     const usage = usageIds.has(sid) ? usageMap.get(sid) : (previous && previous.usage);
     const slice = await buildPretenderSessionSlice(sid, stamp, usage, recentIds);
-    if (slice) { sources[sid] = slice.sourceStamp; rows.set(sid, slice); } else { delete sources[sid]; rows.delete(sid); }
+    if (slice) { sources[sid] = slice.sourceStamp; rows.set(sid, slice); } else { delete sources[sid]; if (slice === null) rows.delete(sid); }
   });
   const usageStamp = usageIds.size ? await pretenderUsageSourceStamp() : base.usageStamp;
   return finalizePretenderIndex([...rows.values()], sources, usageStamp, reason);
@@ -596,8 +540,6 @@ function pretenderChangedSourceIds(before, after) {
 }
 
 async function buildOrLoadPretenderIndex() {
-  await pretenderCheckIndexAuth();
-  await pretenderCheckRunSourceAuth();
   const indexFile = pretenderIndexPath();
   const currentDiskStamp = await pretenderFileStamp(indexFile);
   // User deleted/replaced/corrupted the cache while the process was live: discard memory and prove rebuild.
@@ -706,8 +648,8 @@ async function buildOrLoadPretenderIndex() {
     pretenderIndexRuntime.usageSeq = change.seq;
   }
 
-  const forceFull = pretenderIndexRuntime.fullDirty;
-  pretenderIndexRuntime.fullDirty = false;
+  const recentLimit = await pretenderRecentLimit(), forceFull = pretenderIndexRuntime.fullDirty || (pretenderIndexRuntime.recentLimit ?? recentLimit) !== recentLimit;   // 设置里那个数改过:整份重来
+  pretenderIndexRuntime.fullDirty = false; pretenderIndexRuntime.recentLimit = recentLimit;
   const dirtyIds = new Set(pretenderIndexRuntime.dirtySessions);
   const usageIds = new Set(pretenderIndexRuntime.usageDirty);
   pretenderIndexRuntime.dirtySessions.clear();
