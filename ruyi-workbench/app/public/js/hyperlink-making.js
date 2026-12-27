@@ -92,7 +92,7 @@ export function mountMaking(host,data,ctx) {
       try {
         const now=await query('library',{...ctx.params,limit:1},signal), next=rows(now.making,16).filter(row=>runId(row?.run)), broken=rows(now.failed,8).filter(row=>runId(row?.run));
         if (signal.aborted || !current()) return;
-        if (ctx.awaitFirst && (now.total>0 || JSON.stringify(now.unfinished)!==JSON.stringify(data.unfinished))) return ctx.awaitFirst();
+        if (ctx.awaitFirst && (now.total>0 || JSON.stringify(now.unfinished)!==JSON.stringify(data.unfinished)) && ctx.awaitFirst()!==false) return;   // false: somebody is typing, look again later
         const over=making.filter(row=>!next.some(n=>n.run===row.run) && !broken.some(f=>f.run===row.run));
         // A job can also disappear after a stop or when the list is full.
         const made=new Map(rows(now.items,1).map(item=>[item.run,item]));

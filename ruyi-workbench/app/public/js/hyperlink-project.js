@@ -408,7 +408,7 @@ export function mountProject(frame,{run,history=false}={}) {
     const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
     let making;
     if (library && !Object.keys(filters).length) {
-      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?()=>{ if (!editing) refresh(); }:null;
+      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?()=>{ if (editing) return false; refresh(); }:null;
       making=mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
         putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:!!(list.length || awaitFirst),awaitFirst});
     }
