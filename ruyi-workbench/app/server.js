@@ -8360,7 +8360,10 @@ function claudeProbeCandidates() {
   const onPath = [process.env.CLAUDE_CLI_PATH, 'claude.cmd', 'claude.exe', 'claude'].filter(Boolean).map(command => ({ command, mustExist: false }));
   return [...onPath, ...claudeInstallCandidates().map(command => ({ command, mustExist: true }))];
 }
+// 慢不等于没有:文件在、「--version」在时限里没答上来(电脑正忙、杀软在扫),别的候选也都不行,就认它。修前当成没装,新线程就从收费的服务上开始。
+const cliAnsweredLate = (command, mustExist, probed) => agentCliProbeVerdict(probed) === 'slow' && (mustExist || fs.existsSync(programToStart(command, { everywhere: true })));
 function detectClaudePathUncached() {
+  let late = '';
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
@@ -8372,13 +8375,15 @@ function detectClaudePathUncached() {
       const found = !ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0);
       // P1: shim(claude.cmd)命中时优先解析出真身 claude.exe(绕过 cmd.exe 8191 上限);解析不出原样返回。
       if (found) return resolveClaudeLauncher(command);
+      if (!late && cliAnsweredLate(command, mustExist, ok)) late = command;
     } catch {
       // keep scanning
     }
   }
-  return '';
+  return late && resolveClaudeLauncher(late);
 }
 async function detectClaudePathUncachedAsync() {
+  let late = '';
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
@@ -8386,11 +8391,12 @@ async function detectClaudePathUncachedAsync() {
       const ok = await spawnProbeAsync(s.command, s.args, launchOptions(s));
       // 判据与同步版逐字相同(61-C6:批处理启动器要求退出码 0)。
       if (!ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0)) return await resolveClaudeLauncherAsync(command);
+      if (!late && cliAnsweredLate(command, mustExist, ok)) late = command;
     } catch {
       // keep scanning
     }
   }
-  return '';
+  return late && await resolveClaudeLauncherAsync(late);
 }
 function detectClaudePath() {
   if (_claudePathProbe) {

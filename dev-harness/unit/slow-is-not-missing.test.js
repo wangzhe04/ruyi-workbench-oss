@@ -1,0 +1,21 @@
+'use strict';
+// 165 points 103 and 104: on a busy computer `claude --version` took six seconds, or the bundled Python needed more than five. Both counted as "not
+// installed": a new thread began on the paid service, and desktop control was missing for ten minutes, also after a restart.
+require('../lib/self-isolate-home');
+const { test } = require('node:test'), assert = require('node:assert/strict'), cp = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-slow-')), tmp = path.join(root, 'tmp'); fs.mkdirSync(tmp);
+Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_TEST_NO_NET_ANCHORS: '1', TMP: tmp, TEMP: tmp, TMPDIR: tmp });
+const { loadServerInternals } = require('../lib/server-internals');
+const app = loadServerInternals(['detectClaudePathUncached', 'detectClaudePathUncachedAsync', 'claudeInstallCandidates', 'pickPython', 'pickPythonAsync', 'desktopPythonCache', 'desktopPythonDiskCachePath'], { withEval: true });
+const file = name => { const at = path.join(root, name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, ''); return at; };
+
+test('103: a Claude Code that answers too late is there; without a file nothing is there', async () => {
+  const claude = file(process.platform === 'win32' ? 'bin/claude.exe' : 'bin/claude'), real = cp.spawnSync; let found = [claude];
+  global.__places = () => found; app.__eval("claudeInstallCandidates = () => __places(); spawnProbeAsync = async () => ({ error: null, status: null })");
+  cp.spawnSync = () => ({ error: Object.assign(new Error('spawnSync ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null });
+  const PATH = process.env.PATH; process.env.PATH = path.join(root, 'nothing'); delete process.env.CLAUDE_CLI_PATH;
+  try {
+    assert.equal(await app.detectClaudePathUncachedAsync(), claude); assert.equal(app.detectClaudePathUncached(), claude);
+    found = []; assert.equal(await app.detectClaudePathUncachedAsync(), ''); assert.equal(app.detectClaudePathUncached(), '');
+  } finally { cp.spawnSync = real; process.env.PATH = PATH; }
+});
