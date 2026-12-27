@@ -67,14 +67,14 @@ const runner = createRunner('MODEL CHOICE BROWSER'), { ok } = runner, q = JSON.s
     await open('没有模型'); ok(Boolean(await line('modelLine', '还没选模型')), 'M2.1 没有模型的线程：同一行说还没选模型'); await shot('none');
     await ev(`(document.getElementById('openSettingsBtn').click(), true)`); await until(`document.querySelector('#settingsModal:not(.hidden)') ? 1 : null`); await ev(`(document.querySelector('#settingsTabs button[data-stab="models"]').click(), true)`);   // its group may be folded
     const main = await until(`(() => { const s = document.getElementById('cfgMainProvider'); return s && s.checkVisibility() && s.options.length ? [...s.options].map(o => [o.value, o.textContent, o.selected]) : null; })()`);
-    ok(main && main[0][1] === '还没选模型' && main[0][2] && await ev(`(s => s.disabled && s.selectedOptions[0].textContent)(document.getElementById('cfgMainModel'))`) === '还没选模型' && !main.some(o => /Kimi Code/.test(o[1])) && main.some(o => /Claude Code/.test(o[1])), `M2.2 设置里主模型：还没选模型；没有 Kimi Code 可选（${JSON.stringify(main)}）`); await shot('settings');
+    ok(main && main[0][1] === '还没选模型' && main[0][2] && await ev(`(s => s.disabled && s.selectedOptions[0].textContent)(document.getElementById('cfgMainModel'))`) === '还没选模型' && !main.some(o => /Kimi Code|Claude Code/.test(o[1])), `M2.2 设置里主模型：还没选模型；没有 Kimi Code 可选，也没有从没用过的 Claude Code（${JSON.stringify(main)}）`); await shot('settings');
     ok(!/Kimi Code/.test(await ev(`document.getElementById('stab-claude')?.textContent || ''`)), 'M2.3 命令行引擎那一页不再提 Kimi Code');
     await fx.escape(); await until(`document.querySelector('#settingsModal:not(.hidden)') ? null : 1`);
 
     /* ── M3 ── */
     await open('Kimi 甲'); ok(await boxOf('promptInput') === '还有一件事要问', 'M3.0 换线程回来，话还在');
     await press('选模型', button('#modelLine', '选模型')); await until(`${model('#threadChips')} ? 1 : null`); await shot('menu'); const menu = await menuText('#threadChips');
-    ok(!/Kimi Code/.test(menu) && /Claude Code/.test(menu) && !/思考强度/.test(menu), `M3.1 菜单里有服务的模型和 Claude Code，没有 Kimi Code，也没有一格谁也不归的思考强度（${menu.slice(0, 200)}）`);
+    ok(/Fake/.test(menu) && !/Kimi Code|Claude Code/.test(menu) && !/思考强度/.test(menu), `M3.1 菜单里有服务的模型，没有 Kimi Code 和从没用过的 Claude Code，也没有一格谁也不归的思考强度（${menu.slice(0, 200)}）`);
     await press('服务的模型', model('#threadChips')); ok(Boolean(await line('modelLine', '它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍')), 'M3.2 选好之后说一次什么没有带过去'); await shot('chosen');
     ok((await route('Kimi 甲'))?.engine === 'openai', 'M3.3 这条线程换到了服务上'); ok(asked.length === 0, 'M3.4 选模型本身不发任何话');
     await press('发送', `document.getElementById('sendBtn')`); ok(Boolean(await until(`[...document.querySelectorAll('#messages .message.assistant')].at(-1)?.textContent.includes('这次由服务来答') ? 1 : null`)), 'M3.5 接着聊：有回答');

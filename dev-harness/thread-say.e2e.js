@@ -94,9 +94,18 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       await waits(id, 'steer'); await until(() => held.has(slow));   // 模型那边也开始了:从现在起插话排着,不会被第一发带走
       ok((await read(id)).sendId === 'stream1', `S2 ${who} 回合在跑时可核对发送编号`);
       const file = await upload('说明.txt');
+      const repeatText = 'repeat', first = await say(id, repeatText, 'tell'), second = await say(id, repeatText, 'tell');
+      const withdraw = steerId => call('DELETE', '/api/steer', { sessionId: id, text: repeatText, steerId });
+      const a = first.json?.steerId, b = second.json?.steerId;
+      ok(a && b && a !== b, 'S2 equal sends have separate receipts');
+      ok((await withdraw()).status === 409, 'S2 an ambiguous withdrawal leaves both messages waiting');
+      ok((await withdraw(b)).json?.remaining === 1 && (await withdraw(b)).json?.ok === false && (await withdraw(a)).json?.remaining === 0,
+        'S2 withdrawing the second message twice leaves the first available');
+      const queuedIds = [];
       let queueId;
       for (const [i, door] of ['stream', 'run', 'tell'].entries()) {
         const steered = await say(id, `插一句${i}`, door, i === 1 ? { attachments: [file] } : {});
+        queuedIds.push(steered.json?.steerId);
         if (i === 1) queueId = steered.json?.queueId;
         ok(q(note('busy ' + door, shape(steered))) === q([200, 'steer']) && steered.json.queued === i + 1, `S2 ${who} 在跑时写 ${door}:插进这一回合(got ${q(steered.json)})`);
       }
@@ -112,6 +121,8 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       held.get(slow)(); const drained = await running;
       const waiting = JSON.parse((await follow.text()).split('\n')[0]).waiting.filter(row => row.text === '插一句1');
       ok(duplicate.json?.queueId && duplicate.json.queueId !== queueId && q(waiting.map(row => row.queueId)) === q([queueId, duplicate.json.queueId]), 'S2 重回线程时，两句相同的带附件插话各自保留排队编号');
+      const echoed = drained.events.filter(event => event.type === 'steered');
+      ok(queuedIds.every((steerId, i) => steerId && echoed[i]?.steerId === steerId), 'S2 delivery echoes carry the queue receipt IDs in order');
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
       ok(queueId && drained.events.some(e => e.type === 'steered' && e.text === '插一句1' && e.queueId === queueId) &&
         steeredRows.some(m => m.content === '插一句1' && m.queueId === queueId), `S2 ${who} 带附件的排队回执、注入事件和线程记录可按编号核对`);

@@ -9,7 +9,7 @@ function child(){return Object.assign(new EventEmitter(),{exitCode:null,signalCo
 function fixture(extra={}){
  const state={calls:[],events:[],config:{toolLoadingMode:'full',questionTimeoutMs:3000,permissionMode:'auto'},session:{id:'sid',cwd:'C:/workspace',turnSeq:9},timers:[],mutations:[]};
  const children=new Map(),settlers=new Map(),runs=new Map(),owner={cancelRequested:false};settlers.set('sid',owner);
- const context={InternalMcpHooks:{},CliBusinessHooks:{},MAX_BODY_BYTES:128*1024*1024,require,Buffer,TextDecoder,AbortController,console,crypto,path,process:{execPath:process.execPath,env:{}},activeChildren:children,turnSettlers:settlers,activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(['succeeded','failed','cancelled']),
+ const context={InternalMcpHooks:{},CliBusinessHooks:{},MigrationHooks:{},MAX_BODY_BYTES:128*1024*1024,require,Buffer,TextDecoder,AbortController,console,crypto,path,process:{execPath:process.execPath,env:{}},activeChildren:children,turnSettlers:settlers,activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(['succeeded','failed','cancelled']),
   safeSessionId:value=>/^[A-Za-z0-9_-]{1,64}$/.test(String(value))?String(value):'',commandForSelfMcp:()=>({command:process.execPath,args:['server.js','mcp']}),dataRoot:()=> 'C:/base',paths:{data:'C:/base',config:'C:/base/config.json'},RUNTIME:{port:45678},RUYI_MCP_SERVER_ID:'ruyi',VERSION:'unit',RUYI_MCP_CLI_TOOL_PREFIX:'mcp__ruyi__',DESKTOP_MCP_SERVER_ID:'desktop',TOOL_PACK_DESCRIPTIONS:{core:'core',files:'files'},
   TURN_FILE_COMMAND_TOOLS:new Set(),MCP_TOOLS:['file_read','todo_write','mission_update','request_user_input','permission_prompt','orchestrate_agents','wait_agents','agent_result','workbench_memory_read','mcp_resource','steward_status'].map(name=>({name})),
   ThreadWorkspace:{
@@ -253,9 +253,12 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
   const pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0,kind);clearTimeout(entry.timer);entry.resolve({behavior:'deny',message:'No.'});await pending;}
  // The thread was made stricter during the turn and the engine did not take it over: what it calls through the workbench is asked
  // here, by the present mode. Its own question (permission_prompt) is not asked about once more.
- for(const answer of ['allow','deny','block']){const gates=[],f=start('default',{cliBehindThread:()=>true,nativeToolGate:(mode,tier,name)=>{gates.push(name);return answer==='block'?'block':'ask';}});f.g.reg.permissionMode='default';
+ for(const answer of ['allow','deny','block']){const gates=[],f=start('default',{cliBehindThread:()=>true,nativeToolTier:()=> 'edit',nativeWriteAlwaysAsks:async()=>false,nativeToolGate:(mode,tier,name)=>{gates.push(name);return answer==='block'?'block':'ask';}});f.g.reg.permissionMode='default';
   const pending=f.request(f.g.token,rpc('file_write',{path:'a',content:'b'}));
-  if(answer!=='block'){const entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0);clearTimeout(entry.timer);entry.resolve({behavior:answer,message:'No.'});}
+  if(answer!=='block'){const entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0);clearTimeout(entry.timer);
+   const ask=f.state.events.find(e=>e.type==='permission_request');
+   assert.deepEqual([ask.toolName,ask.tier,ask.canPersist],['file_write','edit',false]);
+   entry.resolve({behavior:answer,message:'No.'});}
   const out=said(await pending);if(answer==='allow')assert.equal(f.state.calls.length,1);else{assert.equal(f.state.calls.length,0,answer);assert.deepEqual([out.ok,out.code],[false,'permission_denied']);}
   const own=f.request(f.g.token,rpc('permission_prompt',{tool_name:'Write',input:{}}));await own;assert.equal(gates.includes('permission_prompt'),false);}
  for(const [file,at] of [['05-claude-engine.js','const reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/get permissionMode\(\) \{ return permissionModeNow\(session\.id, config\)/,file);}

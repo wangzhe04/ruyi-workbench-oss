@@ -798,7 +798,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         const failure=poolFailure(pooled.settled,options.timeout);if(failure)throw failure;
       };
       check();await show(literal,cap,'words');
-      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil))await show(listed,hints,'some');
+      if(hints&&literal.length<10&&!(Date.now()>=options.proveUntil)&&(!options.previewHints||options.previewHints(cut,literal.map(part=>part.sid))))await show(listed,hints,'some');
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),rereading=new Set();
       const coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse,observed:observedManifests,manifests,mutation,pendingIds,rereading,unread:new Set(ordered.slice(cut))});check();
       for(const verify of sourceChecks)if(!await verify())throw fail('source_changed');

@@ -35,11 +35,12 @@ PYTHON = _VENV_PY if os.path.exists(_VENV_PY) else sys.executable
 # smoke_front: 打字时窗口被换掉就停手。窗口是假的,按键不出进程;只有一项用本进程自己的、从不显示的窗口问一遍真 Windows。
 # smoke_changes: 按下控件后「变了就回」。程序是假的,快慢由测试定;最后一项用本进程自己的、从不显示的窗口听一遍真 Windows 的通知。
 # smoke_ui_step: 一次做完一步。程序、窗口、控件都是假的;真窗口的那一份是 smoke_ui_windows(要 uiautomation 和桌面,只在本机跑)。
+# smoke_right_target: 做的事只落在本来要做的那个控件和窗口上,答完以后什么也不再动。程序和窗口都是假的,按键和点击不出进程。
 # smoke_screens / smoke_screens_tools: 几块屏幕的坐标、编号与核对,屏幕、指针、截图、窗口全是假的;只有 smoke_screens 的最后一项只读地看一眼真屏幕。
 CI_SUBSET = ("smoke_registry", "smoke_stdio", "smoke_async_contracts", "smoke_toolsets", "smoke_descriptions",
              "smoke_envelope", "smoke_action_tools", "smoke_fetch_transport", "smoke_office_read_v2",
              "smoke_desktop_edges", "smoke_fetch_pinning", "smoke_stop_key", "smoke_stop_key_together", "smoke_screens",
-             "smoke_screens_tools", "smoke_front", "smoke_changes", "smoke_ui_step", "regressions")
+             "smoke_screens_tools", "smoke_front", "smoke_changes", "smoke_ui_step", "smoke_right_target", "regressions")
 
 TIMEOUT_S = 300
 

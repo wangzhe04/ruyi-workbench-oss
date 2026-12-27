@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 199,
-    "providedSymbols": 6164,
-    "requiredSymbols": 6235,
-    "edges": 1403,
+    "modules": 200,
+    "providedSymbols": 6174,
+    "requiredSymbols": 6309,
+    "edges": 1414,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -497,6 +497,7 @@
         "agentCliRetired",
         "agentCliRetiredError",
         "isAgentCliType",
+        "isClaudeCodeRoute",
         "normalizeAgentCliType",
         "offeredAgentClis",
         "runnableAgentCli"
@@ -663,6 +664,7 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeFolderIsOurs",
         "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
@@ -989,6 +991,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "normalizePricing",
           "kinds": [
             "call"
@@ -1278,6 +1287,13 @@
         {
           "provider": "01f-agent-cli-types.js",
           "symbol": "isAgentCliType",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
           ]
@@ -1737,6 +1753,7 @@
         "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
+        "crewCounts",
         "errorSegmentFacts",
         "helperSegmentFacts",
         "isAgentReceipt",
@@ -1831,6 +1848,7 @@
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出会话引擎路由的纯函数(normalizeSessionEngineRoute/sessionEngineRouteFromConfig/inferSessionEngineRoute/configForSessionEngineRoute;123-N2 读写 config 的三件留在 02);零出边,不进任何环;纯搬家,零行为变更",
       "provides": [
+        "claudeCodeAnswered",
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "isModelRefusal",
@@ -1874,6 +1892,7 @@
       "layer": "foundation",
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出回合摘要的工具分类表(TURN_SUMMARY_FILE_TOOLS/TURN_SUMMARY_COMMAND_TOOLS/TURN_SUMMARY_KNOWN_TOOLS/ARTIFACT_OUTPUT_PATH_KEYS/ARTIFACT_BRIDGED_WRITE_*/unprefixedBridgedName/isBridgedWriteTool)与不可逆操作账分类(IRREVERSIBLE_NATIVE_KIND/IRREVERSIBLE_BRIDGED_KIND/CLAUDE_IRREVERSIBLE_KIND/IRREVERSIBLE_LEDGER_MAX/irreversibleToolKind/irreversibleDetail);零出边,不进任何环;纯搬家,零行为变更",
       "provides": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "ARTIFACT_BRIDGED_WRITE_NAMES",
         "ARTIFACT_BRIDGED_WRITE_PREFIXES",
         "ARTIFACT_OUTPUT_PATH_KEYS",
@@ -2249,6 +2268,7 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
+        "rebuildSessionIndex",
         "reconcileMissionThreads",
         "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
@@ -2340,6 +2360,7 @@
         "sessionIndexMemo",
         "sessionIndexPath",
         "sessionIndexPlainSourceStamp",
+        "sessionIndexRebuild",
         "sessionIndexRebuildScanHook",
         "sessionIndexRebuildsActive",
         "sessionIndexRetireSeq",
@@ -2520,6 +2541,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "MemorySemanticHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
           "kinds": [
             "read"
           ]
@@ -2813,6 +2841,13 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01h-privacy-core.js",
           "symbol": "PrivacyCore",
           "kinds": [
@@ -2927,6 +2962,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "stewardWatchOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -3347,6 +3389,7 @@
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
+        "hasDesktopMcpServer",
         "homeRealpathSync",
         "installedCodeEditorCandidates",
         "invalidFileName",
@@ -11458,7 +11501,6 @@
       "note": "第104波：Agent 资源归一化、冲突检测与租约",
       "provides": [
         "ACC_DESKTOP_READ_TOOLS",
-        "ACC_DESKTOP_WRITE_TOOLS",
         "ACC_NON_DESKTOP_TOOLS",
         "ACC_SERVICE_ONLY_TOOLS",
         "BRIEF_LEASE_POLL_MS",
@@ -11743,6 +11785,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "bridgedCallOutsideFolder",
           "kinds": [
             "call"
@@ -11767,6 +11816,13 @@
           "symbol": "CommandKinds",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "hasDesktopMcpServer",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -11998,12 +12054,20 @@
       "provides": [
         "applyConfigPatch",
         "chosenModelIn",
-        "firstProviderUntouched"
+        "firstProviderUntouched",
+        "settleClaudeCode"
       ],
       "requires": [
         {
           "provider": "00-boot.js",
           "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
           "kinds": [
             "read"
           ]
@@ -12046,6 +12110,13 @@
         {
           "provider": "01-config.js",
           "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "ensureDesktopMcpWarm",
           "kinds": [
             "call"
           ]
@@ -12116,6 +12187,13 @@
         {
           "provider": "01f-agent-cli-types.js",
           "symbol": "agentCliRetiredError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
           ]
@@ -12931,6 +13009,13 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01p-work-data-store.js",
           "symbol": "WorkDataStore",
           "kinds": [
@@ -13043,6 +13128,20 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
           "kinds": [
@@ -13080,6 +13179,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "guardWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isDesktopComponentTool",
           "kinds": [
             "call"
           ]
@@ -15906,6 +16012,13 @@
         },
         {
           "provider": "02c-turn-segments.js",
+          "symbol": "crewCounts",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
           "symbol": "iterationTextGap",
           "kinds": [
             "call"
@@ -18132,6 +18245,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -19627,6 +19747,13 @@
         },
         {
           "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
           "symbol": "unwrapToolInvokeCall",
           "kinds": [
             "call"
@@ -19684,13 +19811,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "ACC_DESKTOP_READ_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
           "kinds": [
             "read"
           ]
@@ -26593,6 +26713,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaudeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "tokenMatches",
           "kinds": [
             "call"
@@ -28188,6 +28315,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "makeId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MigrationHooks",
           "kinds": [
             "read"
@@ -29523,6 +29657,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -31445,6 +31586,20 @@
           "symbol": "MemoryFolderHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryFolderRows",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06da-memory-folders.js",
+          "symbol": "memoryProjectOfKey",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -42742,8 +42897,343 @@
       ]
     },
     {
-      "file": "13bv-provider-check.js",
+      "file": "13cc-claude-code-use.js",
       "order": 170,
+      "layer": "unclassified",
+      "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges",
+      "provides": [
+        "ClaudeCodeUse",
+        "ClaudeLeftBehind"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "agentCliHomes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "forEachUsageRow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeHandoverMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeHandoverMarks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeMcpSyncChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeUserMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configDegraded",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "defaultConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readUserJsonObjectForMerge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "RUYI_AGENT_FILE_MARKER_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncClaudeCliSettings",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaudeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "changeSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "invalidateSessionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionBodyFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "rememberLastUsedEngineRouteInConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_STORAGE_VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyAbsentAsEmpty",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "tellThreadChoices",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "withSessionMutateLock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionEngineRouteOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "claudeCodeAnswered",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "retiredTypeOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionEngineRouteFromConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatCapableProvider",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "mapPool",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bv-provider-check.js",
+      "order": 171,
       "layer": "unclassified",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges",
       "provides": [
@@ -42916,7 +43406,7 @@
     },
     {
       "file": "13by-desktop-hands.js",
-      "order": 171,
+      "order": 172,
       "layer": "unclassified",
       "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)",
       "provides": [
@@ -42987,6 +43477,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -43012,6 +43509,34 @@
           "symbol": "ServerOwnership",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "IRREVERSIBLE_LEDGER_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "irreversibleToolKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "unwrapToolInvokeCall",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -43064,13 +43589,6 @@
           ]
         },
         {
-          "provider": "06g-resource-leases.js",
-          "symbol": "ACC_DESKTOP_WRITE_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "06i-steward-core.js",
           "symbol": "stewardExemptJsonArg",
           "kinds": [
@@ -43095,7 +43613,7 @@
     },
     {
       "file": "13bz-computer-awake.js",
-      "order": 172,
+      "order": 173,
       "layer": "unclassified",
       "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges",
       "provides": [
@@ -43260,7 +43778,7 @@
     },
     {
       "file": "13ca-second-folder.js",
-      "order": 173,
+      "order": 174,
       "layer": "unclassified",
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away",
       "provides": [
@@ -43433,7 +43951,7 @@
     },
     {
       "file": "13cd-thread-seen.js",
-      "order": 174,
+      "order": 175,
       "layer": "unclassified",
       "note": "3.5: the page says that a round of a thread was seen (head field seenTurnSeq); fills ThreadHooks.seen",
       "provides": [
@@ -43570,7 +44088,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 175,
+      "order": 176,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -43892,7 +44410,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 176,
+      "order": 177,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -44198,7 +44716,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 177,
+      "order": 178,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -44264,6 +44782,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -44314,6 +44839,13 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
           ]
@@ -44531,6 +45063,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "existsExecutableAsync",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -44798,7 +45337,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 178,
+      "order": 179,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -45124,7 +45663,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 179,
+      "order": 180,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -45765,7 +46304,7 @@
     },
     {
       "file": "13ao-session-related.js",
-      "order": 180,
+      "order": 181,
       "layer": "unclassified",
       "note": "3.3:会话搜索「可能相关」一组的段落形状、排名与向量文件",
       "provides": [
@@ -45790,7 +46329,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 181,
+      "order": 182,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -46022,7 +46561,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 182,
+      "order": 183,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -46261,7 +46800,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 183,
+      "order": 184,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -46279,7 +46818,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 184,
+      "order": 185,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46297,7 +46836,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 185,
+      "order": 186,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46315,7 +46854,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 186,
+      "order": 187,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46333,7 +46872,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 187,
+      "order": 188,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -46561,7 +47100,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 188,
+      "order": 189,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -46579,7 +47118,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 189,
+      "order": 190,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -46589,7 +47128,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 190,
+      "order": 191,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -46614,7 +47153,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 191,
+      "order": 192,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -46639,7 +47178,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 192,
+      "order": 193,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -46664,7 +47203,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 193,
+      "order": 194,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -46696,7 +47235,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 194,
+      "order": 195,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -47002,7 +47541,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 195,
+      "order": 196,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -47167,7 +47706,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 196,
+      "order": 197,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -47300,7 +47839,7 @@
     },
     {
       "file": "13bs-document-reading.js",
-      "order": 197,
+      "order": 198,
       "layer": "unclassified",
       "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
       "provides": [
@@ -47444,7 +47983,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 198,
+      "order": 199,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -51876,6 +52415,7 @@
         "DesktopLifetimeHooks",
         "InternalMcpHooks",
         "MAX_BODY_BYTES",
+        "MigrationHooks",
         "RUYI_EVENTS",
         "RUYI_VENDOR_BIN_ON_PATH",
         "RuyiHyperLink",
@@ -51973,6 +52513,7 @@
         "AGENT_CLI_TYPES",
         "agentCliRetired",
         "isAgentCliType",
+        "isClaudeCodeRoute",
         "normalizeAgentCliType"
       ],
       "direction": "backward"
@@ -52211,6 +52752,7 @@
         "EventStreamHooks",
         "MediaImageHooks",
         "MemorySemanticHooks",
+        "MigrationHooks",
         "RUYI_EVENTS",
         "SESSION_SCHEMA",
         "SKILL_ID_RE",
@@ -52284,7 +52826,8 @@
       "to": "01f-agent-cli-types.js",
       "symbols": [
         "agentCliRetired",
-        "agentCliRetiredError"
+        "agentCliRetiredError",
+        "isClaudeCodeRoute"
       ],
       "direction": "backward"
     },
@@ -52337,6 +52880,7 @@
       "from": "02-session-store.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
@@ -55246,6 +55790,7 @@
       "from": "06g-resource-leases.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "bridgedCallOutsideFolder",
         "unwrapToolInvokeCall"
       ],
@@ -55272,6 +55817,7 @@
       "to": "03-bridge-guard.js",
       "symbols": [
         "SecondFolderHooks",
+        "hasDesktopMcpServer",
         "pathWithinRoot",
         "realpathForContainment",
         "workspaceChangeDisplayPath"
@@ -55443,6 +55989,7 @@
       "from": "06k-config-patch.js",
       "to": "00-boot.js",
       "symbols": [
+        "MigrationHooks",
         "URL",
         "fsp",
         "os",
@@ -55457,6 +56004,7 @@
       "symbols": [
         "ConfigPatchHooks",
         "connectorsToClis",
+        "ensureDesktopMcpWarm",
         "generateMcpConfig",
         "invalidateAgentCliPathCaches",
         "mutateConfig",
@@ -55480,7 +56028,8 @@
       "symbols": [
         "AGENT_CLI_DEFAULT_TYPE",
         "agentCliRetired",
-        "agentCliRetiredError"
+        "agentCliRetiredError",
+        "isClaudeCodeRoute"
       ],
       "direction": "backward"
     },
@@ -55664,7 +56213,8 @@
       "from": "07-autonomy.js",
       "to": "01f-agent-cli-types.js",
       "symbols": [
-        "AGENT_CLI_TYPES"
+        "AGENT_CLI_TYPES",
+        "isClaudeCodeRoute"
       ],
       "direction": "backward"
     },
@@ -55707,8 +56257,17 @@
     },
     {
       "from": "07-autonomy.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "inferSessionEngineRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "07-autonomy.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "unprefixedBridgedName",
         "unwrapToolInvokeCall"
       ],
@@ -55725,6 +56284,7 @@
         "existsExecutableAsync",
         "guardFileToolPath",
         "guardWorkspacePath",
+        "isDesktopComponentTool",
         "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "pathWithinRoot",
@@ -56443,6 +57003,7 @@
       "to": "02c-turn-segments.js",
       "symbols": [
         "createTurnSegmentBuilder",
+        "crewCounts",
         "iterationTextGap"
       ],
       "direction": "backward"
@@ -57028,6 +57589,7 @@
         "EventStreamHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
+        "MigrationHooks",
         "ObservationRecoveryHooks",
         "RUYI_EVENTS",
         "SemanticFailurePolicy",
@@ -57555,6 +58117,7 @@
       "from": "10c-activity-record.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
         "unwrapToolInvokeCall"
       ],
       "direction": "backward"
@@ -57591,8 +58154,7 @@
       "from": "10c-activity-record.js",
       "to": "06g-resource-leases.js",
       "symbols": [
-        "ACC_DESKTOP_READ_TOOLS",
-        "ACC_DESKTOP_WRITE_TOOLS"
+        "ACC_DESKTOP_READ_TOOLS"
       ],
       "direction": "backward"
     },
@@ -59549,6 +60111,7 @@
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
+        "syncMcpServersToClaudeNow",
         "tokenMatches",
         "tokenOk",
         "waitForBootCliPathProbes"
@@ -60360,6 +60923,7 @@
       "symbols": [
         "CliBusinessHooks",
         "EventStreamHooks",
+        "MigrationHooks",
         "WorkDataMaintenanceHooks",
         "apiFailure",
         "apiSessionIdInvalid",
@@ -60394,6 +60958,14 @@
       "symbols": [
         "PERMISSION_MODES",
         "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ae-cli-business-services.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "isClaudeCodeRoute"
       ],
       "direction": "backward"
     },
@@ -60453,6 +61025,7 @@
         "bridgedReadPathGate",
         "cliWriteTarget",
         "existsExecutableAsync",
+        "nativeWriteAlwaysAsks",
         "normalizeCwd"
       ],
       "direction": "backward"
@@ -61325,6 +61898,7 @@
         "crypto",
         "fsp",
         "json",
+        "makeId",
         "nowIso",
         "os",
         "path",
@@ -62732,7 +63306,8 @@
         "fsp",
         "json",
         "os",
-        "path"
+        "path",
+        "safeJsonParse"
       ],
       "direction": "backward"
     },
@@ -62756,6 +63331,17 @@
     },
     {
       "from": "13by-desktop-hands.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "ACC_DESKTOP_WRITE_TOOLS",
+        "IRREVERSIBLE_LEDGER_MAX",
+        "irreversibleToolKind",
+        "unwrapToolInvokeCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13by-desktop-hands.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "BRIDGED_STEP_LIST_ARGS",
@@ -62772,14 +63358,6 @@
         "requestSessionExecutionStop",
         "sessionExecutionSnapshot",
         "turnSettlers"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13by-desktop-hands.js",
-      "to": "06g-resource-leases.js",
-      "symbols": [
-        "ACC_DESKTOP_WRITE_TOOLS"
       ],
       "direction": "backward"
     },
@@ -63037,6 +63615,115 @@
       "direction": "backward"
     },
     {
+      "from": "13cc-claude-code-use.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "ActivityHooks",
+        "MigrationHooks",
+        "agentCliHomes",
+        "forEachUsageRow",
+        "fs",
+        "fsp",
+        "nowIso",
+        "path",
+        "paths",
+        "runKeyedChain",
+        "safeJsonParse"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "01-config.js",
+      "symbols": [
+        "RUYI_AGENT_FILE_MARKER_RE",
+        "claudeHandoverMark",
+        "claudeHandoverMarks",
+        "claudeMcpSyncChains",
+        "claudeUserMcpServers",
+        "configDegraded",
+        "defaultConfig",
+        "lastGoodConfig",
+        "mutateConfig",
+        "readConfig",
+        "readUserJsonObjectForMerge",
+        "safeSessionId",
+        "syncClaudeCliSettings",
+        "syncMcpServersToClaudeNow"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "01f-agent-cli-types.js",
+      "symbols": [
+        "agentCliRetired",
+        "isClaudeCodeRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "SESSION_STORAGE_VERSION",
+        "changeSessionHead",
+        "invalidateSessionIndex",
+        "readSessionBodyFile",
+        "readSessionHeadText",
+        "rememberLastUsedEngineRouteInConfig",
+        "sessionBodyAbsentAsEmpty",
+        "sessionBodyPaths",
+        "tellThreadChoices",
+        "withSessionMutateLock"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "sessionEngineRouteOverrides"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "claudeCodeAnswered",
+        "inferSessionEngineRoute",
+        "retiredTypeOf",
+        "sessionEngineRouteFromConfig"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_SESSION_ID",
+        "stewardChatCapableProvider"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-claude-code-use.js",
+      "to": "08-agent-runs.js",
+      "symbols": [
+        "mapPool"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13cd-thread-seen.js",
       "to": "00-boot.js",
       "symbols": [
@@ -63223,6 +63910,7 @@
         "sessionProviderHistoryLength",
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",
+        "sessionTitleOverrides",
         "transitionInterventionState",
         "updateSessionMeta",
         "withLiveChoices",
@@ -64271,6 +64959,8 @@
       "to": "06da-memory-folders.js",
       "symbols": [
         "MemoryFolderHooks",
+        "memoryFolderRows",
+        "memoryProjectOfKey",
         "projectKeyForCwd",
         "sameMemoryProject"
       ],
