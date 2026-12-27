@@ -1,6 +1,6 @@
 'use strict';
-// The real storage module and the real atomic writer from the source files, without the built server.js. The name of the file and of the function is old
-// (the encrypted pieces of 3.1); many tests load it, it is renamed later.
+// The real storage module and the real atomic writer from the source files, without the built server.js. The names of the file and of the function are old
+// (the encrypted pieces of 3.1) and stay, because the tests of several lines load them.
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
