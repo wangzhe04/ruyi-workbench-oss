@@ -1060,7 +1060,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
   let error = '';
   let sessionId = '';
   let costTokens = 0;
-  let refundDailyCounts = false, worked = false, turnSeq = 0;   // worked:用过工具,可能已经动过手;turnSeq:这一次是线程的第几回合(没跑成回合就是线程原来的号数)
+  let refundDailyCounts = false, worked = false, ran = false, turnSeq = 0;   // worked:用过工具,可能已经动过手;ran:真的跑成了一个回合;turnSeq:这一次是线程的第几回合(没跑成回合就是线程原来的号数)
   let targetBusy = false, noModel = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下;noModel:那条线程没有模型能答(13bw)
   let targetBusySource = '';   // 占着它的回合是谁发起的(runSessionTurn 的 source:'http' / 'steward' / 'scheduler' / 'agent_wake')
   try {
@@ -1201,7 +1201,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       }, 65536);
       if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; if ([SCHEDULER_CARRIED_ON, 'target_busy'].includes(withdrawn)) sessionId = again || pinned; }
       else {
-      sessionId = session.id;
+      sessionId = session.id; if (receipt) receipt.sessionId = sessionId;
       // 沿用的安排不刷新时间:满一天就再问一次管家,不会一直往同一条线程里塞。手动那一次怎么跑,不影响之后的自动触发。
       if (route && !again && schedMode !== 'manual') schedTask.state.lastRoute = { sessionId: session.id === route.sessionId ? session.id : '', at: (route.reused && schedTask.state.lastRoute?.at) || new Date(startedMs).toISOString() };
       await schedulerLoad();
@@ -1323,7 +1323,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       }
       // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
-      turnSeq = Math.max(0, Number(result && result.turnSeq) || Number(session.turnSeq) || 0);
+      ran = !!result && result.ran !== false; turnSeq = Math.max(0, Number(result && result.turnSeq) || Number(session.turnSeq) || 0);
       ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied, desktopRefused, stoppedByKey }));
       if (targetBusy || queueTimedOut || noModel) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
@@ -1406,11 +1406,11 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
         ...(error ? { reason: error } : {}),
       });
-    } else if (outcome === 'failed' && !again && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true && error !== 'stopped'))) {   // 由管家自己看的没有线程,别处不会说;用户自己按停的不用说
+    } else if (outcome === 'failed' && !again && (executionTask.payload.kind === 'playbook' || (executionTask.target.steward === true ? error !== 'stopped' : !ran && schedMode !== 'manual'))) {   // 由管家自己看的没有线程,一个回合都没起来的(指名的线程没了)也不会有别处说;用户自己按停的不用说,手动的当场就知道
       void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
         occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
     }
-    if (receipt && error) receipt.error = error;
+    if (receipt) Object.assign(receipt, { ran }, error ? { error } : {});
     return outcome;
   }, 4096);
   // 任务表这一刻存不了(被备份、杀毒占着,磁盘满):隔一会儿再收尾,越隔越久,直到收成。修前就此放弃,任务一直算「正在跑」,重启之前再也不跑。
@@ -1455,14 +1455,14 @@ function schedulerDispatchFire(task, mode, dueMs, fromRecoveryQueue = false) {
 function schedulerTaskBusy(task) {
   return !!(task && (task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)));
 }
-async function schedulerRunNow(task, route = null) {
+async function schedulerRunNow(task, route = null, receipt = {}) {   // receipt:还在跑的时候就能看的那几格(sessionId = 线程定下来了)
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-manual')) return WorkDataMaintenanceHooks.run('scheduler-manual', () => schedulerRunNow(...arguments));
   if (schedulerTaskBusy(task)) { schedulerRuntime.askedFor.add(task.id); return { busy: true, outcome: '' }; }
   let manualDueMs = schedulerClockNow();
   while (schedulerRuntime.attempts.has(occurrenceKey(task.id, manualDueMs))) manualDueMs += 1;
   schedulerRuntime.inFlightTaskIds.add(task.id);
   try {
-    const receipt = { route };
+    Object.assign(receipt, { route, occurrenceKey: occurrenceKey(task.id, manualDueMs) });
     const outcome = await schedulerFireOnce(task, 'manual', manualDueMs, false, receipt);
     return { busy: false, outcome, ...(receipt.error ? { error: receipt.error } : {}) };
   }
