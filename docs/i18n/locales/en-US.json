@@ -8326,4 +8326,6 @@
   ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "The steward may already have acted, for example told a thread to go on, but did not finish. See in your talk with it what it did before you run it again, so that nothing is done twice."
   ,"acts.steward.steward_agreement": "Changed “What we agreed”."
   ,"chat.toolCutOff": "The turn ended before this step was done, so it has no result."
+  ,"mission.paused.budget": "Paused: the budget for automatic turns is used up ({{done}}/{{max}} turns)"
+  ,"mission.paused.stuck": "Paused: no progress in {{count}} turns in a row"
 }

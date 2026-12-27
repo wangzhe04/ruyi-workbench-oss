@@ -164,7 +164,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 0bac8a1ba^2 复现前值 4b23da56…（css-now.js 0bac8a1ba^2 已证）。
 // 3.5 一个计划一张卡（前值 1501a2f5…）：states/chat-live.css 的 .plan-card*（正文收在 <details> 里）、views/chat-narrative.css 一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.5 一队助手一张卡（前值 d5dd48bd…）：states/chat-live.css 的 .sa-title 两条规则也管 .crew-title。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
-const LEGACY_STYLES_SHA256 = '8c7218382d78936e0e76700bbe35fdd6fea0e09de379a4655aaa5a631b3c01e9';
+// 3.5 任务停下来的原因写在顶上那一条里（前值 8c721838…）：views/chat-shell.css 的 .mission-bar-* 三行，窄窗口里那句话自己占一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+const LEGACY_STYLES_SHA256 = '549a70cfd211bc2be0425901c481f0e421a3eebe649b357a8f786095ef514f91';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

@@ -123,11 +123,13 @@ test('the page dropped the beginning of a very long turn: it is said, and at the
   assert.equal((await two.turn([says('短'), AWAY, says('完')])).drawnAgain, 0, 'nothing was dropped');
 });
 
-test('one run with several rounds: every answer is folded by itself, and what the task driver says between them is in none', async () => {
+test('one run with several rounds: every answer is folded by itself. What the task driver says between them is in none, and draws nothing in the row that would be gone in the thread', async () => {
   const run = await two.begin(), of = (traceId, ...events) => events.map(event => ({ ...event, traceId })), step = [{ status: 'done' }];
   await run.hear(...of('one', ledger(false), says('一'), uses('a')), ...of('one', { type: 'result', ok: true }), { type: 'mission', state: 'continue', mission: { id: 'm', milestones: step } }, ...of('two', { type: 'meta' }, says('二')));
   assert.deepEqual([...run.turn.live.folds].map(([traceId, fold]) => [traceId, fold.snapshot().map(row => [row.type, row.status, row.text])]),
     [['one', [['mission', 'updated', undefined], ['text', undefined, '一'], ['tool', 'cancelled', undefined]]], ['two', [['text', undefined, '二']]]], 'and the first is finished with its own result');
+  const cards = () => run.lines().filter(line => line.startsWith('narrative-state-card')), left = cards(); assert.equal(left.length, 1); assert.match(left[0], /1 \/ 2/, 'as its own round left it');
+  await run.hear(...of('two', { type: 'result', ok: true }), { type: 'mission', state: 'budget_exhausted', reason: '自动推进预算已用尽', mission: { id: 'm', milestones: step } }, { type: 'mission', state: 'stuck', mission: { id: 'other', milestones: step } }); assert.deepEqual(cards(), left);
   await run.end();
 });
 

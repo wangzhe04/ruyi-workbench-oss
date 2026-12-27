@@ -272,6 +272,17 @@ test('a compaction is told in the line above the input box and parts no sentence
   assert.deepEqual(run.lines(), ['bubble: 前半句，，']); await run.end();
 });
 
+test('nobody goes on with a task by himself: the bar says why, from what the ledger holds, so also after a reload', async t2 => {
+  const nodes = ['missionBar', 'missionBarSummary', 'missionBarMode', 'missionStopBtn', 'missionBarList'].map(id => two.page.add('div', id)); t2.after(() => nodes.forEach(node => node.remove()));
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), { renderMissionBar } = createSessionExperienceDomain({});
+  const says = more => { renderMissionBar({ goal: 'g', milestones: [{ id: 'a', status: 'done' }, { id: 'b' }], autoMode: 'supervised', budget: { maxAutoTurns: 12, maxTokens: 0 }, spent: { autoTurns: 3, tokens: 900 }, stall: { sameCount: 0 }, budgetExhaustedAt: '', ...more }); return document.getElementById('missionBarMode').textContent; };
+  assert.equal(says({ spent: { autoTurns: 12, tokens: 0 }, budgetExhaustedAt: 'x' }), '· ' + t('mission.paused.budget', { done: 12, max: 12 }));
+  assert.equal(says({ budget: { maxAutoTurns: 12, maxTokens: 800 }, budgetExhaustedAt: 'x' }), '· ' + t('mission.paused.budget', { done: 3, max: 12 }), 'the tokens');
+  assert.equal(says({ stall: { sameCount: 3 } }), '· ' + t('mission.paused.stuck', { count: 3 }));
+  assert.equal(says({ stall: { sameCount: 2 } }), '· ' + t('mission.waitingConfirmation'), 'the person has paused it');
+  assert.equal(says({ autoMode: 'until-done', stall: { sameCount: 1 } }), `· ${t('mission.autoProgress')} (3/12)`); assert.equal(says({ autoMode: 'off' }), '');
+});
+
 test('a turn that runs elsewhere, seen as snapshots: the same cards without results; what has not changed is not drawn anew, what is open stays open', async () => {
   const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), long = 'C:/' + 'ordner/'.repeat(20) + 'x.txt', head = { id: 'sess_far', title: 'far', turnSeq: 1, messages: [] };
   const step = (status, more = {}) => ({ segments: [{ id: '1', type: 'thinking', text: '想' }, { id: '2', type: 'tool', toolCallId: 'a', name: 'file_read', status }], toolCalls: [{ id: 'a', name: 'file_read', inputPreview: long, status }], ...more });

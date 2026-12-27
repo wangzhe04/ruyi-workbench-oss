@@ -175,6 +175,14 @@ function grantTierOf(tool) {
   return 'edit';
 }
 
+// Nobody works on by himself any more. Why, as far as the ledger says it: the turns or the tokens for it are used up, or nothing had moved
+// for three turns (06e runMissionDriver). If the last turn failed, its answer says so.
+function missionRest(mission) {
+  const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
+  if (mission.budgetExhaustedAt && (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens)) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
+  return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -519,7 +527,6 @@ function toggleStepBar(force) {
 
 // 第26波b: 任务账本进度条。mission=null 或无里程碑 → 隐藏(非账本会话零显示)。
 const MISSION_MARK = { done: '●', blocked: '▲', pending: '○' };
-const MISSION_MODE_KEY = { 'until-done': 'mission.autoProgress', supervised: 'mission.waitingConfirmation', off: '' };
 function renderMissionBar(mission) {
   const bar = $('missionBar');
   if (!bar) return;
@@ -531,8 +538,7 @@ function renderMissionBar(mission) {
   if (sum) { sum.innerHTML = ''; sum.append(el('span', 'mb-goal', mission.goal), el('span', 'mb-count', ` · ${done}/${ms.length}`)); }
   const modeEl = $('missionBarMode');
   if (modeEl) {
-    const labelKey = MISSION_MODE_KEY[mission.autoMode] || '';
-    const label = labelKey ? t(labelKey) : '';
+    const label = mission.autoMode === 'until-done' ? t('mission.autoProgress') : mission.autoMode === 'supervised' ? missionRest(mission) : '';
     modeEl.textContent = label ? '· ' + label + (mission.autoMode === 'until-done' && mission.budget ? ` (${(mission.spent && mission.spent.autoTurns) || 0}/${mission.budget.maxAutoTurns})` : '') : '';
     modeEl.className = 'mission-bar-mode' + (mission.autoMode === 'until-done' ? ' mb-active' : mission.autoMode === 'supervised' ? ' mb-warn' : '');
   }

@@ -1431,10 +1431,11 @@ export function createChatStreamRuntime(deps = {}) {
         renderStepBar(evt.items || []);
         break;
       case 'mission':
-        // 第26波b: 任务账本进度/状态。缓存到会话 + 刷新进度条;完成/停滞/预算耗尽额外插一张卡片。
+        // The ledger of the task: the bar at the top has it. An engine that works on it also gets a card in the row, as in the thread. What
+        // the task driver says between two rounds (it has no traceId) belongs to no answer: the bar alone tells it, now and after a reload.
         if (state.currentSession) state.currentSession.mission = evt.mission || null;
         renderMissionBar(evt.mission || null);
-        {
+        if (evt.traceId) {
           const mission = evt.mission || {};
           const missionId = String(mission.id || mission.createdAt || 'active');
           const milestones = Array.isArray(mission.milestones) ? mission.milestones : [];
