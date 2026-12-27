@@ -13,7 +13,7 @@ import { givenTo, namedQuestion } from './direct-question.js';
 import { turnTouched } from './turn-narrative.js';
 import { createStepFold, createStretchRecords, foldSteps } from './turn-folds.js';
 import { createWordsWriter } from './turn-words.js';
-import { createStoredHelpers } from './turn-crew.js';
+import { createStoredCrew } from './turn-crew.js';
 import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
@@ -64,31 +64,12 @@ export function createChatStaticRenderer(deps = {}) {
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
   const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn });
 
-  const { helperCard, renderStaticNativeAgent, narrativeWorkflowCard } = createStoredHelpers({ el, t, wrapPreWithCopy, narrativeSemanticCard: (...args) => narrativeSemanticCard(...args) }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
+  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy, narrativeSemanticCard: (...args) => narrativeSemanticCard(...args) }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
 
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
   function validTurnSegments(msg) {
     return normalizeTurnSegments(msg);
-  }
-  // 老会话里,后台 run 的子代理段(provider 引擎没有原生记录,静态不画)夹在同一段思考中间落盘成
-  // thinking | subagent | thinking —— 画出来是两块紧挨着的思考。隔着「不画的子代理段」的思考并成一块
-  // (新落盘的会话由 02c 的账本本身保证不再切开)。只并文本、不动其它段,画得出来的卡片仍是切分点。
-  function mergeThinkingAcrossHiddenSubagents(segments, nativeAgents, tools) {
-    const hidden = segment => segment.type === 'subagent' && !helperCard(segment, nativeAgents, tools);
-    const out = [];
-    for (const segment of segments) {
-      if (segment.type === 'thinking') {
-        let k = out.length - 1;
-        while (k >= 0 && hidden(out[k])) k -= 1;
-        if (k >= 0 && k < out.length - 1 && out[k].type === 'thinking') {
-          out[k] = { ...out[k], text: String(out[k].text || '') + String(segment.text || '') };
-          continue;
-        }
-      }
-      out.push(segment);
-    }
-    return out;
   }
   function narrativeToolAnchor(toolCallId, scope) {
     return turnToolAnchorId(toolCallId, scope);
@@ -181,11 +162,9 @@ export function createChatStaticRenderer(deps = {}) {
     const rawSegments = validTurnSegments(msg);
     if (!rawSegments.length) return null;
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
-    const nativeAgents = new Map((Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean).map(record => [String(record.toolUseId || ''), record]));
-    const segments = mergeThinkingAcrossHiddenSubagents(rawSegments, nativeAgents, tools);
+    const crew = storedCrew({ segments: rawSegments, records: (Array.isArray(msg.nativeAgents) ? msg.nativeAgents : []).filter(Boolean), tools, over: finished }), segments = crew.flow;
     const narrative = el('div', 'turn-narrative');
     const toolIndex = [];
-    const renderedNative = new Set();
     const kimiPlanCards = new Map();
     for (let i = 0; i < segments.length;) {
       const segment = segments[i];
@@ -233,18 +212,15 @@ export function createChatStaticRenderer(deps = {}) {
         if (isKimiSnapshot && planId) kimiPlanCards.set(planId, { card, segment: normalizedSegment, sourceIndex });
       }
       else if (segment.type === 'question') narrative.append(narrativeQuestionCard(segment));
-      else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
+      else if (segment.type === 'workflow') narrative.append(crew.team(segment));
       else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment, reading));
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', t('chat.planNoteContinued', { text: segment.text || '' })));
       else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
-      else if (segment.type === 'subagent') {
-        const draw = helperCard(segment, nativeAgents, tools, segments);
-        if (draw) { narrative.append(draw()); renderedNative.add(String(segment.toolCallId || '')); }
-      }
+      else if (segment.type === 'subagent') narrative.append(crew.helper(segment));
     }
     compactNarrativeProcessRuns(narrative, { finished });
     host.append(narrative);
-    return { toolIndex, renderedNative };
+    return { toolIndex, agentsLeft: crew.left() };
   }
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg, offer = null) {
@@ -482,9 +458,7 @@ export function createChatStaticRenderer(deps = {}) {
       if (group) main.appendChild(group);
       else for (const c of cardEls) main.appendChild(c);
     }
-    for (const record of nativeAgents) {
-      if (!narrativeResult || !narrativeResult.renderedNative.has(String(record && record.toolUseId || ''))) main.appendChild(renderStaticNativeAgent(record));
-    }
+    for (const record of narrativeResult ? narrativeResult.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
     // 137x（用户 2026-09-24）：运行中的回合不出这张「本轮记录 · N 次工具调用」——它读着就是「回合结束」的
     // 总结语气，管家开的线程在跑的时候(session-experience.js 的 paintLiveTurnNarrative 传 running:true)
     // 每 3 秒/每条推送重画一次都会把它重画一遍，看着像是回合反复「结束」。回合真结束后(静态重渲染，

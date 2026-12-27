@@ -1,7 +1,7 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder } from './turn-segments.js';
-import { createLiveCrew, stopHelpers } from './turn-crew.js';
+import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
 
@@ -244,7 +244,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
-  const { handleSubagentEvent, handleAgentWorkflowEvent } = createLiveCrew({ el, t, wrapPreWithCopy });
+  const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew } = createLiveCrew({ el, t, wrapPreWithCopy });
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
   const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });
@@ -257,10 +257,9 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { who: currentEngineMeta() || {}, folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
+    const live = { who: currentEngineMeta() || {}, folds: new Map(), sealed: [], thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), helpers: new Map(), crews: new Map(), semanticCards: new Map(), semanticData: new Map(), rendered: false, rafPending: false, rafId: 0 };
     live.narrative = el('div', 'turn-narrative'); live.main = main; live.steps = createLiveSteps(live.narrative, { el, label: toolGroupSummaryText, moving: keepPlace });
     main.appendChild(live.narrative);
-    live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
     row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.folds; box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
     return { live, main };
@@ -1212,7 +1211,7 @@ export function createChatStreamRuntime(deps = {}) {
       live.steps.settle(id, 'error');
     }
     for (const fold of live?.folds?.values() || []) fold.finalizeAll('', Date.now());   // the stream ended without a result
-    stopHelpers(live, t);
+    endCrew(live);
     compactNarrativeProcessRuns(live && live.narrative, { finished: true, moving: keepPlace }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
@@ -1363,7 +1362,7 @@ export function createChatStreamRuntime(deps = {}) {
         // v0.9-S6: a sub-turn's tool_use carries subagentId → nest it inside that sub-agent's card body (indented,
         // via toolCard reuse). No subagentId → the normal top-level tools wrap.
         // 代理模式 v2:带 subagentId 却找不到子卡(卡已不在/事件迟到)时【不】画到父回合顶层 —— 子代理过程只属于它自己的卡。
-        const subHost = evt.subagentId && live.subCards.get(evt.subagentId);
+        const subHost = evt.subagentId && live.helpers.get(String(evt.subagentId));
         if (subHost) {
           subHost.body.appendChild(card.d);
         } else if (!evt.subagentId) {
@@ -1524,7 +1523,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'result':
         if (live) live.resultOk = evt.ok === true && !evt.errorClass && !evt.aborted;
         wbNativeClaudeFinalize(streamSessionId, evt);   // it reads the last words from the row, so before they are finished
-        if (live) endRound(live);
+        if (live) { endCrew(live); endRound(live); }
         // v0.9-S1 (C6): error human-card. On a failed turn (or any turn carrying an errorClass) render a plain-
         // language card with the zh copy + one 「下一步」 action (from ERROR_CLASSES). A clean turn has no
         // errorClass and ok:true → nothing renders. noFilesChanged reassurance shows only when the turn_summary
@@ -1551,14 +1550,7 @@ export function createChatStreamRuntime(deps = {}) {
         break;
       case 'compact': {
         // 代理模式 v2:子代理自己的压缩(带 subagentId)只更新它的卡片状态行 —— 不进父叙事、不改父电量表、不碰压缩指示条。
-        if (evt.subagentId) {
-          const subHost = live && live.subCards.get(String(evt.subagentId));
-          if (subHost && subHost.status) {
-            const tags = `${subHost.roleTag || ''}${subHost.tierTag || ''}${subHost.modelTag || ''}${subHost.driverTag || ''}${subHost.dependencyTag || ''}`;
-            subHost.status.textContent = (evt.phase === 'failed' ? t('chat.agentCompactFailed') : evt.afterTokens != null ? t('chat.agentCompacted') : t('chat.agentCompacting')) + tags;
-          }
-          break;
-        }
+        if (evt.subagentId) { handleSubagentEvent(evt, live); break; }
         const phase = evt.phase || (evt.afterTokens != null ? 'completed' : 'running');
         if (phase === 'started') {
           if (!compactState.active) beginCompactIndicator({ stream: streamSessionId || state.currentSession?.id || 'stream' });

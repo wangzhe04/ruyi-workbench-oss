@@ -4820,7 +4820,6 @@
   "chat.agentCompactFailed": "代理上下文摘要没做成，已保留原有内容继续",
   "chat.agentEnvelopeSummary": "代理摘要",
   "chat.agentEnvelopeArtifacts": "产物：{{list}}",
-  "chat.nativeAgentCompleted": "✓ 已完成",
   "chat.helperWentOn": "已转到后台 · 这里没有收到结果",
   "chat.nativeAgentInterrupted": "⚠ 已中断",
   "workflow.nativeClaude.runTitle": "Claude 原生子代理",

@@ -50,9 +50,11 @@ const TURNS = {
   'a helper of Kimi Code': [[helper('s', KIMI), helped('s', { ...KIMI, result: '结论' }), says('好')]],
   'a helper of Kimi Code that goes into the background': [[thinks('一'), helper('s', KIMI), { ...helper('s', KIMI), state: 'background' }, thinks('二'), says('先走了')]],
   'a helper that waits for another': [[helper('s'), helped('s', { result: '结论' }), helper('w', { agentKey: 'n2', task: '写', roleLabel: '', dependsOn: ['n1'] }), helped('w', { agentKey: 'n2', result: '稿' }), helper('z', { agentKey: 'n3', dependsOn: ['n2', 'n9'] }), helped('z', { agentKey: 'n3' }), says('好')]],
-  'a helper of Claude Code': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: '结论' }), says('好')], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: '结论' }] }],
+  'a helper of Claude Code': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: '结论' }), says('好')], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: '结论', resultChars: 2 }] }],
   'a team of helpers': [[uses('o', 'orchestrate_agents'), crew('start'), helper('s'), helped('s', { result: '结论' }), crew('end', { status: 'succeeded', succeeded: 1, failed: 0 }),
     gets('o', { ok: true, kind: 'agent_envelope', runId: 'run', nodes: [{ nodeId: 'n1', status: 'succeeded', role: '研究员', summary: '结论' }] }), says('好')]],
+  'an agent of Claude Code that was only started': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: 'Async agent launched successfully.', resultChars: 34 })], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: 'Async agent launched successfully.', resultChars: 34 }] }],
+  'an agent of Claude Code that was cut off': [[helper('s', NATIVE), helped('s', { ...NATIVE, ok: false, interrupted: true, resultChars: 0 })], { nativeAgents: [{ toolUseId: 's', ok: false, interrupted: true, task: '查资料', roleLabel: '研究员', result: '', resultChars: 0 }] }],
   'a team in the background': [[uses('o', 'orchestrate_agents'), crew('start', { background: true }), gets('o', { ok: true, accepted: true, runId: 'run' }), helper('s', { background: true }), says('先走了')]],
   'the task ledger between two thoughts': [[ledger(false), thinks('想一'), ledger(true), thinks('想二'), says('好')]],
   'the person says something in between': [[says('做'), { type: 'steered', text: '快点' }, says('好')]],
@@ -73,13 +75,12 @@ const KNOWN = {
   'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
   'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
   'a helper': ['for good: the single tools of a helper are not kept', ['-   tool file_read [完成] · 1.2s -> ok']],
-  'a helper of Claude Code': ['one card for a helper', ['- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · Claude 原生', '+ subagent-card: 🤖子任务：查资料✓ 已完成 · 研究员 · Claude 原生']],
   'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
     '+ narrative-state-card: 助手分头做 · 1 个助手完成', '+   subagent-card: 🤖研究员完成', '+     sa-result: 代理摘要结论']],
   'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料后台运行中 · 完成后自动送达信封 · 研究员 · m1', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 8;
+const MOST = 7;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
@@ -157,7 +158,7 @@ test('chats of before look as they did', () => {
   assert.deepEqual(two.drawStored(old(3)), [...head, tool, tool, tool]);
   assert.deepEqual(two.drawStored(old(5)), [...head, 'tool-group: ▸5 个工具调用', ...Array(5).fill('  ' + tool)]);
   assert.deepEqual(two.drawStored(old(1, { toolCalls: [{ id: 'g', name: 'Agent', input: {}, result: 'x' }], nativeAgents: [{ toolUseId: 'g', ok: true, task: '查', result: '结论' }] })),
-    [...head, 'subagent-card: 🤖子任务：查✓ 已完成 · Claude 原生', '  sa-result: 子任务结论结论复制⋯仅本次复制明文']);
+    [...head, 'subagent-card: 🤖子任务：查✓ 完成 · Claude 原生', '  sa-result: 子任务结论结论复制⋯仅本次复制明文']);
   // A helper of which only the number was kept is not drawn, and does not cut a thought in two.
   assert.deepEqual(two.drawStored({ role: 'assistant', segments: [{ id: '1', type: 'thinking', text: '一' }, { id: '2', type: 'subagent', toolCallId: 's', status: 'done' }, { id: '3', type: 'thinking', text: '二' }] }), ['thinking: 思考 · 2 字 | 一二']);
   assert.deepEqual(two.drawStored({ role: 'assistant', content: '未检测到 CLI。', source: 'fallback', segments: [{ id: '1', type: 'text', text: '未检测到 CLI。' }] }), ['bubble: 未检测到 CLI。']);
