@@ -189,16 +189,7 @@ export function createTurnSegmentBuilder() {
         segment = { id: nextId(), type: 'workflow', workflowId, status: 'running', state: String(evt.state || 'running'), eventCount: 0 };
         segments.push(segment); workflowSegments.set(workflowId, segment);
       }
-      if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
-      segment.eventCount += 1;
-      segment.state = String(evt.state || segment.state || 'running');
-      if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
-      if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
-      if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
-      if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-      if (evt.state === 'end') segment.status = evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
-      else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
-      else segment.status = 'running';
+      noteCrewEvent(segment, evt);
       fallbackBatchId = ''; lastEventType = 'workflow';
       return;
     }
@@ -302,7 +293,7 @@ export function createTurnSegmentBuilder() {
   };
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
-function errorSegmentFacts(evt) {
+export function errorSegmentFacts(evt) {
   const detail = evt.errorInfo && typeof evt.errorInfo === 'object' ? evt.errorInfo : evt.error && typeof evt.error === 'object' ? evt.error : {};
   const code = evt.code || detail.code;
   return {
@@ -316,7 +307,7 @@ function errorSegmentFacts(evt) {
   };
 }
 const HELPER_TASK_CHARS = 200, HELPER_LABEL_CHARS = 120, HELPER_RESULT_CHARS = 4000;
-function helperSegmentFacts(evt) {
+export function helperSegmentFacts(evt) {
   const facts = { task: String(evt.task || '').slice(0, HELPER_TASK_CHARS) };
   for (const [key, value] of [['role', evt.roleLabel || evt.roleId], ['model', evt.model], ['agentKey', evt.agentKey], ['workflowId', evt.runId]]) {
     if (value) facts[key] = String(value).slice(0, HELPER_LABEL_CHARS);
@@ -326,10 +317,22 @@ function helperSegmentFacts(evt) {
   if (evt.native === true && evt.engine === 'claude') facts.driver = 'claude';
   return facts;
 }
-function settleHelperSegment(segment, evt) {
+export function settleHelperSegment(segment, evt) {
   segment.status = evt.ok === false ? 'error' : 'done';
   if (Number.isFinite(evt.resultChars)) segment.resultChars = evt.resultChars;
   const result = segment.driver === 'claude' || typeof evt.result !== 'string' ? '' : evt.result;
   if (result) segment.result = result.slice(0, HELPER_RESULT_CHARS);
   if (result && (evt.resultTruncated === true || result.length > HELPER_RESULT_CHARS)) segment.resultTruncated = true;
+}
+export function noteCrewEvent(segment, evt) {
+  if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
+  segment.eventCount += 1;
+  segment.state = String(evt.state || segment.state || 'running');
+  if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
+  if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
+  if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
+  if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
+  if (evt.state === 'end') segment.status = evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
+  else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
+  else segment.status = 'running';
 }
