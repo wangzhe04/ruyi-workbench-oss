@@ -15,7 +15,7 @@ runner.after(async () => { await settle(); await api.flushSessionIndex(); await 
 
 // ---- the disk: `watch` hears of every write before it is made and can make it fail, `listed` of every folder that was just listed
 let watch = null, listed = null;
-for (const [name, at] of [['writeFile', 0], ['rename', 1]]) { const real = fsp[name]; fsp[name] = async (...args) => { if (watch) watch(String(args[at]), name); return real(...args); }; }
+for (const [name, at] of [['writeFile', 0], ['rename', 1], ['link', 1], ['copyFile', 1]]) { const real = fsp[name]; fsp[name] = async (...args) => { if (watch) watch(String(args[at]), name); return real(...args); }; }
 const readdir = fsp.readdir; fsp.readdir = async (...args) => { const names = await readdir(...args); if (listed) listed(String(args[0])); return names; };
 const during = async (seen, act) => { watch = seen; try { return await act(); } finally { watch = null; } };
 // The program deletes a file that it could not finish without waiting for it, so look until it is gone.

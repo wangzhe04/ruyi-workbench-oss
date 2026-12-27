@@ -235,9 +235,16 @@ test('a command changes a file and the person renames its folder: an undo of the
     if (name === 'both') { assert.deepEqual([unclear(summary), failed.length, there('src/page.js'), there('src/other.js'), there('lib/page.js'), there('docs/page.js')], [['page.js'], 1, 'old src', 'other', false, false]); continue; }
     // The turn deleted another file of the same name: that one comes back, and the file in the renamed folder still stays.
     if (name === 'twin') { assert.deepEqual([there('docs/page.js'), there('lib/page.js'), there('lib/other.js')], ['old docs', 'new', 'other']); continue; }
-    assert.deepEqual(unclear(summary), ['other.js', 'other.js', 'page.js'], name); assert.match(failed.filter(row => /^page\.js: move_kept/.test(row)).join(), /./, name + JSON.stringify(failed));
+    // A later rename puts the output at a path the command never named. Both paths need separate confirmation.
+    const after = name === 'after';
+    assert.deepEqual(unclear(summary), after ? ['other.js', 'other.js', 'page.js', 'page.js'] : ['other.js', 'other.js', 'page.js'], name);
+    assert.equal(failed.filter(row => row.startsWith('page.js: unclear')).length, after ? 2 : 1, name);
+    if (!after) assert.ok(failed.some(row => row.startsWith('page.js: move_kept')), name);
     assert.deepEqual([there('src/page.js'), there('lib/page.js'), there('lib/other.js')], [false, 'new', 'other'], name);
-    assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'src')), true); assert.equal((await undo(id)).back, 1); assert.deepEqual([there('src/page.js'), there('lib/page.js')], ['old src', false], name + ': the old place by its own button, then the rest');
+    assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'src')), true);
+    assert.equal((await undo(id)).back, after ? 0 : 1, name);
+    if (after) { assert.equal(there('lib/page.js'), 'new'); assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'lib')), true); }
+    assert.deepEqual([there('src/page.js'), there('lib/page.js')], ['old src', false], name);
   }
 });
 
