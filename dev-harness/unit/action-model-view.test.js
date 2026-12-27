@@ -7,7 +7,7 @@ let fail = 0;
 const ok = (condition, label) => { if (condition) console.log('PASS ' + label); else { fail++; console.log('FAIL ' + label); } };
 
 // 58 号批 1 起 buildResponsesInputItems 搬去了 04i(排在 07 之前),原来「切到它为止」的手写切片会切空;按符号切五段。
-const { constBlock, functionBlock } = require('../lib/source-slice');
+const { constBlock, functionBlock, bracedBlock } = require('../lib/source-slice');
 const parts = [constBlock(src, 'ACTION_VIEW_TOOLS'), constBlock(src, 'ACTION_VIEW_MIN_CHARS'),
   functionBlock(src, 'actionTargetMeta'), functionBlock(src, 'buildActionEnvelope'), functionBlock(src, 'projectActionModelView')];
 ok(parts.every(part => part.length > 20), 'E3 source block found');
@@ -69,8 +69,12 @@ console.log('\n── 对抗验证 ──');
 // A1: 伪造 audit 条目(sha 对不上)→ 不投影(tamper-safe, 已覆盖)
 // A2: 幂等(已覆盖)
 // A3: responses 路径透传 —— 投影后的 arguments 经 buildResponsesInputItems 原样透传为 function_call.arguments
-ok(src.includes("const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, session.providerHistory) : session.providerHistory;")
-  && src.includes("const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);")
+const outbound = bracedBlock(functionBlock(src, 'createTurnRequest'), 'const outboundReferences =');
+ok(outbound.includes("const rows = session.providerHistory;")
+  && outbound.includes("const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;")
+  && outbound.includes("const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);")
+  && outbound.includes("return sealed;")
+  && src.includes("const referenceHistory = await outboundReferences();")
   && src.includes("const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;")
   && src.includes("const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);")
   && src.includes("const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;")
