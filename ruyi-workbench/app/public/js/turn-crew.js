@@ -6,15 +6,12 @@ import { ownCard, personAt } from './turn-folds.js';
 import { stewardShortTitle } from './util.js';
 
 const taskWords = task => stewardShortTitle(String(task || '').replace(/\s+/g, ' '), 40), nameOf = facts => facts.role || taskWords(facts.task).slice(0, 20);
-// Claude Code answers at once when it has sent an agent into the background. That is a receipt, not what the agent came to.
-function isNativeClaudeBackgroundAck({ driver, status, result }) {
-  if (driver !== 'claude' || status !== 'done' || !result) return false;
-  const text = String(result);
-  return /\b(?:async|background)\s+(?:agent|task)\b[\s\S]{0,160}\b(?:launched|started|running)\b/i.test(text)
-    || /\b(?:agentId|output_file)\s*[:=]/i.test(text)
-    || /\b(?:agent|task)\b[\s\S]{0,160}\bworking in the background\b/i.test(text)
-    || /(?:后台|异步)(?:代理|任务)?.{0,40}(?:已启动|运行中)/.test(text);
-}
+// Claude Code answers at once when it has sent an agent into the background. That is a receipt, not what the agent came to. The server
+// knows it (04 nativeClaudeAgentResultInfo) and reports no end; in older threads some of them stand as results. Only its beginning counts,
+// and the line with the file to watch: a real answer can speak of background tasks, and ends with the number of the agent.
+const RECEIPT = [/^\s*(?:async|background)\s+(?:agent|task)\b[^\n]{0,160}\b(?:launched|started|running)\b/i, /^\s*(?:the\s+)?(?:agent|task)\b[^\n]{0,160}\bworking in the background\b/i, /(?:^|\n)\s*output_file\s*[:=]/i,
+  /^\s*(?:后台|异步)(?:代理|任务)?[^\n]{0,40}(?:已启动|运行中)/];
+const isNativeClaudeBackgroundAck = ({ driver, status, result }) => driver === 'claude' && status === 'done' && RECEIPT.some(one => one.test(String(result || '')));
 
 function createCrewCards({ el, t, wrapPreWithCopy }) {
   const nodeWords = status => { const key = 'workflow.node.status.' + status, words = t(key); return words && !words.includes(key) ? words : String(status); };   // a state that this page does not know stands as it came

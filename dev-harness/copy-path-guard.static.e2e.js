@@ -329,7 +329,7 @@ function cjkCodeLineNumbers(source) {
 // 原文改一个字就要重新登记，所以白名单也没法拿来豁免别的文案。
 const ALLOWED_CJK_CODE = Object.freeze({
   'turn-crew.js': {
-    [String.raw`|| /(?:后台|异步)(?:代理|任务)?.{0,40}(?:已启动|运行中)/.test(text);`]:
+    [String.raw`/^\s*(?:后台|异步)(?:代理|任务)?[^\n]{0,40}(?:已启动|运行中)/];`]:
       '认出 Claude Code「已放到后台」那张回执用的词表',
   },
 });

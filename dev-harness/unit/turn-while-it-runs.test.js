@@ -135,7 +135,8 @@ test('what a helper does stands on its own card and nowhere else', async () => {
 
 test('an agent of Claude Code that was only started is not said to be done; one that answered shows its answer', async () => {
   const native = { native: true, engine: 'claude' }, ends = result => ({ type: 'subagent', id: 's', state: 'end', ok: true, resultChars: result.length, result, ...native });
-  for (const [result, words, label, away] of [['Async agent launched successfully.\nagentId: abc\noutput_file: C:\\tmp\\agent.txt', 'chat.subagent.backgroundHandedOff', 'chat.claudeCliReceipt', true], ['审查完成：没有阻断问题。', 'chat.subagent.done', 'chat.subtaskConclusion', false]]) {
+  for (const [result, words, label, away] of [['Async agent launched successfully.\nagentId: abc\noutput_file: C:\\tmp\\agent.txt', 'chat.subagent.backgroundHandedOff', 'chat.claudeCliReceipt', true], ['审查完成：没有阻断问题。', 'chat.subagent.done', 'chat.subtaskConclusion', false],
+    ['The build is fine. A background task is started twice, though.\nagentId: a9ba7d1 (for resuming to continue this agent\'s work if needed)', 'chat.subagent.done', 'chat.subtaskConclusion', false]]) {
     const run = await two.begin(helper('s', native), ends(result)), card = one(run, '.subagent-card');
     assert.ok(one(run, '.sa-status').textContent.startsWith(t(words)), one(run, '.sa-status').textContent);
     assert.deepEqual([card.classList.contains('sa-background'), one(run, '.sa-result-label').textContent, one(run, '.sa-result-text').textContent], [away, t(label), result]);
