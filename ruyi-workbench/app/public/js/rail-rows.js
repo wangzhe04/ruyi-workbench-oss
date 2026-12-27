@@ -82,18 +82,20 @@ export function createSeen({ post = async () => null } = {}) {
 /* ═════ what stands in front of the person ═════ */
 // Which thread's conversation is drawn and is the person's own choice. Workbench: the current one, as long as the talk itself is there (the tab of the crew
 // takes its place). View of the steward: the one on the right that the person opened; what the steward or the page itself puts there counts from the first time
-// the person touches it. selected, pinned: the thread that the list marks as current, and the one that is held on the right.
+// the person touches it. talk: the conversation drawn in the workbench (thread-opening.js), drawer.drawnTalk the one on the right; a thread that was pressed
+// and is still being read has none. pinned: the thread that is held on the right.
 // A key is a touch when it types, presses or scrolls. The others are not meant for the thread (Alt+Tab, Ctrl+C, a louder sound), and the focus may stand in it
 // without the person's doing: opening a thread gives it to the title.
 const FOR_THE_THREAD = /^(.|Enter|Process|Backspace|Delete|PageUp|PageDown|Home|End|Arrow\w+)$/u, OPENS_THE_RIGHT = ['stewardSideStrip', 'appSideToggleBtn'];
-export function createFront({ byId, isStewardMode, selected, pinned, drawer }) {
+export function createFront({ byId, isStewardMode, talk, pinned, drawer }) {
   let his = '', mine = '';   // his: put there by the steward, not touched by the person yet. mine: the one there that the person touched last
   const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true })), holds = (id, target) => Boolean(byId(id)?.contains?.(target));
-  const away = () => !isStewardMode() && !drawn('messages'), open = () => (drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '');
+  const open = () => (drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '');
   return Object.freeze({
-    away,   // pressing a line now would not bring its talk in front of the person
+    // How far the conversation there goes: its last round. NaN: there is none yet.
+    reach: () => Number((isStewardMode() ? drawer?.drawnTalk?.() : talk())?.turnSeq),
     shown() {
-      if (!isStewardMode()) return away() ? '' : String(selected() || '');
+      if (!isStewardMode()) return drawn('messages') ? String(talk()?.id || '') : '';
       const id = open();
       return id && (id === pinned() || id === mine) && id !== his && drawn('stewardDrawer') ? id : '';
     },
@@ -133,7 +135,7 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive, stopStewa
 
 /* ═════ the page ═════ */
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
-export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
+export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', reach = () => Infinity, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
   let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
   const known = seen || createSeen({ post: calls.seen }), rests = row => !['needs_you', 'running'].includes(stateOf(row));
   // The board (the wide list with all facts and buttons) stays as it was: by state.
@@ -209,14 +211,18 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   /* ───── seen: the conversation of a thread stands in front of the person ───── */
   // The window is in sight, nothing lies over the talk, and looking() names the thread whose conversation is shown (none: ''). A thread that still works or
   // asks is not at the end of its round. more(): rows that the list has beside its own (found by search). → true when a line has to be drawn again.
+  // The list can know of a round before the conversation has it: it is on its way, or it could not be read. Nobody has seen that round; one looks again.
+  let behind = 0;
   function look(rows = rowsNow) {
     rowsNow = rows;
     const doc = globalThis.document;
     if (!doc || doc.hidden || doc.querySelector?.('.modal-backdrop:not(.hidden)') || byId('appFrame')?.classList.contains('rail-open')) return false;
     const shown = String(looking() || '');
     if (!shown) return false;
-    const is = row => String(row.sessionId) === shown;
-    return known.mark([rows.find(is) || more().find(is)].find(row => row && rests(row)));
+    const is = row => String(row.sessionId) === shown, row = [rows.find(is) || more().find(is)].find(row => row && rests(row));
+    clearTimeout(behind);
+    if (row && !known.has(row) && !(Number(row.turnSeq) <= reach())) { behind = setTimeout(() => { if (look()) repaint(); }, 300); return false; }
+    return known.mark(row);
   }
   // A window, the sheet or another tab may have gone from over the talk, or the person has just touched the thread on the right: one look after what a press
   // of the pointer or of a key has done. touch(event): told at once, while the press begins. The wheel has no end: there one looks when it made a thread his.
@@ -264,8 +270,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
 
   return Object.freeze({
     on, dress, paint, look, watch, foot, steward, stopAll,
-    // Somebody pressed the line: the conversation is about to stand in front of him (both views open it), and the line says so at once.
-    opened(row) { if (isNextLook() && told && !stopping) tell(''); if (row && !globalThis.document?.hidden && rests(row) && known.mark(row)) repaint(); },
+    opened() { if (isNextLook() && told && !stopping) tell(''); },   // somebody pressed a line: what was stopped is an old story
     again() { sections = new Map(); },   // another look, another language: every part is made anew, the places stay
     // A new day, and the page was out of sight: the list is put in order again. Never while somebody looks at it.
     newDay() { const today = new Date().toDateString(); if (day && day !== today) { places = null; day = ''; return true; } return false; },

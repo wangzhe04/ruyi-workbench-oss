@@ -9,6 +9,9 @@
 // 等了 patience 毫秒还没读出来：名字、选中、按钮先还给手上这条（它可能正在跑，要停得下来），打给那条的字留在那条名下；读出来了照样换过去。
 const HELD = ['#threadHead', '#lookSides', '.look-say', '#composerMoreBtn', '#messages', '#autonomyBar', '#missionBar', '#stepBar', '#resumeBanner', '#composerHint', '.composer-actions', '#turnActivityBar', '#threadConsent', '#secondFolderLine', '#memoryFolderLine', '#ownCopyLine', '#modelLine', '#memoryFolderPanel'];
 
+// 屏上是哪条线程的对话：点了、还没读出来的那一条不算，手上的上一条也不算（人正要离开它）。
+export const talkOnScreen = state => { const own = state?.currentSession, next = state?.openingThread; return own && (!next || next.id === own.id) ? own : null; };
+
 export function createThreadOpening({ state, repaint, documentRef = globalThis.document, patience = 4000 }) {
   const rowOf = id => { const row = (state.sessions || []).find(item => item && item.id === id); return { id, title: row?.displayTitle || row?.title || '' }; };
   const say = (name, detail) => documentRef.dispatchEvent(new CustomEvent(name, { detail }));

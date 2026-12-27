@@ -9,6 +9,8 @@ require('./lib/self-isolate-home.js');
 //   E the word is kept: after a reload; the thread keeps its time and its place; the route takes it only from the page, and never beyond the last round
 //   F the workbench with the crew instead of the talk: nothing is seen there; back on the talk it is
 //   G finished while the settings lie over the talk: seen when they are closed
+//   L pressed in the workbench, but the talk cannot be read, or is not there yet: still news; it is there: seen
+//   M the same on the right of the steward view
 // What stands on the right without the person having opened it, and a round that is taken back: thread-seen-right.browser.e2e.js.
 const fs = require('fs');
 const path = require('path');
@@ -119,6 +121,22 @@ const { ok } = t;
     ok(await seenAt('独自一条') === at - 1, 'G1 finished while the settings lie over the talk: not seen');
     await click(fx, '#settingsModal [data-close-modal]');
     ok(await until(async () => await seenAt('独自一条') === at && !(await bold(fx)).includes('独自一条')), `G2 they are closed: seen, and the line says no more that it is done (${await bold(fx)})`);
+    /* ═════ L, M pressed, and the talk does not come ═════ */
+    // What the page asks the service about this thread fails, or waits until it is let go.
+    const reads = (view, title, how) => view.evaluate(`(() => { const real = window.realFetch ||= window.fetch; window.letGo?.(); const gate = '${how}' === 'wait' ? new Promise(done => { window.letGo = done; }) : null;
+      window.fetch = (at, ...rest) => !String(at?.url || at).includes('/api/sessions/${ids[title]}') || '${how}' === 'come' ? real(at, ...rest) : gate ? gate.then(() => real(at, ...rest)) : Promise.reject(new TypeError('Failed to fetch')); return true; })()`);
+    const stays = async at => await seenAt('旧事二') === at - 1 && (await bold(fx)).includes('旧事二') && (await bold(two)).includes('旧事二');
+    for (const [letter, view, where] of [['L', two, 'in the workbench'], ['M', fx, 'on the right of the steward view']]) {
+      at = await round('旧事二');
+      ok(await until(() => stays(at)), `${letter}0 finished behind one's back: news (${await bold(view)})`);
+      await reads(view, '旧事二', 'fail'); await press(view, '旧事二'); await sleep(1500);
+      ok(await stays(at), `${letter}1 pressed ${where}, and the talk could not be read: still news (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
+      await reads(view, '旧事二', 'wait'); await press(view, '旧事二'); await sleep(1500);
+      ok(await stays(at), `${letter}2 pressed again, and the talk is on its way: still news (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
+      await view.evaluate('window.letGo(), true');
+      ok(await until(async () => await seenAt('旧事二') === at && !(await bold(view)).includes('旧事二')), `${letter}3 it is there: seen (${await seenAt('旧事二')}/${at}, ${await bold(view)})`);
+      await reads(view, '旧事二', 'come'); await press(view, '独自一条'); await until(() => view.evaluate(`window.state.currentSession?.id === '${ids['独自一条']}' || document.getElementById('stewardDrawer').dataset.sessionId === '${ids['独自一条']}'`));
+    }
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (two) two.close(); if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

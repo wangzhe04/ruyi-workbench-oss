@@ -125,7 +125,7 @@ test('seen: what the server did not take is asked again with the next list', asy
 });
 
 // The page of the list without a page: the few nodes that the foot needs, and one line for each thread.
-async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '', more }) {
+async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '', reach, more }) {
   const posted = [];
   const { createQuietRail, createSeen } = await load();
   const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
@@ -135,7 +135,7 @@ async function quietRail(t, { rows, next = true, calls = {}, visible = true, loo
   const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) }, querySelector: () => (covered.modal ? {} : null) };
   globalThis.document = page; t.after(() => { globalThis.document = before; });
   const rail = createQuietRail({ el: () => node(), t: (key, params = {}) => (zh[key] || key).replace(/\{\{(\w+)\}\}/g, (all, name) => params[name] ?? ''), byId: id => nodes[id] || null, line: () => ['', { nodes: [] }], reconcile() {},
-    stateOf: row => row.state, agoOf: () => '', looking, more, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
+    stateOf: row => row.state, agoOf: () => '', looking, reach, more, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
   rail.foot(rows);
   return { rail, nodes, told, toasts, painted, page, covered, posted };
 }
@@ -177,11 +177,26 @@ test('seen: only a conversation that stands in front of the person, at the end o
   covered.modal = true; assert.equal(rail.look(), false, 'a window lies over the talk'); covered.modal = false;
   covered.sheet = true; assert.equal(rail.look(), false, 'the list lies over the talk, as narrow as a phone'); covered.sheet = false;
   await later(); assert.deepEqual(posted, []);
-  page.hidden = true; rail.opened(done); assert.equal(painted.length, 0); page.hidden = false;
-  rail.opened(runs); assert.equal(painted.length, 0);
-  rail.opened(done); assert.equal(painted.length, 1, 'a line pressed says so at once'); await later();
-  assert.deepEqual(posted, [['d', 3]]);
-  rail.opened(done); assert.equal(rail.look(), false); await later(); assert.equal(posted.length, 1); assert.equal(painted.length, 1);
+  rail.opened(done); await later(); assert.deepEqual(posted, [], 'a line was pressed: its talk is still to come');
+  assert.equal(rail.look(), true); await later(); assert.deepEqual(posted, [['d', 3]]);
+  assert.equal(rail.look(), false); await later(); assert.equal(posted.length, 1); assert.equal(painted.length, 0);
+});
+
+test('seen: the list knows of a round before the talk has it: nobody has seen it yet, and one looks again until it is there', async t => {
+  const done = { sessionId: 'd', state: 'done', turnSeq: 3, seenTurnSeq: 1 };
+  let reach = NaN;
+  const { rail, posted, painted } = await quietRail(t, { rows: [done], looking: () => 'd', reach: () => reach }), rest = () => new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(rail.look(), false, 'no talk yet: it is being read, or could not be read'); await rest(); assert.deepEqual(posted, []);
+  reach = 2; await rest(); assert.deepEqual(posted, [], 'an older one stands there, from the last time');
+  reach = 3; await rest(); assert.deepEqual(posted, [['d', 3]]); assert.equal(painted.length, 1, 'and the line says it by itself');
+  await rest(); assert.equal(posted.length, 1); assert.equal(painted.length, 1);
+});
+
+test('seen: in the workbench the talk is the one that is drawn, not the one of a thread that was pressed and is still being read', async () => {
+  const { talkOnScreen } = await import('../../ruyi-workbench/app/public/js/thread-opening.js'), own = { id: 'a', turnSeq: 4 };
+  assert.equal(talkOnScreen(null), null); assert.equal(talkOnScreen({ currentSession: null, openingThread: { id: 'b' } }), null);
+  assert.equal(talkOnScreen({ currentSession: own, openingThread: null }), own); assert.equal(talkOnScreen({ currentSession: own, openingThread: { id: 'b' } }), null);
+  assert.equal(talkOnScreen({ currentSession: own, openingThread: { id: 'a' } }), own, 'it has just come');
 });
 
 test('stop all: the steward first, then what stands in line, so that nothing starts meanwhile; every way in which a thread can run; it says what did not stop', async () => {
@@ -197,18 +212,20 @@ test('stop all: the steward first, then what stands in line, so that nothing sta
 
 // The page's own nodes for what stands in front of the person: #messages of the workbench, the drawer on the right of the steward view.
 function frontPage({ steward = false, chat = true } = {}) {
-  const is = { steward, chat, open: 'a', pinned: 'a', drawer: true }, inside = {}, strip = {}, menu = {};
+  const is = { steward, chat, open: 'a', pinned: 'a', drawer: true, talk: { id: 'w', turnSeq: 4 }, right: null }, inside = {}, strip = {}, menu = {};
   const nodes = { messages: { checkVisibility: () => is.chat }, stewardDrawer: { checkVisibility: () => is.drawer, contains: node => node === inside }, stewardSideStrip: { contains: node => node === strip }, appSideToggleBtn: { contains: node => node === menu } };
-  const options = { byId: id => nodes[id] || null, isStewardMode: () => is.steward, selected: () => 'w', pinned: () => is.pinned, drawer: { isOpen: () => true, currentSessionId: () => is.open } };
+  const options = { byId: id => nodes[id] || null, isStewardMode: () => is.steward, talk: () => is.talk, pinned: () => is.pinned, drawer: { isOpen: () => true, currentSessionId: () => is.open, drawnTalk: () => is.right } };
   return { is, inside, strip, menu, options };
 }
 
-test('seen: the workbench with the crew instead of the talk shows no conversation, and pressing a line there shows none either', async () => {
+test('seen: the workbench with the crew instead of the talk shows no conversation; how far the talk goes is asked of the view one is in', async () => {
   const { createFront } = await load();
   const { is, options } = frontPage(), front = createFront(options);
-  assert.equal(front.shown(), 'w'); assert.equal(front.away(), false);
-  is.chat = false; assert.equal(front.shown(), ''); assert.equal(front.away(), true);
-  is.steward = true; assert.equal(front.away(), false, 'in the view of the steward a pressed line shows the thread on the right');
+  assert.equal(front.shown(), 'w'); assert.equal(front.reach(), 4);
+  is.chat = false; assert.equal(front.shown(), ''); is.chat = true;
+  is.talk = null; assert.equal(front.shown(), ''); assert.equal(front.reach(), NaN);
+  is.steward = true; assert.equal(front.shown(), 'a'); assert.equal(front.reach(), NaN, 'on the right, still being read');
+  is.right = { id: 'a', turnSeq: 7 }; assert.equal(front.reach(), 7);
 });
 
 test('seen: a thread that the steward himself puts on the right is not one that the person opened, until he touches it', async () => {
