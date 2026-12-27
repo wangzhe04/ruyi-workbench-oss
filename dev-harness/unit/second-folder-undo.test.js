@@ -329,7 +329,7 @@ test('two folders whose names begin the same way: the own one beside the second 
 });
 
 test('CLI attribution requires an accepted write to the file', async () => {
-  const own = project('told'), more = project('told-more'), id = 'sess_told', bash = path.sep === '/' ? more : '/' + more[0].toLowerCase() + more.slice(2).replace(/\\/g, '/'); let summary;
+  const own = project('told'), more = project('told-more'), id = 'sess_told'; let summary;
   await turn(id, own, async a => {
     hears(a.session, a.config, { name: 'Bash', input: { command: `rm ${more}/c.js` } });   // the person said no: it never comes back without an error
     await claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => write(more, 'made.js', 'new')); await claude(a, 'Edit', { file_path: path.join(more, 'a.js') }, () => write(more, 'a.js', 'new'));
@@ -337,7 +337,7 @@ test('CLI attribution requires an accepted write to the file', async () => {
   }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['a.js', 'b.js']); assert.equal((await undo(id)).back, 1); assert.deepEqual([texts(more), fs.existsSync(path.join(more, 'made.js'))], [['the person went on with it', 'of the person', 'old'], false]);
   fill(more);
-  await turn(id + '_bash', own, async a => { await claude(a, 'Bash', { command: `cd ${bash} && edit a.js && rm b.js`, cwd: more }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn(id + '_bash', own, async a => { await claude(a, 'Bash', { command: 'edit a.js && rm b.js', cwd: more }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual([summary.unclear, summary.filesChanged.length], [undefined, 2]); await undo(id + '_bash'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
 });
 
