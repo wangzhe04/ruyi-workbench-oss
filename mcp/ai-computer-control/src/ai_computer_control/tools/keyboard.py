@@ -27,11 +27,6 @@ def _clipboard_has_nontext() -> bool:
         return False
 
 
-class _GuiThread(ctypes.Structure):
-    _fields_ = [("size", wintypes.DWORD), ("flags", wintypes.DWORD), ("active", wintypes.HWND), ("focus", wintypes.HWND),
-                ("others", wintypes.HWND * 4), ("caret", wintypes.RECT)]
-
-
 class _InputMethod:
     """The input method (Chinese, Japanese, Korean) of the field that gets the keys, asked by WM_IME_CONTROL."""
     MODE, SET_MODE, OPEN, SET_OPEN = 1, 2, 5, 6
@@ -39,11 +34,11 @@ class _InputMethod:
     def __init__(self):
         self._user, imm = ctypes.WinDLL("user32"), ctypes.WinDLL("imm32")
         self._user.GetForegroundWindow.restype = imm.ImmGetDefaultIMEWnd.restype = wintypes.HWND
-        self._user.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(_GuiThread)]
+        self._user.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(front.GuiThread)]
         self._user.SendMessageTimeoutW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM, wintypes.UINT, wintypes.UINT,
                                                    ctypes.POINTER(ctypes.c_size_t)]
         imm.ImmGetDefaultIMEWnd.argtypes = [wintypes.HWND]
-        typed = _GuiThread(ctypes.sizeof(_GuiThread))
+        typed = front.GuiThread(ctypes.sizeof(front.GuiThread))
         self._user.GetGUIThreadInfo(0, ctypes.byref(typed))   # the field can belong to another program than the frame around it
         self._field = typed.focus or self._user.GetForegroundWindow()
         self.window = imm.ImmGetDefaultIMEWnd(self._field)
@@ -246,12 +241,12 @@ def _paste_wait_s(text: str) -> float:
     return min(2.0, 0.4 + len(text) / 20000.0)
 
 
-def _type_via_clipboard(text: str, sleep=None, seq=None) -> dict:
+def _type_via_clipboard(text: str, sleep=None, seq=None, sent=None) -> dict:
     """Paste `text` via the clipboard, preserving the user's prior TEXT clipboard.
 
     If the clipboard holds an image/files we still paste but cannot restore it (a text 'restore' would
     only destroy it further) — reported via 'displaced'. After Ctrl+V we wait for the paste to land and
-    only restore if nobody else wrote the clipboard meanwhile (sequence number unchanged).
+    only restore if nobody else wrote the clipboard meanwhile (sequence number unchanged). `sent` notes at once that a picture is gone.
     Returns {"displaced": bool, "restore": "done" | "skipped_changed" | "failed" | "none"}.
     """
     sleep = sleep or pyautogui.sleep
@@ -276,12 +271,14 @@ def _type_via_clipboard(text: str, sleep=None, seq=None) -> dict:
             return "failed"
 
     with HANDS.restoring():
+        if sent is not None:
+            sent["displaced"] = displaced
         pyperclip.copy(text)
         mine, before = seq(), HANDS.sent
         try:
             pyautogui.hotkey("ctrl", "v")
             sleep(_paste_wait_s(text))
-        except front.Moved:   # not sent
+        except Exception:   # not sent: another window came, or the key could not be sent
             put_back(mine)
             raise
         except Stopped:   # the person's clipboard comes back all the same; a paste that is on its way still gets its text
@@ -294,38 +291,46 @@ def _type_via_clipboard(text: str, sleep=None, seq=None) -> dict:
 
 
 @mcp.tool(audit=True)
-def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = None) -> dict:
-    """Type a string of text using the keyboard.
+def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = None, window: str | int | None = None) -> dict:
+    """Type text with the keyboard.
 
     Args:
-        text: The text to type.
-        interval: Seconds between keystrokes (ignored for clipboard paste).
-        use_clipboard: None (default) = auto: clipboard paste for non-ASCII/CJK, multi-line or long (>200 chars)
-            text (verbatim, no editor auto-indent), key-by-key only for short single-line ASCII. True = force
-            paste. False = force key-by-key (no CJK; editors may auto-indent lines).
-            A single-line text ending in "\\n" (e.g. "搜索词\\n") is pasted without it and Enter is pressed.
+        interval: Seconds between keystrokes (not for a paste).
+        use_clipboard: None = auto: paste for non-ASCII/CJK, multi-line or long (>200 chars) text (verbatim, no editor
+            auto-indent), key by key for short single-line ASCII. True = force paste. False = force key by key (no CJK;
+            editors may auto-indent). A single-line text ending in "\\n" is pasted without it and Enter is pressed.
+        window: The window you mean (part of its title, or handle): nothing is typed when another one is in front.
 
     Returns:
-        dict with 'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard) and 'window', the one that got the
-        text: check it. When another window comes to the front it stops: ok false, 'characters' that arrived, the 'rest',
-        'in_front'. Look, then type the rest.
+        'ok', 'length', 'method', 'route' (why), 'restore' (of the clipboard), 'window', the one that got the text: check
+        it, 'then': its dialogs that got a part. When another window comes to the front it stops: ok false, 'characters'
+        that arrived, the 'rest', 'in_front'. Look, then type the rest.
     """
+    sent = {"characters": 0, "dropped": 0, "displaced": False}
     try:
         # b2-P2: 超长文本禁止逐键 typewrite(百万字符可阻塞数分钟)—— 强制走剪贴板路由
         if len(text) > 20000 and use_clipboard is False:
             return {"ok": False, "error": "text exceeds 20000 chars and use_clipboard=false would block for minutes; call with use_clipboard=true instead"}
         route_clipboard, reason = _route_clipboard(text, use_clipboard)
-        sent = {"characters": 0, "dropped": 0}
         try:
-            with front.kept() as place:
+            with front.kept(text=True, named=window) as place:
                 out = (_pasted if route_clipboard else _lettered)(text, interval, reason, sent)
         except front.Moved as e:
             return _broken_off(e, text, **sent)
         if not out.get("trailing_enter") and (route_clipboard or not set(text) & set("\r\n")):
             place.stay()
         return place.tell(out)
+    except Stopped as e:
+        e.more = _displaced(sent["displaced"])
+        raise
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), **_displaced(sent["displaced"])}
+
+
+def _displaced(gone: bool) -> dict:
+    return {"clipboard_displaced_nontext": True,
+            "note": "the clipboard held an image/files; it was replaced to paste this text and "
+                    "could not be restored — re-copy that content if you still need it."} if gone else {}
 
 
 def _dropped(count: int) -> dict:
@@ -333,24 +338,26 @@ def _dropped(count: int) -> dict:
                        f"call again with use_clipboard=true to enter them."} if count else {}
 
 
-def _broken_off(moved, text: str, characters: int, dropped: int) -> dict:
+def _broken_off(moved, text: str, characters: int, dropped: int, displaced: bool) -> dict:
     """The answer when the keyboard went to another window: what arrived, and what is left to type."""
+    said = {"characters": characters, "of": len(text), **_dropped(dropped), **_displaced(displaced)}
+    if not characters:
+        return moved.answer("nothing was typed.", **said)
     rest = text[characters:]
-    if characters and not rest.strip("\r\n"):
-        did = "Enter was not pressed. All of the text before it arrived."
-    elif characters:
-        did = f"Ruyi stopped typing: {characters} of {len(text)} characters arrived in 'window'."
-    else:
-        did = "nothing was typed."
-    return moved.answer(did, *(["Look at both windows before you go on (focus_window takes the handle), then type only the 'rest'."] if characters else []),
-                        characters=characters, of=len(text), rest=rest if len(rest) <= front.REST else rest[:front.REST - 1] + "…", **_dropped(dropped))
+    where = "in 'window' and in 'then', windows of the same program" if len(moved.place.family) > 1 else "in 'window'"
+    did = f"Ruyi stopped typing: {characters} of {len(text)} characters arrived {where}." if rest.strip("\r\n") else \
+        "Enter was not pressed. All of the text before it arrived."
+    # What is called the rest is typed as it stands there, so it is never a part of it.
+    left, go_on = ({"rest": rest}, "type only the 'rest'.") if len(rest) <= front.REST else \
+        ({"rest_begins": rest[:60]}, "go on from 'rest_begins' with the text of your call.")
+    return moved.answer(did, f"Look at both windows before you go on (focus_window takes the handle), then {go_on}", **said, **left)
 
 
 def _pasted(text: str, interval: float, reason: str, sent: dict) -> dict:
     # A long or non-ASCII single-line text ending in newline(s) meant "type it, then press Enter"; a
     # pasted trailing newline would be dropped by a one-line field, so paste the body and press Enter.
     body, enters = _split_trailing_enter(text, reason)
-    res = _type_via_clipboard(body)
+    res = _type_via_clipboard(body, sent=sent)
     sent["characters"] = len(body)
     for _ in range(enters):
         pyautogui.press("enter")
@@ -360,9 +367,7 @@ def _pasted(text: str, interval: float, reason: str, sent: dict) -> dict:
     if enters:
         out["trailing_enter"] = enters
     if res["displaced"]:
-        out["clipboard_displaced_nontext"] = True
-        out["note"] = ("the clipboard held an image/files; it was replaced to paste this text and "
-                       "could not be restored — re-copy that content if you still need it.")
+        out.update(_displaced(True))
     elif res["restore"] == "skipped_changed":
         out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
                        "clipboard text was NOT restored over it.")
@@ -395,12 +400,23 @@ def _validate_keys(parts: list[str]) -> list[str]:
 # Single keys, alone or with Shift, and the few combinations with Ctrl that do not bring another window to the front.
 _STAYS = frozenset({"tab", "up", "down", "left", "right", "home", "end", "pageup", "pgup", "pagedown", "pgdn", "backspace", "delete", "del", "insert"})
 _CTRL_STAYS = frozenset({"a", "c", "v", "x", "z", "y", "left", "right", "home", "end"})
+# And those after which another window is in front: with the Windows key (alone it opens the Start menu), and with others. Win+Up, Win+V and the
+# like leave the keyboard where it is.
+_WIN_LEAVES = frozenset({"win", "tab", *"abcdeimnqrstwx", *"0123456789"})
+_LEAVES = frozenset(map(frozenset, (("alt", "tab"), ("alt", "shift", "tab"), ("ctrl", "alt", "tab"), ("alt", "esc"), ("alt", "f4"), ("ctrl", "esc"),
+                                    ("ctrl", "shift", "esc"))))
 
 
-def _pressed(parts: list[str], **said) -> dict:
+def _leaves(parts: list[str]) -> bool:
+    keys = [key.removesuffix("left").removesuffix("right") or key for key in ("esc" if key == "escape" else key for key in parts)]
+    return keys[-1] in _WIN_LEAVES if "win" in keys else frozenset(keys) in _LEAVES
+
+
+def _pressed(parts: list[str], window=None, **said) -> dict:
     """Presses them for the window that is in front now, and for no other. The answer names it."""
+    leaves = _leaves(parts)
     try:
-        with front.kept(once=True) as place:
+        with front.kept(once=True, named=window, leaves=leaves) as place:
             if len(parts) > 1:
                 pyautogui.hotkey(*parts)
             else:
@@ -408,21 +424,24 @@ def _pressed(parts: list[str], **said) -> dict:
     except front.Moved as e:
         return e.answer("the key was not pressed.", **said)
     with_ctrl, key = "ctrl" in parts[:-1], parts[-1]
-    if set(parts[:-1]) <= {"shift", "ctrl"} and (key in _CTRL_STAYS if with_ctrl else key in _STAYS or len(key) == 1):
+    if leaves:
+        place.leave()
+    elif set(parts[:-1]) <= {"shift", "ctrl"} and (key in _CTRL_STAYS if with_ctrl else key in _STAYS or len(key) == 1):
         place.stay()
     return place.tell({"ok": True, **said})
 
 
 @mcp.tool(audit=True)
-def press_key(key: str) -> dict:
+def press_key(key: str, window: str | int | None = None) -> dict:
     """Press a single key or key combination.
 
     Args:
         key: Key name (e.g. "enter", "tab", "escape", "f5", "delete")
              or combination with + (e.g. "ctrl+c", "alt+f4", "ctrl+shift+s").
+        window: As in type_text.
 
     Returns:
-        dict with 'ok', the key and the 'window' that got it. Unknown key names are an error.
+        'ok', the key and the 'window' that got it.
     """
     try:
         parts = [k.strip().lower() for k in key.split("+")] if "+" in key else [key.strip().lower()]
@@ -430,7 +449,7 @@ def press_key(key: str) -> dict:
         if bad:
             return {"ok": False, "error": f"unknown key name(s): {bad}. Use names like enter, tab, esc, "
                                           f"space, f5, ctrl, alt, shift, win, delete, up/down/left/right."}
-        return _pressed(parts, key=key)
+        return _pressed(parts, window, key=key)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
@@ -443,7 +462,7 @@ def hotkey(keys: str | list[str]) -> dict:
         keys: Shortcut such as "ctrl+l" or a list such as ["ctrl", "shift", "s"].
 
     Returns:
-        dict with 'ok', the keys and the 'window' that got them. Unknown key names are an error.
+        'ok', the keys and the 'window' that got them.
     """
     try:
         if isinstance(keys, str):

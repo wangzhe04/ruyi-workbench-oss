@@ -17,10 +17,10 @@ class Desk:
         self.word = self.at = self.add("Document1 - Word", "WINWORD.EXE", 10, cls="OpusApp")
         self.mail = self.add("Inbox", "OUTLOOK.EXE", 20)
 
-    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0):
+    def add(self, title, program="WINWORD.EXE", pid=10, owner=0, cls="Window", style=CAPTION, extra=0, enabled=True, inside=0, hidden=False, field="Edit"):
         handle = 100 + len(self.rows)
         self.rows[handle] = {"title": title, "program": program, "pid": pid, "owner": owner, "cls": cls, "style": style, "extra": extra,
-                             "enabled": enabled, "inside": inside}
+                             "enabled": enabled, "inside": inside, "hidden": hidden, "field": field}
         return handle
 
     def gone(self, handle):
@@ -42,10 +42,21 @@ class Desk:
     def under(self, x, y):
         return self.at
 
-    def root(self, handle):
+    def owners(self, handle):
+        found = []
         while self.rows[handle]["owner"]:
             handle = self.rows[handle]["owner"]
-        return handle
+            found.append(handle)
+        return found
+
+    def root(self, handle):
+        return [handle, *self.owners(handle)][-1]
+
+    def seen(self, handle):
+        return not self.rows[handle]["hidden"]
+
+    def field(self, handle):
+        return self.rows[handle]["field"]
 
     def process(self, handle):
         return self.rows[handle]["inside"] or self.rows[handle]["pid"]
@@ -57,7 +68,7 @@ class Desk:
         return self.rows[handle]["style"], self.rows[handle]["extra"]
 
     def class_name(self, handle):
-        return self.rows[handle]["cls"]
+        return self.rows[handle]["cls"] if handle in self.rows else "Button"      # a control of an invented program
 
     def title(self, handle):
         return self.rows[handle]["title"]

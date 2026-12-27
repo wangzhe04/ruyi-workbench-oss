@@ -7,10 +7,16 @@ the real tool set; steps are isolated with per-step try/except.
 
 from ai_computer_control.server import mcp
 from ai_computer_control.utils import front, screens
-from ai_computer_control.utils.hands import HANDS, Stopped
+from ai_computer_control.utils.hands import ACTS, HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
 _NON_BATCHABLE = {"batch_actions", "macro_run"}
+# After one of these steps another window may be in front because the step has brought it there or was waiting for it. All others type, look or
+# work elsewhere: the keys after them still belong to the window that got the letters.
+_BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_navigate", "browser_click", "browser_type", "browser_execute_js",
+                   "browser_switch_tab", "browser_close"}) \
+    - {"type_text", "press_key", "hotkey", "set_clipboard", "set_clipboard_image", "mouse_move", "mouse_scroll", "scroll_at", "move_window",
+       "resize_window", "set_window_topmost"}
 
 
 def _tool_map() -> dict:
@@ -126,9 +132,9 @@ def _too_old(actions) -> dict | None:
 
 
 def _astray(res, ok) -> str | None:
-    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, another window came to the front
-    while Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
-    if not isinstance(res, dict) or not (res.get("arrangement_changed") or res.get("window_changed") or res.get("clicked") is False
+    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, the right window was not in front when
+    Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
+    if not isinstance(res, dict) or not (res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
                                          or not ok and res.get("reached") is False):
         return None
     return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
@@ -170,7 +176,7 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             if on_error == "stop":
                 break
             continue
-        if name not in ("type_text", "press_key", "hotkey", "wait"):
+        if name in _BRINGS or name == "ocr_find_text" and args.get("click"):
             front.forget()
         try:
             res = await _invoke(tools[name], args)

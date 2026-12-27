@@ -119,7 +119,7 @@ class Stopped(BaseException):
 
     def __init__(self, why="key"):
         super().__init__(why)
-        self.why = why
+        self.why, self.more = why, {}      # `more`: what the answer has to say besides, for example that a picture in the clipboard is gone
 
 
 _CALL: contextvars.ContextVar = contextvars.ContextVar("ruyi_hands_call", default=None)
@@ -796,7 +796,8 @@ class Hands:
     @staticmethod
     def answer(stopped=None):
         why = stopped.why if stopped else "key"
-        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why]}
+        return {"ok": False, "stopped_by_person": True, **({"person_took_over": True} if why == "person" else {}), "error": _ANSWER[why],
+                **(stopped.more if stopped else {})}
 
     def close(self):
         with self._lock:
