@@ -2603,7 +2603,10 @@ async function readUserJsonObjectForMerge(file) {
 // aligned with what the user selected in the Ruyi UI. This is a MERGE: existing keys are preserved.
 // Covers: permissionMode, model, thinkingBudget, appendSystemPrompt.
 // 读不动 / 不合法的 settings.json 不碰(整次跳过),见上面的 readUserJsonObjectForMerge。
-async function syncClaudeCliSettings(config) {
+function syncClaudeCliSettings(config) {
+  return runKeyedChain(claudeMcpSyncChains, 'settings', () => syncClaudeCliSettingsNow(config));
+}
+async function syncClaudeCliSettingsNow(config) {
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');

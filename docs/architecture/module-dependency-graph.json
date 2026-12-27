@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6155,
-    "requiredSymbols": 6220,
-    "edges": 1413,
+    "providedSymbols": 6156,
+    "requiredSymbols": 6221,
+    "edges": 1412,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -821,6 +821,7 @@
         "sweepStaleSessionMcpConfigs",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
+        "syncClaudeCliSettingsNow",
         "syncMcpServersToClaude",
         "syncMcpServersToClaudeNow",
         "tokenMatches",
@@ -4611,6 +4612,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "InternalMcpHooks",
           "kinds": [
             "read"
           ]
@@ -39890,6 +39898,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -39912,13 +39927,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
-          "symbol": "activeOpenAiProvider",
           "kinds": [
             "call"
           ]
@@ -52753,6 +52761,7 @@
       "to": "00-boot.js",
       "symbols": [
         "DesktopLifetimeHooks",
+        "InternalMcpHooks",
         "OVERLAY_ID",
         "RUYI_EVENTS",
         "RuyiHyperLink",
@@ -62607,6 +62616,7 @@
       "symbols": [
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
+        "modelChoiceOf",
         "normalizeSessionEngineRoute",
         "sessionModelRefusal",
         "sessionModelState"
@@ -62618,14 +62628,6 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bw-model-choice.js",
-      "to": "05-claude-engine.js",
-      "symbols": [
-        "activeOpenAiProvider"
       ],
       "direction": "backward"
     },

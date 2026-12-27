@@ -130,6 +130,17 @@ async function helperRun(t, node, brain) {
   return { s, go, start, until, told, sent, session };
 }
 const again = run => { run.status = 'running'; return run; };
+test('Stop before registration cancels background admission without starting a helper', async t => {
+  const h = await helperRun(t, {}, x => x.done('unexpected'));
+  const ctrl = new AbortController();
+  const pending = h.go({ background: true, admissionSignal: ctrl.signal, nodes: [{ id: 'a', task: 'Inspect' }] });
+  ctrl.abort();
+  const result = await pending;
+  assert.equal(result.reason, 'stopped');
+  assert.equal(result.startedCount, 0);
+  assert.deepEqual(h.told, []);
+  assert.equal(h.s.activeAgentRuns.size, 0);
+});
 test('a helper that is stopped and goes on is told what it did', async t => {
   let hang = null;
   const h = await helperRun(t, {}, x => {
@@ -165,6 +176,25 @@ test('Stop ends a helper that would be tried again: it is not put back into the 
   await h.s.agentRunActionCommand({ sessionId: h.session.id, runId, action: 'stop' }); await first;
   const run = await h.s.readAgentRunSnapshot(h.session.id, runId);
   assert.deepEqual([run.status, run.nodes[0].status, run.nodes[0].attempts, run.nodes[0].retryErrors], ['stopped', 'failed', 1, undefined]);
+});
+test('a crew remains stoppable while the review is using the provider', async t => {
+  let reviewing = false, closed = false;
+  const h = await helperRun(t, { replan: true, gate: { mode: 'verify' } }, x => {
+    if (x.attempt === 1) return x.done('{"verdict":"fail","confidence":0.1,"summary":"missing"}');
+    x.req.res.once('close', () => { closed = true; });
+    x.req.open(); reviewing = true;
+  });
+  const finished = h.start();
+  await h.until(() => reviewing);
+  const [runId] = h.s.activeAgentRuns.keys();
+  assert.ok(runId);
+  const response = await h.s.agentRunActionCommand({ sessionId: h.session.id, runId, action: 'stop' });
+  assert.equal(response.body.ok, true);
+  assert.equal((await finished).status, 'stopped');
+  await h.until(() => closed);
+  const run = await h.s.readAgentRunSnapshot(h.session.id, runId);
+  assert.equal(run.replanPatches[0].status, 'rejected');
+  assert.equal(h.told.length, 2);
 });
 test('a call that was still running when the program ended is named as one that may have happened', async t => {
   const h = await helperRun(t, {}, x => x.done('checked'));

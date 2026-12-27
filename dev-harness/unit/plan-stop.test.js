@@ -15,7 +15,7 @@ function approval() {
     functionBlock(source('04-permission-runtime'), 'clearPendingPlans'),
     functionBlock(source('07-autonomy'), 'requestPlanApproval'), 'return requestPlanApproval',
   ].join('\n'))(...Object.values(scope));
-  return { ctrl, events, pendingPlans, ask: () => request('thread', 'PLAN', e => events.push(e.type), 0, ctrl.signal) };
+  return { ctrl, events, pendingPlans, ask: (options = { signal: ctrl.signal }) => request('thread', 'PLAN', e => events.push(e.type), 0, options) };
 }
 
 test('Stop during plan save ends the turn before requesting approval', async () => {
@@ -44,8 +44,16 @@ test('abort settles a pending plan exactly once', async () => {
   const a = approval();
   const decision = a.ask();
   assert.equal(a.pendingPlans.size, 1);
+  a.pendingPlans.set('other', { sessionId: 'thread' });
   a.ctrl.abort();
-  assert.equal(a.pendingPlans.size, 0);
+  assert.deepEqual([...a.pendingPlans.keys()], ['other']);
   assert.equal((await decision).decision, 'reject');
   assert.deepEqual(a.events, ['plan', 'plan_decision']);
+});
+
+test('approval still works when only the execution owner is supplied', async () => {
+  const a = approval();
+  const decision = a.ask({ owner: {} });
+  a.pendingPlans.get('plan').resolve({ decision: 'approve' });
+  assert.equal((await decision).decision, 'approve');
 });

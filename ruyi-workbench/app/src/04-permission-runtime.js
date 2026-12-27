@@ -1097,9 +1097,9 @@ function hasPendingPermissionForSession(sessionId) {
 // v0.9-S5: clear any pending PLAN approvals for a session (abort/stop/turn-end), resolving each as a REJECT
 // so the paused runOpenAiTurn unblocks and finishes cleanly (never left hanging). Mirrors
 // clearPendingPermissions — called from stopSession (abort/stop) and at turn end.
-function clearPendingPlans(sessionId, message) {
+function clearPendingPlans(sessionId, message, planId) {
   for (const [pid, p] of pendingPlans) {
-    if (p.sessionId === sessionId) {
+    if (p.sessionId === sessionId && (!planId || pid === planId)) {
       if (p.commandApplying || p.clearing) continue; // Stop also aborts the turn signal.
       p.clearing = true;
       clearTimeout(p.timer);
@@ -4100,6 +4100,7 @@ function stopSession(sessionId, reason = 'stopped') {
   clearPendingPlans(sessionId, `turn ${reason}`); // v0.9-S5: unblock a paused plan-mode turn on abort/stop (reject semantics)
   if (!entry) return false;
   entry.state = reason;
+  if (entry.internalMcpGrant) InternalMcpHooks.revoke(entry.internalMcpGrant, entry);
   if (entry.executionOwner) entry.executionOwner.stopReason ||= reason;
   // Prefer the live ChildProcess handle; only fall back to taskkill by pid while the child is alive,
   // so we never force-kill a recycled PID.

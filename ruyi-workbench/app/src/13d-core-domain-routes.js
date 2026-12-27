@@ -1649,7 +1649,7 @@ async function decideIntervention(command = {}) {
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
-      if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'plan consumer is not live' };
+      if (!runtimeEntry || runtimeEntry.sessionId !== missionId || runtimeEntry.clearing && action === 'approve') return { ok: false, reason: 'delivery_unavailable', message: 'plan consumer is not live' };
       return { ok: true };
     }
     if (type === 'replan') {

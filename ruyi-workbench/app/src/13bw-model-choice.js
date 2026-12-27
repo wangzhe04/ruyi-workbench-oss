@@ -56,8 +56,8 @@ const ModelChoice = (() => {
   async function admit({ session, config, body = {}, source }) {
     const target = normalizeSessionEngineRoute(body.engineRoute) ? { engineRoute: body.engineRoute } : session;
     const refusal = sessionModelRefusal(config, target);
-    if (!refusal && session?.agentRecoverySummary && /^\/compact(?:\s|$)/.test(String(body.message || '').trim()) && !activeOpenAiProvider(configForSessionEngineRoute(config, target))) {
-      throw Object.assign(new Error('Claude Code has nothing new to compact since the last summary.'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
+    if (!refusal && session?.agentRecoverySummary && /^\/compact(?:\s|$)/.test(String(body.message || '').trim()) && modelChoiceOf(configForSessionEngineRoute(config, target)) === 'claude-cli') {
+      throw Object.assign(new Error('Send a message to Claude Code before using /compact again.'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
     }
     if (!refusal) { if (session) settle(session.id, 'answered', 'user'); return; }
     const person = source === 'http' || body.byUser === true;

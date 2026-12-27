@@ -73,11 +73,33 @@ test('slash commands keep the first token and leave the external summary for ord
 test('native compact with a pending external summary stops before turn admission', async () => {
   const admission = functionBlock(source('13bw-model-choice'), 'admit');
   const scope = { normalizeSessionEngineRoute: () => null, sessionModelRefusal: () => null,
-    configForSessionEngineRoute: config => config, activeOpenAiProvider: config => config.provider, settle() {} };
+    configForSessionEngineRoute: config => config, modelChoiceOf: config => config.provider || 'claude-cli', settle() {} };
   const admit = Function(...Object.keys(scope), admission + '; return admit')(...Object.values(scope));
   const check = (message, summary, provider = null) => admit({ session: { agentRecoverySummary: summary }, body: { message }, config: { provider } });
   await assert.rejects(check('/compact', 'HISTORY'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
   await check('/compact', '');
   await check('/compact', 'HISTORY', {});
   await check('/help', 'HISTORY');
+});
+
+test('Stop during automatic compaction reaches the summary request without arming failure backoff', async () => {
+  const ctrl = new AbortController(), session = { id: 's', messages: [{}] };
+  let sent, failures = 0;
+  const context = source('10-context-governance');
+  const scope = {
+    lastSessionContextTokens: () => 1000, agentConversationContextMeta: async () => ({ contextWindow: 1000 }),
+    agentAutoCompactTrigger: () => ({ trigger: 900 }), agentAutoCompactBackingOff: () => false,
+    noteAgentAutoCompactFailure: () => failures++, readConfig: async () => ({}), loadSession: async () => session,
+    sessionModelRefusal: () => null, resolveCompactionProvider: () => ({ provider: {} }),
+    compactHistoryFromSession: s => s.messages, PrivacyGateway: { withPolicy: (_, work) => work(), active: () => false },
+    providerSummaryCall: async (_, rows, opts) => { sent = opts.signal; ctrl.abort(); return { ok: false, aborted: true }; },
+  };
+  const compact = Function(...Object.keys(scope), [
+    functionBlock(context, 'runAgentExternalCompact'), functionBlock(source('05b-cli-turn-prep'), 'maybeAutoCompactAgentSession'),
+    'return maybeAutoCompactAgentSession;',
+  ].join('\n'))(...Object.values(scope));
+  await compact(session, { compactProviderId: 'summary' }, {}, () => {}, ctrl.signal);
+  assert.equal(sent, ctrl.signal);
+  assert.equal(sent.aborted, true);
+  assert.equal(failures, 0);
 });

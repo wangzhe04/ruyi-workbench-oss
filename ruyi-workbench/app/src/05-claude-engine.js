@@ -237,7 +237,7 @@ async function runClaudeTurn({
   const currentResumeRouteKey = claudeResumeRouteKey(config);
   let resumeResetReason = '';
   // An explicitly selected compaction model keeps to Ruyi's own threshold: it summarizes before the turn and starts the program anew from the summary.
-  if (!_resumeRecoveryAttempt && !slashCommand) await maybeAutoCompactAgentSession(session, config, adapter, onEvent).catch(() => false);
+  if (!_resumeRecoveryAttempt && !slashCommand) await maybeAutoCompactAgentSession(session, config, adapter, onEvent, executionOwner?.signal).catch(() => false);
   // Proactive compatibility gate. This catches the two common deterministic failures without paying
   // for a doomed CLI spawn: (1) cwd changed, so Claude will search a different projects/<cwd> bucket;
   // (2) model/vendor route changed, so the old native branch is no longer a safe continuation target.
@@ -1090,7 +1090,7 @@ async function runClaudeTurn({
     logEvent({ kind: 'claude_resume_retry', sessionId: session.id, reason: 'transcript-missing' });
     downstreamEvent({ type: 'resume_recovery', reason: 'transcript-missing', automatic: true, traceId: activeTraceId });
     return runClaudeTurn({
-      session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, executionOwner,
+      session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, messageMeta, executionOwner,
       _resumeRecoveryAttempt: true, _recoveryHistoryOverride: crossEngineGap && !slashCommand && !agentRecoverySummary
         ? recoveryCopy(session.messages.slice(0, preTurnCount)) : recoveryHistory, _agentDeliveries: agentDeliveries, _traceId: activeTraceId,
       _workspaceBaseline: workspaceTurnBaseline,

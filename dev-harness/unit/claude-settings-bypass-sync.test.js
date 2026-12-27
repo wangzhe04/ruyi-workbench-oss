@@ -161,3 +161,14 @@ test('a legacy ownership record with no saved originals still releases its own s
   assert.equal(Object.hasOwn(settings(), 'model'), false);
   assert.equal(Object.hasOwn(settings().env, 'MAX_THINKING_TOKENS'), false);
 });
+
+test('overlapping saves apply in order and withdraw both overrides', async () => {
+  reset();
+  const original = { model: 'local', env: { MAX_THINKING_TOKENS: '10' } };
+  fs.writeFileSync(settingsPath, JSON.stringify(original));
+  await syncClaudeCliSettings(cfg('bypass', { model: 'M1', thinkingBudget: 20 }));
+  await Promise.all([syncClaudeCliSettings(cfg('bypass')), syncClaudeCliSettings(cfg('bypass', { model: 'M2', thinkingBudget: 30 }))]);
+  assert.equal(settings().model, 'M2');
+  await syncClaudeCliSettings(cfg('bypass'));
+  assert.deepEqual(settings(), original);
+});

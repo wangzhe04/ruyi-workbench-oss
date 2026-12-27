@@ -779,6 +779,7 @@
         "sweepStaleSessionMcpConfigs",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
+        "syncClaudeCliSettingsNow",
         "syncMcpServersToClaude",
         "syncMcpServersToClaudeNow",
         "tokenMatches",
@@ -4505,6 +4506,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "InternalMcpHooks",
           "kinds": [
             "read"
           ]
@@ -39550,6 +39558,13 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "normalizeSessionEngineRoute",
           "kinds": [
             "call"
@@ -39572,13 +39587,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "05-claude-engine.js",
-          "symbol": "activeOpenAiProvider",
           "kinds": [
             "call"
           ]

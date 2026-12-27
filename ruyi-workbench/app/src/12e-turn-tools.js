@@ -270,7 +270,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
   }
   async function resumeFromTurn(args) {
     if (!subagentTurnCap || isStewardTurn || delegationPlan || (isProviderPlanMode && !planApproved())) return retryNodeProblem('agent_delegation_disabled', '当前回合不能续跑代理。');
-    const result = await resumeAgentRunByModel({ sessionId: session.id, runId: args.runId, getPermissionMode: effectivePermissionModeNow, origin: { reg, owner: executionOwner } });
+    const result = await resumeAgentRunByModel({ sessionId: session.id, runId: args.runId, getPermissionMode: effectivePermissionModeNow, signal: ctrl?.signal, origin: { reg, owner: executionOwner } });
     if (result.ok) backgroundAgentRunIds.add(args.runId);
     return result.ok ? { ...result, background: true, note: '从断点接着跑;完成后交付信封会自动送达。' } : result;
   }
@@ -303,6 +303,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
     if (problem) return { ok: false, error: problem, startedCount: 0 };
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd, config) : await resolveOrchestrateNodes(args, cwd);
+    if (ctrl?.signal.aborted) return { ok: false, error: 'stopped', startedCount: 0 };
     if (resolved.error) return { ok: false, error: resolved.error, startedCount: 0 };
     const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: args.providerId || args.provider, roles: agentRoles, userChose: resolved.userChose === true || fromDelegation || (!!resolved.followup && !args.providerId && !args.provider) });
     if (plan.error) return { ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 };
@@ -318,6 +319,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
     }
     const refused = await confirmNodeProviders(plan, session, config, subPermMode(), onNestedEvent, ctrl && ctrl.signal, { reg, owner: executionOwner });
     if (refused) return refused;
+    if (ctrl?.signal.aborted) return { ok: false, error: 'stopped', startedCount: 0 };
     const background = args.background === true;
     const modelNotes = [...(plan.notes || []), ...orchestrateModelNotes(resolved.nodes, plan.home || provider)];   // model 不在服务商清单里:只提示,不拒绝
     const runId = makeId('run');
@@ -346,13 +348,13 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
       },
       onRegistered: () => { registered = true; },
     };
-    const failedRun = error => ({ schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, kind: 'orchestrate_agents', background, launchedByModel: background, status: 'failed', createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error, nodes: [] });
+    const failedRun = error => ({ schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, kind: 'orchestrate_agents', background, launchedByModel: background, status: !registered && ctrl?.signal.aborted ? 'stopped' : 'failed', createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error, nodes: [] });
     if (background) {
       backgroundAgentRunIds.add(runId);
       // Initial admission is reserved before the asynchronous launch.
       // 事件只在【本回合】仍是活回合时进父流(关掉的 SSE 不写);run 自己的 progressLog/事件日志与 GET /api/agent-runs 是权威实时面。
       const detachedOnEvent = evt => { if (activeChildren.get(session.id) === reg) onNestedEvent(evt); };
-      void runAgentWorkflow({ ...common, launchedByModel: true, onEvent: detachedOnEvent, ctrl: null, onComplete: run => deliverAgentRunEnvelope(session.id, run) })
+      void runAgentWorkflow({ ...common, launchedByModel: true, admissionSignal: ctrl?.signal, onEvent: detachedOnEvent, ctrl: null, onComplete: run => deliverAgentRunEnvelope(session.id, run) })
         .then(async res => {
           refundAdmission();
           // 启动期被拒(校验失败等)时 run 文件不存在 → 补一份失败 run 并投递失败信封,wait_agents 才不会 not_found。

@@ -7995,7 +7995,7 @@
   ,"error.code.skillNotFound": "The skill “{{id}}” was not found. It may have been deleted already."
   ,"error.code.skillNotYours": "You did not add this skill yourself, so it cannot be deleted here."
   ,"error.code.claudeCompactNative": "Use /compact in a thread with Claude Code, or choose a model for compacting in the settings first."
-  ,"error.code.claudeCompactAfterSummary": "Claude Code has nothing new to compact since the last summary."
+  ,"error.code.claudeCompactAfterSummary": "Send a message to Claude Code before using /compact again."
   ,"error.api.chineseNote": "It did not work. Ruyi has only a Chinese note about it: “{{detail}}”"
   ,"media.newer": "This file has been written again. This is still the earlier version."
   ,"media.loadNewer": "Load the new one"

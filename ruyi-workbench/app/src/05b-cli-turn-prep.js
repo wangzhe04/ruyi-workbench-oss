@@ -35,16 +35,17 @@ function noteAgentAutoCompactFailure(sessionId, used) {
 
 // Called before a command line turn. Only an explicitly selected compaction model compacts here, on the latest measured CLI usage.
 // Without one the program compacts for itself.
-async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent) {
+async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent, signal) {
   try {
     if (!config.compactProviderId) return false;
     const threshold = Number(config.autoCompactThreshold) || 0.85;
     const used = lastSessionContextTokens(session);
     const limit = (await agentConversationContextMeta({ ...config, agentCliType: cliAdapter.id }, session)).contextWindow;
     const armed = limit > 0 ? agentAutoCompactTrigger(session, threshold, limit) : null;
-    if (!(used > 0 && armed && used >= armed.trigger) || agentAutoCompactBackingOff(session.id, used, armed.rearmMargin)) return false;
+    if (signal?.aborted || !(used > 0 && armed && used >= armed.trigger) || agentAutoCompactBackingOff(session.id, used, armed.rearmMargin)) return false;
     onEvent({ type: 'compact', mode: 'external-summary', phase: 'started', trigger: 'auto', beforeTokens: used, contextWindow: limit });
-    const result = await runAgentExternalCompact(session.id, config, 'auto');
+    const result = await runAgentExternalCompact(session.id, config, 'auto', false, signal);
+    if (signal?.aborted) return false;
     if (!result.ok) {
       noteAgentAutoCompactFailure(session.id, used);
       onEvent({ type: 'compact', mode: 'external-summary', phase: 'failed', error: result.error });

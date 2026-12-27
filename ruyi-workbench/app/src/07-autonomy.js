@@ -2327,10 +2327,10 @@ function looksLikePlan(text) {
 // requestNativePermission but on the plan channel. Resolves { decision:'approve'|'reject', note? }. The
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
-function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, signal) {
+function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, { signal } = {}) {
   return new Promise(resolve => {
     if (signal?.aborted) return resolve({ decision: 'reject' });
-    const cancel = () => clearPendingPlans(sessionId, 'turn stopped');
+    const cancel = () => clearPendingPlans(sessionId, 'turn stopped', planId);
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
     registerIntervention(sessionId, 'plan', planId, { planSummary: String(markdown || '').slice(0, 500) });

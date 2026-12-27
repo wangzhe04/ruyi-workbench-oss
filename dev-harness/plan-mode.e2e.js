@@ -170,6 +170,19 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const savedPlan2 = saved2.session.messages.flatMap(m => Array.isArray(m.segments) ? m.segments : []).find(s => s.type === 'plan');
     ok(savedPlan2 && savedPlan2.status === 'rejected' && savedPlan2.note === '先别改', '(b) rejected plan state and note survive static session reload');
 
+    const stopId = (await postJson(WB_PORT, '/api/sessions', { title: 'stop plan', cwd: HOME }, hdr)).body.session.id;
+    let stopping, stoppedPlan;
+    const stoppedEvents = await streamChatLive(WB_PORT, { sessionId: stopId, message: '改配置', cwd: HOME }, evt => {
+      if (evt.type !== 'plan' || stopping) return;
+      stoppedPlan = evt.planId;
+      stopping = getJson(WB_PORT, '/api/sessions/' + stopId, hdr).then(({ execution }) =>
+        postJson(WB_PORT, '/api/stop', { sessionId: stopId, expectedExecution: execution }, hdr));
+    });
+    ok((await stopping)?.body?.stopped, 'Stop accepted while plan is open');
+    ok(stoppedEvents.filter(e => e.type === 'plan_decision' && e.decision === 'reject').length === 1, 'one rejection on Stop');
+    const late = await postJson(WB_PORT, '/api/plan/decision', { sessionId: stopId, planId: stoppedPlan, decision: 'approve' }, hdr);
+    ok(!late.body?.ok && !stoppedEvents.some(e => e.type === 'tool_use') && !fs.existsSync(yTxt), 'late approval cannot restart the stopped plan');
+
     // ── (d) FAKE_PLAN_FIRST OFF → first assistant msg jumps straight to a tool_call (no PLAN:) → v0.9 F5:
     // the plan-phase guard now REFUSES the whole first tool batch («请先提交 PLAN:») instead of letting it slip
     // to the legacy per-tool gate. Same security outcome (z.txt absent) but a clearer refusal that nudges the
