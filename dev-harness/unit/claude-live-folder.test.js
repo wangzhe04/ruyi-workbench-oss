@@ -28,4 +28,19 @@ test('a running Claude turn and helper pick up Read and Write revocation', async
     const wanted = await helper.wanted();
     for (const rule of expected) assert.ok(wanted.off.includes(rule), rule);
   }
+  // The person takes the folder out of the workspace list while the turn runs. What was switched off when the turn began stays off
+  // for this turn: a row that is gone gives nothing back. Only a row of the same folder that is there and on opens it again.
+  S.LiveRightsHooks.readConfig = async () => ({ ...config, allowCommandTools: true, workspaces: [] });
+  const began = { ...config, workspaces: [{ path: other, write: false }] }, started = S.SecondFolder.forClaude(session, began);
+  assert.deepEqual(started.dirs, [other]);
+  assert.equal(started.deny.length, 1);
+  assert.deepEqual(S.SecondFolder.forClaude(session, await S.configAtCall(began, session), started.dirs).deny, started.deny);
+  const removedHelper = S.claudeHelperRights({ config: began, parentSession: session, given: 'default', tier: 'read', second: started });
+  for (const rule of started.deny) assert.ok((await removedHelper.wanted()).off.includes(rule), rule);
+  // Reading off: the folder is not handed to the CLI at all, and taking the row away does not hand it over either.
+  const unread = { ...config, workspaces: [{ path: other, read: false }] };
+  assert.deepEqual(S.SecondFolder.forClaude(session, await S.configAtCall(unread, session), []).dirs, []);
+  // The person switches the same folder on again: the row that is there decides.
+  S.LiveRightsHooks.readConfig = async () => ({ ...config, workspaces: [{ path: other, write: true }] });
+  assert.deepEqual(S.SecondFolder.forClaude(session, await S.configAtCall(began, session), second.dirs).deny, []);
 });

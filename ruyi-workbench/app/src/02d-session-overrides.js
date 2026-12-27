@@ -91,12 +91,18 @@ function configWithModeNow(sessionId, config, basis = config.permissionModeBasis
   return mode === config.permissionMode ? config : { ...config, permissionMode: mode };
 }
 // 一次工具调用之前:「允许执行命令」「允许桌面控制」和「始终允许」的此刻值。开头就关着的仍算关着(工具本来就没给模型)。
+// 工作区权限同一条:开头关着的文件夹这一回合一直关着 —— 此刻的设置里已经没有那一行(人把它从工作区表里删了)不把开关还回来,
+// 删一行工作区不是「在这里可以改」;只有还留着、而且开着的那一行才算人把它打开。此刻的设置里没有这张表就照开头的那张。
 async function configAtCall(config, session = null) {
   if (session) applySessionDesktopToolsOverride(session);
   const now = await LiveRightsHooks.readConfig().catch(() => null);
   if (!now) return config;
   const on = key => config[key] !== false && now[key] !== false;
-  return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules, workspaces: now.workspaces ?? config.workspaces };
+  const rowKey = row => { const p = row && typeof row.path === 'string' ? row.path.trim() : ''; return p ? (process.platform === 'win32' ? p.replace(/\//g, '\\').toLowerCase() : p).replace(/[\\/]+$/, '') : ''; };
+  const live = Array.isArray(now.workspaces) ? now.workspaces : null, open = live ? new Set(live.map(rowKey).filter(Boolean)) : new Set();
+  const kept = live ? (Array.isArray(config.workspaces) ? config.workspaces : []).filter(row => rowKey(row) && [row.read, row.write, row.execute].includes(false) && !open.has(rowKey(row))) : [];
+  return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules,
+    workspaces: live ? [...live, ...kept] : (now.workspaces ?? config.workspaces) };
 }
 
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──

@@ -75,11 +75,14 @@ test('native compact with a pending external summary stops before turn admission
   const scope = { normalizeSessionEngineRoute: () => null, sessionModelRefusal: () => null,
     configForSessionEngineRoute: config => config, modelChoiceOf: config => config.provider || 'claude-cli', settle() {} };
   const admit = Function(...Object.keys(scope), admission + '; return admit')(...Object.values(scope));
-  const check = (message, summary, provider = null) => admit({ session: { agentRecoverySummary: summary }, body: { message }, config: { provider } });
+  const check = (message, summary, provider = null, native = null) => admit({ session: { agentRecoverySummary: summary, claudeSessionId: native }, body: { message }, config: { provider } });
   await assert.rejects(check('/compact', 'HISTORY'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
   await check('/compact', '');
   await check('/compact', 'HISTORY', {});
   await check('/help', 'HISTORY');
+  // A message went to Claude Code since the summary and its CLI bound a native session, though the turn was stopped or failed:
+  // that session begins with the summary, so the native /compact has something to compact.
+  await check('/compact', 'HISTORY', null, 'native-session');
 });
 
 test('Stop during automatic compaction reaches the summary request without arming failure backoff', async () => {

@@ -56,7 +56,9 @@ const ModelChoice = (() => {
   async function admit({ session, config, body = {}, source }) {
     const target = normalizeSessionEngineRoute(body.engineRoute) ? { engineRoute: body.engineRoute } : session;
     const refusal = sessionModelRefusal(config, target);
-    if (!refusal && session?.agentRecoverySummary && /^\/compact(?:\s|$)/.test(String(body.message || '').trim()) && modelChoiceOf(configForSessionEngineRoute(config, target)) === 'claude-cli') {
+    // A pending summary is no reason against the native /compact once the CLI has bound a native session for this thread (init):
+    // that transcript begins with the summary, so there is something to compact. The summary itself stands until a turn gets through.
+    if (!refusal && session?.agentRecoverySummary && !session?.claudeSessionId && /^\/compact(?:\s|$)/.test(String(body.message || '').trim()) && modelChoiceOf(configForSessionEngineRoute(config, target)) === 'claude-cli') {
       throw Object.assign(new Error('Send a message to Claude Code before using /compact again.'), { apiCode: 'claude.compact_after_summary', statusCode: 409 });
     }
     if (!refusal) { if (session) settle(session.id, 'answered', 'user'); return; }
