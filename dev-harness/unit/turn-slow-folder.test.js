@@ -1,19 +1,31 @@
 'use strict';
-// Full provider turn, with an in-process model and a local directory standing in for a disconnected drive.
+// The working folder of a thread lies on a drive that does not answer (a share that is gone), or not yet (a disk that sleeps, a NAS). Whole provider turns with
+// a model in this process; the drive is a local folder whose file calls hang. The limits are made short (FOLDER_WAIT_MS), the real ones have a line of their own.
 require('../lib/self-isolate-home');
-const { test, after } = require('node:test');
+const { test, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { loadServerInternals } = require('../lib/server-internals');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-slow-folder-'));
-const cwd = path.join(root, 'away');
-fs.mkdirSync(cwd);
 process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.WCW_TEST_NO_NET_ANCHORS = '1';
-const app = loadServerInternals(['createSession', 'runSessionTurn', 'loadSession', 'flushWorkbenchLogs'], { withEval: true });
+const app = loadServerInternals(['createSession', 'runSessionTurn', 'loadSession', 'saveSession', 'flushWorkbenchLogs', 'folderAnswers', 'foldersAsked', 'folderSilent', 'FOLDER_WAIT_MS', 'prepareTurnFolder',
+  'captureTurnFolders', 'saveMemory', 'ThreadWorkspace', 'StewardHooks', 'turnSettlers', 'readConfig'], { withEval: true });
+const limits = { ...app.FOLDER_WAIT_MS };
+const short = { first: 200, again: 60 }, wait = ms => Object.assign(app.FOLDER_WAIT_MS, short, ms);
+wait();
 after(async () => { await app.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+const put = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); };
+let count = 0;
+const folder = () => {
+  const cwd = path.join(root, 'away' + ++count);
+  put(path.join(cwd, 'CLAUDE.md'), 'FOLDER-NOTES');
+  put(path.join(cwd, '.ruyi', 'skills', 'house', 'SKILL.md'), '---\nname: house\ndescription: HOUSE-SKILL\n---\nBODY-OF-HOUSE\n');
+  put(path.join(cwd, '.ruyi', 'agents.json'), JSON.stringify({ roles: [{ id: 'mason', label: 'Mason', description: 'MASON-ROLE', prompt: 'x' }] }));
+  return cwd;
+};
 fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({
-  configSchema: 13, defaultWorkspace: cwd, locale: 'en-US', stewardEnabledV1: true, stewardThreadBriefV1: false,
+  configSchema: 13, defaultWorkspace: folder(), locale: 'en-US', toolLoadingMode: 'full', stewardEnabledV1: true, stewardThreadBriefV1: false,
   autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false }, searchBackend: { type: 'none' },
   activeProvider: 'fixture', providers: [{ id: 'fixture', type: 'openai-compat', label: 'Fixture', model: 'fixture', baseUrl: 'http://127.0.0.1:1' }],
 }));
@@ -22,46 +34,118 @@ app.__eval(`
   collectBridgedToolsForTurn = async () => ({ tools: [], route: new Map() });
   providerFetch = async () => { throw Error('unexpected request'); };
   openAiStreamOnce = async ({ onEvent, body }) => {
-    module.exports.lastBody = JSON.stringify(body);
+    module.exports.bodies = (module.exports.bodies || []).concat(JSON.stringify(body));
     onEvent({ type: 'assistant_delta', text: 'First answer' });
     return { text: 'First answer', toolCalls: [], finishReason: 'stop' };
   };`);
+const lastBody = () => app.__eval('module.exports.bodies.at(-1)');
 
-test('a disconnected working folder costs one timeout and one line, then the model answers', async t => {
-  const session = await app.createSession({ title: 'Slow folder', cwd });
-  fs.writeFileSync(path.join(cwd, 'CLAUDE.md'), 'FOLDER-NOTES-RETURNED');
-  const below = at => String(at) === cwd || String(at).startsWith(cwd + path.sep);
-  const sync = [], pending = [], events = [];
-  const native = fs.realpathSync.native;
-  t.mock.method(fs.realpathSync, 'native', (at, ...args) => {
-    if (below(at)) sync.push(at);
-    return native(at, ...args);
-  });
-  for (const name of ['realpath', 'stat', 'lstat', 'readdir', 'readFile']) {
-    const read = fs.promises[name];
-    t.mock.method(fs.promises, name, (at, ...args) => {
-      if (!below(at)) return read(at, ...args);
-      pending.push([name, path.relative(cwd, at)]);
-      return new Promise(() => {});
+// The drive: every asynchronous call below cwd waits until wake() or fail(). A synchronous one would hold up the whole program: it is only written down.
+let drive = null;
+function away(cwd) {
+  const below = at => typeof at === 'string' && (at === cwd || at.startsWith(cwd + path.sep));
+  const real = [], waiting = new Set(), seen = { open: [], most: 0, sync: [] };
+  const replace = (on, name, make) => { const was = on[name]; on[name] = Object.assign(make(was), was); real.push(() => { on[name] = was; }); };
+  for (const name of ['realpath', 'stat', 'lstat', 'readdir', 'readFile', 'access', 'open']) replace(fs.promises, name, was => (at, ...args) => {
+    if (!below(at) || !drive) return was(at, ...args);
+    seen.open.push([name, path.relative(cwd, at)]);
+    return new Promise((resolve, reject) => {
+      const row = { go: () => was(at, ...args).then(resolve, reject), fail: () => reject(Object.assign(Error('gone'), { code: 'ENOENT' })) };
+      waiting.add(row); seen.most = Math.max(seen.most, waiting.size);
     });
-  }
-  const turn = () => app.runSessionTurn({ sessionId: session.id, message: 'Hello', onEvent: event => events.push(event) });
-  let timer;
-  try {
-    await Promise.race([turn(), new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error('Still waiting for ' + JSON.stringify(pending))), 10000);
-    })]);
-  } finally { clearTimeout(timer); }
-  const text = events.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
-  assert.match(text, /First answer/, JSON.stringify(events.filter(e => e.type === 'error')));
-  assert.equal(text.split('\n').filter(line => /folder.*(respond|answer)/i.test(line)).length, 1, text);
-  assert.deepEqual(sync, []);
-  assert.ok(pending.length > 0 && pending.length < 4, 'leave room in the filesystem pool');
-  assert.equal((await app.loadSession(session.id)).cwd, cwd);
-  assert.doesNotMatch(app.__eval('module.exports.lastBody'), /FOLDER-NOTES-RETURNED/);
-  t.mock.restoreAll();
-  events.length = 0;
-  await turn();
-  assert.match(app.__eval('module.exports.lastBody'), /FOLDER-NOTES-RETURNED/);
-  assert.ok(!events.some(e => e.type === 'assistant_delta' && /folder.*respond/i.test(e.text)));
+  });
+  for (const name of ['statSync', 'lstatSync', 'existsSync', 'readFileSync', 'readdirSync', 'realpathSync']) replace(fs, name, was => (at, ...args) => { if (below(at) && drive) seen.sync.push([name, at]); return was(at, ...args); });
+  replace(fs.realpathSync, 'native', was => (at, ...args) => { if (below(at) && drive) seen.sync.push(['native', at]); return was(at, ...args); });
+  const end = how => { drive = null; for (const row of waiting) row[how](); waiting.clear(); for (const back of real.reverse()) back(); real.length = 0; };
+  return drive = { seen, wake: () => end('go'), fail: () => end('fail') };
+}
+afterEach(() => { drive?.wake(); wait(); });
+const answered = async () => { while (app.foldersAsked.size) await new Promise(resolve => setTimeout(resolve, 5)); };
+async function thread(more = {}) {
+  const cwd = folder(), session = await app.createSession({ title: 'Slow folder', cwd });
+  if (Object.keys(more).length) await app.saveSession(Object.assign(await app.loadSession(session.id), more));
+  return { cwd, id: session.id, async turn(message = 'Hello') {
+    const events = [], result = await app.runSessionTurn({ sessionId: session.id, message, onEvent: event => events.push(event) });
+    const text = events.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
+    return { events, result, text, lines: text.split('\n').filter(line => /working folder does not answer/.test(line)).length, body: app.__eval('(module.exports.bodies || []).length') ? lastBody() : '' };
+  } };
+}
+const whole = body => ['FOLDER-NOTES', 'HOUSE-SKILL', 'MASON-ROLE'].filter(word => body.includes(word));
+
+test('a drive that is gone: one short wait, one line, the model knows what it was not told, and what is the person\'s own is still there', async () => {
+  const t = await thread({ skills: [{ id: 'house', source: 'project' }] });
+  assert.equal((await app.saveMemory({ scope: 'global', id: 'tea', name: 'tea', description: 'Hello: the person drinks TEA-NOT-COFFEE', body: 'TEA-NOT-COFFEE' }, t.cwd)).ok, true);
+  const gone = away(t.cwd), first = await t.turn();
+  assert.match(first.text, /First answer/, JSON.stringify(first.events.filter(e => e.type === 'error')));
+  assert.equal(first.lines, 1, first.text);
+  assert.deepEqual(whole(first.body), []);
+  assert.match(first.body, /did not answer when this turn began[^\]]+file_read before you change/);
+  assert.match(first.body, /TEA-NOT-COFFEE/, 'the notes of the person lie elsewhere');
+  assert.ok(!first.events.some(e => e.type === 'stderr' && /house/.test(e.text)), 'a skill nobody looked for is not reported as missing');
+  assert.deepEqual(gone.seen.sync, []);
+  assert.ok(gone.seen.most <= 2, 'Node has four hands for all files of the program: ' + JSON.stringify(gone.seen.open));
+  // The question is still open: the next turn neither waits nor asks.
+  wait({ first: 60000, again: 60000 });
+  const asked = gone.seen.open.length, began = Date.now(), second = await t.turn();
+  assert.equal(second.lines, 1); assert.equal(gone.seen.open.length, asked); assert.ok(Date.now() - began < 50000);
+  // It fails at last, as a share does after 21 seconds. That is no answer: the folder counts as silent, and is asked again with the short limit.
+  wait(); gone.fail(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.folderSilent(t.cwd), true);
+  assert.equal((await app.loadSession(t.id)).cwd, t.cwd);
+  // The drive is back.
+  const third = await t.turn();
+  assert.equal(third.lines, 0); assert.deepEqual(whole(third.body), ['FOLDER-NOTES', 'HOUSE-SKILL', 'MASON-ROLE']);
+  assert.equal(app.foldersAsked.size, 0);
+});
+
+test('a disk that sleeps is waited for: its rules are there, and nothing is said', async () => {
+  assert.ok(limits.first > 10000 && limits.again === 2000, 'a disk needs 5 to 10 seconds');
+  const t = await thread(), asleep = away(t.cwd);
+  wait({ first: 60000 }); setTimeout(asleep.wake, 300);
+  const turn = await t.turn();
+  assert.equal(turn.lines, 0); assert.deepEqual(whole(turn.body), ['FOLDER-NOTES', 'MASON-ROLE']); assert.doesNotMatch(turn.body, /did not answer when this turn began/);
+});
+
+test('the turn looks again when it begins: a folder that came back while it waited for its place is read', async () => {
+  const t = await thread(), gone = away(t.cwd), acquire = app.StewardHooks.acquireTurnSlot;
+  app.StewardHooks.acquireTurnSlot = async input => { assert.equal(app.folderSilent(t.cwd), true); gone.wake(); await answered(); return acquire(input); };
+  try { const turn = await t.turn(); assert.equal(turn.lines, 0); assert.deepEqual(whole(turn.body), ['FOLDER-NOTES', 'MASON-ROLE']); }
+  finally { app.StewardHooks.acquireTurnSlot = acquire; }
+});
+
+test('who stops the turn does not wait for the folder', async () => {
+  const t = await thread(); away(t.cwd);
+  wait({ first: 60000 });
+  const began = Date.now(), running = t.turn();
+  while (!drive.seen.open.length) await new Promise(resolve => setTimeout(resolve, 5));
+  app.turnSettlers.get(t.id).cancel('stopped');
+  const turn = await running;
+  assert.ok(Date.now() - began < 50000); assert.equal(turn.result.stopped, true); assert.ok(turn.events.some(e => e.type === 'process' && e.state === 'stopped')); assert.equal(turn.text, '');
+  assert.equal(app.folderSilent(t.cwd), false, 'nobody has waited long enough to say so');
+});
+
+test('a folder that is not there, or answers with an error at once, is not a silent one', async () => {
+  const missing = path.join(root, 'never-made');
+  assert.equal(await app.folderAnswers(missing), true); assert.equal(app.foldersAsked.size, 0);
+});
+
+test('two threads that begin at once ask the folder once', async () => {
+  const cwd = folder(), asleep = away(cwd), both = [app.folderAnswers(cwd), app.folderAnswers(cwd)];
+  assert.equal(asleep.seen.open.length, 1); asleep.wake();
+  assert.deepEqual(await Promise.all(both), [true, true]); assert.equal(app.foldersAsked.size, 0);
+});
+
+test('the steward reads nothing in the folder, so he says nothing; an undo knows that nothing was recorded; news of other threads wait', async () => {
+  const t = await thread(), config = await app.readConfig(), session = await app.loadSession(t.id), other = { id: 'sess_other', cwd: t.cwd, createdAt: 'x' };
+  for (const head of [session, other]) assert.equal(await app.ThreadWorkspace.hear(head, t.cwd), null);
+  app.ThreadWorkspace.noteFiles('sess_other', [{ file: path.join(fs.realpathSync.native(t.cwd), 'news.js'), op: 'modify' }]);
+  const gone = away(t.cwd);
+  assert.equal((await app.prepareTurnFolder(session, t.cwd, config)).silent, true);
+  assert.deepEqual(await app.prepareTurnFolder({ ...session, kind: 'steward' }, t.cwd, config).then(row => [row.projectDir, row.silent]), ['', false]);
+  const asked = gone.seen.open.length;
+  assert.equal((await app.captureTurnFolders(session, t.cwd, config)).kind, 'budget');
+  assert.equal(gone.seen.open.length, asked, 'and it is not asked for that');
+  assert.equal((await t.turn()).lines, 1);
+  gone.wake(); await answered();
+  assert.match((await t.turn()).body, /news\.js/);
 });

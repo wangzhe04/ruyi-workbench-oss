@@ -455,7 +455,10 @@ const PROMPT_ZH = {
   planMode: '当前为计划模式。提交计划前可调用只读工具调查代码、配置、测试和现状，也可向用户澄清关键问题；不得调用修改、执行或委派类工具，也不要调用 todo_write（任务清单等计划获批后再建；计划阶段含它的整批调用会被拒绝，同批的只读调查也不会执行——前面「多步操作先 todo_write」的守则在计划阶段暂不适用）。调查充分后输出唯一一份可直接执行且无未决选项的最终计划：以 `PLAN:` 开头，用 markdown 简洁列出目标与范围、相关文件/组件、选定方案与关键契约、风险/兼容性、验证方式。若仍有会实质改变方案的问题，先提问，不要提交半成品计划。提交最终计划后停止；工作台负责请求批准，不要再单独询问计划是否可行。',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\n用户已批准上述计划。现在立即按计划开始执行，不要再次只输出计划或继续等待批准。${note ? `\n用户补充意见：${note}` : ''}\n</workbench-plan-approved>`,
   // 61-A3:provider 引擎每条 user 消息落历史时带的本地时间(参数由 00-boot localTurnTimeParts 给;weekday 0 = 周日)。
-  slowFolder: '工作文件夹没有响应，这一轮先不读取里面的项目资料。',
+  slowFolder: {
+    person: '[工作文件夹没有响应，可能是硬盘在睡，也可能是网络盘没连上。这一轮先不带里面的项目说明、技能和角色]\n\n',
+    model: '[工作文件夹在这一轮开始时没有响应：里面的 CLAUDE.md、AGENTS.md、技能和角色都还没有读。它恢复以后，先用 file_read 读项目说明，再改里面的文件。]',
+  },
   sharedFolder: ({ others }) => `[此刻还有 ${others} 个聊天在同一个文件夹里工作。不是你做的改动可能是它们做的:保留,不要还原。改文件前先重新读,用 file_edit 只改你要改的那几行,不要整份覆写。]`,
   turnTime: ({ stamp, weekday, offset }) => `[本条消息发送于 ${stamp} 周${'日一二三四五六'.charAt(weekday)}(本地时间 ${offset})]`,
   // C4(61 号文):用户在界面撤销了文件改动后,下一个 provider 回合的 user 消息末尾追加的一行(09 runOpenAiTurn 在 turnTime 之后)。
@@ -771,7 +774,10 @@ const PROMPT_EN = {
 
   planMode: 'Currently in plan mode. Before submitting the plan, you may use read-only tools to inspect code, configuration, tests, and current state, and may ask the user a material clarifying question; do not call modifying, execution, or delegation tools, and do not call todo_write either (create the task list after the plan is approved; during planning a batch containing it is refused as a whole, and the read-only calls in the same batch are not run - the "todo_write first for multi-step work" rule does not apply while planning). Once the investigation is sufficient, output one final plan that is directly executable and has no unresolved options: start with `PLAN:` and concisely cover the goal and scope, relevant files/components, selected approach and key contracts, risk/compatibility, and verification. If a question would materially change the approach, ask it before submitting an incomplete plan. Stop after the final plan; the workbench requests approval, so do not separately ask whether the plan is acceptable.',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\nThe user approved the plan above. Start executing it now; do not output only another plan or keep waiting for approval.${note ? `\nAdditional user instruction: ${note}` : ''}\n</workbench-plan-approved>`,
-  slowFolder: 'The working folder did not respond. Continuing this turn without its project files.',
+  slowFolder: {
+    person: '[The working folder does not answer. Its disk may be asleep, or the network drive is not connected. This turn goes on without its project notes, skills and roles.]\n\n',
+    model: '[The working folder did not answer when this turn began: its CLAUDE.md, AGENTS.md, skills and roles have not been read. Once it answers, read its notes with file_read before you change anything in it.]',
+  },
   sharedFolder: ({ others }) => `[${others} other chat(s) are working in this folder right now. A change you did not make may be theirs: keep it, do not restore it. Read a file again before you change it, and use file_edit on the lines you need instead of writing the whole file.]`,
   turnTime: ({ stamp, weekday, offset }) => `[Message sent ${stamp} ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday] || ''} (local time, ${offset})]`,
   revertNotice: ({ turns }) => {

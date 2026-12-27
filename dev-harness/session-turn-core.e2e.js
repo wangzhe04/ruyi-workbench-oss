@@ -280,18 +280,6 @@ function ledgerRows(home) {
     });
     ok(routedRet.ok === true, '⑨ 显式 engineRoute 的回合跑通');
     ok(JSON.stringify(typeRuns(routedEvents)) === JSON.stringify(coreRuns), '⑨ 显式路由与推断路由的事件序列相同');
-
-    // The drive is gone. Keep all paths local and hang only its realpath operation.
-    const away = path.join(HOME_CORE, 'away'), events = [], real = fs.promises.realpath;
-    fs.mkdirSync(away, { recursive: true });
-    fs.promises.realpath = (at, ...args) => at === away ? new Promise(() => {}) : real(at, ...args);
-    try {
-      const turn = await api.runSessionTurn({ message: MESSAGE, cwd: away, onEvent: e => events.push(e),
-        engineRoute: { engine: 'openai', providerId: 'fake', model: 'fake-model' } });
-      const lines = events.filter(e => e.type === 'assistant_delta').map(e => e.text).join('').split('\n');
-      ok(turn.ok && lines.filter(line => line.includes('工作文件夹没有响应')).length === 1 && lines.some(line => line.trim() && !line.includes('工作文件夹没有响应')),
-        '⑩ 线程自己的文件夹不响应时提示一行，模型仍然回答');
-    } finally { fs.promises.realpath = real; }
   } catch (e) {
     fail++; console.log('FAIL 未捕获异常: ' + (e && e.stack || e));
   } finally {

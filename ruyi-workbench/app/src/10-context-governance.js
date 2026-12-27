@@ -5255,7 +5255,8 @@ async function runSessionTurn(input) {
     } else {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
-    const { provider, slowCwd } = await providerTurnFolder(body.cwd || session.cwd, config);
+    // Before the arbiter and the attribution, which look where the folder leads and hold up the whole program meanwhile.
+    const provider = activeOpenAiProvider(config); if (provider) await folderAnswers(normalizeCwd(body.cwd || session.cwd, config.defaultWorkspace), executionAbort.signal);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
@@ -5265,7 +5266,7 @@ async function runSessionTurn(input) {
         // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
         // turns and thread relay admission retain the exclusive arbiter path.
         toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
-        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, slowCwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
+        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
@@ -5274,7 +5275,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
-    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program', slowCwd));   // only now: who merely waits shares nothing
+    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
@@ -5300,7 +5301,7 @@ async function runSessionTurn(input) {
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ session, slowCwd, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
           else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }

@@ -6157,11 +6157,13 @@ function workspaceRootsShared(a, b) {
   for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
   return true;
 }
-function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false, slowCwd = '') {
+// A mapped drive looks like a disk of this computer. One that was silent when its folder was last asked (06g folderAnswers) is not asked here either.
+const foldersAsked = new Map(), folderSilent = at => !!foldersAsked.get(at)?.silent;   // folder -> { open, late, silent, answer }
+function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root = workspaceBaselinePathKey(cwd);
   // Another computer is not asked where a link on it leads: one that does not answer would hold up everything, 21 seconds each time. It counts as written.
-  if (cwd !== slowCwd && !isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
+  if (!isNetworkPlace(cwd) && !folderSilent(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
   const owner = { sessionId, root, unseen, call: unseen === 'command' || unseen === 'background', second, shared: false, theirs: new Set(), known: [], began: Date.now() };
   for (const other of workspaceAttributionOwners) {
     if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
@@ -6174,10 +6176,10 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
 // A turn or a helper that begins, in its own folder and in the second one of its thread (03ab). Claude Code writes unseen in both: whoever works there
 // shares it for that time. A second folder that is only for reading holds the file tools of Claude Code, but no command: a row of its own there tells whoever
 // works in it of the commands (06g holdResources).
-function worksInFolders(session, cwd, config, unseen, slowCwd) {
+function worksInFolders(session, cwd, config, unseen) {
   const more = SecondFolderHooks.root?.(session, config, !!unseen);
   if (unseen) for (const row of secondRows(session.id)) row.wrote = true;   // a helper of a turn that is under way
-  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen, false, slowCwd), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
+  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
   return () => { for (const done of over) done(); };
 }
 function turnRows(sessionId, second = false) { return [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call && owner.second === second); }
@@ -6399,6 +6401,7 @@ async function captureTurnFolders(session, cwd, config) {
   const more = SecondFolderHooks.root?.(session, config, true), known = more && secondRows(session.id, workspaceBaselinePathKey(more)).length > 0;   // otherwise nobody watched who else works there
   const inTime = async dir => {
     const startedAt = Date.now(), budgetMs = workspaceBaselineBudgetMs(), none = () => workspaceBaselineBudgetOnly(path.resolve(String(dir)), budgetMs, startedAt);
+    if (folderSilent(dir)) return none();
     let timer;
     const late = new Promise(resolve => { timer = setTimeout(() => resolve(none()), budgetMs + 500); });   // a listing that is just ending still counts
     try { return await Promise.race([captureWorkspaceTurnBaseline(dir), late]); } finally { clearTimeout(timer); }

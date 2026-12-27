@@ -25,7 +25,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
   // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
-  const memoryPreflight = isStewardTurn || !projectDir
+  const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
     : await resolveMemoryPreflight(session, workingDir, promptTaskContext,
       (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },

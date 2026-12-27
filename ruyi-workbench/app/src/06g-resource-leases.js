@@ -610,9 +610,31 @@ function releaseResourceLease(token) {
 // one now must read it again before replacing it.
 const readStamp = file => answerInTime(fsp.stat(file, { bigint: true }).then(s => [s.size, s.mtimeNs, s.ino].join(':'), error => error.code || 'unreadable'), '');
 // A share that does not answer: after two seconds it is `unknown`.
-async function answerInTime(asked, unknown) {
-  let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, unknown); });
+async function answerInTime(asked, unknown, ms = 2000) {
+  let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, ms, unknown); });
   try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+// Does the folder of a turn answer? Without it the model works without the rules of the project, and a disk that sleeps, here or in a NAS, needs 5 to 10
+// seconds: so the first question waits longer than that. A folder that was silent the last time gets two seconds. While that question is still open nobody
+// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 21 seconds,
+// so an error that comes late is no answer. signal: whoever stops the turn does not wait either.
+const FOLDER_WAIT_MS = { first: 12000, again: 2000 };
+async function folderAnswers(dir, signal) {
+  let asked = foldersAsked.get(dir);
+  if (signal?.aborted || asked?.open && asked.late) return false;
+  if (!asked?.open) {
+    const began = Date.now(), now = { open: true, late: false, silent: !!asked };
+    now.answer = fsp.realpath(dir).then(() => true, () => Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+      Object.assign(now, { open: false, silent: !ok });
+      if (ok) foldersAsked.delete(dir);
+      return ok;
+    });
+    foldersAsked.set(dir, asked = now);
+  }
+  const stopped = new Promise(resolve => signal?.addEventListener('abort', resolve, { once: true }));
+  const ok = await Promise.race([answerInTime(asked.answer, 'late', asked.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first), stopped]);
+  if (ok === 'late') asked.late = asked.silent = true;
+  return ok === true;
 }
 // What a thread (or one of its helpers: ctx.fileReader) saw when it last read or wrote a file with the native tools. Receipts only know
 // writes of these tools; an editor leaves none, and a whole-file write from an old read would take away what was saved in between.

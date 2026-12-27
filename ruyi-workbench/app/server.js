@@ -20533,11 +20533,13 @@ function workspaceRootsShared(a, b) {
   for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
   return true;
 }
-function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false, slowCwd = '') {
+// A mapped drive looks like a disk of this computer. One that was silent when its folder was last asked (06g folderAnswers) is not asked here either.
+const foldersAsked = new Map(), folderSilent = at => !!foldersAsked.get(at)?.silent;   // folder -> { open, late, silent, answer }
+function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
   let root = workspaceBaselinePathKey(cwd);
   // Another computer is not asked where a link on it leads: one that does not answer would hold up everything, 21 seconds each time. It counts as written.
-  if (cwd !== slowCwd && !isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
+  if (!isNetworkPlace(cwd) && !folderSilent(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
   const owner = { sessionId, root, unseen, call: unseen === 'command' || unseen === 'background', second, shared: false, theirs: new Set(), known: [], began: Date.now() };
   for (const other of workspaceAttributionOwners) {
     if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
@@ -20550,10 +20552,10 @@ function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace,
 // A turn or a helper that begins, in its own folder and in the second one of its thread (03ab). Claude Code writes unseen in both: whoever works there
 // shares it for that time. A second folder that is only for reading holds the file tools of Claude Code, but no command: a row of its own there tells whoever
 // works in it of the commands (06g holdResources).
-function worksInFolders(session, cwd, config, unseen, slowCwd) {
+function worksInFolders(session, cwd, config, unseen) {
   const more = SecondFolderHooks.root?.(session, config, !!unseen);
   if (unseen) for (const row of secondRows(session.id)) row.wrote = true;   // a helper of a turn that is under way
-  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen, false, slowCwd), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
+  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
   return () => { for (const done of over) done(); };
 }
 function turnRows(sessionId, second = false) { return [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call && owner.second === second); }
@@ -20775,6 +20777,7 @@ async function captureTurnFolders(session, cwd, config) {
   const more = SecondFolderHooks.root?.(session, config, true), known = more && secondRows(session.id, workspaceBaselinePathKey(more)).length > 0;   // otherwise nobody watched who else works there
   const inTime = async dir => {
     const startedAt = Date.now(), budgetMs = workspaceBaselineBudgetMs(), none = () => workspaceBaselineBudgetOnly(path.resolve(String(dir)), budgetMs, startedAt);
+    if (folderSilent(dir)) return none();
     let timer;
     const late = new Promise(resolve => { timer = setTimeout(() => resolve(none()), budgetMs + 500); });   // a listing that is just ending still counts
     try { return await Promise.race([captureWorkspaceTurnBaseline(dir), late]); } finally { clearTimeout(timer); }
@@ -53076,9 +53079,6 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
-function playbookToolWords(config) {
-  return getPromptPack(config?.locale).playbookTool;
-}
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
@@ -53100,7 +53100,7 @@ function evalPlaybookAvailability(pb, caps) {
       fact(p === null ? false : (p && typeof p === 'object' ? p.vision : undefined), 'needs_config');
     }
   }
-  const reason = playbookToolWords().reason[missingCaps[0]] || '';
+  const reason = PROMPT_ZH.playbookTool.reason[missingCaps[0]] || '';   // always these words: the page finds its own text by them. The tools say it in the person's language
   return { available: !reason, unavailableReason: reason, missingCaps, status: PLAYBOOK_STATUS_RANK[rank] };
 }
 
@@ -54997,7 +54997,10 @@ const PROMPT_ZH = {
   planMode: '当前为计划模式。提交计划前可调用只读工具调查代码、配置、测试和现状，也可向用户澄清关键问题；不得调用修改、执行或委派类工具，也不要调用 todo_write（任务清单等计划获批后再建；计划阶段含它的整批调用会被拒绝，同批的只读调查也不会执行——前面「多步操作先 todo_write」的守则在计划阶段暂不适用）。调查充分后输出唯一一份可直接执行且无未决选项的最终计划：以 `PLAN:` 开头，用 markdown 简洁列出目标与范围、相关文件/组件、选定方案与关键契约、风险/兼容性、验证方式。若仍有会实质改变方案的问题，先提问，不要提交半成品计划。提交最终计划后停止；工作台负责请求批准，不要再单独询问计划是否可行。',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\n用户已批准上述计划。现在立即按计划开始执行，不要再次只输出计划或继续等待批准。${note ? `\n用户补充意见：${note}` : ''}\n</workbench-plan-approved>`,
   // 61-A3:provider 引擎每条 user 消息落历史时带的本地时间(参数由 00-boot localTurnTimeParts 给;weekday 0 = 周日)。
-  slowFolder: '工作文件夹没有响应，这一轮先不读取里面的项目资料。',
+  slowFolder: {
+    person: '[工作文件夹没有响应，可能是硬盘在睡，也可能是网络盘没连上。这一轮先不带里面的项目说明、技能和角色]\n\n',
+    model: '[工作文件夹在这一轮开始时没有响应：里面的 CLAUDE.md、AGENTS.md、技能和角色都还没有读。它恢复以后，先用 file_read 读项目说明，再改里面的文件。]',
+  },
   sharedFolder: ({ others }) => `[此刻还有 ${others} 个聊天在同一个文件夹里工作。不是你做的改动可能是它们做的:保留,不要还原。改文件前先重新读,用 file_edit 只改你要改的那几行,不要整份覆写。]`,
   turnTime: ({ stamp, weekday, offset }) => `[本条消息发送于 ${stamp} 周${'日一二三四五六'.charAt(weekday)}(本地时间 ${offset})]`,
   // C4(61 号文):用户在界面撤销了文件改动后,下一个 provider 回合的 user 消息末尾追加的一行(09 runOpenAiTurn 在 turnTime 之后)。
@@ -55313,7 +55316,10 @@ const PROMPT_EN = {
 
   planMode: 'Currently in plan mode. Before submitting the plan, you may use read-only tools to inspect code, configuration, tests, and current state, and may ask the user a material clarifying question; do not call modifying, execution, or delegation tools, and do not call todo_write either (create the task list after the plan is approved; during planning a batch containing it is refused as a whole, and the read-only calls in the same batch are not run - the "todo_write first for multi-step work" rule does not apply while planning). Once the investigation is sufficient, output one final plan that is directly executable and has no unresolved options: start with `PLAN:` and concisely cover the goal and scope, relevant files/components, selected approach and key contracts, risk/compatibility, and verification. If a question would materially change the approach, ask it before submitting an incomplete plan. Stop after the final plan; the workbench requests approval, so do not separately ask whether the plan is acceptable.',
   planApproved: ({ note }) => `<workbench-plan-approved>\nprevious_mode: plan\ncurrent_mode: execution\nplan_status: approved\nexecution_authorized: true\nThe user approved the plan above. Start executing it now; do not output only another plan or keep waiting for approval.${note ? `\nAdditional user instruction: ${note}` : ''}\n</workbench-plan-approved>`,
-  slowFolder: 'The working folder did not respond. Continuing this turn without its project files.',
+  slowFolder: {
+    person: '[The working folder does not answer. Its disk may be asleep, or the network drive is not connected. This turn goes on without its project notes, skills and roles.]\n\n',
+    model: '[The working folder did not answer when this turn began: its CLAUDE.md, AGENTS.md, skills and roles have not been read. Once it answers, read its notes with file_read before you change anything in it.]',
+  },
   sharedFolder: ({ others }) => `[${others} other chat(s) are working in this folder right now. A change you did not make may be theirs: keep it, do not restore it. Read a file again before you change it, and use file_edit on the lines you need instead of writing the whole file.]`,
   turnTime: ({ stamp, weekday, offset }) => `[Message sent ${stamp} ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday] || ''} (local time, ${offset})]`,
   revertNotice: ({ turns }) => {
@@ -55658,6 +55664,7 @@ async function inTime(name, limit, work, slow) {
 // so it is never small; FAT and exFAT make theirs up) and never over the network. gone: nothing is at this address any more.
 // slow: no answer yet, so nothing is known.
 function lookAtFolder(folder) {
+  if (host.folderSilent?.(path.resolve(folder))) return Promise.resolve({ gone: false, slow: true });   // the turn has just asked it
   return inTime('look ' + path.resolve(folder), MEMORY_FOLDER_LOOK_MS, async () => {
     try {
       const [stat, real] = await Promise.all([fsp.stat(folder, { bigint: true }), fsp.realpath(folder)]);
@@ -60854,7 +60861,7 @@ const StewardHooks = {};
 // 与 <project-memory>(CLAUDE.md,作者=仓库)分工(C0):本库作者=用户+AI 经确认,随工作台走。注入标签
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
-Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent });   // what 06da needs, given from here so that it stays outside the dependency ring
+Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderSilent });   // what 06da needs, given from here so that it stays outside the dependency ring
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -66033,9 +66040,31 @@ function releaseResourceLease(token) {
 // one now must read it again before replacing it.
 const readStamp = file => answerInTime(fsp.stat(file, { bigint: true }).then(s => [s.size, s.mtimeNs, s.ino].join(':'), error => error.code || 'unreadable'), '');
 // A share that does not answer: after two seconds it is `unknown`.
-async function answerInTime(asked, unknown) {
-  let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, unknown); });
+async function answerInTime(asked, unknown, ms = 2000) {
+  let timer; const late = new Promise(resolve => { timer = setTimeout(resolve, ms, unknown); });
   try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
+}
+// Does the folder of a turn answer? Without it the model works without the rules of the project, and a disk that sleeps, here or in a NAS, needs 5 to 10
+// seconds: so the first question waits longer than that. A folder that was silent the last time gets two seconds. While that question is still open nobody
+// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 21 seconds,
+// so an error that comes late is no answer. signal: whoever stops the turn does not wait either.
+const FOLDER_WAIT_MS = { first: 12000, again: 2000 };
+async function folderAnswers(dir, signal) {
+  let asked = foldersAsked.get(dir);
+  if (signal?.aborted || asked?.open && asked.late) return false;
+  if (!asked?.open) {
+    const began = Date.now(), now = { open: true, late: false, silent: !!asked };
+    now.answer = fsp.realpath(dir).then(() => true, () => Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+      Object.assign(now, { open: false, silent: !ok });
+      if (ok) foldersAsked.delete(dir);
+      return ok;
+    });
+    foldersAsked.set(dir, asked = now);
+  }
+  const stopped = new Promise(resolve => signal?.addEventListener('abort', resolve, { once: true }));
+  const ok = await Promise.race([answerInTime(asked.answer, 'late', asked.silent ? FOLDER_WAIT_MS.again : FOLDER_WAIT_MS.first), stopped]);
+  if (ok === 'late') asked.late = asked.silent = true;
+  return ok === true;
 }
 // What a thread (or one of its helpers: ctx.fileReader) saw when it last read or wrote a file with the native tools. Receipts only know
 // writes of these tools; an editor leaves none, and a whole-file write from an old read would take away what was saved in between.
@@ -78742,20 +78771,15 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
-// Probe before the arbiter and attribution take synchronous real paths. A mapped drive can look local.
-// Keep the name so a move while waiting for a slot does not disable a different folder.
-async function providerTurnFolder(cwd, config) {
-  const provider = activeOpenAiProvider(config);
-  if (!provider) return { provider };
-  const dir = normalizeCwd(cwd, config.defaultWorkspace);
-  const probe = fsp.realpath(dir).then(real => fsp.stat(real)).then(() => '', () => '');
-  return { provider, slowCwd: await answerInTime(probe, dir) };
-}
-// Only optional project reads use projectDir. Tool paths and permission checks still use workingDir.
-async function prepareTurnFolder(session, cwd, config, slowCwd) {
+// The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
+// and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
+// can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
+async function prepareTurnFolder(session, cwd, config, signal) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
-  if (workingDir === slowCwd) return { workingDir, workspaceScope, projectDir: '', inGit: true, workspaceMember: null };
+  if (!await folderAnswers(workingDir, signal)) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
+  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
+  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
   const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
   const inGit = await answerInTime(gitAbove(workingDir), true);
   return { workingDir, workspaceScope, projectDir: workingDir, inGit, workspaceMember: await ThreadWorkspace.membership(session, workingDir) };
@@ -78763,7 +78787,7 @@ async function prepareTurnFolder(session, cwd, config, slowCwd) {
 // The parts of a provider turn. Each is made once for each turn, gets by name what it needs and gives back a few functions. They bind themselves here, so that
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
-async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
+async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
@@ -78790,7 +78814,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, slowCwd);
+  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner?.signal);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
@@ -78906,7 +78930,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
     }
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
   const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (silent ? '\n' + packForTurn.slowFolder.model : '') + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
   let retiredImages=0;
   if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
@@ -78954,7 +78978,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
   // shell commands, bridged tools, or external helpers that edit source files outside TOOL_DISPATCH.
   // 发送前并行(150 §2.1):基线照旧在这里起跑(顶替旧回合之前),但不在这里等 —— 它只给本回合【工具执行之后】的对账用,
   // 在发出第一次模型请求之前取回即可(见下面 workspaceTurnBaselinePending 的 await)。
-  const workspaceTurnBaselinePending = projectDir && softwareEngineeringTaskProfile(promptTaskContext).relevant
+  const workspaceTurnBaselinePending = softwareEngineeringTaskProfile(promptTaskContext).relevant
     ? captureTurnFolders(session, workingDir, config).catch(() => null)
     : null;
 
@@ -79029,7 +79053,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
   const skillSelectionKey = cfg => JSON.stringify([session.skills, cfg.residentSkills]);
   const skillSelectionAtLoad = skillSelectionKey(config);
   const enabledSkillEntries = await resolveEnabledSkillEntries(session, config, projectDir, caps,
-    (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
+    (id, was, now, reason) => { try { if (projectDir) onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
   ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
   // 角色库在这里先取(它可能抛错);桥接目录排在可能抛错的两步(技能 work_data、角色库)之后才起跑 —— 审查 建议 3:
   // 一个随后就抛错、根本不会发请求的回合不该先为它拉起 MCP 子进程(共用已在飞的扫描不算)。
@@ -79262,10 +79286,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
     const note = toolsUnavailableNotice(config && config.locale, unclear);
     said.text += note; onEvent({ type: 'assistant_delta', text: note });
   };
-  if (!projectDir) {
-    const note = packForTurn.slowFolder + '\n\n';
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-  }
+  if (silent) { said.text += packForTurn.slowFolder.person; onEvent({ type: 'assistant_delta', text: packForTurn.slowFolder.person }); }
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -79404,7 +79425,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
 
   // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const folderNews = folderNewsOfTurn(session, () => ThreadWorkspace.hear(session, projectDir)), recordSteersAtHardStop = async save => {
+  const folderNews = folderNewsOfTurn(session, () => projectDir ? ThreadWorkspace.hear(session, workingDir) : null), recordSteersAtHardStop = async save => {
     const n = await drainSteerQueue(reg, session, onEvent, save);
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
@@ -86150,7 +86171,8 @@ async function runSessionTurn(input) {
     } else {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
-    const { provider, slowCwd } = await providerTurnFolder(body.cwd || session.cwd, config);
+    // Before the arbiter and the attribution, which look where the folder leads and hold up the whole program meanwhile.
+    const provider = activeOpenAiProvider(config); if (provider) await folderAnswers(normalizeCwd(body.cwd || session.cwd, config.defaultWorkspace), executionAbort.signal);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
@@ -86160,7 +86182,7 @@ async function runSessionTurn(input) {
         // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
         // turns and thread relay admission retain the exclusive arbiter path.
         toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
-        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, slowCwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
+        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
@@ -86169,7 +86191,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
-    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program', slowCwd));   // only now: who merely waits shares nothing
+    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
@@ -86195,7 +86217,7 @@ async function runSessionTurn(input) {
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ session, slowCwd, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
           else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
@@ -100618,7 +100640,7 @@ const INTEGRATION_TOOL_HANDLERS = {
   // (06,与 Playbook 索引段同一个中和函数),模板正文再包进 <playbook-reference> 围栏;结果 note 讲明「只在用户点名或明确同意后照做」。
   playbook_list: { paths: null, guardNote: "只读列出 Playbook 目录(内置 resources/playbooks ∪ dataRoot/playbooks)与可用性,不接受路径参数", handler: async (args, ctx) => {
       const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const words = playbookToolWords(cfg);
+      const words = getPromptPack(cfg?.locale).playbookTool;
       const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const q = String((args && args.query) || '').trim().toLowerCase();
       const hit = (Array.isArray(list) ? list : []).filter(pb => pb && (!q || `${pb.id} ${pb.title} ${pb.desc}`.toLowerCase().includes(q)));
@@ -100641,7 +100663,7 @@ const INTEGRATION_TOOL_HANDLERS = {
   playbook_read: { paths: null, guardNote: "只读取 Playbook 目录里按 id 命中的一条并填参,id 须过 normalizePlaybook 的安全文件名白名单,不接受路径", handler: async (args, ctx) => {
       const wantId = String((args && args.id) || '').trim().replace(/^pb:/, '');
       const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const words = playbookToolWords(cfg);
+      const words = getPromptPack(cfg?.locale).playbookTool;
       if (!wantId) return { ok: false, code: 'invalid-arguments', tool: 'playbook_read', error: words.id, hint: words.pick };
       const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const pb = (Array.isArray(list) ? list : []).find(one => one && one.id === wantId) || null;
@@ -103632,7 +103654,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
   // turn_start 审计行(mode:'unavailable' 如实表示"这一回合没有跑记忆检索"),不能给 undefined。
   // 发送前并行:预检在这里起跑(位置同修前,见 09 startEarly 处的说明),与它同时在飞的是基线 / 项目记忆 / playbook 读盘;
   // 项目记忆的结果在预检之后取(它不抛错,取的先后不影响错误传播)。
-  const memoryPreflight = isStewardTurn || !projectDir
+  const memoryPreflight = isStewardTurn
     ? { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }
     : await resolveMemoryPreflight(session, workingDir, promptTaskContext,
       (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
@@ -122299,7 +122321,7 @@ const stewardArbiter = {
 
 // 工作文件夹的锁键:规范化成绝对路径,Windows 折大小写,再取 sha1 前 12 位。用哈希而不是原路径是
 // 因为这个字符串会作为 `cwd-write:<hash>` 进事件流与看板 —— 路径可能很长也可能含用户名。
-function stewardArbiterCwdKey(cwd, slowCwd) {
+function stewardArbiterCwdKey(cwd) {
   const raw = String(cwd == null ? '' : cwd).trim();
   if (!raw) return 'nocwd';
   let abs = raw;
@@ -122309,7 +122331,7 @@ function stewardArbiterCwdKey(cwd, slowCwd) {
   // 两条线程并发改。同步版是刻意的:锁键要在 entry 构造时(同步段内)就定下来,不能为它引入一次 await
   // (那正是 P0-5 那条 TOCTOU 的来源)。目录还没建出来 / 没权限就退回 resolve 后的路径。
   // A share is not asked (02 registerWorkspaceAttribution): one that does not answer would hold up the whole program.
-  if (abs !== slowCwd && !isNetworkPlace(abs)) try { abs = (fs.realpathSync.native || fs.realpathSync)(abs); } catch { /* ENOENT / EPERM:用 resolve 结果 */ }
+  if (!isNetworkPlace(abs) && !folderSilent(abs)) try { abs = (fs.realpathSync.native || fs.realpathSync)(abs); } catch { /* ENOENT / EPERM:用 resolve 结果 */ }
   const folded = process.platform === 'win32' ? abs.toLowerCase() : abs;
   return crypto.createHash('sha1').update(folded).digest('hex').slice(0, 12);
 }
@@ -122717,7 +122739,7 @@ async function stewardAcquireTurnSlot(input) {
     return stewardArbiterGrantPending({
       sessionId,
       title: stewardSanitizeText(opts.title || ''),
-      cwdKey: stewardArbiterCwdKey(opts.cwd, opts.slowCwd),
+      cwdKey: stewardArbiterCwdKey(opts.cwd),
       onEvent: typeof opts.onEvent === 'function' ? opts.onEvent : null, execution,
     });
   }
@@ -122726,7 +122748,7 @@ async function stewardAcquireTurnSlot(input) {
     sharedRoot: opts.toolScoped === true && config.stewardWorkspaceParallelV1 === true && typeof opts.cwd === 'string' && opts.cwd.trim()
       ? workspaceBaselinePathKey(opts.cwd) : '',   // Windows: C:\Work and c:\work are one folder, for the tool leases too
     title: stewardSanitizeText(opts.title || ''),
-    cwdKey: stewardArbiterCwdKey(opts.cwd, opts.slowCwd),
+    cwdKey: stewardArbiterCwdKey(opts.cwd),
     enqueuedAt: Date.now(),
     priorityBump: false,
     starvationBumped: false,

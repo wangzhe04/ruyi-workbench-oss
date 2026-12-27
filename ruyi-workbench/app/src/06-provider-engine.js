@@ -1327,9 +1327,6 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
-function playbookToolWords(config) {
-  return getPromptPack(config?.locale).playbookTool;
-}
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
@@ -1351,7 +1348,7 @@ function evalPlaybookAvailability(pb, caps) {
       fact(p === null ? false : (p && typeof p === 'object' ? p.vision : undefined), 'needs_config');
     }
   }
-  const reason = playbookToolWords().reason[missingCaps[0]] || '';
+  const reason = PROMPT_ZH.playbookTool.reason[missingCaps[0]] || '';   // always these words: the page finds its own text by them. The tools say it in the person's language
   return { available: !reason, unavailableReason: reason, missingCaps, status: PLAYBOOK_STATUS_RANK[rank] };
 }
 

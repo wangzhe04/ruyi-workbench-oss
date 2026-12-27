@@ -1987,20 +1987,15 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
-// Probe before the arbiter and attribution take synchronous real paths. A mapped drive can look local.
-// Keep the name so a move while waiting for a slot does not disable a different folder.
-async function providerTurnFolder(cwd, config) {
-  const provider = activeOpenAiProvider(config);
-  if (!provider) return { provider };
-  const dir = normalizeCwd(cwd, config.defaultWorkspace);
-  const probe = fsp.realpath(dir).then(real => fsp.stat(real)).then(() => '', () => '');
-  return { provider, slowCwd: await answerInTime(probe, dir) };
-}
-// Only optional project reads use projectDir. Tool paths and permission checks still use workingDir.
-async function prepareTurnFolder(session, cwd, config, slowCwd) {
+// The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
+// and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
+// can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
+async function prepareTurnFolder(session, cwd, config, signal) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
-  if (workingDir === slowCwd) return { workingDir, workspaceScope, projectDir: '', inGit: true, workspaceMember: null };
+  if (!await folderAnswers(workingDir, signal)) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
+  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
+  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
   const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
   const inGit = await answerInTime(gitAbove(workingDir), true);
   return { workingDir, workspaceScope, projectDir: workingDir, inGit, workspaceMember: await ThreadWorkspace.membership(session, workingDir) };
@@ -2008,7 +2003,7 @@ async function prepareTurnFolder(session, cwd, config, slowCwd) {
 // The parts of a provider turn. Each is made once for each turn, gets by name what it needs and gives back a few functions. They bind themselves here, so that
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
-async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
+async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
@@ -2035,7 +2030,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, slowCwd);
+  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner?.signal);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
@@ -2151,7 +2146,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
     }
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
   const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
-  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (silent ? '\n' + packForTurn.slowFolder.model : '') + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
   let retiredImages=0;
   if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
@@ -2199,7 +2194,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
   // shell commands, bridged tools, or external helpers that edit source files outside TOOL_DISPATCH.
   // 发送前并行(150 §2.1):基线照旧在这里起跑(顶替旧回合之前),但不在这里等 —— 它只给本回合【工具执行之后】的对账用,
   // 在发出第一次模型请求之前取回即可(见下面 workspaceTurnBaselinePending 的 await)。
-  const workspaceTurnBaselinePending = projectDir && softwareEngineeringTaskProfile(promptTaskContext).relevant
+  const workspaceTurnBaselinePending = softwareEngineeringTaskProfile(promptTaskContext).relevant
     ? captureTurnFolders(session, workingDir, config).catch(() => null)
     : null;
 
@@ -2274,7 +2269,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
   const skillSelectionKey = cfg => JSON.stringify([session.skills, cfg.residentSkills]);
   const skillSelectionAtLoad = skillSelectionKey(config);
   const enabledSkillEntries = await resolveEnabledSkillEntries(session, config, projectDir, caps,
-    (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
+    (id, was, now, reason) => { try { if (projectDir) onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
   ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
   // 角色库在这里先取(它可能抛错);桥接目录排在可能抛错的两步(技能 work_data、角色库)之后才起跑 —— 审查 建议 3:
   // 一个随后就抛错、根本不会发请求的回合不该先为它拉起 MCP 子进程(共用已在飞的扫描不算)。
@@ -2507,10 +2502,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
     const note = toolsUnavailableNotice(config && config.locale, unclear);
     said.text += note; onEvent({ type: 'assistant_delta', text: note });
   };
-  if (!projectDir) {
-    const note = packForTurn.slowFolder + '\n\n';
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-  }
+  if (silent) { said.text += packForTurn.slowFolder.person; onEvent({ type: 'assistant_delta', text: packForTurn.slowFolder.person }); }
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -2649,7 +2641,7 @@ async function runOpenAiTurn({ session, slowCwd, message, attachments, cwd, onEv
 
   // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const folderNews = folderNewsOfTurn(session, () => ThreadWorkspace.hear(session, projectDir)), recordSteersAtHardStop = async save => {
+  const folderNews = folderNewsOfTurn(session, () => projectDir ? ThreadWorkspace.hear(session, workingDir) : null), recordSteersAtHardStop = async save => {
     const n = await drainSteerQueue(reg, session, onEvent, save);
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
