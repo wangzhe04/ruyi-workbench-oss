@@ -31,6 +31,7 @@ export const PLAIN_WORDS = Object.freeze({
   'acts.scope.missing': 'acts.scope.missing.plain',
   'dataBackup.done.outside': 'dataBackup.done.outside.plain',
   'error.code.dataBackupFolderBusy': 'error.code.dataBackupFolderBusy.plain',
+  'settings.steward.auto.exemptDelegationHint': 'settings.steward.auto.exemptDelegationHint.plain',
   // the sentences of the new look (3.5) that stand in the place of those
   'look.rights.bypass.ask': 'look.rights.bypass.ask.plain',
   'look.rights.auto.logged': 'look.rights.auto.logged.plain',

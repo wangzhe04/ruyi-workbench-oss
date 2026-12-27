@@ -5991,6 +5991,7 @@
   ,"settings.steward.auto.answerHint": "答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。"
   ,"settings.steward.auto.exemptDelegation": "允许管家按规则代批部分请求"
   ,"settings.steward.auto.exemptDelegationHint": "仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
+  ,"settings.steward.auto.exemptDelegationHint.plain": "仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
   ,"settings.steward.group.rhythmHint": "管家多久看一次、记多长的对话。它用哪个模型在「模型分配」里选，花费与回合上限在「用量与限额」里。"
   ,"settings.steward.providerId": "管家用的服务商"

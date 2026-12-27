@@ -5,7 +5,7 @@
   "summary": {
     "modules": 202,
     "providedSymbols": 6196,
-    "requiredSymbols": 6368,
+    "requiredSymbols": 6369,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -18852,6 +18852,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "withJournalWriteLock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "withLiveChoices",
           "kinds": [
             "call"
           ]
@@ -58237,6 +58244,7 @@
         "sessionSaveIsTombstoned",
         "toolImageSessionTag",
         "withJournalWriteLock",
+        "withLiveChoices",
         "worksInFolders",
         "writeSessionNotes"
       ],
