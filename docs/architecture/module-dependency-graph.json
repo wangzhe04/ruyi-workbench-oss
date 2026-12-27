@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 6123,
+    "providedSymbols": 6126,
     "requiredSymbols": 6162,
     "edges": 1371,
     "forwardEdges": 66,
@@ -15417,6 +15417,9 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
+        "createGatedCall",
+        "createToolGate",
+        "createTurnSender",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
