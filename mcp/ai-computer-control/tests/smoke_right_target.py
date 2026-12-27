@@ -4,6 +4,7 @@ and invented windows: no window is opened, no event leaves this process. (What a
 Run: python -X utf8 tests/smoke_right_target.py [test_…]
 """
 
+import asyncio
 import threading
 import time
 import types
@@ -13,7 +14,7 @@ from front_fakes import POPUP, front, plug
 from program_fakes import Control, Program
 from smoke_changes import mouse_on, timed
 from smoke_ui_step import step
-from ai_computer_control.tools import keyboard, mouse, uia
+from ai_computer_control.tools import act_and_verify, batch, keyboard, mouse, uia
 from ai_computer_control.utils import pointer
 
 
@@ -394,6 +395,39 @@ def test_under_the_pointer():
         pointer.go = went
 
 
+# ------------------------------------------------------------------------------------------ rows of steps
+def test_rows():
+    print("the keys after a step belong to its window")
+    from PIL import Image
+    steps = lambda *rows: asyncio.run(batch.batch_actions([{"tool": t, "args": a} for t, a in rows]))  # noqa: E731
+    letters, enter = ("type_text", {"text": "abc", "interval": 0}), {"type": "key", "key": "enter"}
+    grab, act_and_verify._grab = act_and_verify._grab, lambda region: Image.new("RGB", region[2:] if region else (400, 400))
+    try:
+        fake, desk = fresh(), plug()
+        real = fake.key
+        fake.key = lambda *event: (real(*event), len(keys(fake)) == 3 and setattr(desk, "at", desk.mail))[0]
+        out = steps(letters, ("act_and_verify", {"action": enter, "settle_ms": 0}))
+        check(out["success"] is False and keys(fake) == "abc", f"another window comes after the letters: act_and_verify does not press Enter there {keys(fake)!r}")
+        fake, desk = fresh(), plug()
+        act_and_verify._grab = lambda region: (setattr(desk, "at", desk.mail), Image.new("RGB", region[2:] if region else (400, 400)))[1]
+        out = act_and_verify.act_and_verify(enter, settle_ms=0)
+        check(out["ok"] is False and not fake.log, f"nor when it comes while the first picture is taken {keys(fake)!r}")
+        act_and_verify._grab = lambda region: Image.new("RGB", region[2:] if region else (400, 400))
+        fake, desk = fresh(), plug()
+        out = act_and_verify.act_and_verify({**enter, "window": "Inbox"}, settle_ms=0)
+        check(out["ok"] is False and not fake.log, "and it takes the name of a window")
+    finally:
+        act_and_verify._grab = grab
+    for tool, args in (("ui_step", {"action": "set_value", "text": "Ada", "name": "Name"}), ("ui_invoke", {"action": "set_value", "text": "Ada", "name": "Name", "control_type": "Edit"})):
+        for at_front in (False, True):
+            fake = fresh()
+            with Program() as pc:
+                pc.desk.at = pc.window if at_front else pc.desk.mail
+                out = steps((tool, {**args, **({"window": pc.window} if tool == "ui_step" else {})}), ("press_key", {"key": "enter"}))
+                check(pc.field.value == "Ada" and (out["success"] and keys(fake) == "\r" if at_front else not out["success"] and not fake.log),
+                      f"{tool} fills a field {'in the window in front: Enter goes there' if at_front else 'behind the window of the person: Enter does not go to the person'} {keys(fake)!r}")
+
+
 # ------------------------------------------------------------------------------------------ what the answer says
 def test_state_that_hangs():
     print("a box that does not say how it stands")
@@ -523,5 +557,5 @@ def test_not_taken():
 
 
 if __name__ == "__main__":
-    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_state_that_hangs, test_expected_words,
+    run(test_right_field, test_once, test_nothing_afterwards, test_same_control, test_numbers, test_under_the_pointer, test_rows, test_state_that_hangs, test_expected_words,
         test_other_document, test_not_taken)
