@@ -14,11 +14,11 @@ const type = (input, text) => { input.value = text; input.dispatchEvent(new Even
 const memory = () => { const map = new Map(); return { map, writes: 0, getItem: key => map.get(key) ?? null, setItem(key, value) { this.writes += 1; map.set(key, value); }, removeItem(key) { this.writes += 1; map.delete(key); } }; };
 after(() => { setImmediate(() => process.exit()); });
 
-async function draftBox() {
+async function draftBox(storage = memory()) {
   const { createComposerDrafts } = await page.load('composer-drafts.js');
   const listeners = new Map(), was = globalThis.addEventListener;
   globalThis.addEventListener = (name, run) => { listeners.set(name, run); };
-  const doc = document.createElement('div'), input = box(), storage = memory(), now = { id: '' };
+  const doc = document.createElement('div'), input = box(), now = { id: '' };
   let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tabStorage: null, documentRef: doc }); } finally { globalThis.addEventListener = was; }
   const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
   return { drafts, input, storage, say, window: name => listeners.get(name)?.(),  elsewhere: value => listeners.get('storage')({ key: 'wcw.drafts', newValue: JSON.stringify(value) }),
@@ -71,6 +71,19 @@ test('words typed after the click belong to the thread that was clicked', async 
   assert.deepEqual([f.input.value, f.drafts.draftOf('B'), f.drafts.draftOf('D')], ['old words of B\nand more!', 'old words of B\nand more!', '']);
   // Nobody typed: only the draft of the other thread is shown.
   f.say('ruyi:thread-opening', { id: 'A' }); f.go('A'); assert.equal(f.input.value, 'for A');
+});
+
+test('the page is reloaded while a thread opens: each thread gets back what was written for it', async () => {
+  const f = await draftBox();
+  f.go('B'); type(f.input, 'earlier'); f.go('A'); type(f.input, 'own');
+  f.say('ruyi:thread-opening', { id: 'B' });
+  for (const more of ['one', 'one more']) { type(f.input, 'own ' + more); f.window('pagehide'); assert.deepEqual([f.disk(), f.boot()], [{ A: 'own', B: 'earlier\n' + more }, 'own']); }
+  const after = await draftBox(f.storage); after.input.value = f.boot(); after.go('A'); assert.equal(after.input.value, 'own'); after.go('B'); assert.equal(after.input.value, 'earlier\none more');
+  // No reload, and another window writes meanwhile: once is enough.
+  f.elsewhere(f.disk()); f.go('B'); assert.equal(f.input.value, 'earlier\none more');
+  // It could not be opened: the words go back to the thread on the screen, on the disk as well.
+  f.go('A'); f.say('ruyi:thread-opening', { id: 'B' }); type(f.input, 'own two'); f.window('pagehide'); f.say('ruyi:thread-not-created');
+  assert.deepEqual([f.input.value, f.disk(), f.boot()], ['own two', { A: 'own two', B: 'earlier\none more' }, 'own two']);
 });
 
 test('the height is measured when a line came or went, not at every key; one function for the three boxes', async () => {

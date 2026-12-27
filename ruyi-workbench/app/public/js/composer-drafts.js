@@ -7,7 +7,7 @@
 //   · 还没有任何线程时写的话，归第一条打开的线程（开机恢复的那份也走这里）；
 //   · 发出去的那一刻就忘掉；手动清空也算忘掉。新线程不会把上一条的话带过去，也不会弄丢它；
 //   · 按了「新建」、新线程还没建好时接着打的字，是写给新线程的：跟着进去，旧线程留着按下那一刻的话（附件同此）。
-//   · 点了另一条线程、它还没读出来时接着打的字，归刚点的那条：线程头已经写着它的名字（thread-opening.js）。
+//   · 点了另一条线程、它还没读出来时接着打的字，归刚点的那条：线程头已经写着它的名字（thread-opening.js）。盘上也分开记：这时刷新，各回各的。
 //   · 管家右栏的输入框用的是同一份（steward-thread-composer.js，经 write）：那边写了一半，这边接着写。
 //   · 发出去、线程里还没有的那句不是草稿：它记在 words-in-flight.js，线程说没有它时才回到这里。
 //   · 打字时只有【写到盘上】晚一点：手停下 pause 毫秒才写，一直不停手也最多晚 longest 毫秒；离开输入框、换线程、发送、关窗当场写。
@@ -68,7 +68,7 @@ export function createComposerDrafts({
     globalThis.addEventListener?.('storage', event => {
       if (event.key !== KEY) return;
       const before = drafts; load(event.newValue);
-      for (const id of unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];   // 这边刚打、还没写到盘上的
+      for (const id of creating?.to ? [...unsaved, creating.to] : unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];   // 这边刚打、还没写到盘上的；正在打开的那条，盘上已经带着刚打的字，手上的没有
       const now = String(drafts[owner] || '');
       if (documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000)) return;   // 框空着、也不是刚发出去：没人收下的那句由另一扇窗放回来，这边要看得见
       if (owner && !creating && now !== String(before[owner] || '') && input.value === String(before[owner] || '')) { echo = true; try { put(now); } finally { echo = false; } }
@@ -81,13 +81,15 @@ export function createComposerDrafts({
   let boxUnsaved = false, saving = null, since = 0, held = boxHeld;
   function save() {
     clearTimeout(saving); saving = null;
+    const ahead = wordsAhead();
     if (boxUnsaved && !held) {
       boxUnsaved = false;
-      try { const box = String(input.value || ''); if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); } catch { /* 同下 */ }
+      try { const box = ahead ? creating.text : String(input.value || ''); if (box) storage?.setItem('wcw.draft', box); else storage?.removeItem('wcw.draft'); } catch { /* 同下 */ }
     }
     if (!unsaved.size) return;
     unsaved.clear();
-    try { if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
+    const all = ahead ? { ...drafts, [creating.to]: joinTo(creating.to, ahead) } : drafts;
+    try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
   }
   function saveSoon() {
     if (!pause) { save(); return; }
@@ -166,7 +168,7 @@ export function createComposerDrafts({
 
   input.addEventListener('input', () => {
     boxUnsaved = true;
-    if (!echo) { if (creating) creating.typed = true; else touch(owner, input.value); keep(owner, input.value, true); }
+    if (!echo) { if (creating) creating.typed = true; else touch(owner, input.value); keep(owner, wordsAhead() ? creating.text : input.value, true); }
     if (placing) save(); else saveSoon();
   });
   input.addEventListener('blur', save);
@@ -202,7 +204,7 @@ export function createComposerDrafts({
   documentRef.addEventListener('compositionstart', event => { composing = event.target; });
   documentRef.addEventListener('compositionend', () => { composing = null; later(flush); });
   const settled = work => (...args) => { if (!busy()) work(...args); else { waiting.push(() => work(...args)); if (!looking) looking = setTimeout(flush, 300); } };
-  documentRef.addEventListener('ruyi:thread-not-created', settled(() => { if (!creating) return; const text = rejoin(); if (text === input.value) keep(owner, text); else put(text); }));
+  documentRef.addEventListener('ruyi:thread-not-created', settled(() => { if (!creating) return; boxUnsaved = true; const text = rejoin(); if (text === input.value) keep(owner, text); else put(text); }));
 
   // 此刻正摆在这个输入框里的那条，以框里的字为准：模板、引用直接写进框里，没有 input 事件。
   const draftOf = id => String((id && forNew(id) ? creating.text : id && id === owner ? input.value : drafts[String(id || '')]) || '');
