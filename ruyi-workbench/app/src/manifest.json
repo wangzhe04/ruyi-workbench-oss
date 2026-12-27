@@ -682,6 +682,10 @@
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks"
     },
     {
+      "file": "13cc-claude-code-use.js",
+      "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges"
+    },
+    {
       "file": "13bv-provider-check.js",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges"
     },

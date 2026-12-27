@@ -1671,7 +1671,7 @@ async function stewardImplNotify(args, ctx, config) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };

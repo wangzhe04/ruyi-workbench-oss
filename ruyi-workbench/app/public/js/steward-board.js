@@ -1178,7 +1178,7 @@ export function createStewardBoard({
     actions.appendChild(boardButton('stewardShell.board.prioritize', () => prioritize(sessionId), { action: 'prioritize' }, 'up'));
     // 「停止」这一枚停的是【这条线程】，所以是实心方块；管家本人的停机在头部，那一枚是电源符。
     const threadStop = boardButton('stewardShell.board.stop', () => stopThread(sessionId, row.execution), { action: 'stop' }, 'stop');
-    actions.appendChild(threadStop);
+    actions.appendChild(threadStop); threadStop.classList.toggle('hidden', !(row.execution || wait || threadState === 'running'));   // only while there is something to stop
     stewardStopControl(threadStop, sessionId, t, tail, row.execution);
     // 2026-09-24（用户：「有按钮的话默认直接打开工作台里的对应线程」）：菜单里的「打开」＝在工作台
     // 打开这条线程（两视角同义，见 openInWorkbenchRow）。修前它与「在工作台打开」并排：一枚只换右栏

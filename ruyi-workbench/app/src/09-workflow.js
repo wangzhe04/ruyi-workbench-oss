@@ -1681,7 +1681,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
   if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
-  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的 Provider，无法恢复工作流（该运行含 OpenAI 引擎节点）' };
+  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的服务商，无法恢复工作流（里面有要服务商来做的步骤）' };
   if (moved && !retryPlan) moveRunToService(run, provider);
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required
   // 回「已受理」之前先等到这次运行登记进 activeAgentRuns(或者它在登记前就退出了)。修前是发起就回:runAgentWorkflow

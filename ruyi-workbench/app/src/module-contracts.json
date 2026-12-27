@@ -469,6 +469,7 @@
         "agentCliRetired",
         "agentCliRetiredError",
         "isAgentCliType",
+        "isClaudeCodeRoute",
         "normalizeAgentCliType",
         "offeredAgentClis",
         "runnableAgentCli"
@@ -621,6 +622,7 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeFolderIsOurs",
         "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
@@ -947,6 +949,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "normalizePricing",
           "kinds": [
             "call"
@@ -1236,6 +1245,13 @@
         {
           "provider": "01f-agent-cli-types.js",
           "symbol": "isAgentCliType",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
           ]
@@ -1768,6 +1784,7 @@
       "file": "02e-session-engine-route.js",
       "layer": "foundation",
       "provides": [
+        "claudeCodeAnswered",
         "configForSessionEngineRoute",
         "inferSessionEngineRoute",
         "isModelRefusal",
@@ -2456,6 +2473,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -2743,6 +2767,13 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01h-privacy-core.js",
           "symbol": "PrivacyCore",
           "kinds": [
@@ -2857,6 +2888,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "stewardWatchOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -11786,12 +11824,20 @@
       "provides": [
         "applyConfigPatch",
         "chosenModelIn",
-        "firstProviderUntouched"
+        "firstProviderUntouched",
+        "settleClaudeCode"
       ],
       "requires": [
         {
           "provider": "00-boot.js",
           "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
           "kinds": [
             "read"
           ]
@@ -11834,6 +11880,13 @@
         {
           "provider": "01-config.js",
           "symbol": "connectorsToClis",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "ensureDesktopMcpWarm",
           "kinds": [
             "call"
           ]
@@ -11904,6 +11957,13 @@
         {
           "provider": "01f-agent-cli-types.js",
           "symbol": "agentCliRetiredError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
           ]
@@ -12711,6 +12771,13 @@
           ]
         },
         {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01p-work-data-store.js",
           "symbol": "WorkDataStore",
           "kinds": [
@@ -12818,6 +12885,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "threadConsentMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -17915,6 +17989,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
           "kinds": [
             "read"
           ]
@@ -26338,6 +26419,13 @@
         {
           "provider": "01-config.js",
           "symbol": "syncMcpServersToClaude",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaudeNow",
           "kinds": [
             "call"
           ]
@@ -42436,6 +42524,339 @@
       ]
     },
     {
+      "file": "13cc-claude-code-use.js",
+      "layer": "unclassified",
+      "provides": [
+        "ClaudeCodeUse",
+        "ClaudeLeftBehind"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "ActivityHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "agentCliHomes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "forEachUsageRow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeHandoverMark",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeHandoverMarks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeMcpSyncChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeUserMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configDegraded",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "defaultConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readUserJsonObjectForMerge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "RUYI_AGENT_FILE_MARKER_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncClaudeCliSettings",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaudeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "agentCliRetired",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "changeSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "invalidateSessionIndex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionBodyFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "rememberLastUsedEngineRouteInConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_STORAGE_VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyAbsentAsEmpty",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "tellThreadChoices",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "withSessionMutateLock",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionEngineRouteOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "claudeCodeAnswered",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "retiredTypeOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "sessionEngineRouteFromConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardChatCapableProvider",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "mapPool",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13bv-provider-check.js",
       "layer": "unclassified",
       "provides": [
@@ -43970,6 +44391,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -44020,6 +44448,13 @@
         {
           "provider": "01e-permission-modes.js",
           "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "isClaudeCodeRoute",
           "kinds": [
             "call"
           ]

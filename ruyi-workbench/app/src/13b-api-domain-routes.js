@@ -24,6 +24,9 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const fn = hook('scan'); if (!fn) return unavailable();
     return reply(await fn());
   }
+  // What Ruyi wrote into the folder of Claude Code before it was known that nobody uses it here (13cc). POST: take it out, on the person's click only.
+  if (req.method === 'GET' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, left: await hook('claudeLeftBehind')() });
+  if (req.method === 'POST' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, ...await hook('takeClaudeLeftBehind')() });
   if (req.method === 'POST' && pathname === '/api/migration/apply') {
     const fn = hook('apply'); if (!fn) return unavailable();
     return reply(await fn((await readJsonBody(req)) || {}));
