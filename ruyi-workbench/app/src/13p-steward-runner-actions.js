@@ -450,6 +450,7 @@ async function stewardSelfServeGate(plan, config) {
     if (activeChildren.has(sid) || turnSettlers.has(sid) || turnOutcomePending.has(sid) || EventStreamHooks.agentWakePending?.(sid)) return { silent: true };
     const last = targetHead.stewardLastTurn;
     if (last && last.ok === true && Date.parse(last.at) >= Date.parse(plan.at)) return { silent: true };
+    if (!plan.runId && await SchedulerHooks.triesAgain?.(targetHead)) return { silent: true };   // 它的定时任务过几分钟自己再来:两边都动手就做两遍
     if (plan.errorClasses.includes('permission_denied')) return { allowed: false, reason: '是权限不够才失败的,重试只会再被拦下,只能提议' };
     if (plan.errorClasses.some(one => one === 'desktop_stopped' || one === 'person_took_over')) return { allowed: false, reason: '是人让如意停手的,只有人能让它继续,只能提议' };
   }
@@ -554,7 +555,7 @@ async function stewardUnfinishedFacts(sessionId) {
     todosTouched,
     continuationRequested: stewardContinuationOnly(stewardLastAssistantText(session)),
     progressSig,
-    active: activeChildren.has(sid) || turnSettlers.has(sid) || turnOutcomePending.has(sid) || stewardThreadBackgroundBusy(sid),
+    active: activeChildren.has(sid) || turnSettlers.has(sid) || turnOutcomePending.has(sid) || stewardThreadBackgroundBusy(sid) || await SchedulerHooks.triesAgain?.(session) === true,   // 它的定时任务过几分钟自己再来:也算有人管着
     missionDone: !!(mission && mission.result && mission.result.status === 'complete'),
     driverOwns: !!(mission && mission.autoMode === 'until-done'),
   };

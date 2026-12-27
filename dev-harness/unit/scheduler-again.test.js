@@ -9,7 +9,7 @@ const day = (h, m = 0, d = 4) => new Date(2027, 4, d, h, m).getTime();
 setClock(day(8));
 Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000', WCW_TEST_NO_NET_ANCHORS: '1' });
 const { loadServerInternals } = require('../lib/server-internals');
-const app = loadServerInternals(['schedulerRuntime', 'schedulerMergeRuns', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow'], { withEval: true });
+const app = loadServerInternals(['schedulerRuntime', 'schedulerMergeRuns', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun', 'stewardImplScheduleRunNow', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerRunNow', 'mutateSession', 'loadSession', 'stewardSelfServePlan', 'stewardSelfServeGate', 'stewardCollectSessionTurn', 'stewardRecoveryEvent', 'stewardRuntime', 'handleSchedulerApiRoutes', 'json'], { withEval: true });
 const TASKS = path.join(root, 'scheduler', 'tasks-v1.json'), sleep = ms => new Promise(done => setTimeout(done, ms)), notices = [];
 let answers = [], turns = [];
 global.__turn = async input => {
@@ -17,8 +17,15 @@ global.__turn = async input => {
   if (answer.busy) throw Object.assign(new Error('busy'), { code: 'SESSION_TURN_BUSY_ELSEWHERE', turnSource: 'http' });
   for (const event of answer.events || []) input.onEvent(event);
   if (answer.during) await answer.during();
-  return { ok: true, result: { ok: !answer.errorClass, ...(answer.errorClass ? { errorClass: answer.errorClass } : {}) } };
+  // As the real one does it: the turn has a number, and how it ended stands in the head of the thread before the scheduler hears of it.
+  const result = { ok: !answer.errorClass, ...(answer.errorClass ? { errorClass: answer.errorClass } : {}) }, turnSeq = await turnOf(input.sessionId, seq => input.schedulerOutcome({ ok: true, result, turnSeq: seq }));
+  return { ok: true, ran: true, turnSeq, result };
 };
+// A turn in this thread, by the scheduler or (without `outcome`) by the person or the steward.
+async function turnOf(sessionId, outcome = null) {
+  const written = await app.mutateSession(sessionId, fresh => { fresh.turnSeq = (Number(fresh.turnSeq) || 0) + 1; (fresh.providerHistory ||= []).push({ role: 'user', content: 'write it' }); fresh.stewardLastTurn = outcome ? outcome(fresh.turnSeq) : { seq: fresh.turnSeq, ok: true, at: new Date().toISOString() }; }, { writer: 'test' });
+  return written.session.turnSeq;
+}
 before(async () => {
   fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: root, schedulerEnabledV1: true, desktopMcp: { enabled: false }, includeWorkbenchMcp: false }));
   app.__eval('runSessionTurn = input => __turn(input)');
@@ -35,6 +42,7 @@ async function task(schedule, { at = day(9), ends = [], ...rest } = {}) {
   return made.task;
 }
 async function tick(at) {
+  for (let i = 0; i < 400 && app.schedulerRuntime.ticking; i++) await sleep(10);   // the one that belongs to the start
   setClock(at); await app.schedulerTick();
   for (let i = 0; i < 400 && app.schedulerRuntime.inFlightTaskIds.size; i++) await sleep(10);
   assert.equal(app.schedulerRuntime.inFlightTaskIds.size, 0, 'the run has come to its end');
@@ -130,4 +138,62 @@ test('53: the history names a time only where there is one, and in both language
   const row = { taskId: 'a', runId: 'r', at: '2026-12-27T08:00:00.000Z', occurrenceKey: 'a:1', mode: 'manual' }, merged = more => app.schedulerMergeRuns([{ ...row, seq: 1, phase: 'registered', ...more }, { ...row, seq: 2, phase: 'reconciled', outcome: 'skipped', error: 'steward_no_model' }], 'a');
   assert.equal(merged({ again: true })[0].again, undefined); assert.equal(merged({ again: '2026-12-27T08:05:00.000Z' })[0].again, '2026-12-27T08:05:00.000Z');
   for (const place of ['ruyi-workbench/app/public', 'docs/i18n']) for (const lang of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(__dirname, '../..', place, 'locales', lang + '.json'), 'utf8'))['settings.steward.schedule.recovery.again'], /\{\{time\}\}/, lang);
+});
+
+const offline = { errorClass: 'network_down' }, waiting = one => one.state.again && one.state.again.at;
+const missed = async one => (await app.schedulerNotRun(day(8), day(10))).tasks.filter(row => row.taskId === one.id);   // what "while you were away" says of it
+test('54: whoever carried on in the thread first did the work: the scheduler does not send the task a second time', async () => {
+  const one = await task(daily, { ends: [offline, {}] });
+  await tick(day(9)); assert.equal(next(one), day(9, 1)); await turnOf(turns[0].sessionId);   // "please go on", by the person or by the steward
+  await tick(day(9, 1)); assert.equal(turns.length, 1, 'one run in all'); assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:carried_on']);
+  assert.equal(next(one), day(9, 0, 5)); assert.equal(waiting(one), undefined); assert.equal(one.state.consecutiveFailures, 0); assert.equal(notices.length, 0);
+  assert.deepEqual(await missed(one), [], 'it was carried on: nothing was missed');
+  const thread = await app.createSession({ title: 'mine', cwd: root }), pinned = await task(once, { ends: [offline, {}], target: { mode: 'existing-session', sessionId: thread.id } });
+  await tick(day(9)); await turnOf(thread.id); await tick(day(9, 1)); assert.equal(turns.length, 1); assert.deepEqual(await rows(pinned), ['failed:network_down', 'skipped:carried_on']);
+});
+test('54: still at work in the thread when the next try comes: no word that it did not run', async () => {
+  for (const schedule of [once, daily]) {
+    const one = await task(schedule, { ends: [offline, { busy: true }] });
+    await tick(day(9)); await tick(day(9, 1));
+    assert.deepEqual(await rows(one), ['failed:network_down', 'skipped:carried_on']); assert.deepEqual(notices, []); assert.deepEqual(await missed(one), []);
+    assert.equal(waiting(one), undefined);
+  }
+});
+test('54: "run now" while the next try waits: when it did the work, that try does not come; when it could do nothing, it still does', async () => {
+  const one = await task(daily, { ends: [offline, {}, {}] });
+  await tick(day(9)); setClock(day(9, 0) + 20000); assert.equal((await app.schedulerRunNow(one)).outcome, 'succeeded');
+  assert.equal(next(one), day(9, 0, 5)); await tick(day(9, 1)); assert.equal(turns.length, 2);
+  const failed = await task(daily, { ends: [offline, offline, {}] });
+  await tick(day(9)); setClock(day(9, 0) + 20000); await app.schedulerRunNow(failed); assert.equal(next(failed), day(9, 1)); await tick(day(9, 1)); assert.equal(turns.length, 3);
+  const half = await task(daily, { ends: [offline, { errorClass: 'timeout', events: [{ type: 'tool_use', id: 'a', name: 'file_write' }] }, {}] });
+  await tick(day(9)); setClock(day(9, 0) + 20000); await app.schedulerRunNow(half); assert.equal(next(half), day(9, 0, 5), 'it may have done something: a person looks first');
+});
+test('54: the steward leaves the thread alone while its task comes again by itself, and helps as before when it does not', async () => {
+  const config = { stewardEnabledV1: true, schedulerEnabledV1: true, stewardMaxTurnsPerHour: 100, permissionMode: 'acceptEdits', stewardAutoActions: { retry: true } };
+  const gate = async sessionId => app.stewardSelfServeGate(app.stewardSelfServePlan({ kind: 'failed', sessionId, at: new Date().toISOString(), payload: { errorClass: 'network_down' } }), config);
+  const one = await task(daily, { ends: Array(9).fill(offline) });
+  const hears = async sessionId => { app.stewardRuntime.cursor.sessionTurns[sessionId] ||= { turnSeq: 0, stamp: '' }; return app.stewardCollectSessionTurn(sessionId, 'mission', {}, Date.now()); };
+  await tick(day(9)); const { sessionId } = turns[0]; assert.equal((await gate(sessionId)).silent, true); assert.equal(await hears(sessionId), null, 'and nobody is told of a failure that is being mended');
+  assert.equal(await app.stewardRecoveryEvent(sessionId, 'mission'), null, 'nor does he take it up after a restart');
+  for (const at of [day(9, 1), day(9, 6), day(9, 21)]) await tick(at);
+  assert.equal(waiting(one), undefined); assert.equal((await gate(sessionId)).allowed, true, 'four times in vain: now it is his'); assert.equal((await hears(sessionId))?.kind, 'failed');
+  assert.equal((await app.stewardRecoveryEvent(sessionId, 'mission'))?.kind, 'done');
+  const paused = await task(daily, { ends: [offline] }); await tick(day(9)); paused.state.enabled = false; assert.equal((await gate(turns[0].sessionId)).allowed, true, 'a paused task does not come again');
+});
+test('53: busy five times and then no network: the tries for the network are counted by themselves', async () => {
+  const thread = await app.createSession({ title: 'mine', cwd: root }), one = await task(once, { ends: [{ busy: true }, { busy: true }, { busy: true }, { busy: true }, offline, {}], target: { mode: 'existing-session', sessionId: thread.id } });
+  for (const minute of [0, 5, 10, 15, 20, 21]) await tick(day(9, minute));
+  assert.equal((await rows(one)).at(-1), 'succeeded:');
+});
+test('53: paused and switched on again while the next try waits: it still comes, and when its time is over that is said', async () => {
+  const config = { stewardEnabledV1: true, schedulerEnabledV1: true }, person = { trigger: 'user', userPressed: true };
+  const byPage = async (id, enabled) => { const res = { writeHead() {}, setHeader() {}, end(text) { this.text = String(text || ''); } }, req = Object.assign(require('node:stream').Readable.from([Buffer.from(JSON.stringify({ enabled }))]), { method: 'PATCH', headers: { 'content-type': 'application/json' }, url: '/api/scheduler/tasks/' + id }); await app.handleSchedulerApiRoutes(req, res, req.url); return JSON.parse(res.text); };
+  const bySteward = (id, enabled) => (enabled ? app.stewardImplScheduleResume : app.stewardImplSchedulePause)({ id }, person, config);
+  for (const press of [bySteward, byPage]) {
+    const thread = await app.createSession({ title: 'mine', cwd: root }), soon = () => task(once, { ends: [{ busy: true }, {}], target: { mode: 'existing-session', sessionId: thread.id }, policy: { graceMinutes: 30 } });
+    let one = await soon(); await tick(day(9)); setClock(day(9, 2)); const off = await press(one.id, false); assert.equal(off.ok, true, JSON.stringify(off)); setClock(day(9, 9)); await press(one.id, true);
+    assert.equal(next(one), day(9, 9), 'its five minutes are over: now'); await tick(day(9, 9)); assert.deepEqual(await rows(one), ['skipped:target_busy', 'succeeded:']);
+    one = await soon(); await tick(day(9)); await press(one.id, false); setClock(day(10)); const answer = await press(one.id, true);
+    assert.equal(one.state.nextFireAt, ''); assert.equal(waiting(one), undefined); if (press === bySteward) assert.match(answer.note, /时间已经过了/);
+  }
 });

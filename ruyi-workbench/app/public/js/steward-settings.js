@@ -133,7 +133,7 @@ function scheduleRecoveryKey(error, hasThread) {
     case 'steward_model': return 'settings.steward.schedule.recovery.stewardModel';
     case 'stopped': return 'settings.steward.schedule.recovery.stopped';
     case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
-    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
+    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'carried_on': return 'settings.steward.schedule.recovery.carriedOn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
   }
   if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
   if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
@@ -1008,7 +1008,7 @@ export function createStewardSettingsDomain({
     const nextMs = Date.parse(String(task.nextRunAt || ''));
     const when = state.enabled === false
       ? t('settings.steward.schedule.paused')
-      : (Number.isFinite(nextMs) ? t('settings.steward.schedule.next', { when: scheduleWhenLabel(nextMs, lang()) }) : '');
+      : (Number.isFinite(nextMs) ? t('settings.steward.schedule.next', { when: scheduleWhenLabel(nextMs, lang()) }) : state.lastResult === 'succeeded' ? '' : t('settings.steward.schedule.noMore'));
     if (when) head.appendChild(el('span', 'steward-schedule-when', when));
     const badge = scheduleResultBadge(state);
     const chip = el('span', 'steward-schedule-badge', badge.text);

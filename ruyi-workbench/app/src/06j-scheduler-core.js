@@ -50,6 +50,7 @@
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
 //   · notRun(fromMs, toMs) —— 170-9:这段时间里哪几条任务没有照常跑、各几次,和一天之内还要触发几条(13h1 拼「你不在的时候」)。
 //   · comesAgainSoon(taskId) —— 170-8:这条任务一小时之内还会再来吗。管家据此认「定时巡检」(13p stewardIsRound)。
+//   · triesAgain(head)    —— 这条线程的上一回合是定时任务起的、没连上网,任务过几分钟自己会再来吗(13s 填充)。会:13i 先不报,13p 不替它发「继续」。
 //   · stewardLook(row)    —— 170-10:target.steward 的任务到点,由管家自己看一眼,不开线程。row = { task, live, occurrenceKey, mode, starting, undone, wanted, onEvent };
 //                            starting() 要在真正叫醒管家之前等它做完(13s 记 dispatched);那一次没成、又什么都没做,就等 undone()(13s 记回「还没开始」);等着的时候用户来要了,就等 wanted()(13s 记下有人在等,重启后接着看、看完答他)。填充方(13t)回 { outcome, error }。
 //                            13s 直接调它,不经 schedulerNotify:抛出来的照任务出错记。
@@ -74,6 +75,8 @@ const SCHEDULER_FIRE_MODES = Object.freeze(['ontime', 'late', 'manual']);
 const SCHEDULER_PHASES = Object.freeze(['registered', 'dispatched', 'running', 'reconciled']);
 // 收尾行的两个原因码(outcome 都是 skipped):登记了没来得及开始、如意就关掉了;等管家选线程时用户把它撤了(暂停 / 删除 / 关掉调度器)。
 const SCHEDULER_NOT_STARTED = 'not_started', SCHEDULER_WITHDRAWN = 'withdrawn';
+// 第三个(也是 skipped):没跑成、过几分钟再来的那一次,再来时线程里已经有人接着做了(管家、用户自己)。不跑第二遍,也不算没跑。
+const SCHEDULER_CARRIED_ON = 'carried_on';
 const SCHEDULER_OUTCOMES = Object.freeze(['succeeded', 'failed', 'needs_you', 'skipped', 'unknown']);
 // needs_you 的第二种原因(第一种是等你批准 permission_denied):回合没有正常收尾(09 result.incompleteReason),
 // 但此前已经成功执行过有副作用的操作(09 result.effectsApplied)。错误码 = 本前缀 + 原因,例如 may_have_executed:empty_reply;

@@ -224,8 +224,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     // 盘上的 nextFireAt 还停在暂停时的旧时点 —— 不重算的话恢复后第一拍会把暂停期间的时点当「错过」补跑一次,
     // 或记一条没人错过的 skipped。算不出下一次(过期的 once)就落空串,与新建时同一个表示。
     if (wantEnabled && !was) {
-      const resumedNext = nextFireAt(task.schedule, schedulerClockNow());
-      task.state.nextFireAt = resumedNext == null ? '' : new Date(resumedNext).toISOString();
+      task.state.nextFireAt = schedulerResumedAt(task, schedulerClockNow());
     }
     task.revision = (Number(task.revision) || 0) + 1;
     task.updatedAt = new Date(schedulerClockNow()).toISOString();
@@ -241,7 +240,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     undoRef: { kind: 'schedule', id: task.id, prev: { enabled: changed.was } },
     basis: (args.basis && typeof args.basis === 'object') ? args.basis : {},
   });
-  return { ok: true, task: schedulerToolRow(task) };
+  return { ok: true, task: schedulerToolRow(task), ...(wantEnabled && !task.state.nextFireAt ? { note: '它打开了,但原定的时间已经过了,不会自己再跑。告诉用户:要做就现在跑一次,或者改一个新时间。' } : {}) };
 }
 async function stewardImplSchedulePause(args, ctx, config) {
   return schedulerToolSetEnabled(args, ctx, config, false, 'steward_schedule_pause');
@@ -698,7 +697,7 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     const at = Date.parse(row.at), due = Date.parse(row.dueAt), outcome = String(row.outcome || '');
     if (row.mode === 'late' && !late.has(row.occurrenceKey)) { late.add(row.occurrenceKey); gap(row.taskId, row.title, row.schedule || liveOf(row.taskId)?.schedule, due, at); }
     else if (row.error === 'interrupted') gap(row.taskId, row.title, row.schedule, due, at);
-    if (row.phase !== 'reconciled' || row.again || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
+    if (row.phase !== 'reconciled' || row.again || row.error === SCHEDULER_CARRIED_ON || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
     const what = outcome === 'skipped' ? SCHEDULER_SKIPPED_FOR[row.error] || 'missed' : { failed: 'failed', unknown: 'unknown', needs_you: 'needsYou' }[outcome];
     // 没跑成的那一次等着的时候又到了点的几次:没跑,同一个原因。等最长等到这条任务的超时,再往后电脑睡着了,那些是错过的 —— 醒来才跑成的也一样。
     // 手动的那一次不挪日程(13s 收尾):它等着的时候到点的,之后照样补跑,有自己的行。
