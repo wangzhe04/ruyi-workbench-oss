@@ -646,16 +646,12 @@ export function createOnboardingWizardDomain({
       // 走查 W1-10：标题与关闭钮的 aria-label 原来只在 buildFrame 写一次，第一步切语言后停在旧语言 —— 每次 render 都按当前语言重写。
       frame.title.textContent = t('onboarding.wizard.title');
       frame.closeBtn.setAttribute('aria-label', t('common.close'));
-      frame.counter.textContent = t('onboarding.wizard.stepCounter', {
-        current: wiz.step + 1, total: ids.length, title: t(stepId === 'done' ? doneView().title : stepId === 'provider' && wiz.engineChoice === 'local' ? 'onboarding.wizard.provider.titleLocal' : meta.titleKey),   // 走查 U11：本机服务那一支，步骤计数行也别写「填入 API Key」
-      });
+      frame.counter.textContent = t('onboarding.wizard.stepCounter', { current: wiz.step + 1, total: ids.length, title: t(stepId === 'done' ? doneView().title : stepId === 'provider' && wiz.engineChoice === 'local' ? 'onboarding.wizard.provider.titleLocal' : meta.titleKey) });   // 走查 U11：本机服务那一支，步骤计数行也别写「填入 API Key」
       // Step rail (decorative; the counter carries the same information for screen readers).
       const railItems = ids.map(id => {
-        const def = steps.find(s => s.id === id);
+        const def = steps.find(s => s.id === id), passed = ids.indexOf(id) < wiz.step;
         // 走查 #10：只有【这一趟已经走过】且真配好了的步骤才画绿；当前与后面的步骤不预先画成「已完成」。
-        const passed = ids.indexOf(id) < wiz.step;
-        const dot = el('span', 'onboard-wiz-rail-item' + (id === stepId ? ' current' : '') + (passed && def && def.done ? ' done' : ''), t(STEP_META[id].shortKey));
-        return dot;
+        return el('span', 'onboard-wiz-rail-item' + (id === stepId ? ' current' : '') + (passed && def && def.done ? ' done' : ''), t(STEP_META[id].shortKey));
       });
       frame.rail.replaceChildren(...railItems);
       frame.body.replaceChildren(buildStep(stepId));
@@ -825,9 +821,7 @@ export function createOnboardingWizardDomain({
     function buildProviderStep() {
       const wrap = el('div', 'onboard-wiz-step onboard-wiz-provider');
       wrap.append(el('h4', 'onboard-wiz-step-title', t(wiz.engineChoice === 'local' ? 'onboarding.wizard.provider.titleLocal' : 'onboarding.wizard.provider.title')));   // 本机服务不要密钥：标题别写「填入 API Key」
-      wrap.append(el('p', 'onboard-wiz-step-hint muted', wiz.engineChoice === 'local'
-        ? t('onboarding.wizard.provider.localHint')
-        : t('onboarding.wizard.provider.hint')));
+      wrap.append(el('p', 'onboard-wiz-step-hint muted', wiz.engineChoice === 'local' ? t('onboarding.wizard.provider.localHint') : t('onboarding.wizard.provider.hint')));
 
       // 118e: the 「本地端点」 engine choice used to hide every preset card, so the zero-config Ollama /
       // LM Studio templates were reachable only through the cloud branch. Both routes now show them:
@@ -867,15 +861,10 @@ export function createOnboardingWizardDomain({
       keyInput.disabled = wiz.saving;
       // 118e: the two local presets need no key at all, so the placeholder must not imply one is required.
       const keyOptional = presetAllowsEmptyKey(currentPresetKey());
-      keyInput.placeholder = keyOptional
-        ? t('onboarding.wizard.provider.apiKeyOptionalPlaceholder')
-        : t('onboarding.wizard.provider.apiKeyPlaceholder');
+      keyInput.placeholder = keyOptional ? t('onboarding.wizard.provider.apiKeyOptionalPlaceholder') : t('onboarding.wizard.provider.apiKeyPlaceholder');
       keyInput.oninput = () => { wiz.apiKey = keyInput.value; edited(true); };
       const savedKey = el('p', 'onboard-wiz-note muted', t('onboarding.wizard.provider.savedKey'));
-      const showSavedKey = () => {
-        const kept = reusableProviderFor(state.config?.providers, currentPreset()?.id, wiz.baseUrl, comparableUrl);
-        savedKey.hidden = !String(kept?.apiKey || '').startsWith('•');
-      };
+      const showSavedKey = () => { const kept = reusableProviderFor(state.config?.providers, currentPreset()?.id, wiz.baseUrl, comparableUrl); savedKey.hidden = !String(kept?.apiKey || '').startsWith('•'); };
       showSavedKey();
       const eye = el('button', 'prov-key-eye onboard-wiz-key-eye', '\u{1F441}');
       eye.type = 'button';
@@ -887,9 +876,7 @@ export function createOnboardingWizardDomain({
       };
       keyWrap.append(keyInput, eye);
       wrap.append(fieldBlock(t('onboarding.wizard.provider.apiKey'), keyWrap));
-      wrap.append(el('p', 'onboard-wiz-note muted', keyOptional
-        ? t('onboarding.wizard.provider.keyOptionalNote')
-        : t('onboarding.wizard.provider.keyPrivacy')), savedKey);
+      wrap.append(el('p', 'onboard-wiz-note muted', keyOptional ? t('onboarding.wizard.provider.keyOptionalNote') : t('onboarding.wizard.provider.keyPrivacy')), savedKey);
 
       // Advanced: base URL + model. Auto-open for the local choice, where the address IS the decision, and
       // after a successful probe (118e), when the freshly discovered model list is what the user must pick from.
@@ -940,9 +927,7 @@ export function createOnboardingWizardDomain({
     function buildDraft(form = wiz, preset = currentPreset(), providers = asArray(state.config?.providers)) {
       const existing = providers.map(p => p && p.id).filter(Boolean);
       const reuse = reusableProviderFor(providers, preset && preset.id, form.baseUrl, comparableUrl);
-      const draft = reuse
-        ? { ...reuse, models: asArray(reuse.models).map(m => ({ ...m })) }
-        : (typeof providerDraftFromPreset === 'function' ? providerDraftFromPreset(preset, existing) : null);
+      const draft = reuse ? { ...reuse, models: asArray(reuse.models).map(m => ({ ...m })) } : (typeof providerDraftFromPreset === 'function' ? providerDraftFromPreset(preset, existing) : null);
       if (!draft) return null;
       draft.baseUrl = form.baseUrl;
       if (typeof normalizeProviderDraftEndpoint === 'function') normalizeProviderDraftEndpoint(draft);
@@ -1011,9 +996,7 @@ export function createOnboardingWizardDomain({
           wiz.testing = false;
           render();
           if (result.probe === 'completion' && !wiz.gotAnswer) return setMessage(connectedOnlyText({ ...result, model: result.model || draft.model }, t), 'warn');
-          setMessage(wiz.models.length
-            ? tCount('onboarding.wizard.provider.testSuccess', wiz.models.length)
-            : t('onboarding.wizard.provider.testSuccessNoModels'), 'ok');
+          setMessage(wiz.models.length ? tCount('onboarding.wizard.provider.testSuccess', wiz.models.length) : t('onboarding.wizard.provider.testSuccessNoModels'), 'ok');
           return;
         }
         wiz.testing = false;
@@ -1172,9 +1155,7 @@ export function createOnboardingWizardDomain({
         warn.append(dedicated);
         wrap.append(warn);
       }
-      wrap.append(el('p', 'onboard-wiz-note muted', current
-        ? t('onboarding.wizard.workspace.current', { path: current })
-        : t('onboarding.wizard.workspace.none')));
+      wrap.append(el('p', 'onboard-wiz-note muted', current ? t('onboarding.wizard.workspace.current', { path: current }) : t('onboarding.wizard.workspace.none')));
       return wrap;
     }
 
@@ -1261,9 +1242,7 @@ export function createOnboardingWizardDomain({
         committed = next;
         if (!(await persist({ stewardModel: next, ...(gone ? { stewardProviderId: '' } : {}) }))) { committed = current; return; }
         render();
-        setMessage(next
-          ? t('onboarding.wizard.steward.saved', { model: next })
-          : t('onboarding.wizard.steward.savedFollow'), 'ok');
+        setMessage(next ? t('onboarding.wizard.steward.saved', { model: next }) : t('onboarding.wizard.steward.savedFollow'), 'ok');
       };
       input.onchange = commit;
       // 从候选里点选一项：浏览器派 inputType=insertReplacementText 的 input 事件（change 是否同时派因内核而异，有的要等失焦）

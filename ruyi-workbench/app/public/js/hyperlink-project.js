@@ -419,13 +419,9 @@ export function mountProject(frame,{run,history=false}={}) {
     if (library && Array.isArray(series) && series.length) {
       const {mountCollection}=await import('./hyperlink-collection.js');
       if (signal.aborted) return;
-      const range=linkedRange;
-      linkedRange=null;
-      linked='';
-      return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,
-        active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
-        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount,
-        worksCount:n=>{ totals.set(id,n); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }});
+      const range=linkedRange; linkedRange=null; linked='';
+      return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
+        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount,worksCount:n=>{ totals.set(id,n); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }});
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
     rail.append(sidebar);
@@ -459,8 +455,7 @@ export function mountProject(frame,{run,history=false}={}) {
         entries.get(ref).click();
         pane.querySelector('[data-download]:enabled, [data-copy=ref]')?.focus({preventScroll:true});
       };
-      const range=linkedRange;
-      linkedRange=null;
+      const range=linkedRange; linkedRange=null;
       panel.show(pane,row,shell,{signal:child,editAllowed:data.editAllowed===true,choose,range});
     };
     for (const row of list) {
@@ -534,8 +529,7 @@ export function mountProject(frame,{run,history=false}={}) {
       if (!r || r.run!==wanted) throw Error('stale');
       const id=r.profile || 'motion', panel=await panelOf(id), head=el('div','hl-head'), scoped=r.scope==='masters', pending=general.isPending(r);
       if (signal.aborted || !current()) return;
-      head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
-        pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
+      head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
       pane.replaceChildren(head,note([date(r.updated),r.run].filter(Boolean).join(' · ')));
       const special=Object.hasOwn(rich,id), module=shell.moduleOf(id);
       if (special && (pending || ['failed','cancelled','unknown'].includes(r.state))) pane.append(general.stateBox(r,{draft,tool:module.statusTool || 'kimodo_status'}));
