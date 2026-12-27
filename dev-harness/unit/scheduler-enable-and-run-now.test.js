@@ -160,6 +160,24 @@ test('[R1][R2] 管家的「立即运行」按任务把闸:慢任务在飞不挡�
   for (const id of [slowId, quickId]) await api('DELETE', '/api/scheduler/tasks/' + id);
 });
 
+test("a turn with a note from the steward is marked, so that a saved copy can tell the note from the task", async () => {
+  armGate(); gateRelease();
+  const made = await tool("steward_schedule_create", { title: "noted", schedule: { kind: "daily", at: "05:00" }, payload: { kind: "prompt", text: "NOTED task" } });
+  assert.ok(made && made.ok, JSON.stringify(made).slice(0, 300));
+  const rowOf = async args => {
+    const ran = await tool("steward_schedule_run_now", { id: made.task.id, ...args });
+    assert.ok(ran && ran.ok === true && ran.outcome === "succeeded", JSON.stringify(ran).slice(0, 300));
+    const fired = fires().filter(f => f.taskId === made.task.id && f.phase === "reconciled").at(-1);
+    const session = await srv.loadSession(fired.sessionId);
+    return session.messages.find(m => m.role === "user");
+  };
+  const noted = await rowOf({ note: "NOTE_OF_THE_STEWARD" });
+  assert.ok(noted.content.includes("NOTE_OF_THE_STEWARD"), noted.content);
+  assert.deepEqual(noted.meta, { stewardNote: true });
+  assert.equal((await rowOf({})).meta, undefined, "a turn without a note carries no mark");
+  await api("DELETE", "/api/scheduler/tasks/" + made.task.id);
+});
+
 test('teardown', async () => {
   stopScheduler();
   try { gateRelease(); } catch { /* ignore */ }

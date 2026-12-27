@@ -79,7 +79,7 @@ test('file_search finds text inside documents and names those it could not searc
   for (const pattern of ['星河协议书', '(?=星河)星河协议书']) {   // 第二个写法 rg 跑不了,走另一个引擎
     const r = await f.call('file_search', { pattern });
     if (hasRg) assert.equal(r.engine === 'rg', pattern === '星河协议书');
-    assert.deepEqual(r.matches.map(m => [m.relativePath, !!m.document]), [['note.txt', false], ['a.docx', true]], JSON.stringify(r));
+    assert.deepEqual(r.matches.map(m => [m.relativePath, !!m.document]), [['a.docx', true], ['note.txt', false]], JSON.stringify(r));   // 同样好的按路径排(3.4:文档和旁边的文本一起排)
     assert.deepEqual(r.documentsNotSearched.map(d => d.relativePath).sort(), ['broken.docx', 'raw.pdf']);
     assert.match(r.documentsHint, /NOT searched/);
   }
@@ -91,8 +91,10 @@ test('file_search finds text inside documents and names those it could not searc
   assert.deepEqual((await g.call('file_search', { pattern: '正文' })).documentsNotSearched, [{ relativePath: 'scan.docx', reason: 'no_text' }]);
   const code = await f.call('file_search', { pattern: '星河', glob: '*.txt' });
   assert.deepEqual([code.matches.length, code.documentsSearched, code.documentsNotSearched], [1, undefined, undefined]);
-  const full = await f.call('file_search', { pattern: '星河', maxResults: 1 });
+  const full = await f.call('file_search', { pattern: '星河', maxResults: 1, allLines: true });
   assert.equal(full.documentsNotSearched.every(d => d.reason === 'result_limit'), true, JSON.stringify(full));
+  // 3.4:文本里的命中占满了名额,文档照样搜。
+  assert.deepEqual((await f.call('file_search', { pattern: '星河', maxResults: 1 })).documentsNotSearched.map(d => d.relativePath).sort(), ['broken.docx', 'raw.pdf']);
 });
 
 test('an empty search says first that larger files were left out', async () => {

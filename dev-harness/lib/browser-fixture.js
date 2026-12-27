@@ -120,8 +120,20 @@ class CdpClient {
     if (!this.listeners.has(method)) this.listeners.set(method, []);
     this.listeners.get(method).push(fn);
   }
+  // 重载算完成 = 新的那一页画出来了。在那以前是旧页面在答话,而它早就「就绪」了:下一句问的是旧页面,再下一句就落在还没画的新页面上。
+  // 新页面 5 秒还没来(测试自己拦着它)就照常往下走,由测试自己去等。
+  async reload(params, timeoutMs) {
+    await this.send('Runtime.evaluate', { expression: 'window.__pageBefore = true' }).catch(() => {});
+    const answer = await this.send('Page.reload', params, timeoutMs, true);
+    for (const until = Date.now() + 5000; Date.now() < until; await sleep(25)) {
+      const here = await this.send('Runtime.evaluate', { expression: "!window.__pageBefore && !!document.body && document.readyState !== 'loading'", returnByValue: true }, 5000).catch(() => null);
+      if (here?.result?.value === true) break;
+    }
+    return answer;
+  }
   // 单命令看门狗(36 号文 §5.2):无头浏览器偶发中途整个没了,没有这只狗 evaluate 会永远挂着。
-  send(method, params = {}, timeoutMs = CDP_COMMAND_TIMEOUT_MS) {
+  send(method, params = {}, timeoutMs = CDP_COMMAND_TIMEOUT_MS, plain = false) {
+    if (method === 'Page.reload' && !plain) return this.reload(params, timeoutMs);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -223,6 +235,7 @@ function killTree(child) {
 //   opts.ok         断言函数(夹具自己的前置步骤也记成 PASS/FAIL 行)
 //   opts.serverEnv  叠在工作台子进程环境上的键(128f-③:测试口 WCW_TEST_* 与 TMP 之类;家目录那几个键不许覆盖)
 //   opts.workbenchRoot optional packaged Windows workbench root; requires its bundled Node and server.
+//   opts.nodeExe    another Node for that root (speed-moments.js: the workbench folder of a checkout has none of its own).
 //   opts.beforeServe optional isolated data seeding before the provider/server start.
 //   opts.evidenceObserver optional test-only observations; post-ownership callbacks must not throw.
 async function startBrowserFixture(opts = {}) {
@@ -236,7 +249,7 @@ async function startBrowserFixture(opts = {}) {
   if (opts.workbenchRoot !== undefined) {
     if (!path.isAbsolute(opts.workbenchRoot)) throw new Error('packaged workbench root must be absolute');
     workbench = fs.realpathSync(opts.workbenchRoot);
-    node = path.join(workbench, 'runtime', 'node', 'node.exe');
+    node = opts.nodeExe || path.join(workbench, 'runtime', 'node', 'node.exe');
     for (const file of [node, path.join(workbench, 'app', 'server.js')]) {
       if (!fs.statSync(file).isFile()) throw new Error('missing packaged fixture input: ' + file);
     }

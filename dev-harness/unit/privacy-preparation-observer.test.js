@@ -33,7 +33,7 @@ for (const [style, body] of [
   const folder = path.join(root, style); fs.mkdirSync(folder);
   const schedule = (callback, ...args) => { yields++; return observer.schedule(setImmediate, callback, ...args); };
   const api = gateway(folder, fixture(), { source: gatewaySource, setImmediate: schedule }); api.configure(policy);
-  const post = vm.runInNewContext(functionBlock(httpSource, 'providerModelPostOnce') + '\nproviderModelPostOnce;', { PrivacyGateway: api, fetch: async () => { sends++; return { ok: true }; } });
+  const post = vm.runInNewContext(require(path.join(repo, 'dev-harness/lib/provider-send-source')).sendSource(httpSource) + '\nproviderModelPostOnce;', { require, Buffer, PrivacyGateway: api, fetch: async () => { sends++; return { ok: true }; } });
   const ctrl = new AbortController(); observer.arm({ id: style, kind: 'main' });
   let identity;
   const request = api.run('observer-' + style, policy, async () => {

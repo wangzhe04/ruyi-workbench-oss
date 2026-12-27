@@ -148,6 +148,7 @@ ok(jsHits.length === 0, `① public/**/*.js 的代码行零「自己去打开」
 // 剪贴板写入白名单 : 每条写明「复制的是内容,不是路径」。
 const ALLOWED_CLIPBOARD = Object.freeze({
   'disclosure-source.js': '共享ClipboardItem activation reservation；仅接收宿主proof核验副本或固定安全摘要，未知来源须宿主核验OFF且不还原任何引用。',
+  'provider-connection.js': '「复制给 IT 看」:复制的是服务端已抹掉密钥与保密值的一段说明(地址、方式、请求头的名字、对方回话),不是路径,也不是要用户去别处做的事',
   'provider-settings.js': '118g 后是「复制 JSON(排错用)」次要动作:复制的是模板内容,主动作已改为一键应用',
 });
 const clipboardFiles = fs.readdirSync(jsDir)

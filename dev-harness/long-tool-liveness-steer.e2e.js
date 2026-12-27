@@ -154,20 +154,25 @@ if (path.resolve(process.argv[1] || '').toLowerCase() === expectedServer.toLower
     const sid = created && created.body && created.body.session && created.body.session.id;
     ok(Boolean(sid), 'session created');
 
-    let steerResponse = null; let steerScheduled = false;
-    const startedAt = Date.now();
+    let steerResponse = null; let steerScheduled = false, steeredAt = Infinity;
     const events = await stream(workbenchPort, { sessionId: sid, message: 'run the long tool and react to my steer', cwd: HOME }, event => {
       if (event.type === 'tool_use' && event.name === 'fake__slow_task' && !steerScheduled) {
         steerScheduled = true;
-        setTimeout(() => { post(workbenchPort, '/api/steer', { sessionId: sid, text: 'stop waiting and continue now', mode: 'interrupt' }, headers).then(value => { steerResponse = value; }); }, 750);
+        // The card can stand before the program of the tool runs (on a busy computer by seconds): interrupt a tool that has the call.
+        (async () => {
+          const running = () => childObservation().rows.some(row => row.calls.some(call => call.name === 'slow_task'));
+          for (let i = 0; i < 300 && !running(); i++) await sleep(50);
+          await sleep(750); steeredAt = Date.now();
+          steerResponse = await post(workbenchPort, '/api/steer', { sessionId: sid, text: 'stop waiting and continue now', mode: 'interrupt' }, headers);
+        })();
       }
     });
-    const elapsedMs = Date.now() - startedAt;
+    const elapsedMs = Date.now() - steeredAt;
     for (let i = 0; i < 30 && !steerResponse; i++) await sleep(50);
     ok(steerResponse && steerResponse.body && steerResponse.body.ok === true, 'steer accepted while tool is running');
     ok(events.some(event => event.type === 'tool_progress' && event.name === 'fake__slow_task'), 'quiet tool emits transport-only liveness heartbeats');
     ok(!events.some(event => event.type === 'stderr' && /turn idle/.test(event.text || '')), 'heartbeats prevent the turn idle watchdog from firing');
-    // 墙钟上界豁免：防挂死宽界；插话在工具开始后 750 ms 发出，双负载实得 1197 ms，界 10000 ms（8 倍）；失败形态是等满慢工具的 30 s。
+    // 墙钟上界豁免：防挂死宽界；从插话发出起算（它在工具进程收到调用后 750 ms 发出），界 10000 ms；失败形态是等满慢工具的 30 s。
     ok(elapsedMs < 10000, `turn continues promptly after steer (${elapsedMs}ms, not 30s)`);
     const interrupted = events.find(event => event.type === 'tool_result' && event.content && event.content.steerInterrupted === true);
     ok(Boolean(interrupted), 'tool_result records the steer interruption');

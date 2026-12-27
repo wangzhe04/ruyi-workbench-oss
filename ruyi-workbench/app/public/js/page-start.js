@@ -7,7 +7,7 @@
 // "New thread" pressed before it: it goes into that one. In every other case it stays in the box, and the page says that it was not
 // sent. The thread of last time counts as opened: nobody has seen yet that the sentence would go there.
 
-export function createPageStart({ box, sendButton, hasFiles, sendPrompt, openThread, selection, threadOnItsWay, threadBeingCreated, keepers, notSent, resize, storage = globalThis.localStorage }) {
+export function createPageStart({ box, sendButton, hasFiles, sendPrompt, openThread, selection, threadOnItsWay, threadBeingCreated, keepers, takeBox = () => {}, notSent, resize, storage = globalThis.localStorage }) {
   const early = globalThis.ruyiEarly;
   let starting = false, held = null;
   // chosen: a thread was on its way already. Every later choice changes selection().
@@ -22,10 +22,11 @@ export function createPageStart({ box, sendButton, hasFiles, sendPrompt, openThr
 
   function takeOver() {
     const area = box(), sent = early ? early.sent() : null, busy = Boolean(early?.composing(area));
-    let draft = ''; try { draft = storage.getItem('wcw.draft') || ''; } catch { /* ignore */ }   // now: what is typed from here on is written over it
+    // Still the draft of last time: composer-drafts.js writes the box there only after takeBox().
+    let draft = ''; try { draft = storage.getItem('wcw.draft') || ''; } catch { /* ignore */ }
     const owners = draft ? keepers(draft) : [];
     const join = () => { if (draft) { area.value = early ? early.withDraft(area, draft) : draft; resize(area); } };
-    if (!busy) join();
+    if (!busy) { join(); takeBox(); }
     early?.release();
     if (busy) {
       // Somebody is in the middle of a syllable: the box must not be changed under the input method. Those who listen from now on have
@@ -33,8 +34,9 @@ export function createPageStart({ box, sendButton, hasFiles, sendPrompt, openThr
       area.dispatchEvent(new Event('compositionstart', { bubbles: true }));
       // By then a new thread may be open: the draft of another one does not belong there.
       area.addEventListener('compositionend', () => setTimeout(() => {
-        const here = openThread(); if (here && owners.length && !owners.includes(here)) return;
-        join(); area.dispatchEvent(new Event('input', { bubbles: true }));
+        const here = openThread();
+        if (!here || !owners.length || owners.includes(here)) { join(); area.dispatchEvent(new Event('input', { bubbles: true })); }
+        takeBox();
       }, 0), { once: true });
     }
     if (sent) hold(sent.words, sent.forNew ? threadBeingCreated() : null);

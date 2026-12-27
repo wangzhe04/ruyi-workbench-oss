@@ -17,9 +17,9 @@
 // 表项成员(每项冻结;函数成员一律是函数,不用 null 表示「没有这一步」):
 //   id                         协议值(= provider.apiStyle,经 normalizeProviderApiStyle 归一)
 //   serverWebSearch            能否把本地 web_search 映射成服务端工具(provider.serverWebSearch 只对它为 true 的协议生效)
-//   endpointBase(baseUrl)      显示 / failover 粘住键用的 base
-//   completionUrl(baseUrl)     补全端点;base 没配 → ''(调用方据此报「provider base URL is not set」)
-//   modelsUrl(baseUrl)         模型清单端点;base 没配 → ''
+//   endpointBase(service)      显示 / failover 粘住键用的 base(不带网址参数)
+//   completionUrl(service)     补全端点;没有地址 → ''(调用方据此报「provider base URL is not set」)
+//   modelsUrl(service)         模型清单端点;没有地址 → ''。三个都收整个服务商对象:照写的地址与参数住在 01w,只给地址文字会丢掉它们
 //   requestHeaders(provider, { model })            出站请求头(anthropic 按模型带 beta 头;另两种协议不看 model)
 //   encodeMessages({ model, messages, stream, instructions, serverItems, foldSystem })
 //                              基础请求体。messages 是 chat 形历史,首条是 system;instructions 缺省取首条 system 的正文,
@@ -196,10 +196,7 @@ function responsesHistoryWithCompleteToolPairs(history) {
 
 // ── 协议无关的小件 ─────────────────────────────────────────────────────────────────────────────────────
 // 模型清单:两种 OpenAI 协议都在 {v1}/models(Responses 的补全端点不加 /v1,清单端点照旧加)。
-function providerWireModelsUrl(baseUrl) {
-  const base = providerBaseWithV1(baseUrl);
-  return base ? base + '/models' : '';
-}
+function providerWireModelsUrl(service) { return providerServiceUrl(service, '/models'); }
 // 服务商侧响应 id(21-E0 辅助关联;请求侧 modelCallId 为主键,无 id 的端点保持空串)。
 function providerWireResponseIdOf(evt) {
   if (evt && evt.response && typeof evt.response.id === 'string' && evt.response.id) return evt.response.id;
@@ -1143,8 +1140,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     thinkingBoundToPrefix: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
-    endpointBase: baseUrl => providerApiBase(baseUrl, false),
-    completionUrl: baseUrl => providerCompletionUrl(baseUrl, false),
+    endpointBase: service => providerShownBase(service, false),
+    completionUrl: service => providerCompletionUrl(service, false),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
     encodeMessages: ({ model, messages, stream, cacheEndpoint, cacheScope }) => {
@@ -1169,7 +1166,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     // flash 系模型缺省思考,400 token 的预算会被隐藏推理吃光、正文为空(52 号文 §3 实测),所以显式关思考;端点不认这两个字段回 400 时
     // 调用方以 plain:true 去掉重打一次。temperature:0 求稳;这个端点 + 模型已从 400 学到拒收采样参数(推理模型)就不带(见 retryWithoutSampling)。
     encodeQuick: ({ model, messages, plain, provider }) => ({ model, messages, stream: false,
-      ...(samplingRejected(providerCompletionUrl(provider && provider.baseUrl, false), model) ? {} : { temperature: 0 }),
+      ...(samplingRejected(providerCompletionUrl(provider, false), model) ? {} : { temperature: 0 }),
       max_tokens: 400, ...(plain ? {} : { thinking: { type: 'disabled' }, enable_thinking: false }) }),
     decodeCompletion: decodeChatCompletion,
     createStreamDecoder: createChatStreamDecoder,
@@ -1185,8 +1182,8 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
     // 对抗轮(open-risk):responses 走原样 baseUrl + /responses(不加 /v1,与官方 SDK 示例一致),见 04h providerResponsesBase。
-    endpointBase: baseUrl => providerApiBase(baseUrl, true),
-    completionUrl: baseUrl => providerCompletionUrl(baseUrl, true),
+    endpointBase: service => providerShownBase(service, true),
+    completionUrl: service => providerCompletionUrl(service, true),
     modelsUrl: providerWireModelsUrl,
     requestHeaders: provider => providerRequestHeaders(provider),
     encodeMessages: ({ model, messages, stream, instructions, serverItems, foldSystem, cacheEndpoint, cacheUserPrefix, cacheScope, cacheUserOffset }) => openAiPromptHints({
@@ -1228,7 +1225,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     id: 'anthropic', displayLabel: 'Anthropic Messages',
     preferVolatileTail: model => anthropicModelTraits(model).claude,
     serverWebSearch: false, // 批 3 映射 web_search_20260209
-    endpointBase: anthropicApiBase,
+    endpointBase: anthropicShownBase,
     completionUrl: anthropicMessagesUrl,
     modelsUrl: anthropicModelsUrl,
     requestHeaders: anthropicRequestHeaders,

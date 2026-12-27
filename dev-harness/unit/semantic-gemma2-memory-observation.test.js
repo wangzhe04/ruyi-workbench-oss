@@ -81,3 +81,25 @@ test('send-time discovery keeps keyword fallback while warming and checks the so
   }),error=>error===denied);
   a.equal(f.calls.some(call=>call.role==='document'),false);
 });
+test('when the model cannot score, a search still returns every keyword match, past the newest 128 too',async()=>{
+  // The model answers with a state (not installed, loading, too slow); nothing is thrown.
+  for(const status of ['unavailable','loading','timeout','overloaded']){
+    const f=setup();const recall=f.api.MemorySemanticRecall.create({fallback:()=>({entries:[],fillKeys:new Set()}),enabled:()=>true,lexical:rows=>rows.map(entry=>({entry,shared:1,score:1})),key:entry=>entry.id,text:entry=>entry.text,score:async(_query,texts)=>({status,scores:texts.map(()=>null)})});
+    const entries=Array.from({length:140},(_,n)=>({id:'m'+n,memoryVersion:'1',text:'needle '+n}));
+    const found=await recall.search(entries,'needle',140,{},context());
+    a.deepEqual([found.semantic.status,found.matched.length],[status,140],status);
+  }
+});
+test('without a model a named code still has to stand in the text, like with one',async()=>{
+  const entries=['accepted light','accepted shipyard','accepted label: SHIP.'].map((text,i)=>({id:'d'+i,text,memoryVersion:'1'}));
+  for(const status of ['unavailable','loading','timeout']){
+    const f=setup(),recall=f.api.MemorySemanticRecall.create({fallback:()=>({entries:[],fillKeys:new Set()}),enabled:()=>true,lexical:rows=>rows.map(entry=>({entry,shared:1,score:1})),key:entry=>entry.id,text:entry=>entry.text,searchText:entry=>entry.text,score:async(_query,texts)=>({status,scores:texts.map(()=>null)})});
+    const found=await recall.search(entries,'keyword:SHIP',8,{},context());
+    a.deepEqual([found.semantic.status,Array.from(found.matched,e=>e.id)],[status,['d2']]);
+  }
+});
+test('in a library larger than the model reads at once nothing is judged, and every keyword hit stays',async()=>{
+  const f=setup(),entries=Array.from({length:140},(_,i)=>({id:'m'+i,memoryVersion:'1',text:'needle unrelated '+i}));
+  const found=await memory(f,entries).search(entries,'needle fact',140,{},context());
+  a.deepEqual([found.semantic.status,found.matched.length,found.semantic.coverage.complete],['partial',140,false]);
+});

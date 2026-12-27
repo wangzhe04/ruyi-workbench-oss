@@ -1,11 +1,11 @@
 'use strict';
 require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
-// E2E(全离线,进程内 + 假 Claude Code / 假 Kimi Code 进程):回合跑着时改权限档、关开关,正在跑的 CLI 进程也要跟上(05a)。
+// E2E(全离线,进程内 + 假 Claude Code 进程):回合跑着时改权限档、关开关,正在跑的 CLI 进程也要跟上(05a)。
 //  它们的档位与关掉的工具是启动参数,修前一直管到回合结束,自动续跑的后面几回合也还是旧的。
 //  C1 Claude:改严 → set_permission_mode;关命令 → apply_flag_settings 拒 Bash;C2 它不认时说清楚;C3 自动续跑的下一个进程按新的参数起;
 //  C4 起时不带问话工具的,改严后说清「这一回合会拒」;C5 它来问的那一步按此刻的档与开关答;C6 工作流里的 Claude 助手;
 //  C8 中途改成「改文件不问」,写到工作文件夹外面照样问;C9 没接住的那一档不因为后来接住了一个开关就算接住,下一次改动再告诉它一遍;
-//  C10 已经停着问人的那一条:开关关了、改成只看不动,之后点「允许」也不放行;K1 Kimi:换模式,写文件当场按新档。
+//  C10 已经停着问人的那一条:开关关了、改成只看不动,之后点「允许」也不放行。
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
 const { startEngines } = require('./lib/turn-end-fixture');
@@ -129,15 +129,6 @@ require('readline').createInterface({ input: process.stdin }).on('line', async l
     await until(() => fs.existsSync(at('waiting'))); await mode(x.id)('default');
     ok(await until(() => controls().some(c => c.mode === 'dontAsk')) && await until(() => controls().some(c => c.settings?.permissions.deny.includes('Write'))), 'C6 正在干活的 Claude 助手:改严之后写文件也拒 ' + JSON.stringify(controls()));
     fs.writeFileSync(at('go'), '{}'); await helper;
-    // ── K1 ──
-    const main = path.join(engines.root, 'bin', 'node_modules', '@moonshot-ai', 'kimi-code', 'dist', 'main.mjs');
-    let source = fs.readFileSync(main, 'utf8');
-    source = source.replace("chosen[msg.params.configId] = msg.params.value;", "chosen[msg.params.configId] = msg.params.value; if (msg.params.configId === 'mode') fs.appendFileSync(path.join(gate, 'seen'), JSON.stringify({ mode: msg.params.value }) + '\\n');")
-      .replace("const go = await waitForGo();", "const go = await waitForGo(); const second = await new Promise(done => { waiting.set('write-2', done); send({ id: 'write-2', method: 'fs/write_text_file', params: { sessionId, path: path.join(process.cwd(), 'second.txt'), content: 'x' } }); }); fs.appendFileSync(path.join(gate, 'seen'), JSON.stringify({ second: second.error ? second.error.message : 'written' }) + '\\n');");
-    fs.writeFileSync(main, source);
-    turn = await engines.run('kimi', { session: await thread('kimi', 'bypass'), atGate: async id => { await mode(id)('plan'); await until(() => seen().some(row => row.mode === 'plan')); } });
-    ok(seen().filter(row => row.mode).map(row => row.mode).join() === 'yolo,plan', 'K1 Kimi 跑着时改成只看不动:当场换它的模式 ' + JSON.stringify(seen()));
-    ok(fs.existsSync(path.join(engines.work, 'report.md')) && !fs.existsSync(path.join(engines.work, 'second.txt')) && /plan mode/.test(seen().find(row => row.second)?.second || ''), 'K1b 改之前写得了,改之后的写文件当场拒');
   } catch (error) { ok(false, '未预期异常:' + (error && error.stack || error)); }
   await engines.close().catch(() => {});
   t.done({ exit: true });

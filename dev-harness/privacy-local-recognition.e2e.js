@@ -20,7 +20,7 @@ const app = require('./lib/server-internals').loadServerInternals(['PrivacyCore'
   'transcribeAudioViaProvider', 'audioStreamSessions', 'resolveAsrProvider', 'voiceLexiconUpdate', 'VoiceLexicon', 'createRecordingTurn', 'providerUploadVideo', 'toolCall', 'runSessionTurn', 'createSession', 'readConfig', 'mutateConfig'], { withEval: true });
 const vault = require('./lib/privacy-test-fixture').fixture().vault;
 app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
-app.__eval("detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};");
+app.__eval("detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {};");
 const t = createRunner('PRIVACY LOCAL RECOGNITION');
 const check = async (label, body) => { try { await body(); t.ok(true, label); } catch (error) { t.ok(false, label + ': ' + (error.stack || error) + '\nFIXTURE-DIAG ' + JSON.stringify([...app.toolboxServices].map(([id, x]) => [id, x.state, x.port, x.owned, x.error, String(x.stderrTail || '').slice(-300)]))); } };
 const SPOKEN = Buffer.concat([Buffer.from('RIFF'), Buffer.from('SYNTHETIC-SPOKEN-BYTES'), crypto.randomBytes(4000)]);

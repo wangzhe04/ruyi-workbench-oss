@@ -34,8 +34,6 @@ function closeOwner(source = maintenanceSource) {
     DesktopLifetimeHooks: { canAdmit: () => false, normalCloseRequested: () => true },
     PrivacyLocalDriveProbe: { stopSync: () => events.push('drive') },
     ToolboxHooks: { stopAll: async () => events.push('toolbox') },
-    stopKimiModelProbes: () => events.push('probes'),
-    stopKimiServer: async () => events.push('kimi'),
     killAllMcpClients: () => events.push('mcp'),
     killAllShellSessions: () => events.push('shell'),
   };
@@ -120,7 +118,7 @@ test('closing Desktop cleanup tracks the direct original PowerShell, rejects fre
   const owner = closeOwner(), fixture = killFixture({ owner });
   t.after(() => closeInert(owner, fixture));
   await tick();
-  assert.deepEqual(owner.events, ['drive', 'toolbox', 'probes', 'kimi', 'mcp', 'shell']);
+  assert.deepEqual(owner.events, ['drive', 'toolbox', 'mcp', 'shell']);
   assert.throws(() => owner.hooks.admitHelper(), { code: 'work_data.maintenance_busy' });
   fixture.kill(100);
   const helper = fixture.children[0];

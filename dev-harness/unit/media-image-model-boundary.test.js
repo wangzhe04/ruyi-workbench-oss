@@ -4,7 +4,7 @@
 require('../lib/media-artifact-test-guard');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.resolve(__dirname,'../../ruyi-workbench/app/src');
-const source=['01i-privacy-rules.js','01h-privacy-core.js','03a-privacy-gateway.js','04h-provider-http.js'].map(name=>fs.readFileSync(path.join(root,name),'utf8')).join('\n');
+const source=['01w-provider-connection.js','01i-privacy-rules.js','01h-privacy-core.js','03a-privacy-gateway.js','04h-provider-http.js'].map(name=>fs.readFileSync(path.join(root,name),'utf8')).join('\n');
 function fixture(){
   const calls=[],events=[],hooks={};let finalValid=true;
   const fileApi={lstat:async()=>{throw Object.assign(Error('absent'),{code:'ENOENT'});},mkdir:async()=>{}};

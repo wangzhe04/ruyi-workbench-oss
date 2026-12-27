@@ -613,12 +613,44 @@ def sheet_table(root, book, local, limit):
     return {'rows': [line + [''] * (width - len(line)) for line in rows], 'numbers': numbers, 'unsaved': unsaved, 'more': more}
 
 
+def opened(filename, opts):
+    # In the background the whole file was read at once (whole_file).
+    return io.BytesIO(opts['data']) if 'data' in opts else open(filename, 'rb')
+
+
+def long_path(filename):
+    """Windows opens paths of 260 characters and more only in this form."""
+    if os.name != 'nt' or len(filename) < 240 or filename.startswith('\\\\?\\'):
+        return filename
+    full = os.path.abspath(filename)
+    return '\\\\?\\UNC\\' + full[2:] if full.startswith('\\\\') else '\\\\?\\' + full
+
+
+def whole_file(filename):
+    """Reads a file in one go, so that it is not open while it is taken apart. On Windows it may be renamed and deleted meanwhile, too:
+    that is how Word saves, and Python's own open() forbids it."""
+    if os.name != 'nt':
+        with open(filename, 'rb') as stream:
+            return stream.read()
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    create = ctypes.WinDLL('kernel32', use_last_error=True).CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    handle = create(filename, 0x80000000, 7, None, 3, 0x08000000, None)   # read; others may read, write and delete; must exist; from start to end
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    with open(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), 'rb') as stream:
+        return stream.read()
+
+
 def read_zip(filename, opts):
     # 容器层的两种「读不出正文」先单独认出来,别让它们掉进 document_invalid:
     # · 加密的 Office(CFB/EncryptedPackage,或 ODF 的 META-INF/manifest 里声明 encryption-data)——
     #   读出来会是解密后的乱码或空,骗自己「读到了正文」比拒绝更糟;
     # · Office 的 ~$ 锁/属主文件,本质是 OLE 存根,不是文档。
-    with open(filename, 'rb') as probe:
+    with opened(filename, opts) as probe:
         magic = probe.read(8)
     if os.path.basename(filename).startswith('~$'):
         return {'ok': False, 'code': 'document_stub', 'path': filename,
@@ -628,7 +660,7 @@ def read_zip(filename, opts):
         return {'ok': False, 'code': 'document_encrypted', 'path': filename,
                 'error': 'This document is an OLE/CFB container (password-protected Office).',
                 'hint': 'Remove the password in an editor or Save As an unencrypted copy, then read it again. This reader never decrypts.'}
-    with zipfile.ZipFile(filename) as z:
+    with opened(filename, opts) as source, zipfile.ZipFile(source) as z:
         if len(z.infolist()) > 10000:
             raise ValueError('too many archive entries')
         names = z.namelist()
@@ -912,18 +944,28 @@ def needs_password(error):
     return any(type(e).__name__ in ('PDFPasswordIncorrect', 'PDFEncryptionError') for e in seen)
 
 
-def read_pdf(filename, opts):
+class PasswordNeeded(Exception):
+    pass
+
+
+PASSWORD_REFUSAL = {'ok': False, 'code': 'document_encrypted', 'error': 'This PDF needs a password.',
+                    'hint': 'Open it with its password in a viewer, save or print a copy without the password, then read that copy. This reader never decrypts.'}
+
+
+def open_pdf(source):
     import pdfplumber
     try:
-        opened = pdfplumber.open(filename)
+        return pdfplumber.open(source)
     except OSError:
         raise
     except Exception as exc:
-        if not needs_password(exc):
-            raise
-        return {'ok': False, 'code': 'document_encrypted', 'error': 'This PDF needs a password.',
-                'hint': 'Open it with its password in a viewer, save or print a copy without the password, then read that copy. This reader never decrypts.'}
-    with opened as doc:
+        if needs_password(exc):
+            raise PasswordNeeded() from exc
+        raise
+
+
+def read_pdf(filename, opts):
+    with opened(filename, opts) as source, open_pdf(source) as doc:
         search = opts.get('search')
         hidden = pdf_catalog_layers(doc) if search else pdf_hidden_layers(doc)
         if search and hidden is not NO_CATALOG:
@@ -1710,22 +1752,34 @@ def search_main():
             break
         out = {}
         try:
-            if os.path.getsize(filename) > MAX_DOCUMENT:
+            place = long_path(filename)
+            info = os.stat(place)
+            too_large = info.st_size > MAX_DOCUMENT
+            # Offline, recall on open, recall on data access: the file is only in the cloud, and reading would download it.
+            cloud = opts.get('background') and getattr(info, 'st_file_attributes', 0) & 0x441000
+            read.pop('data', None)
+            if opts.get('background') and not too_large and not cloud:
+                read['data'] = whole_file(place)
+            if too_large:
                 out = {'code': 'file_too_large'}
+            elif cloud:
+                out = {'code': 'only_in_the_cloud', 'partial': True}
             elif filename.lower().endswith('.pdf'):
-                part = read_pdf(filename, {**read, 'pageOffset': first})
+                part = read_pdf(place, {**read, 'pageOffset': first})
             else:
-                part = read_zip(filename, read)
+                part = read_zip(place, read)
             if 'code' not in out:
                 out = {'code': part['code']} if not part['ok'] else {
                     'text': part['content'], **{key: part[key] for key in ('notRead', 'headings') if part.get(key)}, **({'partial': True} if part['truncated'] or part.get('nextPageOffset') else {}),
                     **({'nextPage': part['nextPageOffset']} if part.get('nextPageOffset') and not part['truncated'] else {})}
         except ImportError:
             out = {'code': 'reader_unavailable'}
-        except OSError as exc:   # 别的程序占着、网络断了、文件刚被删:不是文件坏了,下次再问(11c 不记这两个码)
-            out = {'code': 'file_unavailable' if exc.errno else 'document_invalid'}
+        except OSError as exc:   # 别的程序占着、网络断了、文件刚被删:不是文件坏了。partial:不记下来,下次再问
+            out = {'code': 'file_unavailable', 'partial': True} if exc.errno else {'code': 'document_invalid'}
         except MemoryError:
-            out = {'code': 'read_failed'}
+            out = {'code': 'read_failed', 'partial': True}
+        except PasswordNeeded:
+            out = {'code': 'document_encrypted'}
         except Exception:
             out = {'code': 'document_invalid'}
         print(json.dumps({'path': filename, **out}, ensure_ascii=True), flush=True)
@@ -1759,6 +1813,8 @@ else:
     except ImportError as exc:
         output = {'ok': False, 'code': 'reader_unavailable', 'error': f'Missing native reader dependency: {exc.name}',
                   'hint': 'Install pdfplumber for PDF or Pillow for image conversion in the Python runtime. No computer use/MCP connection is needed.'}
+    except PasswordNeeded:
+        output = PASSWORD_REFUSAL
     except OSError as exc:   # Pillow 对坏掉的图片也抛 OSError,只是没有系统的错误号
         output = {'ok': False, 'code': 'document_invalid', 'error': str(exc)[:300],
                   'hint': 'Check the file format; for containers archive_unzip can inspect the entries.'} if not exc.errno else {'ok': False, 'code': 'file_unavailable', 'error': exc.strerror or type(exc).__name__,

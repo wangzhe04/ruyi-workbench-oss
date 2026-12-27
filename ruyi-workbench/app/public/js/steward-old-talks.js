@@ -2,6 +2,7 @@
 
 import { buildModal } from './modal.js';
 import { button, byId, el, stewardReadableContent } from './steward-chips.js';
+import { talkLine } from './steward-away.js';
 import { stewardReason } from './steward-conversation.js';
 import { fmtTime } from './util.js';
 
@@ -53,19 +54,9 @@ export function openOldTalks({ api, t, renderMarkdownInto = null }) {
     if (!answer) return;
     said.replaceChildren();
     if (answer.omitted) said.append(el('p', 'muted', t('stewardShell.oldTalks.omitted', { count: answer.omitted })));
-    for (const message of answer.messages) said.append(line(message));
+    for (const message of answer.messages) said.append(talkLine(message, { t, renderMarkdownInto }));
     show(true);
     back.focus();
-  }
-  function line(message) {
-    const mine = message.role === 'user';
-    const node = el('div', 'steward-msg ' + (mine ? 'steward-msg-user' : 'steward-msg-ruyi is-group-start is-group-end'));
-    const text = mine ? message.text : stewardReadableContent(message.text) || t('stewardShell.chat.unreadable');
-    const words = el('div', 'steward-say', text);
-    if (!mine && renderMarkdownInto) { try { renderMarkdownInto(words, text, { conversation: true }); words.classList.add('md'); } catch { words.textContent = text; } }
-    node.append(el('small', 'muted', (mine ? t('stewardShell.oldTalks.you') : t('stewardShell.oldTalks.steward')) + ' · ' + fmtTime(message.at)), words);
-    if (message.cut) node.append(el('small', 'muted', t('stewardShell.oldTalks.cut')));
-    return node;
   }
   older.hidden = true;
   list.append(about, rows, older);

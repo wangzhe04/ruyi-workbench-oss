@@ -24,17 +24,19 @@ const type = text => { does('beforeinput', box); box.value += text; does('input'
 const enter = () => does('keydown', box, { key: 'Enter' });
 const syllable = text => { does('compositionstart', box); type(text); };
 const finished = async (from, to) => { box.value = box.value.slice(0, -from.length) + to; does('compositionend', box); box.dispatchEvent(new Event('input')); box.dispatchEvent(new Event('compositionend')); await turn(); };
+let meanwhile = () => {};   // what happens while the page waits for its texts: composer-drafts.js is there, nobody has taken over
 async function listens() {
   const { createComposerDrafts } = await page.load('composer-drafts.js'), { createPageStart } = await page.load('page-start.js');
-  drafts = createComposerDrafts({ input: box, currentId: () => opened, storage: localStorage, tabStorage: null, documentRef: page.document });
-  box.addEventListener('input', () => localStorage.setItem('wcw.draft', box.value));
+  drafts = createComposerDrafts({ input: box, currentId: () => opened, storage: localStorage, tabStorage: null, documentRef: page.document, boxHeld: true });
+  meanwhile(); meanwhile = () => {};
   start = createPageStart({ box: () => box, sendButton: () => send, hasFiles: () => false, sendPrompt: () => { sent.push(box.value); }, openThread: () => opened, selection: () => seq,
-    threadOnItsWay: () => coming, threadBeingCreated: () => making, keepers: text => drafts.keepers(text), notSent: () => { said += 1; }, resize() {}, storage: localStorage });
+    threadOnItsWay: () => coming, threadBeingCreated: () => making, keepers: text => drafts.keepers(text), takeBox: () => drafts.takeBox(), notSent: () => { said += 1; }, resize() {}, storage: localStorage });
   start.takeOver();
 }
 function open(id, created = false) { opened = id; coming = false; page.document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })); }
 const kept = (draft, by) => { localStorage.setItem('wcw.draft', draft); localStorage.setItem('wcw.drafts', JSON.stringify(by)); };
-const stored = () => JSON.parse(localStorage.getItem('wcw.drafts') || '{}');
+// Typing reaches the disk a moment late (composer-drafts.js); leaving the box or the window writes at once, here save().
+const stored = () => { drafts?.save(); return JSON.parse(localStorage.getItem('wcw.drafts') || '{}'); };
 const result = () => [sent, said, box.value];
 
 test('no thread at all: the sentence is sent when the start is through, once', async () => {
@@ -93,6 +95,17 @@ test('an old draft: in front of the words, and nothing is sent that nobody has s
   kept('old', {}); type('new'); enter(); await listens();
   await start.run(async () => {}); await turn();
   assert.deepEqual(result(), [[], 1, 'old\nnew']);
+});
+
+test('the pause after which typed words reach the disk passes before the page takes over: the old draft stays', async () => {
+  for (const by of [{ a: 'old' }, {}]) {
+    page.document.heard = []; new Function('window', 'document', EARLY)(globalThis, page.document); page.document.dispatchEvent(new Event('readystatechange'));
+    box = Object.defineProperty(page.el('textarea'), 'isConnected', { value: true }); box.id = 'promptInput'; opened = '';
+    kept('old', by); type('new');
+    let onDisk; meanwhile = () => { box.dispatchEvent(new Event('input')); drafts.save(); onDisk = localStorage.getItem('wcw.draft'); };
+    await listens(); open('a'); drafts.save();
+    assert.deepEqual([onDisk, box.value, localStorage.getItem('wcw.draft'), stored().a], ['old', 'old\nnew', 'old\nnew', 'old\nnew']);
+  }
 });
 
 test('"new thread" and words: the draft of the old thread stays there, and leaves no empty line', async () => {

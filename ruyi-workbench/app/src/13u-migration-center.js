@@ -204,7 +204,7 @@ async function migrationCollectRefs(config) {
       }
     }
   }
-  // ③ 如意自己的配置:externalMcpServers 可改写/移除;desktopMcp / claudePath / kimiPath 只报告(设置页那一份表单会把
+  // ③ 如意自己的配置:externalMcpServers 可改写/移除;desktopMcp / claudePath 只报告(设置页那一份表单会把
   //    它们整字段存回去,这里改了会被下一次「保存设置」盖掉 —— 所以交给用户在设置里改)。
   for (const s of (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])) {
     if (!s || !s.id) continue;
@@ -215,10 +215,9 @@ async function migrationCollectRefs(config) {
     const dm = config.desktopMcp || {};
     const item = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: 'desktopMcp', entryLabel: 'desktopMcp' }, { command: dm.command, args: dm.args, cwd: dm.cwd });
     if (item) items.push({ ...item, action: 'manual', changes: item.changes.map(c => ({ ...c, to: null })), note: 'settings' });
-    for (const key of ['claudePath', 'kimiPath']) {
-      const it = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: key, entryLabel: key }, { command: config[key] });
-      if (it) items.push({ ...it, action: 'manual', changes: it.changes.map(c => ({ ...c, to: null })), note: 'settings' });
-    }
+    // kimiPath of an earlier version stays as it is (that version may come back): Settings has no field for it any more.
+    const cli = migrationServerItem(ctx, { file: paths.config, kind: 'ruyi-config', owner: 'ruyi', container: [], serverId: 'claudePath', entryLabel: 'claudePath' }, { command: config.claudePath });
+    if (cli) items.push({ ...cli, action: 'manual', changes: cli.changes.map(c => ({ ...c, to: null })), note: 'settings' });
   }
   return items;
 }
@@ -593,6 +592,7 @@ async function migrationCopySkills(body) {
     if (interrupted) result = migrationUncertainResult(result, interrupted);
     if (copied) {
       result = await migrationCommitLog(log, result);
+      ActivityHooks.record('you', 'skill', { did: 'added', count: copied });
       if (!result.resultUnavailable) logEvent({ kind: 'migration_skill_copy', id: ts, copied, rejected: results.filter(r => r.outcome === 'rejected').length });
     }
     return result;
@@ -772,7 +772,7 @@ async function migrationImportMcp(list) {
     current.externalMcpServers = list2;
     current.dismissedMcpIds = (Array.isArray(current.dismissedMcpIds) ? current.dismissedMcpIds : []).filter(x => !added.includes(x));
     return { value: { added, skipped } };
-  });
+  }, { by: 'you' });
   const value = r.ok ? r.value : (r.value || { added: [], skipped: [] });
   if (value.added.length) {
     void generateMcpConfig().catch(() => {});
@@ -884,7 +884,7 @@ async function migrationRewriteRefs(ids) {
           if (!done.length) return { abort: done };
           cfg.externalMcpServers = list;
           return { value: done };
-        });
+        }, { by: 'you' });
         if (r.ok) { entry.items = r.value; void generateMcpConfig().catch(() => {}); }
       } else if (kind === 'json') {
         const text = await fsp.readFile(file, 'utf8');
@@ -925,6 +925,8 @@ async function migrationRewriteRefs(ids) {
   }
   if (!applied) return { ok: false, error: 'nothing-applied', failures, status: 409 };
   const result = await migrationCommitLog(log, { ok: true, id: ts, items: applied, files: log.files.map(f => ({ file: tildePath(f.file), backup: f.backup, items: f.items.length })), failures, stale });
+  const others = log.files.filter(f => f.kind !== 'ruyi-config').length;   // its own settings are told by mutateConfig
+  if (others) ActivityHooks.record('you', 'other_programs', { did: 'changed', files: others });
   if (!result.resultUnavailable) logEvent({ kind: 'migration_apply', id: ts, files: log.files.length, items: applied, failures: failures.length });
   return result;
 }
@@ -939,7 +941,7 @@ async function migrationApply(body) {
       const patch = {};
       for (const k of ['importAgentInstructions', 'autoImportClaudeCodeMcp']) if (typeof b.settings[k] === 'boolean') patch[k] = b.settings[k];
       if (Object.keys(patch).length) {
-        await mutateConfig(async cfg => { Object.assign(cfg, patch); return { value: true }; });
+        await mutateConfig(async cfg => { Object.assign(cfg, patch); return { value: true }; }, { by: 'you' });
         out.settings = patch;
       }
     }
@@ -981,7 +983,7 @@ async function migrationUndo(body) {
     const held = await migrationRestoreSkillFolders();   // 上一次撤回或更新断在半路:先把那份放回原处,否则下面会当成「技能已经没了」,把这条记录收掉。还放不回去的算没做成
     let restored = 0, skipped = 0;
     const failed = [];   // 读写抛错、这一轮没能改回的文件(与「值已被用户改过、按设计留着」的 skipped 不是一回事)
-    const skills = [];
+    const skills = [], putBack = new Set();
     let interrupted = null;
     for (const f of log.files || []) {
       if (f.undoneAt) continue;   // 上一轮(部分失败的撤销)已经改回的文件:重试时不再动,免得重复处理
@@ -1012,7 +1014,7 @@ async function migrationUndo(body) {
             }
             cfg.externalMcpServers = list;
             return { value: true };
-          });
+          }, { by: 'you' });
           void generateMcpConfig().catch(() => {});
         } else if (f.kind === 'json') {
           let text = '';
@@ -1053,7 +1055,7 @@ async function migrationUndo(body) {
             await atomicWriteJson(f.file, text);
           }
         }
-        f.undoneAt = nowIso();
+        f.undoneAt = nowIso(); if (restored > mark.restored) putBack.add(f.kind);
       } catch (e) {
         if (String(e?.code || '').startsWith('work_data') || e.operationMayHaveExecuted) {
           if (!mark.restored && !mark.skipped && !e.operationMayHaveExecuted) throw e;
@@ -1069,6 +1071,8 @@ async function migrationUndo(body) {
     const total = { restored: restored + (Number(prior.restored) || 0), skipped: skipped + (Number(prior.skipped) || 0) };
     const allSkills = [...(Array.isArray(prior.skills) ? prior.skills : []), ...skills];   // 技能副本的逐项结局也跨轮累计(前端据 kept 提示哪些被留下)
     if (allSkills.length) total.skills = allSkills;
+    if (putBack.has('json') || putBack.has('toml')) ActivityHooks.record('you', 'other_programs', { did: 'put_back' });
+    if (putBack.has('skill-copy')) ActivityHooks.record('you', 'skill', { did: 'taken_out', count: skills.filter(row => row.outcome !== 'kept').length });
     if (failed.length) {
       // 修前:单个文件失败只 skipped++,照样写 undoneAt —— 剩下没改回的部分从此再也撤不了(重试得 409 already-undone)。
       // 现在:有失败就【不】置 undoneAt,已改回的文件各自带 undoneAt 落盘,这条迁移仍是「可撤销的最近一次」,
@@ -1191,6 +1195,7 @@ async function migrationRecycle(body) {
     if (done.error) return { ok: false, error: done.error, detail: done.detail || '', status: 500 };
     migrationSizeCache.delete(key);
     await migrationForgetPackage(pkg.root).catch(() => {});
+    ActivityHooks.record('you', 'old_version', {});
     logEvent({ kind: 'migration_recycle', root: pkg.root, version: pkg.version || '', via: done.via });
     return { ok: true, root: pkg.root, version: pkg.version || '', via: done.via };
   });

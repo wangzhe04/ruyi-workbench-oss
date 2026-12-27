@@ -112,6 +112,13 @@ export function turnIsStored(messages, turnSeq) {
   return from >= 0 && rows.slice(from).some(row => row?.role === 'assistant');
 }
 
+// Did the turn change a file, leave something behind or run a command? An error card says so when it did not.
+export function turnTouched(summary) {
+  return (Array.isArray(summary?.filesChanged) && summary.filesChanged.length > 0)
+    || (Array.isArray(summary?.artifacts) && summary.artifacts.some(artifact => artifact && artifact.path && !artifact.reverted))
+    || (Number(summary?.commands) || 0) > 0;
+}
+
 // What the server notes on a plan whose turn ended before anybody decided it (04 clearPendingPlans). Nobody turned it down: the
 // card says so, the live one (tool-runtime.js) as well as the one drawn from the thread (chat-static-renderer.js).
 export const planEndedWithTurn = note => /^(?:turn [a-z_-]+|Ruyi turn cancelled|session ended)$/.test(String(note || ''));
@@ -144,7 +151,8 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
     // 2026-09-24(用户:「后台任务完成后，会话中会多出显示很多内容，不用让用户看到」):后台任务完成回执
     // (backgroundJobId 那条 system 行,带最多 6000 字输出)只留在数据里 —— 模型下一回合照样读得到
     // (09 的 drainBackgroundJobs),完成时的 toast 与后台任务条照旧;对话流里不再画这一行。
-    if (message && message.backgroundJobId) continue;
+    // A file that this thread stored may be gone (06g): that line is meant for the person.
+    if (message && message.backgroundJobId && !message.folderNote) continue;
     if (liveStart >= 0 && index >= liveStart && message?.role === 'assistant') continue;
     if (message && message.steered) {
       const turnSeq = Number(message.turnSeq);

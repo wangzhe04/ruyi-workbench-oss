@@ -670,6 +670,27 @@
 #settingsModal .prov-cap .prov-cap-field.check { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 #settingsModal .prov-cap .prov-cap-field.check .prov-cap-hint { flex-basis: 100%; }
 
+/* 3.4：这家服务怎么连。平常每项一行字，按「改」才出控件；行间一条细线，名称一列对齐。 */
+#settingsModal .prov-real { margin: 0; overflow-wrap: anywhere; }
+#settingsModal .prov-real code { font-family: var(--mono); font-size: var(--fs-xs); color: var(--ink-2); }
+#settingsModal .prov-conn { border-top: 1px solid var(--line); }
+#settingsModal .prov-conn-row { border-bottom: 1px solid var(--line); }
+#settingsModal .prov-conn-head { display: grid; grid-template-columns: 7em minmax(0, 1fr) auto; gap: var(--sp-2); align-items: baseline; width: 100%; padding: var(--sp-2) 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+#settingsModal .prov-conn-name { color: var(--muted); }
+#settingsModal .prov-conn-value { overflow-wrap: anywhere; }
+#settingsModal .prov-conn-act { color: var(--accent); }
+#settingsModal .prov-conn-body { padding: 0 0 var(--sp-3); }
+#settingsModal .prov-conn-pairs { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
+#settingsModal .prov-conn-pair { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); width: 100%; }
+#settingsModal .prov-conn-pair input:not([type="checkbox"]),
+#settingsModal .prov-conn-pair select { flex: 1 1 11em; width: auto; min-width: 0; }
+#settingsModal .prov-conn-pair .check { flex: 0 0 auto; white-space: nowrap; }
+#settingsModal .prov-conn-bad { margin: 0; color: var(--danger-fg); }
+#settingsModal .prov-conn [aria-invalid="true"] { border-color: var(--danger); }
+#settingsModal .prov-status .btn-sm { margin-inline-start: var(--sp-2); }
+#settingsModal .prov-report { margin-top: var(--sp-2); color: var(--ink); }
+#settingsModal .prov-report pre { margin: 0 0 var(--sp-2); padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--code-bg); font-family: var(--mono); font-size: var(--fs-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Agent 角色颜色：下拉旁的色块，与折叠头上的小圆点同一套 --role-* 调色板（两主题通用）。 */
 #settingsModal .agent-role-color-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 #settingsModal .agent-role-color-row select { flex: 1 1 auto; min-width: 0; }

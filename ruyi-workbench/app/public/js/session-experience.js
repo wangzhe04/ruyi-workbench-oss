@@ -8,8 +8,10 @@ import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
 import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { agentCliMeta } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliState, offeredAgentCli } from './agent-cli-registry.js';
+import { modelStateOf } from './model-choice.js';
 import { icon } from './icons.js';
+import { buildRuyiMark } from './brand-mark.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118a: 壳无关欢迎向导。经典壳与预览壳引用同一个模块;provider 序列化复用设置页的同一实现。
 // 118d: registerOnboardingWizard 把本壳持有的唯一实例登记给帮助菜单复用(同 registerHelpViewer 口径)。
@@ -37,6 +39,9 @@ import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
+import { createThreadCopies } from './thread-copies.js';
+import { folderNoteLine, undoLimits } from './folder-wait.js';
+import { createThreadOpening } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -51,6 +56,11 @@ let turnSummaryBodySeq = 0;
 export const BACKGROUND_TOAST_OUTCOMES = Object.freeze({
   succeeded: 'ok', partial: 'warn', stopped: '', cancelled: '', failed: 'err', timed_out: 'err', interrupted: 'err',
 });
+// A file that this thread stored may be gone (06g). The line is drawn at once; while an answer is being written it waits for the end, so the words
+// come as a short message first.
+function showNewFolderNote(note, busy, draw) {
+  if (busy) toast(folderNoteLine(note, { el, t })?.textContent || '', 'warn'); else draw();
+}
 export function backgroundToastOutcome(status) {
   const name = String(status || '');
   if (!Object.prototype.hasOwnProperty.call(BACKGROUND_TOAST_OUTCOMES, name)) return { key: 'chat.background.finished', kind: '' };
@@ -139,6 +149,12 @@ function restoreOpenDetails(host, open) {
   }
 }
 
+function grantTierOf(tool) {
+  if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
+  if (tool === 'file_read' || tool === 'file_list') return 'read';
+  return 'edit';
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -216,7 +232,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   toast,
   apiErrText,
   getLocale, setLocale,
-  commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(state.config?.agentCliType); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
+  commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
   providerDraftFromPreset,
   normalizeProviderDraftEndpoint,
   providerTestErrorText,
@@ -362,6 +378,7 @@ let sessionOpenSeq = 0;
 let sessionChoices = 0;
 let sessionOpenPending = null;
 let sessionOpenRefreshPending = false;
+const threadCopies = createThreadCopies({ api }), threadOpening = createThreadOpening({ state, repaint: () => { paintSessionTitle(); renderSessions({ refresh: false }); } });
 // 右栏那几页（文件／产物／改动）讲的是当前线程：换线程时说一声，由右栏自己重读正开着的那一页（navigation-controls.js）。
 function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
 async function openSession(id, opts = {}) {
@@ -370,13 +387,13 @@ async function openSession(id, opts = {}) {
   if (!restore) sessionChoices += 1;
   const seq = ++sessionOpenSeq;
   invalidateImageOperations();
-  sessionOpenPending = seq;
+  sessionOpenPending = seq; if (!restore) threadOpening.begin(id, seq);
   try {
     const executionRead = ++sessionExecutionReadSeq;
-    const res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
+    const res = await threadCopies.read(id);
     if (seq !== sessionOpenSeq || executionRead !== sessionExecutionReadSeq || res?.session?.id !== id) return;   // 已经有更新的一次「换会话」了，这一发晚到的回包不许再写回去
     const prevId = state.currentSession?.id;
-    const switchedSession = prevId !== id;
+    const switchedSession = prevId !== id; if (switchedSession) threadCopies.keep(state.currentSession);
     state.currentSession = res.session;
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
@@ -426,6 +443,7 @@ async function openSession(id, opts = {}) {
       renderContextMeter(latestUsage(state.currentSession));
     }).catch(() => {});
   } finally {
+    threadOpening.end(seq);
     if (sessionOpenPending === seq) {
       sessionOpenPending = null;
       if (sessionOpenRefreshPending) { sessionOpenRefreshPending = false; void refreshLiveTurn(); }
@@ -523,11 +541,6 @@ async function stopMission() {
 // 档位色(复用权限徽章语义):read=安全 / edit=可撤 / exec=高危。exec 视觉上必须更重。
 function grantTierLabel(tier) {
   return { read: t('permission.read'), edit: t('permission.edit'), exec: t('permission.execute') }[tier] || tier;
-}
-function grantTierOf(tool) {
-  if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
-  if (tool === 'file_read' || tool === 'file_list') return 'read';
-  return 'edit';
 }
 function fmtRemain(ms) {
   const m = Math.max(0, Math.round(ms / 60000));
@@ -642,7 +655,7 @@ async function submitGrant(ev) {
 // (path + op) and a command count. When nothing changed AND no commands ran, shows the reassurance line
 // 「本次未改动任何文件」(C5/C6 seed). Returns a DOM node.
 // 撤销一个文件时按它这一轮的 op 选确认说法：新建 → 撤销＝删除；删除 → 撤销＝找回；其余 → 恢复到改动前。
-function revertConfirmName(op) { return op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
+function revertConfirmName(op, unclear) { return unclear ? 'revertFileUnclear' : op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
 // Remember only explicit choices for this domain's session/turn cards, not a global preference.
 const turnSummaryExpanded = new Map();
 function summaryPath(value, workspace = '') {
@@ -729,14 +742,14 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const works = (Array.isArray(s.works) ? s.works : []).filter(validWork);
   const commands = Number(s.commands) || 0;
   const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
-  const hasRevertible = files.some(f => f.revertible && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
+  const hasRevertible = files.some(f => f.revertible && !f.unclear && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
   const allReverted = files.length > 0 && files.every(f => !f || !f.revertible || f.reverted) && files.some(f => f && f.reverted);
   const card = el('div', 'turn-summary');
   const head = el('div', 'turn-summary-head');
   const bits = [];
   if (files.length) bits.push(tCount('changes.fileCount', files.length));
   if (commands) bits.push(tCount('changes.commandCount', commands));
-  const onlyWorks = works.length > 0 && !files.length && !commands;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
+  const limits = undoLimits(s, { el, t }), onlyWorks = works.length > 0 && !files.length && !commands && !limits.length;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
   if (works.length && !onlyWorks) bits.push(tCount('works.count', works.length));
   const toggle = el('button', 'ts-toggle'); toggle.type = 'button';
   const chevron = el('span', 'ts-disclosure', '▾'); chevron.setAttribute('aria-hidden', 'true');
@@ -774,8 +787,8 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
     }
   };
-  // 什么都没改也没跑命令：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
-  if (!files.length && commands === 0 && !works.length) return null;
+  // 什么都没改也没跑命令，也没有要说明的：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
+  if (!files.length && commands === 0 && !works.length && !limits.length) return null;
   for (const f of files) {
     if (!f) continue;
     const row = el('div', 'turn-summary-file');
@@ -816,14 +829,14 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
         actions.append(diff);
       }
       const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
       actions.append(undo);
-    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t('changes.skippedLabel')));
+    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t(f.unsure ? 'changes.unsureLabel' : 'changes.skippedLabel')));
     row.append(actions);
     body.append(row);
   }
   // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
-  if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
+  body.append(...limits);
   // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
@@ -973,8 +986,9 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
 // v1.0.2 (F6c): CLI 缺失的友好引导卡。后端契约:聊天错误事件带 code:'cli-missing'(另一 agent 正在实现)。
 // 向后兼容:没有 code 字段时走原始错误渲染,不依赖后端已上线 —— 只有 code==='cli-missing' 才走这张卡。
 // 主张「推荐直接配置 API 引擎」+ 按钮直达设置 Providers 页签;次链接给「配置 Claude CLI 路径」。
-function cliMissingCard() {
-  const cliName = engineLabel() || 'Agent CLI';
+// name：存下来的那一轮当时用的程序（人后来可能换了引擎）；实时那一次就是现在选的。
+function cliMissingCard(name = '') {
+  const cliName = name || engineLabel() || 'Agent CLI';
   const card = el('div', 'error-card cli-missing-card');
   const head = el('div', 'error-card-head');
   head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t('error.cliMissing.title', { engine: cliName })));
@@ -1014,7 +1028,7 @@ function markSummaryRowsReverted(card, reverted) {
 }
 function revertFailureReason(reason) {
   if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
-  if (String(reason || '').startsWith('move_kept')) return t('changes.revert.reason.moveKept');
+  if (/^(?:unclear|move_kept)/.test(String(reason || ''))) return t(String(reason).startsWith('unclear') ? 'changes.revert.reason.unclear' : 'changes.revert.reason.moveKept');
   return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
@@ -1102,13 +1116,13 @@ function newSession(options = {}) {
 async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
-  document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
+  threadOpening.drop(); document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
   const res = await api('/api/sessions', { method: 'POST', body: JSON.stringify({ title: '', cwd }) });
   if (seq !== sessionOpenSeq) return null;
-  invalidateImageOperations(); cutTurns.forget();
+  invalidateImageOperations(); cutTurns.forget(); threadCopies.keep(state.currentSession);
   state.currentSession = res.session;
   options.onSelected?.();
   state.resumable = null; // fresh session never dangles
@@ -1302,20 +1316,6 @@ async function openBulkCleanupModal() {
 }
 
 /* ---------------- message rendering ---------------- */
-let kimiContextRefreshSeq = 0;
-function refreshKimiContextForSession(session) {
-  // `agentCliType` is only the fallback Agent driver. While an OpenAI-compatible Provider is active,
-  // its compacted providerHistory is authoritative; a late Kimi status response must not restore the
-  // pre-compaction numerator over the freshly reloaded Provider usage row.
-  if (!session || isProviderMode() || !agentCliMeta(currentEngineMeta().agentCliType).statusEndpoint || !session.id) return;
-  const sid = session.id;
-  const seq = ++kimiContextRefreshSeq;
-  api(`${agentCliMeta(currentEngineMeta().agentCliType).statusEndpoint}?sessionId=${encodeURIComponent(sid)}`).then(result => {
-    if (seq !== kimiContextRefreshSeq || state.currentSession?.id !== sid || !result?.ok || !result.usage) return;
-    state.shownUsage = result.usage;
-    renderContextMeter(result.usage);
-  }).catch(() => {});
-}
 /* ---------------- 117m-A5：在途回合的临时气泡（用户第六轮走查①「看全文，还是啥也看不到」） ------- */
 // 根因：助手消息在【回合收尾】才落盘，而管家派出去的回合没有任何客户端挂在它的流上。用户真机上那条
 // 线程跑了 15 分钟、53 次工具调用，sessions/<id>.messages.ndjson 只有那条 user 消息一行；经典壳
@@ -1436,12 +1436,12 @@ function bindLiveEventStream() {
   eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
     if (!data || !data.sessionId) return;
-    const outcome = backgroundToastOutcome(data.status);
-    toast(t(outcome.key), outcome.kind);
+    const outcome = data.kind === 'folder_note' ? null : backgroundToastOutcome(data.status);   // a line in the conversation, no finished work
+    if (outcome) toast(t(outcome.key), outcome.kind);
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
       const id = data.sessionId; if (state.currentSession?.id !== id) return;
-      const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
+      const response = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`);
       if (!response?.ok || state.currentSession?.id !== id) return;
       const fresh = (response.session.messages || []).filter(m => m.backgroundJobId);
       // D2 (live-full-text): the client message array is the on-disk plane; a session view without it
@@ -1451,7 +1451,7 @@ function bindLiveEventStream() {
       const known = new Set(current.map(m => m.backgroundJobId).filter(Boolean));
       for (const message of fresh) {
         if (known.has(message.backgroundJobId)) continue;
-        current.push(message); known.add(message.backgroundJobId);
+        current.push(message); known.add(message.backgroundJobId); if (message.folderNote) showNewFolderNote(message.folderNote, state.streaming || activeTurns.has(id), renderCurrentSession);
         // 2026-09-24:回执只进数据面、不进对话流(同 visibleSessionMessageEntries 那道滤网),屏上没有东西要重画。
       }
     })().catch(() => { /* durable receipt is restored when the session is opened again */ });
@@ -1534,10 +1534,10 @@ async function refreshLiveTurn() {
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
-      try { res = await api(`/api/sessions/${encodeURIComponent(id)}`); } catch { res = null; }
+      try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
       if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || state.streaming || activeTurns.has(id)) { syncLivePolling(); return; }
     }
-    state.currentSession = res.session;
+    state.currentSession = res.session; rememberMessagesStamp(res.session.messages, res.messagesStamp);
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
     liveTurnCardEls = null; cutTurns.read(state.currentSession);
@@ -1663,9 +1663,10 @@ function reconcileMessageChildren(box, wanted) {
 function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
   if (!node) return;
+  const opening = state.openingThread; if (opening && opening.id !== state.currentSession?.id) session = opening.row;
   const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
-  node.title = session ? shown : '';
+  node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
 function renderCurrentSession() {
   const session = state.currentSession;
@@ -1695,7 +1696,6 @@ function renderCurrentSession() {
     releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
     renderContextMeter(null);
-    refreshKimiContextForSession(session);
     return;
   }
   // v1.0-S7 / 第77波(perf): render only a count/weight bounded tail so opening a long or payload-heavy
@@ -1752,7 +1752,6 @@ function renderCurrentSession() {
   // 新建的行在文档外画好、刚挂上:布局已被 restoreScrollAnchor 算过,视口附近的代码块当场高亮(懒高亮的回调晚一帧,会闪一下)。
   highlightIn(box, { nearView: true });
   renderContextMeter(latestUsage(session));
-  refreshKimiContextForSession(session);
   // 不只在 openSession 回放：开机语言随后切换、外部回合收尾或离开视角后返回，都会重建消息行。
   // 候选仍在服务端 pending 时，重画完也要把卡恢复；同一 proposalId 已在页面上时恢复器会去重。
   // 自己或别处的回合仍在跑时不画，等最终正文落到这个渲染入口再恢复。
@@ -1840,8 +1839,8 @@ function isFirstRun() {
 // v1.0-S3 (A3): 从 state 派生「AI 引擎是否就绪」。就绪来源二选一：所选 Agent CLI 被检出/已配置路径，或已配置任一 provider。
 // 返回 { ready, name } —— name 是就绪引擎的人话名（供绿点行显示）。做成小函数，不嵌进模板。
 function engineReadiness() {
-  const cli = agentCliMeta(state.config?.agentCliType);
-  const cliReady = !!(state.config?.[cli.pathKey] || state.status?.[cli.detectedKey]);
+  const cli = agentCliMeta(offeredAgentCli(state.config?.agentCliType)), nobody = modelStateOf(state.currentSession, state.config) !== 'ready';
+  const cliReady = !nobody && !!(state.config?.[cli.pathKey] || state.status?.[cli.detectedKey]);
   const cliLabel = cli.label;
   const providers = chatProviders(state.config);   // 「已经有对话引擎了吗」:自动接入的本地语音识别不算
   const providerReady = providers.length > 0;
@@ -1850,7 +1849,7 @@ function engineReadiness() {
     if (p) return { ready: true, name: p.label || p.id };
   }
   if (cliReady) return { ready: true, name: cliLabel };
-  if (providerReady) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
+  if (providerReady && !nobody) { const p = providers[0]; return { ready: true, name: (p && (p.label || p.id)) || t('onboarding.engine.providerFallback') }; }
   return { ready: false, name: '' };
 }
 // v1.0-S3 (A2): 大拖放引导区 —— 点击走既有 pickWorkspace()；拖拽走既有的 shell 级 drop 处理（v0.9-S3 已实现，
@@ -1882,6 +1881,7 @@ function buildOnboardEngine() {
   }
   // v1.0.2 (F6a):无可用引擎时 —— API 引擎优先。主卡片推荐配 API Key(DeepSeek 注册即得免费额度),
   // 「去配置」直达设置 Providers 页签;Claude CLI 收进折叠的次要入口(details),不再与 API 并列抢注意力。
+  if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'searching') return el('div', 'onboard-engine', t('status.agentCliSearching', { engine: agentCliMeta(offeredAgentCli(state.config?.agentCliType)).label }));
   const card = el('div', 'onboard-engine warn');
   card.appendChild(el('div', 'onboard-eng-warn-title', t('onboarding.engine.configureKey.title')));
   card.appendChild(el('div', 'onboard-eng-sub', t('onboarding.engine.configureKey.description')));
@@ -1912,25 +1912,10 @@ function buildHealthSummaryChip() {
   chip.onclick = () => { openModal('settingsModal'); switchSettingsTab('doctor', true); };
   return chip;
 }
-// v1.0-S1 收官补:如意标(SVG)——JS 重建空状态时与 index.html 静态版完全同参(路径/填色/viewBox),
-// 不再回退到旧 Claude 字母 "C"。theme.e2e.js 守着此模式不得回潮。
+// 空状态、首跑与开页时的如意标。图形与 index.html 静态版同源（js/brand-mark.js 与那一份都由 dev-harness/brand-generate.js 写入）。
 function buildRuyiLogo() {
-  const NS = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 120 120'); svg.setAttribute('width', '48'); svg.setAttribute('height', '48');
+  const svg = buildRuyiMark(48, 'var(--brand-qh)');
   svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', t('brand.name'));
-  const g = document.createElementNS(NS, 'g');
-  g.setAttribute('transform', 'rotate(42 60 60)');
-  const head = document.createElementNS(NS, 'path');
-  head.setAttribute('fill', 'var(--brand-qh)');
-  head.setAttribute('d', 'M60 62 C46 55 30 44 30 32 A13 13 0 0 1 53 24 A7.5 7.5 0 1 1 67 24 A13 13 0 0 1 90 32 C90 44 74 55 60 62 Z');
-  const stem = document.createElementNS(NS, 'path');
-  stem.setAttribute('fill', 'none'); stem.setAttribute('stroke', 'var(--brand-qh)');
-  stem.setAttribute('stroke-width', '11'); stem.setAttribute('stroke-linecap', 'round');
-  stem.setAttribute('d', 'M60 57 C53.5 73.7 66.5 90.3 57.7 107');
-  const star = document.createElementNS(NS, 'circle');
-  star.setAttribute('fill', 'var(--brand-au)'); star.setAttribute('cx', '27'); star.setAttribute('cy', '21'); star.setAttribute('r', '7.5');
-  g.append(head, stem); svg.append(g, star);
   const box = el('div', 'empty-logo'); box.setAttribute('aria-hidden', 'true'); box.appendChild(svg);
   return box;
 }
@@ -2174,11 +2159,9 @@ function assemblePlaybookPrompt(pb, values) {
 }
 // The single conditional call-to-action for the empty state (§4.7), or null when everything's healthy.
 function buildEmptyCTA() {
+  if (modelStateOf(state.currentSession, state.config) !== 'ready') return null;   // the line above the input box says what to do (model-choice.js)
   if (!isProviderMode()) {
-    const cli = agentCliMeta(state.config?.agentCliType);
-    const detected = state.status?.[cli.detectedKey];
-    const configured = state.config?.[cli.pathKey];
-    if (!detected && !configured) {
+    if (agentCliState(state.config, state.status, state.config?.agentCliType) === 'missing') {
       const b = el('button', 'primary empty-cta', t('emptyState.configureClaude'));
       b.onclick = () => { openModal('settingsModal'); switchSettingsTab('claude', true); };
       return b;
@@ -2210,7 +2193,7 @@ function buildEmptyCTA() {
     paintSessionTitle,
     loadAutonomyGrants,
     newSession,
-    threadBeingCreated,
+    threadBeingCreated, threadBeingOpened: threadOpening.waiting,
     sessionSelectionSeq: () => sessionOpenSeq, threadOnItsWay: () => sessionOpenPending === sessionOpenSeq,   // chosen, not here yet
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,

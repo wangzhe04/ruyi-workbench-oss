@@ -238,12 +238,21 @@ function startProvider(captures) {
     ok(app.includes("if (!r?.ok || !r.delivered) throw new Error('answer was not delivered')"), 'UI closes the modal only after delivery acknowledgement');
     ok(app.includes("selectedOptionIds: selected.map(option => option.id)") && app.includes("otherText: text"),
       'UI sends stable selected ids and a separate custom-answer field');
-    ok(app.includes("q.allowOther !== false") && app.includes("ask-option-description"),
-      'UI renders an Other input alongside option descriptions');
     ok(app.includes("el('section', 'ask-context')") && app.includes('evt.context'), 'classic question UI renders the carried background context');
-    ok(app.includes("if (!options.length && mode !== 'text') mode = 'text'")
-      && app.includes("const otherComplete = !state.otherInput?.checked || otherReady"),
-      'UI keeps malformed empty-choice questions answerable and requires selected custom answers to contain text');
+    // The controls of one question are drawn by js/form-fields.js: the module itself draws here, on a small page.
+    ok(app.includes('drawQuestion(q, qi, qid)') && app.includes('allAnswered = state.sync() && allAnswered'), 'the question window draws with that module and waits for every answer');
+    const page = require('./lib/page-dom').openPage();
+    const { setLocale } = await page.load('i18n.js'); await setLocale('en-US');
+    const { drawQuestion } = await page.load('form-fields.js');
+    const draw = question => { const one = drawQuestion(question, 0, 'q1'); document.body.replaceChildren(one.block); one.listen(() => {}); return { one, $: selector => one.block.querySelector(selector) }; };
+    const choices = { id: 'q', question: 'Which?', options: [{ label: 'Vue', description: 'progressive' }] };
+    const offered = draw(choices);
+    ok(offered.$('.ask-option-description')?.textContent === 'progressive' && !!offered.$('.ask-other-card textarea') && !draw({ ...choices, allowOther: false }).$('textarea'),
+      'UI renders an Other input alongside option descriptions');
+    const bare = draw({ id: 'q', question: 'Which?', answerMode: 'single', options: [] }), own = draw(choices);
+    const before = bare.one.sync(); page.type(bare.$('textarea'), 'Svelte');
+    page.choose(own.$('.ask-other-choice input'), true); const unwritten = own.one.sync(); page.type(own.$('.ask-other-input'), 'Svelte');
+    ok(!before && bare.one.sync() && !unwritten && own.one.sync(), 'UI keeps malformed empty-choice questions answerable and requires selected custom answers to contain text');
     ok(!app.includes("if (!multi && oi === 0) inp.checked = true"), 'single-choice questions no longer silently preselect the first option');
   } finally {
     kill(wb); await new Promise(resolve => provider.close(resolve));

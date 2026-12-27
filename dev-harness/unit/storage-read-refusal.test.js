@@ -12,7 +12,7 @@ const api = require('../lib/server-internals').loadServerInternals(['paths', 'RU
   'saveMemory', 'readMemoryItem', 'migrateMemory', 'projectKeyForCwd', 'memoryProjectDir', 'memoryUsageFile', 'touchMemoryUsage', 'readMemoryUsageState', 'memoryRelationsFile', 'proposeMemoryRelation', 'confirmMemoryRelation',
   'deleteMemoryRelation', 'readMemoryRelations', 'memoryProposalStateFile', 'readMemoryProposalState', 'writeMemoryProposalState', 'decideMemoryProposal', 'replayPendingMemoryProposal', 'applyMemoryBatchProposal', 'deleteSession',
   'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'projectAgentWorkflowsFile', 'projectAgentRoleFile', 'saveProjectAgentRoles', 'saveUserPlaybook', 'deleteUserPlaybook', 'loadAllPlaybooks', 'setSessionSkillsCore', 'syncAgentInstructionImports', 'agentInstructionImportFile', 'recordEngineTranscript', 'engineTranscriptLedgerPath', 'sweepEngineTranscriptsStore', 'claudeProjectDirKey', 'claudeProjectsRoot', 'sessionPath'], { withEval: true });
-for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
+for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
 
 // ---- the disk: a file can be held by another program for all reads, for the next few, or against deleting and renaming
 const real = { open: fsp.open, readFile: fsp.readFile, unlink: fsp.unlink, rename: fsp.rename }; let held = new Map(), kept = null;

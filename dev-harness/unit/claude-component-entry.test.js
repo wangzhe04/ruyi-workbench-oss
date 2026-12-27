@@ -125,6 +125,5 @@ test('both languages have every text of it', () => {
     const texts = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/locales', language + '.json'), 'utf8'));
     for (const key of ['missing.one', 'missing.other', 'write', 'done']) assert.ok(texts['settings.componentEntry.' + key], language + ' ' + key);
     for (const key of ['missing.one', 'missing.other']) assert.ok(['{{count}}', '{{names}}'].every(part => texts['settings.componentEntry.' + key].includes(part)));
-    assert.ok(texts['turnActivity.notice.commandsOff'], language);
   }
 });

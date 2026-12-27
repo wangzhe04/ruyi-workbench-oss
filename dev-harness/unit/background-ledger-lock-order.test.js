@@ -7,7 +7,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { functionBlock, constBlock } = require('../lib/source-slice');
 const { backgroundLedgerFixture } = require('../lib/background-ledger-fixture');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
-const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'journalUndoOrder', 'journalRemoveEmptyTree', 'rewindSessionArtifactContents',
+const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'journalUndoOrder', 'journalTakenAlong', 'journalRemoveEmptyTree', 'rewindSessionArtifactContents',
   'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch'];
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function bounded(promise, label) {
@@ -31,7 +31,7 @@ async function fixture(t, transform = value => value) {
   const originalChain = f.context.runKeyedChain;
   let journalAdmissions = 0;
   Object.assign(f.context, {
-    clearTimeout, journalWriteChains: journalChains, isWorkbenchOwnFile: () => false,
+    clearTimeout, journalWriteChains: journalChains, isWorkbenchOwnFile: () => false, ActivityHooks: require('../lib/activity-silent'),
     runKeyedChain: (chains, key, work) => {
       if (chains === journalChains && ++journalAdmissions === 2) rewindQueued.resolve();
       return originalChain(chains, key, work);
@@ -64,7 +64,7 @@ async function fixture(t, transform = value => value) {
   const code = transform([constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS'),constBlock(source,'workspaceJournalBusy'),
     ...[...functions,'sessionTextPrefix','sessionAutoSummary'].map(name => functionBlock(source,name))].join('\n'));
   // Which added sentences count as unread again is no question of locks (turn-end.test.js).
-  Object.assign(f.context, { turnOnlyLooked: () => false, wordsWereNotRead: () => {} });
+  Object.assign(f.context, { turnOnlyLooked: () => false, wordsWereNotRead: () => {}, storesInFolder: () => () => {} });
   const api = vm.runInContext(code + '\n({journalRollback,rewindSessionArtifactContents,journalPhysicalTarget,journalCurrentFileImage});', f.context);
   for (const row of index) {
     row.physicalTarget = await api.journalPhysicalTarget(row.path);

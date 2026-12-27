@@ -112,10 +112,10 @@ export async function api(path, options = {}) {
 // 带 If-None-Match 来且没变就回 304(不装载会话、无正文);这里按 path 记下最近一次的 ETag + 已解析的响应,304 时
 // 直接回那份记下的响应 —— 连 JSON.parse 也省了。返回的是【顶层浅拷贝 + notModified:true】:调用方可以据此跳过重画,
 // 也不会把标记写脏缓存里那份;里面的 session 仍是同一个引用(304 = 与上次拿到的内容逐字相同)。
-// 只记最近 CONDITIONAL_CACHE_MAX 个 path(一份大会话的解析结果动辄几十 MB,不能随浏览过的会话无界增长);
+// 只记最近几个 path,按正文的字数封顶(一份大会话的解析结果动辄几十 MB,不能随浏览过的会话无界增长);最近那一份再大也记着;
 // 服务端没给 ETag(旧服务/读不到盘戳的会话)就不记,行为与无条件 api() 完全一致。非 2xx 抛错的形状与 api() 相同。
-const CONDITIONAL_CACHE_MAX = 2;
-const conditionalCache = new Map();   // path -> { etag, payload };Map 插入序 = 最近使用序(命中时重新插入)
+const CONDITIONAL_CACHE_MAX = 8, CONDITIONAL_CACHE_CHARS = 24_000_000;
+const conditionalCache = new Map();   // path -> { etag, payload, chars };Map 插入序 = 最近使用序(命中时重新插入)
 let conditionalGeneration = 0;
 async function apiConditional(path, options = {}) {
   const generation = conditionalGeneration;
@@ -134,13 +134,18 @@ async function apiConditional(path, options = {}) {
     err.path = path;
     throw err;
   }
-  const payload = await res.json();
+  const body = await res.text(), payload = JSON.parse(body);
   const etag = res.headers.get('etag') || '';
   if (generation !== conditionalGeneration) return payload;
   conditionalCache.delete(path);
   if (etag) {
-    conditionalCache.set(path, { etag, payload });
-    while (conditionalCache.size > CONDITIONAL_CACHE_MAX) conditionalCache.delete(conditionalCache.keys().next().value);
+    conditionalCache.set(path, { etag, payload, chars: body.length });
+    let chars = 0;
+    for (const row of conditionalCache.values()) chars += row.chars;
+    for (const [oldest, row] of conditionalCache) {
+      if (oldest === path || (conditionalCache.size <= CONDITIONAL_CACHE_MAX && chars <= CONDITIONAL_CACHE_CHARS)) break;
+      conditionalCache.delete(oldest); chars -= row.chars;
+    }
   }
   return payload;
 }

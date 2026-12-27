@@ -10,14 +10,14 @@ function providerLooksLikeOllama(provider) {
 // `qwen3`、清单里是 `qwen3:latest`);不传 = 清单里前 32 个缺窗口的模型(/api/models、测试连接)。
 async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const wire = providerWireProtocol(provider);
-  const modelsUrl = wire.modelsUrl(provider && provider.baseUrl);
+  const modelsUrl = wire.modelsUrl(provider);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
   const headers = wire.requestHeaders(provider);
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const res = await fetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
-    if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), models: [] };
+    const res = await providerFetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
+    if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), status: res?.status, ...(opts.reply ? { reply: providerScrubSecrets(await res.text().catch(() => ''), provider) } : {}), models: [] };
     // 200 却不是 JSON(/models 被 SPA 兜底页 / 反代的登录页 / 空体顶掉):这不是「连接失败」,是「这个端点没有模型清单」。
     // 带 notAList 交给「测试连接」当缺清单处理(改用补全试探);超时中止(AbortError)照旧往外抛给下面的 catch。
     let body;
@@ -59,7 +59,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
       const loaded = new Map();
       if (targets.length) {
         try {
-          const ps = await fetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
           const running = ps && ps.ok ? await ps.json() : null;
           for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
             const n = Number(row && row.context_length);
@@ -72,7 +72,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         const running = loadedWindow(m.id);
         if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
-          const shown = await fetch(ollamaOrigin + '/api/show', {
+          const shown = await providerFetch(ollamaOrigin + '/api/show', {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
@@ -91,32 +91,40 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     for (const m of models) if (m.contextLength) m.contextLength = cachedContextLength(provider, m.id) || m.contextLength;
     return { ok: true, models };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), models: [] };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e), models: [] };
   } finally { if (timer) clearTimeout(timer); }
+}
+// Why a request got no answer, for "Test the connection" (13bv): undici says "fetch failed" and hangs the reason on the cause.
+function providerFailureCause(error) {
+  if (!error || error.name === 'AbortError') return {};
+  let cause = providerThrownErrorText(error);   // through a proxy the reason lies further down the chain
+  for (let deeper = error.cause?.cause, n = 0; deeper && n < 3; deeper = deeper.cause, n++) cause += ' ' + String(deeper.code || '') + ' ' + String(deeper.message || '');
+  return { cause, ...(error.code === 'provider.redirected' ? { code: error.code, target: error.target } : {}) };
 }
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
 // 内网网关也没有 /models)时,用填好的模型发一次最小的非流式补全来确认地址、密钥与模型都对。用短补全的编码(400 token、
 // 尽量关思考),失败时回 'HTTP <status>: <正文开头>' 供调用方分类。Never throws.
 async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
   const wire = providerWireProtocol(provider);
-  const url = wire.completionUrl(provider && provider.baseUrl);
+  const url = wire.completionUrl(provider);
   if (!url || typeof fetch !== 'function') return { ok: false, error: url ? 'fetch unavailable' : 'no base URL' };
   const body = wire.encodeQuick({ model, messages: [{ role: 'user', content: 'ping' }], plain: true, provider });
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
   try {
-    const res = await providerModelPostOnce({ url, headers: wire.requestHeaders(provider, { model }), body, signal: ctrl ? ctrl.signal : undefined });
+    const headers = wire.requestHeaders(provider, { model });
+    const res = await providerModelPostOnce({ url, headers, body, signal: ctrl ? ctrl.signal : undefined });
     const raw = await res.text().catch(() => '');
     // 报文原样回给界面之前,先把本次请求带出去的凭据按字面抹掉再截断(先截会把横跨 300 字边界的 key 切成认不出的半截)。
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
-    let payload = null; try { payload = JSON.parse(raw); } catch { payload = null; }
+    let payload = null; try { payload = providerCleanFailure(JSON.parse(raw), headers); } catch { payload = null; }
     const decoded = payload ? wire.decodeCompletion(payload, { requestModel: model }) : null;
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
     return { ok: true, answered: Boolean(said) };
   } catch (e) {
-    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed') };
+    return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e) };
   } finally { if (timer) clearTimeout(timer); }
 }
 // v0.6: expose the workbench's own tools to a native provider as OpenAI function-calling schema.
@@ -491,7 +499,7 @@ const NATIVE_TOOL_TIER = {
   steward_thread_stop: 'exec',
   // 记忆族整族 edit(含只读的 search):27 号文 §3.5「内容管理」按族定档,116c 交办单同口径。
   // search 本身零副作用,给 edit 只是让整族在权限面上同进同退,不额外放宽任何东西。
-  steward_memory_write: 'edit', steward_memory_veto: 'edit', steward_memory_search: 'edit',
+  steward_memory_write: 'edit', steward_memory_veto: 'edit', steward_memory_search: 'edit', steward_agreement: 'edit',
   // 116-2e(§3.5 工具面表「如意设置」/「内容管理」两行):config_get 只读掩码后的配置、零副作用,归
   // read(与观察族同档);config_set 真的改工作台的行为,exec。内容管理:playbook 起草只出草稿不落盘,
   // 归 edit;技能启停改的是那条线程下一回合的工具面与提示词、速查开的是一条真会动世界的线程,两者 exec。
@@ -627,6 +635,29 @@ const TOOLBOX_TOOL_TIERS = Object.freeze({
   'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 看进度(断过的接着做,那是已经同意过的)、取已经读好的文字;交文件(scan_read)和停止照旧要问
   'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
 });
+// 组件自己申请的「只读」最多给到这里:没有随安装包来的组件,名单之外的要用户在设置页同意(config.toolbox.readOnly)。
+const TOOLBOX_READ_LIMITS = Object.freeze({
+  kimodo: Object.freeze(['motion_plan', 'motion_guide', 'kimodo_info', 'kimodo_status']),
+  'scan-text': Object.freeze(['scan_status', 'scan_text']),
+});
+// What becomes of one name in the `readOnly` list of a component: 'granted', 'asks' (the user may agree) or 'refused'.
+function componentReadRequest(component, toolName, config) {
+  if (bridgedCallTierFloor(toolName) === 'exec' || BRIDGED_NOT_READ.has(toolName)) return 'refused';
+  const said = component.hyperlink?.tools?.[toolName], known = RuyiHyperLink.roleOf('toolbox-' + component.id, toolName);
+  if ([said, known].some(row => row && (row.role === 'submit' || row.role === 'cancel' || row.gpu || row.paid))) return 'refused';
+  const agreed = config?.toolbox?.readOnly?.[component.id];
+  return component.bundled || Object.hasOwn(TOOLBOX_READ_LIMITS, component.id) && TOOLBOX_READ_LIMITS[component.id].includes(toolName)
+    || Array.isArray(agreed) && agreed.includes(toolName) ? 'granted' : 'asks';
+}
+ToolboxHooks.readRequests = (component, config) => (component.words?.readOnly || []).map(tool => ({ tool, state: componentReadRequest(component, tool, config) }));   // for the settings page (04f)
+// 组件写了 readOnly:名单里准了的是 read,没列的、没准的不再按内置表给 read(两份不相加);内置表里的 edit 档照旧。没写就全按内置表。
+function toolboxToolTier(toolName, toolbox, config) {
+  const known = Object.hasOwn(TOOLBOX_TOOL_TIERS, toolbox) && TOOLBOX_TOOL_TIERS[toolbox].get(toolName) || 'exec';
+  const component = scanToolboxComponents().find(c => (c.bundled ? 'bundled/' : '') + c.id === toolbox);
+  if (!component?.words?.readOnly) return known;
+  if (component.words.readOnly.includes(toolName) && componentReadRequest(component, toolName, config) === 'granted') return 'read';
+  return known === 'read' ? 'exec' : known;
+}
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
 // then default 'exec'. `tool` is the route entry from resolveBridge, or a bare toolName (never the
 // serverId__tool form). A bare name carries no identity and never gets a toolbox tier.
@@ -649,7 +680,7 @@ function bridgedToolTierByName(unprefixedName, config, toolbox) {
   if (BRIDGED_NOT_READ.has(unprefixedName)) return 'exec';
   if (BRIDGED_READ_TOOLS.has(unprefixedName)) return 'read';
   if (BRIDGED_READ_PREFIXES.some(p => unprefixedName.startsWith(p))) return 'read';
-  return toolbox && Object.hasOwn(TOOLBOX_TOOL_TIERS, toolbox) && TOOLBOX_TOOL_TIERS[toolbox].get(unprefixedName) || 'exec';
+  return toolbox ? toolboxToolTier(unprefixedName, toolbox, config) : 'exec';
 }
 
 const TOOL_PACK_DESCRIPTIONS = Object.freeze({
@@ -726,7 +757,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   steward_thread_permission: 'steward', steward_thread_note: 'steward', steward_thread_prioritize: 'steward',
   steward_decide: 'steward', steward_run_action: 'steward',
   steward_thread_stop: 'steward',                                            // 117m-A4
-  steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward',
+  steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward', steward_agreement: 'steward',
   steward_config_get: 'steward', steward_config_set: 'steward',              // 116-2e
   steward_playbook_draft: 'steward', steward_skill_toggle: 'steward', steward_quick_ask: 'steward',
   // 123-M2:定时任务六件同归 steward 包(与上面 27 个同一条理由 —— 包只是目录归属的一致性声明)。
@@ -926,6 +957,29 @@ function retrievalHintForTool(name, pack, bridgedToolName) {
   };
 }
 
+// Which enabled components a message calls: by the words of their registration, else by the built-in ones (03d).
+function componentsCalled(message, config) {
+  const text = String(message || '');
+  return enabledToolboxComponents(config).filter(c => c.kind === 'mcp' && (c.words?.triggers ? ComponentWords.calls(c.words.triggers, text) : !!ComponentWords.builtin[c.id]?.calls?.(text)));
+}
+// Names of component tools that are in the table from the first turn. Only what is in the catalog, and only tools of the
+// component itself: a name of somebody else's tool brings nothing.
+function componentFirstTools(message, catalog, bridgedRoute, config) {
+  const text = String(message || ''), bridged = new Set(catalog.filter(x => x.bridged).map(x => x.name)), out = [], own = new Set();
+  for (const c of enabledToolboxComponents(config || {})) {
+    if (c.kind !== 'mcp' || !c.words?.triggers) continue;
+    own.add(c.id);
+    const tools = new Set(ComponentWords.first(c.words.triggers, text));
+    if (tools.size) for (const name of bridged) { const route = bridgedRoute?.[name]; if (route?.toolbox === c.id && tools.has(route.toolName)) out.push(name); }
+  }
+  for (const [id, words] of Object.entries(ComponentWords.builtin)) {
+    if (own.has(id)) continue;
+    const named = tool => bridgedToolFunctionName(sanitizeServerId('toolbox-' + id), tool);
+    out.push(...words.first(text, tool => bridged.has(named(tool))).map(named).filter(name => bridged.has(name)));
+  }
+  return out;
+}
+
 // config 可选:给了才判「启用了能产生 HyperLink 回执的 Toolbox 组件」(读一次 2s 缓存的组件登记);不给就只按这句话分包。
 function classifyToolPacks(message, attachments, config) {
   const s = String(message || '').toLowerCase();
@@ -968,8 +1022,7 @@ function classifyToolPacks(message, attachments, config) {
   // routerLink/userLink, and 时间轴 is also a UI component. Anchor on the product name, its record nouns, or rlink as a word.
   if (/(\bruyi[\s_-]*hyperlink\b|如意\s*hyperlink|\bhyperlink\s*(?:记录|任务|作业|回执|项目|时间轴|素材|版本|字幕|选择|候选)|\bhyperlink\s*(?:receipts?|records?|jobs?|runs?|timeline|project|assets?|selection|tracks?)\b|\bhyperlink\s*\{\s*["']?action["']?\s*:|\bhyperlink_select\b|\brlink\b|项目时间轴|素材版本|动作比较|转写记录|选择候选|\bselect\s+candidate\b(?!\s+from\b))/i.test(s)) add('hyperlink');
   if (config && (packs.has('files_read') || packs.has('files_write')) && hyperlinkComponentEnabled(config)) add('hyperlink');
-  if (/(?:\bkimodo\b|\bruyi[ _-]*motion(?:[ _-]*engine)?\b|\bmotion_audition\b|动作预检|动作预算|动作选片|动作资产|角色动作|动作引擎|骨骼动画|滑脚|足部锁定|穿模|(?:角色|人物).{0,20}(?:搬箱|持物|转身|急停|走路|行走|跑步|待机|坐下)|(?:生成|制作|做).{0,12}(?:待机|跑步|走路|转身)动作|(?:skeletal|character) animation|foot[ -]?sliding|motion[ -]?capture)/i.test(s) &&
-      config && enabledToolboxComponents(config).some(c=>c.kind==='mcp' && c.id==='kimodo')) add('hyperlink');
+  if (config && componentsCalled(message, config).some(c => RuyiHyperLink.takesPart(c))) add('hyperlink');
   return [...packs];
 }
 
@@ -1557,23 +1610,11 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (catalog.some(x => !x.bridged && x.name === n)) { activeNames.add(n); reasonOf.set(n, 'starter'); }
   const base = new Set(full ? [] : catalog.filter(x => !x.bridged && (metaNames.has(x.name) || x.pack === 'core' || activeNames.has(x.name) || (opts && opts.packs || []).includes(x.pack) && brings(x))).map(x => x.name));
   if (!full && !settled) for (const n of toolsNamedByWords(message)) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
-  const motionFile = /\b(?:fbx|glb|gltf|bvh|mixamo|mocap)\b|\.blend\b|动捕|animation[ _-]?sequence|blender action/i.test(String(message || ''));
-  if (!full && !settled && (motionFile || /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || '')))) {
-    // A file that already holds animation starts with reading it. An engine without the import keeps the usual start:
-    // new motion is generated, only a request to join or cut takes begins with the editor.
-    const reads = motionFile && catalog.some(x => x.bridged && x.name === 'toolbox_kimodo__motion_asset_inspect');
-    const joins = /拼接|衔接|接起来|接在一起|合并|剪辑|裁剪|剪掉|motion_compose|\b(?:join|stitch|splice|trim|concatenate|crossfade)/i.test(String(message || ''));
-    const first = reads ? /^toolbox_kimodo__(kimodo_(?:info|status)|motion_(?:guide|asset_inspect))$/ :
-      joins ? /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/ : /^toolbox_kimodo__(kimodo_(?:info|generate)|motion_(?:plan|guide))$/;
-    for (const item of catalog) if (item.bridged && first.test(item.name)) activeNames.add(item.name);
-    for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
+  if (!full && !settled) {
+    for (const name of componentFirstTools(message, catalog, bridgedRoute, config)) activeNames.add(name);
+    // Motion work also has tools of the workbench itself, with or without the engine.
+    if (ComponentWords.motionTalk(String(message || ''))) for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   }
-  // Lines to be spoken: the bundled voice component begins with the tool that speaks and the one that lists the voices.
-  if (!full && !settled && /配音|旁白|台词|对白|朗读|口型|(?:念|读|说)(?:出来|一遍)|开口说话|会说话|voice[ -]?over|text[ -]to[ -]speech|\btts\b|lip[ -]?sync|narrat(?:e|ion|or)|\bdialogue\b/i.test(String(message || '')))
-    for (const item of catalog) if (item.bridged && /^toolbox_voice__voice_(?:generate|voices)$/.test(item.name)) activeNames.add(item.name);
-  // Scans and photos with text: the optional component reads them. Without its tools in the table a model takes it for not installed.
-  if (!full && !settled && /扫描件|扫描版|扫描的|识字|(?:图片|照片|截图)里的(?:文?字|内容)|\bocr\b|\bscann?ed\b|\bscans\b|text (?:in|from) (?:the |a |this |these )?(?:photo|picture|image)/i.test(String(message || '')))
-    for (const item of catalog) if (item.bridged && /^toolbox_scan_text__scan_(?:read|status|text)$/.test(item.name)) activeNames.add(item.name);
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
@@ -2106,7 +2147,7 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData 与 alwaysAsk。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData、alwaysAsk 与 job。
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
@@ -2120,11 +2161,11 @@ function settlePromptsAfterModeChange(sessionId) {
     let asks = true;
     try { asks = entry.stillAsks() !== false; } catch { /* 判不出就继续等人 */ }
     if (asks) continue;
-    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user',
+    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user', who: 'earlier',
       idempotencyKey: `mode:${requestId}`, payload: { action: 'allow' } }, () => {
       if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
       pendingPermissions.delete(requestId); clearTimeout(entry.timer);
-      entry.resolve({ behavior: 'allow' });
+      entry.resolve({ behavior: 'allow' }, { how: 'mode' });
     });
   }
 }
@@ -2135,10 +2176,11 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
+  const job = origin && origin.job;   // what a component would really make (04k describe). In memory only, like the question itself: no prompt outlives a restart
   const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -2156,12 +2198,12 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
         settleIntervention(sessionId, requestId, decision && decision.behavior === 'allow' ? 'allowed' : 'denied', { decidedBy: decision && decision.behavior === 'allow' ? 'user' : 'auto', note: decision && decision.message ? String(decision.message).slice(0, 500) : '' });
       }
       try { onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
-      resolve(decision);
+      resolve(opts.how && decision && decision.behavior === 'allow' ? { ...decision, how: opts.how } : decision);   // how: who or what allowed it (13d)
     };
-    // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
+    // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {
@@ -2205,6 +2247,72 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
       }
     }
   });
+}
+
+// What a call to a component would really make is worked out before anybody is asked (04k describe), without starting the component. It takes
+// a few seconds at most. Without an answer by then, or after an error, the question is asked as it always was.
+const CALL_FACTS_MS = 4000;
+async function callFacts(bridge, input, ctx) {
+  const late = Symbol('late'); let timer;
+  const work = (async () => RuyiHyperLink.describe(bridge, input, ctx))().catch(() => null);
+  const facts = await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, CALL_FACTS_MS, late); })]);
+  clearTimeout(timer);
+  if (facts !== late) return facts;
+  void work.then(row => row?.release?.());
+  return null;
+}
+// Asks for one call, and the yes holds for what stood on the card: `agreed` goes along with the call, which sends exactly that or nothing (04k
+// answerCall). Used by the main turn (09) and by helpers that may ask (08). Returns { refusal } for a step of a plan that is no longer valid,
+// and then nobody was asked, { decision } for a no, or { args, agreed }.
+//   target(args): { bridge, input } of the tool that really runs, also behind tool_invoke_*. ask(args, { bridge, job }): one question.
+//   allowed(args): whether nobody has to be asked any more. The facts can take some seconds, and the mode may have become wider meanwhile.
+//   change(args, edited): the arguments that somebody edited while saying yes. Nobody has seen on a card what those make, so they are
+//   worked out and asked about again, unless they make the same.
+async function askAboutCall(args, { target, ctx, ask, change, stopped = () => false, allowed = () => false }) {
+  let before = null;
+  for (;;) {
+    const { bridge, input } = target(args), facts = bridge ? await callFacts(bridge, input, ctx) : null;
+    try {
+      if (facts?.refused) return { refusal: facts.refused };
+      if (before && facts?.digest === before.digest) return { args, agreed: before };
+      if (stopped()) return { decision: { behavior: 'deny', message: 'stopped' } };   // the turn ended meanwhile: nobody would answer any more
+      if (!before && bridge && allowed(args)) return { args, agreed: { how: 'mode', ...(facts ? { digest: facts.digest } : {}) } };
+      const decision = await ask(args, { bridge, job: facts?.job });
+      if (!decision || decision.behavior !== 'allow') return { decision };
+      // Without a card the journal does not say that there was one.
+      const how = decision.how && decision.how !== 'card' ? decision.how : facts ? 'card' : '', agreed = { ...(how ? { how } : {}), ...(facts ? { digest: facts.digest } : {}) }, edited = decision.updatedInput;
+      if (!edited || typeof edited !== 'object') return { args, agreed };
+      args = change(args, edited);
+      if (!facts) return { args, agreed };   // without a card the arguments themselves were what was shown and edited
+      before = agreed;
+    } finally { facts?.release?.(); }
+  }
+}
+// What 09 and 08 hand to askAboutCall. name: the call as the model made it. bridge: its own route, none behind tool_invoke_*. ctx: what the call
+// itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
+// origin() for what belongs to it: a helper says first that somebody is waiting.
+function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
+  const { session, config, workingDir } = ctx;
+  return {
+    ctx, stopped,
+    allowed: given => gateNow(given) === 'allow',
+    target: given => {
+      const inner = unwrapToolInvokeCall({ name, input: given });
+      return { bridge: routeOf(inner.name), input: inner.input };
+    },
+    change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
+    ask: (given, facts) => put(given, async () => ({
+      ...facts,
+      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
+      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
+      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
+    })),
+  };
+}
+// What the model hears when the call does not go out. Nothing when it does.
+function callNotAllowed(asked) {
+  if (asked.refusal) return asked.refusal;   // this step of a plan is over: nobody was asked
+  return asked.agreed ? undefined : { ok: false, error: (asked.decision && asked.decision.message) || 'denied by user' };
 }
 
 // v0.9-S5: does a first assistant message look like a PLAN? Tolerant: strip leading whitespace, then accept
@@ -2376,6 +2484,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // anything else is re-thrown to preserve the existing error path & attribution.
   const transportFailure = e => {
     if (e && e.name === 'AbortError') throw e;
+    if (e?.code === 'provider.redirected') return { httpError: e.message, text: '', reasoning: '', toolCalls: [] };   // the answer of the address, not a failure to reach it
     const disconnected = providerConnectionReset(e);
     const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
     if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,
@@ -2458,7 +2567,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   if (/\btext\/html\b/i.test(contentType)) { try { await res.body?.cancel(); } catch { /* 连接已断 */ } return webPage(); }
   const withPlainArgs = calls => (calls || []).map(tc => (tc.rawArgs === undefined ? tc : { ...tc, rawArgs: providerToolArgsUnwrapped(tc.rawArgs) }));
   const fromJson = j => {
-    const d = wire.decodeCompletion(j, { requestModel: body.model });
+    const d = wire.decodeCompletion(providerCleanFailure(j, headers), { requestModel: body.model });
     // 回体本身装着失败(200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal):与流式分支一致地报 httpError。
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
     if (d.usage) markUsage(d.usage);
@@ -2497,8 +2606,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
   const processEvt = (evt, rawStr) => {
-    onEvent({ type: 'raw_line', line: rawStr, seq: rawSeqRef.n++ });
-    return wireDecoder.feed(evt);
+    const clean = providerCleanFailure(evt, headers);   // an error event may repeat what was sent
+    onEvent({ type: 'raw_line', line: clean === evt ? rawStr : JSON.stringify(clean), seq: rawSeqRef.n++ });
+    return wireDecoder.feed(clean);
   };
   // E5: standard SSE framing. Events are separated by a BLANK line; within one event, multiple `data:` field
   // lines concatenate (joined by '\n') into a single payload before parsing (per the WHATWG SSE spec). The
@@ -2957,12 +3067,12 @@ function claudeSubagentPermission(requestedMode, tier, roleTools) {
   return { mode: 'dontAsk', tools: base.filter(t => ceiling.includes(t)), deny, capped: true };
 }
 // 节点干着活时线程的档改严了、开关关了:它的 Claude 进程跟着改(05a)。改严后的上限落在拒绝名单上 —— 起进程时给的 --allowed-tools 撤不回来,拒绝压过放行。
-function claudeHelperRights({ config, parentSession, role, tier, roleMode, given }) {
+function claudeHelperRights({ config, parentSession, role, tier, roleMode, given, second = { dirs: [], deny: [] } }) {
   const modeNow = helperPermissionMode(parentSession, config, given);
   const rights = (mode, now) => {
     const own = roleMode && mode !== 'plan' && !(modeNow.tightened() && permissionModeStricter(mode, roleMode)) ? roleMode : mode;
     const grant = claudeSubagentPermission(own, tier, role && role.claudeTools), cap = !grant.capped ? tier : own === 'acceptEdits' && tier !== 'read' ? 'edit' : 'read';
-    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])] };
+    return { mode: claudePermissionMode(grant.mode), off: [...new Set([...CLAUDE_SUBAGENT_TIER_DENY[cap], ...claudeSwitchedOffTools(now, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...SecondFolderHooks.forClaude(parentSession, now, second.dirs).deny])] };
   };
   return { began: rights(given, config), wanted: async () => { const now = await configAtCall(config, parentSession); return rights(modeNow(), now); } };
 }
@@ -3027,6 +3137,12 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
+// What a helper came to, or why it did not, as its card shows it while the turn runs and after a reload (02c). Bounded: the whole
+// text goes to the model that asked for it.
+function helperSays(text) {
+  const said = String(text || ''), kept = said.slice(0, 4000);
+  return kept ? { result: kept, ...(kept.length < said.length ? { resultTruncated: true } : {}) } : {};
+}
 async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
@@ -3057,7 +3173,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 线程 / 工作流下发的只做计划档压过角色自带的档(与 OpenAI 路径 08 runSubAgentCoreBody 同一条优先级)。
   const requestedMode = permModeOverride === 'plan' ? 'plan' : (roleMode || permModeOverride || config.permissionMode || 'default');
   const grant = claudeSubagentPermission(requestedMode, tier, role && role.claudeTools);
-  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default' });
+  const second = SecondFolderHooks.forClaude(parentSession, config);   // the second folder of the thread (03ab) belongs to its helpers as well
+  const liveRights = claudeHelperRights({ config, parentSession, role, tier, roleMode, given: permModeOverride || config.permissionMode || 'default', second });
   const effMode = grant.mode;
 
   // Keep the print-mode process input channel open. Claude's documented stream-json input accepts additional
@@ -3069,7 +3186,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
   if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
   // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
-  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
+  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] }), ...second.deny])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
@@ -3081,7 +3198,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const roleBrief = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}` : '';
   let roleBriefInTask = false;
   args.push('--append-system-prompt', appendResponseLanguagePolicy(roleBrief ? roleBrief + '\n\n' : '', config, 0, task));
-  if (cwd) args.push('--add-dir', cwd);
+  for (const dir of [cwd, ...second.dirs]) if (dir) args.push('--add-dir', dir);
   // 第28波(§28a):Claude 引擎【不适用】服务端子代理压缩(maybeCompactSubHistory)—— claude CLI 自管上下文窗口与压缩,
   // 服务端一次性 spawn 后只累积 assistantText/resultText 求聚合结果,不持有可压缩的 history 数组。与上文桥接分级不对称同源
   // (两引擎有意不对称)。故此函数【不】引入 subHistory/maybeCompactSubHistory —— 有意为之,非遗漏(e2e 源锁断言之)。
@@ -3150,6 +3267,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
 
   // 45c:over_window 重试时的可变任务(缩载);初值 = 原任务。
   let taskForAttempt = task, overWindowShrunk = false;
+  const theirNotes = await secondNotesFor(parentSession, config, workingDir);   // of the second folder; Claude Code does not read them itself
   // One CLI spawn attempt -> collected exit/output state. Does NOT decide retry; the loop below does.
   const runOnce = async () => {
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
@@ -3209,7 +3327,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       }
       return delivered;
     };
-    try { child.stdin.write(JSON.stringify(buildUserEnvelope((roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
+    try { child.stdin.write(JSON.stringify(buildUserEnvelope((theirNotes ? theirNotes + '\n\n' : '') + (roleBriefInTask ? roleBrief + '\n\n' : '') + String(taskForAttempt || ''))) + '\n', 'utf8'); } catch { /* ignore */ }
     // Polling is intentionally local to this child attempt. It supports both a user steering a live node and
     // the scheduler's automatic wrap-up instruction; queued messages are consumed in order and acknowledged
     // through the same subagent_steered event as Provider nodes.
@@ -3250,12 +3368,12 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
             onEvent({ type: 'subagent_progress', subagentId, chars: assistantText.length, note: `生成中 · ${assistantText.length} 字`, noteCode: 'generating' });   // 第三波 M4:note 是写日志的中文,noteCode 让前端按界面语言出字
           }
         }
-        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, ev); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
+        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, { ...ev, over: parentSession && cliWorksInSecond(parentSession, config, ev, subagentId + '/' + (evt.parent_tool_use_id || '')) }); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
         else if (ev.kind === 'tool_result') {
           onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
           const call = toolInputs.get(ev.id);
-          toolInputs.delete(ev.id);
+          toolInputs.delete(ev.id); call?.over?.(ev);
           if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd });
         }
         else if (ev.kind === 'result') {
@@ -3356,14 +3474,14 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       },
     });
     if (okText !== null) {
-      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, resultChars: okText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, resultChars: okText.length, ...helperSays(okText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
       return { ok: true, result: okText, iters: 1, toolCalls: okToolCalls };
     }
     if (!killed && lastFinalText.trim().length >= 80 && lastToolCalls > 0) {
-      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, degraded: true, resultChars: lastFinalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+      onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: true, degraded: true, resultChars: lastFinalText.length, ...helperSays(lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
       return { ok: true, degraded: true, warning: lastErr || 'Claude CLI exited after producing usable output', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
     }
-    onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
+    onEvent({ type: 'subagent', id: subagentId, state: 'end', ok: false, resultChars: lastFinalText.length, ...helperSays(lastErr || lastFinalText), task: String(displayTask != null ? displayTask : task || ''), tookMs: Date.now() - started, agentKey, dependsOn: dependsOn || [], roleId: role && role.id || '', roleLabel: role && role.label || '', model: subModel || 'inherit', engine: 'claude' });
     return { ok: false, error: lastErr || '子代理未产出结论', result: lastFinalText, iters: 1, toolCalls: lastToolCalls };
   } finally {
     // v1.4-OSS 用量看板(补): ONE ledger row for the whole node (accumulated across attempts). Billing fields via

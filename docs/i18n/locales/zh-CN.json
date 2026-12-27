@@ -53,6 +53,7 @@
   "ask.answerAll": "请回答全部问题后提交",
   "ask.chooseMany": "可多选",
   "ask.chooseOne": "选一项",
+  "ask.dayAndTime": "日期和时间两样都要填上",
   "ask.introDetail": "由 {{engine}} 发起；你的回答会直接交还当前任务",
   "ask.introTitle": "需要你的选择",
   "ask.direct.title": "「{{name}}」有问题要你答",
@@ -66,28 +67,31 @@
   "ask.direct.oddAddress": "注意：网址里有特殊字符，可能在冒充别的网站。",
   "ask.direct.thisComputer": "这是本机上某个程序的网页，不在互联网上。",
   "ask.direct.sendAnyway": "照原样发送",
+  "ask.chosen": "已选：{{names}}",
   "ask.direct.comma": "、",
   "ask.direct.given": "这一问来自「{{name}}」，如意不保存你的回答",
   "ask.direct.named": "连接的服务「{{name}}」问：{{words}}",
   "error.api.valueProtected": "回答里有受保护的内容，还没有发出去。请在窗口里确认。",
+  "ask.noMatch": "没有匹配的名称",
   "ask.other": "其他，我想自己填写",
   "ask.otherDescription": "选中后输入未列出的答案",
   "ask.otherPlaceholder": "输入其他回答",
   "ask.placeholder": "输入回答",
   "ask.questionLabel": "问题 {{number}}",
   "ask.ready": "回答完整，可以提交",
+  "ask.search": "搜索",
   "ask.sending": "发送中…",
   "ask.submit": "提交回答",
   "ask.textPlaceholder": "输入你的回答",
   "ask.title": "模型提问",
+  "ask.tooMany": "选得太多，一次发不完：请少选几项",
   "ask.writeAnswer": "自由输入",
   "audit.desktopUnavailable": "桌面操作审计需要 ai-computer-control 桥接",
-  "audit.empty": "暂无审计记录",
-  "audit.loadFailed": "加载审计记录失败：{{reason}}",
+  "audit.empty": "没有记录",
+  "audit.loadFailed": "记录没能读出来：{{reason}}",
   "audit.loading": "加载中…",
   "audit.source.desktop": "桌面",
   "audit.source.workbench": "工作台",
-  "audit.sourceFilterLabel": "按来源过滤",
   "audit.summaryWithBits": "{{base}}（{{bits}}）",
   "audit.kind.turn_start": "开始回合",
   "audit.kind.turn_end": "结束回合",
@@ -110,9 +114,9 @@
   "audit.bit.remaining.other": "剩 {{count}} 次",
   "audit.bit.grants.one": "{{count}} 张",
   "audit.bit.grants.other": "{{count}} 张",
+  "audit.title": "记录",
   "audit.bit.files.one": "{{count}} 个",
   "audit.bit.files.other": "{{count}} 个",
-  "audit.title": "审计时间线",
   "brand.name": "如意 Ruyi",
   "capability.available": "可用",
   "capability.badge.offline": "能力矩阵：离线（点击查看）",
@@ -178,6 +182,7 @@
   "changes.revert": "撤销",
   "changes.revert.confirm": "撤销对“{{path}}”的修改？它会恢复到这一轮改动前的内容，当前内容会被覆盖。",
   "changes.revert.confirm.create": "“{{path}}”是这一轮新建的。撤销会把它删除，删除后不能再找回。",
+  "changes.revert.confirm.unclear": "看不出“{{path}}”是这一轮改的，也可能是你改的。撤销会让它回到这一轮开始前的样子，那时还没有它就会被删掉。现在的内容会另存一份。",
   "changes.revert.confirm.delete": "“{{path}}”在这一轮被删掉了。撤销会把它找回来，恢复成删除前的内容。",
   "changes.revert.confirmTitle": "撤销这个文件的改动",
   "changes.revert.done": "已撤销",
@@ -186,6 +191,7 @@
   "changes.revert.reason.tooLarge": "没有留底（文件太大，或是由命令改动的）",
   "changes.revert.reason.peerChanged": "另一线程正在或已经修改该文件。已保留当前文件和检查点，请查看差异后合并。",
   "changes.revert.reason.moveKept": "原来的位置没能恢复，所以新位置的文件也没有动，免得两处都没有。",
+  "changes.revert.reason.unclear": "看不出是这一轮改的，所以没有动。要撤，请按它那一行的「撤销」。",
   "changes.revert.partial.one": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revert.partial.other": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revertTitle": "回撤到此前状态",
@@ -204,6 +210,12 @@
   "changes.sizeBefore": "原 {{size}}",
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
   "changes.skippedLabel": "没有留底，不能撤销",
+  "changes.unsureLabel": "可能是另一条线程改的，不能撤销",
+  "changes.sharedFolder": "别的线程同时也在干活，可能也改了这个文件夹，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销",
+  "changes.notOurs": "别的线程存的，不算在这里，撤销也不会动：{{files}}",
+  "changes.sharedIn": "别的线程同时也在干活，可能也改了「{{folders}}」，分不清那里哪些改动是谁的，所以命令、连接器和桌面操作在那里改的文件不能一键撤销",
+  "changes.notRecorded": "「{{folders}}」里的文件没有在开始前全部留底，所以命令在那里改的，这里可能没列全，也不一定能撤销",
+  "changes.unclear": "这些文件在这一轮期间变了，但看不出是这一轮改的，也可能是你改的。「撤销整轮」不动它们，要撤就逐个按「撤销」：{{files}}",
   "changes.title": "本轮变更",
   "changes.tool.agent_merge": "从助手的文件夹合并",
   "changes.tool.archive_unzip": "解压",
@@ -237,6 +249,15 @@
   "chat.attachRemoveAria": "移除附件",
   "chat.attachCancelAria": "取消上传 {{name}}",
   "chat.attachmentUploading": "上传中…",
+  "chat.attachmentPicture": "正在处理图片…",
+  "chat.pictureWords.component": "图里的文字已读出",
+  "chat.pictureWords.componentHelp": "上传时用的模型看不了图。图里的文字由组件「扫描件识字」读出来交给它。数字和人名请核对。",
+  "chat.pictureWords.windows": "文字由 Windows 读出，数字常会错",
+  "chat.pictureWords.windowsHelp": "上传时用的模型看不了图。图里的文字由 Windows 自带的识别读出来交给它。可选组件「扫描件识字」读得准得多：设置 → 工具与集成 → 扩展组件。装了它，它正读着别的扫描件时也会由 Windows 来读。",
+  "chat.pictureWords.empty": "图里没有找到文字",
+  "chat.pictureWords.emptyHelp": "上传时用的模型看不了图，图里也没有找到文字，所以它不知道图上是什么。要它看图，请换一个能看图的模型，并在设置里给这个模型服务勾上「支持视觉（能看图/截图）」。",
+  "chat.pictureWords.nobody": "没能读出图里的文字",
+  "chat.pictureWords.nobodyHelp": "上传时用的模型看不了图，图里的文字也没能读出来。可以装上可选组件「扫描件识字」：设置 → 工具与集成 → 扩展组件。也可以换一个能看图的模型，并在设置里给这个模型服务勾上「支持视觉（能看图/截图）」。",
   "chat.editResend": "编辑重发",
   "chat.editResendKeepDraft": "输入框里已有一段没发出去的内容，先发送或清空它，再编辑重发",
   "chat.expandAll": "展开全部",
@@ -375,6 +396,9 @@
   "error.need.integer": "要填一个整数",
   "error.need.min": "不能小于 {{limit}}",
   "error.need.max": "不能大于 {{limit}}",
+  "error.need.above": "要大于 {{limit}}",
+  "error.need.below": "要小于 {{limit}}",
+  "error.need.multipleOf": "要是 {{limit}} 的整数倍",
   "error.need.minLength": "至少要 {{limit}} 个字",
   "error.need.maxLength": "最多 {{limit}} 个字",
   "error.need.pattern": "格式和要求的不一样（要求：{{limit}}）",
@@ -441,12 +465,16 @@
   "health.cli.title": "如意体检",
   "health.item.agent-cli.hint.bad": "没找到命令行引擎。这不影响使用：填一个服务商密钥同样可以开始聊天。",
   "health.item.agent-cli.hint.ok": "已经找到可以用的命令行引擎。",
+  "health.item.agent-cli.hint.searching": "还在找命令行引擎，找到了会自己更新。",
   "health.item.agent-cli.label": "命令行 AI 引擎",
   "health.item.agent-cli.next.bad": "打开「模型服务商」页，添加一个模型服务商并填上密钥。",
+  "health.item.agent-cli.next.searching": "不用管它，过几秒会自己更新。",
   "health.item.claude-cli.hint.bad": "没找到命令行引擎。这不影响使用：填一个服务商密钥同样可以开始聊天。",
   "health.item.claude-cli.hint.ok": "已经找到可以用的命令行引擎。",
+  "health.item.claude-cli.hint.searching": "还在找命令行引擎，找到了会自己更新。",
   "health.item.claude-cli.label": "命令行 AI 引擎",
   "health.item.claude-cli.next.bad": "打开「模型服务商」页，添加一个模型服务商并填上密钥。",
+  "health.item.claude-cli.next.searching": "不用管它，过几秒会自己更新。",
   "health.item.data-writable.hint.bad": "如意写不进自己的数据文件夹，聊天记录和设置会保存不下来。",
   "health.item.data-writable.hint.ok": "聊天记录和设置可以正常保存。",
   "health.item.data-writable.label": "数据保存",
@@ -518,7 +546,7 @@
   "help.doc.unknown": "没有这份文档。",
   "help.logs.empty": "这份日志暂时还是空的。",
   "help.logs.fileLabel": "{{file}} · 最近 {{count}} 行",
-  "help.logs.hint": "这是如意自己的运行记录。遇到问题时，把下面的内容整段复制发给支持人员就行。",
+  "help.logs.hint": "这是如意自己的运行记录。遇到问题时，把下面的内容整段复制发给支持人员就行。你的用户文件夹已经写成 ~，但里面仍可能有其他文件夹和文件的名字，发出去之前请看一眼。",
   "help.logs.lines": "显示行数",
   "help.logs.loadFailed": "日志没能读出来：{{reason}}",
   "help.logs.loading": "正在读取日志…",
@@ -742,7 +770,7 @@
   "onboarding.wizard.done.playbookMissing": "这张任务卡还没加载出来，关掉向导后在首页也能找到它",
   "onboarding.wizard.done.title": "都配好了，试一个任务",
   "onboarding.wizard.engine.cli.action": "打开命令行工具设置",
-  "onboarding.wizard.engine.cli.description": "本机已装好 Claude Code 或 Kimi Code。",
+  "onboarding.wizard.engine.cli.description": "本机已装好 Claude Code。",
   "onboarding.wizard.engine.cli.hint": "命令行工具的路径与端点在设置里配置，配好后回到这里继续。",
   "onboarding.wizard.engine.cli.summary": "已装命令行工具的用户看这里",
   "onboarding.wizard.engine.cli.title": "我已装好命令行工具",
@@ -997,14 +1025,11 @@
   "playbook.create.saveFailed": "保存失败：{{reason}}",
   "playbook.create.saved": "已存为一键任务",
   "playbook.create.saving": "保存中…",
-  "provider.advanced": "高级（系统提示 / 采样温度 / 备用端点）",
+  "provider.advanced": "高级（系统提示 / 采样温度）",
   "provider.apiKey": "API 密钥",
   "provider.apiKeyOptionalPlaceholder": "本机模型不用填，留空就行",
   "provider.apiKeyOptionalHint": "本机模型不需要 API Key，留空即可。",
   "provider.autoDetect": "自动检测",
-  "provider.backupEndpoints": "备用端点（每行一个，最多 3；主端点连不上时按序切换）",
-  "provider.customHeaders": "自定义请求头（每行一个，名称: 值；每次请求此服务商都会带上；同名会覆盖内置头）",
-  "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "配置 API 密钥",
   "provider.contextAutoHint": "留空自动检测，也可输入 128K、3.5M 等数值，范围为 8,000 至 10,000,000。切换到此引擎后可查看生效值与来源。",
   "provider.contextLocalHint": "本机模型的实际上下文长度由服务端决定：Ollama 看 OLLAMA_CONTEXT_LENGTH 或模型的 num_ctx，LM Studio 看加载模型时设置的「上下文长度」，llama.cpp 看启动参数 --ctx-size。服务端设得比对话所需小时，超出部分会被悄悄截掉而不会报错——请在服务端调大，或在上方填入服务端的实际窗口，如意会据此提前压缩。如果这个地址是转发到云端模型的中转网关（如 new-api、one-api、LiteLLM），请在上方填入上游模型的窗口。",
@@ -1307,11 +1332,8 @@
   "settings.newThreadEngine.lastNone": "「上次用的」还没有记录，新线程先跟随全局设置。只记你自己的选择：在线程头上换引擎／模型，或你自己发起的一次对话；管家派出去的回合不算。",
   "settings.newThreadEngine.lastIs": "「上次用的」现在是：{{p1}}。只记你自己的选择：在线程头上换引擎／模型，或你自己发起的一次对话；管家派出去的回合不算。",
   "settings.agentCli.hint.claude": "完整支持：实时流式、交互式转向、权限桥接、原生 Agent 与按回合 MCP 配置。",
-  "settings.agentCli.hint.kimi": "Kimi Code 使用官方 ACP 交互协议：会话续接、增量回复/思考、工具、模型、思考强度、Manual/YOLO/Auto/Plan、停止、权限审批与结构化提问均映射到 Ruyi；上下文与原生压缩继续读取 Kimi 的权威状态。当前 ACP 尚无进行中原生 steer，Ruyi 会在同一原生会话中排队为紧随提示。Ruyi MCP 会合并到 KIMI_CODE_HOME/mcp.json（默认 ~/.kimi-code/mcp.json）。",
   "settings.claudePath": "Claude CLI 路径",
   "settings.claudePathPlaceholder": "claude.cmd 或内网 CLI 完整路径",
-  "settings.kimiPath": "Kimi Code CLI 路径",
-  "settings.kimiPathPlaceholder": "kimi.cmd、kimi.exe 或完整路径",
   "settings.commandOverride": "命令覆盖（留空 = 自动探测）",
   "settings.commandOverridePlaceholder": "留空自动探测；或 python / ai-computer-control.exe 完整路径",
   "settings.currency": "币种",
@@ -1387,7 +1409,7 @@
   "settings.limits.tab": "用量与限额",
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
+  "settings.limits.usdNote": "0 就是不设上限，出厂不设。这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。几点停的、为什么停，记在管家的行动流水里。",
   "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
@@ -1570,7 +1592,7 @@
   "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
   "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。只计所选币种的费用，别的币种不换算、不计入。留空 = 不设预算。金额只作估算参照，非实际扣费。",
   "settings.monthlyBudget.title": "月度成本预算（可选）",
-  "settings.network": "联网搜索",
+  "settings.network": "网络",
   "settings.network.hint": "配置后 AI 可以联网搜索；断网时自动读本地缓存。",
   "settings.outputStyle": "输出风格",
   "settings.outputStyle.concise": "简洁（直接给结果）",
@@ -1800,6 +1822,7 @@
   "skills.status.offline": "需要联网，现在离线：可以先改用本地文件处理，或等网络恢复后再打开",
   "skills.status.unknown": "状态未知：这张卡要用的能力还没检测过",
   "skills.source.builtin": "内置",
+  "skills.source.second-folder": "第二个文件夹",
   "skills.source.project": "项目",
   "skills.source.user": "用户",
   "skills.source.claude-code": "Claude Code",
@@ -1833,6 +1856,7 @@
   "skills.unavailableReason": "此技能已不在注册表中（可能已删除，或随工作目录变化而不可见）。",
   "skills.viewTemplate": "查看模板",
   "status.agentCliMissing": "未找到 {{engine}}（请在设置的 Agent CLI 页配置）",
+  "status.agentCliSearching": "正在找 {{engine}}…",
   "status.connecting": "正在连接本地服务…",
   "startNotice.portFallback": "已改用端口 {{actual}}（原来的 {{requested}} 被别的程序占着，或被 Windows 保留）。",
   "startNotice.error.portUnavailable": "上次启动没能开起来：这台电脑上连着的十个端口都被别的程序占着。",
@@ -1943,6 +1967,7 @@
   "toast.rollbackDone": "已回撤：{{p1}}",
   "toast.rollbackFail": "回撤失败：{{p1}}",
   "toast.saveFail": "保存失败：{{p1}}",
+  "toast.settingsNotRead": "设置还在读取，请稍后再试一次。",
   "toast.sessionEndedNoAnswer": "线程已结束，无法回答",
   "toast.sessionImported": "已导入线程",
   "toast.steerFail": "插话失败：{{p1}}",
@@ -3349,7 +3374,6 @@
   "error.code.steerAnswerPending": "它刚问了你一个问题，这句话还没发出去。先回答它，再发一次。",
   "error.code.threadNotStarted": "这一回合没有开跑，这句话没有发出去。",
   "error.code.steerQueueFull": "插话已经排满了，这句话还没发出去。等它往下做一步再发。",
-  "error.code.steerKimiSettling": "这一回合正在收尾，这句话还没发出去。等几秒再发一次。",
   "error.code.steerEngineUnsupported": "这一回合用的程序不支持中途插话，这句话还没发出去。等它做完再发。",
   "error.code.steerInjectFailed": "没能递进正在跑的回合，这句话还没发出去。再发一次；还是不行，就先停下这一回合。",
   "error.code.steerNoLiveTurn": "它刚好停下来，这句话还没发出去。再按一次发送。",
@@ -3735,6 +3759,29 @@
   "hl.file.show": "打开",
   "hl.file.search": "按名称或编号查找",
   "hl.file.flagged": "有检查未通过",
+  "hl.findings.failed": "{{n}} 项没通过",
+  "hl.findings.open": "{{n}} 项没能判断",
+  "hl.findings.warned": "{{n}} 处会被看出来",
+  "hl.findings.cut": "列表不完整",
+  "hl.findings.score": "评分 {{n}}",
+  "hl.findings.scoreRules": "评分 {{n}}（规则第 {{rules}} 版）",
+  "hl.findings.fine": "没有报告问题",
+  "hl.findings.status.failed": "没通过",
+  "hl.findings.status.inconclusive": "没能判断",
+  "hl.findings.status.warning": "会被看出来",
+  "hl.findings.status.measured": "只是测量",
+  "hl.findings.status.passed": "通过",
+  "hl.findings.undecided": "检查没能判断：{{name}}",
+  "hl.findings.frame": "第 {{frame}} 帧",
+  "hl.findings.frames": "第 {{start}}–{{end}} 帧",
+  "hl.findings.show": "看这里：{{place}}",
+  "hl.findings.at": "（{{place}}）",
+  "hl.findings.fix": "让 AI 改这里",
+  "hl.findings.fixHint": "只在输入框里放一句话，不会自己开始",
+  "hl.findings.fixDraft": "请修改 HyperLink 作品 {{ref}}{{place}}：{{what}}{{fix}} 其余部分保持不变，另存为新版本。",
+  "hl.findings.more": "再显示 {{n}} 条",
+  "hl.findings.left": "还有 {{n}} 条没有列出",
+  "hl.findings.numbers": "全部测量",
   "hl.place": "放到时间轴",
   "hl.place.where": "放到哪里",
   "hl.place.new": "新的时间轴",
@@ -4016,6 +4063,109 @@
   "tools.verb.media_generate": "生成音视频",
   "permission.plain.voice.one": "用本机声音念 {{count}} 句台词，存成音频文件。不改动项目里的文件。",
   "permission.plain.voice.other": "用本机声音念 {{count}} 句台词，存成音频文件。不改动项目里的文件。",
+  "permission.motion.title.make": "做新动作",
+  "permission.motion.title.edit": "修改动作",
+  "permission.motion.title.view": "查看动作",
+  "permission.motion.title.import": "导入动作",
+  "permission.motion.title.export": "导出动作",
+  "permission.motion.title.project": "写入工程",
+  "permission.motion.title.stop": "停止任务",
+  "permission.motion.title.engine": "动作引擎",
+  "permission.motion.make.one": "做 {{count}} 版新动作{{about}}，每版 {{seconds}} 秒",
+  "permission.motion.make.other": "做 {{count}} 版新动作{{about}}，每版 {{seconds}} 秒",
+  "permission.motion.makeOpen": "做新动作{{about}}，每版 {{seconds}} 秒，做几版由动作引擎定",
+  "permission.motion.about": "「{{name}}」",
+  "permission.motion.parts": "，由 {{n}} 段接成",
+  "permission.motion.several": "做 {{count}} 段不同的新动作，各 1 版，共 {{seconds}} 秒",
+  "permission.motion.redo.one": "重做第 {{start}}–{{end}} 秒{{part}}，其余不变，另存为 {{count}} 版新动作。来源：{{from}}",
+  "permission.motion.redo.other": "重做第 {{start}}–{{end}} 秒{{part}}，其余不变，另存为 {{count}} 版新动作。来源：{{from}}",
+  "permission.motion.part": "（{{name}}）",
+  "permission.motion.edit": "修改{{from}}，另存为新动作",
+  "permission.motion.repair": "修正{{from}}没通过检查的地方，另存为新动作",
+  "permission.motion.speed": "只调{{from}}的快慢，另存为新动作",
+  "permission.motion.join": "把 {{count}} 个片段接成一段新动作",
+  "permission.motion.loop": "把{{from}}做成循环，另存为新动作",
+  "permission.motion.export": "重新导出{{from}}，动作不变",
+  "permission.motion.poses.one": "按 {{count}} 个关键姿势做一段新动作",
+  "permission.motion.poses.other": "按 {{count}} 个关键姿势做一段新动作",
+  "permission.motion.change.one": "按 {{count}} 个关键姿势修改{{from}}，另存为新动作",
+  "permission.motion.change.other": "按 {{count}} 个关键姿势修改{{from}}，另存为新动作",
+  "permission.motion.continue": "接着{{from}}往下做一段新动作",
+  "permission.motion.scene.one": "做一场 {{count}} 人的动作，每人一段",
+  "permission.motion.scene.other": "做一场 {{count}} 人的动作，每人一段",
+  "permission.motion.fit.one": "让{{from}}适配 {{count}} 样东西（{{which}}），做一段新动作，可能不合适",
+  "permission.motion.fit.other": "让{{from}}适配 {{count}} 样东西（{{which}}），各做一段新动作，有的可能不合适",
+  "permission.motion.thing.car": "车",
+  "permission.motion.thing.door": "门",
+  "permission.motion.thing.chair": "椅子",
+  "permission.motion.thing.ladder": "梯子",
+  "permission.motion.thing.cupboard": "柜子",
+  "permission.motion.thing.other": "自定的东西",
+  "permission.motion.perform": "调整{{from}}的{{changes}}，另存为新动作",
+  "permission.motion.change.style": "风格",
+  "permission.motion.change.alive": "小动作",
+  "permission.motion.change.accents": "重点",
+  "permission.motion.change.tempo": "节奏（长度会变）",
+  "permission.motion.change.chains": "头发和布料",
+  "permission.motion.change.face": "表情",
+  "permission.motion.change.speech": "口型",
+  "permission.motion.follow": "照从视频读出的动作{{from}}做一段新动作",
+  "permission.motion.film": "生成{{from}}的预览{{span}}，动作不变",
+  "permission.motion.span": "（第 {{start}}–{{end}} 秒）",
+  "permission.motion.pictures": "给{{from}}截几张图，动作不变",
+  "permission.motion.view": "准备{{from}}的 3D 预览，动作不变",
+  "permission.motion.video": "从视频{{from}}读出一段粗略的动作，并生成预览",
+  "permission.motion.check.one": "检查 {{count}} 段动作，只出报告",
+  "permission.motion.check.other": "检查 {{count}} 段动作，只出报告",
+  "permission.motion.checkOne": "检查{{from}}，只出报告",
+  "permission.motion.compare.one": "看 {{count}} 段动作符不符合这句话，只出报告",
+  "permission.motion.compare.other": "看 {{count}} 段动作里哪段最符合这句话，只出报告",
+  "permission.motion.inspect": "看看{{from}}里有什么，只出报告",
+  "permission.motion.listen": "找出{{from}}的节拍，只出报告",
+  "permission.motion.import": "导入{{from}}，转成可以编辑的动作",
+  "permission.motion.convert": "把{{from}}另存为 {{to}} 文件",
+  "permission.motion.convertMany": "把 {{count}} 段动作存进一个 {{to}} 文件",
+  "permission.motion.project": "查看工程「{{name}}」的状态，不改动",
+  "permission.motion.projects": "查看已授权的工程，不改动",
+  "permission.motion.unreal": "在后台启动 Unreal，从工程里取出一段动画，工程里的资源不变",
+  "permission.motion.add": "往 {{program}}工程「{{name}}」写入一段新动画，不覆盖已有的。来源：{{from}}",
+  "permission.motion.addBlender": "在 {{program}}工程「{{name}}」旁边存一份带新动画的副本。来源：{{from}}",
+  "permission.motion.verify": "核对上次写入工程「{{name}}」的动画，这次不写入",
+  "permission.motion.set": "往 {{program}}工程「{{name}}」写入一组新动画，共 {{count}} 个，不覆盖已有的",
+  "permission.motion.state": "查看动作引擎的状态，不做动作",
+  "permission.motion.advice": "查看做动作的建议，不做动作",
+  "permission.motion.stop": "停止动作引擎的一个任务，没做完的部分不保留",
+  "permission.motion.unknown": "如意不认识动作引擎的这一步「{{name}}」，不知道它会做什么",
+  "permission.motion.seconds": "，{{seconds}} 秒",
+  "permission.motion.total": "，共 {{seconds}} 秒",
+  "permission.motion.end": "。",
+  "permission.motion.and": "、",
+  "permission.motion.quote": "「{{name}}」",
+  "permission.motion.today": "今天 {{time}}",
+  "permission.motion.from.take": "{{when}} 的动作{{take}}",
+  "permission.motion.from.number": "（候选 {{n}}）",
+  "permission.motion.from.who": "（{{who}}）",
+  "permission.motion.from.example": "自带动作「{{name}}」",
+  "permission.motion.from.poses": "新写的关键姿势",
+  "permission.motion.from.unknown": "一段没有记录的动作",
+  "permission.motion.passing": "只留通过检查的，可能一版都没有。",
+  "permission.motion.passingAll": "全部通过检查才保留。",
+  "permission.motion.againAll": "全部通过检查才保留，没通过就重做，最多做 {{most}} 版。",
+  "permission.motion.eachPerson": "，每人一段",
+  "permission.motion.starts": "会在后台启动 {{program}}。",
+  "permission.motion.again": "没通过检查的会重做，最多做 {{most}} 版，可能不够数。",
+  "permission.motion.draft": "只出草稿，不检查。",
+  "permission.motion.open": "做好才知道多长。",
+  "permission.motion.gpu": "会占用显卡",
+  "permission.motion.gpuMaybe": "可能占用显卡",
+  "permission.motion.big": "量很大，会比平时久很多",
+  "permission.motion.unchanged": "已有的动作不变",
+  "permission.motion.strange": "有如意不认识的设置，见技术详情。",
+  "permission.motion.words": "英文动作说明",
+  "permission.motion.sent": "真正发出去的内容",
+  "permission.motion.lasting": "几版、多长都不再问。",
+  "hyperlink.step.changed": "内容刚刚变了，这一步没有开始。",
+  "hyperlink.step.expired": "这一步已经失效，没有开始。",
   "permission.plain.voiceStop": "停止一个还没做完的配音。",
   "permission.plain.generateMedia": "将文本发送给生成服务并保存为「{{file}}」，可能产生费用。",
   "tools.verb.http_download": "下载文件",
@@ -4448,7 +4598,6 @@
   "common.relevance": "匹配度 ",
   "chat.compacting": "⏳ 压缩中…",
   "chat.compactHint": "正在压缩上下文——这可能需要十几秒",
-  "chat.compactStartedKimi": "Kimi 正在压缩原生上下文…",
   "chat.compactStartedGeneric": "正在分段汇总并重建上下文…",
   "chat.compactRunning": "压缩进行中…",
   "chat.compactRunningElapsed": "压缩进行中 · {{seconds}}s…",
@@ -4624,7 +4773,6 @@
   "ctx.meter.aria": "上下文用量（点击查看、设置上限或立即压缩）",
   "ctx.compact.label": "压缩模型",
   "ctx.compact.defaultProvider": "默认（当前对话用的模型）",
-  "ctx.compact.defaultKimi": "默认（Kimi 原生压缩）",
   "ctx.compact.defaultClaude": "默认（Claude 原生 /compact）",
   "ctx.compact.windowNote": "压缩输入会按 {{window}} 窗口安全分段；上方上限仍表示当前对话模型。",
   "ctx.compact.hintDefault": "默认会使用当前接入方式的原生压缩能力。",
@@ -4667,6 +4815,7 @@
   "chat.agentEnvelopeSummary": "代理摘要",
   "chat.agentEnvelopeArtifacts": "产物：{{list}}",
   "chat.nativeAgentCompleted": "✓ 已完成",
+  "chat.helperWentOn": "已转到后台 · 这里没有收到结果",
   "chat.nativeAgentInterrupted": "⚠ 已中断",
   "workflow.nativeClaude.runTitle": "Claude 原生子代理",
   "workflow.spawnAgent.runTitle": "临时代理",
@@ -4942,6 +5091,21 @@
   ,"turnActivity.waiting.turn": "等着用「{{p1}}」：{{p2}}正在用，轮到就继续"
   ,"turnActivity.holder.agent": "代理「{{p1}}」"
   ,"turnActivity.holder.other": "另一个代理或对话"
+  ,"turnActivity.step.thread": "「{{p1}}」"
+  ,"turnActivity.step.agent": "代理「{{p1}}」"
+  ,"turnActivity.step.agentOf": "{{p1}}的代理「{{p2}}」"
+  ,"turnActivity.step.same": "这条线程自己的另一步"
+  ,"turnActivity.step.other": "另一条线程或代理"
+  ,"turnActivity.step.command": "{{p1}}正在这个文件夹里跑命令，这一步在等它"
+  ,"turnActivity.step.commandNamed": "{{p1}}正在这个文件夹里跑命令（{{p2}}），这一步在等它"
+  ,"turnActivity.step.works": "{{p1}}正在动这里的文件，这一步在等它"
+  ,"turnActivity.step.task": "{{p1}}做完它那件事才放开这里，这一步在等它"
+  ,"turnActivity.step.queued": "{{p1}}排在前面，也要用这个文件夹"
+  ,"tool.folderNote.byThis": "这条命令跑着的时候，{{files}} 被改过（可能是它改的，也可能是别人），别的线程或代理也存过。其中一边的内容可能没了，不一定找得回来，请看一下。"
+  ,"tool.folderNote.byThisUndo": "这条命令跑着的时候，{{files}} 被改过（可能是它改的，也可能是别人），之后别的线程或代理又存了一次。在那边撤销那次改动，就能拿回之前的内容。"
+  ,"tool.folderNote.byOther": "这里存过的 {{files}}，另一条线程或代理的命令也在写，存进去的内容可能没了或不完整，请看一下。"
+  ,"tool.folderNote.more": "，另外还有 {{count}} 个"
+  ,"tool.folderNote.beside": "这条命令和另一条线程或代理同时在这个文件夹里干活。{{files}} 可能是另一边改的，不能一键撤销。"
   ,"turnActivity.orchestrating.partialWait": "{{p1}} 人执行中，{{p3}} 人等待资源，共 {{p2}} 人"
   ,"turnActivity.orchestrating.detail": "{{p1}}/{{p2}} 个成员在跑"
   ,"turnActivity.part.toolElapsed": "本次已跑 {{p1}}"
@@ -4957,7 +5121,6 @@
   ,"turnActivity.notice.resumeRecovery": "引擎会话已失效，正在自动重开"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} 这一回合接不住刚才改的权限或开关：到这一回合结束前还按开始时的来，下一回合起按新的。要马上停，点「停止」。"
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} 已经按改严的权限走。这一回合它问不了你，要你同意的步骤会直接拒绝；下一回合起会问你。"
-  ,"turnActivity.notice.commandsOff": "Kimi Code 想执行命令；「允许执行命令」关着，如意没有执行"
   ,"turnActivity.notice.subagentStalled": "有成员连续 {{p1}} 轮没有新动作"
   ,"turnActivity.notice.adaptiveToolBudget": "成员工具步数从 {{p1}} 调到 {{p2}}"
   ,"turnActivity.tool.budgetSoft": "超过 {{p1}} 秒软预算，仍在等"
@@ -4987,12 +5150,60 @@
   ,"stewardShell.chat.needModel": "我还没接上能用的模型，暂时回不了话。"
   ,"stewardShell.chat.needModelHow": "先接一个模型（大约 5 分钟）：本机的 Ollama／LM Studio，或者一个云端服务的密钥都可以。接好之后就能直接跟我说要办的事。"
   ,"stewardShell.chat.connectModel": "接一个模型"
-  ,"stewardShell.chat.engineNeedsOpenAi": "管家需要原生模型 API 端点才能回话；当前主模型走的是命令行引擎。可以让管家单独使用下面这个服务。"
-  ,"stewardShell.chat.digest": "你不在的这段时间里有 {{count}} 件事："
+  ,"stewardShell.chat.engineNeedsOpenAi": "管家要有一个 AI 服务才能回话，现在的对话主模型不是。可以让管家单独使用下面这个服务。"
   ,"stewardShell.chat.digestNone": "你不在的这段时间里没有新事。"
-  ,"stewardShell.digest.commitment.upcoming": "24 小时内要触发的定时任务：{{count}} 件"
-  ,"stewardShell.digest.commitment.missed": "过期或结果未知的定时任务：{{count}} 件"
-  ,"stewardShell.digest.commitment.needsYou": "等你处理的定时任务：{{count}} 件"
+  ,"stewardShell.away.today": "管家今天花了 {{today}}"
+  ,"stewardShell.away.span": "你不在的时候：{{from}} 到 {{to}}，{{long}}。"
+  ,"stewardShell.away.days": "{{days}} 天 {{hours}} 小时"
+  ,"stewardShell.away.hours": "{{hours}} 小时 {{minutes}} 分"
+  ,"stewardShell.away.minutes": "{{minutes}} 分钟"
+  ,"stewardShell.away.spent": "管家自己今天花了 {{today}}，你不在时花了 {{away}}。"
+  ,"stewardShell.away.spentToday": "管家自己今天花了 {{today}}。"
+  ,"stewardShell.away.spentAside": "线程花的不算在内。"
+  ,"stewardShell.away.spentUnknown": "管家花了多少，现在读不出来。"
+  ,"stewardShell.away.tokens": "{{tokens}} token（不知道价格）"
+  ,"stewardShell.away.waiting": "等你回答"
+  ,"stewardShell.away.threads": "线程"
+  ,"stewardShell.away.rounds": "做了 {{count}} 轮"
+  ,"stewardShell.away.failed": "{{count}} 轮没做成"
+  ,"stewardShell.away.now": "现在{{state}}"
+  ,"stewardShell.away.heldCut": "没做完（你说过先别动它）"
+  ,"stewardShell.away.said": "最后说的：{{text}}"
+  ,"stewardShell.away.threadsMore": "还有 {{count}} 条线程没列出来，在左边的列表里。"
+  ,"stewardShell.away.did": "管家做了"
+  ,"stewardShell.away.didOne": "{{what}}：{{count}} 次"
+  ,"stewardShell.away.didIn": "{{what}}：{{count}} 次（{{threads}}）"
+  ,"stewardShell.away.didOther": "别的动作"
+  ,"stewardShell.away.didSince": "动作太多，只列了 {{time}} 以后的。"
+  ,"stewardShell.away.didUnsigned": "旧版本记下的动作没有列在这里（到 {{time}} 为止）：它没有记是管家做的，还是你自己按的。"
+  ,"stewardShell.away.stood": "停过的时候"
+  ,"stewardShell.away.stoodFrom": "{{from}} 到 {{to}}：{{why}}"
+  ,"stewardShell.away.stoodSince": "从 {{from}} 起，现在还停着：{{why}}"
+  ,"stewardShell.away.still.closed": "如意没有开着。"
+  ,"stewardShell.away.still.asleep": "电脑睡着了。"
+  ,"stewardShell.away.still.stopped": "管家停着，按过停止或者在设置里关着。"
+  ,"stewardShell.away.still.hourly": "到了管家每小时的回合上限（{{limit}}）。"
+  ,"stewardShell.away.still.cost": "管家花到了你设的每天上限（{{limit}}）。"
+  ,"stewardShell.away.still.threadsCost": "全部线程花到了你设的每天上限（{{limit}}），新的回合都在等。"
+  ,"stewardShell.away.still.noModel": "管家没有能用的模型。"
+  ,"stewardShell.away.tasks": "没有照常跑的定时任务"
+  ,"stewardShell.away.task": "{{title}}：{{what}}"
+  ,"stewardShell.away.notRun.missed": "错过 {{count}} 次"
+  ,"stewardShell.away.notRun.full": "到了一天的上限，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.busy": "没轮到 {{count}} 次"
+  ,"stewardShell.away.notRun.noModel": "没有模型能答，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.noAnswer": "模型没答上来，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.cost": "管家花到了每天的上限，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.stewardOff": "管家关着或停着，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.held": "你说过先别动那条线程，没跑 {{count}} 次"
+  ,"stewardShell.away.notRun.failed": "没做成 {{count}} 次"
+  ,"stewardShell.away.notRun.unknown": "结果不明 {{count}} 次"
+  ,"stewardShell.away.notRun.needsYou": "停下来等你 {{count}} 次"
+  ,"stewardShell.away.taskOff": "现在停着"
+  ,"stewardShell.away.upcoming": "接下来 24 小时还要触发的定时任务：{{count}} 件。"
+  ,"stewardShell.away.unread": "有一部分记录现在读不出来，这里可能不全。"
+  ,"stewardShell.away.more": "还有 {{count}} 条"
+  ,"stewardShell.away.earlier": "看更早的对话"
   ,"stewardShell.chat.openFocus": "打开「{{title}}」"
   ,"stewardShell.chat.openThread": "打开这条线程"
   ,"stewardShell.chat.gotIt": "知道了"
@@ -5008,8 +5219,8 @@
   ,"stewardShell.chat.whyDone": "已办"
   ,"stewardShell.chat.queued": "排队中"
   ,"stewardShell.chat.queueFull": "先等一等，前面还有几句没发出去。"
-  ,"stewardShell.chat.pendingWhy": "这条线程在等你拿主意（{{type}}）。"
   ,"stewardShell.chat.actionLine": "已办：{{tool}} —— {{state}}"
+  ,"stewardShell.chat.actionNotDoneLine": "没有做：{{tool}} —— {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "我发起了，但没拿到回执"
   ,"stewardShell.chat.actionDone": "做成了"
   ,"stewardShell.chat.contractIncomplete": "这一轮它没有执行任何动作，话里提到的「已经…」不作数。"
@@ -5037,13 +5248,14 @@
   ,"stewardShell.chat.actDone": "做了：{{label}}"
   ,"stewardShell.chat.errProposeRequired": "这件事需要你在设置里亲手确认。"
   ,"stewardShell.chat.errNotFound": "没找到这一条，它可能已经变了。"
+  ,"stewardShell.chat.chooseModel": "还没给管家选模型，请到设置 › 管家里挑一个。"
   ,"stewardShell.chat.errBusy": "那条线程正忙着上一件，这句先没递进去；等它停了再说一次。"
   ,"stewardShell.chat.errQueued": "那条线程还在排队（{{wait}}），这句先没递进去；等它开跑后再说一次。"
   ,"stewardShell.chat.errQueuedPlain": "那条线程还在排队，这句先没递进去；等它开跑后再说一次。"
   ,"stewardShell.chat.errConflict": "这条刚被别处改过，刷新一下再试。"
   ,"stewardShell.chat.errGeneric": "没做成：{{error}}"
   ,"stewardShell.chat.engineNotListed": "管家设的服务商「{{provider}}」已经不在服务商列表里了，所以它现在一句话也跑不了。换一家，或者去设置里把它加回来。"
-  ,"stewardShell.chat.engineUnsupported": "管家需要原生模型 API 端点，而你的对话主模型走的是命令行引擎。给管家单独选一家服务商，就能聊了。"
+  ,"stewardShell.chat.engineUnsupported": "管家要有一个 AI 服务才能回话，你的对话主模型不是。给管家单独选一家服务商，就能聊了。"
   ,"stewardShell.chat.useProvider": "改用「{{provider}}」"
   ,"stewardShell.chat.providerSwitched": "已改用「{{provider}}」"
   ,"stewardShell.chat.listSeparator": "、"
@@ -5127,8 +5339,8 @@
   ,"stewardShell.drawer.queueHead": "在等什么"
   ,"stewardShell.drawer.queueUnknown": "在排队，还没轮到它"
   ,"stewardShell.wait.needsYou": "等你({{n}} 条待决)"
-  ,"stewardShell.wait.lock": "等锁：同一个文件夹被「{{who}}」占着"
-  ,"stewardShell.wait.lockUnknown": "等锁：同一个文件夹被别的线程占着"
+  ,"stewardShell.wait.lock": "等文件夹：「{{who}}」正在这里干活"
+  ,"stewardShell.wait.lockUnknown": "等文件夹：另一条线程正在这里干活"
   ,"stewardShell.wait.budgetCost": "等预算：今天全部线程已花 {{spent}}，到了上限 {{limit}}"
   ,"stewardShell.wait.budgetTurns": "等预算：本小时全部线程已开 {{spent}} 个回合，到了上限 {{limit}}"
   ,"stewardShell.wait.slotAhead": "等并发位：前面还有 {{n}} 条"
@@ -5330,7 +5542,7 @@
   ,"settings.steward.providerSaved": "保存的值：{{value}}"
   ,"settings.steward.model": "管家用的模型"
   ,"settings.steward.pollSeconds": "多久看一次收件箱（秒）"
-  ,"settings.steward.visitIdle": "多久没动算一次新到访（分钟）"
+  ,"settings.steward.visitIdle": "你多久没来，算离开过（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
   ,"settings.steward.maxCostPerDay": "管家每天最多花"
   ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"
@@ -5496,6 +5708,8 @@
   ,"settings.steward.decisions.noUndo": "不可撤销"
   ,"settings.steward.decisions.noPermission": "跟随全局"
   ,"settings.steward.decisions.detail": "{{tool}} · 撤销锚点 {{kind}} · 入参 {{args}}"
+  ,"settings.steward.decisions.costStop": "今天花了 {{spent}}，你设的上限是 {{limit}}；停下时有 {{waiting}} 件在等"
+  ,"settings.steward.decisions.costOver": "从 {{since}} 停到这时"
   ,"settings.steward.decisions.basisInbox": "第 {{seq}} 条收件箱事件"
   ,"settings.steward.decisions.basisAuto": "自理动作"
   ,"settings.steward.decisions.basisMemory": "用到 {{count}} 条记忆"
@@ -5621,6 +5835,7 @@
   ,"rail.jumpGroup": "跳到最需要你的那一组"
   ,"rail.pocket.schedule": "定时任务"
   ,"rail.pocket.decisions": "行动流水"
+  ,"rail.pocket.agreed": "说好的事"
   ,"rail.pocket.memory": "记得的关于你"
   ,"rail.pocket.doctor": "体检 · 用量"
   ,"rail.pocket.new": "新"
@@ -5789,9 +6004,8 @@
   ,"navigation.runSelector": "运行选择"
   ,"navigation.contextBoard": "上下文板"
   ,"workflow.editorButton": "新建 / 编辑"
-  ,"audit.miniLinkLabel": "审计"
+  ,"audit.miniLinkLabel": "记录"
   ,"workflow.tabDescription": "从模板运行，或图形化创建 DAG；支持条件、循环、质量门和失败策略。"
-  ,"audit.allSources": "全部来源"
   ,"audit.typeFilterPlaceholder": "按类型过滤（如 turn_start）"
   ,"usage.range.month": "本月"
   ,"usage.range.all": "全部"
@@ -5862,6 +6076,8 @@
   ,"settings.catalog.tier.read": "读取"
   ,"settings.catalog.tier.edit": "编辑"
   ,"settings.catalog.tier.exec": "执行"
+  ,"settings.catalog.keepComputerAwake": "有线程在跑时，不让电脑自动睡眠"
+  ,"settings.catalog.keepComputerAwake.hint": "只挡 Windows 到时间自己睡。你点睡眠、合上盖子照样睡，用电池时也不挡，屏幕照常关。两次定时巡检之间，管家看着的线程还没做完，也算在跑。线程留在后台跑的命令不算，比如一直开着的网页服务。都停了就马上放开。"
   ,"settings.catalog.unattended.title": "无人值守"
   ,"settings.catalog.unattended.hint": "你不在时，后台运行遇到权限请求或重启怎么办。"
   ,"settings.catalog.budgetGuard.title": "回合 token 预算"
@@ -5969,9 +6185,30 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
+  ,"settings.catalog.outbound.title": "网络:代理与公司证书"
+  ,"settings.catalog.outbound.hint": "管整个如意发出的请求,不只是某一家服务。本机、内网地址、不带点的主机名,以及以 .local、.lan、.internal、.localdomain、.home.arpa 结尾的名字永远直连。"
+  ,"settings.catalog.outbound.needsNode": "当前运行的 Node 没有这项功能,需要 24.14 或更高版本。"
+  ,"settings.catalog.trustSystemCertificates": "信任 Windows 里已装的证书"
+  ,"settings.catalog.trustSystemCertificates.hint": "公司内网常用自己的证书。打开后立即生效;关掉要重启如意才生效。开着时,能往 Windows 里装证书的一方(公司、安全软件)可以看到往来内容,浏览器也是这样。"
+  ,"settings.catalog.networkProxyMode": "代理"
+  ,"settings.catalog.networkProxyMode.hint": "「这台电脑的设置」读环境变量 HTTPS_PROXY、HTTP_PROXY、NO_PROXY,没有时读 Windows 里填的「地址:端口」(不支持自动配置脚本)。「不设代理」时联网工具仍照旧读这几个环境变量。"
+  ,"settings.catalog.proxyMode.off": "不设代理"
+  ,"settings.catalog.proxyMode.system": "用这台电脑的设置"
+  ,"settings.catalog.proxyMode.manual": "自己填"
+  ,"settings.catalog.networkProxyUrl": "代理地址"
+  ,"settings.catalog.networkProxyUrl.hint": "写成 主机:端口,或 http://用户名:密码@主机:端口。密码里的 @ 写成 %40。存好后密码只显示 ••••。凭据恢复包不带代理设置,换了电脑要重新填。"
+  ,"settings.catalog.networkProxyUrl.refused": "这个代理地址没有记下。请写成 主机:端口(前面可以带 http:// 和 用户名:密码@)。不支持 socks 和自动配置脚本。"
+  ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
+  ,"settings.catalog.networkProxyBypass": "另外直连的地址"
+  ,"settings.catalog.networkProxyBypass.hint": "用逗号隔开,例如 *.corp.example, git.example.com。"
+  ,"settings.catalog.networkProxyBypass.placeholder": "*.corp.example"
+  ,"provider.testError.certificate": "这个证书不在如意信任的名单里。公司内网常见:打开「信任 Windows 里已装的证书」再试。"
+  ,"provider.testError.certificateUnknown": "这个证书不在如意信任的名单里:请公司的 IT 把根证书装进 Windows,装好后重启如意。({{detail}})"
+  ,"provider.testError.openNetwork.trustSystemCertificates": "去打开证书设置"
+  ,"provider.testError.openNetwork.networkProxyMode": "去设置代理"
   ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、默认也用它们、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
-  ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
+  ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它只用自己的工具。"
   ,"settings.catalog.enableMcpDropIn": "自动发现放进 mcp 文件夹的连接器"
   ,"settings.catalog.enableMcpDropIn.hint": "安装目录 mcp 下带 ruyi-mcp.json 的子文件夹会自动接入。"
   ,"settings.catalog.toolCatalogCacheTtlMs": "外部工具清单缓存"
@@ -6064,11 +6301,6 @@
   ,"provider.subagentModel": "子代理使用的模型"
   ,"provider.subagentModel.follow": "同默认模型"
   ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就和主模型一样；想省钱可以选个便宜的小模型。"
-  ,"provider.anthropicAuth": "认证方式"
-  ,"provider.anthropicAuth.auto": "自动（推荐）"
-  ,"provider.anthropicAuth.xApiKey": "x-api-key 请求头"
-  ,"provider.anthropicAuth.bearer": "Bearer 令牌"
-  ,"provider.anthropicAuth.hint": "密钥怎么交给对方。自动：官方地址只发 x-api-key，其它地址两种都发。网关提示认证失败时再手动换。"
   ,"provider.anthropicThinking": "思考"
   ,"provider.anthropicThinking.auto": "按模型默认（新一代 Claude 自动开）"
   ,"provider.anthropicThinking.adaptive": "开"
@@ -6136,6 +6368,10 @@
   ,"settings.steward.auto.scheduleHint": "管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
   ,"settings.steward.auto.continueUnfinishedHint": "线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。"
+  ,"settings.steward.tool.costStopped": "管家花到今天的上限，先停下了"
+  ,"settings.steward.tool.costOver": "管家又接着做了"
+  ,"settings.steward.tool.threadsCostStopped": "全部线程花到今天的上限，新的回合先排着"
+  ,"settings.steward.tool.threadsCostOver": "线程又接着跑了"
   ,"settings.steward.tool.continueStopped": "没做完，不再自动续"
   ,"role.discardTitle": "放弃未保存的角色修改？"
   ,"role.discardBody": "当前页上有还没保存的角色修改，继续会把它们丢掉，换成已保存的内容。"
@@ -6183,10 +6419,6 @@
   ,"chat.subagent.note.init": "子代理初始化中"
   ,"chat.subagent.note.streaming": "模型流式响应中"
   ,"chat.subagent.note.generating": "生成中 · {{chars}} 字"
-  ,"chat.subagent.note.kimiRunning": "Kimi 子代理运行中"
-  ,"chat.subagent.note.kimiRunningFor": "Kimi 子代理运行中 · {{secs}}s"
-  ,"chat.subagent.note.kimiPaused": "Kimi 子代理已暂停：{{reason}}"
-  ,"chat.subagent.note.kimiPausedWaiting": "Kimi 子代理已暂停：等待继续"
   ,"stewardShell.askYou.permission": "等你放行:{{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}}「{{name}}」"
 ,"stewardShell.chat.newConversation": "新对话"
@@ -6379,7 +6611,7 @@
   ,"privacy.blocked": "开启脱敏时阻止"
   ,"privacy.channel.nativeText": "原生模型：聊天、子任务、摘要与重试"
   ,"privacy.channel.managedMcpText": "原生回合内受管 MCP：文字工具结果、资源与受限通知"
-  ,"privacy.channel.cli": "Claude / Kimi CLI（含原生工具、恢复与压缩）"
+  ,"privacy.channel.cli": "Claude Code（含原生工具、恢复与压缩）"
   ,"privacy.channel.standaloneMcp": "未签发凭据的独立 MCP 直连"
   ,"privacy.channel.media": "图片、视频、二进制附件，以及要交给别处识别的录音"
   ,"privacy.channel.serverTools": "服务端工具与签名／加密思考"
@@ -6625,18 +6857,22 @@
   ,"settings.steward.schedule.form.zoneInvalid": "请选择有效的时区，例如 Asia/Shanghai 或 America/New_York。"
   ,"settings.steward.schedule.payload.playbook": "按保存的做法执行"
   ,"settings.steward.schedule.recovery.approval": "请在待办清单中核对权限。确认模板不会扩大后续执行权限。"
-  ,"settings.steward.schedule.recovery.emptyReply": "模型没有返回正文。请先打开线程核对已执行的操作，再决定是否重试。"
+  ,"settings.steward.schedule.recovery.desktopStopped": "你按过停止键，如意不能动鼠标和键盘，这次没有做完。请先打开线程看它做到了哪里，再点页面上方的「让它继续」，然后决定要不要再运行。"
+  ,"settings.steward.schedule.recovery.personTookOver": "你动了鼠标或键盘，如意先停手了，这次没有做完。请先打开线程看它做到了哪里，再点页面上方的「让它继续」，然后决定要不要再运行。"
+  ,"settings.steward.schedule.recovery.emptyReply": "模型没有返回正文，这次没有做成。可以再运行一次试试。"
   ,"settings.steward.schedule.recovery.outputLimit": "回复达到了输出上限。请查看已有结果，再缩小任务范围或分步执行。"
   ,"settings.steward.schedule.recovery.contextExceeded": "输入超出了模型的上下文长度。请缩短任务说明或减少参考材料。"
   ,"settings.steward.schedule.recovery.contentFiltered": "服务商过滤了回复。请检查任务说明和参考材料。"
   ,"settings.steward.schedule.recovery.toolLoop": "模型反复发出相同的工具调用，本次已被停止。请检查任务说明或前一步的结果，调整后再运行。"
-  ,"settings.steward.schedule.recovery.toolCallLimit": "本次在完成前用完了工具调用轮数。请先打开线程查看进度，再缩小任务范围或分步执行。"
-  ,"settings.steward.schedule.recovery.budgetGuard": "本次在完成前用完了回合 token 预算。请先打开线程查看进度，再调高回合 token 预算或缩小任务范围。"
+  ,"settings.steward.schedule.recovery.toolCallLimit": "本次在完成前用完了工具调用轮数。请先看看做到了哪里，再缩小任务范围或分步执行。"
+  ,"settings.steward.schedule.recovery.budgetGuard": "本次在完成前用完了回合 token 预算。请先看看做到了哪里，再调高回合 token 预算或缩小任务范围。"
   ,"settings.steward.schedule.recovery.mayHaveExecuted": "本次已执行过会产生影响的操作（如写文件、发送消息），但没有正常收尾，操作可能已经生效。请先打开线程核对结果，不要直接重跑，以免重复执行。"
   ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "目标线程正忙，本次已跳过。下一次按计划执行。"
-  ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。重新打开后已按这条任务的补跑设置处理。"
+  ,"settings.steward.schedule.recovery.dayFull": "这条任务今天跑的次数到了一天的上限，这次没有跑。明天零点起照常。"
+  ,"settings.steward.schedule.recovery.dayFullAll": "所有定时任务今天一共跑了 200 次，到了一天的上限，这次没有跑。明天零点起照常。"
+  ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。到点该跑的，重新打开后已按这条任务的补跑设置处理；你点「立即运行」的，要再点一次。"
   ,"settings.steward.schedule.recovery.withdrawn": "开始之前你暂停或删除了它，或关掉了定时任务，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.targetMissing": "目标线程已不存在。编辑任务选择另一条线程；本次不会改在别处运行。"
   ,"settings.steward.schedule.recovery.unknown": "结果未知，不会自动重跑。先打开线程核对，再决定是否立即运行一次新任务。"
@@ -6704,6 +6940,7 @@
   ,"error.code.workDataJournalDowngradeRefused": "这份记录是加密的，如意不能直接读取，已拒绝以免损坏。请先退出如意，再双击程序文件夹里的 Convert-Encrypted-Data.cmd，把数据转成普通数据。"
   ,"error.code.workDataJournalShape": "运行日志格式无法识别，为保护数据没有继续。请重启如意；问题持续时，请先到“设置 → 通用 → 权限与安全 → 备份与恢复”做一份备份。"
   ,"error.code.workDataJournalSourceChanged": "读取运行日志期间它被改动了，这次没有完成。请稍后重试。"
+  ,"error.code.workDataKeyAbsent": "这里有加密的内容，如意不能直接读取，所以什么都没有改。请先退出如意，再双击程序文件夹里的 Convert-Encrypted-Data.cmd，把数据转成普通数据。"
   ,"error.code.workDataKeyChanged": "工作数据的加密密钥在操作期间变了（例如刚启用或停用了加密），这次没有完成。请重启如意后再试。"
   ,"error.code.workDataKeyUnavailable": "暂时读不到工作数据的密钥（Windows 数据保护没有及时响应，或密钥文件正被其他程序占用），这不代表密钥丢失。请稍后再试。"
   ,"error.code.workDataStoreBinding": "工作数据存储的绑定校验没有通过，没有保存。请重启如意后再试。"
@@ -6842,7 +7079,6 @@
   ,"workData.blocker.index": "{{count}} 项索引构建"
   ,"workData.blocker.shells": "{{count}} 个终端命令"
   ,"workData.blocker.services": "{{count}} 个工具箱服务正在启动或停止"
-  ,"workData.blocker.helperRequests": "{{count}} 个辅助进程请求"
   ,"workData.blocker.requests": "{{count}} 个进行中的请求"
   ,"workData.blocker.writes": "{{count}} 项数据写入"
   ,"workData.blocker.pendingWrites": "尚有数据等待写入磁盘"
@@ -6858,6 +7094,7 @@
   ,"settings.catalog.semanticRetrievalV1.status.cooldown": "模型状态：冷却中。上次没能启动；冷却过后，下一次用到按意思检索时会再试一次（不会在后台反复尝试）；期间用关键词。"
   ,"settings.catalog.semanticRetrievalV1.status.unavailable": "模型状态：不可用。需要重启如意或修复本地语义组件；期间用关键词。"
   ,"settings.catalog.semanticRetrievalV1.status.assetsMissing": "模型状态：冷却中。本地语义组件缺文件；修好后，下一次用到按意思检索时会再试；期间用关键词。"
+  ,"settings.catalog.semanticRetrievalV1.status.runtimeMissing": "模型状态：起不来。这台电脑缺少微软 Visual C++ 运行库（缺 {{files}}）。请从 https://aka.ms/vc14/vc_redist.x64.exe 下载安装（需要管理员密码）；装好后重新打开如意就行；期间用关键词，其他功能不受影响。"
   ,"settings.catalog.semanticRetrievalV1.status.assetsMismatch": "模型状态：不可用。本地语义组件与这个版本记录的不一致（多见于升级后组件没跟着更新），请重新安装语义组件；期间用关键词。"
   ,"settings.catalog.semanticRetrievalV1.status.disabledByHost": "模型状态：已被启动参数停用（RUYI_DISABLE_SEMANTIC）。"
   ,"settings.catalog.semanticRetrievalV1.status.unknown": "模型状态：读取中…"
@@ -6940,8 +7177,12 @@
   ,"workflow.isolation.ask.rest": "只合别的改动"
   ,"workflow.isolation.ask.all": "连它们一起合"
   ,"error.code.agentFolderMerging": "这个助手的改动正在合进项目，或者在等项目文件夹空出来，不用再按。"
+  ,"settings.catalog.filesPastCommandsV1": "命令跑过 5 秒后不再挡别人"
+  ,"settings.catalog.filesPastCommandsV1.hint": "一条命令跑过 5 秒后，同一个文件夹里的其他线程和代理不用等它结束：可以存它们点了名的文件，也可以开始跑自己的命令，测试也算。Git、安装、编译和整个文件夹的操作仍然一个接一个。两条命令一起跑时可能互相影响，比如测试读到改了一半的文件；这段时间变了的文件分不清是谁改的，会标出来，不能一键撤销。命令自己刚写过的文件，要先重新读一遍才能存、删或复制。两边写了同一个文件时，其中一边的内容可能找不回来，两边都会提醒。关掉后，都要等命令结束。"
+  ,"settings.catalog.folderNewsV1": "告诉同一个文件夹里的线程刚改了哪些文件"
+  ,"settings.catalog.folderNewsV1.hint": "几条线程在同一个文件夹里干活时，一条改了文件，别的线程在下一次请求里会知道：只有做了什么和文件路径，没有内容，也不会因此被叫醒。Claude Code 的线程要到下一次发消息时才知道；它自己改的文件，要等它这一轮结束，而且分得清是它改的，别的线程才会知道。可能泄露密钥、密码的文件名不发。关掉后，只有你手动编成一组的线程互相知道。"
   ,"settings.catalog.agentSubWorkspacesV1": "助手各用各的文件夹"
-  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们都在项目文件夹里运行命令，后一条等前一条跑过 5 秒，Git、安装和编译一条接一条。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
   ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"
@@ -6970,6 +7211,10 @@
   ,"error.turn.server.next": "多半是暂时的，稍后重试。"
   ,"error.turn.rejected.title": "{{provider}} 返回了错误"
   ,"error.turn.rejected.next": "可以重试，或换个模型。原因见下面的原话。"
+  ,"error.turn.launch.title": "这一轮没有开始"
+  ,"error.turn.launch.next": "重发一次；还是不行就看工作台日志。"
+  ,"error.turn.launchNotSaved.title": "这一轮没有开始，对话也没能存上"
+  ,"error.turn.launchNotSaved.next": "另一个程序一直开着这条对话的文件，也可能是磁盘满了。这期间补充的话只在屏幕上，请先复制下来，再关掉那个程序或腾出空间，然后重发。"
   ,"error.turn.idle.title": "太久没有动静，已经停下"
   ,"error.turn.idle.next": "可以重试；经常这样就把任务拆小一点。"
   ,"error.turn.thisProvider": "服务商"
@@ -7361,9 +7606,6 @@
   ,"error.code.playbookIncomplete": "还不能保存：标题和任务内容都要填。"
   ,"error.code.skillNotFound": "没有找到技能「{{id}}」，它可能已经删掉了。"
   ,"error.code.skillNotYours": "这个技能不是你自己加的，不能在这里删除。"
-  ,"error.code.kimiCliMissing": "这台电脑上没有找到 Kimi Code。请先安装它，或在设置里填它的位置。"
-  ,"error.code.kimiModelsUnreadable": "没能从 Kimi Code 读到模型清单。请稍后再试。"
-  ,"error.code.kimiNoSession": "这条线程还没有和 Kimi Code 说过话，没有可压缩的内容。"
   ,"error.code.claudeCompactNative": "Claude Code 的线程请用 /compact 压缩，或者先在设置里选一个压缩用的模型。"
   ,"error.api.chineseNote": "{{detail}}"
   ,"media.newer": "这个文件刚又写过一次，现在放的还是之前那一份。"
@@ -7376,7 +7618,6 @@
   ,"media.newerFailed": "新的那一份没能载入（{{reason}}），现在放的还是之前那一份。"
   ,"media.earlier": "放回之前那一份"
   ,"stewardShell.drawer.stoppedSince": "已停工 · 最近动过 {{elapsed}}"
-  ,"stewardShell.chat.digestStopped": "「{{title}}」停下来了，还没做完。"
   ,"settings.toolbox.failed.noFreePort": "电脑上没有空着的端口给它用。重启如意后再试。"
   ,"settings.toolbox.failed.portTaken": "它要用的端口上是别的程序。关掉那个程序，或者重启电脑后再试。"
   ,"settings.toolbox.failed.healthTimeout": "它启动了，但迟迟没有准备好。电脑很忙时会这样，过一会儿再用它时会重新启动。"
@@ -7410,7 +7651,265 @@
   ,"stewardShell.chat.errTurnFailed": "管家这一回合没有做完。"
   ,"stewardShell.drawer.answerNotDelivered": "给「{{title}}」的决定没有送到。{{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "给「{{title}}」的回答没有送到，写的话还在它的框里。{{reason}}"
+  ,"audit.view.record": "做过什么"
+  ,"audit.view.technical": "技术记录"
+  ,"audit.view.desktop": "桌面组件的操作"
+  ,"audit.viewLabel": "看哪一种记录"
+  ,"acts.intro": "谁开始了什么，准许了什么、是谁准的，放进来、拿出去、撤回过什么——以如意看得到的为准。这份记录从 3.4 版开始，每条至少保留 {{days}} 天。"
+  ,"acts.scope": "这里有什么、没有什么"
+  ,"acts.scope.uses": "每一轮写的是它用了几次会改动东西的工具，失败和被拒的也算在内。看文件、搜索、它自己的笔记和清单不写。用连接器一律算，因为如意不知道连接器在那边做了什么。"
+  ,"acts.scope.files": "变了几个文件，是如意在这条线程的文件夹里看到的，所以写“至少”。命令在别处改动或删掉的文件，这里不知道；同一时间你自己改的也会算进去。"
+  ,"acts.scope.asked": "不是每个动作都会来问你：可能是之前给过的权限准许的（也许早在这份记录开始之前），也可能是 Claude Code 或 Kimi 自己的设置准许的。"
+  ,"acts.scope.missing": "不在这里的：你和管家自己的对话（管家动手做的事在这里），命令做了什么，班组每一步用了什么工具，Claude Code 和 Kimi 自己找的帮手做了什么，没能开始的轮次，别的程序用如意的工具写了什么，还有突然断电前的最后几秒。"
+  ,"acts.scope.never": "绝不写进来的：对话里的话、命令、网址、文件的名字和内容、密钥、你的回答。线程的名字是显示时现查的。"
+  ,"acts.empty": "还没有记录。这份记录从 3.4 版开始。"
+  ,"acts.emptyDays": "这几天没有记录。"
+  ,"acts.older": "更早的"
+  ,"acts.unknown": "做了一件这个页面还不认识的事。"
+  ,"acts.unreadable": "{{day}} 这一天的记录读不出来。"
+  ,"acts.comma": "、"
+  ,"acts.threadGone": "已删除的线程"
+  ,"acts.openThread": "打开这条线程"
+  ,"acts.by.you": "你"
+  ,"acts.by.earlier": "你（之前定的）"
+  ,"acts.by.steward": "管家"
+  ,"acts.by.schedule": "定时任务"
+  ,"acts.by.ruyi": "如意自己"
+  ,"acts.by.thread": "另一条线程"
+  ,"acts.by.assistant": "线程里的助手"
+  ,"acts.by.nobody": "没有人"
+  ,"acts.by.unknown": "不清楚是谁"
+  ,"acts.by.viaSteward": "{{who}}（通过管家）"
+  ,"acts.mode.global": "跟着默认权限走"
+  ,"acts.use.command.one": "命令 {{count}} 次"
+  ,"acts.use.command.other": "命令 {{count}} 次"
+  ,"acts.use.desktop.one": "桌面 {{count}} 次"
+  ,"acts.use.desktop.other": "桌面 {{count}} 次"
+  ,"acts.use.connector.one": "连接器 {{count}} 次"
+  ,"acts.use.connector.other": "连接器 {{count}} 次"
+  ,"acts.use.file.one": "文件工具 {{count}} 次"
+  ,"acts.use.file.other": "文件工具 {{count}} 次"
+  ,"acts.use.helper.one": "帮手 {{count}} 次"
+  ,"acts.use.helper.other": "帮手 {{count}} 次"
+  ,"acts.use.other.one": "别的工具 {{count}} 次"
+  ,"acts.use.other.other": "别的工具 {{count}} 次"
+  ,"acts.kind.command": "运行命令"
+  ,"acts.kind.desktop": "操作桌面"
+  ,"acts.kind.connector": "使用连接器"
+  ,"acts.kind.file": "改动文件"
+  ,"acts.kind.helper": "找帮手"
+  ,"acts.kind.look": "查看或查找"
+  ,"acts.kind.other": "做一个别的动作"
+  ,"acts.turn.running": "{{time}} 开始了一轮，还在进行。"
+  ,"acts.turn.cutOff": "{{time}} 开始了一轮，没有记到它结束：可能是如意中途关了或断了。到那时为止做了什么，这里不知道。"
+  ,"acts.turn.done": "开始了一轮，已经做完。"
+  ,"acts.turn.stopped": "开始了一轮，后来被停下了。"
+  ,"acts.turn.failed": "开始了一轮，出错停住了。"
+  ,"acts.turn.silent": "开始了一轮，太久没有动静，被结束了。"
+  ,"acts.turn.unsaved": "开始了一轮，做了，但回答没能存进对话。"
+  ,"acts.turn.broken": "开始了一轮，中途断了。做到了哪一步，这里不知道。"
+  ,"acts.turn.mode": "这一轮的权限：{{mode}}。"
+  ,"acts.turn.used": "用到：{{list}}。"
+  ,"acts.turn.onlyRead": "只是查看和回答。"
+  ,"acts.turn.files.one": "其间至少有 {{count}} 个文件变了。"
+  ,"acts.turn.files.other": "其间至少有 {{count}} 个文件变了。"
+  ,"acts.about.permission": "“{{kind}}”的请求"
+  ,"acts.about.question": "一个提问"
+  ,"acts.about.plan": "一份计划"
+  ,"acts.about.pool": "给班组加一步的请求"
+  ,"acts.about.replan": "改班组安排的请求"
+  ,"acts.settled.allowed": "准许了{{what}}。"
+  ,"acts.settled.refused": "拒绝了{{what}}。"
+  ,"acts.settled.answered": "答复了{{what}}。"
+  ,"acts.settled.declined": "没有回答{{what}}，跳过了。"
+  ,"acts.settled.approved": "同意了{{what}}。"
+  ,"acts.settled.rejected": "没有同意{{what}}。"
+  ,"acts.settled.late": "{{what}}：没有人答，时间到了。"
+  ,"acts.settled.withdrawn": "{{what}}：还没有人答，已经用不着了。"
+  ,"acts.settled.closed": "{{what}}：还没有人答，如意就关了。"
+  ,"acts.settled.unknown": "{{what}}：答过了，但动作做没做成，不知道。"
+  ,"acts.threadMode": "把这条线程的权限改成“{{mode}}”。"
+  ,"acts.threadDesktop.on": "准许这条线程操作桌面。"
+  ,"acts.threadDesktop.off": "不再让这条线程操作桌面。"
+  ,"acts.threadDesktop.global": "这条线程能不能操作桌面，改为跟着默认走。"
+  ,"acts.threadWatch.on": "把这条线程交给管家照看。"
+  ,"acts.threadWatch.off": "不让管家照看这条线程。"
+  ,"acts.defaultMode": "把默认权限改成“{{mode}}”。"
+  ,"acts.toolAlways.on": "以后总是准许“{{name}}”，不再问。"
+  ,"acts.toolAlways.off": "“{{name}}”不再总是准许。"
+  ,"acts.toolLevel.read": "“{{name}}”以后算作只查看的工具。"
+  ,"acts.toolLevel.edit": "“{{name}}”以后算作改文件的工具。"
+  ,"acts.toolLevel.exec": "“{{name}}”以后算作运行命令的工具。"
+  ,"acts.toolLevel.global": "“{{name}}”算哪一类工具，改回由如意判断。"
+  ,"acts.switch.on": "打开了：{{name}}。"
+  ,"acts.switch.off": "关掉了：{{name}}。"
+  ,"acts.switch.changed": "改了：{{name}}。"
+  ,"acts.switchName.outside": "在工作文件夹以外读写文件"
+  ,"acts.switchName.commands": "执行命令"
+  ,"acts.switchName.desktop": "操作桌面"
+  ,"acts.switchName.ask": "Claude Code 的权限请求到如意里来问"
+  ,"acts.switchName.steward": "管家"
+  ,"acts.switchName.steward_allows": "管家按规则替你批准"
+  ,"acts.switchName.steward_alone": "管家自己可以做的事"
+  ,"acts.switchName.schedule": "定时任务"
+  ,"acts.switchName.take_over": "启动时自动接过 Claude Code 等程序里的连接器"
+  ,"acts.switchName.drop_in": "放进文件夹就能用的连接器"
+  ,"acts.switchName.connectors": "让自己的模型服务也能用连接器"
+  ,"acts.switchName.privacy": "隐私保护"
+  ,"acts.switchName.keys": "给密钥加密"
+  ,"acts.switchName.crew_steps": "班组不问就加几步"
+  ,"acts.switchName.roles": "助手的角色和它们的权限"
+  ,"acts.switchName.claude_args": "启动 Claude Code 时另加的参数"
+  ,"acts.switchName.component": "桌面组件"
+  ,"acts.folders": "改了工作文件夹：{{list}}。"
+  ,"acts.folders.added.one": "加了 {{count}} 个"
+  ,"acts.folders.added.other": "加了 {{count}} 个"
+  ,"acts.folders.removed.one": "去掉 {{count}} 个"
+  ,"acts.folders.removed.other": "去掉 {{count}} 个"
+  ,"acts.folders.changed.one": "{{count}} 个改了能做什么"
+  ,"acts.folders.changed.other": "{{count}} 个改了能做什么"
+  ,"acts.keep.one": "把记录的保留时间改成 {{count}} 天。"
+  ,"acts.keep.other": "把记录的保留时间改成 {{count}} 天。"
+  ,"acts.pass.given": "给了一份授权：不用问就能{{kind}}，到 {{until}} 为止。"
+  ,"acts.pass.times.one": "最多 {{count}} 次。"
+  ,"acts.pass.times.other": "最多 {{count}} 次。"
+  ,"acts.pass.run": "只在那一轮里有效。"
+  ,"acts.pass.taken.one": "收回了 {{count}} 份授权。"
+  ,"acts.pass.taken.other": "收回了 {{count}} 份授权。"
+  ,"acts.schedule.added": "安排了一个定时任务。"
+  ,"acts.schedule.changed": "改了一个定时任务。"
+  ,"acts.schedule.on": "打开了一个定时任务。"
+  ,"acts.schedule.off": "停用了一个定时任务。"
+  ,"acts.schedule.gaveUp": "一个定时任务连着失败，被停用了。"
+  ,"acts.schedule.removed": "删掉了一个定时任务。"
+  ,"acts.program.added": "让另一个程序可以用如意的工具。"
+  ,"acts.program.removed": "不再让一个程序用如意的工具。"
+  ,"acts.connector.added": "加了连接器“{{name}}”。"
+  ,"acts.connector.added.unnamed": "加了一个连接器。"
+  ,"acts.connector.changed": "改了连接器“{{name}}”。"
+  ,"acts.connector.changed.unnamed": "改了一个连接器。"
+  ,"acts.connector.on": "打开了连接器“{{name}}”。"
+  ,"acts.connector.on.unnamed": "打开了一个连接器。"
+  ,"acts.connector.off": "关掉了连接器“{{name}}”。"
+  ,"acts.connector.off.unnamed": "关掉了一个连接器。"
+  ,"acts.connector.removed": "去掉了连接器“{{name}}”。"
+  ,"acts.connector.removed.unnamed": "去掉了一个连接器。"
+  ,"acts.skill.added.one": "从别的程序拿来了 {{count}} 个技能。"
+  ,"acts.skill.added.other": "从别的程序拿来了 {{count}} 个技能。"
+  ,"acts.skill.always": "技能“{{name}}”以后在每条线程里都用。"
+  ,"acts.skill.always.unnamed": "一个技能以后在每条线程里都用。"
+  ,"acts.skill.on_demand": "技能“{{name}}”不再在每条线程里都用。"
+  ,"acts.skill.on_demand.unnamed": "一个技能不再在每条线程里都用。"
+  ,"acts.skill.removed": "删掉了技能“{{name}}”。"
+  ,"acts.skill.removed.unnamed": "删掉了一个技能。"
+  ,"acts.update.added": "装了如意的更新。"
+  ,"acts.update.removed": "退回了更新之前的如意。"
+  ,"acts.data.backup": "备份数据。"
+  ,"acts.data.restore": "从备份恢复数据。"
+  ,"acts.data.switch": "改用另一份数据。"
+  ,"acts.data.home": "把数据搬回平常的位置。"
+  ,"acts.data.convert": "把加密的数据转成普通的。"
+  ,"acts.data.remove": "删掉旧的数据副本。"
+  ,"acts.data.failed": "没有成功。"
+  ,"acts.data.cancelled": "中途取消了。"
+  ,"acts.filesBack.one": "把 {{count}} 个文件改回了原样。"
+  ,"acts.filesBack.other": "把 {{count}} 个文件改回了原样。"
+  ,"acts.filesBack.also.one": "同时把 {{count}} 个文件改回了原样。"
+  ,"acts.filesBack.also.other": "同时把 {{count}} 个文件改回了原样。"
+  ,"acts.filesFailed.one": "有 {{count}} 个没能改回去。"
+  ,"acts.filesFailed.other": "有 {{count}} 个没能改回去。"
+  ,"acts.rewound.one": "撤回了对话里的 {{count}} 轮。"
+  ,"acts.rewound.other": "撤回了对话里的 {{count}} 轮。"
+  ,"acts.threadsDeleted.one": "删掉了 {{count}} 条线程。"
+  ,"acts.threadsDeleted.other": "删掉了 {{count}} 条线程。"
+  ,"acts.helperWork.merged": "把一个帮手做的改动合进了项目。"
+  ,"acts.helperWork.discarded": "丢掉了帮手做的、还没合进项目的改动。"
+  ,"acts.crew.began.one": "叫了 {{count}} 个帮手。"
+  ,"acts.crew.began.other": "开了一个班组，共 {{count}} 步。"
+  ,"acts.crew.running": "还在进行。"
+  ,"acts.crew.noEnd": "没有记到它结束。"
+  ,"acts.crew.succeeded.one": "叫的帮手做完了。"
+  ,"acts.crew.succeeded.other": "{{count}} 步的班组做完了。"
+  ,"acts.crew.partial.one": "叫的帮手只做成了一部分。"
+  ,"acts.crew.partial.other": "{{count}} 步的班组只做成了一部分。"
+  ,"acts.crew.failed.one": "叫的帮手没有做成。"
+  ,"acts.crew.failed.other": "{{count}} 步的班组没有做成。"
+  ,"acts.crew.stopped.one": "叫的帮手被停下了。"
+  ,"acts.crew.stopped.other": "{{count}} 步的班组被停下了。"
+  ,"acts.crew.stoppedBy": "停下它的是：{{who}}。"
+  ,"acts.steward.pause": "让一个班组先停一停。"
+  ,"acts.steward.resume": "让一个班组接着做。"
+  ,"acts.steward.stop": "停下了一个班组。"
+  ,"acts.steward.retry_node": "让班组把一步重做。"
+  ,"acts.steward.steer_node": "给班组里的一步补了一句话。"
+  ,"acts.steward.steward_notify": "给你发了一条通知。"
+  ,"acts.steward.other": "做了一件事。"
+  ,"acts.turn.incomplete": "开始了一轮，没有做完就停了。"
+  ,"acts.pass.ended.one": "工作被停下或接手，{{count}} 份授权随之收回。"
+  ,"acts.pass.ended.other": "工作被停下或接手，{{count}} 份授权随之收回。"
+  ,"acts.switchName.privacy_rules": "隐私保护的规则"
+  ,"acts.component.added": "接上了组件“{{name}}”。"
+  ,"acts.component.added.unnamed": "接上了一个组件。"
+  ,"acts.component.on": "启用了组件“{{name}}”。"
+  ,"acts.component.on.unnamed": "启用了一个组件。"
+  ,"acts.component.off": "停用了组件“{{name}}”。"
+  ,"acts.component.off.unnamed": "停用了一个组件。"
+  ,"acts.turn.stop.you": "是你停下的。"
+  ,"acts.turn.stop.steward": "是管家停下的。"
+  ,"acts.turn.stop.time": "给它的时间用完了。"
+  ,"acts.turn.stop.closed": "因为如意要关了。"
+  ,"acts.turn.stop.away": "因为页面断开了。"
+  ,"acts.turn.stop.next": "因为又来了下一句话。"
+  ,"acts.turn.nothingYet": "没有用过会改动东西的工具。"
+  ,"acts.settled.too_late": "准许了{{what}}，但那时它已经没有这个权限，没有去做。"
+  ,"acts.settled.kept": "选了在这条线程里不再问。"
+  ,"acts.threadFolder": "给这条线程换了工作文件夹。"
+  ,"acts.threadSkills": "改了这条线程用哪些技能。"
+  ,"acts.service.added": "加了一个模型服务。"
+  ,"acts.service.changed": "改了一个模型服务的地址或密钥。"
+  ,"acts.service.removed": "去掉了一个模型服务。"
+  ,"acts.otherPrograms.changed": "整理了 Claude Code 等程序的设置。"
+  ,"acts.otherPrograms.put_back": "把 Claude Code 等程序的设置改回了原样。"
+  ,"acts.otherPrograms.files.one": "改了 {{count}} 个文件。"
+  ,"acts.otherPrograms.files.other": "改了 {{count}} 个文件。"
+  ,"acts.oldVersion": "把一个旧版如意的文件夹放进了回收站。"
+  ,"acts.switchName.claude_service": "Claude Code 用的服务地址或密钥"
+  ,"acts.switchName.browser": "如意操作哪一个浏览器"
+  ,"acts.scope.data": "这份记录是数据的一部分：恢复备份或改用另一份数据之后，这里是那一份数据的记录。"
+  ,"acts.steward.steward_thread_new": "新开了一条线程。"
+  ,"acts.steward.steward_thread_continue": "让这条线程接着做。"
+  ,"acts.steward.steward_thread_note": "给这条线程补了一句话。"
+  ,"acts.steward.steward_thread_rename": "给这条线程改了名字。"
+  ,"acts.steward.steward_thread_workspace": "给这条线程换了工作文件夹。"
+  ,"acts.steward.steward_thread_prioritize": "让这条线程排到最前面。"
+  ,"acts.steward.steward_thread_stop": "停下了这条线程正在做的事。"
+  ,"acts.steward.steward_quick_ask": "开了一条线程去查一件事。"
+  ,"acts.steward.steward_memory_write": "记下了一件事。"
+  ,"acts.steward.steward_memory_veto": "不再记着一件事。"
+  ,"acts.steward.steward_memory_panel_edit": "改了管家记的一件事。"
+  ,"acts.steward.steward_memory_panel_restore": "恢复了管家记的一件事。"
+  ,"acts.steward.steward_memory_panel_clear": "清空了管家的记忆。"
+  ,"acts.steward.steward_config_set": "改了设置。"
+  ,"acts.steward.steward_skill_toggle": "改了一条线程用哪些技能。"
+  ,"acts.steward.steward_schedule_create": "安排了一个定时任务。"
+  ,"acts.steward.steward_schedule_pause": "停用了一个定时任务。"
+  ,"acts.steward.steward_schedule_resume": "打开了一个定时任务。"
+  ,"acts.steward.steward_schedule_run_now": "让一个定时任务马上跑一次。"
+  ,"acts.steward.steward_schedule_delete": "删掉了一个定时任务。"
+  ,"acts.steward.steward_run_action": "动了一个班组。"
+  ,"acts.turn.stop.right": "因为给它的权限收回了。"
+  ,"acts.skill.taken_out.one": "把从别的程序拿来的 {{count}} 个技能又去掉了。"
+  ,"acts.skill.taken_out.other": "把从别的程序拿来的 {{count}} 个技能又去掉了。"
   ,"composer.notSentYet": "页面刚才还在启动，这句话没有发出去，还在输入框里。看一眼，再按一次发送。"
+  ,"error.code.interventionRunStopping": "班组正在停下，这条提案现在定不了。要做的话，可以放到新的一次运行里。"
+  ,"error.code.interventionRunStateChanged": "班组的状态刚刚变了，这次没有生效。请看一下现在的进度再决定。"
+  ,"error.code.interventionPoolItemUnavailable": "这条提案已经不在待批的状态了，请刷新后再看。"
+  ,"error.code.interventionAlreadyTerminal": "这条请求已经处理过了，不用再按。"
+  ,"error.code.interventionNotPending": "这条请求正在处理中，请稍等，不用再按。"
+  ,"error.code.interventionPoolOff": "这个班组没有开启任务提案，这条提案加不进去。"
+  ,"error.code.interventionTurnBudgetExhausted": "这一回合能派出的子代理已经用完，这条提案这次加不进去。可以放到下一次运行里做。"
+  ,"error.code.interventionTurnBudgetUnavailable": "现在查不到这一回合还能派几个子代理，所以没有把这条提案加进去。"
+  ,"error.code.interventionExecutionFailed": "执行这个决定时出错了，它没有生效。"
   ,"chat.escAgain": "再按一次 Esc，就停止这一轮。"
   ,"chat.escWaiting": "它在等你回答，所以 Esc 不会停下它。要停，请点「停止」。"
   ,"settings.unsaved.title": "还有没保存的内容"
@@ -7455,4 +7954,340 @@
   ,"onboarding.wizard.done.steward.pick": "去给管家挑一个"
   ,"onboarding.wizard.completed.silent": "引导走完了，但试的那一句没有收到回答。改好之前，如意可能答不了话。"
   ,"onboarding.wizard.completed.steward": "引导走完了，管家还没有能用的模型。给它挑好之前，它答不了话。"
+  ,"stewardShell.wait.lockAsks": "等文件夹：「{{who}}」占着它，在等你答复"
+  ,"turnActivity.folder.works": "「{{p1}}」正在这个文件夹里干活，做完就轮到这条"
+  ,"turnActivity.folder.queued": "「{{p1}}」排在前面，也要用这个文件夹"
+  ,"turnActivity.folder.asks": "「{{p1}}」占着这个文件夹，在等你回答"
+  ,"turnActivity.folder.asksYes": "「{{p1}}」占着这个文件夹，在等你批准"
+  ,"turnActivity.folder.someone": "另一条线程"
+  ,"folderWait.look": "打开这条线程"
+  ,"folderWait.answer": "去回答"
+  ,"folderWait.more": "别的做法"
+  ,"folderWait.together": "一起做"
+  ,"folderWait.togetherCost": "不等了，两条同时在这个文件夹里做。命令和 Claude Code 改的文件，这一轮两边都不能一键撤销。"
+  ,"folderWait.goesOn": "已经轮到它了"
+  ,"error.code.threadCopyUncommitted": "有 {{count}} 个文件还没提交，新副本里没有它们。"
+  ,"error.code.threadCopyNoCommit": "这个仓库还没有提交过，开不了副本。"
+  ,"error.code.threadCopyFailed": "没能给这个仓库开一份副本。"
+  ,"error.code.threadFolderFailed": "没能建出新文件夹。看一下设置里的「根目录」能不能写。"
+  ,"error.code.threadFolderLimited": "这个文件夹关掉了读、写或执行命令。换到新文件夹就不受这个限制了，所以没有换。"
+  ,"error.code.threadFolderLimitedInside": "这个仓库里的 {{folder}} 关掉了读、写或执行命令。副本就不受这个限制了，所以没有开。"
+  ,"error.code.threadCannotMove": "这一回合不是你说的话起的，不能换文件夹。"
+  ,"folderWait.making": "正在准备新文件夹…"
+  ,"folderWait.elsewhere": "换个新文件夹做"
+  ,"folderWait.elsewhereHint": "马上开工，不用等。Git 仓库：从最近一次提交开一份副本，用自己的分支，做完不会自动合回去。其他文件夹：给一个空文件夹，适合写新东西、查资料；要改的就是原来那些文件时，请继续等。这个项目的记忆不一定跟过去：记忆页里写着用的是谁的，也能在那里接上。"
+  ,"folderWait.openAnyway": "照样开"
+  ,"folderWait.keepWaiting": "继续等"
+  ,"folderWait.emptyFolder": "换一个空文件夹"
+  ,"folderWait.inCopy": "在新副本里开工：{{folder}}，分支 {{branch}}。做完不会自动合回去。"
+  ,"folderWait.inEmpty": "在新文件夹里开工：{{folder}}"
+  ,"ownCopy.offer": "「{{name}}」正在这个文件夹里干活。要不要让这条线程在自己的一份副本里做？"
+  ,"ownCopy.offerNew": "会另开一条线程接着做，带上聊过的内容。"
+  ,"ownCopy.make": "用自己的副本"
+  ,"ownCopy.makeHint": "从最近一次提交开一份副本，用自己的分支。做完不会自动合回去。不点就照旧在原来的文件夹里做。"
+  ,"ownCopy.making": "正在做副本…"
+  ,"ownCopy.stay": "不开了"
+  ,"ownCopy.place": "这条线程在自己的副本里做。分支：{{branch}}；文件夹：{{folder}}。做完不会自动合回去。"
+  ,"ownCopy.alone": "这个文件夹里现在没有别人在干活，没有开副本。"
+  ,"ownCopy.began": "这条线程已经开工了，没有开副本。"
+  ,"ownCopy.inList": "接着做的新线程在左边的列表里。"
+  ,"ownCopy.willSend": "副本做好以后，这句话会发到副本里。先别切走。"
+  ,"ownCopy.notSent": "这句话没有发出去，还在输入框里。"
+  ,"ownCopy.placeNoBranch": "这条线程在自己的副本里做。文件夹：{{folder}}；现在没有停在任何分支上。做完不会自动合回去。"
+  ,"settings.toolbox.words.title": "它给对话带来的词和规则"
+  ,"settings.toolbox.words.triggers": "这些词会叫到它：{{words}}"
+  ,"settings.toolbox.words.rules": "它的工具在场时，模型会读到这几条："
+  ,"settings.toolbox.words.readGranted": "这些工具只查看，不用每次问你：{{tools}}"
+  ,"settings.toolbox.words.readAsks": "它请求把下面的工具当作只查看，用时不再问你。这是组件自己的说法，信得过它再勾选。勾选按组件名记着：它更新以后、或换成另一个同名组件时仍然算数："
+  ,"settings.toolbox.words.readRefused": "这些工具它也申请了不问，如意不同意：{{tools}}"
+  ,"settings.toolbox.words.faults": "登记里这几处写得不对，整项没有使用：{{fields}}。"
+  ,"memory.folder.new": "新文件夹，记忆从零开始。"
+  ,"memory.folder.now": "这里用的是「{{name}}」的记忆。"
+  ,"memory.folder.nowShared": "这里用的是「{{name}}」的记忆，{{count}} 个文件夹共用。"
+  ,"memory.folder.held": "还有 {{count}} 条被别的程序占着，稍后会自己跟过来。"
+  ,"memory.folder.sealed": "还有 {{count}} 条是加密的，读不出，先留在原处。用程序文件夹里的 Convert-Encrypted-Data.cmd 转成普通数据以后，会自己跟过来。"
+  ,"memory.folder.useOther": "用另一个项目的记忆…"
+  ,"memory.folder.auto": "这是「{{name}}」的另一个文件夹，记忆接着用。"
+  ,"memory.folder.joined": "这个文件夹现在用「{{name}}」的记忆，以后在这里记的也进「{{name}}」。"
+  ,"memory.folder.separate": "分开"
+  ,"memory.folder.merge": "这是「{{name}}」的另一个文件夹，两边都有记忆。"
+  ,"memory.folder.mergeDo": "合在一起"
+  ,"memory.folder.no": "不用"
+  ,"memory.folder.late": "「{{name}}」补进了 {{count}} 条在别处记下的记忆。"
+  ,"memory.folder.replaced": "这里换成了一个新文件夹。"
+  ,"memory.folder.keep": "接着用「{{name}}」的记忆"
+  ,"memory.folder.fresh": "从零开始"
+  ,"memory.folder.damaged": "这个文件夹用哪个项目的记忆，记录读不出来了。选好以前，这里不写新记忆。"
+  ,"memory.folder.keepHere": "照旧用这里的"
+  ,"memory.folder.chooseTitle": "用哪个项目的记忆？以后在这里记的也进那个项目。"
+  ,"memory.folder.projectLine": "{{count}} 条 · {{path}}"
+  ,"memory.folder.mergeTitle": "和「{{name}}」的记忆合在一起"
+  ,"memory.folder.mergeText": "这个文件夹的 {{count}} 条记忆会搬进「{{name}}」，不留第二份。以后两边用同一份。"
+  ,"memory.folder.similar": "有 {{count}} 对看着像，可能说法不同："
+  ,"memory.folder.pair": "这里：{{here}}（{{hereText}}） / 「{{name}}」：{{there}}（{{thereText}}）"
+  ,"memory.folder.keepBoth": "都留"
+  ,"memory.folder.keepOurs": "只留这里的"
+  ,"memory.folder.keepTheirs": "只留「{{name}}」的"
+  ,"memory.folder.movedSaveAgain": "这个文件夹现在用「{{name}}」的记忆，还没有保存。再按一次「保存」就记在那里。"
+  ,"memory.folder.threadChanged": "已经换到别的线程了，什么都没改。回到那个线程再点一次。"
+  ,"memory.folder.merged": "已合在一起，搬进「{{name}}」{{count}} 条"
+  ,"memory.folder.notedHere": "在这个文件夹里记的有 {{count}} 条。"
+  ,"memory.folder.tied": "另有 {{count}} 条和留在「{{name}}」的记忆有取代关系，会一起留下。"
+  ,"memory.folder.alreadyRead": "这段对话已经看过「{{name}}」的记忆，想完全分开请新开一条。"
+  ,"memory.folder.separateTitle": "和「{{name}}」分开"
+  ,"memory.folder.take": "带走（建议）"
+  ,"memory.folder.leave": "留在「{{name}}」"
+  ,"memory.folder.separated": "已和「{{name}}」分开"
+  ,"error.api.memoryFolderDamaged": "「{{name}}」用哪个项目的记忆，记录读不出来了。在输入框上方重新选一次，选好以前不写新记忆。"
+  ,"error.api.memoryProjectGone": "这个项目已经不在了。"
+  ,"error.api.memoryFolderHasNotes": "这个文件夹自己有 {{count}} 条记忆，要用另一个项目的，得把两边合在一起。"
+  ,"error.api.memoryFolderAlone": "这个文件夹本来就是单独的项目。"
+  ,"error.api.memoryProjectChanged": "记忆的条数变了（现在 {{count}} 条），什么都没删。请看过再删。"
+  ,"error.api.memoryProjectPartlyDeleted": "有 {{left}} 条被别的程序占着没删掉，其余已删。关掉那个程序再试一次。"
+  ,"error.api.memoryFolderSlow": "文件夹「{{name}}」暂时没有回应，还不知道它属于哪个项目，所以这条没有保存。稍后再试。"
+  ,"error.api.memoryFolderMoved": "这个文件夹现在用的是另一个项目的记忆，所以什么都没改。请再看一眼列表。"
+  ,"error.api.memoryFolderNotOpen": "没有线程在这个文件夹里干活。"
+  ,"provider.connection.asks": "实际会请求："
+  ,"provider.connection.exact": "就用这个地址，别补"
+  ,"provider.connection.exactHint": "勾上以后，对话就发到这个地址，不再自动补 /v1/chat/completions 这样的路径。模型清单、语音和图片不走它。"
+  ,"provider.connection.change": "改"
+  ,"provider.connection.close": "收起"
+  ,"provider.connection.none": "没有"
+  ,"provider.connection.count": "{{count}} 个：{{names}}"
+  ,"provider.connection.field.place": "密钥放在哪"
+  ,"provider.connection.field.extraHeaders": "请求头"
+  ,"provider.connection.field.query": "网址参数"
+  ,"provider.connection.field.extraBaseUrls": "备用地址"
+  ,"provider.connection.field.apiKey": "API 密钥"
+  ,"provider.connection.field.baseUrl": "地址"
+  ,"provider.connection.field.audioBaseUrl": "语音转写地址"
+  ,"provider.connection.field.authHeader": "放密钥的请求头"
+  ,"provider.connection.problemAt": "{{field}}第 {{line}} 行{{problem}}"
+  ,"provider.connection.problemIn": "{{field}}{{problem}}"
+  ,"provider.connection.name": "名称"
+  ,"provider.connection.value": "值"
+  ,"provider.connection.name.extraHeaders": "名称，例如 X-Department"
+  ,"provider.connection.name.query": "名称，例如 api-version"
+  ,"provider.connection.secret": "这是密码"
+  ,"provider.connection.remove": "去掉"
+  ,"provider.connection.removeOne": "去掉 {{name}}"
+  ,"provider.connection.add.extraHeaders": "＋ 加一行请求头"
+  ,"provider.connection.add.query": "＋ 加一个网址参数"
+  ,"provider.connection.add.extraBaseUrls": "＋ 加一个备用地址"
+  ,"provider.connection.backupHint": "最多三个。主地址连不上时按顺序换；密钥、请求头和网址参数与主地址相同。"
+  ,"provider.connection.typeAgain": "这个值已经藏起来了。要显示它，请重新填一次。"
+  ,"provider.connection.keyAgain": "换了密钥的放法，保存前要把密钥重新填一次。"
+  ,"provider.connection.taken": "地址里的参数已移到“网址参数”里，不用再写在地址后面。"
+  ,"provider.connection.fixFirst": "有一行写得不对，已经标出来了。改好再保存。"
+  ,"provider.connection.place.auto": "自动"
+  ,"provider.connection.place.none": "不用密钥（只靠请求头）"
+  ,"provider.connection.place.own": "自己写名字"
+  ,"provider.connection.place.in": "放在 {{name}}"
+  ,"provider.connection.place.unnamed": "（还没写名字）"
+  ,"provider.connection.place.hint": "“自动”适合大多数服务。公司的说明里写了别的请求头时再改。"
+  ,"provider.connection.place.noneHint": "不发密钥，只带下面写的请求头。"
+  ,"provider.connection.problem.key_too_long": "超过 8192 个字，没有保存。"
+  ,"provider.connection.problem.key_characters": "里有网络请求不允许的字，例如中文或换行。"
+  ,"provider.connection.problem.name_empty": "没有写名称。"
+  ,"provider.connection.problem.name_characters": "的名称里有不允许的字。名称只能用英文字母、数字和连字符，冒号后面的内容写在“值”里。"
+  ,"provider.connection.problem.name_too_long": "的名称太长。"
+  ,"provider.connection.problem.name_twice": "和上面某一行的名称相同。"
+  ,"provider.connection.problem.value_characters": "的值里有网络请求不允许的字，例如中文或换行。"
+  ,"provider.connection.problem.value_too_long": "的值超过 8192 个字，没有保存。"
+  ,"provider.connection.problem.value_again": "的值要重新填一次：藏起来的旧值只跟着原来的名称。"
+  ,"provider.connection.problem.too_many": "最多 20 行。"
+  ,"provider.connection.problem.too_large": "加起来太长了。"
+  ,"provider.connection.problem.address_too_long": "太长了，最多 400 个字。"
+  ,"provider.connection.problem.address_parameters": "里不能带自己的参数，它和主地址用同一套网址参数。"
+  ,"provider.connection.problem.line_without_colon": "没有冒号。一行写成“名称: 值”。"
+  ,"provider.fix.exact": "就用这个地址，别补"
+  ,"provider.fix.otherPlace": "换一种试试（最多会问 {{count}} 句话）"
+  ,"provider.fix.placeKept": "接上了（{{place}}）。已经记住这种给法。"
+  ,"provider.fix.placeFound": "接上了（{{place}}）。保存后就一直这样给。"
+  ,"provider.report.show": "复制给 IT 看"
+  ,"provider.report.copy": "复制"
+  ,"provider.report.note": "密钥和标成密码的值没有带上。地址里若夹着密钥，请自己删掉。"
+  ,"provider.report.title": "如意接 AI 服务没接上：{{value}}"
+  ,"provider.report.address": "地址：{{value}}"
+  ,"provider.report.way": "方式：{{value}}"
+  ,"provider.report.headers": "请求头（只写名字）：{{value}}"
+  ,"provider.report.reply": "对方回的：{{value}}"
+  ,"provider.report.nothing": "（没有回话）"
+  ,"provider.testError.keyPlace": "它要的可能不是这种给法：密钥可能要放在别的请求头里（{{detail}}）"
+  ,"provider.testError.noPlace": "换了 {{asked}} 种给法，它都不认。请核对密钥，或看看公司的说明里写的是哪个请求头。"
+  ,"provider.testError.redirected": "它让我们去另一个地址：{{target}}。请求只发给你填写的地址；如果那个才对，就把地址改成它。"
+  ,"provider.testError.unreachableProxy": "连不上端点（{{detail}}）。这台电脑设了代理（{{proxy}}），这次请求没有走它。要走它试试吗？"
+  ,"provider.testError.proxyFailed": "连不上端点（{{detail}}）。这次请求经过代理 {{proxy}}，没有得到回答：请确认代理在运行，地址也没有写错。"
+  ,"provider.testError.proxyRefused": "代理 {{proxy}} 没有放行这次请求（{{detail}}）。请核对服务地址，或到设置里换一个代理。"
+  ,"provider.testError.proxyPassword": "代理 {{proxy}} 要另外的用户名和密码：请在设置的代理地址里填好。"
+  ,"provider.testError.modelNames": "它那里有：{{names}}。已经列进“默认模型”里。"
+  ,"provider.testError.askedAddress": "实际请求的是 {{address}}。"
+  ,"error.code.providerConnectionInvalid": "这家服务的连接方式里有写错的地方，没有保存。请按标出来的那一行改好再存。"
+  ,"modelChoice.none": "还没选模型。接一个 AI 服务，或者选一个模型，就能开始聊。"
+  ,"modelChoice.noneShort": "还没选模型"
+  ,"modelChoice.retired": "这条对话以前靠电脑上的 {{engine}} 程序回答，如意不再启动那个程序了。对话都在，选一个模型就能接着聊；想继续用 Kimi 的模型，在 AI 服务里填它的密钥就行。"
+  ,"modelChoice.chosen": "以前说过的话都带过去了。它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍。"
+  ,"modelChoice.chosenProgram": "最近的那部分对话带过去了（最多约 24,000 字，每条最多 6,000 字），更早的没有。它看过的文件和跑过的命令，新模型不知道，需要时会再看一遍。"
+  ,"modelChoice.choose": "选模型"
+  ,"modelChoice.connect": "接一个 AI 服务"
+  ,"modelChoice.firstSaved": "已选择模型 {{model}}，从下一回合使用；新任务也用它。"
+  ,"modelChoice.later": "先不选"
+  ,"modelChoice.noCompact": "先选一个模型，才能压缩"
+  ,"modelChoice.card.retired": "这条对话以前靠一个如意不再启动的程序回答。选一个模型，它才能接着往下走。"
+  ,"modelChoice.card.none": "还没选模型。选一个，这条对话才能接着往下走。"
+  ,"modelChoice.waited.scheduler": "一条定时任务要在这里开工，这次没有跑，任务已经暂停。选好模型以后，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间。"
+  ,"modelChoice.waited.steward": "管家要往这里递一句话，没有送进去。选好模型以后，再让它说一遍。"
+  ,"modelChoice.waited.thread_relay": "另一条对话要把成果交过来，没有开始。选好模型以后，再交一次。"
+  ,"modelChoice.waited.agent_wake": "后台的活做完了。结果留着，你下次在这里说话时一起交给它。"
+  ,"modelChoice.waited.agent_run": "如意重新启动时，有一组助手被打断了，停在那里。选好模型以后，在「班组」里点继续。"
+  ,"decisions.type.model": "选模型"
+  ,"stewardShell.board.asksYou.model": "等你选模型"
+  ,"settings.steward.schedule.recovery.noModel": "它要用的那条对话没有模型能答，任务已经暂停。在那条对话里选一个模型，再把任务打开；只跑一次、时间已经过了的任务，要点「立即运行」或改一个新时间。"
+  ,"acts.connector.left_in_kimi": "连接器“{{name}}”在 Kimi Code 的设置里被改过，没有动它。"
+  ,"acts.connector.left_in_kimi.unnamed": "Kimi Code 的设置里有一个连接器被改过，没有动它。"
+  ,"error.code.modelEngineRetired": "如意不再启动 {{engine}} 了，不能选它。换一个模型就行；想继续用 Kimi 的模型，在 AI 服务里填它的密钥。"
+  ,"error.code.modelThreadRetired": "没有开始。这条对话以前靠 {{engine}} 回答，如意不再启动那个程序了。先在输入框上方选一个模型，再来一次。"
+  ,"error.code.agentRunServiceGone": "这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」。"
+  ,"error.code.modelServiceGone": "这条线程用的模型服务已经不在设置里。给它选一个模型再试。"
+  ,"error.code.modelNotChosen": "没有开始。还没选模型：先在输入框上方接一个 AI 服务，或者选一个模型，再来一次。"
+  ,"chat.stoppedByKey": "你按了停止键，这一轮停在了这里。"
+  ,"desktopHands.stopped": "你按了停止键。如意已经放开鼠标和键盘，在你点「让它继续」之前不会再动。"
+  ,"desktopHands.resume": "让它继续"
+  ,"desktopHands.resumed": "好了，如意可以再用鼠标和键盘。停下的那件事不会自己接着做，要接着做就跟它说一声。"
+  ,"desktopHands.otherKey": "{{taken}} 被别的程序占用了。这次按 {{key}} 让如意停下。"
+  ,"desktopHands.noKey": "停止键被别的程序占用了，这次没有停止键可用。可以在「设置 → 通用 → 权限与安全」里换一个。"
+  ,"error.code.desktopResumeFailed": "没能解除停止，如意仍然不会动鼠标和键盘。请过一会儿再点一次。"
+  ,"settings.catalog.desktopStop.title": "停止键"
+  ,"settings.catalog.desktopStop.hint": "如意动鼠标和键盘的时候，在任何程序里按这个键，它马上停手，并松开它按着的键。它没在动的时候，这个键照常归别的程序用。管家改不了这一项。"
+  ,"settings.catalog.desktopStopKey": "让如意停手的键"
+  ,"settings.catalog.desktopStopKey.hint": "如意动手时，屏幕上沿会写着按哪个键。这个键被别的程序占用时，自动改用另一个，并告诉你。有些笔记本没有 Pause 键。"
+  ,"settings.catalog.stopKey.ctrl-alt-esc": "Ctrl + Alt + Esc"
+  ,"settings.catalog.stopKey.ctrl-alt-backspace": "Ctrl + Alt + Backspace"
+  ,"settings.catalog.stopKey.pause": "Pause"
+  ,"settings.catalog.stopKey.off": "不用停止键"
+  ,"desktopHands.tookOver": "你动了鼠标或键盘，如意先停手了。在你点「让它继续」之前不会再动。"
+  ,"settings.catalog.desktopPauseOnPerson": "我一动鼠标或键盘，它就停手"
+  ,"settings.catalog.desktopPauseOnPerson.hint": "如意动手的中途，你动一下鼠标或按一个键，它就放开并等着，你点「让它继续」才接着动。轻微的抖动不算。出厂关着，关着时停下它靠上面的停止键。"
+  ,"capability.noStopKey": "（旧组件，没有停止键）"
+  ,"stewardShell.chat.quietRounds": "定时巡检 {{count}} 次，管家没有动手，也没有要说的。最近一次 {{time}}。"
+  ,"stewardShell.retry.next": "{{why}}已经试了 {{tries}} 次，{{time}} 再试。"
+  ,"stewardShell.retry.now": "{{why}}已经试了 {{tries}} 次，正在再试。"
+  ,"stewardShell.retry.down": "管家的模型连不上。"
+  ,"stewardShell.retry.refused": "管家手里有一批事，模型处理不了。"
+  ,"stewardShell.retry.key": "管家的模型用不了：密钥、地址或模型名不对，请到“设置 → 模型与服务”里检查。"
+  ,"stewardShell.retry.credit": "管家的模型用不了：账户没有余额了，或者额度用完了。请到服务商那里充值，或给管家换一个模型。"
+  ,"stewardShell.retry.busy": "模型服务商说请求太多，要等一等。"
+  ,"stewardShell.retry.error": "管家的模型服务商那边出了错。"
+  ,"stewardShell.retry.unsaved": "管家的对话存不进去：文件可能正被别的程序占着，或者磁盘满了。"
+  ,"secondFolder.menu": "再加一个文件夹…"
+  ,"secondFolder.menuOther": "换一个第二文件夹…"
+  ,"secondFolder.keepOwn": "线程自己的文件夹不变，再多用一个"
+  ,"secondFolder.title": "第二个文件夹"
+  ,"secondFolder.edit": "第二个文件夹：{{name}}，可以改。"
+  ,"secondFolder.read": "第二个文件夹：{{name}}，只看。"
+  ,"secondFolder.writeOff": "第二个文件夹：{{name}}，只看（设置里关了写）。"
+  ,"secondFolder.readOff": "第二个文件夹「{{name}}」用不了：设置里关了读。"
+  ,"secondFolder.closed": "第二个文件夹「{{name}}」用不了：这个位置受保护。"
+  ,"secondFolder.gone": "第二个文件夹「{{name}}」找不到了。线程照常能用；文件夹放回原处就又能用。"
+  ,"secondFolder.moved": "「{{name}}」这个位置现在通向别处，所以不算数了。要用就再选一次。"
+  ,"secondFolder.inside": "线程自己的文件夹就在「{{name}}」里面，所以它不再单独算。"
+  ,"secondFolder.own": "「{{name}}」现在就是线程自己的文件夹，不再算第二个。"
+  ,"secondFolder.insideRead": "线程自己的文件夹在「{{name}}」里面，可以改；里面别的地方，改文件的工具都不能动。"
+  ,"secondFolder.insideClaude": "「智能自动」和「全自动」时，Claude Code 仍然能改。"
+  ,"secondFolder.claudeBeside": "几条 Claude Code 线程都用这个文件夹时，在这里不会互相等。"
+  ,"secondFolder.makeReadOnly": "改成只看"
+  ,"secondFolder.allowEdit": "允许修改…"
+  ,"secondFolder.pickAgain": "再选一次…"
+  ,"secondFolder.other": "换一个…"
+  ,"secondFolder.remove": "拿掉"
+  ,"secondFolder.more": "这是什么意思"
+  ,"secondFolder.meansEdit": "这条线程可以读和改这里的文件，和在自己的文件夹里一样。"
+  ,"secondFolder.meansRead": "这条线程可以读这里的文件。改文件的工具在这里不能用。要允许修改，在弹出的窗口里再选一次这个文件夹。"
+  ,"secondFolder.meansOff": "这条线程可以读这里的文件。设置里关了写，所以不能改。"
+  ,"secondFolder.commands": "命令和连接器不受文件夹限制。只要允许用，它们就能改这里的文件，「只看」也拦不住。"
+  ,"secondFolder.undo": "命令和 Claude Code 在这里改的代码和文本文件，开始前留了底的能一键撤销；没来得及留底，「本轮变更」里会写明。看不出是谁改的，只能逐个撤销。不会列出来、也不能撤销的有：图片、文档这类别的文件，Git 忽略的文件，还有不用 Git 的文件夹里，dist、build、out、vendor、node_modules 这类文件夹里面的。"
+  ,"secondFolder.undoRead": "只看的时候，命令在这里改的文件不留底，也不能一键撤销。改成只看之前留了底的，仍然能撤销。"
+  ,"secondFolder.stays": "新文件和记忆仍然跟着线程自己的文件夹。复制出来的线程没有这个文件夹。那边的 CLAUDE.md 也会带给模型，那边的技能在技能库里能打开。"
+  ,"secondFolder.added": "这条线程现在也能用「{{name}}」，可以改里面的文件。"
+  ,"secondFolder.addedThere": "线程「{{thread}}」现在也能用「{{name}}」，可以改里面的文件。"
+  ,"secondFolder.nextMessage": "Claude Code 从你的下一条消息起用它。"
+  ,"secondFolder.noThread": "先说第一句话，再给这条线程加文件夹。"
+  ,"secondFolder.leftBehind": "第二个文件夹「{{name}}」没有带到接着做的这条线程里。"
+  ,"acts.secondFolder.added": "给这条线程加了第二个文件夹，可以改里面的文件。"
+  ,"acts.secondFolder.read_only": "把这条线程的第二个文件夹改成了只看。"
+  ,"acts.secondFolder.removed": "拿掉了这条线程的第二个文件夹。"
+  ,"error.code.secondFolderNetwork": "网络文件夹还不能当第二个文件夹。请选这台电脑上的文件夹。"
+  ,"error.code.secondFolderDrive": "不能把整个盘给一条线程。请选盘里的一个文件夹。"
+  ,"error.code.secondFolderHome": "不能把整个用户目录给一条线程。请选里面的一个文件夹。"
+  ,"error.code.secondFolderProtected": "这个位置受保护：那里放着 Windows、程序或如意自己的文件。请选别的文件夹。"
+  ,"error.code.secondFolderGone": "打不开这个文件夹。它可能刚被移走或删掉了，请再选一次。"
+  ,"error.code.secondFolderOwn": "这个文件夹本来就在线程自己的文件夹里，不用再加。"
+  ,"error.code.secondFolderAround": "线程自己的文件夹就在这个文件夹里面。要用整个文件夹，请把线程的工作文件夹换成它。"
+  ,"error.code.secondFolderReadOff": "设置里给「{{folder}}」关了读，所以没有加。要用它，先到「设置 › 基础 › 工作区权限」打开。"
+  ,"error.code.secondFolderWindowOpen": "选文件夹的窗口已经开着了。它可能在别的窗口后面。"
+  ,"error.code.secondFolderWindowFailed": "选文件夹的窗口打不开，所以什么都没有加。"
+  ,"stewardShell.agreed.title": "说好的事"
+  ,"stewardShell.agreed.about": "管家每次醒来都会照着这些做。不想要的，拿掉就行。要加一条，直接跟管家说。"
+  ,"stewardShell.agreed.none": "现在还没有。跟管家说一句就会记在这里，比如「月报那条，周五前别动」。"
+  ,"stewardShell.agreed.loading": "正在读…"
+  ,"stewardShell.agreed.kind.wish": "你的要求"
+  ,"stewardShell.agreed.kind.hold": "先别动的线程"
+  ,"stewardShell.agreed.kind.promise": "管家答应你的"
+  ,"stewardShell.agreed.kind.open": "还没做完的"
+  ,"stewardShell.agreed.kind.handover": "交给管家时说的"
+  ,"stewardShell.agreed.over": "时间到了的"
+  ,"stewardShell.agreed.quote": "「{{text}}」"
+  ,"stewardShell.agreed.note": "管家的注：{{text}}"
+  ,"stewardShell.agreed.thread": "线程「{{title}}」"
+  ,"stewardShell.agreed.threadGone": "这条线程已经不在了"
+  ,"stewardShell.agreed.said": "你 {{when}} 说的"
+  ,"stewardShell.agreed.until": "到 {{when}} 为止"
+  ,"stewardShell.agreed.noEnd": "没说到什么时候，一直算数"
+  ,"stewardShell.agreed.takeOff": "拿掉"
+  ,"stewardShell.agreed.sure": "拿掉后就不算数了。"
+  ,"stewardShell.agreed.sureHold": "拿掉后，管家可能马上接着做这条线程。"
+  ,"stewardShell.agreed.yes": "拿掉"
+  ,"stewardShell.agreed.keep": "留着"
+  ,"stewardShell.agreed.gone": "已经拿掉了。"
+  ,"error.code.stewardAgreementNotFound": "这一条已经不在清单里了。"
+  ,"settings.steward.tool.agreement": "改「说好的事」"
+  ,"stewardShell.acts.name.agreement": "改「说好的事」"
+  ,"stewardShell.acts.need.agreed_hold": "你说过先别动这条线程，要动由你按。"
+  ,"stewardShell.acts.need.agreed_unread": "「说好的事」这一刻读不出来，不知道这条线程能不能动。要动由你按。"
+  ,"stewardShell.chat.errAgreedUnavailable": "「说好的事」这一刻读不出来或存不进去，线程没有放开。过一会儿再说一遍。"
+  ,"stewardShell.chat.errAgreedNeedsYou": "这一条要你自己说一句，或者在左栏底部的「说好的事」里按。"
+  ,"stewardShell.chat.errAgreedOutside": "管家这一轮读过外面的内容，先没有往「说好的事」里记。你再说一句，它就能记。"
+  ,"stewardShell.chat.errAgreedWhich": "听不出你说的是哪条线程，没有记下。说一下线程的名字就行。"
+  ,"stewardShell.acts.need.agreed_step": "你说过先别动这条线程。按下只做这一步，做完照旧先别动。"
+  ,"stewardShell.chat.errAgreedChanged": "你后来又说过这一条，这枚按钮不算数了。现在是怎么记的，看左栏底部的「说好的事」，在那里也能拿掉。"
+  ,"stewardShell.agreed.did.noted": "记下了：{{what}}，{{end}}（在「说好的事」里能拿掉）。"
+  ,"stewardShell.agreed.did.ended": "收掉了：{{what}}。"
+  ,"stewardShell.agreed.did.freed": "放开了：「{{title}}」，管家可以接着动它。"
+  ,"stewardShell.agreed.freed": "里面说的先别动「{{title}}」已经不算数了，别的照旧。"
+  ,"stewardShell.agreed.freedGone": "里面说的先别动的那条线程已经不在了，别的照旧。"
+  ,"stewardShell.agreed.did.gone": "收掉了一条「先别动」：那条线程已经不在了。"
+  ,"stewardShell.acts.name.agreedNote": "记下：{{text}}"
+  ,"stewardShell.acts.name.agreedNoteHold": "先别动这条线程"
+  ,"stewardShell.agreed.did.hold": "先别动「{{title}}」"
+  ,"stewardShell.agreed.did.wish": "你的要求「{{text}}」"
+  ,"stewardShell.agreed.did.promise": "管家答应的「{{text}}」"
+  ,"stewardShell.agreed.did.open": "还没做完的「{{text}}」"
+  ,"stewardShell.acts.need.agreed_wish": "这是你定下的，要改由你按。"
+  ,"stewardShell.acts.name.agreedHold": "现在就放开"
+  ,"stewardShell.acts.name.agreedWish": "拿掉这条要求"
+  ,"stewardShell.acts.name.agreedUntil": "改到 {{when}} 为止"
+  ,"settings.steward.schedule.recovery.agreedHold": "你说过先别动那条线程，所以这次没跑。以后还是按计划执行。"
+  ,"settings.steward.schedule.recovery.agreedHoldOnce": "你说过先别动那条线程，所以没有跑。它只排了这一次，不会自己再跑。"
+  ,"settings.steward.schedule.target.steward": "管家自己看，不开线程"
+  ,"settings.steward.schedule.bySteward": "由管家巡检"
+  ,"settings.steward.schedule.form.stewardHint": "到点叫醒管家，让它照你写的看一眼。没事就说一句；一小时内还会再来的，没事就不说话，对话里只留一行灰字。它能做的，和平时自己醒来时一样。管家关着、花费到顶或模型连不上时，这次不跑，运行记录里写着原因。只有新建的任务能这样选。"
+  ,"settings.steward.schedule.recovery.stewardOff": "管家关着或停着，所以这次没有跑。"
+  ,"settings.steward.schedule.recovery.stewardNoModel": "管家还没有能用的模型，所以这次没有跑。在设置的管家页给它选一个。"
+  ,"settings.steward.schedule.recovery.stewardCost": "管家今天的花费到了你设的上限，所以这次没有跑。要它接着做，在「用量与限额」里调高。"
+  ,"settings.steward.schedule.recovery.stewardBusy": "管家一直没有空：在跟你说话，在忙别的，或这一小时的回合用完了。这次没有跑。"
+  ,"settings.steward.schedule.recovery.stewardModel": "管家试了几次，模型都没答上来，所以这次没有跑。"
+  ,"settings.steward.schedule.recovery.stopped": "中途停下了，这次没有做完。"
+  ,"settings.steward.schedule.recovery.unknownNoThread": "做到一半，如意关掉了，不知道做完没有。不会自动补做。"
+  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "管家可能已经动过手（比如让线程接着做），但没有看完。先看看它在你们的对话里做了什么，不要直接重跑，以免重复执行。"
+  ,"acts.steward.steward_agreement": "改了「说好的事」。"
 }

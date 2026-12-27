@@ -14,7 +14,7 @@ let api = null; const PROVIDER = { id: 'fake', label: 'Fake', type: 'openai-comp
 const settle = async () => { await Promise.allSettled([...api.sessionWriteChains.values()]); await api.flushSessionIndex(); await api.flushWorkbenchLogs({ allowFailure: true }); };
 async function restart() {
   if (api) await settle(); api = require('../lib/server-internals').loadServerInternals(NAMES, { withEval: true });
-  for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
+  for (const name of ['detectClaudePath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
 }
 
 // ---- the disk: `disk(what, file)` hears of every step on a file before it happens and can hold it back or make it fail

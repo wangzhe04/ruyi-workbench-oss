@@ -169,6 +169,8 @@ body.has-prompt-dock .toast-tray { bottom: calc(var(--prompt-dock-bottom, 18px) 
 }
 /* 整条路径都要看得见：要紧的往往是最后那一段。 */
 .pd-folder { font-size: var(--fs-xs); color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; }
+/* 发给引擎的原话，整段都给。 */
+.pd-words { font-size: var(--fs-xs); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 刚换过的名单：按钮淡一下，这时候按了不算。 */
 .pd-list[data-settling] :is(.pd-allow, .pd-deny, .pd-bulk) { opacity: .55; }
 /* 了结的那一行留着空位，下面的行不往上挪。 */

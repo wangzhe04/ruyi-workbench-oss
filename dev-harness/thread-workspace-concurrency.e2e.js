@@ -119,7 +119,7 @@ async function main() {
     killOwnTree(child); await closed; child = null;
   }
   try {
-    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full',
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 14, permissionMode: 'bypass', toolLoadingMode: 'full', folderNewsV1: false,   // the results are read as JSON here; what threads hear of each other: folder-news.e2e.js
       defaultWorkspace: project, recentWorkspaces: [], semanticRetrievalV1: false, workDataEncryptionV1: false,
       stewardEnabledV1: true, stewardWorkspaceParallelV1: true, stewardMaxParallelThreads: 4, schedulerEnabledV1: false,
       autoImportClaudeCodeMcp: false, importAgentInstructions: false, includeWorkbenchMcp: false, externalMcpServers: [],
@@ -147,7 +147,8 @@ async function main() {
 
     /* ═════════ T2 等工具租约期间不被空闲看门狗中止 ═════════ */
     {
-      const wb = await start({ WCW_TURN_IDLE_MS: String(IDLE_MS), WCW_TOOL_RESOURCE_POLICY: 'wait' });
+      // What is measured here is a long wait, so a command keeps the folder to its end (3.4: after five seconds others may store files).
+      const wb = await start({ WCW_TURN_IDLE_MS: String(IDLE_MS), WCW_TOOL_RESOURCE_POLICY: 'wait', WCW_COMMAND_OPENS_MS: '0' });
       const [a, b] = [await wb.session('holder'), await wb.session('reader')];
       const holder = wb.turn(a, 'HOLD-WORKSPACE 运行脚本');
       await until('holder script started', () => fs.existsSync(marker));
@@ -161,6 +162,8 @@ async function main() {
       const read = reader.events.find(e => e.type === 'tool_result' && e.id === 'b_read') || {};
       ok(waits.some(e => e.state === 'waiting' && (e.blockers || []).some(x => String(x.group).startsWith('turn:' + a + ':'))),
         'T2 the reader shows a waiting row naming the holder thread');
+      const named = waits.find(e => e.state === 'waiting')?.holder || {};
+      ok(named.sessionId === a && named.title === 'holder' && named.does === 'command' && named.command === 'node', 'T2 the page gets the title of that thread and what it runs, in words: ' + JSON.stringify(named));
       ok(elapsed > IDLE_MS * 2 && beats.length >= 2 && beats.at(-1).elapsedMs > IDLE_MS,
         `T2 the wait outlasts the idle limit with heartbeats (${elapsed} ms, ${beats.length} beats)`);
       ok(!reader.events.some(e => e.type === 'stderr' && /watchdog/.test(e.text || '')) && result.ok === true && result.errorClass !== 'idle_timeout',
@@ -187,8 +190,8 @@ async function main() {
         'T3 both reads are answered while the other conversation runs its script');
       const refused=results[2] || {};
       ok(refused.code==='resource_busy' && refused.executed===false && refused.waitedMs>=1500 &&
-        refused.retryable && refused.holder?.group.startsWith('turn:'+a+':') && !JSON.stringify(refused).includes(project),
-        'T3 the edit waits, then sees a scoped busy result and the holder before execution');
+        refused.retryable && refused.holder?.who==='another conversation or agent' && !JSON.stringify(refused).includes(project) && !JSON.stringify(refused).includes(a),
+        'T3 the edit waits, then sees a scoped busy result that says in words who holds the folder');
       ok(!finished && results[3]?.ok && reader.events.some(e=>e.type==='result' && e.ok),
         'T3 independent work completes while the script still runs');
       fs.writeFileSync(path.join(project,'reader-done.txt'),'done');

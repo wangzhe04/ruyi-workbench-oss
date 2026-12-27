@@ -10,7 +10,7 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 const { startFakeProvider, textFrames, toolCallFrames } = require('../lib/fake-openai-provider');
 const app = require('../lib/server-internals').loadServerInternals(['PrivacyCore', 'PrivacyGateway', 'mutateConfig', 'loadSession', 'runStewardTurn', 'listSessions', 'runSessionTurn', 'STEWARD_SESSION_ID', 'flushWorkbenchLogs'], { withEval: true });
 const vault = require('../lib/privacy-test-fixture').fixture().vault; app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
-app.__eval("detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};");
+app.__eval("detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {};");
 let fake; after(async () => { await fake?.close(); await app.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 }); });
 const PHONE = '13800138000', SAID = '13900139000', REF = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;   // made up
 

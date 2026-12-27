@@ -1,9 +1,9 @@
 """Automation synchronization primitives (poll-until-condition)."""
 
-import asyncio
 import time
 
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import HANDS
 from ai_computer_control.utils.waits import capped_fields, clamp_wait_s
 
 
@@ -75,4 +75,4 @@ async def wait_for_pixel(x: int, y: int, color_hex: str, timeout_ms: int = 10000
             return res
         # Yield to the event loop between polls (pings/cancellation stay serviced); the pixel read
         # itself still runs on the loop thread, so pyautogui keeps its single-thread semantics.
-        await asyncio.sleep(poll / 1000.0)
+        await HANDS.asleep(poll / 1000.0)

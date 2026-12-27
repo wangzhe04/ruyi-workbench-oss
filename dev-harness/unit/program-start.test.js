@@ -36,7 +36,7 @@ if (WIN) plant(at('ws'));
 
 const { loadServerInternals } = require('../lib/server-internals');
 const I = loadServerInternals(['toolCall', 'runGit', 'gitExec', 'captureWorkspaceTurnBaseline', 'batchSafeSpawn', 'spawnCmdLineLength', 'McpStdioClient',
-  'evaluateMissionCheck', 'spawnDetachedChecked', 'killAllShellSessions', 'killChildTree', 'prepareAgentCliSpawn', 'prepareKimiAcpSpawn', 'detectClaudePathUncached',
+  'evaluateMissionCheck', 'spawnDetachedChecked', 'killAllShellSessions', 'killChildTree', 'prepareAgentCliSpawn', 'detectClaudePathUncached',
   'detectClaudePathUncachedAsync', 'existsExecutableAsync', 'probeAgentCliLauncherAsync', 'normalizeConfig'], { withEval: true });
 const lookup = (...args) => {
   assert.equal(I.__eval('typeof programToStart'), 'function', 'this build starts programs by their bare name');
@@ -189,14 +189,13 @@ test('[B1] launchers of npm 6, pnpm, corepack and yarn do not find a node.exe in
   });
 });
 
-test('[B2] a turn with Claude Code or Kimi Code from pnpm, yarn or npm 6 starts the real Node', onlyWindows, async () => {
+test('[B2] a turn with Claude Code from pnpm, yarn or npm 6 starts the real Node', onlyWindows, async () => {
   await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), () => {
-    for (const type of ['claude', 'kimi']) for (const [form, file] of Object.entries(launchers(at('managers-' + type), type))) {
-      const said = say(I.prepareAgentCliSpawn(type, file, ['--version'], { cwd: at('ws') }));
-      assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), type + ', ' + form + ': ' + show(said));
+    for (const [form, file] of Object.entries(launchers(at('managers'), 'claude'))) {
+      const said = say(I.prepareAgentCliSpawn('claude', file, ['--version'], { cwd: at('ws') }));
+      assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), form + ': ' + show(said));
     }
-    const said = say(I.prepareKimiAcpSpawn(at('managers-kimi', 'pnpm', 'kimi.cmd'), { cwd: at('ws') }));
-    assert.deepEqual(said.args, ['acp'], show(said));
+    assert.throws(() => I.prepareAgentCliSpawn('kimi', at('managers', 'pnpm', 'claude.cmd'), ['--version']), { code: 'model.engine_retired' }, 'Kimi Code is not started any more');
   });
 });
 
@@ -518,18 +517,19 @@ test('[P1] other systems: the name stays, unless PATH itself names the start fol
 const SYSTEM_POWERSHELL = 'PowerShell under %SystemRoot%', LOOKED_UP = 'looked up by programToStart';
 const STARTS = {
   '00c-program-start.js': { 'programToStart(command': 'explorer, browser, editor, cmd /c start: ' + LOOKED_UP },
+  '00d-this-computer.js': { "programToStart('reg.exe'": LOOKED_UP, "programToStart('powershell.exe'": LOOKED_UP },
   '01-config.js': { exe: 'claude.exe beside the launcher of npm, absolute', 'programToStart(command': 'version probes', 's.command': 'batchSafeSpawn, or Node itself',
     'programToStart(candidate.command': 'the Python of the desktop tools' },
   '01g-server-ownership.js': { executable: SYSTEM_POWERSHELL },
   '01j-local-crypto.js': { executable: SYSTEM_POWERSHELL },
   '03-bridge-guard.js': { "programToStart('reg.exe'": LOOKED_UP, 's.command': 'batchSafeSpawn' },
+  '11h-outbound-network.js': { "programToStart('reg.exe'": LOOKED_UP },
   '03b-privacy-local-drive.js': { executable: SYSTEM_POWERSHELL },
   '04-desktop-shell.js': { 's.command': 'runProcess: batchSafeSpawn; a shell command gets commandInterpreter()', "programToStart('powershell.exe'": LOOKED_UP },
   '04-permission-runtime.js': { "programToStart('powershell.exe'": LOOKED_UP, "programToStart('cmd.exe'": LOOKED_UP, powershell: 'looked up above it', 's.command': 'connectors: batchSafeSpawn' },
   '04-visual-pipeline.js': { program: SYSTEM_POWERSHELL + ', the Python of the package or /usr/bin/python3' },
   '04f-toolbox-services.js': { 'component.run.command': 'components: a registration without an absolute path is refused', 'path.join(system': SYSTEM_POWERSHELL },
   '05-claude-engine.js': { spawnCmd: 'adapter.prepareSpawn: batchSafeSpawn' },
-  '05b-kimi-bridge.js': { 'launch.command': 'prepareAgentCliSpawn', spawnCommand: LOOKED_UP + ', or the Bash that was checked', 'spawn.command': 'prepareAgentCliSpawn' },
   '06-provider-engine.js': { "programToStart('tasklist.exe'": LOOKED_UP },
   '07-autonomy.js': { "programToStart('git'": LOOKED_UP, 'spawn.command': 'batchSafeSpawn' },
   '11-native-tools.js': { "programToStart('powershell.exe'": LOOKED_UP, "programToStart('git'": LOOKED_UP, rg: 'probeRg: absolute, and not from the searched folder' },
@@ -537,10 +537,10 @@ const STARTS = {
   '11d-media-inspection.js': { command: 'found by candidates() in programFolders()' },
   '11e-media-generation.js': { exe: 'RuyiTower.exe beside Ruyi, absolute' },
   '12b-agent-sub-workspaces.js': { "programToStart('git'": LOOKED_UP },
-  '13-http-router.js': { 'launch.command': 'prepareAgentCliSpawn' },
   '13bc-media-image-processor.js': { executable: 'the Python of the package' },
   '13be-media-image-host.js': { executable: 'the Python of the package' },
   '13bp-data-backup-host.js': { node: 'the Node of the package' },
+  '13bz-computer-awake.js': { executable: LOOKED_UP },
   '13c-overlay-routes.js': { "programToStart('powershell.exe'": LOOKED_UP },
   // Started through a name of their own:
   '06hb-semantic-runtime.js': { 'settings.command': 'the Node of the package', powershell: SYSTEM_POWERSHELL },

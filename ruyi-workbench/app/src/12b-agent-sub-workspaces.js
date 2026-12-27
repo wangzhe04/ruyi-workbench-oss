@@ -877,8 +877,11 @@ function subwsWriteSpecs(root) {
 }
 async function subwsRefusedTarget(target, ctx, realRoot) {
   if (invalidFileName(target)) return 'protected';
-  if (!pathWithinRoot(await realpathForContainment(target), realRoot)) return 'link';
-  const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true });
+  const real = await realpathForContainment(target);
+  if (!pathWithinRoot(real, realRoot)) return 'link';
+  // The second folder is asked about with the thread's real own folder: the merge takes the top of the repository for it (fullSession), which can be that folder itself.
+  if (SecondFolderHooks.refuses?.(normalizeGuardPath(real), ctx.session, ctx.config)) return 'protected';
+  const guard = await guardFileToolPath(target, { session: ctx.fullSession, config: ctx.config, signal: ctx.signal }, { tool: 'agent_merge', write: true, owner: ctx.session });
   return guard.ok ? '' : 'protected';
 }
 // 一次写一批：先全部备好并核对项目没变，再逐个写；中途写不下去就把已写的退回去。
@@ -1026,15 +1029,14 @@ async function subwsSwaps(rows, iso) {
   }
   return { over, held };
 }
-// 占着同一个名字的文件和文件夹是一起换的：哪一个没做成(out)，同组别的也不做。返回要跟着扣下的那些。
+// 占着同一个名字的文件和文件夹是一起换的：哪一个没做成(out)，同组别的也不做。挪去的新位置被拒时，同内容的旧位置也不能只删不合(同一份删了几处就全留)。返回要跟着扣下的那些。
 function subwsTogether(rows, out) {
   const gone = new Map(rows.map(row => [row.path, row.status === 'D'])), roots = new Set(), bad = new Set();
   const ups = function* (file) { for (let up = file; up !== '.'; up = path.posix.dirname(up)) yield up; };
   for (const row of rows) for (const up of ups(path.posix.dirname(row.path))) if (gone.has(up) && gone.get(up) !== gone.get(row.path)) roots.add(up);
-  if (!roots.size) return [];
-  const group = row => [...ups(row.path)].filter(up => roots.has(up)).pop();
+  const group = row => [...ups(row.path)].filter(up => roots.has(up)).pop(), moved = new Set(rows.filter(row => row.status === 'A' && row.oid && out.has(row.path)).map(row => row.oid));
   for (const row of rows) if (out.has(row.path) && group(row)) bad.add(group(row));
-  return rows.filter(row => !out.has(row.path) && bad.has(group(row)));
+  return rows.filter(row => !out.has(row.path) && (bad.has(group(row)) || row.status === 'D' && moved.has(row.oldOid)));
 }
 async function subwsPrepareOps(rows, iso, ctx, content, uncommitted) {
   const ops = [], refused = [], realRoot = await realpathForContainment(iso.repoRoot), swaps = await subwsSwaps(rows, iso);
@@ -1471,7 +1473,7 @@ function subwsMayOverlap(run, node) {
   if (Number(run.concurrency) !== 1 && nodes.some(other => other !== node && other.id !== node.id && subwsWrites(other) && !SUBWS_SETTLED.has(other.status) && !reaches(node.id, other.id) && !reaches(other.id, node.id))) return true;
   return [...activeAgentRuns.values()].some(row => row.run && row.run.id !== run.id && row.run.sessionId === run.sessionId && (row.run.nodes || []).some(other => subwsWrites(other) && !SUBWS_SETTLED.has(other.status)));
 }
-const subwsTrackerMethods = ['before', 'changedSinceRead', 'changedUnderRead', 'version', 'readFile', 'observe', 'commandChanged', 'touch', 'revoke', 'pending', 'read', 'staleFiles'];
+const subwsTrackerMethods = ['before', 'changedSinceRead', 'changedUnderRead', 'version', 'readFile', 'observe', 'commandChanged', 'touch', 'revoke', 'pending', 'read', 'staleFiles', 'overwritten'];
 // 打开之前看的是项目那本账，打开之后换成自己文件夹的账。
 function subwsSwitchFiles(project, starts, wrote) {
   let current = project;
@@ -1489,6 +1491,17 @@ function subwsPlaceNote(iso) {
     : `You work in your own copy of the project: ${dir}. Work only there. Your changes are kept for the user, who decides whether they go into the project; do not commit.`)
     + (iso.dirty ? ' It holds the uncommitted work that was in the project; git shows it as uncommitted, as in the project.' : '') + (iso.branch ? ` The copy is on no branch; the project is on "${iso.branch}".` : '')
     + (left.length ? ` Not in your copy: ${subwsShort(left)}. Read them by their full path in the project: ${iso.given || iso.repoRoot}` : '');
+}
+// Neither the folder nor one above it has a .git: git finds no repository there, so no copy can be made. Known without git and without
+// anybody waiting. False whenever that is not certain; then git itself is asked, behind the commands of the others as before.
+async function subwsOutsideGit(cwd) {
+  if (process.env.GIT_DIR) return false;
+  try {
+    for (let dir = await fsp.realpath(path.resolve(cwd)); ; dir = path.dirname(dir)) {
+      if (await fsp.lstat(path.join(dir, '.git')).then(() => true, error => { if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error; return false; })) return false;
+      if (path.dirname(dir) === dir) return true;
+    }
+  } catch { return false; }
 }
 function subwsHelper(options) {
   const { run, node, parentSession, config, cwd } = options;
@@ -1611,6 +1624,8 @@ function subwsHelper(options) {
       if (node.isolation?.v === 2) node.isolation = null;   // 上一次的记录
       if (auto && (node.engine !== 'claude' || node.toolTier === 'read')) return;
       if (auto && (reason || !subwsMayOverlap(run, node))) return stay(reason || 'alone');
+      // A folder without Git: said before anything is reserved. It used to wait for every command in the folder first, only to hear that.
+      if (await subwsOutsideGit(cwd)) { if (auto) return stay('no_repository'); throw subwsFail('no_repository', 'The folder is not a Git repository'); }
       const lease = await acquireResourceLease(options.group, subwsWriteSpecs(cwd), options.signal, options.onWait, 0, options.slot);
       try { await settle(await open(options.signal)); }
       catch (error) {
@@ -1648,6 +1663,7 @@ function subwsHelper(options) {
         // 装依赖要落在项目里，后面的人才用得上；只看不改的 git 命令在项目里看就行。
         if (decided || !SUBWS_OPENING_TOOLS.has(tool) || Array.isArray(inner.input?.readFiles) || SUBWS_INSTALL.test(texts) || subwsOnlyLooks(texts) || !subwsMayOverlap(run, node)) return null;
         if (reason || shellSeen || subwsWorksInProject(texts)) { stay(reason || (shellSeen ? 'shell' : 'needs_project')); return null; }
+        if (await subwsOutsideGit(cwd)) { stay('no_repository'); return null; }
         // 拍快照时不能有别的命令正在项目里写：和跑命令一样排队，等不到就和从前一样回一句忙。
         const lease = await acquireToolResourceLease(options.group, subwsWriteSpecs(cwd), signal, onEvent, actor, options.slot, true);
         try { await settle(await open(signal, texts)); }
@@ -1914,6 +1930,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
     await subwsUsed(iso);
     settled(node);
     await save();
+    if (['merged', 'discarded'].includes(iso.status)) ActivityHooks.record(byUser ? 'you' : 'assistant', 'helper_work', { sessionId, did: iso.status });
     return { ok: !['conflict', 'blocked'].includes(iso.status), status: iso.status, merged: iso.mergedCount || 0, ...(iso.conflicts ? { conflicts: iso.conflicts } : {}),
       ...(iso.notMerged?.length ? { notMerged: iso.notMerged } : {}), ...(iso.blocked ? { blocked: iso.blocked } : {}), message: subwsDescribe(node) };
   } finally { subwsInUse.delete(key); }

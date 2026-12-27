@@ -122,6 +122,18 @@ const t = createRunner('EARLY CLICKS'), { ok } = t;
     await listens(); await sleep(400);
     ok(await box() === 'an old', `E7c text the browser had put back and somebody shortened does not come back (${JSON.stringify(await box())})`);
 
+    // The scripts run, the texts of the language are still on their way: the page does not listen yet, but the box is already
+    // watched for drafts. A pause longer than the one after which typed words reach the disk.
+    for (const [name, mine] of [['of the thread of last time', true], ['that belongs to no thread', false]]) {
+      await heldBack({ view: 'classic', draft: 'an old draft', of: mine ? A : '', what: '*/locales/*', ready: `Boolean(window.state) && document.querySelector('#sendBtn')` });
+      await holding(1); await type('new words'); await sleep(1300);
+      const early1 = await q(`[localStorage.getItem('wcw.draft'), Boolean(document.querySelector('#sendBtn').onclick)]`);
+      await listens(); await until(`window.state.currentSession ? 1 : null`); await sleep(600);
+      const now = await q(`[document.querySelector('#promptInput').value, localStorage.getItem('wcw.draft'), JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[${JSON.stringify(A)}] || '']`);
+      const both = 'an old draft\nnew words';
+      ok(early1[0] === 'an old draft' && !early1[1] && now.every(one => one === both), `E6c a pause while the texts are still loading: the old draft ${name} is not written over (${JSON.stringify([early1, now])})`);
+    }
+
     // ── Two switches whose state nobody knows yet, and a file ──
     await heldBack({ view: 'steward' });
     const off = () => q(`[document.querySelector('#stewardStopBtn').disabled, document.querySelector('#agentTeamBtn').disabled]`), early2 = await off();

@@ -770,6 +770,7 @@ function settleIntervention(sessionId, ivId, status, extra) {
   // 结算都是终态:缓存条目用完即摘(修前从不删,每条介入留一份完整记录在内存里);重复结算的竞态照旧是多追一行、读时后写胜。
   if (INTERVENTION_TERMINAL.has(status)) interventionRecordCache.delete(ivCacheKey(sid, id));
   else interventionRecordCache.set(ivCacheKey(sid, id), rec);
+  ActivityHooks.decided(rec);
   appendIntervention(sessionId, rec).then(() => bumpMissionChangeSeq(sid, {
     type: 'intervention_resolved',
     cursor: { interventionId: id, interventionVersion: rec.interventionVersion },
@@ -889,7 +890,9 @@ async function markInterruptedInterventions() {
     const sessionId = f.slice(0, -'.interventions.ndjson'.length);
     if (!/^sess_[A-Za-z0-9_-]+$/.test(sessionId)) continue; // 跳过非法名(防穿越/脏文件)
     const ivs = await readInterventions(sessionId).catch(() => []);
-    const pending = ivs.filter(iv => iv && iv.status === 'pending');
+    // "Choose a model" (13bw) waits for the person and not for a turn that is gone: it stays.
+    for (const iv of ivs) if (iv && iv.status === 'pending' && iv.choose === 'model') SessionExecutionHooks.modelCardFound?.(sessionId, String(iv.id));
+    const pending = ivs.filter(iv => iv && iv.status === 'pending' && iv.choose !== 'model');
     const applying = ivs.filter(iv => iv && iv.status === 'applying'); // 75a-2: crash mid-transition (SCHEMA §7)
     if (!pending.length && !applying.length) continue;
     // 71b: pool 型 pending 不一刀切 —— 池提案随 run 快照存活,paused run 恢复后仍可审批(13d pool_approve),
@@ -913,11 +916,13 @@ async function markInterruptedInterventions() {
         if (run && run.status === 'paused') continue; // 恢复后可决策,保留 pending
         if (poolRuns.sealed && poolRuns.sealed.includes(iv.runId)) continue; // 那次运行是密文、读不出:它停没停说不准,不替它结案
       }
+      ActivityHooks.decided({ ...iv, sessionId, status: 'cancelled_restart', decidedBy: 'restart' });
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'cancelled_restart', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 }); // 75a: complete row (preserve type/requestedAt/toolName) + version bump
     }
     // 75a-2 (SCHEMA §7 崩溃语义): applying = crash during a transition (写 applying 后/resolve 前|后/terminal 前).
     // 重启遇到 applying 不自动重放高风险动作 -- 对照执行审计后进入诚实终态 indeterminate(动作副作用是否发生未知)。
     for (const iv of applying) {
+      ActivityHooks.decided({ ...iv, sessionId, status: 'indeterminate', decidedBy: 'restart' });
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'indeterminate', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 });
     }
   }
@@ -1063,6 +1068,7 @@ async function transitionInterventionState(sessionId, ivId, expectedVersion, toS
     // 动作已经执行,终态没落盘也收不回:记一笔;盘上停在 applying,重启时如实标 indeterminate(见头注)。
     if (await appendIntervention(sid, termRow) !== true) logEvent({ kind: 'intervention_persist_failed', sessionId: sid, interventionId: id, phase: 'terminal' });
     interventionRecordCache.delete(ivCacheKey(sid, id));   // 终态:缓存条目不再有用(见 interventionRecordCache 头注)
+    ActivityHooks.decided({ ...cur, ...termRow, tooLate: result && result.authorizationRevoked === true, kept: opts.kept }, opts.who);
     bumpMissionChangeSeq(sid, {
       type: 'intervention_resolved',
       cursor: { interventionId: id, interventionVersion: termRec.interventionVersion },
@@ -1615,7 +1621,7 @@ function sessionTextPrefix(text, limit, opts) {
 const SESSION_AUTO_TITLE_CHARS = 60;
 const SESSION_AUTO_SUMMARY_CHARS = 160;
 const SESSION_RECENT_REQUEST_CHARS = 240;
-// 三个引擎(05 / 05b / 09)收尾时的本地标题与摘要:同一个表达式,只在这里写一次。
+// 两个引擎(05 / 09)收尾时的本地标题与摘要:同一个表达式,只在这里写一次。
 function sessionAutoTitle(message) { return sessionTextPrefix(String(message == null ? '' : message).replace(/\s+/g, ' ').trim(), SESSION_AUTO_TITLE_CHARS, { verify: true }); }
 function sessionAutoSummary(text) { return sessionTextPrefix(String(text == null ? '' : text).replace(/\s+/g, ' ').trim(), SESSION_AUTO_SUMMARY_CHARS, { verify: true }); }
 // 117l-A1-fix (2)(27 号文 §11.9;用户真机天天看见):占位标题不是名字,它是「还没有名字」。
@@ -1801,7 +1807,7 @@ async function writeSessionIndex(entries, map = null) {
   await fsp.mkdir(paths.sessions, { recursive: true });
   const text = JSON.stringify(entries, null, 2);
   let plainAllowed = false;
-  try { plainAllowed = (await readConfig()).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
+  try { plainAllowed = (await readConfig({ cliPaths: 'provisional' })).workDataEncryptionV1 !== true; } catch { /* unknown takes the strict store path */ }
   // OFF's existing memo contract avoids rereading an already-proven ordinary array on every 200ms
   // flush. Its complete file stamp must still match now; encrypted/decrypted records never get this
   // proof. Any replacement, mode change or unknown state goes through the store's full old guard.
@@ -2167,7 +2173,7 @@ function sessionSchedulerTurnReceipt(raw) {
   if (!raw || typeof raw !== 'object' || !['pending', 'unknown', 'settled'].includes(raw.state)) return null;
   const taskId = String(raw.taskId || ''), runId = String(raw.runId || ''), boundKey = String(raw.occurrenceKey || '');
   if (!taskId || taskId.length > 200 || !runId || runId.length > 200 || !boundKey.startsWith(taskId + '@') || boundKey.length > 300) return null;
-  return { taskId, runId, occurrenceKey: boundKey, state: raw.state };
+  return { taskId, runId, occurrenceKey: boundKey, state: raw.state, ...(raw.asked === true ? { asked: true } : {}) };   // asked:有人要它现在跑(13s),在等结果
 }
 function sessionSchedulerTurnMatches(last, expected) {
   const receipt = sessionSchedulerTurnReceipt(last?.scheduler);
@@ -2197,6 +2203,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
+    if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
     if (route) {
       session.engineRoute = route;
       // 显式「仅此任务」跨回合保留，不能在下次用户发消息时又写成新任务的“上次用的”。
@@ -2210,7 +2217,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
       // 本函数是同步的(它有两条调用路径:立即落盘与活回合 settle 之后重放),不能 await;
       // 记账是旁路,fire-and-forget 且内部整段 try —— 见 rememberLastUsedEngineRoute 头注第三条。
       // 重放那条路会再记一次:同值第二次是 mutateConfig 锁内的一次 abort,无副作用。
-      if (session.engineRouteScope !== 'thread') void rememberLastUsedEngineRoute(route);
+      // While new threads have no model at all, a choice in any thread is theirs too: nobody has to choose twice (plan 167).
+      void rememberLastUsedEngineRoute(route, null, { ifNoneChosen: session.engineRouteScope === 'thread' });
+      RUYI_EVENTS.emit('session.engine_route', { sessionId: id });   // 13bw: the card "choose a model" is answered
     }
   }
   // 116-2a(§3.3/§8.6):线程级权限档,形状与 engineRoute 这个既有的会话级先例对齐(同端点、同覆盖表
@@ -2423,14 +2432,15 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
+    const was = ActivityHooks.threadRights(loaded);
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, deferred: true };
+    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, was, deferred: true };
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
     catch (error) { return { session: loaded, error }; }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-    return { session: loaded };
+    return { session: loaded, was };
   });
   const session = step.session;
   if (!session) return null; // missing/corrupt — caller maps to 404
@@ -2444,6 +2454,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
       logEvent({ kind: 'session_meta_replayed', sessionId: id, keys: Object.keys(p).slice(0, 8), attempt: replayDepth + 1 });
       return updateSessionMetaAttempt(id, patch, replayDepth + 1, options);
     }
+    ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));
     RUYI_EVENTS.emit('thread.state', { sessionId: id });   // 121-K2a:会话头刚变过,五态由订阅者现算
     // 121-K3(§4.4「工作台 → 管家」):用户刚按下「交给管家盯」。复用 missionAttachThread 已经在派的
     // 同名事件,只多一个 by:'user' 把两条来路分开(那一条是归并到事项,这一条是用户交接)。
@@ -2452,6 +2463,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     return session;
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
+  ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi'));   // it holds from now on
   if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
@@ -2574,7 +2586,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   // hunt2-P2:先立墓碑(同步,先于 stopSession 触发的任何收尾),再等垂死回合 settle 与已在跑的那一截写链
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
-  ThreadWorkspace.leave(id);
+  ThreadWorkspace.leave(id); ThreadWorkspace.forget?.(id);
   // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
   // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
   requestSessionExecutionStop(id, sessionExecutionSnapshot(id), 'deleted');
@@ -2798,6 +2810,8 @@ const ThreadBatchProposals = (() => {
       const results = [];
       for (const row of rows) results.push(await apply(plan, row));
       plan.result = { ok: true, id: plan.id, results };
+      const count = results.filter(row => row.action === 'delete' && row.status === 'applied').length;
+      if (count) ActivityHooks.record('you', 'threads_deleted', { count });
       return plan.result;
     })();
     try { return await plan.applying; } finally { delete plan.applying; }
@@ -2841,7 +2855,8 @@ function rememberLastUsedEngineRouteInConfig(current, nextRoute) {
   current.lastUsedEngineRoute = clean;
   return true;
 }
-async function rememberLastUsedEngineRoute(nextRoute, knownConfig) {
+// ifNoneChosen: a choice for one thread. It says something about new threads only while nobody has chosen a model for them.
+async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChosen = false } = {}) {
   try {
     const clean = normalizeSessionEngineRoute(nextRoute);
     if (!clean) return false;
@@ -2850,8 +2865,14 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig) {
       && JSON.stringify(normalizeSessionEngineRoute(knownConfig.lastUsedEngineRoute)) === wanted) return false;
     let wrote = false;
     await mutateConfig(async current => {
-      if (!rememberLastUsedEngineRouteInConfig(current, clean)) return { abort: 'unchanged' };
-      wrote = true;
+      if (ifNoneChosen && sessionModelState(current, null) !== 'none') return { abort: 'chosen' };
+      wrote = rememberLastUsedEngineRouteInConfig(current, clean);
+      // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
+      if (ifNoneChosen && sessionModelState(current, null) === 'none') {
+        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+        wrote = true;
+      }
+      if (!wrote) return { abort: 'unchanged' };
     });
     return wrote;
   } catch { return false; }
@@ -2876,7 +2897,7 @@ function lastUsedEngineRouteUsable(route, config) {
 //      「这一条线程就要这个」压过一切;
 //   ② 从导入进来的消息里推断 —— 导入历史对话时沿用它原来的引擎(既有行为);
 //   ③ newThreadEngine === 'last' 且 lastUsedEngineRoute 【仍可用】→ 用它(本波新增);
-//   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。
+//   ④ 全局设置 —— 老行为,同时也是 ③ 的回落去处。一个模型都没选过时是 null:线程不带路由。
 // ③ 因「不可用」回落到 ④ 时必须留痕:用户明明设了「跟上次用的」却拿到别的引擎,不记一条
 // 审计事件就无从解释。**「还没有上一次」不算回落**(那是首次使用,不记)。
 // 150 S17:newSessionEngineRoute 这一次会不会走到「上一次用的 CLI 还检不检得到」那一问(唯一读 CLI 路径的分支)。
@@ -2886,13 +2907,15 @@ function newSessionEngineRouteNeedsCliPaths(config, explicitRoute, initialMessag
   if (inferSessionEngineRoute({ messages: initialMessages })) return false;
   if (!config || config.newThreadEngine !== 'last') return false;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
-  return !!last && last.engine !== 'openai';
+  return !!last && last.engine !== 'openai' && !agentCliRetired(last.agentCliType);
 }
 function newSessionEngineRoute(config, explicitRoute, initialMessages, sessionId) {
   const explicit = normalizeSessionEngineRoute(explicitRoute);
   if (explicit) return explicit;
   const inferred = inferSessionEngineRoute({ messages: initialMessages });
   if (inferred) return inferred;
+  // No model chosen (plan 167): the thread is made without a route and asks for one, or follows what is chosen later (02e).
+  if (sessionModelState(config, null) === 'none') return null;
   const fromGlobal = sessionEngineRouteFromConfig(config);
   if (!config || config.newThreadEngine !== 'last') return fromGlobal;
   const last = normalizeSessionEngineRoute(config.lastUsedEngineRoute);
@@ -3010,7 +3033,7 @@ const TODO_MAX_ITEMS = 50;
 const TODO_MAX_TEXT = 200;
 // 状态同义词:模型多半带着 Claude Code TodoWrite 的习惯(status:'completed'、字段名 content),也常写成
 // in-progress / DONE。修前这些一律落成 pending、文本落成空串 —— 计划条永远 0/N,「没做完就续」也跟着误判。
-// 三个引擎(provider 闭包 / Kimi 桥 / 回环 /api/todo)都经这里,所以在数据层认一次就全覆盖。
+// 两处(provider 闭包 / 回环 /api/todo)都经这里,所以在数据层认一次就全覆盖。
 function canonicalTodoStatus(raw) {
   const v = String(raw == null ? '' : raw).trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (v === 'done' || v === 'completed' || v === 'complete' || v === 'finished' || v === 'success' || v === 'succeeded') return 'done';
@@ -3590,7 +3613,7 @@ async function stopMissionAgentRuns(sessionId) {
     try { if (live.ctrl) live.ctrl.abort(); } catch { /* best-effort */ }
     const waiters = Array.isArray(live.resumeWaiters) ? live.resumeWaiters.splice(0) : [];
     for (const wake of waiters) { try { wake(); } catch { /* best-effort */ } }
-    bumpRunIntervention(live.run, 'mission_stop');
+    live.stopBy ||= 'you'; bumpRunIntervention(live.run, 'mission_stop');
     appendAgentRunEvent(live.run, { type: 'run_stop_requested', data: { reason: 'mission_stop' } });
     saves.push(saveAgentRun(live.run).catch(() => {}));
   }
@@ -3609,7 +3632,7 @@ function cancelModelRunsOfDiscardedTurns(sessionId, discardedTurnSeqs) {
     if (!live || !live.run || live.run.sessionId !== sessionId || live.closing || live.stopRequested) continue;
     if (live.run.launchedByModel !== true || !discarded.has(Number(live.run.turnSeq))) continue;
     try {
-      live.run.cancelledByRewind = true;
+      live.run.cancelledByRewind = true; live.stopBy ||= 'you';
       live.stopRequested = true;
       live.paused = false;
       try { if (live.ctrl) live.ctrl.abort(); } catch { /* best-effort */ }
@@ -3961,7 +3984,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
     if (last === 'create' && !removed.has(key) || je.newInTurn) madeHere.add(key);
     if (last === 'delete') { if (madeHere.delete(key)) { byPath.delete(key); continue; } removed.add(key); }
     const op = madeHere.has(key) ? 'create' : last === 'create' ? 'modify' : last;   // removed and made again: changed
-    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}) });
+    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped && !je.unsure, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}), ...(je.unsure ? { unsure: true } : {}), ...(je.unclear ? { unclear: true } : {}) });
   }
   // Not a result: the app's own data, helper scripts, and what is gone again (a command may have removed it).
   // An attached file, a skill or a playbook that a file tool changed is one. A folder scan (turn_*) never claims those.
@@ -3989,7 +4012,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   // 本当产物, 与用户「右侧产物页签」的心智一致)。
   const ARTIFACT_MODIFY_KINDS = new Set(['img', 'md', 'csv', 'html', 'xlsx', 'docx', 'pdf']);
   for (const je of (Array.isArray(journalEntries) ? journalEntries : [])) {
-    if (!je || !je.path || !byPath.has(path.resolve(String(je.path)))) continue;
+    if (!je || !je.path || je.unclear || !byPath.has(path.resolve(String(je.path)))) continue;   // unclear: perhaps the work of the person
     if (je.op === 'create' || je.newInTurn) addArtifact(je.path);
     else if (je.op === 'modify' && ARTIFACT_MODIFY_KINDS.has(kindForPath(je.path))) addArtifact(je.path);
   }
@@ -4023,7 +4046,37 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
-// 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
+// What the undo leaves out because of other conversations, for the page (folder: what reconcileWorkspaceBaseline answered). Only for a turn that ran a
+// command, or made another call that may write anywhere in the folder (wrote).
+//   withheld  nobody can say whose the changes of the commands, connectors and programs are, so none of them is offered
+//   notOurs   files that another conversation stored by name: not counted here, and left alone by an undo
+// With a second folder (folder.second, turnSecondFolder) the page has to say which one is meant, by name:
+//   withheldIn    where nothing is offered because somebody else was at work there, too
+//   notRecorded   what was not recorded, or not completely, before the turn: changes there may be missing, and cannot all be taken back. Also a folder that
+//                 took the place of the second one in the middle of the turn (given)
+//   unclear       files there that changed meanwhile without a sign that this turn did it (shownBySecond): on the list, but only one by one
+function noteOthersInFolder(summary, folder, workingDir) {
+  const second = folder?.second;
+  if (!folder || !summary.commands && !folder.wrote && !second?.wrote && !second?.unclear) return summary;
+  if (folder.reason === 'concurrent_workspace') summary.withheld = 'shared_folder';
+  if (second) {
+    const own = path.basename(workingDir) || workingDir, [here, there] = own === second.name ? [workingDir, second.root] : [own, second.name];
+    const names = (first, other) => [...(first ? [here] : []), ...(other ? [there] : [])];
+    const withheld = names(summary.withheld, second.reason && second.found), partly = names(folder.truncated, second.truncated);
+    if (withheld.length) summary.withheldIn = withheld;
+    if (partly.length) summary.notRecorded = partly;
+  }
+  if (folder.given) summary.notRecorded = [...(summary.notRecorded || []), [path.basename(workingDir), second?.name].includes(folder.given.name) ? folder.given.root : folder.given.name];
+  const listed = new Set(summary.filesChanged.map(row => path.resolve(row.path))), files = [...(folder.notOurs || []), ...(second?.notOurs || [])].filter(file => !listed.has(path.resolve(file)));
+  const below = (root, file) => path.relative(root, file).split(path.sep).join('/');
+  const shown = file => workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? below(workingDir, file) : second && pathWithinRoot(file, second.root) ? second.name + '/' + below(second.root, file) : path.basename(file));
+  const some = rows => ({ files: rows.slice(0, 5).map(shown), ...(rows.length > 5 ? { more: rows.length - 5 } : {}) });
+  if (files.length) summary.notOurs = some(files);
+  if (second?.unclear) summary.unclear = some(second.unclear);
+  return summary;
+}
+
+// 插话的标记。unheard:引擎还没读到(05)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
 const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
 const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
 // 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
@@ -5225,7 +5278,7 @@ function stampTurnMemoryCheck(session) {
   if (!pending) return;
   delete session.__turnMemoryCheck;
   const messages = Array.isArray(session.messages) ? session.messages : [];
-  // CLI 引擎(05 / 05b)在助手消息之后、收尾存之前还会追加一条 {role:'system', source:'stderr'};越过这类尾随行找本回合助手消息。
+  // CLI 引擎(05)在助手消息之后、收尾存之前还会追加一条 {role:'system', source:'stderr'};越过这类尾随行找本回合助手消息。
   // 只越过 stderr 系统行:遇到任何别的行(用户消息、别的系统行)就停,不往更早的回合里盖。
   let index = messages.length - 1;
   while (index >= 0 && messages[index] && messages[index].role === 'system' && messages[index].source === 'stderr') index -= 1;
@@ -5356,7 +5409,7 @@ function sanitizeImportedSessionMessages(raw) {
   return raw.filter(m => m && typeof m === 'object' && !Array.isArray(m)
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
-    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b unheardWords)。
+    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b-cli-turn-prep unheardWords)。
     .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
@@ -5440,6 +5493,8 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.elsewhere(req, res)  a turn that waits for its folder goes to another one (13bt).
+// ThreadHooks.secondFolder(req, res)  the page gives a thread one more folder, makes it read only, takes it away (13ca).
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
@@ -5810,7 +5865,7 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
     await journalAssertWritable(sessionId, ['index'], operation);
     let nextSeq = journalNextEntrySeq(index, turnSeq); // per-turn autoincrement (hunt2 #6: max+1)
     const results = [];
-    for (const { tool, filePath, op, beforeContent, afterImage, confirmed } of list) {
+    for (const { tool, filePath, op, beforeContent, afterImage, confirmed, unclear } of list) {
       const entrySeq = nextSeq++;
       let bytes = 0, skipped = false;
       // A new file has no former content. A marker says that even its present version could not be fixed (oversized): not revertible.
@@ -5833,7 +5888,7 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
       }
       const expected = afterImage || (op === 'delete' ? {state:'missing'} : null);
       const row = {turnSeq:Number(turnSeq),entrySeq,tool:String(tool || ''),path:String(filePath || ''),
-        op,bytes,...(skipped ? {skipped:true} : {}),ts:nowIso(),mutationId:crypto.randomBytes(12).toString('hex')};
+        op,bytes,...(skipped ? {skipped:true} : {}),...(unclear ? {unclear:true} : {}),ts:nowIso(),mutationId:crypto.randomBytes(12).toString('hex')};
       if (confirmed && expected) {
         // A place that cannot be told apart costs this file the one-click undo, not the whole batch its record.
         const target = await journalTargetOf(row.path, expected).catch(() => null);
@@ -5908,8 +5963,19 @@ function workspaceBaselinePathKey(filePath) {
 }
 
 // A directory diff witnesses a change, but cannot establish which concurrent
-// session made it. Keep overlap sticky until that owner finishes, even if its
-// peer finishes first. Explicit native journal receipts retain their authors.
+// session made it. Explicit native journal receipts retain their authors.
+// One row for each turn or helper at work, and one for each call that may write anywhere below a folder, as long as it runs:
+//   unseen  it may write at any time and nobody hears of it: 'command' such a call, 'program' Claude Code for its whole turn, 'background' a
+//           thread that has used a background shell or has driven the desktop or a browser (06g holdResources), and what runs in a background shell
+//           until it ends, also after the turn (11 shellWorks)
+//   shared  somebody else was unseen here meanwhile, so nobody can say whose a change is. It stays until this one is through, also when the
+//           other one ends first
+//   theirs  files (keys) that another conversation stored by name meanwhile: exactly those are not ours
+//   wrote   the conversation itself made a call that may write anywhere in the folder
+//   second  the row stands for the second folder of its thread (03ab). Whom the turn met there costs only the undo there
+//   known   in such a row: what shows that the turn itself worked there, and when (worksInSecond); began: when the row began
+//   call    the row of one call, or of a command that outlives its turn. Whom that one met says nothing about the turn (turnRows)
+// Whoever only reads leaves no trace here, so it costs nobody the undo (plan 171, slice 4).
 const workspaceAttributionOwners = new Set();
 // File primitives take their path locks before opening a checkpoint transaction.
 // Rollback already owns the journal lock; its synchronous reservation avoids
@@ -6056,20 +6122,118 @@ async function journalCurrentFileImage(file) {
     throw error;
   } finally { if (handle) await handle.close(); }
 }
-function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace) {
+// A worktree that its repository knows: `.git` in the folder names the entry in the repository, and the entry names the folder.
+// One side alone proves nothing, anybody can write such a file. Returns the folder of the repository, '' otherwise. Git is not run.
+function registeredWorktreeHome(dir) {
+  const line = file => { const stat = fs.lstatSync(file); return stat.isFile() && stat.size <= 8192 ? fs.readFileSync(file, 'utf8').trim() : ''; };
+  const real = file => workspaceBaselinePathKey(fs.realpathSync.native(file));
+  try {
+    const link = path.join(dir, '.git'), named = (/^gitdir: ([^\r\n]+)$/.exec(line(link)) || [])[1];
+    if (!named || /^[\\/]{2}/.test(named)) return '';   // no other computer is asked because a file says so
+    const entry = fs.realpathSync.native(path.resolve(dir, named)), back = line(path.join(entry, 'gitdir'));
+    if (!back || /^[\\/]{2}/.test(back) || real(path.resolve(entry, back)) !== real(link)) return '';
+    const repository = path.dirname(path.dirname(entry));
+    return path.basename(path.dirname(entry)) === 'worktrees' && path.basename(repository) === '.git' ? workspaceBaselinePathKey(path.dirname(repository)) : '';
+  } catch { return ''; }
+}
+function worktreeApartFrom(dir, root) {
+  const home = registeredWorktreeHome(dir);
+  try { return !!home && pathWithinRoot(workspaceBaselinePathKey(fs.realpathSync.native(root)), home); } catch { return false; }
+}
+// Two conversations work on the same files: in one folder, or one of them below the other. A registered worktree inside its
+// repository has files of its own, and the listings of the repository leave it out.
+const isNetworkPlace = at => /^[\\/]{2}(?![?.][\\/][a-z]:)/i.test(at);   // \\server\share; \\?\C:\folder is on this computer
+function workspaceRootsShared(a, b) {
+  if (a === b) return true;
+  const [outer, inner] = pathWithinRoot(b, a) ? [a, b] : [b, a];
+  if (!pathWithinRoot(inner, outer)) return false;
+  if (isNetworkPlace(outer)) return true;   // not asked, as below
+  for (let dir = inner; dir !== outer; dir = path.dirname(dir)) if (worktreeApartFrom(dir, outer)) return false;
+  return true;
+}
+function registerWorkspaceAttribution(sessionId, requestedCwd, defaultWorkspace, unseen = '', second = false) {
   const cwd = normalizeCwd(requestedCwd, defaultWorkspace);
-  let root;
-  try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); }
-  catch { root = workspaceBaselinePathKey(cwd); }
-  const owner = { sessionId, root, shared: false };
-  const contains = (a,b) => a === b || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
+  let root = workspaceBaselinePathKey(cwd);
+  // Another computer is not asked where a link on it leads: one that does not answer would hold up everything, 21 seconds each time. It counts as written.
+  if (!isNetworkPlace(cwd)) try { root = workspaceBaselinePathKey(fs.realpathSync.native(cwd)); } catch { /* as written */ }
+  const owner = { sessionId, root, unseen, call: unseen === 'command' || unseen === 'background', second, shared: false, theirs: new Set(), known: [], began: Date.now() };
   for (const other of workspaceAttributionOwners) {
-    if (other.sessionId !== sessionId && (contains(root, other.root) || contains(other.root, root))) {
-      owner.shared = other.shared = true;
-    }
+    if (other.sessionId === sessionId || !(unseen || other.unseen) || !workspaceRootsShared(root, other.root)) continue;
+    if (other.unseen) owner.shared = true;
+    if (unseen) other.shared = true;
   }
   workspaceAttributionOwners.add(owner);
   return () => workspaceAttributionOwners.delete(owner);
+}
+// A turn or a helper that begins, in its own folder and in the second one of its thread (03ab). Claude Code writes unseen in both: whoever works there
+// shares it for that time. A second folder that is only for reading holds the file tools of Claude Code, but no command: a row of its own there tells whoever
+// works in it of the commands (06g holdResources).
+function worksInFolders(session, cwd, config, unseen) {
+  const more = SecondFolderHooks.root?.(session, config, !!unseen);
+  if (unseen) for (const row of secondRows(session.id)) row.wrote = true;   // a helper of a turn that is under way
+  const over = [registerWorkspaceAttribution(session.id, cwd, config?.defaultWorkspace || '', unseen), ...(more ? [registerWorkspaceAttribution(session.id, more, more, unseen, true)] : [])];
+  return () => { for (const done of over) done(); };
+}
+function turnRows(sessionId, second = false) { return [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && !owner.call && owner.second === second); }
+function secondRows(sessionId, key = '') { return turnRows(sessionId, true).filter(row => !key || row.root === key); }
+// The turn itself works in its second folder from now on: a command that names the folder or begins there (06g, 11), or Claude Code stores one file. The answer
+// is called when it is over; to: until when it counts if that is never known. What changed there at another time can be the work of the person, so an undo of
+// the whole turn leaves it alone (shownBySecond).
+function worksInSecond(sessionId, root, { file = root, from = Date.now(), to = Infinity, text = '', by = '' } = {}) {
+  const work = { file, from, to, text, by };
+  for (const row of secondRows(sessionId, workspaceBaselinePathKey(root))) row.known.push(work);
+  return () => { work.to = Date.now(); };
+}
+// The same for a call that Claude Code tells of in its stream (05, 07), perhaps a moment late. The answer is called with what came back. A call that was refused
+// has changed nothing; a command that ran and failed, a test for example, says so with its exit code. Several calls can be announced at once, and Claude Code runs
+// those that change something one after the other: when one comes back, the commands that are still open begin only now. by: who announced it, as helpers work side by side.
+const cliCallArgs = input => (input?.arguments && typeof input.arguments === 'object' ? input.arguments : input || {});
+const cliCommandText = input => { const said = cliCallArgs(input); return [said.command, said.code, said.input, said.cwd].filter(row => typeof row === 'string').join('\n'); };
+function cliWorksInSecond(session, config, { name, input } = {}, by = '') {
+  const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
+  const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
+  const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), from: 0, to: 0 } : { from: Date.now() - 1000, to: 0, text, by });
+  return ({ isError, content } = {}) => {
+    if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over();
+    for (const row of secondRows(session.id)) for (const work of row.known) if (!work.to && work.text && work.by === by) work.from = Date.now();
+  };
+}
+// Claude Code had asked before it ran this command (13ae), and the person said yes: what he did there until now is not the work of the command.
+function cliCommandAllowed(sessionId, input) {
+  const text = cliCommandText(input);
+  if (text) for (const row of secondRows(sessionId)) for (const work of row.known) if (!work.to && work.text === text) work.from = Date.now();
+}
+// A background shell writes when it likes, also after the call that started it. So does a program that is driven with keys and clicks (anywhere). A
+// shell counts in the second folder when it names it (11 shellWorks).
+function worksInBackground(sessionId, anywhere = false) {
+  const mine = [...workspaceAttributionOwners].filter(owner => owner.sessionId === sessionId && (anywhere || !owner.second));
+  for (const owner of mine) owner.unseen ||= 'background';
+  for (const other of workspaceAttributionOwners) if (other.sessionId !== sessionId && mine.some(owner => workspaceRootsShared(owner.root, other.root))) other.shared = true;
+}
+// Files that a conversation stores by name (real paths). Called before the store, so that nobody who ends in between takes them for his own; the
+// answer is called after it with whether anything was stored: then it counts for whoever began in between as well. A registered worktree in a
+// folder has files of its own.
+function storesInFolder(sessionId, files) {
+  const noted = [], keys = files.map(workspaceBaselinePathKey), note = () => {
+    for (const key of keys) for (const owner of workspaceAttributionOwners) {
+      if (owner.sessionId === sessionId || owner.theirs.has(key) || !pathWithinRoot(key, owner.root) || !workspaceRootsShared(owner.root, path.dirname(key))) continue;
+      owner.theirs.add(key); noted.push([owner, key]);
+    }
+  };
+  note();
+  return stored => { if (stored) note(); else for (const [owner, key] of noted) owner.theirs.delete(key); };
+}
+// A call that reserved these places to write there (06g): a folder, or one file, which counts as stored by name. Returns what to do at its end.
+function writesInFolder(sessionId, places) {
+  const over = [];
+  for (const { target, oneFile } of places) {
+    if (!oneFile) { over.push(registerWorkspaceAttribution(sessionId, target, target, 'command')); continue; }
+    let file = target;
+    // Another computer is not asked: one that does not answer would hold up everything.
+    if (!/^[\\/]{2}/.test(target)) try { file = path.join(fs.realpathSync.native(path.dirname(target)), path.basename(target)); } catch { /* the folder comes with the file */ }
+    over.push(storesInFolder(sessionId, [file]));
+  }
+  return () => { for (const done of over) done(true); };
 }
 
 function workspaceBaselineIsCodePath(filePath) {
@@ -6083,7 +6247,7 @@ async function workspaceBaselineFileSnapshot(filePath, memoryState) {
   try {
     const st = await fsp.lstat(filePath);
     if (!st.isFile() || st.isSymbolicLink()) return { exists: false };
-    const row = { exists: true, size: st.size, mtimeMs: st.mtimeMs };
+    const row = { exists: true, size: st.size, mtimeMs: st.mtimeMs, changedMs: st.ctimeMs > 0 ? Math.max(st.ctimeMs, st.birthtimeMs) : st.mtimeMs };   // a copy has the time of its original, but a birth of its own
     if (st.size > JOURNAL_MAX_BEFORE_BYTES || memoryState.bytes + st.size > WORKSPACE_BASELINE_MAX_MEMORY) {
       return { ...row, skippedBytes: st.size };
     }
@@ -6179,6 +6343,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) unread.push(dir);
       return [];
     });
+    if (dir !== scopeRoot && rows.some(row => row.name === '.git' && row.isFile()) && worktreeApartFrom(dir, scopeRoot)) continue;
     for (const row of rows) {
       if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
       if (visited >= WORKSPACE_BASELINE_MAX_FILES) { truncated = true; truncatedReason = 'file_limit'; break; }
@@ -6220,6 +6385,24 @@ async function captureWorkspaceTurnBaseline(cwd) {
     return { ...treeBaseline, ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
   } catch { return null; }
 }
+
+// What a turn records before it begins: its own folder and the second one of its thread, if files may be changed there (03ab). Both have the same limit of
+// time, side by side, so that a big folder does not take it from a small one. What is not through by then counts as not recorded, also when the place does
+// not answer at all. second is on the record whenever there is one, or the page could not say that it was not recorded.
+async function captureTurnFolders(session, cwd, config) {
+  const more = SecondFolderHooks.root?.(session, config, true), known = more && secondRows(session.id, workspaceBaselinePathKey(more)).length > 0;   // otherwise nobody watched who else works there
+  const inTime = async dir => {
+    const startedAt = Date.now(), budgetMs = workspaceBaselineBudgetMs(), none = () => workspaceBaselineBudgetOnly(path.resolve(String(dir)), budgetMs, startedAt);
+    let timer;
+    const late = new Promise(resolve => { timer = setTimeout(() => resolve(none()), budgetMs + 500); });   // a listing that is just ending still counts
+    try { return await Promise.race([captureWorkspaceTurnBaseline(dir), late]); } finally { clearTimeout(timer); }
+  };
+  if (!more) return inTime(cwd);
+  const [own, second] = await Promise.all([inTime(cwd), known ? inTime(more) : null]);
+  return { kind: 'none', root: path.resolve(String(cwd)), ...own, second: { ...(second || workspaceBaselineBudgetOnly(more, 0, Date.now())), name: secondFolderName(session, more) } };
+}
+// As it is called above the input box: a link can have another name than the place it leads to.
+const secondFolderName = (session, root) => SecondFolderHooks.nameOf?.(session) || path.basename(root);
 
 async function workspaceBaselineGitBefore(baseline, absPath, after) {
   const key = workspaceBaselinePathKey(absPath);
@@ -6307,21 +6490,96 @@ function workspaceBaselineSnapshotsEqual(before, after) {
   return Number(before.size) === Number(after.size) && Number(before.mtimeMs) === Number(after.mtimeMs);
 }
 
-async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
-  try { return await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq); }
+// Has another conversation stored this file by name during this turn? The folder may be named by a link; what was stored is known by its real path.
+async function workspaceTheirs(sessionId, root) {
+  const real = await realpathForContainment(root).catch(() => root);
+  return file => {
+    const keys = [workspaceBaselinePathKey(file), workspaceBaselinePathKey(path.join(real, path.relative(root, file)))];
+    return [...turnRows(sessionId), ...secondRows(sessionId)].some(owner => keys.some(key => owner.theirs.has(key)));
+  };
+}
+async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root) {
+  try {
+    const session = { id: sessionId, cwd }, given = toWrite => SecondFolderHooks.root?.(session, lastGoodConfig, toWrite) || '';
+    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)));
+    const now = baseline?.second && given(true), other = now && workspaceBaselinePathKey(now) !== workspaceBaselinePathKey(baseline.second.root) ? { given: { root: now, name: secondFolderName(session, now) } } : {};
+    const second = await turnSecondFolder(baseline, session);
+    if (!second) return { ...own, ...other };
+    const { rows, otherFolder, shows, ...told } = second;
+    return { ...own, ...other, second: rows ? { ...told, ...await reconcileWorkspaceBaseline(baseline.second, sessionId, turnSeq, rows, otherFolder, shows) } : told };
+  }
   finally { await recordTurnFiles(sessionId, turnSeq).catch(() => {}); }
 }
-async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
-  if (!baseline || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
-  const shared = () => [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && owner.shared);
-  if (shared()) return { recorded: 0, skipped: true, reason: 'concurrent_workspace' };
+// What to do with the second folder at the end of a turn: { root, name, rows, otherFolder, shows }, or null for nothing. Without rows it is only said that it was not
+// recorded: this turn records nothing (only one about code does), or the folder was given in the middle of it.
+async function turnSecondFolder(baseline, session) {
+  const root = baseline?.second?.root || SecondFolderHooks.root?.(session, lastGoodConfig, true);
+  if (!root) return null;
+  const key = workspaceBaselinePathKey(root), rows = () => secondRows(session.id, key), told = { root, name: baseline?.second?.name || secondFolderName(session, root) };
+  // It leads to another place by now, or its drive is gone: nobody knows what happened to the files that were there.
+  if (!baseline?.second || !rows().length || workspaceBaselinePathKey(await realpathForContainment(root)) !== key || !await fsp.stat(path.dirname(root)).catch(() => null)) return { ...told, truncated: true };
+  // Only for reading by now: nothing is recorded there. And if nothing ran that could have written there unseen, a change is the work of somebody else.
+  if (SecondFolderHooks.refuses?.(root, session, lastGoodConfig) || !rows().some(row => row.wrote || row.unseen)) return null;
+  const own = turnRows(session.id)[0]?.root || '';
+  return { ...told, rows, ...(pathWithinRoot(key, own) ? {} : { otherFolder: own, shows: await shownBySecond(rows(), key, session.id) }) };   // it lies in the own one: like that one
+}
+// Is there a sign that this turn made a file of the second folder what it is now (its real place, its state now and before)? It changed while a command worked
+// there, or before Claude Code had stored that very file. A command may leave a program behind for a moment, and the clock of the files goes in steps.
+//   came with its folder       it has its old times. The folder has the time of the move, unless something was written in it since: then nobody knows
+//   gone                       its folder has the time when something last came or went there. If that was a file tool of this turn, nobody knows when this one
+//                              went, and it is enough that a command had begun there before. If it was anything else, it can be the person who deleted this one
+//   an older one lies there    copied over it, with the times of the older one: nobody knows
+async function shownBySecond(rows, root, sessionId) {
+  const works = rows.flatMap(row => row.known), began = Math.min(...rows.map(row => row.began)) - 100, places = new Map();
+  for (const { file } of works) if (!places.has(file)) places.set(file, workspaceBaselinePathKey(await realpathForContainment(file).catch(() => file)));
+  const during = (at, place = root) => at > began && works.some(({ file, from, to }) => [root, place].includes(places.get(file)) && at > from - 100 && at < to + 1000);
+  const look = at => fsp.lstat(at).catch(() => null), up = path.dirname;
+  // Every folder is looked at once, however many files or folders below it are gone or came.
+  const once = work => { const known = new Map(); return key => { if (!known.has(key)) known.set(key, work(key)); return known.get(key); }; };
+  const tools = (await journalReadIndex(sessionId).catch(() => [])).filter(row => typeof row?.path === 'string' && !/^turn_/.test(row.tool)), folderOf = once(async dir => workspaceBaselinePathKey(await realpathForContainment(dir).catch(() => dir)));
+  // Did a file tool of this turn make, move or delete something in this folder, or make a folder in it, at that time? Ruyi's own are in the journal, written just
+  // before they do it. Of Claude Code it is known which file it stored, and by when: that file has the time of the folder then, unless somebody stored it again.
+  async function byFileTool(dir, at) {
+    for (const row of tools) if (at > Date.parse(row.ts) - 100 && at < Date.parse(row.ts) + 1000 && pathWithinRoot(await folderOf(up(row.path)), dir)) return true;
+    for (const place of works.filter(work => at < work.to + 1000).map(work => places.get(work.file))) {
+      const stat = place !== root && pathWithinRoot(place, dir) && await look(place);
+      if (stat && [stat.mtimeMs, stat.birthtimeMs, stat.ctimeMs].some(time => Math.abs(time - at) < 100)) return true;
+    }
+    return false;
+  }
+  const lost = once(async dir => {
+    const stat = await look(dir), at = stat?.mtimeMs;
+    if (!stat) return up(dir) !== dir && lost(up(dir));
+    return during(at) || works.some(({ file, from, to }) => places.get(file) === root && to >= from && at > from - 100) && pathWithinRoot(dir, root) && byFileTool(dir, at);
+  });
+  const cameWithFolder = once(async dir => {
+    const stat = await look(dir);
+    if (stat && Math.max(stat.ctimeMs, stat.mtimeMs) > began) return stat.mtimeMs <= began && during(stat.ctimeMs);
+    return dir !== root && up(dir) !== dir && cameWithFolder(up(dir));
+  });
+  return async (place, now, before) => {
+    if (now.exists) return now.changedMs > began ? during(now.changedMs, place) : !before.exists && cameWithFolder(up(place));
+    return lost(up(place));
+  };
+}
+// rows(): the rows of this turn for this folder. otherFolder: the other folder of the thread. It can lie in this one, or a link leads there. What lies there
+// is recorded there, or not at all when that one is only for reading. shows(place, now, before): is there a sign that this turn did it (shownBySecond)? What has
+// none is recorded as unclear: it can be taken back by itself, but not with the whole turn. Except a file that is gone while the same content is taken back
+// somewhere else: the turn moved it, and otherwise it would be in neither place. So what is gone comes last.
+async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = () => turnRows(sessionId), otherFolder = '', shows = () => true) {
+  if (!baseline || baseline.kind === 'none' || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
+  // Looked at again before every batch: another conversation may begin to write while this one is looking.
+  const shared = () => rows().some(owner => owner.shared), inSecond = rows().some(owner => owner.second), gone = new Set(), moved = new Set(), digest = bytes => (Buffer.isBuffer(bytes) ? journalBytesImage(bytes).sha256 : '');
+  const wrote = rows().some(owner => owner.wrote) ? { wrote: true } : {}, mixed = { recorded: 0, skipped: true, reason: 'concurrent_workspace', ...wrote }, notOurs = new Map(), unclear = [];
+  if (shared() && !inSecond) return mixed;   // in the second one the page only speaks of it if something changed there (found)
   try {
     if (baseline.kind === 'budget') {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
         recorded: 0, truncated: true, truncatedReason: baseline.truncatedReason, budgetMs: baseline.budgetMs,
         elapsedMs: baseline.elapsedMs, capturedBytes: 0 });
-      return { recorded: 0, skipped: false, truncated: true, truncatedReason: baseline.truncatedReason };
+      return { recorded: 0, skipped: false, truncated: true, truncatedReason: baseline.truncatedReason, ...wrote };
     }
+    const theirs = await workspaceTheirs(sessionId, baseline.root);
     const existing = (await journalReadIndex(sessionId))
       .filter(e => e && Number(e.turnSeq) === Number(turnSeq) && e.path)
       .map(e => workspaceBaselinePathKey(e.path));
@@ -6343,16 +6601,17 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       }
     } else {
       for (const row of baseline.files.values()) candidates.set(workspaceBaselinePathKey(row.path), row.path);
-      const afterTree = await captureTreeWorkspaceBaseline(baseline.root);
+      // Too big to be seen whole at the start: only the files seen then are compared, and nobody waits for the rest to be listed.
+      const afterTree = baseline.truncated ? null : await captureTreeWorkspaceBaseline(baseline.root);
       baseline.afterTree = afterTree;
-      if (afterTree.truncated) { reconcileTruncated = true; truncatedReason = afterTree.truncatedReason || 'tree_reconcile_scan'; }
+      if (afterTree?.truncated) { reconcileTruncated = true; truncatedReason = afterTree.truncatedReason || 'tree_reconcile_scan'; }
       // As above, paths absent from a truncated start baseline have an unknown "before" state. Do not label
       // them as creates. Captured paths remain safe to compare and retain useful partial coverage.
       if (!baseline.truncated) {
         for (const row of afterTree.files.values()) candidates.set(workspaceBaselinePathKey(row.path), row.path);
       }
     }
-    let recorded = 0;
+    let recorded = 0, found = 0;
     // hunt2 #13:攒批记账(见 journalRecordMany 头注)。按条数/字节分批,免得一个大回合把所有 before 同时攥在内存里。
     let pending = [], pendingBytes = 0;
     const flush = async () => {
@@ -6365,28 +6624,37 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
     };
     for (const [key, filePath] of candidates) {
       if (existingPaths.has(key) || !workspaceBaselineIsCodePath(filePath)) continue;
-      const after = baseline.kind === 'tree' && baseline.afterTree.files.has(key)
+      const after = baseline.kind === 'tree' && baseline.afterTree?.files.has(key)
         ? baseline.afterTree.files.get(key).snapshot
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
+      if (inSecond && !after.exists && !gone.has(key)) { gone.add(key); candidates.delete(key); candidates.set(key, filePath); continue; }   // looked at once more, at the end
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
       if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
+      const place = workspaceBaselinePathKey(await realpathForContainment(filePath).catch(() => filePath));
+      if (existingPaths.has(place) || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
+      if (theirs(filePath)) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
-      pending.push({ key, tool: 'turn_baseline', filePath, op, beforeContent,
+      found += 1;
+      const shown = await shows(place, after, before);
+      if (inSecond && op === 'create' && shown) moved.add(digest(after.content));
+      if (!shown && !(op === 'delete' && moved.has(digest(beforeContent)))) unclear.push(filePath);
+      pending.push({ key, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
         confirmed:true, afterImage: Buffer.isBuffer(after.content) ? journalBytesImage(after.content) : undefined });
       pendingBytes += Buffer.isBuffer(beforeContent) ? beforeContent.length : 0;
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
     }
     await flush();
+    if (shared()) return { ...mixed, recorded, found };
     if (recorded || reconcileTruncated || baseline.unread.length) {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
         recorded, truncated: reconcileTruncated, truncatedReason, unreadFolders: baseline.unread.length || undefined, budgetMs: Number(baseline.budgetMs) || undefined,
         elapsedMs: Number(baseline.elapsedMs) || undefined, capturedBytes: Number(baseline.capturedBytes) || 0 });
     }
-    return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
+    return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason, ...wrote, ...(notOurs.size ? { notOurs: [...notOurs.values()] } : {}), ...(unclear.length ? { unclear } : {}) };
   } catch { return { recorded: 0, skipped: true }; }
 }
 
@@ -6433,7 +6701,7 @@ async function listTurnFiles(root, budgetMs) {
     await Promise.all(folderChunk.map(async ({ dir, depth, documentsOnly }) => {
       const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
       entries += rows.length;
-      if (entries > TURN_FILE_MAX_ENTRIES) return;
+      if (entries > TURN_FILE_MAX_ENTRIES || depth && rows.some(row => row.name === '.git' && row.isFile()) && worktreeApartFrom(dir, root)) return;
       const wanted = [];
       for (const row of rows) {
         const file = path.join(dir, row.name), name = row.name.toLowerCase();
@@ -6463,31 +6731,42 @@ function turnFileLedger(sessionId, turnSeq) {
   if (!turnFileLedgers.has(key)) turnFileLedgers.set(key, { sessionId, turnSeq: Number(turnSeq), changes: new Map(), open: null });
   return turnFileLedgers.get(key);
 }
-// Another live conversation works in this folder. unseen: it runs something that we cannot tell apart (a CLI agent, a background shell).
-function otherWorkInFolder(sessionId, root, unseen) {
+// Another live conversation works in this folder with something that writes unseen: Claude Code, a background shell.
+function unseenWorkInFolder(sessionId, root) {
   const own = workspaceBaselinePathKey(root);
-  return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
-    && (pathWithinRoot(own, other.root) || pathWithinRoot(other.root, own)) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
+  return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId && other.unseen && other.unseen !== 'command' && workspaceRootsShared(own, other.root));
 }
-async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
-  if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+// For a call that did not hold the folder: what changed can be the work of another conversation that has written there in this turn. A caller
+// that is not registered itself does not hear of that, so for it everybody who is there counts.
+function otherWorkInFolder(sessionId, root) {
+  const own = workspaceBaselinePathKey(root), here = owner => workspaceRootsShared(own, owner.root), mine = turnRows(sessionId).filter(here);
+  return mine.length ? mine.some(owner => owner.shared) : [...workspaceAttributionOwners].some(owner => owner.sessionId !== sessionId && here(owner));
+}
+// theirs(file): somebody else stored it by name while the command ran, and nothing changed it since. unsure(file): it can be the work of a command
+// of another conversation that ran beside this one (both 06g letFilesPast). Undefined for a call that holds no folder: Claude Code's.
+async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure } = {}) {
+  const real = await realpathForContainment(root).catch(() => root), others = () => !holdsFolder && otherWorkInFolder(sessionId, real);   // a link to the folder is the same folder
+  if (others()) return [];
   const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
-  if (!after || otherWorkInFolder(sessionId, root, holdsFolder)) return [];
-  const found = [];
+  if (!after || others()) return [];
+  const found = [], storedByOthers = await workspaceTheirs(sessionId, root);
   for (const [key, file] of after) {
     const old = before.get(key);
     if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
+    if (await theirs?.(file.path) ?? (!holdsFolder && storedByOthers(file.path))) continue;
     const known = ledger.changes.get(key);
     if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
+    const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
+    if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
     ledger.changes.set(key, change);
-    found.push({ path: file.path, op: old ? 'modify' : 'create' });
+    found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
   }
   return found;
 }
-// Lists the folder now. Returns a function that lists it again and says what changed, or null.
+// Lists the folder now. Returns a function that lists it again and says what changed, or null. Its `before` is the listing: key -> { path, size, mtimeMs }.
 // background: what was started may still write after the call; the end of the turn looks once more.
-async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false } = {}) {
+async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false, theirs = null, unsure = null } = {}) {
   if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
   try {
     const root = path.resolve(String(cwd)), key = workspaceBaselinePathKey(root);
@@ -6501,7 +6780,7 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder).catch(() => []);
+    return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []), { before });
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
@@ -6520,12 +6799,13 @@ async function recordTurnFiles(sessionId, turnSeq) {
   }
   if (rows.length) await journalRecordMany(sessionId, ledger.turnSeq, rows);
 }
-// The journal rows of a turn for its summary. A file that a command made and a file tool then edited is a new one.
+// The journal rows of a turn for its summary. A file that a command made and a file tool then edited is a new one. unsure: it is on the list of a
+// command, another conversation can have changed it too (collectTurnFiles), and no file tool of this turn stored it after that.
 async function turnJournalEntries(sessionId, turnSeq) {
-  const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
+  const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq)), changeOf = row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path));
   for (const [key, ledger] of turnFileLedgers) if (ledger.sessionId === sessionId && ledger.turnSeq <= Number(turnSeq)) turnFileLedgers.delete(key);
   return (await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === Number(turnSeq))
-    .map(row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path))?.op === 'create' ? { ...row, newInTurn: true } : row);
+    .map(row => { const change = changeOf(row), unsure = change?.unsureAt && (row.tool === 'turn_files' || !(Date.parse(row.ts) > change.unsureAt)); return change?.op === 'create' || unsure ? { ...row, ...(change.op === 'create' ? { newInTurn: true } : {}), ...(unsure ? { unsure } : {}) } : row; });
 }
 
 // b3-P2: Drop the journal entries recorded for (turnSeq, tool, path∈paths) — used to roll back
@@ -7025,6 +7305,14 @@ function journalUndoOrder(targets, index, beforeImages) {
     },
   };
 }
+// The turn changed a file and the person renamed its folder: the old place went away as his work (unclear) and stays empty, the new one was made with the content of
+// the turn. So a new file stays when one of the same name went away like that, and none as the work of the turn. Otherwise it would be in neither place.
+function journalTakenAlong(targets) {
+  const found = (row, op) => row?.op === op && row.tool === 'turn_baseline' && typeof row.path === 'string', name = row => path.win32.basename(row.path).toLowerCase();
+  const went = unclear => new Set(targets.filter(row => found(row, 'delete') && !!row.unclear === unclear).map(name)), his = went(true), ours = went(false);
+  const came = new Set(targets.filter(row => found(row, 'create') && row.unclear).map(row => path.dirname(row.path)));   // folders that the person brought there
+  return row => found(row, 'create') && his.has(name(row)) && (!ours.has(name(row)) || came.has(path.dirname(row.path)));
+}
 // The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
 // So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
 async function journalKeepUndone(sessionId, row) {
@@ -7050,9 +7338,9 @@ async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, p
 async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set()) {
   const dir = journalDir(sessionId);
   const index = await journalReadIndex(sessionId, operation);
-  const tSeq = Number(turnSeq);
+  const tSeq = Number(turnSeq), wholeTurn = entrySeq === undefined || entrySeq === null || entrySeq === '';
   let targets = index.filter(e => e && Number(e.turnSeq) === tSeq);
-  if (entrySeq !== undefined && entrySeq !== null && entrySeq !== '') {
+  if (!wholeTurn) {
     const eSeq = Number(entrySeq);
     targets = targets.filter(e => Number(e.entrySeq) === eSeq);
   }
@@ -7088,7 +7376,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     if (before) contents.set(`${row.turnSeq}-${row.entrySeq}`, crypto.createHash('sha256').update(before).digest('hex'));
   }
   const order = journalUndoOrder(targets, index, contents), isUndone = row => revertedKeys.has(`${row.turnSeq}-${row.entrySeq}`);
-  const queue = targets.slice(), looked = new Set(), done = new Set();
+  const queue = targets.slice(), looked = new Set(), done = new Set(), takenAlong = journalTakenAlong(wholeTurn ? targets : []), moveKept = 'move_kept: 原来的位置没有恢复，新位置的文件也就没有动。';
   while (queue.length) {
     const e = queue.shift();
     if (done.has(e)) continue;
@@ -7107,6 +7395,11 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       if (typeof e.path !== 'string' || !e.path || !path.isAbsolute(e.path)) {
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: checkpoint path is not absolute' });
+        continue;
+      }
+      if (wholeTurn && e.unclear || takenAlong(e)) {   // nothing is done here, so there is nothing to check either
+        blockedPaths.add(workspaceBaselinePathKey(await realpathForContainment(e.path)));
+        failed.push({ path: e.path, reason: e.unclear ? 'unclear: 看不出是这一轮改的，也可能是用户改的，所以没有动。' : moveKept });   // shownBySecond
         continue;
       }
       // Records from before 3.1.0-rc.14 can name the app's own data (see captureTreeWorkspaceBaseline).
@@ -7175,7 +7468,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         continue;
       }
       if (sameSpot ? !targets.includes(half) || done.has(half) : half && !reviewed && typeof half.path === 'string' && !journalImagesMatch(await journalCurrentFileImage(half.path), e.afterImage)) {   // not back, and nothing of the same content there either
-        failed.push({ path: e.path, reason: 'move_kept: 原来的位置没有恢复，新位置的文件也就没有动。' });
+        failed.push({ path: e.path, reason: moveKept });
         continue;
       }
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
@@ -7211,6 +7504,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
       reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
+      EventStreamHooks.filesPutBack?.(physical, sessionId, e.op === 'create' ? 'delete' : e.op === 'delete' ? 'create' : 'modify'); storesInFolder(sessionId, [physical])(true);   // neither a command that runs here did this (06g) nor another conversation
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);
@@ -7623,6 +7917,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
       turnsWithoutCheckpoint: turnsWithoutCheckpoint.length,   // 116-3 P1-4
     },
   });
+  ActivityHooks.record('you', 'rewound', { sessionId, turns: discarded.size, files: filesReverted.length, failed: filesFailed.length });   // only the person can do this
   // 128f-⑫:回退改的是对话本身(「它刚说」换成更早那一句),五态与等你数往往不变,13r 的「只在看得见的变了才推」
   // 那一路判不出来 —— 这里显式派一发,焦点栏与中栏据此重读。
   RUYI_EVENTS.emit('thread.state', { sessionId });
@@ -7937,7 +8232,7 @@ async function createMissionContainer(input) {
     createdAt: nowIso(),
     sessionIds: Array.isArray(src.sessionIds) ? src.sessionIds : [],
   });
-  logEvent({ kind: 'mission_container_created', missionId: mission.missionId, title: mission.title });
+  logEvent({ kind: 'mission_container_created', missionId: mission.missionId });   // no title: the log is handed on to whoever helps
   return { ok: true, mission };
 }
 

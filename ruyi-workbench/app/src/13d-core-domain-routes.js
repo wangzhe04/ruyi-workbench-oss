@@ -196,6 +196,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
     // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
     const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    // An imported conversation may name a retired program: it was its own. Nobody chooses one for a new thread.
+    if (!Array.isArray(messages) || !messages.length) runnableAgentCli(engineRoute?.engine === 'openai' ? '' : engineRoute?.agentCliType);
     const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
@@ -213,6 +215,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, json({ok: true, ...await ThreadWorkspace.status(head)}));
     });
   }
+  if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/session/second-folder') return ThreadHooks.secondFolder(req, res);
   if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const body=await readJsonBody(req);
@@ -231,10 +234,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
   // clears unpinned sessions and can preserve the currently open session supplied by the UI.
   if (req.method === 'POST' && pathname === '/api/sessions/bulk-delete') {
     const body = await readJsonBody(req);
-    return send(res, json(await bulkDeleteUnpinnedSessions({
-      preserveSessionId: body && body.preserveSessionId,
-      purgeAssociated: Boolean(body && body.purgeAssociated),
-    })));
+    const done = await bulkDeleteUnpinnedSessions({ preserveSessionId: body && body.preserveSessionId, purgeAssociated: Boolean(body && body.purgeAssociated) });
+    if (done.deletedCount) ActivityHooks.record('you', 'threads_deleted', { count: done.deletedCount });
+    return send(res, json(done));
   }
   // 135c(用户 2026-09-23「会话内的后台任务进度」;拍板:只在对应线程里显示、跑完即消失、能停但先确认、
   // 别的线程只在左栏打一个小标记)。四条路由,都排在下面 '/api/sessions/' 通配分支之前(否则
@@ -279,7 +281,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return send(res, json(result.ok ? { ok: true, state: 'stopped' } : { ok: false, error: 'background command not found' }, result.ok ? 200 : 404));
         }
         if (taskId.startsWith('run:')) {
-          const result = await agentRunActionCommand({ sessionId: sid, runId: taskId.slice(4), action: 'stop' });
+          const result = await agentRunActionCommand({ sessionId: sid, runId: taskId.slice(4), action: 'stop', by: 'you' });
           logEvent({ kind: 'background_task_stop', sessionId: sid, taskId, ok: result.status === 200, by: 'user' });
           return send(res, json(result.body, result.status));
         }
@@ -313,7 +315,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
-      const transcriptView = deltaQuery?.get('view') === 'transcript';
+      // The page never reads the history kept for the model. view=live answers with the whole thread once no turn runs: without it too.
+      const askedView = new URL(req.url, 'http://x').searchParams.get('view'), transcriptView = askedView === 'transcript' || askedView === 'live';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -321,7 +324,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // (liveTail / liveTurn / relay / resumable.live)。修前每发都整份装载并下发全部历史(2000 条消息约 7.7 MB)。
       // 真有活回合时只读会话头、回轻量信封(view:'live',session 只带几个标量,不是完整会话);没有活回合就落回下面的全量路径
       // —— 回合刚收尾的那一拍前端正要把整份会话换上来,拿到的就是它。不带 view 的调用逐字节不变。
-      if (sinceRaw == null && new URL(req.url, 'http://x').searchParams.get('view') === 'live') {
+      if (sinceRaw == null && askedView === 'live') {
         const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
@@ -337,6 +340,16 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
+      }
+      // ?view=head: what a line of the list needs before its menu opens (name, permission, model), without one message.
+      // Only a thread older than the field for its model is read whole to find it out; the answer is as small.
+      if (askedView === 'head') {
+        let session = await readSessionRouteHead(id);
+        if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+        if (!session) return send(res, apiSessionNotFound());
+        applySessionPermissionModeOverride(session);
+        const engineRoute = inferSessionEngineRoute(session);
+        return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
       // 审查轮:活态在盘上戳【之前】取。反过来(先戳后活态)时,两次取样之间「落盘 + 活态翻转」可能拼出一个等于客户端手上旧标签的
       // 组合(旧盘 + 新活态),回一次不该回的 304;先取活态,竞态最多多回一次 200。
@@ -360,7 +373,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           if (!session) return notFound();
         }
       }
-      MemorySemanticHooks.opened?.(session);
+      MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);
       // v0.8-S0 A6: surface whether the last turn dangles (arrested mid-flight) so the UI can offer resume.
       // 运行中豁免:活回合/活 agent run 在跑时,providerHistory 尾部恰好就是 detectDanglingTurn
       // 判悬挂的形状(user 尾/tool 尾/未答 tool_calls)——切到还在正常跑的会话不能弹「未正常结束」
@@ -379,6 +392,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const resumable = live
         ? { dangling: false, kind: null, turnSeq: Math.max(0, Number(session.turnSeq) || 0), historyLength: sessionProviderHistoryLength(session), live: true }
         : detectDanglingTurn(session);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
       // 116-4（27 号文 §11.7 第 3 项「唤醒链诚实」）：GET /api/sessions/steward?since=<ISO> 只回
       // 该时刻【之后】的消息。117b 的轮询发现 state.lastReply.at 变了（trigger:'inbox'）之后要把新
       // 回合追加进对话流，整份拉一遍管家会话在长会话上是几百 KB 的重复载荷。
@@ -392,7 +410,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const at = Date.parse(String((m && m.createdAt) || ''));
           return Number.isFinite(at) && at > sinceMs;
         });
-        return displayReply({ ok: true, execution, executionObservation, session: { ...session, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
+        return displayReply({ ok: true, execution, executionObservation, session: { ...displaySession, messages: tail }, resumable, since: String(sinceRaw), messageCount: all.length, ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}) }, envelopeHeaders);
       }
       // 增量取:前缀戳对得上才回尾巴。信封与全量同形(同一组键、同一份 resumable/displayTitle/活态),只有三处不同 ——
       // session.messages 只是 messages[N..];session 上不带 providerHistory(前端从不读它,全量里照旧有);信封上多
@@ -412,11 +430,6 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      let displaySession = session;
-      if (transcriptView) {
-        const { providerHistory, ...transcript } = session;
-        displaySession = transcript;
-      }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
@@ -487,7 +500,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
       // 不再对它跑 stopSession / revokeAllGrants / 一串 unlink,再回一个假的 ok:true。
       if (!safeSessionId(id)) return send(res, apiSessionIdInvalid());
-      return send(res, json(await deleteSession(id)));
+      const there = fs.existsSync(sessionPath(id)), gone = await deleteSession(id);
+      if (there) ActivityHooks.record('you', 'threads_deleted', { count: 1 });
+      return send(res, json(gone));
     }
   }
   return false;
@@ -1404,9 +1419,9 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
   };
 }
 
-// 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
+// 这份回答递过去会不会变成空的:题目照空答案了结(计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
 //   · 写了字,那道题却只能选;
-//   · Kimi Code 的计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
+//   · 计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
 function answerNeedsCard(body, answer, questions) {
   const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
   return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
@@ -1476,6 +1491,12 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
+// Who or what allowed a call, for the journal of a plan (04jg agreements).
+function permissionAgreedBy(command, source) {
+  if (command.decidedBy === 'steward') return 'steward';
+  if (source === 'permission_mode_change') return 'mode';
+  return command.consent === 'thread' ? 'thread' : 'card';
+}
 async function decideIntervention(command = {}) {
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
@@ -1522,8 +1543,8 @@ async function decideIntervention(command = {}) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
   }
 
-  const type = String(current.type || '');
-  const action = String(payload.action || '');
+  const type = String(current.type || ''), action = String(payload.action || '');
+  if (current.choose === 'model' && current.status === 'pending') return SessionExecutionHooks.modelCard(missionId, current, action);   // 13bw: no turn waits for it
   if (contractRequest) {
     const commonFields = new Set(['expectedVersion', 'idempotencyKey', 'action']);
     const typeFields = type === 'permission' ? ['updatedInput', 'scope']
@@ -1686,7 +1707,8 @@ async function decideIntervention(command = {}) {
       const decision = action === 'allow'
         ? { behavior: 'allow', updatedInput: payload.updatedInput, ...(payload.scope === 'session' ? { scope: 'session' } : {}) }
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
-      runtimeEntry.resolve(decision, { skipInterventionSettle: true });
+      // `how` stands beside the decision, not in it: the bridge of a CLI engine sends that on as it is (13ae).
+      runtimeEntry.resolve(decision, { skipInterventionSettle: true, how: permissionAgreedBy(command, source) });
       return { ok: true, delivered: true };
     }
     if (type === 'question') {
@@ -1763,7 +1785,7 @@ async function decideIntervention(command = {}) {
       toStatus,
       {
         source,
-        decidedBy: String(command.decidedBy || 'user'),
+        decidedBy: String(command.decidedBy || 'user'), who: command.who, kept: command.who === 'you' && payload.scope === 'session',
         idempotencyKey,
         decisionFingerprint,
         preflight,
@@ -1865,9 +1887,10 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
+    ...(iv.choose ? { choose: String(iv.choose), modelState: String(iv.modelState || ''), source: String(iv.source || '') } : {}),   // no question: a model is to be chosen (13bw)
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
     context: iv.type === 'question' ? String(iv.context || '').slice(0, 6000) : '',
     planSummary: iv.type === 'plan' ? String(iv.planSummary || '') : '',
@@ -2082,10 +2105,12 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     const result = await decideIntervention({
       missionId: entry.sessionId,
       interventionId: requestId,
+      who: body.standing === true ? 'earlier' : 'you',   // standing: the page answers by "do not ask again in this thread"
       payload: behavior === 'allow'
         ? { action: 'allow', updatedInput: body.updatedInput, ...(body.scope === 'session' ? { scope: 'session' } : {}) }
         : { action: 'deny', message: body.message || 'denied by user' },
       source: 'legacy_permission',
+      consent: body.consent,   // 'thread': the page answers for the user, who had said yes for the whole thread before
       contractRequest: false,
     });
     if (result.status === 503) return send(res, apiFailure('intervention.persist_failed', {}, 'could not record the decision on disk; nothing was applied, try again', 503));
@@ -2223,12 +2248,12 @@ async function agentRunActionCommand(input) {
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };
     }
-    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume' }) };
+    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume', by: o.by }) };
   }
   if (action === 'stop') {
     if (!live) return { status: 409, body: { ok: false, error: '工作流当前未运行' } };
     const wasStopping = live.stopRequested === true; // 对抗轮 P3(#8): 重复 stop 不重复计
-    live.stopRequested = true; live.paused = false; try { if (live.ctrl) live.ctrl.abort(); } catch {}
+    live.stopRequested = true; live.stopBy ||= o.by; live.paused = false; try { if (live.ctrl) live.ctrl.abort(); } catch {}
     const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
     if (!wasStopping) bumpRunIntervention(live.run, 'stop'); // 29c
     appendAgentRunEvent(live.run, { type: 'run_stop_requested' }); // 25.3
@@ -2242,10 +2267,10 @@ async function agentRunActionCommand(input) {
     if (o.retry) {
       if (o.cascade) return { status: 400, body: { ok: false, error: '换模型重试仅恢复受阻的后继节点。' } };
       const { engine, provider, model, taskAmend, expectedAttempt } = o.retry;
-      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt });
+      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt, by: o.by });
       return { status: body.ok ? 200 : body.reason === 'permission_denied' ? 403 : 409, body };
     }
-    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node' }) };
+    return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node', by: o.by }) };
   }
   // Directional node steering. Provider nodes consume at their next iteration boundary; Claude nodes consume
   // through the live stream-json stdin channel. Queued nodes keep the message until their model starts.
@@ -2343,7 +2368,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       const scoped = action === 'retry_node' && ['engine', 'provider', 'model', 'taskAmend', 'expectedAttempt'].some(field => Object.hasOwn(body, field));
       const controller = scoped ? new AbortController() : null;
       if (controller) res.once('close', () => controller.abort());
-      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
+      const cmd = await agentRunActionCommand({ sessionId, runId, action, by: 'you', nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
         ...(scoped ? { retry: body, signal: controller.signal } : {}) });
       if (cmd) return send(res, json(cmd.body, cmd.status));
     }
@@ -2364,6 +2389,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       });
       if (!run || run.sessionId !== sessionId) return send(res, json({ ok: false, error: 'agent run not found' }, 404));
       const applied = await applyAgentWorktree(run, nodeId).catch(e => ({ ok: false, error: String(e && (e.gitStderr || e.message) || e) }));
+      if (applied.ok) ActivityHooks.record('you', 'helper_work', { sessionId, did: 'merged' });
       return send(res, json(applied, applied.ok ? 200 : 409));
     }
     // 75b compatibility adapter: pool approval/rejection shares decideIntervention with the Mission contract.
@@ -2384,8 +2410,8 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
         if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
-        const message = result.body && result.body.error && result.body.error.message;
-        return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
+        // 原因带着码交给页面(intervention.<reason>),页面用自己的语言说;只给 message 时中文页面上出的是英文原话。
+        return send(res, json({ ok: false, error: result.body?.error || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }
       return send(res, json({
         ok: true,
@@ -2408,6 +2434,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       // The folders of the helpers go with the record. Changes in them that are not in the project are lost for good: say whose, and ask first.
       if (query.get('discard') !== '1') for (const { id, isolation } of own) if (isolation.v === 2 ? await SubWorkspaceHooks.holdsWork(isolation, true) : isolation.status === 'ready' && isolation.path) unmerged.push(String(id));
       if (unmerged.length) return send(res, apiFailure('agent_run.unmerged_changes', { helpers: unmerged.join(', ') }, 'These helpers have changes that are not in the project yet: ' + unmerged.join(', ') + '. Deleting the record deletes them, too.', 409));
+      if (query.get('discard') === '1') ActivityHooks.record('you', 'helper_work', { sessionId, did: 'discarded' });
       for (const node of own) await cleanupAgentWorktree(node.isolation);
       // Relay identities retain their original M3 receipt after history removal.
       // Removing both ordinary history rows must never make a used ID fresh.

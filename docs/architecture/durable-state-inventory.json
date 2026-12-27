@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 84,
+  "count": 88,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
-    "external-exemption": 10,
+    "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 32
+    "shared-lifecycle": 38
   },
   "entries": [
     {
@@ -293,30 +293,30 @@
     {
       "id": "kimi-mcp",
       "pattern": "~/.kimi-code/mcp.json",
-      "owner": "01-config.js",
+      "owner": "13bx-kimi-leftovers.js",
       "anchor": "'mcp.json'",
       "schema": "external object",
-      "writePrimitive": "atomicWriteJson after merge",
-      "corruption": "missing/blank file treated as empty; invalid JSON / non-object root / unreadable (EBUSY, EPERM) file is left untouched and the sync skipped (BOM stripped before parsing)",
-      "capacity": "managed IDs only",
+      "writePrimitive": "atomicWriteJson after a comparison entry by entry; a copy mcp.json.bak-ruyi-<time> is put beside it first",
+      "corruption": "missing, unreadable, invalid JSON or no object of servers: left untouched, none is made",
+      "capacity": "only entries that 3.3 or earlier put there and that still are this workbench program or say what it would write; what stood there before comes back",
       "cache": "none",
-      "recovery": "Kimi retains built-ins",
+      "recovery": "nothing is written into it any more (3.4); the list of what was written is looked at at every start",
       "lifecycle": "external-exemption",
-      "exemptionReason": "externally owned merge target; sidecar proves server ownership"
+      "exemptionReason": "externally owned; taken back, not merged"
     },
     {
       "id": "kimi-mcp-sidecar",
       "pattern": "<data>/kimi-mcp-sync.json",
-      "owner": "01-config.js",
+      "owner": "13bx-kimi-leftovers.js",
       "anchor": "'kimi-mcp-sync.json'",
-      "schema": "object / implicit v1",
+      "schema": "object / implicit v1 ({managedIds, previous} of 3.3 and earlier, place since 3.4)",
       "writePrimitive": "atomicWriteJson",
-      "corruption": "missing means no managed IDs; a read before a change that fails refuses the change (01 readForUpdate); damaged plaintext is copied to .corrupt first",
+      "corruption": "missing or empty means nothing is left to take back; a read before a change that fails refuses the change (01 readForUpdate); damaged plaintext is copied to .corrupt first; a list of another place or older than a restore proves nothing",
       "capacity": "one record",
       "cache": "none",
-      "recovery": "recreated on next sync",
+      "recovery": "emptied once the entries are taken back; 3.3 writes a new one and keeps place",
       "lifecycle": "shared-lifecycle",
-      "exemptionReason": "small shared-atomic ownership sidecar"
+      "exemptionReason": "small shared-atomic ownership sidecar; not in a backup"
     },
     {
       "id": "generated-mcp",
@@ -459,6 +459,20 @@
       "exemptionReason": "never written from sealed data; a chat that is deleted leaves it at once"
     },
     {
+      "id": "second-folders",
+      "pattern": "<data>/sessions/_second-folders-v1.json",
+      "owner": "03ab-second-folder.js",
+      "anchor": "_second-folders-v1.json",
+      "schema": "object / schema 1 ({threads:{<id>:{path, real, edit, at, earlier:[real]}}})",
+      "writePrimitive": "DurableJsonStore -> atomicWriteJson; one chain, the file read anew before each change",
+      "corruption": "damaged: kept as .corrupt, nobody has a second folder; unreadable just now: the change is refused",
+      "capacity": "5000 threads, 8 earlier folders each",
+      "cache": "write-through process cache",
+      "recovery": "none; a deleted thread takes its row along",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "beside the threads, so that a copy or an import cannot bring it along; 3.3 leaves the file alone"
+    },
+    {
       "id": "session-fulltext-state",
       "pattern": "<data>/sessions/_fulltext-index-v1/state.json",
       "owner": "13ap-session-fulltext-index.js",
@@ -599,34 +613,6 @@
       "exemptionReason": "compressed binary is not a JSON-file lifecycle"
     },
     {
-      "id": "kimi-session-index",
-      "pattern": "<kimi-home>/session_index.jsonl",
-      "owner": "05b-kimi-bridge.js",
-      "anchor": "'session_index.jsonl'",
-      "schema": "external JSONL",
-      "writePrimitive": "Kimi-owned append",
-      "corruption": "adapter skips invalid rows",
-      "capacity": "Kimi-owned",
-      "cache": "short-lived lookup",
-      "recovery": "Kimi rebuild",
-      "lifecycle": "external-exemption",
-      "exemptionReason": "read-only external engine state"
-    },
-    {
-      "id": "kimi-wire",
-      "pattern": "<kimi-session>/agents/*/wire.jsonl",
-      "owner": "05b-kimi-bridge.js",
-      "anchor": "'wire.jsonl'",
-      "schema": "external JSONL",
-      "writePrimitive": "Kimi-owned append",
-      "corruption": "adapter tolerates incomplete stream",
-      "capacity": "Kimi-owned",
-      "cache": "tail cursor",
-      "recovery": "Kimi session replay",
-      "lifecycle": "external-exemption",
-      "exemptionReason": "read-only external engine state"
-    },
-    {
       "id": "storage-trend",
       "pattern": "<data>/storage-trend.json",
       "owner": "06-provider-engine.js",
@@ -723,6 +709,20 @@
       "recovery": "legacy path may be reconstructed when that project is used; encrypted unreadable metadata is retained",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "shared atomic project metadata, not one record per memory"
+    },
+    {
+      "id": "memory-folder",
+      "pattern": "<data>/memory/project/<projectKey>/folder.json",
+      "owner": "06da-memory-folders.js",
+      "anchor": "'folder.json'",
+      "schema": "object / schema 1 (path, real, id{volume,file,born}, into, use, from, rest, renamed, name, virtual, auto, apart, quiet, late)",
+      "writePrimitive": "DurableJsonStore (strictRead, cache:false, quarantine:false) -> atomicWriteJson, one after another (withMemoryFolders)",
+      "corruption": "missing = the folder is its own project, as before 3.4; unreadable or another schema: no new project notes from this folder until the person chooses again (the bad file is then copied to .corrupt)",
+      "capacity": "one per project bucket",
+      "cache": "table in memory, read once per start",
+      "recovery": "the person joins the folder again",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "3.3 ignores the file and keeps it; notes follow `into` after a crash or a step back"
     },
     {
       "id": "memory-import-marker",
@@ -921,6 +921,20 @@
       "exemptionReason": "shared atomic domain state; builtin and project layers retain their owners"
     },
     {
+      "id": "component-tools",
+      "pattern": "<data>/component-tools.json",
+      "owner": "04n-component-tools.js",
+      "anchor": "'component-tools.json'",
+      "schema": "object / schema 1 ({lists: toolbox-<id> -> {key: SHA-256 of registration and program files, tools: name, description, inputSchema, role mark}}; no arguments, results or variables)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing, damaged or of another program: as if nothing had been kept, the turn begins without these tools",
+      "capacity": "20 components, 512 KiB each; a longer list is not kept",
+      "cache": "process cache",
+      "recovery": "written again at the next start of the component",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "lets the first turn offer the tools of a component that is still starting; left out of backups"
+    },
+    {
       "id": "context-calibration",
       "pattern": "<data>/context-calibration.json",
       "owner": "10-context-governance.js",
@@ -1039,10 +1053,52 @@
       "anchor": "STEWARD_CURSOR_FILE",
       "schema": "object / schema 1",
       "writePrimitive": "atomicWriteJson",
-      "corruption": "unreadable or wrong-schema cursor restarts from a cold baseline: sources are re-baselined instead of replayed, and the inbox-tail dedupe set prevents duplicates",
-      "capacity": "active sessions and runs only, capped at 500 sessions / 500 runs / 2000 pending ids / 500 sessionTurns entries per save (the caps apply to what is persisted; the in-memory cursor keeps every session still in the index up to 20000 so the poller does not re-read heads beyond the cap, and the file is rewritten only when its content changed, as compact JSON) (116-4 added sources.sessionTurns: sid -> {turnSeq, stamp}, a backward-compatible field — an older cursor without it simply makes every session first-sight)",
+      "corruption": "held by another program: the look fails and the next one reads it again, for as long as five looks take; after that, and with a damaged or wrong-schema cursor, it restarts from a cold baseline: sources are re-baselined instead of replayed, and the inbox-tail dedupe set prevents duplicates",
+      "capacity": "active sessions and runs only, capped at 500 sessions / 500 runs / 2000 pending ids / 500 sessionTurns entries per save (the caps apply to what is persisted; the in-memory cursor keeps every session still in the index up to 20000 so the poller does not re-read heads beyond the cap, and the file is rewritten only when its content changed, as compact JSON) (170-3 added the optional field start: the program start that wrote it, only once handled-v1.json is on disk; an older version drops it) (116-4 added sources.sessionTurns: sid -> {turnSeq, stamp}, a backward-compatible field — an older cursor without it simply makes every session first-sight)",
       "cache": "stewardRuntime holds the live cursor for this process",
       "recovery": "rebuild from the inbox tail plus a fresh source baseline",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
+    },
+    {
+      "id": "steward-handled",
+      "pattern": "<data>/steward/handled-v1.json",
+      "owner": "13m-steward-runner-base.js",
+      "anchor": "STEWARD_HANDLED_FILE",
+      "schema": "object / schema 1 ({start, at, upTo, done[]}: up to which inbox row the steward has dealt with everything, the later rows that are done too, and the program start that wrote it; numbers and times only)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing or damaged: the steward begins at the present position and replays nothing; the same when cursor-v1.json has no start field (an older version wrote it). Held by another program: nothing counts as handled, the next look reads it again",
+      "capacity": "one record, done at most 2000 numbers",
+      "cache": "13m stewardHandled; the store itself does not cache",
+      "recovery": "the next handled batch writes it anew; a replay after a restart is limited to 24 hours and 200 rows, hand-overs and questions first; an answer with a stamp in the conversation counts as handled too",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
+    },
+    {
+      "id": "steward-visit",
+      "pattern": "<data>/steward/visit-v1.json",
+      "owner": "13i1-steward-visits.js",
+      "anchor": "STEWARD_SEEN_FILE",
+      "schema": "object / schema 1 ({seenAt, startedAt, inboxSeq, away, alive, still[]}: when the person was last here, where the present visit begins, the absence before it, the last sign of life, and from when to when the steward stood still and why; times, numbers and reasons only, no words)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing, damaged, or cursor-v1.json without its start field (3.3 ran in between): the last words of the person to the steward count as the last time they were here, and no gap is claimed. Held by another program: read again at the next occasion, nothing is written over it until then",
+      "capacity": "one record; still[] 200 rows and 30 days",
+      "cache": "13i1 stewardSeen; the store itself does not cache",
+      "recovery": "written once a minute at most while the person is here and every five minutes while the steward runs; 3.3 does not know it",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
+    },
+    {
+      "id": "steward-agreements",
+      "pattern": "<data>/steward/agreements-v1.json",
+      "owner": "13o1-steward-agreements.js",
+      "anchor": "STEWARD_AGREEMENTS_FILE",
+      "schema": "object / schema 1 ({entries[]}: wishes and threads to be left alone in the person's own words, promises and open things of the steward, with the thread, the day until which it counts as local wall clock time, when it was said, and whether it still counts)",
+      "writePrimitive": "DurableJsonStore atomic write through a per-process read-modify-write chain",
+      "corruption": "missing: nothing was agreed. Damaged: a copy is kept, the list begins again with an entry that says so. Held by another program: threads count as held until it can be read, and a change is refused",
+      "capacity": "at most 20 entries / 2000 characters of the person and 12 / 1000 of the steward in force, 20 wishes that have run out, 40 ended ones",
+      "cache": "13o1 stewardAgreementStore, process cache; a failed write drops the cache",
+      "recovery": "an ended or removed entry stays as a mark so that the same sentence is not written back; 3.3 does not read the file and leaves it as it is",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small workbench-owned JSON on the shared atomic-write lifecycle"
     },

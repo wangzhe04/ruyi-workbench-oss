@@ -60,10 +60,10 @@ function ownerHooks(owners) {
     }
     // Text-only dispatch composition still needs the provider module's real registration cell.
     const postSource = constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n'
-      + functionBlock(read('04h-provider-http.js'), 'providerModelPostOnce');
+      + require('./lib/provider-send-source').sendSource();
     for (const mode of ['privacy-source', 'privacy-policy', 'final-source', 'final-pending', 'late-owner', 'own-write', 'normal']) {
       const { f } = await setup('wire_' + mode), hooks = ownerHooks(f.owners);
-      const post = vm.runInNewContext(postSource + '\nproviderModelPostOnce', {
+      const post = vm.runInNewContext(postSource + '\nproviderModelPostOnce', { require, Buffer,
         ModelDispatchContext: hooks.context,
         PrivacyGateway: { active: () => null, withPolicy: (sid, work) => work(), disclosurePolicyGuard: () => () => {}, assertPolicyAvailable() {},
           beforeModelRequest: async body => { if (mode.startsWith('privacy-')) mutate(f, mode.slice('privacy-'.length)); if (mode === 'late-owner') f.owners.delete('b'); return body; } },
@@ -82,7 +82,7 @@ function ownerHooks(owners) {
         'real provider final POST owner fence: ' + mode);
     }
     // Real CLI dispatch sub-slices; all side-effect adapters are counters only.
-    for (const [file, begin, end, declare] of [['05-claude-engine.js', 'let spawnFence = null, child; try {', '  const reg =', ''], ['05b-kimi-bridge.js', 'const spawnFence = executionOwner?.prepareDispatch', '    reg = {', 'let child;']]) {
+    for (const [file, begin, end, declare] of [['05-claude-engine.js', 'let spawnFence = null, child; try {', '  const reg =', '']]) {
       const source = read(file), start = source.indexOf(begin);
       const snippet = source.slice(start, source.indexOf(end, start));
       let count = 0, revision = 0;
@@ -100,20 +100,11 @@ function ownerHooks(owners) {
     const input = sliceBlock(claude, "  child.stdin.on('error', () => {});", '  const stderrDecodeStream =');
     const ThreadWorkspace = vm.runInNewContext(functionBlock(read('03aa-thread-workspace.js'), 'createThreadWorkspace') + '\ncreateThreadWorkspace({})');
     let stopped = 0, writes = 0, checks = 0;
-    await vm.runInNewContext('(async()=>{' + input + '})()', { ThreadWorkspace, workingDir:'C:/synthetic-r1', slashCommand:false,
+    await vm.runInNewContext('(async()=>{' + input + '})()', { groupView: null, folderNews: null,
       child: { stdin: { on() {}, write() { writes++; }, end() {} } }, spawnFence: { assert() { checks++; throw Error('late change'); } },
       SessionExecutionHooks: { assertDispatch: (owner, fence) => fence.assert() }, executionOwner: {}, session: { id: 'b' },
       interactive: true, adapter: {}, fullPrompt: '', buildUserEnvelope: text => ({ text }), logEvent() {}, stopSession: () => { stopped++; } });
     ok(checks === 1 && writes === 0 && stopped === 1, 'Claude late refusal sends no prompt and follows original child stop/exit path');
-    const kimi = read('05b-kimi-bridge.js'), promptStart = kimi.indexOf('const promptFence = executionOwner?.prepareDispatch');
-    const prompt = kimi.slice(promptStart, kimi.indexOf('      promptDelivered = true;', promptStart));
-    let rpcCalls = 0;
-    const owner = { sessionId: 'b', prepareDispatch: async () => ({ assert() { throw Error('late source change'); } }) };
-    const rpcResult = await attempt(() => vm.runInNewContext('(async()=>{' + prompt + '})()', {
-      ThreadWorkspace, workingDir:'C:/synthetic-r1', promptItem:{}, executionOwner: owner, session: { id: 'b' }, assertSessionExecutionOwner() {}, SessionExecutionHooks: ownerHooks(new Map([['b', owner]])), nativeSessionId: 'native', promptParts: [], prompt: '',
-      rpc: { request() { rpcCalls++; } },
-    }));
-    ok(rpcResult.error === 'late source change' && rpcCalls === 0, 'real Kimi session/prompt refuses at its final RPC boundary: ' + rpcResult.error);
     // Real config fence and bounded material guard with a synthetic filesystem.
     const configContext = { fs: { statSync: () => ({ dev: 1n, ino: 1n, size: 1n, mtimeNs: 1n, ctimeNs: 1n }) }, paths: { config: 'cfg' }, configReadGeneration: 1 };
     const configFence = vm.runInNewContext(functionBlock(read('01-config.js'), 'configReadFence') + '\nconfigReadFence', configContext);

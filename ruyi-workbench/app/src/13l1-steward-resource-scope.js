@@ -497,7 +497,7 @@ StewardHooks.planResources = async function planResources(args, config, pick, se
   }
   // 新线程会继承常驻技能。遇到冲突先说明，不能为了单次交办修改用户的全局设置。
   const resident = (config.residentSkills || []).find(item => !allowSkill(item.id || item)
-    && skills.some(row => row.available !== false && row.id === (item.id || item) && (!item.source || row.source === item.source)));
+    && skills.some(row => row.available !== false && row.id === (item.id || item) && (!item.source || row.source === item.source || row.shadows?.source === item.source)));
   if (resident) return { fail: stewardFail('invalid_request', '本次交办排除了常驻技能，请先在设置中停用该技能或调整交办要求', {
     reason: 'skill_scope_conflict', skill: resident.id || resident,
   }) };

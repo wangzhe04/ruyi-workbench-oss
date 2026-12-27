@@ -47,12 +47,16 @@ const PAYLOAD_FILES = [
   'app/public/js/api-error-i18n.js',
   'app/public/js/i18n.js',
   'app/public/js/icons.js',
+  'app/public/js/brand-mark.js',
   'app/public/js/turn-narrative.js',
   'app/public/js/chat-scroll.js',
   'app/public/js/turn-error.js',
   'app/public/js/composer-drafts.js',
   'app/public/js/words-in-flight.js',
   'app/public/js/thread-follow.js',
+  'app/public/js/memory-folder-line.js',
+  'app/public/js/second-folder.js',
+  'app/public/js/model-choice.js',
   'app/public/js/long-connections.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
@@ -67,6 +71,7 @@ const PAYLOAD_FILES = [
   'app/public/js/hyperlink-core.js',
   'app/public/js/hyperlink-files.js',
   'app/public/js/hyperlink-cards.js',
+  'app/public/js/hyperlink-findings.js',
   'app/public/js/hyperlink-motion.js',
   'app/public/js/hyperlink-look.js',
   'app/public/js/hyperlink-watch.js',
@@ -127,6 +132,8 @@ const PAYLOAD_FILES = [
   'app/public/js/agent-roles.js',
   'app/public/js/skills-memory.js',
   'app/public/js/provider-settings.js',
+  'app/public/js/provider-connection.js', // 3.4: how a service is connected (address as it is, parameters, headers, place of the key).
+  'app/public/js/desktop-hands.js', // 3.4: the line after the stop key; app.js and provider-settings.js import it.
   'app/public/js/data-backup-settings.js', // 3.2: backup, restore, moving the data back.
   'app/public/js/work-data-maintenance-gate.js', // 151 phase 1 U3: composer gate while work-data maintenance runs.
   'app/public/js/memory-check-badge.js', // 151 phase 1 U4: visible per-turn memory check summary.
@@ -135,6 +142,7 @@ const PAYLOAD_FILES = [
   'app/public/js/disclosure-source.js', // Shared DOM source capabilities and clipboard activation reservation.
   'app/public/js/mcp-consumers.js', // Explicit owner setup for independent authenticated MCP consumers.
   'app/public/js/component-rules.js', // What a component states about itself, in sentences for the settings page.
+  'app/public/js/component-words.js', // 3.4: the words, rules and read-only requests a component brings along.
   'app/public/js/privacy-failure.js', // Pure localized privacy refusal/receipt presentation.
   'app/public/js/privacy-export.js', // Host-prepared protected text copies and final download validation.
   // 134 波:模型目录统一件(agent-roles/navigation-controls/provider-settings/steward-chips/steward-settings
@@ -158,6 +166,7 @@ const PAYLOAD_FILES = [
   'app/public/js/run-state.js',
   'app/public/js/run-health.js',
   // 32 号文 §4（M2-a）：模态原语（2.0 动态模态 + 3.0 危险操作确认共用）搬成的叶子模块。
+  'app/public/js/motion-card.js',
   'app/public/js/modal.js',
   // 33 号文 §4（M3-a）：3.0 管家壳危险操作确认的统一件与文案键登记表（建在 modal.js 之上；
   // 看板／抽屉／盾牌菜单／设置页四处都在用）。漏登记即离线包白屏。
@@ -175,10 +184,12 @@ const PAYLOAD_FILES = [
   'app/public/js/thread-consent.js',
   'app/public/js/steward-ask-words.js',
   'app/public/js/direct-question.js', // 3.3:interaction-prompts.js、steward-drawer.js 静态 import 它(连接器自己要问用户的窗口)
+  'app/public/js/form-fields.js', // 3.5:interaction-prompts.js 静态 import 它(提问窗口里每一道题),漏发即提问/权限弹窗全挂
   'app/public/js/prompt-queue.js', // 135:interaction-prompts.js 静态 import 它,漏发即提问/权限弹窗全挂
   'app/public/js/presence-viewing.js', // 2026-10:interaction-prompts.js 静态 import 它(用户正看着的提问/权限,管家不插手),漏发即弹窗全挂
   'app/public/js/background-tray.js', // 135c:app.js 静态 import 它,漏发即整页白屏
   'app/public/js/attachment-tray.js', // W1-chat F13:app.js 静态 import 它(附件托盘/上传中占位),漏发即整页白屏
+  'app/public/js/picture-words.js', // 3.4: attachment-tray.js and steward-composer.js import it
   'app/public/js/protected-image-state.js', // M4: verified preview, explicit-region binding and operation ownership
   'app/public/js/image-region-editor.js', // M4: local pointer/keyboard mask editor
   'app/public/js/tool-runtime.js',
@@ -190,6 +201,8 @@ const PAYLOAD_FILES = [
   'app/public/js/shell-mode.js',
   'app/public/js/early.js', // 3.3: index.html loads it in <head>; without it clicks before the page listens are lost
   'app/public/js/page-start.js', // 3.3: app.js imports it
+  'app/public/js/thread-copies.js', // 3.5: session-experience.js imports it
+  'app/public/js/thread-opening.js', // 3.5: session-experience.js imports it
   'app/public/js/esc-stop.js', // 3.3: app.js imports it
   'app/public/js/settings-unsaved.js', // 3.3: navigation-controls.js imports it
   // 121-K4:应用外框的框架件(顶栏视角分段钮/齿轮菜单、左栏密度与 Ctrl+K、右栏抽屉开合)。
@@ -208,19 +221,28 @@ const PAYLOAD_FILES = [
   'app/public/js/onboarding-wizard.js', // 118a
   'app/public/js/help-viewer.js', // 118a-fix
   'app/public/js/health-i18n.js', // 118b
+  'app/public/js/activity-record.js', // 3.4: operations-observability.js imports it
   'app/public/js/turn-activity.js', // 112c
+  'app/public/js/folder-wait.js',
+  'app/public/js/own-copy.js',
   'app/public/js/help-menu.js', // 118d
   // 117a:管家壳(第三种壳模式)的模式与容器骨架;缺文件会让离线包在设置里选中管家后无法准入。
   'app/public/js/steward-shell.js',
   // 117b:管家 avatar 的纯投影 derivePresence()/presenceLabelKey();缺文件会让离线包的管家壳头像永远
   // 停在初始 data-state,状态文字也读不到 i18n 键。
   'app/public/js/steward-presence.js',
+  'app/public/js/steward-avatar.js',
+  'app/public/js/steward-figure.js',
   // 117c:管家对话区与递话。缺任一文件都会让 steward-shell.js 的 import 整条挂掉(ESM 静态依赖),
   // 管家壳连骨架都绑不上 —— 离线包必须收全这两件。
   'app/public/js/steward-conversation.js',
   'app/public/js/steward-delivery.js',
   'app/public/js/steward-decisions.js',
+  'app/public/js/steward-agreements.js',   // what was agreed with the steward, to see and to take off
   'app/public/js/steward-old-talks.js',   // the earlier talks with the steward, to read
+  'app/public/js/steward-retry-line.js',   // the line that says the model of the steward does not answer
+  'app/public/js/steward-away.js',   // while you were away, earlier talk, what the steward costs
+  'app/public/js/steward-quiet-line.js',   // one grey line for the rounds in which nothing happened
   'app/public/js/steward-composer.js',
   // 117d:线程抽屉与三处复用的快切 chip(steward-shell.js 静态 import 它们,缺任一都会整条挂掉)。
   'app/public/js/steward-drawer.js',
@@ -295,8 +317,6 @@ const PAYLOAD_FILES = [
   'tools/motion-studio.js',
   'WebView2Loader.dll',
   'resources/scripts/install-workbench.ps1',
-  'resources/kimi-acp-compat-register.mjs',
-  'resources/kimi-acp-compat-loader.mjs',
   'resources/native-file-read.py',
   'resources/native-video-read.py',
   'resources/media-runtime-dependencies.json',

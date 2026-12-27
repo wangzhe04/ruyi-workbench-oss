@@ -39,10 +39,10 @@ for (const n of names) {
   if (e && e.paths === null && !(typeof e.guardNote === 'string' && e.guardNote.trim())) l2Bad.push(n);
   if (e && e.paths !== null) {
     const src = e.handler.toString();
-    if (!/guardFileToolPath\(|guardDownloadDest\(/.test(src)) l3Bad.push(n);
+    if (!/guardFileToolPath\(|guardDownloadDest\(|openReadRoot\(/.test(src)) l3Bad.push(n);
   }
 }
-ok(names.length === 127, `L1 注册表 127 个工具(3.3 去掉机器人那一个;新增两个 HyperLink、两个动作工具和媒体生成，实得 ${names.length})`);
+ok(names.length === 128, `L1 注册表 128 个工具(170-6 加了「说好的事」;3.3 去掉机器人那一个;新增两个 HyperLink、两个动作工具和媒体生成，实得 ${names.length})`);
 ok(['threads_search', 'thread_read'].every(name => names.includes(name) && TIER[name] === 'read' && REG[name].paths === null),
   'L1c 两个新增跨线程工具真实入册且只读,沿用无文件路径的声明');
 const mediaDeclarations = [
@@ -58,6 +58,8 @@ ok(names.length === require(path.join(__dirname, '..', 'facts.json')).nativeTool
 ok(l1Bad.length === 0, 'L1 每条目 handler/paths 声明齐整' + (l1Bad.length ? ' → ' + l1Bad.join(',') : ''));
 ok(l2Bad.length === 0, 'L2 paths:null 条目全部带 guardNote(录在案豁免)' + (l2Bad.length ? ' → ' + l2Bad.join(',') : ''));
 ok(l3Bad.length === 0, 'L3 paths 非 null 条目 handler 内全部含 guard 调用' + (l3Bad.length ? ' → ' + l3Bad.join(',') : ''));
+// openReadRoot 是十个遍历类工具共用的开头:它自己得过读闸,上面那一格才算数。
+ok(/guardFileToolPath\(/.test(require('./lib/source-slice').functionBlock(fs.readFileSync(SERVER, 'utf8'), 'openReadRoot')), 'L3b openReadRoot 过 guardFileToolPath 读闸');
 
 // ── L4/L5: 表间一致性 ──
 const packNames = Object.keys(PACKS);

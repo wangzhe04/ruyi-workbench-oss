@@ -27,13 +27,14 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.3.0';
+const VERSION = '3.4.0';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 // Runtime execution admission/cancellation hooks; early declaration also serves session rewind.
 const SessionExecutionHooks = {};
 const ThreadRelayHooks = {};
+const ActivityHooks = {}; // 10c: the record of what was done. Every place that does something worth knowing tells it there
 const SharedResources = {}; // 06ga: one running program used by several agents in turn
 const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
 // A review ticket names one exact checkpoint and the bytes displayed for it.
@@ -60,6 +61,8 @@ const MediaImageHooks = {};
 const RuyiHyperLink = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const ComputerAwakeHooks = {}; // 3.4: 13bz (no automatic sleep while threads work) ← 13 start and end, 13ax closing
+const DocumentReadingHooks = {}; // 3.4: 13bs (documents read on in the background) ← 12 file_search, 13d opening a thread, 13/13ax start and end
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
 // Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
@@ -72,6 +75,7 @@ const desktopLifetimeBootstrap = (() => {
   return value;
 })();
 const DesktopLifetimeHooks = {};
+const DesktopHandsHooks = {}; // 3.4: 13by (the stop key of the desktop component) ← 04k each call, 10 each event, 12 keyboard_send_keys, 13 status and route
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
 // 127-114b(26 号文 §3/45 号文 §2 ②): ASR 转写入站专用上限 25 MB —— 早于上面的 128 MB 总闸判定
@@ -434,14 +438,14 @@ function exposeBundledPythonRuntime() {
 const BUNDLED_PYTHON_RUNTIME = exposeBundledPythonRuntime();
 
 // 随包 ripgrep(app/vendor-bin/rg.exe)对模型开的每一个子进程都可见 —— 与上面随包 Python 同一个模具:
-// 进程级 PATH 前置一次,Claude/Kimi CLI、原生 shell_start/powershell_run/script_run、Kimi ACP 终端、
+// 进程级 PATH 前置一次,Claude Code、原生 shell_start/powershell_run/script_run、
 // 子代理与 MCP stdio 子进程全部继承,不必在十几个 spawn 点各拼一遍 env。修前只有 file_search 快路径
 // 认得它,模型在终端里敲 rg 是 command not found。
 // 更糟的是修前 probeRg 找的是 appRoot()/vendor-bin —— appRoot() 是 server.js 的【上一级】(产品根),
 // 而 rg.exe 随仓/随包/随 overlay 都在 app/vendor-bin(与 staticBase() 的 app/public 同一个 app 目录),
 // 于是随包那份从来没被认出来过,体检上的「有 ripgrep」全靠用户自己 PATH 上碰巧有的 rg。
 // 只认这一个锚定目录 <外部根>/app/vendor-bin(源码运行时外部根就是 appRoot());它必须是真目录、
-// 不是符号链接/目录联接(同 05c 对 vendor-bin 的信任锚定口径)—— 工作区可控的路径绝不进 PATH。
+// 不是符号链接/目录联接—— 工作区可控的路径绝不进 PATH。
 // 不碰 USE_BUILTIN_RIPGREP:Claude Code 默认用它自带的 rg,这里只是让 Bash 里的裸 rg 找得到。
 // RUYI_PATH_BEFORE_VENDOR 留住前置之前的 PATH,probeRg 靠它区分「系统装的 rg」与「随包的 rg」。
 function ruyiVendorBinDir() {
@@ -545,11 +549,6 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['PS1 调用失败', 'overlay.tool_failed'],
   ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
   ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
-  ['未检测到 Kimi Code CLI', 'kimi.cli_missing'],
-  ['读取 Kimi Code 模型列表超时', 'kimi.models_unreadable'],
-  ['Kimi Code 返回了无法识别的模型列表', 'kimi.models_unreadable'],
-  ['Kimi 原生会话尚未建立', 'kimi.no_session'],
-  ['Kimi 原生会话尚未建立，暂无可压缩上下文', 'kimi.no_session'],
   ['Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型', 'claude.compact_native'],
 ]);
 
@@ -573,7 +572,7 @@ function json(data, status = 200, headers = {}) {
   return {
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-    body: JSON.stringify(normalizeApiErrorPayload(data), null, 2),
+    body: JSON.stringify(normalizeApiErrorPayload(data)),   // no indentation: a long thread is a third smaller, and nobody reads these bytes by eye
   };
 }
 
@@ -1004,6 +1003,19 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
 }
 
+// 一次小请求(起草、起名、修 JSON、核对)的费用行。端点没报用量就不记、不估;记账绝不影响调用它的那件事。
+function bookAuxUsage(provider, completion, note, sessionId, turnSeq, agentKey) {
+  try {
+    const u = completion && completion.usage;
+    if (!u) return;
+    const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0, outTok = Number(u.completion_tokens ?? u.output_tokens) || 0;
+    if (inTok <= 0 && outTok <= 0) return;
+    const cachedInTok = cachedInputTokensFromUsage(u), model = completion.model || provider.model || '';
+    const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
+    appendUsageLedger({ sessionId, engine: 'openai', provider: provider.id, model, inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq, kind: 'aux', note, agentKey });
+  } catch { /* 记账绝不可影响起草、核对与节点执行 */ }
+}
+
 function appendUsageLedger(entry) {
   try {
     const inTok = Math.max(0, Math.round(Number(entry.inTok) || 0));
@@ -1346,10 +1358,10 @@ async function usageMonthIncremental(file, entry, st) {
 async function refreshUsageLedgerCacheNow() {
   usageLedgerCache.stats.refreshes += 1;
   let files = [];
-  try { files = await fsp.readdir(paths.usage); } catch {
+  try { files = await fsp.readdir(paths.usage); } catch (error) {
     if (usageLedgerCache.months.size) usageNoteChange(true);
     usageLedgerCache.months.clear();
-    return [];
+    return error.code === 'ENOENT' ? [] : Object.assign([], { unread: [['9999-99', error]] });
   }
   const order = files.filter(f => /^\d{4}-\d{2}\.jsonl$/.test(f)).sort();   // 与 readUsageRows 同一次序
   const present = new Set(order);
@@ -1375,7 +1387,8 @@ async function refreshUsageLedgerCacheNow() {
         if (entry) usageNoteChange(true);
         else usageNoteChange(false, usageColsSessionIds(next.tail, 0, usageColsSessionIds(next.cols, 0, new Set())));
       }
-    } catch {   // 读不了的月份与修前一样当它不存在
+    } catch (error) {   // 读不了的月份与修前一样当它不存在;要如实说「读不出来」的读者(strict)从 unread 知道
+      if (error.code !== 'ENOENT') (order.unread ||= []).push([name, error]);
       if (usageLedgerCache.months.delete(name)) usageNoteChange(true);
     }
   }
@@ -1389,6 +1402,7 @@ function refreshUsageLedgerCache() {
 }
 // opts.sessionIds(可选,Set<string>):只遍历这些会话的行 —— 次序与全量遍历里筛出来的一样,聚合结果逐位相同;
 // 列里先比字典号,不命中的行连视图都不填(每轮对话后只刷那几条会话的用量时,30 万行的账只花几毫秒)。
+// opts.strict:要看的月份里有一份此刻读不了(正被别的程序占着)就抛,不当成空账 —— 170-9「管家花了多少」读不出来时不能说成 0。
 async function forEachUsageRow(lowerMs, fn, opts = {}) {
   const onlySessions = opts && opts.sessionIds instanceof Set ? opts.sessionIds : null;
   if (usageLedgerCacheDisabled()) {
@@ -1400,8 +1414,10 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
   }
   // 读账失败与修前 readUsageRows 同口径:当空账(不抛)。回调里抛的错照旧往外冒。
   let order = [];
-  try { order = await refreshUsageLedgerCache(); } catch { return; }
+  try { order = await refreshUsageLedgerCache(); } catch (error) { if (opts.strict) throw error; return; }
   const lowerKey = lowerMs > 0 ? new Date(lowerMs).toISOString().slice(0, 7) : '';
+  const unread = opts.strict && order.unread && order.unread.find(([name]) => name.slice(0, 7) >= lowerKey);
+  if (unread) throw unread[1];
   const dict = usageLedgerCache.dict;
   let wantIds = null;
   if (onlySessions) {
@@ -1661,7 +1677,7 @@ const CliBusinessHooks = {};
 // 其它 Agent CLI 的用户级目录。一律在【调用时】按 os.homedir() 与各家的覆盖变量解析(不缓存):测试把
 // USERPROFILE/HOME 指到临时家,这里立刻跟着走 —— 这就是「测试绝不碰真机家目录」的那一道闸。
 //   Claude Code:~/.claude 与 ~/.claude.json;Codex:$CODEX_HOME,缺省 ~/.codex;
-//   Kimi Code:$KIMI_CODE_HOME,缺省 ~/.kimi-code(与 syncMcpServersToKimi 同一口径);Gemini CLI:~/.gemini。
+//   Kimi Code:$KIMI_CODE_HOME,缺省 ~/.kimi-code(3.3 写它时用的同一口径);Gemini CLI:~/.gemini。
 function agentCliHomes() {
   const home = os.homedir();
   return {

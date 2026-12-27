@@ -83,6 +83,11 @@ writeSkill(USER_SKILLS_DIR, 'demo-skill', 'Demo User Version', 'USER_VERSION_MAR
 // project skill: .ruyi/skills/demo-skill (overrides the user demo-skill by id).
 writeSkill(path.join(CWD, '.ruyi', 'skills'), 'demo-skill', 'Demo Project Skill', PROJECT_DEMO_MARKER + ' a project-scoped skill', PROJECT_SKILL_BODY, { 'helper.md': 'HELPER FILE BODY' });
 
+// <project>/.claude/skills is read like .ruyi/skills; the same name in .ruyi/skills wins. HOME/.claude/skills stay personal.
+writeSkill(path.join(CWD, '.claude', 'skills'), 'demo-skill', 'Demo Claude Version', 'CLAUDE_DIR_VERSION must lose', 'claude dir demo body');
+writeSkill(path.join(CWD, '.claude', 'skills'), 'native-proj', 'Native Project Skill', 'NATIVE_DESC_MARKER from .claude/skills', 'NATIVE_PROJECT_BODY');
+writeSkill(path.join(HOME, '.claude', 'skills'), 'personal-one', 'Personal One', 'PERSONAL_MARKER', 'personal body');
+
 // ---- http helpers ---------------------------------------------------------------------------------------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function health(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
@@ -158,6 +163,10 @@ function stopFake() { return new Promise(resolve => { if (fake && fake.pid) { tr
     ok(byId.has('demo-skill') && byId.get('demo-skill').source === 'project', '(a) demo-skill resolved to source=project (override)');
     ok(byId.has('demo-skill') && /PROJECT_DEMO_MARKER/.test(byId.get('demo-skill').description) && !/USER_VERSION_MARKER/.test(byId.get('demo-skill').description), '(a) demo-skill carries the PROJECT description, not the USER one (override)');
     ok(skills.filter(s => s.id === 'demo-skill').length === 1, '(a) demo-skill appears exactly once (user version shadowed)');
+    ok(byId.get('native-proj')?.source === 'project' && byId.get('native-proj').dir.includes('.claude'), '(a3) a skill of <project>/.claude/skills is a project skill');
+    ok(!/CLAUDE_DIR_VERSION/.test(byId.get('demo-skill').description) && byId.get('demo-skill').dir.includes('.ruyi'), '(a3) the same name in .ruyi/skills wins over .claude/skills');
+    const atHome = await getJson(WB_PORT, '/api/skills?cwd=' + encodeURIComponent(HOME));
+    ok(atHome.skills.find(s => s.id === 'personal-one')?.source === 'claude-code', '(a3) with the home folder as the project, the personal skills stay personal');
     ok(kinds.has('command'), '(a) registry includes commands');
     // hunt2-mcp(a2):BOM / 块标量 / 链接目录。
     const bom = byId.get('bom-skill');
@@ -341,6 +350,24 @@ function stopFake() { return new Promise(resolve => { if (fake && fake.pid) { tr
     ok(sentPages.some(m => m.includes('nextOffset') && m.includes('20000')) && sentPages.some(m => m.includes('LAST_PAGE')),
       '(d2) the model receives the next offset and the last page through real tool projection');
     ok(!pages.some(e => e.type === 'stderr' && e.text?.includes('chosen-0')), '(d2) no missing-page warning after complete sequential reading');
+
+    // ---------- (a4) .claude/skills reaches the own engine; Claude Code reads that folder itself and is not given it twice ----------
+    await stopFake();
+    await startFake({});
+    const native = await mkSession();
+    await postJson(WB_PORT, '/api/session/skills', { sessionId: native.id, skills: ['native-proj', 'demo-skill'] });
+    clearCap();
+    await postStream(WB_PORT, { sessionId: native.id, message: 'own engine', cwd: CWD });
+    ok(promptOf(readCapBodies().find(b => Array.isArray(b.tools)) || {}).includes('NATIVE_PROJECT_BODY'), '(a4) the own engine gets the body of a selected .claude/skills skill');
+    await patchSessionRoute(WB_PORT, native.id, { engine: 'agent', agentCliType: 'claude', model: '' });
+    await sleep(200);
+    try { fs.rmSync(STDIN_CAP, { force: true }); } catch { /* ignore */ }
+    await postStream(WB_PORT, { sessionId: native.id, message: 'claude code', cwd: CWD });
+    for (let i = 0; i < 20 && !fs.existsSync(STDIN_CAP); i++) await sleep(100);
+    let nativeStdin = '';
+    try { nativeStdin = fs.readFileSync(STDIN_CAP, 'utf8'); } catch { /* left empty */ }
+    ok(nativeStdin.includes(PROJECT_SKILL_BODY) && !nativeStdin.includes('NATIVE_PROJECT_BODY') && !nativeStdin.includes('NATIVE_DESC_MARKER'),
+      '(a4) on Claude Code the .ruyi skill is handed over and the .claude/skills one is not');
 
     // ---------- (e) Claude engine: 用户 append 走 flag;技能索引改走 stdin <workbench-context>(第35波 P2) ----------
     await stopFake();

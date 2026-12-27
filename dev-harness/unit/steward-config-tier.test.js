@@ -116,8 +116,14 @@ const EXPECTED = {
   agentAutoWake: 'confirm',
   // 3.1:几个助手各用各的文件夹、做完自动合回项目 —— 改的是文件怎么写进用户的项目,由用户点头。
   agentSubWorkspacesV1: 'confirm',
+  // 3.4: whether files may be stored beside a running command. A command can write over them, so the person decides.
+  filesPastCommandsV1: 'confirm',
+  // 3.4: whether threads in one folder are told the names of the files that another one has changed. What one thread hears of another is the person's choice.
+  folderNewsV1: 'confirm',
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
+  // 170-11:有线程在跑时不让电脑自动睡 —— 费电,由用户按。
+  keepComputerAwake: 'confirm',
   // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的四个键撞密钥正则 ─────────────────────────────
   // W7:stewardManagedWorkspaces(如意自己为任务开的文件夹那张表)与 workspaces 同属围栏 —— 它进管家的
   // 已知工作区、cwd 校验与 steward_file_read 的可读根。管家能改它 = 能给自己登记一个可读可派的新目录。
@@ -125,11 +131,12 @@ const EXPECTED = {
   mediaGeneration: 'forbidden', // Only the user can enable paid media creation and select its recipients.
   stewardManagedWorkspaces: 'forbidden',
   configSchema: 'forbidden', configExplicitKeysV1: 'forbidden', credentialEncryptionV1: 'forbidden', workDataEncryptionV1: 'forbidden', privacyModeV1: 'forbidden', privacyTechnicalV1: 'forbidden', privacyRulesV1: 'forbidden', privacyPolicyRecoveryRequiredV1: 'forbidden', version: 'forbidden', lastUsedEngineRoute: 'forbidden',
-  claudePath: 'forbidden', kimiPath: 'forbidden', defaultWorkspace: 'forbidden', extraClaudeArgs: 'forbidden',
-  allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
+  claudePath: 'forbidden', defaultWorkspace: 'forbidden', extraClaudeArgs: 'forbidden',
+  allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', desktopStopKey: 'forbidden', desktopPauseOnPerson: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
   autonomyAutoResume: 'forbidden', modelsApiKey: 'forbidden', claudeAuthMode: 'forbidden', providers: 'forbidden',
   desktopMcp: 'forbidden', autoImportClaudeCodeMcp: 'forbidden', bridgeExternalToolsToProvider: 'forbidden', summarySingleShotMaxTokensV1: 'forbidden',
   budgetGuardTurnTokensV1: 'forbidden', autoCompactMaxTokens: 'forbidden', toolbox: 'forbidden', bridgedToolTiers: 'forbidden', toolAllowRules: 'forbidden',
+  trustSystemCertificates: 'forbidden', networkProxyMode: 'forbidden', networkProxyUrl: 'forbidden', networkProxyBypass: 'forbidden',
   capabilityProbeUrl: 'forbidden', residentSkills: 'forbidden', recentWorkspaces: 'forbidden', onboarding: 'forbidden',
   workspaces: 'forbidden', allowOutsideWorkspace: 'forbidden', stewardExemptDelegationV1: 'forbidden', stewardWorkspaceRoot: 'forbidden',
   stewardContextBudgetTokens: 'forbidden', agentRoleOverrides: 'forbidden', searchBackend: 'forbidden', appendSystemPrompt: 'forbidden',

@@ -54,7 +54,7 @@ Object.assign(SemanticRuntimeHooks,semanticRuntimeHostPorts);
 //   cooldown    可用性失败（缺文件、进程观测前退出、预热失败、超时、工作进程退出）—— 06hb 的冷却退避（30 s 起倍增、
 //               封顶 5 min）过了之后，【下一次用到语义检索的请求】才会再试（没有后台轮询），修好组件不必重启
 //   unavailable 契约违例等（06hb startingFailure，要重启或修复）、清理未完成
-// reason：assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
+// reason：runtime_missing（这台电脑缺微软 VC++ 运行库，另带 missing：缺哪几个文件；装上再打开如意就好）/ assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
 // 06hb 的 legacy 后端在 worker 回 ready ok:false 时不保留工作进程给的码（descriptor 只剩 failed），那一种只能报 cooldown。
 const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'semantic.invalid_pid', 'semantic.process_observer_unavailable',
   'semantic.warmup_unavailable', 'semantic.assets_unavailable', 'semantic.worker_exited', 'semantic.gemma2_profile_unavailable', 'semantic.startup_timeout',
@@ -63,7 +63,19 @@ const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'sema
 const SEMANTIC_STATUS_ASSETS_MISSING = new Set(['semantic.assets_unavailable', 'semantic.gemma2_profile_unavailable', 'ENOENT']);
 const SEMANTIC_STATUS_ASSETS_MISMATCH = new Set(['semantic.gemma2_lock_integrity', 'semantic.gemma2_profile_contract', 'semantic.provider_source_integrity']);
 const SEMANTIC_STATUS_LOADING = new Set(['cold', 'loading', 'warming', 'preparing', 'disabled', 'config-change', 'model-change', 'cancelled']);
-function semanticRuntimeStatusView(config, descriptor, env = process.env) {
+// The folder of onnxruntime.dll, read from the same lock that the worker is started with.
+function semanticRuntimeLibraryFolder() {
+  try {
+    const own = process.env.RUYI_SEMANTIC_GEMMA2_ROOT, base = externalRoot();
+    const lock = JSON.parse(fs.readFileSync(own ? path.join(own, 'asset-lock.json') : path.join(base, 'resources', 'gemma2', 'portable-lock.json'), 'utf8'));
+    const library = lock.runtimeInventory.find(entry => /(?:^|\/)win32\/x64\/onnxruntime\.dll$/i.test(entry.path));
+    return path.dirname(path.join(path.resolve(base, lock.runtimeRoot), 'node_modules', library.path));
+  } catch { return ''; }
+}
+// The page and `doctor --human` ask people to send the details of a check to whoever helps: without the home folder, like the log.
+function healthToHandOn(health) { return Array.isArray(health) ? health.map(item => ({ ...item, detail: withoutHomePath(item.detail) })) : health; }
+function missingVcRuntime() { return process.platform === 'win32' ? VcRuntime.missing(semanticRuntimeLibraryFolder()) : []; }
+function semanticRuntimeStatusView(config, descriptor, env = process.env, missingRuntime = missingVcRuntime) {
   if ((env && env.RUYI_DISABLE_SEMANTIC === '1') || !config || config.semanticRetrievalV1 === false) return { state: 'off' };
   const d = descriptor && typeof descriptor === 'object' ? descriptor : {};
   const code = typeof d.diagnosticCode === 'string' ? d.diagnosticCode : '';
@@ -71,7 +83,11 @@ function semanticRuntimeStatusView(config, descriptor, env = process.env) {
   const withReason = state => (reason ? { state, reason } : { state });
   if (d.available === true && d.state === 'ready') return { state: 'ready' };
   if (SEMANTIC_STATUS_LOADING.has(d.state)) return { state: 'loading' };
-  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') return withReason(!code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable');
+  // Without the Visual C++ runtime the worker ends while it loads onnxruntime.dll and cannot say why. Looked at only after a failure.
+  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') {
+    const state = !code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable', missing = reason ? [] : missingRuntime();
+    return missing.length ? { state, reason: 'runtime_missing', missing } : withReason(state);
+  }
   return withReason('unavailable');
 }
 function semanticRuntimeStatusNow(config) {
@@ -201,6 +217,9 @@ async function consumeStartError() {
   };
 }
 
+// The thread whose skill library a page shows (?sessionId=), or null.
+const queryThread = req => { const id = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId') || ''); return id ? readSessionRouteHead(id).catch(() => null) : null; };
+
 // 两个入口都锁定注册表解析出的来源，绝不信任来参的 source。
 function sessionSkillRecords(registry, skills) {
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
@@ -216,6 +235,30 @@ function sessionSkillRecords(registry, skills) {
   return cleaned;
 }
 
+// Which folder a request about notes means. The one it names, if the person listed it or the named thread works there: until 3.4 only
+// the listed ones counted, so a thread under ~/Ruyi could not save a project note, and its page showed the notes of the default folder.
+// projectKey: the project whose list the page was showing when somebody changed a note in it. moved: this folder uses another one by now,
+// where the same id can be another note.
+async function memoryRequestFolder({ cwd, sessionId, projectKey } = {}) {
+  const config = await readConfig(), folder = normalizeCwd(cwd || config.defaultWorkspace, config.defaultWorkspace), sid = sessionId ? safeSessionId(String(sessionId)) : '';
+  const head = sid ? await readSessionRouteHead(sid).catch(() => null) : null;
+  if (projectKey) await settleMemoryFolder(folder);
+  return { cwd: folder, moved: !!projectKey && projectKey !== memoryProjectKey(folder), allowed: pathWithinAnyRoot(path.resolve(folder), fileAllowedRoots(head && head.id === sid ? { id: sid, cwd: head.cwd } : null, config)) };
+}
+const memoryFolderMoved = () => apiFailure('memory.folder_moved', {}, 'this folder uses the notes of another project by now; look at the list again', 409);
+// What a thread keeps about a note that the page names: the note it is now, and which project it means.
+function memorySelectionEntry(raw, folderKey) {
+  const scope = raw && raw.scope === 'global' ? 'global' : 'project', id = String((raw && raw.id) || '').trim();
+  if (scope === 'global') return { id, scope };
+  const now = memoryIdsSince(id, MEMORY_KEY_RE.test(String(raw && raw.projectKey || '')) ? raw.projectKey : '').at(-1);
+  return { id: now, scope, projectKey: memorySelectionKey(now, folderKey) };
+}
+// For reading: a folder that is not allowed quietly becomes the default one, as before.
+async function memoryReadFolder(query, config) {
+  const { cwd, allowed } = await memoryRequestFolder({ cwd: query.get('cwd'), sessionId: query.get('sessionId') });
+  return allowed ? cwd : normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
+}
+
 // 第 116 波 116-2e:POST /api/session/skills 的核心,零行为抽出为 setSessionSkillsCore。
 // 为什么抽:`steward_skill_toggle`(§3.5「内容管理」行)必须与路由【共用同一段判据】—— 校验 id 在
 // 注册表里存在且 kind==='skill'、去重、截 8、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
@@ -229,7 +272,7 @@ async function setSessionSkillsCore(sessionId, skills) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
   const unreadable = new Set();
-  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable, secondFolderOf(session, config)).catch(error => {
     throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
       : Object.assign(new Error('技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
   });
@@ -317,6 +360,13 @@ async function openTurn(res, open) {
   }
 }
 
+// What a person sees first does not need the paths of the command line programs: the list, a thread, the state of the program.
+// These readings do not wait for `claude --version` and `kimi --version` (0.8 to 4.7 s after a start); everything else does.
+const SEEN_FIRST = new Set(['/api/status', '/api/sessions', '/api/missions']);   // the column on the left is drawn from /api/missions
+function serveApi(req, res, pathname) {
+  const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
+  return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -383,7 +433,7 @@ async function handleApi(req, res, pathname) {
     // 健康项报 preparing、desktopMcp 报 probing、mcpConfigPath 只回路径;前端见 probing 自己有界跟进。
     // 修前这里三处 await 预热:Full 包首个 /api/status 实测 8.7–8.9 s,整个界面跟着等内嵌 Python 导入 FastMCP。
     const desktopPending = desktopMcpDetectionPending(config);
-    const { health, manifest } = await computeHealth(config, { desktopPending });
+    const { health, manifest, agentCliSearching } = await computeHealth(config, { desktopPending, waitForCli: false });
     return send(res, json({
       ok: true,
       app: APP_NAME,
@@ -395,18 +445,16 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(),
+      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
-      semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
-
+      network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
       ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
       detectedClaudePath: detectClaudePath(),
-      detectedKimiPath: detectKimiPath(),
-      agentCliDrivers: Object.values(AGENT_CLI_TYPES).map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
+      agentCliDrivers: offeredAgentClis().map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
       mcpConfigPath: mcpConfigFilePath(),
       // v0.7d: desktop MCP discovery status for the settings UI. `detected` is the autodetect result
       // (null when not found); `resolved` is what would actually be launched (honors explicit overrides).
@@ -425,11 +473,11 @@ async function handleApi(req, res, pathname) {
           resolved: resolved ? { command: resolved.command, args: resolved.args, cwd: resolved.cwd || '', pythonSource: resolved.pythonSource || '' } : null,
         };
       })(),
-      health,
+      health: healthToHandOn(health),
       manifest,
       // 118c: 一次性启动提示(上次启动失败的人话 / 本次改用了哪个端口)。纯进程内常量,恒定形状,
       // 两个位都可能为 null。前端顶部条消费,详见 START_NOTICE 处的口径说明。
-      startNotice: START_NOTICE,
+      startNotice: START_NOTICE, desktopHands: DesktopHandsHooks.status ? DesktopHandsHooks.status() : null,   // 13by: stopped with the key?
       // v0.8-S1: vendored-binary capability probe (additive). S6's capability matrix will formally own
       // this; the `rg` field is established here so file_search's fast-path status is observable now.
       // 145-W3:异步探测＋进程级缓存(修前 hasRg() 冷缓存在请求路径上 spawnSync rg --version);rgSource 加法字段。
@@ -515,8 +563,8 @@ async function handleApi(req, res, pathname) {
   // 「用一个专用文件夹」:建(已有就复用)「文档\如意工作区」(没有「文档」就放在用户目录下)并回它的路径。
   // 只建这一个固定名字的目录,不收任何路径参数;设成默认工作区仍走前端既有的 setWorkspace(带护栏)。
   if (req.method === 'POST' && pathname === '/api/workspace/dedicated') {
-    const docs = path.join(os.homedir(), 'Documents');
-    const dir = path.join(fs.existsSync(docs) ? docs : os.homedir(), '如意工作区');
+    // 「文档」在哪由 Windows 说了算(OneDrive、公司策略都会挪走它);问不到才用家目录下的 Documents。
+    const dir = path.join(await UserFolders.documents(), '如意工作区');
     try { await fsp.mkdir(dir, { recursive: true }); } catch (e) { return send(res, json({ ok: false, error: String(e && e.message || e) }, 500)); }
     return send(res, json({ ok: true, path: dir }));
   }
@@ -587,7 +635,7 @@ async function handleApi(req, res, pathname) {
     if (hasFirstProviderIntent) delete body.selectFirstChatProvider;
     let next = null;
     try {
-      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
+      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider, by: 'you' }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
     } catch (error) {
       // 116-3 B1:切全局默认权限到「全自动」缺 confirm:true -> 409,错误码与 13d 的线程级 PATCH 同一个。
       if (error && error.code === 'permission.confirm_required') {
@@ -600,12 +648,13 @@ async function handleApi(req, res, pathname) {
         return send(res, apiFailure('config.masked_secret_vector_changed',
           { conflicts: Array.isArray(error.conflicts) ? error.conflicts : [] }, String(error.message || ''), 409));
       }
+      if (error && error.code === 'provider.connection_invalid') return send(res, apiFailure(error.code, error.params, String(error.message || ''), 400));
       throw error;
     }
     // 设置页停用／启用了某个 toolbox 组件(或动了总开关)→ 对账一次:该停的停、该起的起、自动生成的服务商条目跟上。
     // 只在这次补丁确实带了 toolbox 键时才做 —— 平常的保存不该顺手去探一圈端口。不 await:保存的回包不等进程起来。
     if (body && typeof body === 'object' && Object.prototype.hasOwnProperty.call(body, 'toolbox') && typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
+    await OutboundNetworkHooks.apply(next); return send(res, json({ ok: true, config: maskProviders(next) })); // F2: masked response
   }
   if (req.method === 'GET' && pathname === '/api/agent-roles') {
     const config = await readConfig();
@@ -641,7 +690,7 @@ async function handleApi(req, res, pathname) {
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。
-    const saved = await mutateConfig(async (config) => { config.agentRoleOverrides = roles; });
+    const saved = await mutateConfig(async (config) => { config.agentRoleOverrides = roles; }, { by: 'you' });
     return send(res, json({ ok: true, scope, roles: saved.config.agentRoleOverrides }));
   }
   if (req.method === 'GET' && pathname === '/api/agent-workflows') {
@@ -673,79 +722,8 @@ async function handleApi(req, res, pathname) {
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }
     return send(res, json({ ok: await deleteAgentWorkflow(scope, cwd, id), id, scope }));
   }
-  if (req.method === 'POST' && pathname === '/api/provider/test') {
-    // Test a provider's base URL + key by listing its models. Body: { provider } (saved or draft) or a bare provider.
-    const body = await readJsonBody(req);
-    let rawProvider = (body && body.provider) || body;
-    // F2 (安全): the UI may send back a masked apiKey (`••••…`) from GET /api/status — restore the real
-    // key from the same-id provider in config before firing the test, else the test would use the mask.
-    if (rawProvider && typeof rawProvider === 'object') {
-      const cfg = await readConfig();
-      // 107-S2(M5):这条路会拿还原后的 key 真的往 baseUrl 发一次请求 —— 「改了地址 + 回传掩码」在这里
-      // 不是「写错一份配置」而是【当场把真密钥送出去】。所以先过同一道闸,命中就【不发请求】直接回错,
-      // 错误形状沿用本路由既有的 {ok:false,error,errorClass} (前端 errorMessageOf/ERROR_CLASSES 已认它),
-      // 另带一个稳定 code 供按码分支。
-      const conflicts = maskedSecretConflicts({ providers: [rawProvider] }, cfg);
-      if (conflicts.length) {
-        return send(res, json({
-          ok: false, code: 'config.masked_secret_vector_changed', errorClass: 'provider_misconfigured',
-          error: maskedSecretConflictMessage(conflicts), models: [],
-        }));
-      }
-      rawProvider = unmaskProviders([rawProvider], cfg.providers)[0];
-    }
-    const sp = sanitizeProvider(rawProvider);
-    if (!sp) return send(res, json({ ok: false, error: 'invalid provider (need at least an id + baseUrl)' }));
-    // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
-    // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-    let probe = await fetchOpenAiModels(sp, 6000);
-    const modelsMissing = (!probe.ok && (probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
-    const apiStyle = normalizeProviderApiStyle(sp.apiStyle);
-    const model = String(sp.model || (modelsMissing && sp.models && sp.models[0] && sp.models[0].id) || '').trim();
-    if (modelsMissing && !model) {
-      return send(res, json({ ok: false, code: 'provider.test_needs_model', errorClass: 'provider_misconfigured', apiStyle, models: [],
-        error: '这个端点不提供模型清单:请先填写模型名再测试' }));
-    }
-    // 只做语音识别的模型没有对话接口,拿它发补全必然 404:清单拿到了就是通了;清单也拿不到时按清单那一次的报错说。
-    const caps = (sp.models || []).find(m => m && m.id === model)?.caps;
-    const speech = Array.isArray(caps) && caps.length > 0 && caps.every(cap => cap === 'asr' || cap === 'asr-stream');
-    if (speech && probe.ok) return send(res, json({ ok: true, models: probe.models || [], model, apiStyle }));
-    if (!speech && (modelsMissing || (probe.ok && model))) {
-      const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
-      const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle }));
-      // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
-      if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
-      // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
-      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
-      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...sp, apiStyle: style }, model, 8000)));
-      const workingApiStyle = others.find((style, i) => answers[i].ok);
-      if (workingApiStyle) {
-        return send(res, json({ ok: false, code: 'provider.test_wrong_protocol', errorClass: 'provider_misconfigured', apiStyle, workingApiStyle, model, models: listed.models,
-          error: '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议' }));
-      }
-      probe = { ok: false, error: reach.error, models: listed.models, probe: 'completion', model };
-    }
-    // 审计 P2: 测试连接把裸 'HTTP 401' 直接回吐给用户 —— 首跑最高频故障(密钥错/无权限)却无人话、无下一步。常见状态映射成
-    // 稳定 code(前端按 code 取本地化文案,并按协议给 Base URL 的写法提示)+ errorClass;error 仍是中文兜底句,detail 是原始报文。
-    if (!probe.ok && probe.error) {
-      const e = String(probe.error);
-      // 先按字面抹掉本次请求带出去的 key / 自定义头的值(服务商常把它们回显在报文里,模式表认不全),再过模式表。
-      const detail = redact(providerScrubSecrets(e, sp)).slice(0, 300);
-      if (providerOutOfCredit(e)) Object.assign(probe, { code: 'provider.test_no_credit', errorClass: 'provider_no_credit', error: '账户余额不足或额度用尽(' + detail + '):请充值或提高额度' });
-      else if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) Object.assign(probe, { code: 'provider.test_unauthorized', errorClass: 'provider_misconfigured', error: '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限' });
-      // 补全试探的 404 若正文点名了模型(Anthropic 官方 / OpenAI / vLLM 对未知模型都回 404)是「模型名」的问题,不是地址;
-      // 裸 404(地址 / 路径错)正文里没有独立的 model 一词。model 后面接 _ 的(model_not_found)照算,models / remodel 不算。
-      else if (probe.probe === 'completion' && /\bHTTP 404\b/.test(e) && /(?<![a-z])model(?![a-z])/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
-      else if (/\bHTTP 404\b/i.test(e)) Object.assign(probe, { code: 'provider.test_not_found', errorClass: 'provider_misconfigured', error: '端点地址可能不对(' + detail + '):检查 Base URL' });
-      else if (probe.probe === 'completion' && /\bHTTP 4\d\d\b/.test(e) && /model/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
-      else if (/timeout|fetch failed|ECONN|ENOTFOUND|EAI_AGAIN/i.test(e)) Object.assign(probe, { code: 'provider.test_unreachable', errorClass: 'network_down', error: '连不上端点(' + detail + '):检查网络与 Base URL,内网端点确认可达' });
-      else Object.assign(probe, { code: 'provider.test_failed', error: detail });
-      probe.detail = detail;
-      probe.apiStyle = apiStyle;
-    }
-    return send(res, json(probe));
-  }
+  // POST /api/provider/test, /api/provider/address(13bv,延迟绑定); /api/desktop-hands/resume(13by)
+  if (typeof ProviderCheckHooks.handleApiRoutes === 'function' && await ProviderCheckHooks.handleApiRoutes(req, res, pathname) || DesktopHandsHooks.handleApiRoutes && await DesktopHandsHooks.handleApiRoutes(req, res, pathname)) return;
   // EC-D Wave 65: session CRUD routes live in 13d-core-domain-routes.js.
   await handleSessionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   // 第70波(EC-E):/api/missions 聚合只读投影,同在 13d。
@@ -764,7 +742,7 @@ async function handleApi(req, res, pathname) {
       const resolved = normalizeCwd(cwdQ, config.defaultWorkspace);
       if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved;
     }
-    const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+    const registry = await loadSkillRegistry(cwd, config, undefined, false, null, secondFolderOf(await queryThread(req), config)).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const skills = registry.map(e => ({
       id: e.id, name: e.name, description: e.description, detail: e.detail || '', kind: e.kind, type: e.kind,
       source: e.source, insert: e.insert, dir: e.dir, requires: e.requires,
@@ -786,7 +764,7 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const result = await setSessionSkillsCore(String(body && body.sessionId || ''), body && body.skills);
     if (!result.ok && result.status === 409) return send(res, apiFailure(result.error, {}, '这条会话在写入期间被撤回过,这次改动没有落盘,请重试', 409));
-    if (!result.ok) return send(res, json({ ok: false, error: result.error }, 404));
+    if (!result.ok) return send(res, json({ ok: false, error: result.error }, 404)); ActivityHooks.record('you', 'thread_skills', { sessionId: body.sessionId });
     return send(res, json({ ok: true, skills: result.skills }));
   }
   // v2.5: 删除用户技能。DELETE /api/skills {id, confirm}。「不要太简单」的摩擦:confirm 必须等于 id
@@ -809,7 +787,7 @@ async function handleApi(req, res, pathname) {
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
     try { await fsp.rm(actual, { recursive: true, force: true }); }
     catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) })); }
-    logEvent({ kind: 'skill_delete', id });
+    logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
   // ── v2 跨会话记忆(团队模式 v2 Phase 3, 设计稿 C) ─────────────────────────────────────────────
@@ -839,12 +817,10 @@ async function handleApi(req, res, pathname) {
       const excluded = [];
       const excludedSeen = new Set();
       for (const raw of (Array.isArray(body.memoryExclusions) ? body.memoryExclusions : [])) {
-        const id = String((raw && raw.id) || '').trim();
-        const scope = raw && raw.scope === 'global' ? 'global' : 'project';
-        const key = scope + ':' + id;
+        const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
         if (!known.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
-        excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
+        excluded.push(entry);
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
       }
       if (await writeMemoryFields({ memories: [], memoriesExplicit: false, memoryExclusions: excluded })) return;
@@ -853,13 +829,11 @@ async function handleApi(req, res, pathname) {
     const cleaned = [];
     const seen = new Set();
     for (const raw of (Array.isArray(body && body.memories) ? body.memories : [])) {
-      const id = String((raw && raw.id) || '').trim();
-      const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
-      const key = scope + ':' + id;
+      const entry = memorySelectionEntry(raw, projKey), key = entry.scope + ':' + entry.id;
       if (!known.has(key) || seen.has(key)) continue; // 只收记忆库里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
-      cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
+      cleaned.push(entry);
       if (cleaned.length >= memoryFixedSelectionMax(config)) break;
     }
     // memoriesExplicit:true = 用户显式设置过 → 关闭默认自动启用
@@ -872,16 +846,16 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/memory') {
     if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
     const config = await readConfig();
-    const cwdQ = new URL(req.url, 'http://x').searchParams.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(new URL(req.url, 'http://x').searchParams, config);
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const coreState = await resolveCoreMemoryState(cwd, registry, config).catch(() => ({ all: registry, active: [], standby: [], expired: [], stats: { total: registry.length, coreRequested: 0, active: 0, standby: 0, expired: 0, reviewDue: 0, charsUsed: 0, charLimit: coreMemoryCharBudget(config), itemLimit: coreMemoryMaxItems(config) } }));
-    const projectKey = projectKeyForCwd(cwd);
+    const projectKey = memoryProjectKey(cwd);
     const otherProjects = await listMemoryProjectGroups(projectKey).catch(() => []);
+    // A thread keeps the key of its folder; with joined folders several keys mean this project.
+    const projectKeys = [...new Set([projectKeyForCwd(cwd), ...memoryProjectFolders(projectKey), projectKey])];
     // limits:前端文案/上限读这里,不再各写一份死数(设置页可调:每回合相关记忆条数、会话固定选择上限)。
     const limits = { relevanceMax: memoryRelevanceMax(config), fixedSelectionMax: memoryFixedSelectionMax(config), coreItemMax: coreMemoryMaxItems(config), coreCharBudget: coreMemoryCharBudget(config) };
-    return send(res, json({ ok: true, memories: coreState.all, core: coreState.stats, limits, projectKey, cwd, otherProjects }));
+    return send(res, json({ ok: true, memories: coreState.all, core: coreState.stats, limits, projectKey, ...(projectKeys.length > 1 ? { projectKeys } : {}), cwd, otherProjects }));
   }
   // GET /api/memory/item?id=&scope=&cwd= —— 读单条记忆全文(编辑回填)。返回文件正文 → 只读内容型 GET,须 tokenOk
   // 自校验(同 /api/memory 与 /api/file/preview 的 DNS-rebinding 加固模式)。
@@ -890,9 +864,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const sp = new URL(req.url, 'http://x').searchParams;
     const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwdQ = sp.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(sp, config);
     const item = await readMemoryItem(String(sp.get('id') || ''), scope, cwd);
     return send(res, json(item, item.ok ? 200 : 404));
   }
@@ -919,9 +891,8 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (!pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const r = await applyMemoryRelationProposal(sessionId, String(body && body.proposalId || ''), cwd, { accept: body && body.accept, overrides: body && body.overrides });
     // 批量卡里有条目写盘失败(r.failed)是服务端故障,不是「候选不存在」:回 500,卡片留着让用户重试。
     // 带 errorCode 的失败(修订建议已过期等)走 apiFailure 稳定码,前端按码本地化。
@@ -937,9 +908,8 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/migrate {id, fromKey, cwd} —— 迁移一条项目记忆到当前 cwd 的项目组。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/migrate') {   // 对抗轮 P3: 放行删除约定穿透
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (!pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
     return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
@@ -948,10 +918,10 @@ async function handleApi(req, res, pathname) {
   // LRU 只据这些元数据调整核心席位，不会在此路由删除或替换任何记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/metadata') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
-    if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
     const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
     return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
@@ -959,13 +929,13 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
     const memIn = (body && body.memory) || {};
     // 围栏:saveMemory 把【任何】非 global 的 scope(含缺省、拼错)都当 project 落进 cwd 的项目组,所以这里也一律按「非 global」校验
     // (修前只拦 === 'project',缺省 scope 能绕过去,在围栏外的 cwd 下建出项目目录)。换作用域时旧作用域是 project 也要校验。
     const moveFrom = body && (body.moveFromScope === 'global' || body.moveFromScope === 'project') ? body.moveFromScope : '';
-    if ((memIn.scope !== 'global' || moveFrom === 'project') && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if ((memIn.scope !== 'global' || moveFrom === 'project') && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    if (moved && (moveFrom || memIn.scope) !== 'global') return send(res, memoryFolderMoved());   // a new note too: its window names the project it was opened for
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
@@ -976,6 +946,8 @@ async function handleApi(req, res, pathname) {
     const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd) : await saveMemory(memIn, cwd);
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
+  // 3.4: which project a folder belongs to (13bu). Before the wildcards /api/memory/<id>.
+  if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // R4 Local Memory Graph(设计稿 15-r4-memory-graph.md)。relations 路由须在通配 /api/memory/<id>(下文 DELETE)之前,
   // 否则 path.basename('/api/memory/relations/rel-x')='rel-x' 会误删记忆。模型只 propose;confirm/delete 仅用户。
   // GET /api/memory/relations?cwd=&scope=&includePending= -- 列边(默认仅 confirmed;includePending=true 含 pending)。
@@ -984,9 +956,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const sp = new URL(req.url, 'http://x').searchParams;
     const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwdQ = sp.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(sp, config);
     const r = await listMemoryRelations(cwd, scope, { includePending: sp.get('includePending') === 'true' });
     return send(res, json(r));
   }
@@ -997,9 +967,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const sp = new URL(req.url, 'http://x').searchParams;
     const scope = sp.get('scope') === 'global' ? 'global' : 'project';
-    const cwdQ = sp.get('cwd') || '';
-    let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
-    if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
+    const cwd = await memoryReadFolder(sp, config);
     const r = await analyzeMemoryMaintenance(cwd, scope, { staleDays: sp.get('staleDays') });
     try { logEvent({ kind: 'memory_maintenance_scan', scope, clusters: r.stats.clusters, suggestions: r.stats.expirySuggestions }); } catch { /* 审计失败不阻断只读分析 */ }
     return send(res, json(r));
@@ -1007,17 +975,15 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/relations/propose {type,from,to,scope?,evidenceRef?,sourceRunId?,note?,cwd} -- 提议(confirmed:false)。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/relations/propose') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (body && body.scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed } = await memoryRequestFolder(body);
+    if (body && body.scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
     const r = await proposeMemoryRelation(body || {}, cwd);
     return send(res, json(r, r.ok ? 200 : 400));
   }
   // POST /api/memory/relations/confirm {id,cwd} -- 确认(confirmed:true,仅用户)。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/relations/confirm') {
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd } = await memoryRequestFolder(body);
     const r = await confirmMemoryRelation(String(body && body.id || ''), cwd);
     return send(res, json(r, r.ok ? 200 : 404));
   }
@@ -1025,8 +991,7 @@ async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/memory/relations/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
     const id = path.basename(pathname); // guards traversal(relations/ 前缀已匹配,id 须过 SKILL_ID_RE)
     const body = await readJsonBody(req);
-    const config = await readConfig();
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
+    const { cwd } = await memoryRequestFolder(body);
     const r = await deleteMemoryRelation(id, cwd);
     return send(res, json(r, r.ok ? 200 : 404));
   }
@@ -1034,10 +999,10 @@ async function handleApi(req, res, pathname) {
   if (pathname.startsWith('/api/memory/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
     const id = path.basename(pathname); // guards traversal
     const body = await readJsonBody(req);
-    const config = await readConfig();
     const scope = body && body.scope === 'global' ? 'global' : 'project';
-    const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
-    if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
+    if (scope === 'project' && !allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // 对抗轮 P3: 与保存分支同款 root 校验
+    if (scope === 'project' && moved) return send(res, memoryFolderMoved());
     const r = await deleteMemory(id, scope, cwd);
     return send(res, json(r, r.ok ? 200 : (r.unlinkFailed ? 500 : 404)));   // 文件还在、删不掉(占用/权限)是 500,不是「找不到」
   }
@@ -1045,7 +1010,7 @@ async function handleApi(req, res, pathname) {
     const body = await readJsonBody(req);
     const sid = safeSessionId(body.sessionId);
     if (!sid) return send(res, apiSessionIdInvalid());
-    const receipt = requestSessionExecutionStop(sid, body.expectedExecution, 'stopped');
+    const receipt = requestSessionExecutionStop(sid, body.expectedExecution, 'stopped', 'you');
     if (!receipt.ok) return send(res, apiFailure(receipt.error, {}, receipt.error, 409));
     const { stopped, queuedStopped, alreadyRequested } = receipt;
     // 121-K5(34 号文 §4.4 末条;33 号文 §0 记的那条不对称):管家按的停止进决策日志,用户手按的不进 ——
@@ -1074,46 +1039,17 @@ async function handleApi(req, res, pathname) {
     const storedConfig = await readConfig();
     const sessionId = safeSessionId(String(body.sessionId || ''));
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    // Native Kimi compaction and external summary reseeding both mutate the same session a live turn
+    // Native compaction and external summary reseeding both mutate the same session a live turn
     // owns. Enforce the UI's no-overlap rule at the API boundary to avoid last-writer-wins data loss.
     if (activeChildren.has(sessionId)) return send(res, json({ ok: false, error: '回合进行中，请先停止或等待完成' }, 409));
     const compactSession = await loadSession(sessionId);
     const config = compactSession ? configForSessionEngineRoute(storedConfig, compactSession) : storedConfig;
-    // 没选通用压缩模型时,只有带原生压缩的 CLI(适配器 nativeCompact;Kimi)能从这里压;Claude 请用户在 CLI 里打 /compact。
-    const nativeCompact = agentCliAdapter(config.agentCliType).nativeCompact;
+    const nobody = sessionModelRefusal(storedConfig, compactSession); if (nobody) throw nobody;   // 没有模型答的线程不压缩
+    // 没选通用压缩模型时这里不压:命令行引擎自己压,请用户在它里面打 /compact。
     const result = config.compactProviderId
       ? await runAgentExternalCompact(sessionId, config, 'manual')
-      : (nativeCompact
-        ? await nativeCompact.run(sessionId, config, 'manual')
-        : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' });
+      : { ok: false, error: 'Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型' };
     return send(res, json(compactAnswer(result), result.ok ? 200 : 400));
-  }
-  if (req.method === 'GET' && pathname === '/api/kimi/status') {
-    const config = await readConfig();
-    if (config.agentCliType !== 'kimi') return send(res, json({ ok: false, error: '当前不是 Kimi Code 接入' }, 400));
-    const u = new URL(req.url, 'http://x');
-    const sessionId = safeSessionId(String(u.searchParams.get('sessionId') || ''));
-    if (!sessionId) return send(res, apiSessionIdInvalid());
-    const session = await loadSession(sessionId).catch(() => null);
-    if (!session) return send(res, apiSessionNotFound());
-    const status = await kimiSessionStatus(config, session.claudeSessionId, session.claudeSessionModel);
-    if (!status.ok) return send(res, json(status, 400));
-    // 「打开看一眼」只是读状态,不是这条会话的新活动:走 mutateSession(与活回合/其它改写者按 id 串行,撞撤回会重放)、
-    // keepUpdatedAt(不把会话顶到列表最上面),而且状态值与已存的一致就不写(前端每次切会话都会调这里)。
-    // 修前:无条件裸 saveSession 刷新 updatedAt、可能与活回合并发整份覆盖、失败被吞。
-    let usage = null;
-    try {
-      await mutateSession(sessionId, fresh => {
-        const before = kimiStatusFingerprint(fresh);
-        usage = applyKimiStatusToSession(fresh, status);
-        if (kimiStatusFingerprint(fresh) === before) return { abort: 'unchanged' };
-      }, { writer: 'kimi_status', saveOpts: { keepUpdatedAt: true } });
-    } catch (error) {
-      // 状态本身已读到,落盘只是缓存:失败不挡响应,但留一条日志而不是吞掉。
-      logEvent({ kind: 'kimi_status_persist_failed', sessionId, error: String((error && error.message) || error).slice(0, 200) });
-    }
-    if (!usage) usage = kimiUsageFromStatus(status);   // 会话期间被删/撤回等没跑到 apply:回读到的状态照样给前端
-    return send(res, json({ ...status, usage }));
   }
   // EC-D Wave 65: question, permission, and plan routes live in 13d-core-domain-routes.js.
   await handleInterventionApiRoutes(req, res, pathname); if (res.writableEnded) return;
@@ -1160,7 +1096,7 @@ async function handleApi(req, res, pathname) {
     }
     const list = autonomyGrants.get(sessionId) || [];
     list.push(g);
-    autonomyGrants.set(sessionId, list);
+    autonomyGrants.set(sessionId, list); ActivityHooks.record('you', 'pass', { sessionId, did: 'given', until: g.expiresAt, use: ActivityHooks.useOf({ name: g.tool }), turnOnly: g.scope === 'run', count: g.maxUses });
     logEvent({ kind: 'autonomy_grant_issued', grantId: g.grantId, sessionId, tool: g.tool, tier: g.tier, scope: g.scope, pathGlob: g.pathGlob, cmdAllow: g.cmdAllow, netAllowed: g.netAllowed, maxUses: g.maxUses, ttlMs: g.ttlMs });
     const reg = activeChildren.get(sessionId);
     if (reg && reg.onEvent) { try { reg.onEvent({ type: 'autonomy_grant', grants: listGrantsView(sessionId) }); } catch { /* stream gone */ } }
@@ -1174,7 +1110,7 @@ async function handleApi(req, res, pathname) {
     let n = 0;
     if (body.all === true) n = revokeAllGrants(sessionId, 'ui-revoke-all');
     else if (body.grantId) n = revokeGrant(sessionId, String(body.grantId)) ? 1 : 0;
-    else return send(res, json({ ok: false, error: '需提供 grantId 或 all:true' }, 400));
+    else return send(res, json({ ok: false, error: '需提供 grantId 或 all:true' }, 400)); if (n && body.all !== true) ActivityHooks.record('you', 'pass', { sessionId, did: 'taken', count: n });
     const reg = activeChildren.get(sessionId);
     if (reg && reg.onEvent) { try { reg.onEvent({ type: 'autonomy_grant', grants: listGrantsView(sessionId) }); } catch { /* stream gone */ } }
     return send(res, json({ ok: true, revoked: n, grants: listGrantsView(sessionId) }));
@@ -1566,7 +1502,7 @@ async function handleApi(req, res, pathname) {
     const typeFilter = (q.get('type') || '').trim() || null;
     const config = await readConfig();
     try {
-      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter })));
+      return send(res, json(q.get('view') === 'record' ? await ActivityHooks.read(config, q.get('before')) : await collectAudit(config, { limit, sourceFilter, typeFilter })));
     } catch (e) {
       if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
@@ -1626,8 +1562,8 @@ async function handleApi(req, res, pathname) {
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
     await maybeTranscribeAudioAttachment(file);
     // v1.9:图片附件预处理(OCR 文本兜底 / 超限压缩派生件;两函数内部各自零 throw,绝不挡上传)。
-    await maybeOcrImageAttachment(file);
-    await maybeCompressImageAttachment(file);
+    await maybeOcrImageAttachment(file, body.sessionId);
+    await maybeCompressImageAttachment(file, body.sessionId);
     return send(res, json({ ok: true, file }));
   }
   if (typeof MediaImageHooks.handleApiRoutes === 'function' && await MediaImageHooks.handleApiRoutes(req, res, pathname)) return;
@@ -1909,15 +1845,27 @@ async function warmWorkbenchServices(config){
     settle(startScheduler(config)),
     typeof ToolboxHooks.reconcile==='function'?settle(ToolboxHooks.reconcile()):Promise.resolve(),
     settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([
-      settle(syncMcpServersToClaude(config)),settle(syncAgentCliMcpManifests(config)),
+      settle(syncMcpServersToClaude(config)),settle(MigrationHooks.takeBackFromKimi?.(config)),
       settle(getCapabilities(config)),settle(generateMcpConfig().then(file=>{console.log(`MCP config: ${file}`);})),
     ]))),
   ]);
 }
 
+// When this process began, as Windows says it: only a PowerShell tells, and only a later start or the motion program asks for it.
+// So it is added to runtime.json once the server answers, and as nobody waits it may take a minute on a busy computer. Dying in
+// between is no loss: a record of this version without it is let through by its version (01g checkLegacyRuntime). A record that is
+// no longer ours is left alone.
+async function noteProcessStart(file, record) {
+  try {
+    const processStartFileTime = await ServerOwnership.windowsProcessStart(process.pid, 60000);
+    if (!processStartFileTime) return;
+    const now = safeJsonParse(await fsp.readFile(file, 'utf8'));
+    if (now?.pid === record.pid && now.token === record.token) await atomicWriteJson(file, { ...record, processStartFileTime }, { mode: 0o600 });
+  } catch { /* the record stays as it is */ }
+}
+
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   beginBootCliPathProbes();
-  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -1942,14 +1890,17 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
   let config = await readConfig(); // Surface credential failures before scanning session history.
+  await OutboundNetworkHooks.apply(config);   // settings 「网络」, before anything goes out
+  void DesktopHandsHooks.apply?.(config); DesktopHandsHooks.serve?.();     // the chosen stop key, for the desktop components, and a stop of theirs
   await markInterruptedAgentRuns();
-  await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
+  await markInterruptedInterventions(); void SessionExecutionHooks.lookAtModelCards?.(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
   void scheduleAgentWakesAtBoot(); // 后台代理信封已落账、唤醒没起成就重启了 → 补排(10;异步不 await,按 mtime 预筛账本,启动不等它;防抖到点时服务早已在监听)
   // Wave 80: start warming after crash/intervention reconciliation and overlap it with configuration sync
   // plus the default classic-shell hydration. It never delays listen; the empty-directory guard keeps later
   // external-import discovery authoritative.
-  void warmPretenderProjectionIndex().catch(() => {});
+  // Nor does it wait for the command line programs: the first reading of the column on the left joins this one.
+  void runWithProvisionalCliPaths(() => warmPretenderProjectionIndex()).catch(() => {});
   // 第29波(§29b): boot 自动恢复分级(opt-in,默认 false=零行为变化)。放在诚实标死【之后】、fire-and-forget:
   // 恢复失败/慢盘绝不阻塞 boot;真正的续跑在 runAgentWorkflow 内自走调度环。
   void waitForBootCliPathProbes().then(() => autoResumeInterruptedRuns()).catch(() => {}).then(() => SubWorkspaceHooks.sweep()).catch(() => {});
@@ -1968,7 +1919,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
-  // 122-§2.5:syncMcpServersToClaude／syncMcpServersToKimi／getCapabilities 三处 fire-and-forget
+  // 122-§2.5:syncMcpServersToClaude／getCapabilities 两处 fire-and-forget
   // 与 MCP 配置预热【整体挪到 listen 之后】(见下方 setImmediate 段)。
   // 病根:它们虽然是 fire-and-forget,函数体在【第一个 await 之前】仍是同步跑的 ——
   // syncMcpServersToClaude 的同步前缀是 resolveExternalMcpServers → detectDesktopMcp → pickPython,
@@ -2021,7 +1972,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
         return send(res, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'x-workbench-version': VERSION, 'x-overlay-id': OVERLAY_ID },
           body: JSON.stringify({ ok: true, app: APP_NAME, version: VERSION, overlayId: OVERLAY_ID, launchMode: LAUNCH_MODE, uptimeSec: Math.round(process.uptime()) }) });
       }
-      if (u.pathname.startsWith('/api/')) return await handleApi(req, res, u.pathname);
+      if (u.pathname.startsWith('/api/')) return await serveApi(req, res, u.pathname);
       return send(res, await serveStatic(u.pathname, req));
     } catch (err) {
       // 128f-①(用户首启走查第二句「查看日志诊断似乎显示不出具体原因」):漏到这里的异常修前只回一个 500,日志里
@@ -2041,17 +1992,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
-  const processStartFileTime = await windowsProcessStart;
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
-  await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
-      ...(processStartFileTime ? { processStartFileTime } : {}) },
-    { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
+  const runtimeFile = path.join(dataRoot(), 'runtime.json');
+  const runtimeRecord = { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() };
+  await atomicWriteJson(runtimeFile, runtimeRecord, { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
   if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
   console.log(`${APP_NAME} ${VERSION}  (launch: ${LAUNCH_MODE}, overlay ${OVERLAY_ID})`);
@@ -2060,13 +2009,16 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
+  setImmediate(() => { void UserFolders.ask(); });   // for cwdWarning, which cannot wait
+  DocumentReadingHooks.start?.(); ComputerAwakeHooks.start?.();
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
-  //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
+  //   · syncMcpServersToClaude:同步前缀 resolveExternalMcpServers → detectDesktopMcp
   //     → pickPython(三候选各一发 spawnSync,冷缓存实测 ~2 s);
   //   · getCapabilities:能力矩阵预热(网络锚点 + 桌面 MCP + 二进制探测,首次可达 10s+);
   //   · generateMcpConfig:同一份桌面探测的预热,顺带把生成的配置路径打到控制台(原来就在 listen 之后,
@@ -2099,14 +2051,14 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { ComputerAwakeHooks.stop?.(); } catch { /* ignore */ } try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true }); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
   // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
   const SHUTDOWN_CONFIRM_MS = 10000;
   const exitAfterCleanup = async code => {
-    ServerOwnership.announceClosing(); cleanupMcp(); server.close();
+    ServerOwnership.announceClosing(); await EventStreamHooks.tellBeforeClosing(); cleanupMcp(); server.close();   // first what two wrote into one file (06g), while the commands are still there
     const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
     const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
     process.exit(await Promise.race([observed, limit]) ? code : 1);
@@ -2247,91 +2199,12 @@ async function offlineModelList(config, proxyCache) {
   for (const m of MODEL_PRESETS) add(m.id, m.label);
   for (const m of (proxyCache || await getProxyModelsCache()).models) add(m.id, m.label); // 第44波: API 发现的版本化型号由此进列表
   for (const raw of (config.extraModels || [])) { const [id, label] = String(raw).split('|'); if (id && id.trim()) add(id.trim(), (label || '').trim() || undefined); }
-  for (const id of (config.knownModels || [])) if (id) add(id);
+  for (const id of (config.knownModels || [])) if (id && !String(id).startsWith('kimi-code/')) add(id);   // those were names of Kimi Code
   if (config.model && !seen.has(String(config.model))) add(config.model, config.model + ' (自定义)');
   return [...seen.values()];
 }
-
-// Kimi's `--model` values are aliases from `kimi provider list --json` (for example
-// `kimi-code/k3-256k`), not the bare backend model ids historically remembered by the Claude adapter.
-// The no-discovery form is intentionally tiny so Claude knownModels never leak into the Kimi picker.
-function kimiModelList(config, discovered) {
-  const seen = new Map([['', { id: '', label: '默认 (Kimi 配置)' }]]);
-  const add = (id, label, contextLength) => {
-    const key = String(id || '').trim();
-    if (!key || seen.has(key)) return;
-    const item = { id: key, label: String(label || key).trim() || key };
-    const cl = Number(contextLength);
-    if (Number.isFinite(cl) && cl > 0) item.contextLength = Math.round(cl);
-    seen.set(key, item);
-  };
-  if (Array.isArray(discovered)) {
-    for (const item of discovered) add(item && item.id, item && item.label, item && item.contextLength);
-  } else if (config && config.model) {
-    add(config.model, `${config.model} (当前选择)`);
-  }
-  return [...seen.values()];
-}
-
-// Query the installed Kimi Code CLI itself, which is the source of truth for OAuth-managed and custom
-// providers. This is local/read-only and avoids baking account-specific aliases into Ruyi.
-const kimiModelProbeChildren = new Set();
-function stopKimiModelProbes() {
-  for(const child of kimiModelProbeChildren)if(child.exitCode===null&&child.signalCode===null)killChildTree(child.pid);
-}
-function discoverKimiModels(config) {
-  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
-  const fallback = kimiModelList(config);
-  const selected = selectedAgentCli({ ...(config || {}), agentCliType: 'kimi' });
-  if (!selected.path) return Promise.resolve({ ok: false, models: fallback, discoveredCount: 0, error: '未检测到 Kimi Code CLI' });
-  return new Promise(resolve => {
-    let child;
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-    const finish = value => { if (settled) return; settled = true; clearTimeout(timer); resolve(value); };
-    const timer = setTimeout(() => {
-      try { if (child && !child.killed) child.kill(); } catch { /* best effort */ }
-      finish({ ok: false, models: fallback, discoveredCount: 0, error: '读取 Kimi Code 模型列表超时' });
-    }, 10000);
-    try {
-      const launch = prepareAgentCliSpawn('kimi', selected.path, ['provider', 'list', '--json'], { everywhere: true });
-      child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launchOptions(launch) });
-      if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
-      kimiModelProbeChildren.add(child);child.once('close',()=>kimiModelProbeChildren.delete(child));
-    } catch (error) {
-      finish({ ok: false, models: fallback, discoveredCount: 0, error: `无法启动 Kimi Code CLI: ${redact(error && error.message || String(error))}` });
-      return;
-    }
-    child.stdout.on('data', chunk => { if (stdout.length < 1024 * 1024) stdout += decodeClaudeCliText(chunk); });
-    child.stderr.on('data', chunk => { if (stderr.length < 64 * 1024) stderr += decodeClaudeCliText(chunk); });
-    child.on('error', error => finish({ ok: false, models: fallback, discoveredCount: 0, error: `无法启动 Kimi Code CLI: ${redact(error && error.message || String(error))}` }));
-    child.on('close', code => {
-      if (settled) return;
-      if (code !== 0) {
-        finish({ ok: false, models: fallback, discoveredCount: 0, error: redact(stderr.trim() || `Kimi Code CLI 退出码 ${code}`).slice(0, 1000) });
-        return;
-      }
-      const parsed = safeJsonParse(stdout.trim(), null);
-      const rawModels = parsed && parsed.models && typeof parsed.models === 'object' ? parsed.models : null;
-      if (!rawModels || Array.isArray(rawModels)) {
-        finish({ ok: false, models: fallback, discoveredCount: 0, error: 'Kimi Code 返回了无法识别的模型列表' });
-        return;
-      }
-      const discovered = [];
-      for (const [alias, raw] of Object.entries(rawModels).slice(0, 100)) {
-        const id = String(alias || '').trim();
-        if (!id) continue;
-        const item = raw && typeof raw === 'object' ? raw : {};
-        const display = String(item.displayName || item.model || id).trim() || id;
-        discovered.push({ id, label: display === id ? id : `${display} · ${id}`, contextLength: Number(item.maxContextSize) || undefined });
-      }
-      finish({ ok: true, models: kimiModelList(config, discovered), discoveredCount: discovered.length });
-    });
-  });
-}
-
 // ============================================================================
+
 // 第30波(编排按难度选模型):让 AI 编排者(orchestrate_agents/spawn_agent/propose_task)按任务难易【自主】为
 // 不同节点选模型。机制其实已在(node.model 优先级链贯通两引擎),补齐:①能力档位提示 buildModelHint(让 AI 知道
 // 每个模型强弱,按引擎分组防选错)②'inherit' 归一为空(修 OpenAI 把字面量当模型发失败)③toolTier 兜底(opt-in)。
@@ -2438,7 +2311,7 @@ async function fetchProxyModels(config, timeoutMs = 2500) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs);
   try {
-    const res = await fetch(base + '/v1/models?limit=1000', { headers, signal: ctrl.signal });
+    const res = await providerFetch(base + '/v1/models?limit=1000', { headers, signal: ctrl.signal });
     if (!res || !res.ok) return [];
     const body = await res.json();
     const data = Array.isArray(body && body.data) ? body.data
@@ -2616,7 +2489,7 @@ async function doctor(argv) {
   const { health } = await computeHealth(config).catch(() => ({ health: [] }));
   const catalog = doctorLocaleCatalog(String(config.locale || ''));
   console.log('');
-  for (const line of doctorHumanLines(health, catalog)) console.log(line);
+  for (const line of doctorHumanLines(healthToHandOn(health), catalog)) console.log(line);
 }
 
 function parseArgs(argv) {

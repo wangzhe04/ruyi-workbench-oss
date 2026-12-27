@@ -793,7 +793,8 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      if (!refusedInPerson()) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      // Without a model nothing went wrong: the thread has a card that asks for one (13bw), and that is the one thing to tell.
+      if (!refusedInPerson() && !isModelRefusal(error)) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
@@ -812,9 +813,14 @@ function stewardLaunchTurn(input, tool) {
   return promise;
 }
 
+// The thread has no model that could answer: what the steward is told about it. null for anything else.
+function stewardNoModel(error, sessionId) {
+  return isModelRefusal(error) ? stewardFail(error.code, error.message + '。话没有送进去,那条对话上已经有一张「选模型」的卡片,等用户自己选;不要替他选,也不要换一条线程重发。', { sessionId, ...(error.apiParams ? { params: error.apiParams } : {}) }) : null;
+}
 // 回合结束仍没有本次执行的登记事件时，保留已建会话供核对，不把创建成功说成已开跑。
-function stewardUnconfirmedLaunch(session) {
-  return stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
+async function stewardUnconfirmedLaunch(session, launched) {
+  const noModel = stewardNoModel(await launched.then(() => null, error => error), session.id);
+  return noModel || stewardFail('relay_failed', '线程已创建，但未收到首轮启动回执。先查这条线程的状态，不要重复新建。', {
     reason: 'launch_unconfirmed', sessionId: session.id, title: session.title, created: true,
   });
 }
@@ -1099,7 +1105,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   const registration = await launched.registration;
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
-    tool: 'steward_thread_new',
+    tool: 'steward_thread_new', pressed: ctx?.userPressed,
     args: {
       title: session.title, missionId: session.missionId, briefChars: composed.text.length,
       supplementChars: composed.supplement.length, truncated: composed.truncated, tier: tiered.tier,
@@ -1118,7 +1124,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     undoRef,
     basis: { memoryIds: composed.memoryIds, ...(pbResolved ? { playbookId: pbResolved.id } : {}) },
   });
-  if (!registration) return stewardUnconfirmedLaunch(session);
+  if (!registration) return stewardUnconfirmedLaunch(session, launched);
   return {
     ok: true, sessionId: session.id, missionId: sessionMissionId(session), title: session.title,
     ...stewardLaunchReceipt(session.id, forwarded.attachments),
@@ -1393,7 +1399,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const delivered = await StewardHooks.relayDeliver({
     sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
-    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)),
+    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)), answeredBy: () => gate.used ? 'steward' : 'you:steward',
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
@@ -1401,7 +1407,9 @@ async function stewardImplThreadContinue(args, ctx, config) {
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        await launched;
+        const failed = await launched.catch(error => error), noModel = stewardNoModel(failed, sessionId);
+        if (noModel) return noModel;
+        if (failed instanceof Error) throw failed;
         return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
@@ -1416,7 +1424,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const finalUndoRef = deliveredChannel === 'turn' ? undoRef : { kind: 'none', sessionId, channel: deliveredChannel };
 
   stewardAppendDecision({
-    tool: 'steward_thread_continue',
+    tool: 'steward_thread_continue', pressed: ctx?.userPressed,
     // 117l D2:走的哪条通道进决策日志 —— 行动流水里「答了一道提问」与「开了一个新回合」是两件事。
     args: { messageChars: message.length, channel: String(delivered && delivered.channel || 'turn') },
     targetSessionId: sessionId,
@@ -1500,7 +1508,7 @@ async function stewardImplThreadRename(args, ctx, config) {
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'title', sessionId, previousTitle };
   stewardAppendDecision({
-    tool: 'steward_thread_rename',
+    tool: 'steward_thread_rename', pressed: ctx?.userPressed,
     args: { title, previousTitle },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(session, config),
@@ -1561,17 +1569,23 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
       reason: 'target_permission', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
     });
   }
+  // A folder that the person closed for this thread (its second one, read only, 03ab) would be open for changes from then on: that is for the person to press.
+  if (ctx?.userPressed !== true && SecondFolderHooks.refuses?.(realWant, head, config)) {
+    return stewardFail('propose_required', '这个目录在这条线程的第二个文件夹里,用户不让它改那里的文件;换过去以后它就能改这个目录里的文件。把它作为提议交给用户,说清这一点,不要重试', {
+      reason: 'second_folder_read_only', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
+    });
+  }
   const previousCwd = String(head.cwd || '');
   if (stewardSamePath(previousCwd, want)) {
     return stewardFail('not_changed', '这条线程已经在这个目录里了,不用改', { sessionId, cwd: stewardSanitizeText(previousCwd).slice(0, 200) });
   }
   // 复用顶栏那条既有写路径(updateSessionMeta 的 patch.cwd),不另开第二条。
-  const session = await updateSessionMeta(sessionId, { cwd: want });
+  const session = await updateSessionMeta(sessionId, { cwd: want }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'cwd', sessionId, previousCwd };
   const worksStayedIn = await hyperlinkWorksStayedIn(previousCwd, want);
   stewardAppendDecision({
-    tool: 'steward_thread_workspace',
+    tool: 'steward_thread_workspace', pressed: ctx?.userPressed,
     args: { cwd: want, previousCwd },
     targetSessionId: sessionId,
     permissionMode: currentMode,
@@ -1632,9 +1646,9 @@ async function stewardImplThreadPermission(args, ctx, config) {
     const asked = ctx?.trigger === 'user' && (ctx?.userPressed === true || await stewardUserAskedWatch(ctx, watch, title + ' ' + sessionMeta(head).title, await stewardOtherThreadTitles(sessionId)));
     if (stewardWatchOf(head) === watch || previous === watch && (watch || !asked)) return { ...done, changed: false };
     if (!asked) return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', { reason: 'confirm_required', sessionId, capabilities: { watch } });
-    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
+    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) }, { by: 'steward' });
     if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
-    stewardAppendDecision({ tool: 'steward_thread_permission', args: { capabilities: { watch }, previous },
+    stewardAppendDecision({ tool: 'steward_thread_permission', pressed: ctx?.userPressed, args: { capabilities: { watch }, previous },
       targetSessionId: sessionId, permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user',
       undoRef: { kind: 'none', sessionId } });
     return { ...done, changed: previous !== watch };
@@ -1659,7 +1673,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
   const session = await updateSessionMeta(sessionId, {
     ...(hasMode ? { permissionMode: target } : {}),
     ...(hasDesktop ? { desktopTools: wantDesktop } : {}),
-  });
+  }, { by: 'steward' });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const effectiveMode = hasMode ? target : current;
   // undoRef 与既有形状同款(一键改回):动了能力轴就标 kind:'desktop',否则仍是 'permission'。
@@ -1667,7 +1681,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     ? { kind: 'desktop', sessionId, previous: previousDesktop, ...(hasMode ? { previousPermissionMode: previous } : {}) }
     : { kind: 'permission', sessionId, previous };
   stewardAppendDecision({
-    tool: 'steward_thread_permission',
+    tool: 'steward_thread_permission', pressed: ctx?.userPressed,
     args: {
       ...(hasMode ? { permissionMode: target, previous } : {}),
       ...(hasDesktop ? { capabilities: { desktop: wantDesktop }, previousDesktop } : {}),
@@ -1675,7 +1689,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     targetSessionId: sessionId,
     permissionMode: effectiveMode,
     // 放宽那一次是【用户按的】,如实记 'user'(与 config_set 的 confirm 档同口径);其余仍是 'auto'。
-    mayAct: wantDesktop === true ? 'user' : 'auto',
+    mayAct: widening ? 'user' : 'auto',
     undoRef,
     basis: { previousEffective: current },
   });
@@ -1693,7 +1707,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
 // 线程启动」。递话(thread_continue)会【起一个新回合】,补充却必须落在【正在跑的那个回合】里 ——
 // 它是给线程补上下文,不是给它派新活。所以走的是 /api/steer 背后的同一条注入通道(116-2b 把它零行为
 // 抽成了 13b 的 steerSessionCore),而不是第二条注入路径:引擎分流(openai 队列 / Claude stdin /
-// Kimi ACP 跟随)、队列上限、提问挂起时拒绝、持久呈现进会话正文,一条纪律都不用重写。
+// 命令行引擎跟随)、队列上限、提问挂起时拒绝、持久呈现进会话正文,一条纪律都不用重写。
 //
 // 三条自己的收紧:①≤600 字;②尖括号中和(stewardSanitizeText,与总览行同一函数);③服务端加
 // 「（管家补充）」前缀 —— 用户在 2.0 视窗里看到的插话必须能一眼分清是谁说的。
@@ -1741,7 +1755,7 @@ async function stewardImplThreadNote(args, ctx, config) {
   // 而不是某个 id(既有插话通道就没有 id 这个东西,编一个出来只会骗人)。
   const undoRef = { kind: 'note', sessionId, text: STEWARD_NOTE_PREFIX + text, queued: Number(body.queued) || 0, injected: body.injected === true };
   stewardAppendDecision({
-    tool: 'steward_thread_note',
+    tool: 'steward_thread_note', pressed: ctx?.userPressed,
     args: { textChars: text.length },
     targetSessionId: sessionId,
     permissionMode,
@@ -1814,7 +1828,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
   const registration = await launched.registration;
   const undoRef = registration ? { kind: 'thread_new', sessionId: session.id, ...registration } : { kind: 'none', sessionId: session.id };
   stewardAppendDecision({
-    tool: 'steward_quick_ask',
+    tool: 'steward_quick_ask', pressed: ctx?.userPressed,
     args: { chars: question.length, tier: quickTier.tier, cwdSource: quickCwdSource, ...selection },
     targetSessionId: session.id,
     permissionMode: stewardThreadPermissionMode(session, config),
@@ -1822,7 +1836,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
     undoRef,
     basis: stewardBasisOf(args),
   });
-  if (!registration) return stewardUnconfirmedLaunch(session);
+  if (!registration) return stewardUnconfirmedLaunch(session, launched);
   return {
     ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, ...selection, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
     ...stewardLaunchReceipt(session.id, forwarded.attachments),
@@ -1851,7 +1865,8 @@ async function stewardImplQuickAsk(args, ctx, config) {
 // 收件箱行(stewardEnrichInboxRows)与 steward_thread_status.pending[] 读的是这同一个函数。
 function stewardPendingExecutionSummary(iv) {
   if (!iv || iv.type !== 'permission' || iv.status !== 'pending') return null;
-  const input = stewardExemptScanInput(iv.tier, iv.input);
+  const job = pendingPermissions.get(String(iv.id))?.job, scan = stewardExemptScanInput(iv.tier, iv.input);
+  const input = scan != null && job?.planned ? job : scan;   // a step of a plan names only its number: what it makes stands on the card. A direct call holds every argument itself
   if (input == null) return null; // 文件写入正文不作为命令摘录泄露。
   const text = stewardSanitizeBlock(redact(typeof input === 'string' ? input : JSON.stringify(input)));
   if (!text) return null;
@@ -1949,9 +1964,15 @@ async function stewardEnrichInboxRows(rows) {
       patch.quick = true;
       patch.answer = stewardSanitizeText(full || (turnSeq > 0 ? '' : stewardLastAssistantText(session))).slice(0, STEWARD_QUICK_ANSWER_CHARS);
     }
+    if (turnSeq > 0 && stewardTurnOnlyLooked(deliverySession)) patch.onlyLooked = true;
     if (Object.keys(patch).length) row.payload = { ...payload, ...patch };
   }
   return list;
+}
+// 170-8:这一回合里线程只看过东西(13p stewardIsRound 用)。写过文件、跑过命令、发出去过什么、用过连接器、派过助手都不算只看;认不出来的工具(10c useOf 按三种引擎的叫法认)和一条回答都没有的也不算。
+function stewardTurnOnlyLooked(turn) {
+  const answers = (turn.messages || []).filter(m => m && m.role === 'assistant');
+  return answers.length > 0 && answers.every(m => !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => ActivityHooks.useOf(call) === 'look' ? 'read' : 'exec'));
 }
 
 // Scheduler consumes the same library owner through the existing engine-facing

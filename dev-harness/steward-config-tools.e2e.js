@@ -272,7 +272,7 @@ try {
         && /return send\(res, apiFailure\('config\.first_provider_intent_invalid',[^\n]*, 400\)\)/.test(invalidIntent)
         && /const selectFirstChatProvider = hasFirstProviderIntent && body\.selectFirstChatProvider === true;/.test(configRoute)
         && stripAt >= 0 && callAt > stripAt
-        && /await ConfigPatchHooks\.applyConfigPatch\(body,\s*\{\s*selectFirstChatProvider\s*\}\)/.test(configRoute),
+        && /await ConfigPatchHooks\.applyConfigPatch\(body,\s*\{\s*selectFirstChatProvider(?:, by: 'you')?\s*\}\)/.test(configRoute),
         'G4b 路由层唯一配置写口:严格抽取一次性意图并从 body 剥离后,只经受信选项调用 ConfigPatchHooks');
     }
     // 117 波 T1(32 号文 §2.1)重钉:steward_config_set 的实现随拆分搬进了 13l-steward-ops.js

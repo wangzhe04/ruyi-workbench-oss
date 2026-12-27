@@ -66,7 +66,7 @@ function fixture(options = {}) {
       return result;
     } };
   } };
-  const context = vm.createContext({ require, Buffer, console, crypto, fs, fsp: testFs, path,
+  const context = vm.createContext({ ActivityHooks: require('../lib/activity-silent'), require, Buffer, console, crypto, fs, fsp: testFs, path,
     setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, process: { env: {} },
     safeJsonParse: (text, fallback = null) => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return fallback; } },
     WorkDataStore: fx.store, WorkDataJournals: observedJournals, paths: { data: dir }, atomicWriteJson: async (file, data, options) => { if (state.failSaves && String(file).endsWith('tasks-v1.json')) throw Object.assign(Error('synthetic disk full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(file, data, options); },
@@ -121,7 +121,7 @@ function fixture(options = {}) {
     'schedulerTaskAdmission', 'schedulerReadTasksFile', 'schedulerSaveTasks', 'schedulerLoad', 'schedulerRecover', 'schedulerFireOnce', 'schedulerTick', 'schedulerRunNow',
     'schedulerAppendFire', 'schedulerReadFireRows', 'schedulerReadFiresText', 'schedulerFireJournal', 'schedulerFirePreflight',
     'handleSchedulerApiRoutes', 'normalizeSchedulerTask', 'schedulerClockNow', 'schedulerDayKey', 'startScheduler', 'stopScheduler',
-    'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerCommitmentsSince',
+    'stewardImplScheduleCreate', 'stewardImplScheduleList', 'stewardImplScheduleDelete', 'stewardImplSchedulePause', 'stewardImplScheduleResume', 'schedulerNotRun',
     'SCHEDULER_NOTICE_TEXT', 'stewardImplScheduleRunNow'];
   const api = vm.runInContext(source + '\nObject.assign(StewardHooks, { normalizePlaybook, loadAllPlaybooks });\nschedulerClockNow = () => __clockNow;\n({' + names.join(',') + '});', context);
   api.RUYI_EVENTS.subscribe((name, row) => { state.events.push([name, row]); });
@@ -178,7 +178,7 @@ test('warm legacy and sealed readers authenticate missing, different-key and dif
     f.state.missing = true;
     await assert.rejects(() => f.schedulerLoad(), privateError); await assert.rejects(() => f.call('GET', '/api/scheduler/tasks'), privateError);
     await assert.rejects(() => f.stewardImplScheduleList({}, {}, { schedulerEnabledV1: true }), privateError);
-    await assert.rejects(() => f.schedulerCommitmentsSince(0), privateError); assert.deepEqual(fs.readFileSync(f.file), before);
+    await assert.rejects(() => f.schedulerNotRun(0, Date.now()), privateError); assert.deepEqual(fs.readFileSync(f.file), before);
     f.state.missing = false;
     if (sealed) {
       const key = f.state.key; f.state.key = crypto.randomBytes(32); await assert.rejects(() => f.schedulerLoad(), privateError); f.state.key = key;
@@ -431,6 +431,15 @@ test('steward run_now reports why a run did not succeed and warns not to re-run 
   const plain = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);
   assert.deepEqual([plain.outcome, plain.reason], ['failed', 'empty_reply']);
   assert.doesNotMatch(plain.note || '', /可能已经生效/);
+  // 被人停下的(停止键、自己动了鼠标):停下之前可能已经做了一部分,同样不许再跑一遍。
+  for (const [turn, reason] of [[{ stoppedByKey: true, result: { ok: false, aborted: true } }, 'desktop_stopped'], [{ desktopRefused: 'desktop_stopped', result: { ok: true } }, 'desktop_stopped'],
+    [{ desktopRefused: 'person_took_over', result: { ok: true } }, 'person_took_over']]) {
+    f.state.onTurn = () => ({ ok: true, turnSeq: 3, ...turn });
+    const halted = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);
+    assert.deepEqual([halted.outcome, halted.reason], ['needs_you', reason]);
+    assert.match(halted.note, /先打开这条线程/); assert.match(halted.note, /不要再运行一次/); assert.doesNotMatch(halted.note, /可能已经生效/);
+    assert.equal(task.state.consecutiveFailures, 0, 'no strike');
+  }
   // 成功:不带 reason。
   f.state.onTurn = () => ({ ok: true, turnSeq: 3, result: { ok: true } });
   const done = await f.stewardImplScheduleRunNow({ id: task.id }, {}, config);

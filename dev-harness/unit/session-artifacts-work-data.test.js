@@ -337,6 +337,7 @@ test('ordinary backup I/O is not absence: full v2 repair and ON migration keep a
 });
 
 test('a failed config read cannot reuse an OFF plaintext proof to write', async () => {
+  await api.flushSessionIndex();   // rows that earlier cases queued would be flushed into the file while this one looks at it
   await toggle(true); await api.writeSessionIndex([]); await toggle(false); fs.writeFileSync(api.sessionIndexPath(), '[]'); await api.readSessionIndex();
   const restore = mod.exports.__artifactEval('(() => { const original = readConfig; readConfig = async () => { throw new Error("synthetic config unavailable"); }; return () => { readConfig = original; }; })()');
   try {

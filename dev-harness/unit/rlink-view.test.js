@@ -102,7 +102,7 @@ test('local compute admission never adds a file, workspace or lifetime lease', (
   assert.deepEqual(specs('motion_editor_inspect',{project:'game_a'}),[]);
   assert.deepEqual(specs('motion_editor_inspect',{}),[]);
   const sibling=[...inferToolResources('file_read',{path:'notes.txt'},null,cwd,'read'),...inferToolResources('file_write',{path:'notes.txt'},null,cwd,'edit'),
-    ...inferToolResources('powershell_run',{command:'dir'},null,cwd,'exec')];
+    ...inferToolResources('powershell_run',{command:'node x.js'},null,cwd,'exec')];   // `dir` only looks and reserves nothing (02g)
   assert(sibling.length>=3);
   for (const held of [...editor,...specs('kimodo_generate',{})]) assert(!sibling.some(s=>agentResourcesConflict(held,s)),held.label);
   // Unknown Motion Engine tools, an unscoped import and other servers keep the fail-closed workspace lease.

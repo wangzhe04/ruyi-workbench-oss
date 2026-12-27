@@ -46,29 +46,14 @@ function agentTrigger(extra = {}) {
     resolveContextWindow: srv.resolveContextWindow,
     runAgentExternalCompact: async (...args) => { calls.push(args); return { ok: true, beforeTokens: 800000, afterTokens: 3000 }; },
     loadSession: async () => ({ id: 'test', claudeSessionId: '', messages: [] }),
-    kimiSessionStatus: async () => ({ ok: false }),
-    applyKimiStatusToSession: () => {},
-    // hunt2-engines#7:触发线的滞回与失败退避是 05b 里的三个小函数 + 一张进程内表,一起放进沙箱(每个沙箱一张新表)。
+    // hunt2-engines#7:触发线的滞回与失败退避是 05b-cli-turn-prep 里的三个小函数 + 一张进程内表,一起放进沙箱(每个沙箱一张新表)。
     agentAutoCompactFailures: new Map(), AGENT_AUTO_COMPACT_FAIL_COOLDOWN_MS: 10 * 60 * 1000,
     ...extra,
   };
   const helpers = ['agentAutoCompactTrigger', 'agentAutoCompactBackingOff', 'noteAgentAutoCompactFailure'].map(extract).join('\n');
   const run = vm.runInNewContext(`${extract('lastSessionContextTokens')}\n${extract('replaceSessionObject')}\n${helpers}\n${extract('maybeAutoCompactAgentSession')}\nmaybeAutoCompactAgentSession`, context);
-  // 架构还债批 4:第三个参数是该 CLI 的适配器(05 AGENT_CLI_ADAPTERS)。用真适配器,只把「原生状态/原生压缩」两项能力
-  // 换成走本沙箱里的桩(与修前直接桩 kimiSessionStatus / applyKimiStatusToSession 的口径相同)。
-  const adapterFor = type => {
-    const real = srv.agentCliAdapter(type);
-    return {
-      ...real,
-      contextStatus: real.contextStatus && {
-        ...real.contextStatus,
-        read: (config, session) => context.kimiSessionStatus(config, session.claudeSessionId, session.claudeSessionModel),
-        apply: (session, status) => context.applyKimiStatusToSession(session, status),
-      },
-      nativeCompact: real.nativeCompact && { ...real.nativeCompact, run: async () => assert.fail('native compaction is not expected in these cases') },
-    };
-  };
-  return { calls, events, run: (session, config, type = 'claude') => run(session, config, adapterFor(type), e => events.push(e)) };
+  // 架构还债批 4:第三个参数是该 CLI 的适配器(05 AGENT_CLI_ADAPTERS)。
+  return { calls, events, run: (session, config) => run(session, config, srv.agentCliAdapter('claude'), e => events.push(e)) };
 }
 
 test('241K/1M with a 128K local summarizer does not compact or mutate the session', async () => {
@@ -180,15 +165,6 @@ test('override identity isolates engine/provider/model and supports the CLI defa
   assert.equal((await srv.agentConversationContextMeta(config, sessionAt(241000))).contextWindow, 1000000);
 });
 
-test('Kimi native status provides usage without replacing an explicit conversation limit', async () => {
-  const config = configFor();
-  config.agentCliType = 'kimi';
-  config.contextWindowOverrides[key('agent', 'kimi', config.model)] = 1000000;
-  const trigger = agentTrigger({ kimiSessionStatus: async () => ({ ok: true, contextTokens: 241000, contextWindow: 262144 }) });
-  assert.equal(await trigger.run(sessionAt(241000), config, 'kimi'), false);
-  assert.equal(trigger.calls.length, 0);
-});
-
 test('provider trigger consumes main-model override, not the summarizer window', async () => {
   const config = configFor();
   const provider = { id: 'main', model: config.model, contextWindow: 65536 };
@@ -246,6 +222,12 @@ function frontend(config = configFor(), legacy = {}) {
       assert.deepEqual(source.match(/^import .*;$/gm), [importLine]);
       source = source.replace(importLine, '');
       context.prepareProtectedImages = imageBindings(state, api).prepareProtectedImages;
+    }
+    if (file === 'chat-render-primitives.js') {
+      const importLines = ["import { buildRuyiMark } from './brand-mark.js';", "import { showFolderNote } from './folder-wait.js';"];
+      assert.deepEqual(source.match(/^import .*;$/gm), importLines);
+      for (const line of importLines) source = source.replace(line, '');
+      context.buildRuyiMark = context.showFolderNote = () => null;   // nothing is drawn here
     }
     return vm.runInContext(source.replace(/export function /g, 'function ') + `\n${name}`, context);
   };

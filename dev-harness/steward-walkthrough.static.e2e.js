@@ -131,13 +131,15 @@ const ok = (condition, label) => {
       'C2b 对话流里零 SVG 复制、零 cloneNode（历史消息的小圆点由 CSS 画）');
     // 七个销毁点：「重试」那一行（流失败与被退回的共用一处 offerRetry）、没送到的那句连同「重试」回到输入框、feed 整清、流失败移除那一行、熔断/引擎不支持移除那一行、首跑那一行随语言切换重画、重置时移除在途回复(走查 U14 引入,
     // 修前漏了 park —— 运行时切语言后头像跟着被删,locale-en-us U14d 钉行为)。少一个，头像就会被一起销毁。
+    // 170-9 第八个：页面一直开着、人又回来时，还没往下说过话的那份「你不在的时候」换成新的一份（cameBack）。
     const parkSites = (conversation.match(/parkAvatar\(\);/g) || []).length;
-    ok(parkSites === 7, `C3 七个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
+    ok(parkSites === 8, `C3 八个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
     ok(/parkAvatar\(\);\s*activeStreamRow\.parentNode\.removeChild\(activeStreamRow\)/.test(conversation), 'C3c 新对话移除在途回复之前先 park');
     ok(/const redraw = \(row, draw\) => \{\s*parkAvatar\(\);[^\n]*\n\s*row\.remove\(\);/.test(conversation)
       && /firstRunRow = null;\s*redraw\(row, \(\) => renderFirstRun\(\)\)/.test(conversation),
       'C3 首跑那一行随语言重画之前先 park（同一个 redraw 先 park 再摘行；首跑与到访问候两条路都走它）');
-    ok(/parkAvatar\(\);[^\n]*\n\s*while \(feed\.firstChild\) feed\.removeChild\(feed\.firstChild\);/.test(conversation),
+    // 170-7：清屏时可以留下几行（你回来以后说的、按的），所以是一行一行拿走；送头像仍排在最前面。
+    ok(/function clearFeed\(goes = \(\) => true\) \{\s*parkAvatar\(\);[^\n]*\n\s*for \(const row of [^\n]*if \(goes\(row\)\) row\.remove\(\);/.test(conversation),
       'C3b clearFeed 里 park 排在清空之前');
     ok(/if \(kind === 'ruyi'\) row\.appendChild\(el\('span', 'steward-avslot'\)\);/.test(conversation),
       'C4 只有管家的话有槽（用户气泡不留 36px 空位）');
@@ -168,7 +170,7 @@ const ok = (condition, label) => {
 
   /* ── D：W2-4 收件箱回合实时进对话流 ─────────────────────────────────────────── */
   {
-    ok(/api\('\/api\/sessions\/steward\?since=' \+ encodeURIComponent\(since\)\)/.test(conversation),
+    ok(/api\('\/api\/sessions\/steward\?since=' \+ encodeURIComponent\(since\) \+ '&view=transcript'\)/.test(conversation),
       'D1 走 116-4 新加的 ?since= 增量（整份拉一条长会话是几百 KB 的重复载荷）');
     ok(/let lastRenderedAt = '';/.test(conversation)
       && /if \(stampAt && stampAt > lastRenderedAt\) lastRenderedAt = stampAt;/.test(conversation),
@@ -192,7 +194,8 @@ const ok = (condition, label) => {
     // companion ②：这记动效【零计时器】—— 类由 animationend 摘，本文件的 setTimeout 仍然是 0
     // （setInterval 恰好一处那条由 steward-avatar.static F1 / steward-shell.static C2a 各钉一遍）。
     ok((shell.match(/setTimeout\(/g) || []).length === 0
-      && /addEventListener\('animationend', \(\) => avatar\.classList\.remove\('is-nudged'\), \{ once: true \}\)/.test(shell),
+      && /return nodStewardFigure\(byId\('stewardAvatar'\)\);/.test(shell) && !/setTimeout|setInterval/.test(read('js/steward-avatar.js'))
+      && /addEventListener\('animationend', event => \{ if \(ONCE\[event\.animationName\]\)/.test(read('js/steward-avatar.js')),
       'D3d companion：nudge 靠 animationend 摘类，steward-shell.js 仍然零 setTimeout');
     ok(/const firstLook = !lastStateAt;\s*lastStateAt = Date\.now\(\);/.test(shell) && /const firstSeen = firstLook;/.test(shell),
       'D3b 首次轮询跳过（那一条属于进壳之前，enterVisit 已经画过）；第一眼还没有回话的，后来到的第一条不算首次');
@@ -323,8 +326,8 @@ const ok = (condition, label) => {
     ok(/const message = sayable\(String\(\(info && info\.message\) \|\| ''\)\.trim\(\), t\);\s*if \(message\) return message;/.test(conversation),
       'F3 UX-F2：后端的 message 原文照登（它比前端更知道是哪一种）');
     ok(/t\('stewardShell\.chat\.engineNotListed', \{ provider: configured \}\)/.test(conversation)
-      && /: t\('stewardShell\.chat\.engineUnsupported'\)/.test(conversation),
-      'F3b 没有 message 时按「管家端点配了却不在列表里」二选一');
+      && /: t\(settingsChoose\(cfg\) \? 'stewardShell\.chat\.engineUnsupported' : 'stewardShell\.chat\.chooseModel'\)/.test(conversation),
+      'F3b 没有 message 时按「管家端点配了却不在列表里」二选一；设置里还没选过模型的（3.4），说去给管家选一个');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));
       ok(typeof cat['stewardShell.chat.engineNotListed'] === 'string' && cat['stewardShell.chat.engineNotListed'].length > 0,
@@ -372,8 +375,9 @@ const ok = (condition, label) => {
     // UX-F5：回执说线程名，不说按钮全文。
     ok(/stewardShortTitle\(act\.sessionTitle \|\| act\.label \|\| act\.sessionId\)/.test(conversation),
       'F5 UX-F5：open_thread 回执优先读 sessionTitle —— 否则会出「打开了「打开「X」」」');
-    ok((conversation.match(/sessionTitle: String\(/g) || []).length === 2,
-      'F5b 构造 open_thread act 的两处（renderDigest / renderPending）都带上了线程名');
+    // 170-9：等你回答的几件并进「你不在的时候」，不再各画一行按钮；构造 open_thread act 的只剩问候那一处。
+    ok((conversation.match(/sessionTitle: String\(/g) || []).length === 1,
+      'F5b 构造 open_thread act 的那一处（renderDigest）带上了线程名');
   }
 
   /* ── G：117j 第三批（P2/P3 + classic-3/4）───────────────────────────────────── */
@@ -481,7 +485,7 @@ const ok = (condition, label) => {
       && /applyShellMode\('classic'\);/.test(shellModeCode)
       && !/sessionStorage/.test(shellModeCode),
       'G9 classic-3：返回标记这件事整段退役（「在工作台打开」＝切视角＋openSession，零 sessionStorage）');
-    ok(/if \(visit\.newVisit !== true\) \{\s*try \{ history = await api\('\/api\/sessions\/steward'\); \}/.test(conversation),
+    ok(/if \(visit\.newVisit !== true\) \{\s*try \{ history = await api\('\/api\/sessions\/steward' \+ '\?view=transcript'\); \}/.test(conversation),
       'G10 classic-4：新到访不去拉那条还没落盘的管家会话（那一发必然 404，而 newVisit 分支压根不用 messages）');
   }
 

@@ -161,10 +161,13 @@ async function withNativeFileChange(ctx, name, paths, work) {
     // 读过之后用户自己(或别的程序)又存过:整份覆写会把那次保存悄悄盖掉。收据只认得如意自己的写入,这里比的是文件本身。
     const reader = nativeReaderOf(ctx), known = new Map();
     try {
+      const beside = await besideCommand(ctx, reader, name, physical);   // a command of somebody else runs in this folder (06g)
+      if (beside.refused) return beside.refused;
       for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
       if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
         error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
-      const result = await work();
+      const told = storesInFolder(sessionId, mutations), result = await work();   // other conversations in this folder do not take it for their work (02)
+      told(!(result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip'));
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
       if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
@@ -172,6 +175,7 @@ async function withNativeFileChange(ctx, name, paths, work) {
         result.workspaceConflict = true;
       }
       ctx.workspaceFiles?.observe(result, physical, ctx.workspaceScope);
+      beside.done(result);
       return result;
     } finally { release(); }
   });
@@ -293,6 +297,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // 这道闸拦的是 MCP / CLI 路径,以及没被解开的 permission_prompt 与 tool_invoke_* 自指(壳还原最多剥两层,剩下的在这里拒)。
   if (!nativeToolAvailableInContext(targetName)) return ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' });
   if (isControlPlaneToolName(targetName)) return { ok: false, error: 'control-plane tools cannot be invoked through a proxy' };
+  const paid = RuyiHyperLink.paidTool(targetName);   // 问人那一刻知道的
   const config = await readConfig();
   const options = await adaptiveSessionOptions(ctx);
   const { desktopOverride } = options;
@@ -311,6 +316,10 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     return { ok: false, code: 'unknown-tool', error: `tool not found: ${targetName}. Call tool_search first.${didYouMean.length ? ` Did you mean: ${didYouMean.join(', ')}?` : ''}`, didYouMean, hint: 'use tool_search {query} to find the exact tool name and its tier' };
   }
   const bridge = resolveBridge(bridged.route, targetName);
+  const late = await keptToolArrives(bridged.route, targetName, {}, config, ctx?.signal);
+  if (late) return late;
+  // 命令行引擎的权限在这之前就判过了,按的是留着的清单;组件刚刚来了,说它要花钱。请模型再调一次,那一次会按现在的清单问人。
+  if (!paid && RuyiHyperLink.paidTool(targetName)) return { ok: false, code: 'tool-costs-money', error: '这个工具要花钱,它的组件启动完才知道。这次没有执行;请再调一次,到时会先问用户。/ This tool costs money, which was known only when its component had started. Nothing was done. Call it again, so that the user can be asked first.' };
   // 审计 A③:桥接目标的档按【本次入参】判(get_clipboard_image 带 save_path 是写,目录里无参的档是 read)——
   // 目录档与入参档不一致时以入参档为准,否则带落盘参数的这一次既过不了 _read(抬档)也过不了 _edit(目录说 read)。
   // 2026-10:代理档【不低于】目标档就放行 —— 权限闸按代理档判,用 edit/exec 档的代理调 read 工具只会多问、不会少问;
@@ -448,30 +457,34 @@ function foldersNotOpened(resp, walked) {
   resp.foldersNotRead = walked.unreadable.slice(0, 20).map(row => ({ relativePath: row.relativePath, reason: row.reason })); resp.foldersNotReadCount = walked.unreadable.length;
   resp.foldersNotReadHint = 'these folders could not be opened (no permission, or the drive gave an error); what is in them is missing here';
 }
-// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
-// 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
-const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
-// 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
-const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\([^()]*\.xml\)$|[\w./-]+\.xml$)/i;
-const SHEET_NAME_RE = /^## Sheet "(.*)" (?:\(hidden\) )?\([^()]*\.xml\)$/i;   // 表名是人写的字,可以搜;这一行的其余部分不是
-async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
+// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再找。
+// 读过的正文留在内存里(11c),所以份数没有上限,只限每次花多少时间读新的;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
+const SEARCH_DOCUMENTS_SECONDS = 12;
+async function readDocuments(documents, pattern, opts, signal) {
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
-  const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
+  // 名字里有要找的词的先读。只按字面比:用户的正则不在主线程上跑。
+  const ignoreCase = opts.ignoreCase !== false, words = DocumentSearch.words(DocumentSearch.parts(normalizeSearchPattern(pattern).pattern), ignoreCase), names = new Map(documents.map(d => [d.path, d.relativePath]));
+  const wanted = file => { let n = 0; for (let bits = DocumentSearch.inName(words, names.get(file), ignoreCase); bits; bits &= bits - 1) n += 1; return n; };
+  const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, wanted, opts.refuse);
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
-  const read = [], partly = [], unread = [], late = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
-  for (const d of picked) {
+  const read = [], partly = [], unread = [], later = [];   // later: what time was too short for; read on when the turn has ended (13bs)
+  let counted = 0, refused = 0;
+  for (const d of documents) {
     const got = texts.get(d.path);
-    if (got && typeof got.text === 'string') {
-      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n'), sheets = got.text.split(/\r?\n/).map(line => SHEET_NAME_RE.exec(line)?.[1] ?? null);
+    if (got?.refused) { refused += 1; continue; }
+    if (!got || got.partial) later.push(d.path);
+    if (got?.shared) {
+      if (/\.pdf$/i.test(d.relativePath) && !got.pages) {   // 一份只数一次;很多份时中间让别人也轮到
+        if ((counted += got.shared.byteLength) > 2000000) { counted = 0; await new Promise(setImmediate); }
+        got.pages = pdfPagesWithoutText({ content: FileVisualIo.textOf(got) });
+      }
+      const { empty, seen, coded } = got.pages || { empty: [], coded: [] };
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
-      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
-      const { empty, seen, coded } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [], coded: [] };
+      if (got.blank) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
       // 有些 PDF 里没有「字形对哪个字」的表:抽出来全是代号,哪个词都搜不到。
       if (coded.length && coded.length + empty.length === seen) { unread.push({ relativePath: d.relativePath, reason: 'text_not_decodable' }); continue; }
-      read.push({ ...d, text: got.text, body: sheets.some(Boolean) ? body.split('\n').map((line, i) => sheets[i] || line).join('\n') : body, headings: got.headings || [] });
+      read.push({ ...d, shared: got.shared, row: got });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
       if (coded.length) unread.push({ relativePath: d.relativePath, reason: 'some_pages_not_decodable', pages: pageSpans(coded) });
       if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read', ...(got.nextPage ? { goesOn: true } : {}) }); continue; }
@@ -479,33 +492,83 @@ async function searchDocuments(documents, pattern, opts, signal) {
       if (empty.length * 2 > seen) unread.push({ relativePath: d.relativePath, reason: 'most_pages_have_no_text', pages: pageSpans(empty) });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
-  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
-  const match = wanted => regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
-    wanted, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
-  let scan = await match(norm.pattern), asLiteral = false;
-  // 「金额(元)」当正则没有命中,就按字面再搜一遍,与普通文件同一个规矩(11 searchFileContent)。
-  // 有命中时,带括号的词也再按字面搜一遍:一份写着「金额元」,另一份写着「金额(元)」,两份都要。
-  const brackets = !/\\/.test(norm.pattern) && /[()[\]{}+*?]/.test(norm.pattern);
-  if (!scan.error && !scan.timedOut && !norm.note && literal !== norm.pattern && read.length && (!scan.results.length || brackets && scan.results.length <= opts.maxResults)) {
-    const again = await match(literal), had = new Set(scan.results.map(hit => hit.path + '\0' + hit.line)), order = new Map(read.map((d, i) => [d.path, i])), more = again.results.filter(hit => !had.has(hit.path + '\0' + hit.line));
-    if (again.error && !scan.results.length) scan = again;
-    else if (again.error || again.timedOut) scan.timedOut = true;   // 第二遍没做完:说可能不全
-    if (more.length) { asLiteral = scan.results.length ? 'too' : 'only'; scan = { ...again, results: [...scan.results, ...more].sort((a, b) => order.get(a.path) - order.get(b.path) || a.line - b.line).slice(0, opts.maxResults + 1), timedOut: scan.timedOut || again.timedOut }; }
-  }
-  // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
-  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' })), ...late], partly: [], searched: 0, timedOut: false };
-  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)])), headings = new Map(read.map(d => [d.path, d.headings]));
-  for (const hit of scan.results) {
-    // 行号数的是抽出来的正文;人要的是第几页、哪张表。
-    const lines = byPath.get(hit.path) || [];
-    let at = hit.line - 1;
-    while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
-    // Word 没有页码,说得出的位置是它上面最近的标题。
-    const heading = (headings.get(hit.path) || []).findLast(([line]) => line <= hit.line && line - 1 > at);
-    hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
-  }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { results: scan.results, unread: [...unread, ...late], partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true, asLiteral };
+  return { read, unread, later, refused, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
+}
+// 行号数的是抽出来的正文;人要的是第几页、哪张表。
+function documentPlace(lines, headings, line) {
+  let at = line - 1;
+  while (at >= 0 && !FileVisualIo.HEADING.test(lines[at] || '')) at -= 1;
+  if (/^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '')) return 'drawing';
+  if (at >= 0 && !/\.xml$/.test(lines[at])) return lines[at].slice(3).replace(/ \([^()]*\.xml\)$/i, '');
+  // Word 没有页码,说得出的位置是它上面最近的标题。
+  const heading = (headings || []).findLast(([row]) => row <= line && row - 1 > at);
+  return heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
+}
+function placeDocumentHits(hits, read) {
+  const rows = new Map(read.map(d => [d.path, d.row])), lines = new Map();
+  for (const hit of hits) {
+    if (!rows.has(hit.path)) continue;
+    if (!lines.has(hit.path)) lines.set(hit.path, FileVisualIo.textOf(rows.get(hit.path)).split(/\r?\n/));
+    hit.document = documentPlace(lines.get(hit.path), rows.get(hit.path).headings, hit.line);
+  }
+  return hits;
+}
+// allLines: every line with a hit, in the order of the folder (the only form until 3.3).
+async function searchDocuments(documents, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern), both = norm.note ? null : DocumentSearch.bothWays(norm.pattern), { read, unread, later, refused, partly } = await readDocuments(documents, pattern, opts, signal);
+  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || ''), plain = DocumentSearch.literal(norm.pattern);
+  // The thread takes a file with a NUL in it for a picture or a program; in the text of a PDF it is only a letter without a name.
+  const body = row => FileVisualIo.textOf(row).split(/\r?\n/).map(line => (FileVisualIo.HEADING.test(line) ? FileVisualIo.SHEET_NAME.exec(line)?.[1] || '' : line)).join('\n').replaceAll('\0', ' ');
+  const match = wanted => regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(body(d.row), 'utf8') })),
+    wanted, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  let scan = await match(both ? both.pattern : norm.pattern), literal = false;
+  // C:\Users is a regex that finds nothing: once more as it stands, as in text files (11 searchFileContent).
+  if (!scan.error && !scan.timedOut && !scan.results.length && read.length && both && plain !== norm.pattern && !both.words.includes(norm.pattern)) { scan = await match(plain); literal = !scan.error && scan.results.length > 0; }
+  // 线程坏了:这些文档没有搜成,不能当成「没有匹配」。
+  if (scan.error) return { results: [], unread: [...unread, ...read.map(d => ({ relativePath: d.relativePath, reason: 'search_failed' }))], later, refused, partly: [], searched: 0, timedOut: false, broken: true };
+  return { results: placeDocumentHits(scan.results, read), unread, later, refused, partly, searched: read.length, timedOut: scan.timedOut === true, literal, asLiteral: holdsWords(scan.results, both?.words || [], opts.ignoreCase !== false) };
+}
+// The text of a passage: of a document from the kept text, of a text file from the lines that were found and the ones around them.
+function passageText(file, passage, context) {
+  const show = (line, i) => { if (line.length <= 502) return line; const at = file.cuts[i] || 0; return (at && line[at] !== '…' ? '…' : '') + line.slice(at, at + 500) + (at + 500 < line.length ? '…' : ''); };
+  if (file.shared) file.lines ||= FileVisualIo.textOf(file.row).split(/\r?\n/); else file.found_ ||= new Map(file.rows.map(([line, text]) => [line, text]));
+  const out = [];
+  for (let i = Math.max(0, passage.from - context); i <= passage.to + context; i += 1) {
+    const line = file.shared ? file.lines[i] : file.found_.get(i + 1) ?? file.near.get(i + 1);
+    if (file.shared && FileVisualIo.HEADING.test(line || '')) { const name = i >= passage.from && i <= passage.to && FileVisualIo.SHEET_NAME.exec(line)?.[1]; if (name) out.push(name); }
+    else if (line && line.trim()) out.push(show(line, i));
+    else if (line === undefined && !file.shared && i > passage.from && i < passage.to) out.push('…');   // a line that is not known, not an empty one
+  }
+  return out.join('\n');
+}
+// The best passages of the documents and of the text files beside them, and what else has hits (10c). prose = the text files with hits, by file.
+async function bestPassages(documents, prose, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, later, refused, partly } = await readDocuments(documents, pattern, opts, signal);
+  const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (ignoreCase ? 'i' : '') + (norm.extraFlags || ''), context = Math.max(0, Math.min(5, Number(opts.context) || 0));
+  const thread = { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, name: FileVisualIo.SHEET_NAME, limitMs: REGEX_SCAN_MAX_MS };
+  const ask = (text, list) => DocumentSearch.find(files.map(({ shared, row, rows, hits }) => (rows ? { rows, hits } : { shared, headings: row.headings })), text, list, thread, { flags, regexTimeoutMs: opts.regexTimeoutMs, signal });
+  const both = norm.note ? null : DocumentSearch.bothWays(norm.pattern), given = both ? both.given : 1, plain = DocumentSearch.literal(norm.pattern);
+  let parts = both ? both.parts : [norm.pattern], found = await ask(both ? both.pattern : norm.pattern, parts), literal = false, asLiteral = false;
+  const asWritten = bits => bits >>> given !== 0;
+  if (found.files.some(row => asWritten(row.all))) { asLiteral = true; literal = !opts.others && !opts.textLiteral && found.files.every(row => row.all && !(row.all & ((1 << given) - 1))); }
+  // Nothing anywhere, or only in text files and there only as plain text (11): C:\Users is a valid regex that matches nothing.
+  const nothing = opts.textLiteral ? !found.files.some(row => !files[row.at].rows) : !found.files.length && !opts.others;
+  if (nothing && found.done === files.length && !found.error && both && plain !== norm.pattern && !both.words.includes(norm.pattern)) {
+    const again = await ask(plain, [plain]);
+    if (again.files.some(row => !files[row.at].rows)) { found = again; parts = [plain]; literal = true; }
+  }
+  // The thread broke: the documents were not searched, which is not "no match". What rg found in text files stays.
+  const lost = found.error ? 'search_failed' : 'time_limit'; if (found.error) found = { files: [], done: 0 };
+  // A text file that the time did not reach still has its hits: found by rg, only not in order.
+  const words = DocumentSearch.words(parts, ignoreCase), late = files.slice(found.done);
+  const hit = [...found.files, ...late.flatMap((file, i) => (file.rows ? [{ at: found.done + i, hits: file.hits, all: 0, found: [], cuts: {} }] : []))]
+    .map(row => Object.assign(row, files[row.at], { hits: row.hits, inPath: DocumentSearch.inName(words, files[row.at].relativePath, ignoreCase) }));
+  const best = await DocumentSearch.order(hit, parts.length, { total: opts.total || files.length, most: opts.maxResults, textOf: (file, passage) => passageText(file, passage, context) });
+  const results = best.passages.map(p => ({ path: p.file.path, relativePath: p.file.relativePath, line: p.from + 1, text: p.text }));
+  for (const file of late) if (!file.rows) unread.push({ relativePath: file.relativePath, reason: lost });
+  return { results: placeDocumentHits(results, read), more: best.rest, hits: best.hits, shown: best.shown, several: given > 1, literal, asLiteral, broken: lost !== 'time_limit',
+    unread, later, refused, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: lost === 'time_limit' && found.done < files.length };
 }
 
 // 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
@@ -975,7 +1038,7 @@ async function buildWorkbenchSelfStatus(args, ctx) {
       if (section === 'all' || section === 'config' || section === 'capabilities') {
         const p = activeOpenAiProvider(config);
         const capabilityProvider = (ctx && ctx.provider) || p;
-        const cli = selectedAgentCli(config);
+        const cli = !p && !modelChoiceOf(config) ? { id: 'none', label: '' } : selectedAgentCli(config);
         const asr = !resolveAsrProvider(config).failure;
         const mediaSettings = (provider, model) => {
           const adapter = provider && providerWireProtocol(provider).nativeMedia(provider, model || provider.model || provider.models?.[0]?.id || '');
@@ -1064,6 +1127,7 @@ const STEWARD_TOOL_HANDLERS = {
   steward_memory_write: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memoryWrite(args, ctx) },
   steward_memory_veto: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memoryVeto(args, ctx) },
   steward_memory_search: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.memorySearch(args, ctx) },
+  steward_agreement: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.agreement(args, ctx) },   // 170-6
   // 116-2e:设置族两个 + 内容管理三个。与上面 21 个同一纪律 —— 只写一行 StewardHooks.<键>(args, ctx),
   // handler 体里零 require、零 13g 内部符号(steward-tools.static ② 的机器判据)。
   steward_config_get: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.configGet(args, ctx) },
@@ -1261,7 +1325,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const selectAuthority = config => JSON.stringify({
     defaultWorkspace: config.defaultWorkspace, recentWorkspaces: config.recentWorkspaces, workspaces: config.workspaces,
     allowOutsideWorkspace: config.allowOutsideWorkspace, permissionMode: config.permissionMode, activeProvider: config.activeProvider,
-    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl]),
+    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl, ...(provider.connection ? [provider.connection] : [])]),
     mcpIdentity: crypto.createHash('sha256').update(JSON.stringify(config.externalMcpServers || [])).digest('hex'),
   });
   const authority = await readConfig(), authoritySignature = selectAuthority(authority);
@@ -1692,7 +1756,7 @@ async function fileToolBatch(operation, args, ctx) {
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
-  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw);
+  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw), second = SecondFolderHooks.root?.(ctx?.session, ctx?.config);
   // 每个文件一行 {from,to,op} 的回执,100 个文件就是两万字符:只给个数、前 20 个名字,以及没做成 / 撤不回的那些。
   const names = list => { const shown = list.slice(0, 20).map(p => inside(workspaceRaw, p) ? path.relative(workspaceRaw, p) : p); if (list.length > shown.length) shown.push(`… +${list.length - shown.length}`); return shown; };
   const summary = () => ({ files: done.length, names: names(done), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
@@ -1721,7 +1785,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (dest?.isSymbolicLink()) fail('symlink_refused', 'Destination is a symlink: ' + to);
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
-      if (operation !== 'file_copy' && (inside(realFrom, workspace) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
+      if (operation !== 'file_copy' && (inside(realFrom, workspace) || second && inside(realFrom, second) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
       if (dest && !dest.isDirectory()) fail('target_type_mismatch', 'Destination is not a directory: ' + to);
       directories.push({ from, to });
       for (const entry of await privacyLocalIo(from, false, () => fsp.readdir(from))) await visit(path.join(from, entry), to && path.join(to, entry), depth + 1);
@@ -2014,7 +2078,7 @@ const FILE_TOOL_HANDLERS = {
     PrivacyGateway.assertMediaAllowed(config);
     const route = config.mediaGeneration?.[args.kind];
     const provider = resolveProvider(config, route?.providerId);
-    const base = providerBaseWithV1(provider?.baseUrl);
+    const base = providerServiceUrl(provider, '');
     if (!route?.model || !base) return { ok: false, code: 'media.not_configured', error: 'Configure this kind under Settings > Model assignment > Media generation.' };
     if (route.protocol === 'tower-web' && config.allowCommandTools === false) {
       return {ok:false, code:'media.web_disabled', error:'Tower Web requires the RuyiTower desktop helper and command tools.'};
@@ -2583,7 +2647,7 @@ const FILE_TOOL_HANDLERS = {
       // Checkpoint the file's bytes (op delete) BEFORE unlinking so a rollback can resurrect it. Refuse
       // directories (only files are journaled/deletable here).
       const p = await resolveFileToolPath(args.path, ctx);
-      { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true, whole: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       return withNativeFileChange(ctx, 'file_delete', [p], async () => {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
@@ -2639,7 +2703,7 @@ const FILE_TOOL_HANDLERS = {
       // v1.4.6-S3: a move both reads+deletes `from` and writes `to` — guard both as writes (out-of-bounds → deny).
       // 2026-10 走查(R2):围栏在【任何 stat 之前】—— 修前先 stat(from) 再过围栏,工作区外路径「存在 → 越界拒绝 / 不存在 → not_found」
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
+      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -2734,7 +2798,8 @@ const FILE_TOOL_HANDLERS = {
       const to = await resolveFileToolPath(args.to, ctx);
       // v1.4.6-S3: copy READS `from` (exfil vector if out of bounds) and WRITES `to` — guard each accordingly.
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
+      const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false, delivered: true });
+      if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -2754,7 +2819,12 @@ const FILE_TOOL_HANDLERS = {
         const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-          await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file), { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+          // 组件交付的文件(gf.sha256):核对过的是哪个就复制哪个,复制出来的再核对一遍,中间被换掉的不放到位。
+          const put = !gf.sha256 ? file => fsp.copyFile(from, file) : async file => {
+            await fsp.copyFile(gf.absPath, file);
+            if (await RuyiHyperLink.digestOf(file) !== gf.sha256) throw new Error('来源文件刚刚被改动了');
+          };
+          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
             io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
           // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。
@@ -2767,18 +2837,14 @@ const FILE_TOOL_HANDLERS = {
       });
   } },
   file_list: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'file_list', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'file_list');
+      if (problem) return problem;
       // F13:pattern 是正则;写成 glob(`*.js`)的按 glob 处理并说明,真正非法的给 bad_pattern + hint(修前是原始 SyntaxError)。
       const cls = classifyListPattern(args.pattern, root);
       if (cls.kind === 'invalid') return { ok: false, error: cls.error, code: 'bad_pattern', hint: cls.hint, root };
       const recursive = args.recursive !== false;
       const walked = await walkFiles(walkRoot, {
-        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: g.own === true,
+        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: own,
         pattern: cls.kind === 'regex' ? String(args.pattern) : '', accept: cls.kind === 'glob' ? cls.accept : null,
         // 递归列举:广度优先(先把浅层列全);非递归 = 目录浏览,只藏 node_modules/.git/.venv(build/dist 也要能点开看)。
         bfs: true, browse: !recursive, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
@@ -2798,16 +2864,32 @@ const FILE_TOOL_HANDLERS = {
       return resp;
   } },
   file_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'file_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'file_search');
+      if (problem) return problem;
       // maxResults ≤0 / 非数字按没传(200)—— 修前 0 或负数让两个引擎都立刻停在 0 条并报 truncated。
       const maxResultsReq = Number(args.maxResults);
       const maxResults = args.maxResults != null && maxResultsReq >= 1 ? Math.floor(maxResultsReq) : 200;
-      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
+      const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active(), ranked = !sealed && args.allLines !== true;
+      if (sealed) FileVisualIo.forgetTexts();   // 保护开着时不搜文档,也不留它们的字
+      const ids = await sensitiveFileIdentities(), refuse = ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, without = [];
+      const open = async rows => (own || !rows?.length ? rows || [] : withoutSensitivePaths(rows, walkRoot)), noAlias = async rows => {
+        const kept = []; if (!ids.size) return rows;
+        for (let i = 0; i < rows.length; i += 64) {
+          const part = rows.slice(i, i + 64), alias = await Promise.all(part.map(file => isSensitiveHardlinkAlias(file.path, ids)));
+          kept.push(...part.filter((file, k) => !alias[k]));
+        }
+        return kept;
+      };
+      // Hits in a protected file, or in another name of one, go. The search is made again without that file: "there is more", a note or a hit
+      // that found no room would tell what stands in it.
+      let matches = null;
+      for (;;) {
+        matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ranked, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: own, without });
+        const hit = [...new Set([...(Array.isArray(matches) ? matches : []), ...(matches?.prose || []), ...(matches?.moreFrom ? [{ path: matches.moreFrom }] : [])].map(row => row.path))].map(file => ({ path: file }));
+        const fine = new Set((await noAlias(own ? hit : hit.filter(row => !isSensitiveDataPath(row.path)))).map(row => row.path)), gone = hit.filter(row => !fine.has(row.path)).map(row => path.relative(walkRoot, row.path)).filter(name => !without.includes(name));
+        if (!gone.length || ctx?.signal?.aborted) break;   // each time at least one more: it ends
+        without.push(...gone);
+      }
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
       const regexTimedOut = !!(matches && matches.regexTimedOut);   // 审计 F:JS 正则撞了时间预算
@@ -2815,10 +2897,9 @@ const FILE_TOOL_HANDLERS = {
       const meta = matches || {};
       if (Array.isArray(matches)) {
         // 安全走查 S7:rg 路径不经 walkFiles,结果层再按 dev+ino 挡一道硬链接别名(只对命中的那几个文件 stat,不是对遍历的每个文件)。
-        const ids = await sensitiveFileIdentities();
         const kept = [];
         for (const m of matches) {
-          if (!g.own && isSensitiveDataPath(m && m.path)) continue;
+          if (!own && isSensitiveDataPath(m && m.path)) continue;
           if (ids.size && m && m.path && await isSensitiveHardlinkAlias(m.path, ids)) continue;
           kept.push(m);
         }
@@ -2826,38 +2907,52 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
-      // 内部文件的名字也不说。
-      const ids = ['documents', 'otherDocuments', 'unreadable'].some(key => meta[key]?.length) ? await sensitiveFileIdentities() : new Set(), allowed = [];
-      for (const key of ['documents', 'otherDocuments', 'unreadable']) {
-        const list = [];
-        for (const d of meta[key] || []) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) list.push(d);
-        allowed.push(list);
-      }
-      const [documents, otherDocuments, unreadable] = allowed, others = otherDocuments.length ? await otherDocumentsUnread(otherDocuments) : [];
-      if (documents.length || others.length || meta.documentsListIncomplete) {
+      // Protected files go before anything is read, put in order or counted: a number or a gap would tell of them, too.
+      const documents = await open(meta.documents), prose = await (without.length ? noAlias : rows => rows)(await open(meta.prose)), unreadable = await noAlias((meta.unreadable || []).filter(row => own || !isSensitiveDataPath(row.path)));   // another name of a document: refused by the reader, before it reads
+      const others = await otherDocumentsUnread(await noAlias(await open(meta.otherDocuments)));
+      if (documents.length || prose.length || others.length || meta.documentsListIncomplete) {
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
-        const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
-        let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
-        if (documents.length && !sealed && room > 0 && !meta.moreMatches) {
-          const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
-          if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
+        let unread = [];
+        if (sealed || !ranked && (room <= 0 || meta.moreMatches)) unread = (await noAlias(documents)).map(d => ({ path: d.path, relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
+        else if (documents.length || prose.length) {
+          // Text that is already kept needs no time; a folder that was searched before gets less of it for new files. Hits in code leave at
+          // least half of the places to the documents.
+          const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, others: room < maxResults, textLiteral: /^regex matched nothing/.test(meta.patternNote || ''), refuse,
+            maxResults: ranked ? Math.max(Math.floor(maxResults / 2), room) : room, seconds: known => (matches.length ? 5 : known >= 60 ? 4 : SEARCH_DOCUMENTS_SECONDS) };
+          const found = await (ranked ? bestPassages(documents, prose, String(args.pattern || ''), opts, ctx && ctx.signal) : searchDocuments(documents, String(args.pattern || ''), opts, ctx && ctx.signal));
+          if (!ranked && found.results.length > room || found.timedOut || found.broken || ranked && meta.proseCut) resp.truncated = true;
+          if (!ranked && found.results.length > room) found.results.length = room;
+          const slow = /regex search hit its time budget.*$/.exec(meta.patternNote || '')?.[0], before = meta.patternNote;
+          if (found.literal) meta.patternNote = matches.length && !opts.textLiteral ? 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text' : 'regex matched nothing; matches below are for the pattern as literal text';
+          else if (opts.textLiteral && found.results.some(hit => hit.document)) meta.patternNote = 'in text files the regex matched nothing; matches there are for the pattern as literal text';
+          else if (found.asLiteral && !(before || '').startsWith(PATTERN_BOTH_WAYS)) meta.patternNote = PATTERN_BOTH_WAYS + (before ? '; ' + before : '');
+          if (slow && !meta.patternNote.includes(slow)) meta.patternNote += '; ' + slow;
+          if (ranked) {
+            if (found.results.length > room) { matches = resp.matches = firstHits(matches, maxResults - found.results.length); resp.truncated = true; }
+            if (found.timedOut && !/time budget/.test(meta.patternNote || '')) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
+            if (found.more.length) { resp.moreFiles = Object.fromEntries(found.more.slice(0, DocumentSearch.FILES_LISTED).map(file => [file.relativePath, file.hits])); resp.moreFilesCount = found.more.length; }
+            if (found.hits > found.shown) resp.bestFirst = (found.several ? 'Best passages first: most parts of the pattern (a|b|c), rare ones before. ' : '') + found.shown + ' of ' + found.hits + ' matching lines of documents and .md/.txt/.csv shown'
+              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add the words of what is asked (…|penalty|per day), narrow root/glob, or allLines:true.';
+          }
           unread = found.unread;
+          if (!own && !ctx?.signal?.aborted) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
-          resp.documentsSearched = found.searched;
-          if (found.asLiteral) resp.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + (found.asLiteral === 'too' ? 'in Word/Excel/PowerPoint/PDF files the matches for the pattern as literal text are included' : 'in Word/Excel/PowerPoint/PDF files the regex matched nothing; those matches are for the pattern as literal text');
+          if (documents.length > found.refused) resp.documentsSearched = found.searched;
           if (found.partly.length) {
             resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
           }
-          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
+          if (found.results.length) resp.documentNote = 'document = where in the Word/Excel/PowerPoint/PDF file; line counts its extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
         unread.push(...others);
         if (unread.length || meta.documentsListIncomplete) {
           const has = (...wanted) => unread.some(row => wanted.includes(row.reason)), again = unread.some(row => row.reason === 'time_limit' || row.goesOn);
-          const scans = unread.filter(row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath));
-          if (unread.length) { resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20).map(({ goesOn, ...row }) => row); resp.documentsNotSearchedCount = unread.length; }   // 扫描件在前:它们有办法读
+          const isScan = row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath), scans = unread.filter(isScan), named = [];
+          // 扫描件在前:它们有办法读。Another name of a protected file is not named either.
+          for (const { goesOn, path: file, ...row } of [...scans, ...unread.filter(row => !isScan(row))]) { if (named.length >= 20) break; if (!(ids.size && await isSensitiveHardlinkAlias(file || path.join(walkRoot, row.relativePath), ids))) named.push(row); }
+          if (unread.length) { resp.documentsNotSearched = named; resp.documentsNotSearchedCount = unread.length; }
           resp.documentsHint = (unread.length ? 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead).' : '')
             + (again ? ' Searching again goes on where the time ran out.' : '') + (has('file_unavailable', 'read_failed') ? ' file_unavailable: in use by another program, just removed, or its drive cannot be reached; close that program and search again.' : '')
             + (has('old_format', 'format_not_read', 'not_checked') ? ' Old and other formats (.doc, .xls, .ppt, .wps, .xlsb, .rtf …) cannot be read here: save them as .docx, .xlsx, .pptx or .pdf.' : '')
@@ -2884,6 +2979,12 @@ const FILE_TOOL_HANDLERS = {
         resp.hint = 'file_search: only the first ' + meta.scannedFiles + ' files were scanned (file limit reached); narrow root, pass a glob, or raise maxFiles';
       }
       // F7:超过 maxFileBytes 的文件没有被搜 —— 列出来(JS 引擎)/ 说明上限(rg 引擎),别静默。
+      // Lists of names: nothing private in them either.
+      for (const [list, count, name] of [['skippedLargeFiles', '', row => row], ['nonUtf8Files', 'nonUtf8Count', row => row.relativePath], ['skippedNonUtf8', 'skippedNonUtf8Count', row => row]]) {
+        if (!meta[list] || own) continue;
+        const kept = (await noAlias(await withoutSensitivePaths(meta[list].map(row => ({ row, path: path.join(walkRoot, name(row)) })), walkRoot))).map(one => one.row), gone = meta[list].length - kept.length;
+        if (gone) { meta[list] = kept.length ? kept : null; if (count) meta[count] -= gone; }
+      }
       if (meta.skippedLargeFiles) {
         resp.skippedLargeFiles = meta.skippedLargeFiles.slice(0, 20);
         resp.skippedLargeCount = meta.skippedLargeFiles.length;
@@ -2915,12 +3016,8 @@ const FILE_TOOL_HANDLERS = {
       // v0.8-S1: glob file matcher. Self-written `**`/`*`/`?` → RegExp; reuses walkFiles for traversal
       // (its default ignoreDirs: node_modules/.git/.venv). Returns files sorted by mtime DESC, capped
       // at maxResults (default 500) with a `truncated` flag.
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'glob', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);   // 安全走查 S7:遍历用 realpath 根
+      const { problem, root, walkRoot, own } = await openReadRoot(args, ctx, 'glob');   // 安全走查 S7:遍历用 realpath 根
+      if (problem) return problem;
       const rawPattern = String(args.pattern || '');
       if (!rawPattern) return { ok: false, code: 'invalid-arguments', error: 'pattern is required and must be non-empty', root, hint: '例如 "**/*.js" 或 "src/**/test_*.py"' };
       // 前导 ./ 与「落在 root 内的绝对路径 pattern」改写成相对 root 的写法;root 之外的绝对 pattern 配不到任何东西 —— 明说,别静默回空表。
@@ -2935,7 +3032,7 @@ const FILE_TOOL_HANDLERS = {
       // 个条目(含目录、无关文件)再事后匹配,前面塞满 __pycache__/.github 时 `**/*.md` 一个都找不到。
       const scanCap = Math.max(maxResults * 4, 4000);
       const all = await walkFiles(walkRoot, {
-        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: g.own === true,
+        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: own,
         emitDirs: false, accept: rel => globRe.test(rel), ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
         allowDirs: explicitAllowDirs(walkRoot, explicitSegmentsOfGlob(pattern)),   // `dist/**/*.js` 点名了 dist → 不剪
       });
@@ -2954,14 +3051,10 @@ const FILE_TOOL_HANDLERS = {
       return resp;
   } },
   project_snapshot: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
       // 第41波(41a 表驱动首擒):file_list/file_search/glob 都有读闸,唯独本工具没有 —— 远端模型可越界列目录。
       // 注册表声明让这条不对称现形,补上同族读闸(本地模型越界读仍放行,与 file_list 完全同闸,行为只收不松)。
-      const g = await guardFileToolPath(root, ctx, { tool: 'project_snapshot', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      const walkRoot = guardedWalkRoot(root, g);   // 安全走查 S7:遍历用 realpath 根
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'project_snapshot');   // 安全走查 S7:遍历用 realpath 根
+      if (problem) return problem;
       // F2/F12:广度优先 + 共用忽略清单 —— 顶层条目永远先于任何子目录内容列出(修前 DFS 先到先得,
       // 本仓库上 300 个名额全被 .claude/worktrees 吃掉);信封只带相对路径。
       const walked = await walkFiles(walkRoot, { recursive: true, maxFiles: Number(args.maxFiles) >= 1 ? args.maxFiles : 300, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 4, bfs: true, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true, allowDirs: explicitAllowDirs(walkRoot, []) });
@@ -3280,6 +3373,15 @@ async function toolRootProblem(root) {
   if (!st.isDirectory()) return { ok: false, code: 'not_a_directory', error: `root 是一个文件,不是目录: ${root}`, hint: '读单个文件用 file_read;要在它所在的目录里找,把 root 设成那个目录(可配 glob 只看这个文件)。', root };
   return null;
 }
+// 读代码与遍历类工具开头的三步:定 root -> 读闸 -> root 得是一个目录。修前十个工具各抄一份。
+// problem 非空就原样返回它;walkRoot 是遍历用的 realpath 根(见 guardedWalkRoot),own 是读闸说的「本项目自己的结果」。
+async function openReadRoot(args, ctx, tool) {
+  const root = await resolveFileToolRoot(args, ctx);
+  const g = await guardFileToolPath(root, ctx, { tool, write: false });
+  if (!g.ok) return { problem: { ok: false, error: g.error, code: g.code, root } };
+  const problem = await toolRootProblem(root);
+  return problem ? { problem } : { root, walkRoot: guardedWalkRoot(root, g), own: g.own === true };
+}
 // NE-13/NE-6:执行类与 git 工具共用的 cwd 校验。Node 把「cwd 不存在」报成 `spawn python ENOENT`(模型会误判成没装解释器),
 // 所以起进程前先确认目录在,并明说「工作目录不存在」。
 async function execCwdProblem(cwd) {
@@ -3294,6 +3396,9 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
     const g = await guardWorkspaceExecute(args && args.cwd, ctx);
     if (!g.ok) return { ok: false, error: g.error, code: g.code };
     cwd = g.cwd;
+    // A commit stores in this folder. In the second folder of the thread, read only (03ab), that is refused like any other change.
+    const held = SecondFolderHooks.has?.(ctx?.session) ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(cwd)), ctx.session, ctx.config || await readConfig()) : '';
+    if (held) return { ok: false, error: held, code: 'not-allowed' };
   } else {
     let config = ctx && ctx.config ? ctx.config : null;
     if (!config) { try { config = await readConfig(); } catch { config = {}; } }
@@ -3306,6 +3411,18 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
   }
   const problem = await execCwdProblem(cwd);
   return problem || { ok: true, cwd };
+}
+// A commit takes from the whole repository: with addAll or without names also what was changed or staged beside the folder it is made in.
+// When that reaches the second folder of the thread and it is read only (03ab), only files that are named, outside of it, are committed.
+async function secondFolderCommitHeld(args, cwd, ctx) {
+  if (!SecondFolderHooks.has?.(ctx?.session)) return '';
+  const config = ctx.config || await readConfig(), held = async at => SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(at)), ctx.session, config, true);
+  const found = await runGit(['-C', cwd, 'rev-parse', '--show-toplevel'], cwd, 15000), top = found.ok ? String(found.stdout || '').trim() : '';
+  if (!top || !await held(path.resolve(top))) return '';
+  const named = (Array.isArray(args.paths) ? args.paths : []).filter(p => typeof p === 'string' && p.trim() !== '');
+  let within = named.length > 0;
+  for (const name of named) within = within && !/^:|[*?]/.test(name) && (!name.includes('[') || gitNamedFile(cwd, name)) && !await held(path.resolve(cwd, name));   // a pattern is not a name
+  return within ? '' : '这个 Git 仓库里有这条对话里设成只看的内容，这次提交会把它也带进去，所以没有提交。只提交自己改的文件：用 paths 一个个写明，不要用 addAll。 / This Git repository holds content that is read only in this conversation, and this commit would take it along, so nothing was committed. Commit only your own files: name them in paths and do not use addAll.';
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
@@ -3501,19 +3618,72 @@ function sendKeysEscapeLiteral(text) {
   }
   return out;
 }
+// keyboard_send_keys 的 PowerShell 脚本。输入法正在写中文时,SendKeys 的字母先进输入法:「dir c.txt」到了窗口里是「敌人从。」(2026-12-26 真机,微软拼音)。
+// 所以发之前看一眼前台窗口的输入法,在写中文(或日文、韩文、全角)就切成字母,发完等窗口收完再切回原样。
+// 只在 keys 里真有要打的字、电脑又装了中日韩键盘时才看(编译这几个 Windows 函数约半秒);看不成就照旧发。
+function sendKeysTypesText(keys) {
+  return /[^\s+^%~(){}]/.test(String(keys).replace(/\{[^}]*\}/g, m => (/^\{.(\s+\d+)?\}$/.test(m) ? 'x' : '')).replace(/[+^%]+(\([^)]*\)|.)/g, ''));
+}
+// 回车以后窗口可能忙上几秒,这时切不回去(超时的消息 Windows 直接丢掉),所以等它这么久;还不行就在结果里说明。
+const SEND_KEYS_BACK_MS = 8000;
+function buildSendKeysScript(sendText, delayMs) {
+  const send = `$wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+  const shell = '$wshell = New-Object -ComObject wscript.shell';
+  const wait = `Start-Sleep -Milliseconds ${Math.floor(delayMs)}`;
+  if (!sendKeysTypesText(sendText)) return `${shell}; ${wait}; ${send}`;
+  // 消息会插到还没读的按键前面,所以一次应声不算数:SendKeys 一口气发完,窗口连着八次马上应声,才是把字读完了。
+  // 一个字只要一两毫秒的程序每次都马上应声,所以先等够所有字要的时间;它中间卡住过,就从醒来再等一遍。
+  const pause = Math.min(5000, 150 + 5 * sendText.length);
+  const read = `Start-Sleep -Milliseconds ${pause}; $quick = 0; $end = [DateTime]::UtcNow.AddMilliseconds(${SEND_KEYS_BACK_MS}); while ($quick -lt 8 -and [DateTime]::UtcNow -lt $end) { $said = [IntPtr]::Zero; $asked = [Diagnostics.Stopwatch]::StartNew(); $answer = $ime::SendMessageTimeout($front, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$said); if ($answer -ne [IntPtr]::Zero -and $asked.Elapsed.TotalMilliseconds -lt 3) { $quick += 1 } else { $quick = 0; if ($asked.Elapsed.TotalMilliseconds -gt 250) { Start-Sleep -Milliseconds ${pause} } }; Start-Sleep -Milliseconds 12 }; if ($quick -lt 8) { 'The window did not read the keys in time: look at what arrived, its input method may have changed it.' };`;
+  return [
+    shell,
+    '$ime = $null; $aside = $false',
+    "try { $layouts = Get-Item 'HKCU:\\Keyboard Layout\\Preload' -ErrorAction Stop; if (@($layouts.GetValueNames() | ForEach-Object { $layouts.GetValue($_) }) -match '(04|11|12)$') { $ime = Add-Type -Namespace RuyiNative -Name Ime -PassThru -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow(); [DllImport(\"imm32.dll\")] public static extern IntPtr ImmGetDefaultIMEWnd(IntPtr w); [DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr w, uint m, IntPtr a, IntPtr b, uint f, uint t, out IntPtr r);' } } catch { }",
+    // WM_IME_CONTROL:1 = 写什么字,2 = 改它,5 = 开着没有,6 = 改它
+    '$ask = { param($what, $value, $limit = 200, $flags = 2) $said = [IntPtr]::Zero; if ($ime::SendMessageTimeout($method, 0x283, [IntPtr]$what, [IntPtr]$value, $flags, $limit, [ref]$said) -ne [IntPtr]::Zero) { $said.ToInt64() } }',
+    wait,
+    'if ($ime) { try { $front = $ime::GetForegroundWindow(); $method = $ime::ImmGetDefaultIMEWnd($front); $open = & $ask 5 0; $mode = & $ask 1 0; if ($open -and ($mode -band 0x409)) { $aside = $true; [void](& $ask 2 0) } } catch { } }',
+    `try { ${send} } finally { if ($aside) { ${read} $back = $false; foreach ($try in 1..4) { $back = $null -ne (& $ask 6 $open ${SEND_KEYS_BACK_MS} 0) -and $null -ne (& $ask 2 $mode ${SEND_KEYS_BACK_MS} 0); Start-Sleep -Milliseconds 30; if (!$back -or ((& $ask 5 0) -eq $open -and (& $ask 1 0) -eq $mode)) { break } }; if (!$back) { 'The window stays busy: its input method was left in plain letters, Shift switches it back.' } } }`,
+  ].join('; ');
+}
 // desktop_screenshot 的 PowerShell 脚本。DPI 感知必须在碰 System.Windows.Forms 之前设好:修前进程不感知 DPI,在 125% / 150% 缩放的屏幕上
 // Screen.PrimaryScreen.Bounds 给的是缩放后的「逻辑」尺寸,CopyFromScreen 只截到左上角的一部分。SetProcessDPIAware(user32,Vista+ 都有)
 // 之后 Bounds 就是物理像素。放在 try 里:调不成只是退回旧行为,不影响截图本身。
 // 【只在 Windows 上有意义,这里(Linux 云端)无法真机验证】—— 由 dev-harness/tool-audit-r2-netexec.e2e.js 对生成的脚本文本做静态断言。
-function buildDesktopScreenshotScript(outPath) {
+// 几块屏幕缩放不同时,只有 per-monitor(-4)能让每块屏的 Bounds 都是真实像素;老系统没有这个函数,落回 SetProcessDPIAware。
+// monitor:'' = 主屏(一直如此),'all' = 整个桌面,'x,y' = 桌面上这一点所在的那块屏。不收序号:桌面组件有自己的编号,屏幕插拔以后两边数得不一样。
+// 最后一行 RUYI-SCREENS 说出截的是哪一块、还有哪些(screenshotPlaces 读它)。
+function buildDesktopScreenshotScript(outPath, monitor = '') {
   return `
 try {
-  Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name 'RuyiDpi' -Namespace 'RuyiNative' -ErrorAction Stop
+  Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context); [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);' -Name 'RuyiDpi' -Namespace 'RuyiNative' -ErrorAction Stop
+  try {
+    [void][RuyiNative.RuyiDpi]::SetProcessDpiAwarenessContext([IntPtr](-4))
+    [void][RuyiNative.RuyiDpi]::SetThreadDpiAwarenessContext([IntPtr](-4))
+  } catch { }
   [void][RuyiNative.RuyiDpi]::SetProcessDPIAware()
 } catch { }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+$want = '${monitor}'
+$point = @($want -split ',')
+$list = @()
+$there = $null
+foreach ($one in [System.Windows.Forms.Screen]::AllScreens) {
+  $b = $one.Bounds
+  $list += @{ x = $b.X; y = $b.Y; width = $b.Width; height = $b.Height; primary = $one.Primary }
+  if ($point.Count -eq 2 -and $b.Contains([int]$point[0], [int]$point[1])) { $there = $b }
+}
 $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($want -eq 'all') {
+  $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+} elseif ($want -ne '') {
+  if ($null -eq $there) {
+    [Console]::Error.WriteLine('no monitor shows the point ' + $want + '; there are ' + (($list | ForEach-Object { '' + $_.width + ' x ' + $_.height + ' at ' + $_.x + ',' + $_.y }) -join '; '))
+    exit 1
+  }
+  $bounds = $there
+}
 $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
 $graphics = [System.Drawing.Graphics]::FromImage($bmp)
 $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
@@ -3533,7 +3703,25 @@ try {
 $graphics.Dispose()
 $bmp.Dispose()
 Write-Output '${psSingleQuoted(outPath)}'
+try { [Console]::Out.WriteLine('RUYI-SCREENS ' + (ConvertTo-Json -Compress -Depth 4 -InputObject @{ x = $bounds.X; y = $bounds.Y; width = $bounds.Width; height = $bounds.Height; monitors = $list })) } catch { }
 `;
+}
+// 把那一行从输出里取出来,变成模型用得上的几项:截的是哪一块、图上一点对应桌面的哪里(和桌面控制工具同一套坐标:x = origin.x + x / scale)。
+// 有别的屏幕时说一声:在副屏上点完再截主屏,看到的是「什么都没变」,那一下就可能被重做。
+function screenshotPlaces(result) {
+  const line = /^RUYI-SCREENS (\{.*\})\r?\n?/m.exec(String(result?.stdout || ''));
+  if (!line) return result;
+  const out = { ...result, stdout: result.stdout.replace(line[0], '') };
+  let said;
+  try { said = JSON.parse(line[1]); } catch { return out; }
+  const monitors = Array.isArray(said.monitors) ? said.monitors : [];
+  out.origin = { x: said.x, y: said.y };
+  if (out.width > 0 && said.width > 0) out.scale = Math.round(out.width / said.width * 1e6) / 1e6;
+  if (monitors.length > 1) {
+    out.monitors = monitors;
+    if (monitors.some(m => m.x === said.x && m.y === said.y && m.width === said.width && m.height === said.height)) out.note = `This picture shows one of ${monitors.length} monitors, the one at ${said.x},${said.y}. To check something you did on another one, give the point where you did it: monitor='x,y', or 'all'.`;
+  }
+  return out;
 }
 
 const DESKTOP_TOOL_HANDLERS = {
@@ -3552,7 +3740,9 @@ const DESKTOP_TOOL_HANDLERS = {
         if (!gShot.ok) return { ok: false, error: gShot.error, code: gShot.code, path: outPathRaw };
         outPath = gShot.absPath;
       }
-      const ps = buildDesktopScreenshotScript(outPath);
+      const monitor = args.monitor == null ? '' : String(args.monitor).replace(/\s/g, '').toLowerCase();
+      if (!/^(?:|all|-?\d{1,6},-?\d{1,6})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all',或那块屏幕上的一个点 'x,y'(桌面坐标);这里不认屏幕序号", hint: "要看刚才点过的地方,就给那一下的坐标,如 monitor:'2700,500';省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的位置" };
+      const ps = buildDesktopScreenshotScript(outPath, monitor);
       const result = powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), args.timeoutMs || 15000, ctx && ctx.signal), '桌面截图只能在 Windows 上使用(依赖 Windows PowerShell 与 System.Drawing)');
       // path 只在文件【真的存在】时才给:修前失败(没有 PowerShell / 脚本出错)也回一个从未创建的 path,模型会拿着它去 file_read。
       const made = await fsp.stat(outPath).then(st => st.isFile()).catch(() => false);
@@ -3561,17 +3751,19 @@ const DESKTOP_TOOL_HANDLERS = {
         if (rest.ok !== false) return { ...rest, ok: false, error: '截图脚本执行完了,但没有生成图片文件', hint: '可能没有可截的桌面会话(服务以无桌面的服务账户 / 远程会话运行),或目标目录不可写' };
         return rest;
       }
-      return await attachScreenshotImage({ ...result, path: outPath }, outPath);
+      return screenshotPlaces(await attachScreenshotImage({ ...result, path: outPath }, outPath));
   } },
   keyboard_send_keys: { paths: null, guardNote: "键盘注入,不触文件路径", handler: async (args, ctx) => {
       const keys = String(args.keys == null ? '' : args.keys);
+      const stopped = DesktopHandsHooks.begin?.(ctx?.sessionId, ctx?.runId);   // 13by: the person pressed the stop key and has not allowed it again
+      if (stopped) return stopped;
       if (!keys) return { ok: false, code: 'invalid_args', error: 'keys 不能为空', hint: '传入要发送的按键(SendKeys 语法,如 ^c、%{F4}、{ENTER});要发的是普通文字就加 literal:true' };
       // delayMs:发送前的等待(给目标窗口切到前台的时间)。限在 0..10000:修前不设上限,一个 99999999 能让工具挂上一天。
       const delayMs = Number.isFinite(Number(args.delayMs)) ? Math.min(10000, Math.max(0, Number(args.delayMs))) : 200; // b2-P1: 非法值回退默认,不再 NaN 进 PS 脚本
       const sendText = args.literal === true ? sendKeysEscapeLiteral(keys) : keys;
-      const ps = `$wshell = New-Object -ComObject wscript.shell; Start-Sleep -Milliseconds ${Math.floor(delayMs)}; $wshell.SendKeys('${psSingleQuoted(sendText)}')`;
+      const ps = buildSendKeysScript(sendText, delayMs);
       // 超时 = 调用方给的(缺省 10s)与「等待 + 5s」取大者,免得最长的等待把自己杀了;signal 接上用户 Stop。
-      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000);
+      const timeoutMs = Math.max(Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 10000, delayMs + 5000) + (sendKeysTypesText(sendText) ? 2 * SEND_KEYS_BACK_MS + 8000 : 0);
       return powershellMissingOr(await DesktopShell.runPowerShell(ps, os.homedir(), timeoutMs, ctx && ctx.signal), '键盘注入只能在 Windows 上使用(依赖 Windows PowerShell 的 SendKeys)');
   } },
   office_open: { paths: null, guardNote: "第36波录在案:不加读闸(打开不回流模型;exec tier 权限门);v1.4.6-S2 无 shell spawn", handler: async (args, ctx) => {
@@ -3773,57 +3965,41 @@ const CODE_TOOL_HANDLERS = {
   git_commit: { paths: null, guardNote: "git 子进程 execFile 无 shell;exec tier(commit 触发 hooks)录在案;cwd 经 guardWorkspaceExecute(同 powershell_run)", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx, { exec: true });
       if (!g.ok) return g;
+      const held = await secondFolderCommitHeld(args, g.cwd, ctx);
+      if (held) return { ok: false, error: held, code: 'not-allowed' };
       return gitCommit({ ...args, cwd: g.cwd });
   } },
   dependency_inventory: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'dependency_inventory', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await dependencyInventory(guardedWalkRoot(root, g)), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'dependency_inventory');
+      if (problem) return problem;
+      return respellWalkPaths(await dependencyInventory(walkRoot), walkRoot, root);
   } },
   code_review_scan: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'code_review_scan', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await codeReviewScan(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'code_review_scan') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'code_review_scan');
+      if (problem) return problem;
+      return respellWalkPaths(await codeReviewScan(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'code_review_scan') }), walkRoot, root);
   } },
   frontend_audit: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'frontend_audit', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await frontendAudit(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'frontend_audit') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'frontend_audit');
+      if (problem) return problem;
+      return respellWalkPaths(await frontendAudit(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'frontend_audit') }), walkRoot, root);
   } },
   claude_md_audit: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'claude_md_audit', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await claudeMdAudit(guardedWalkRoot(root, g)), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'claude_md_audit');
+      if (problem) return problem;
+      return respellWalkPaths(await claudeMdAudit(walkRoot), walkRoot, root);
   } },
   docs_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'docs_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await docsSearch(guardedWalkRoot(root, g), String(args.query || ''), { ...args, ...fileToolPrivacySourceOptions(ctx, 'docs_search') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'docs_search');
+      if (problem) return problem;
+      return respellWalkPaths(await docsSearch(walkRoot, String(args.query || ''), { ...args, ...fileToolPrivacySourceOptions(ctx, 'docs_search') }), walkRoot, root);
   } },
   codebase_symbol_search: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       // v2.6 (对抗验证 HIGH 收口): 与 file_search/file_list/glob/project_snapshot 同款读闸 —— 仅靠 walkFiles
       // 敏感子树跳过不覆盖工作区外任意路径,远端模型可传越界 root 把符号匹配行(代码内容)确定性外传。
-      const root = await resolveFileToolRoot(args, ctx);
-      const g = await guardFileToolPath(root, ctx, { tool: 'codebase_symbol_search', write: false });
-      if (!g.ok) return { ok: false, error: g.error, code: g.code, root };
-      const rootBad = await toolRootProblem(root);
-      if (rootBad) return rootBad;
-      return respellWalkPaths(await codebaseSymbolSearch(guardedWalkRoot(root, g), { ...args, ...fileToolPrivacySourceOptions(ctx, 'codebase_symbol_search') }), guardedWalkRoot(root, g), root);
+      const { problem, root, walkRoot } = await openReadRoot(args, ctx, 'codebase_symbol_search');
+      if (problem) return problem;
+      return respellWalkPaths(await codebaseSymbolSearch(walkRoot, { ...args, ...fileToolPrivacySourceOptions(ctx, 'codebase_symbol_search') }), walkRoot, root);
   } },
   debug_hypothesis: { paths: null, guardNote: "纯确定性状态机计算,不触文件路径", handler: async (args, ctx) => {
       return debugHypothesis(args);
@@ -3985,7 +4161,7 @@ const AGENT_TOOL_HANDLERS = {
         if (r && typeof r === 'object') r.note = 'spawn_agent 已并入 orchestrate_agents(本次已按单节点代理执行)。下次请直接调用 orchestrate_agents({task, role?, background?})。' + (r.note ? ' ' + r.note : '');
         return r;
       }
-      return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用)', replacedBy: 'orchestrate_agents' };
+      return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude Code 的会话中可用)', replacedBy: 'orchestrate_agents' };
   } },
   orchestrate_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/launch(envelope:true;background→async);无会话上下文拒绝", handler: async (args, ctx) => {
       // The MCP loopback cannot carry a parent turn's retry scope or approval. Never fall through to launch.
@@ -4010,7 +4186,7 @@ const AGENT_TOOL_HANDLERS = {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/wait', { runIds: a.runIds, timeoutMs: a.timeoutMs });
       }
-      return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(收集后台代理信封)' };
+      return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude Code 的会话中可用(收集后台代理信封)' };
   } },
   agent_result: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/result;无回合上下文拒绝(provider 回合特判在 runOpenAiTurn)", handler: async (args, ctx) => {
       if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('agent_result', args, ctx);
@@ -4018,7 +4194,7 @@ const AGENT_TOOL_HANDLERS = {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/result', { runId: a.runId, nodeId: a.nodeId, maxChars: a.maxChars, offset: a.offset });
       }
-      return { ok: false, error: 'agent_result 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(按需读取代理产出全文)' };
+      return { ok: false, error: 'agent_result 仅在 provider 对话回合或 Claude Code 的会话中可用(按需读取代理产出全文)' };
   } },
 };
 
@@ -4117,7 +4293,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       const session = await policySessionFor(ctx);
       const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
       let registry = [];
-      try { registry = await loadSkillRegistry(cwd, cfg); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+      try { registry = await loadSkillRegistry(cwd, cfg, undefined, false, null, secondFolderOf(session, cfg)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
       // 「已启用」与 skill_read 的白名单同口径:在 effectiveSkillSelection 里,且启用时锁定的来源与注册表现在解析出的一致。
       const picked = new Map();
       for (const raw of effectiveSkillSelection(session, cfg)) {
@@ -4393,17 +4569,26 @@ async function toolCall(name, args = {}, ctx = null) {
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
   // 这条对话的工作文件夹:工具里按名字启动的程序不从它里面取,cwd 给成它的子文件夹时也一样(00c)。
-  const invoke = checked => inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked));
+  // A helper stored a file and somebody else's command changed it afterwards: said with its next result of any tool (06g).
+  const invoke = async checked => tellLostStores(await inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked)), ctx?.workspaceFiles, ctx?.workingDir);
   const invokeHandler = async checked => {
     if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
-      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
       const folder = ctx.workingDir || ctx.session?.cwd;
-      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name) });
-      try { return await entry.handler(checked, ctx); }
-      finally {
-        const files = await changed?.() || [];
-        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
+      // It only looks (02g) and reserved nothing: what changes meanwhile is the work of a command that runs beside it.
+      if (name === 'powershell_run' && commandOnlyLooks(checked?.command, folder, checked?.cwd)) return entry.handler(checked, ctx);
+      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work, apart from the files that
+      // others stored by name after its first seconds. What changed while a command of another conversation ran beside it is marked (letFilesPast).
+      let past = null, result;
+      if (TURN_FILE_BACKGROUND_TOOLS.has(name)) worksInBackground(ctx.sessionId);
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name), theirs: file => past?.theirs(file), unsure: file => past?.unsure(file) });
+      try { past = await letFilesPast(ctx.resourceLease, ctx.config?.filesPastCommandsV1 !== false, changed?.before); result = await entry.handler(checked, ctx); }
+      finally {   // in this order: nobody new gets past, then the list, then who is told
+        await past?.close();
+        const files = await changed?.() || [], real = rows => Promise.all(rows.map(file => realpathForContainment(file.path))), unsure = await real(files.filter(file => file.unsure)), root = folder && await realpathForContainment(folder);
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await real(files.filter(file => !file.unsure)), unsure);
+        result = withBesideNote(await tellCommand(ctx, result, await past?.overwritten(), root), unsure, root, past?.ranBeside());
       }
+      return result;
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读
@@ -4526,7 +4711,7 @@ const DESKTOP_CONTROL_DETAILS = Object.freeze({
   unreachable: 'unreachable: bridge configured but no tool was bridged',
 });
 
-async function computeHealth(config, { desktopPending = false } = {}) {
+async function computeHealth(config, { desktopPending = false, waitForCli = true } = {}) {
   // 39 号文:下面 desktopControlState → resolveExternalMcpServers → detectDesktopMcp 是【同步】的,
   // 冷缓存时一轮探针把整个进程钉住 ~2.4 s(实测就是这一处最先撞上:/api/status 的 health 字段排在
   // desktopMcp 与 mcpConfigPath 【前面】)。本函数是 async,先等那趟异步预热,缓存热时零开销。
@@ -4535,11 +4720,15 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   const health = [];
   const push = (id, ok, detail) => health.push({ id, ok, detail });
 
-  const selectedCli = selectedAgentCli(config);
+  // A retired program is not looked for: what this line says is whether the one that can still be used is there.
+  const selectedCli = selectedAgentCli(agentCliRetired(config.agentCliType) ? { ...config, agentCliType: AGENT_CLI_DEFAULT_TYPE } : config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
-  const selectedCliOk = Boolean(selectedCli.path && await agentCliLauncherOk(selectedCli.path));
+  // The page does not wait (waitForCli false): while the program is looked for, or has not answered yet, that is what it is told.
+  const cliAnswer = waitForCli ? await agentCliLauncherOk(selectedCli.path) : bootCliPathProbesPending() ? null : await agentCliLauncherOkSoon(selectedCli.path);
+  const selectedCliOk = Boolean(selectedCli.path && cliAnswer), agentCliSearching = cliAnswer === null;
   // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
-  const selectedCliDetail = `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
+  const selectedCliDetail = agentCliSearching ? `${selectedCli.label}: ${selectedCli.path ? selectedCli.path + ' ' : ''}(detecting…)`
+    : `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
   push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
   push('claude-cli', selectedCliOk, selectedCliDetail);
@@ -4579,7 +4768,7 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   const mani = await verifyManifest();
   if (mani.present) push('overlay-integrity', Boolean(mani.ok), mani.ok ? `v${mani.version || '?'} verified` : `mismatches: ${(mani.mismatches || []).map(m => m.path).join(', ') || mani.error}`);
 
-  return { health, manifest: mani };
+  return { health, manifest: mani, agentCliSearching };
 }
 
 // hunt2-mcp:Windows 记事本存的 SKILL.md 带 UTF-8 BOM,修前 `^---` 对不上,整段 frontmatter 被当正文(name/description
@@ -4706,7 +4895,8 @@ async function readSkillImportRecord(dir) {
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
 // unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
-async function readSkillDir(baseDir, source, caps, unreadable = null) {
+// noLinks: for the second folder of a thread, where nothing behind a link is read.
+async function readSkillDir(baseDir, source, caps, unreadable = null, noLinks = false) {
   const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
@@ -4718,7 +4908,7 @@ async function readSkillDir(baseDir, source, caps, unreadable = null) {
     // hunt2-mcp:符号链接 / 目录联接(Windows junction)指向的技能目录也认 —— 「把技能仓链进 skills/」是常见装法,
     // 修前 Dirent.isDirectory() 对链接恒为 false,整个技能静默消失。stat 跟随链接判是不是目录。
     if (!d.isDirectory()) {
-      if (!d.isSymbolicLink()) continue;
+      if (noLinks || !d.isSymbolicLink()) continue;
       try { if (!(await fsp.stat(dir)).isDirectory()) continue; } catch { continue; }
     }
     const file = path.join(dir, 'SKILL.md');
@@ -4726,6 +4916,7 @@ async function readSkillDir(baseDir, source, caps, unreadable = null) {
     try {
       // 允许整个技能目录是联接，但 SKILL.md 本身不能指向目录外的私人文件。
       const local = await fsp.lstat(file);
+      if (noLinks && local.isSymbolicLink()) continue;
       if (local.isSymbolicLink()) {
         const rel = path.relative(await fsp.realpath(dir), await fsp.realpath(file));
         if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
@@ -4807,7 +4998,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   // P3-4: cwd 单一真源 —— 优先用回合传入的 workingDir(ctx.workingDir),缺省再退 session.cwd,与注入路径一致。
   const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true, null, secondFolderOf(session, cfg)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
   const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
   if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
   if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
@@ -4908,14 +5099,43 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
+// The skills of a project: <project>/.claude/skills and <project>/.ruyi/skills, read and trusted alike; the same name in .ruyi/skills wins.
+// Claude Code reads .claude/skills itself (nativeToClaude: not handed to it a second time). Where the project is the home folder, those
+// are the person's own skills and stay what they were (source claude-code).
+async function readProjectSkills(cwd, caps, unreadable) {
+  const root = path.resolve(String(cwd)), claude = path.join(root, '.claude', 'skills');
+  const own = [path.join(os.homedir(), '.claude', 'skills'), path.join(agentCliHomes().claude, 'skills')].some(dir => path.relative(dir, claude) === '');
+  const out = new Map();
+  if (!own) for (const [id, e] of await readSkillDir(claude, 'project', caps, unreadable)) out.set(id, { ...e, nativeToClaude: true });
+  for (const [id, e] of await readSkillDir(path.join(root, '.ruyi', 'skills'), 'project', caps, unreadable)) out.set(id, e);
+  return out;
+}
+
+// The skills of the thread's second folder (secondFolderOf). They take no other skill's place: a name that is taken gets -folder2.
+// One that is switched on is handed to Claude Code too, although it reads .claude/skills of an added folder itself: where a name is taken
+// there, it runs the other one, and Ruyi cannot know all names that are taken.
+async function addSecondSkills(skillMap, folder, caps, unreadable) {
+  const found = new Map();
+  for (const own of ['.claude', '.ruyi']) {
+    const at = path.join(folder, own, 'skills');
+    // Looked at without following: what stands behind a link there is not asked for.
+    if (![path.dirname(at), at].every(p => { try { return fs.lstatSync(p).isDirectory(); } catch { return false; } })) continue;
+    for (const [id, e] of await readSkillDir(at, 'second-folder', caps, unreadable, true)) found.set(id, { ...e, from: folder });
+  }
+  for (const [id, e] of found) {
+    const key = skillMap.has(id) ? id.slice(0, 56) + '-folder2' : id;
+    if (!skillMap.has(key)) skillMap.set(key, { ...e, id: key });
+  }
+}
+
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null, second = '') {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable, second));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
   const tk = path.join(externalRoot(), 'resources', 'plugins', 'ruyi-offline', 'offline-toolkit');
-  // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.ruyi/skills),后写覆盖同 id ----
+  // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.claude/skills,再 <cwd>/.ruyi/skills),后写覆盖同 id ----
   const skillMap = new Map();
   {
     const skillDir = path.join(tk, 'skills');
@@ -4947,7 +5167,11 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unre
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
   for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
   for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readProjectSkills(cwd, caps, unreadable)) {
+    if (e.nativeToClaude && skillMap.has(id)) Object.defineProperty(e, 'shadows', { value: skillMap.get(id) });   // not listed; see resolveEnabledSkillEntries
+    skillMap.set(id, e);
+  }
+  if (second) await addSecondSkills(skillMap, second, caps, unreadable);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -5001,18 +5225,20 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
   const selected = new Set((Array.isArray(session?.skills) ? session.skills : [])
     .map(s => typeof s === 'string' ? s : s?.id));
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, config, caps); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+  try { registry = await loadSkillRegistry(cwd, config, caps, false, null, secondFolderOf(session, config)); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
   const out = [];
   for (const raw of enabled) {
     const id = typeof raw === 'string' ? raw : String((raw && raw.id) || '');
     const source = typeof raw === 'string' ? '' : String((raw && raw.source) || '');
-    const e = byId.get(id);
+    let e = byId.get(id);
+    // A .claude/skills of the project does not take the place of the person's own skill that is switched on, also where no origin was kept.
+    if (e?.shadows && (!source || e.shadows.source === source)) e = e.shadows;
     if (!e || e.available === false) {
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source && e.source !== source) { // 来源被调包 → 跳过注入 + 通知一次(该回合)
+    if (source ? e.source !== source : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

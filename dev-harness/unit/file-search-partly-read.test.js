@@ -25,7 +25,7 @@ function folder(files) {
   const ws = path.join(home, 'p' + (++n)); fs.mkdirSync(ws, { recursive: true });
   for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(ws, name), bytes);
   const call = (tool, args) => srv.toolCall(tool, args, { sessionId: 'sess_partly_' + n, turnSeq: 1, workingDir: ws, session: { cwd: ws }, config: {} });
-  return { ws, call, search: pattern => call('file_search', { pattern }) };
+  return { ws, call, search: (pattern, more = {}) => call('file_search', { pattern, ...more }) };
 }
 const zip = parts => srv.zipWrite(Object.entries(parts).map(([name, text]) => ({ name, data: Buffer.from(text, 'utf8') })));
 const names = rows => (rows || []).map(row => row.relativePath);
@@ -124,9 +124,11 @@ test('what would give a wrong text is still not searched', needsPython, async ()
 });
 test('a hit in a Word file names the heading it stands under', needsPython, async () => {
   const f = folder({ 'a.docx': word([p('前言没有标题'), p('第一章 总则', '1'), p('总则里的星河'), p('1.1 范围', 'mine'), p('范围里的星河'), p('目录条目', 'toc'), p('目录后的星河')].join(''), STYLES), 'bare.docx': word(p('没有样式表的星河')) });
-  const r = await f.search('星河|没有标题');
+  const r = await f.search('星河|没有标题', { allLines: true });
   assert.deepEqual(r.matches.filter(hit => hit.relativePath === 'a.docx').map(hit => [hit.text.trim(), hit.document]), [['前言没有标题', true], ['总则里的星河', '第一章 总则'], ['范围里的星河', '1.1 范围'], ['目录后的星河', '1.1 范围']], JSON.stringify(r).slice(0, 900));
   assert.equal(r.matches.find(hit => hit.relativePath === 'bare.docx').document, true);
+  // As passages: hits side by side are one, but never across a heading, so the place is right for all of it.
+  assert.deepEqual((await f.search('星河|没有标题')).matches.filter(hit => hit.relativePath === 'a.docx').map(hit => [hit.text, hit.document]).sort(), [['前言没有标题', true], ['总则里的星河', '第一章 总则'], ['范围里的星河\n目录条目\n目录后的星河', '1.1 范围']].sort());
 });
 test('headings are counted right in awkward files, and body text is never taken for one', needsPython, async () => {
   const outline = (text, level, style = '') => `<w:p><w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ''}<w:outlineLvl w:val="${level}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
@@ -135,7 +137,7 @@ test('headings are counted right in awkward files, and body text is never taken 
   const body = [p('第一行\n第二行'), p('甲章', '1'), p('星河一'), p(' ', '1'), p('星河二'), outline('乙节', 1), p('星河三'), outline('不是标题', 9, '1'), p('星河四'), p('目录', 'toc'), p('星河五', 'a'),
     '<w:p>\n  <w:pPr><w:pStyle w:val="1"/></w:pPr>\n  <w:r><w:t>丙章</w:t></w:r></w:p>', p('星河六')].join('');
   const f = folder({ 'a.docx': word(body, { 'word/styles.xml': styles, 'word/footnotes.xml': `<w:footnotes xmlns:w="${W}">${p('注里的标题', '1')}${p('星河七')}</w:footnotes>` }) });
-  const r = await f.search('星河');
+  const r = await f.search('星河', { allLines: true });
   assert.deepEqual(r.matches.map(hit => [hit.text.trim(), hit.document]), [['星河一', '甲章'], ['星河二', '甲章'], ['星河三', '乙节'], ['星河四', '乙节'], ['星河五', '乙节'], ['星河六', '丙章'], ['星河七', '注里的标题']]);
 });
 test('a PDF is read page by page: nothing of a read page is kept, and later pages are not touched before their turn', needsPdf, async () => {
@@ -173,7 +175,7 @@ for path, first in json.loads(sys.stdin.buffer.read()):
   const once = async () => (await FileVisualIo.documentTexts([file], helper, undefined, 20)).get(file);
   assert.deepEqual((await once()).notRead, ['links']);
   const whole = await once();
-  assert.deepEqual([whole.text, whole.notRead, whole.partial], ['## Page 1\n\n## Page 2', ['form', 'links'], undefined]);
+  assert.deepEqual([FileVisualIo.textOf(whole), whole.notRead, whole.partial], ['## Page 1\n\n## Page 2', ['form', 'links'], undefined]);
 });
 
 // 画出来的字:SmartArt、Excel 的文本框、图表。修前搜不到,也不说没有读(复审 R2)。

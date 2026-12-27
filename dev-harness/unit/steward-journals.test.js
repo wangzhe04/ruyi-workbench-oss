@@ -18,7 +18,7 @@ const copies = [], settings = { stewardEnabledV1: true, autonomyAutoResume: true
 const replace = (api, name, value) => api.__eval(`value => { ${name} = value; }`)(value);
 function start() {
   const api = loadServerInternals(NAMES, { withEval: true }); copies.push(api);
-  replace(api, 'readConfig', async () => ({ ...settings })); for (const name of ['detectClaudePath', 'detectKimiPath']) replace(api, name, () => '');     // asking this computer for its CLI takes seconds
+  replace(api, 'readConfig', async () => ({ ...settings })); for (const name of ['detectClaudePath']) replace(api, name, () => '');     // asking this computer for its CLI takes seconds
   api.StewardHooks.onInboxBatch = () => {}; return api;     // no turn of the steward for these news
 }
 // The first copy has ended: what it noted in passing is written.

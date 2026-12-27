@@ -62,7 +62,7 @@ ok(app.includes("from './js/artifact-changes.js'")
   && app.includes('createArtifactChangesDomain({')
   && app.includes('bindArtifactChanges();'), 'D1 app.js 组合产物/变更域并统一绑定');
 ok(app.includes("from './js/operations-observability.js'")
-  && app.includes('createOperationsObservabilityDomain({ apiErrText })')
+  && app.includes('createOperationsObservabilityDomain({ apiErrText, openSession: id => openSession(id),')
   && app.includes('bindOperationsObservability();'), 'D2 app.js 组合可观测域并统一绑定');
 
 for (const name of [
@@ -76,7 +76,7 @@ for (const name of [
   ok(artifactChanges.includes(`function ${name}(`) || artifactChanges.includes(`async function ${name}(`),
     `D3 artifact-changes 持有 ${name}()`);
 }
-ok(artifactChanges.includes("api(`/api/sessions/${sessionId}`)")
+ok(artifactChanges.includes("api(`/api/sessions/${sessionId}?view=transcript`)")
   && artifactChanges.includes("api('/api/checkpoints?sessionId='")
   && artifactChanges.includes("api(`/api/checkpoints/diff?sessionId=")
   && artifactChanges.includes("api('/api/checkpoints/rollback'"), 'D4 产物/变更四条 API 契约齐');
@@ -105,7 +105,7 @@ for (const name of [
   ok(observability.includes(`function ${name}(`) || observability.includes(`async function ${name}(`),
     `D7 operations-observability 持有 ${name}()`);
 }
-ok(observability.includes("api('/api/audit?limit=200' + (source ? '&source=' + source : ''))")
+ok(observability.includes("'/api/audit?view=record' + (before ? '&before=' + before : '') : '/api/audit?limit=200&source=' + source")
   && observability.includes("api('/api/storage/summary')")
   && observability.includes("api('/api/storage/policy'")
   && observability.includes("api('/api/storage/clean'")

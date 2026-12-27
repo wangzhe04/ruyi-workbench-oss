@@ -142,7 +142,7 @@ function typeExpressionLiterals(text) {
   // 117 波 T2 重钉:13h 又拆出 13m/13n/13o/13p/13q 五个文件(纯搬家),它们必须排在 13h【之前】——
   // 13h 的注册表要引用它们的实现,排在后面才是前向边。判据的用意不变(整族连续、顺序即依赖方向、
   // 紧跟 13e 之后),故只是把这五个补进同一条链里;族从六个变成十一个,判得更严不更松。
-  const STEWARD_FAMILY = ['13i-steward-inbox.js', '13j-steward-tool-base.js', '13aa-steward-delivery.js', '13k-steward-threads.js',
+  const STEWARD_FAMILY = ['13i-steward-inbox.js', '13i1-steward-visits.js', '13j-steward-tool-base.js', '13aa-steward-delivery.js', '13k-steward-threads.js',
     '13l-steward-ops.js', '13g-steward.js', '13m-steward-runner-base.js', '13n-steward-arbiter.js',
     '13o-steward-runner-prompt.js', '13p-steward-runner-actions.js', '13p1-steward-checks.js', '13q-steward-runner-turn.js',
     '13h-steward-runner.js'];

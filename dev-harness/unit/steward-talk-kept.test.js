@@ -8,7 +8,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 require('../lib/self-isolate-home.js');
-const { install, make, tick, PUBLIC } = require('../lib/page-dom');
+const { install, make, tick: rest, PUBLIC } = require('../lib/page-dom');
+let tick = rest;
 const { functionBlock } = require('../lib/source-slice');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
 const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
@@ -17,7 +18,8 @@ const t = (key, params = {}) => String(words[key] ?? `[${key}]`).replace(/\{\{(\
 const VISIT = '2026-12-24T00:00:00.000Z';
 
 let page;   // the world of one test
-beforeEach(async () => {
+beforeEach(() => world());
+async function world(server = {}) {
   install();
   globalThis.FileReader = class { readAsDataURL() { this.result = 'data:,x'; setTimeout(() => this.onload(), 0); } };
   const shell = make('div', { id: 'stewardShell' }), head = make('div', { id: 'stewardHeader', into: shell });
@@ -27,7 +29,7 @@ beforeEach(async () => {
   make('p', { id: 'stewardComposerNote', into: box });
   make('button', { id: 'stewardNewConversation', into: shell });
   const calls = [], posts = [], streams = [], opened = [];
-  page = { feed, input, calls, posts, streams, opened, history: [], replies: {}, act: null,
+  page = { feed, input, calls, posts, streams, opened, history: [], replies: {}, act: null, ...server,
     note: () => document.getElementById('stewardComposerNote').textContent,
     tray: () => document.getElementById('stewardAttachTray').textContent,
     target: () => document.getElementById('stewardTarget').querySelector('.steward-target-label').textContent,
@@ -47,7 +49,7 @@ beforeEach(async () => {
     const body = options.body ? JSON.parse(options.body) : null, [route, query] = url.split('?');
     calls.push([route, body]);
     if (route === '/api/sessions/steward') {
-      const since = decodeURIComponent((query || '').replace('since=', ''));
+      const since = new URLSearchParams(query || '').get('since') || '';
       return { ok: true, session: { messages: page.history.filter(message => message.createdAt > since) } };
     }
     return answers[route] ? answers[route](body) : { ok: true };
@@ -62,10 +64,11 @@ beforeEach(async () => {
     } }) };
   };
   await open();
-});
+}
 // The page is opened: also a second time in one test, as after F5 (the storage of the tab stays).
 async function open() {
   const [{ createStewardConversation }, { createStewardComposer }] = [await load('steward-conversation.js'), await load('steward-composer.js')];
+  document.listeners.pointermove = [];                      // the page before F5 is gone and hears nothing any more
   page.feed.replaceChildren(document.getElementById('stewardAvatar'));
   document.getElementById('stewardHeader').appendChild(document.getElementById('stewardAvatar'));
   const steward = () => document.documentElement.getAttribute('data-shell-mode') === 'steward';
@@ -78,12 +81,22 @@ async function open() {
   conversation.setGiveBackHandler?.(words => composer.giveBack(words));
   composer.bindStewardComposer();
   conversation.bindStewardConversation();
-  Object.assign(page, { conversation, composer });
+  Object.assign(page, { conversation, composer, state });
   await tick();
 }
 // What steward-shell.js syncConversation does when the view changes.
 function leave() { document.documentElement.setAttribute('data-shell-mode', 'classic'); page.conversation.resetConversation(); page.composer.resetComposer(); }
 async function back() { document.documentElement.setAttribute('data-shell-mode', 'steward'); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick(); }
+// Somebody moves the mouse, more than a minute after the page has last told that they are here.
+async function move() {
+  const real = Date.now, at = page.later = (page.later || real()) + 61000;
+  Date.now = () => at;
+  try { document.dispatchEvent(new Event('pointermove')); } finally { Date.now = real; }
+  await tick();
+}
+const AWAY = { from: '2026-12-25T18:00:00.000Z', to: '2026-12-26T06:00:00.000Z', unread: [], threads: [], threadsMore: 0, did: [], still: [], tasks: [], upcoming: 0 };
+const isBack = (startedAt, more = {}) => ({ ok: true, newVisit: true, visit: { startedAt }, archive: { archived: 0 }, away: AWAY, pending: [], threads: [], ...more });
+const reports = () => page.feed.children.flatMap((row, index) => (row.querySelector('.steward-away') ? [index] : []));
 function type(text) { page.input.value = text; page.input.dispatchEvent(new Event('input', { bubbles: true })); }
 async function say(text) { type(text); void page.composer.submit(); await tick(); }
 async function pick(title) {
@@ -185,15 +198,16 @@ test('a sentence that is refused before the steward takes it stands there with "
   }
 });
 
-test('after a look at the workbench a sentence that was not delivered is in the box, but not one that the record holds', async () => {
+test('after a look at the workbench an undelivered sentence stays on the page with Retry, and one in the record stands once', async () => {
   for (const stored of [false, true]) {
+    await world();
     page.refuse = () => { throw new TypeError('Failed to fetch'); };
     await say('is it there'); page.refuse = null;
     if (stored) page.history = [{ role: 'user', content: 'is it there', createdAt: new Date(Date.now() + 5).toISOString() }];
     leave(); await back();
-    assert.equal(page.input.value, stored ? '' : 'is it there');
-    assert.equal(page.rows().filter(row => row.includes('is it there')).length, stored ? 1 : 0);
-    type('');
+    assert.equal(page.input.value, '');
+    assert.equal(page.rows().filter(row => row.includes('is it there')).length, 1);
+    assert.equal(page.feed.querySelectorAll('.steward-act').some(btn => btn.textContent === t('stewardShell.chat.retry')), !stored);
   }
 });
 
@@ -483,7 +497,8 @@ test('a suggestion that was not pressed keeps its button after a look at the wor
   page.act = () => { throw new Error('network'); };
   page.press('Rename it'); await tick();
   leave(); await back();
-  assert.deepEqual(page.buttons(), ['Open Weekly']);
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Rename it'], 'the row itself stays: the failed press keeps its disabled button');
+  assert.ok(page.feed.querySelector('.steward-act-problem'), 'and its reason is not wiped by drawing from the record');
 });
 
 test('what was pressed in another window is not done a second time here', async () => {
@@ -499,7 +514,7 @@ test('what was pressed in another window is not done a second time here', async 
   page.press('Open a thread for it'); await tick();
   assert.deepEqual(sent(), ['Open a thread for it'], 'the others still work');
   leave(); await back();
-  assert.deepEqual(page.buttons(), ['Open Weekly'], 'and neither comes back');
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again'], 'the pressed one does not come back on the row that stayed');
 });
 
 test('"not now" is an answer: the suggestion it belongs to does not come back', async () => {
@@ -600,7 +615,7 @@ test('the end is in sight after a hand-over with its Undo, and after answers tha
 // The poll of steward-shell.js alone: the module around it builds the whole view.
 async function poll(replies, streaming = false) {
   const source = fs.readFileSync(path.join(PUBLIC, 'js/steward-shell.js'), 'utf8'), drawn = [];
-  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {};
+  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {}, showStewardRetry = () => {}, showStewardSpent = () => {}, t = key => key;
     let lastReplyAt = '', lastStateAt = 0; ${functionBlock(source, 'pollStewardState')} return pollStewardState;`)(
     async () => ({ stopped: false, inflight: '', lastReply: replies.shift() }),
     { conversationGeneration: () => 1, resetInProgress: () => false, streaming: () => streaming, appendSince: async () => { drawn.push('drawn'); } });
@@ -711,21 +726,288 @@ test('on the English page a refusal of a button is said in English, also when th
   } finally { words = zh; page.act = null; }
 });
 
-test('the greeting names a thread that stopped while the person was away, and only that one', async () => {
-  const greeted = async (state, updatedAt, items = [], more = []) => {
-    page.visit = { ok: true, newVisit: true, since: '2026-12-25T08:00:00.000Z', visit: { startedAt: VISIT }, pending: [], threads: [...more, { sessionId: 'sess_B', title: 'Budget', state, updatedAt }], digest: { items } };
+test('the greeting offers to open what waits for the person, then what stopped while they were away; the report names it', async () => {
+  const from = '2026-12-25T08:00:00.000Z', empty = { from, to: '2026-12-26T06:00:00.000Z', unread: [], threads: [], threadsMore: 0, did: [], still: [], tasks: [], upcoming: 0 };
+  const greeted = async (state, updatedAt, away = {}, more = []) => {
+    page.visit = { ok: true, newVisit: true, away: { ...empty, ...away }, visit: { startedAt: VISIT }, pending: [], threads: [...more, { sessionId: 'sess_B', title: 'Budget', state, updatedAt }] };
     await open(); return page.feed.textContent;
   };
   try {
-    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z'), /「Budget」停下来了，还没做完/);
-    assert.match(await greeted('stopped', '2026-12-25T07:00:00.000Z'), /没有新事/, 'that was before the last visit');
-    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]), /「Budget」停下来了/, 'also when another one was done after it');
-    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Budget」']);
-    await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
-    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Weekly」'], 'one that waits for him comes first');
-    assert.match(await greeted('done', '2026-12-25T09:00:00.000Z'), /没有新事/);
-    assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
+    const line = { threads: [{ sessionId: 'sess_B', title: 'Budget', state: 'stopped', rounds: 3, failed: 1, said: 'x' }] };
+    const text = await greeted('stopped', '2026-12-25T09:00:00.000Z', line, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.match(text, /Budget 做了 3 轮、1 轮没做成、现在已停工/); assert.doesNotMatch(text, /没有新事/);
+    assert.ok(page.buttons().includes('打开「Budget」'), 'also when another one was done after it: ' + page.buttons());
+    await greeted('stopped', '2026-12-25T07:00:00.000Z', {}, [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.ok(page.buttons().includes('打开「Weekly」'), 'one that stopped before the last visit does not push itself forward');
+    await greeted('stopped', '2026-12-25T09:00:00.000Z', line, [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.ok(page.buttons().includes('打开「Weekly」'), 'one that waits for him comes first');
+    assert.match(await greeted('done', '2026-12-25T07:00:00.000Z'), /没有新事/);
   } finally { page.visit = null; }
+});
+
+// The person was here in the evening and comes back in the morning. The clock of the page and of the record goes with them.
+const EVENING = Date.parse(AWAY.from), MORNING = Date.parse(AWAY.to), stamp = () => new Date().toISOString();
+function evening(context) {
+  context.mock.timers.enable({ apis: ['Date'], now: EVENING - 600000 });
+  return ms => context.mock.timers.setTime(ms);
+}
+// The page is moved over, whatever it has told a moment ago.
+async function moves(clock) { clock(Date.now() + 61000); document.dispatchEvent(new Event('pointermove')); await tick(); }
+const standing = words => page.rows().filter(row => row.includes(words)).length;
+
+test('the person is back and the talk before is in the archive: a sentence of the evening that did not get through goes into the box, not away', async context => {
+  const clock = evening(context); await open();
+  page.refuse = () => { throw new Error('the server is gone'); };
+  await say('call the supplier at nine');
+  assert.ok(page.buttons().includes(t('stewardShell.chat.retry')));
+  page.refuse = null; page.visit = isBack(AWAY.to, { archive: { archived: 4 }, earlier: true });
+  clock(MORNING); await moves(clock);
+  assert.equal(page.input.value, 'call the supplier at nine');
+  assert.equal(page.note(), t('chat.notSent'));
+  assert.deepEqual([reports(), page.rows().length], [[1], 2], 'the page is that of the new visit: the way to earlier talk, and the report');
+  assert.deepEqual(page.calls.findLast(([route]) => route === '/api/steward/visit')[1], { seen: true, startedAt: VISIT });
+});
+
+// What the person did on this page since they came back is never taken off it. Every doing in every order of events, with every keeping time of the talk.
+const RENAME = { kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: 'sess_T', title: 'New' }, label: 'Rename it' };
+const later = () => { let give; const wait = new Promise(resolve => { give = resolve; }); return { wait, give }; };
+const heard = async (words, answer) => {                    // a sentence to the steward with its answer, on the page and in the record, which has it a moment later
+  await say(words); page.clock(Date.now() + 1000); page.history.push({ role: 'user', content: words, createdAt: stamp() });
+  return async (acts = []) => { page.clock(Date.now() + 1000); const createdAt = stamp(); page.history.push(stored(createdAt, { say: answer, acts })); page.streams.at(-1).reply({ say: answer, createdAt, acts }); await tick(); };
+};
+const DOINGS = {                                            // does it; what must stand on the page; and how what was under way ends
+  'words to the steward': async () => { await (await heard('stop the monthly report', 'Stopped.'))(); return { stands: ['stop the monthly report', 'Stopped.'] }; },
+  'words to the steward, the answer takes long': async () => { const answer = await heard('stop the monthly report', 'Stopped.'); return { stands: ['stop the monthly report'], ends: answer, then: ['Stopped.'] }; },
+  'words to the steward that do not get through': async () => { page.refuse = () => { throw new Error('gone'); }; await say('stop the monthly report'); page.refuse = null; return { stands: ['stop the monthly report', t('stewardShell.chat.streamFailed')], button: t('stewardShell.chat.retry') }; },
+  'words to a thread': async () => { await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2', t('stewardShell.chat.handedOff', { title: 'Weekly' })], button: t('stewardShell.chat.undo') }; },
+  'words to a thread, on their way': async () => { const way = later(); page.act = () => way.wait; await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2'], ends: () => way.give({ ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T' } }), then: [t('stewardShell.chat.handedOff', { title: 'Weekly' })] }; },
+  'words to a thread that are refused': async () => { page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }); await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2', t('stewardShell.chat.errNotFound')] }; },
+  'words to a thread, no answer': async () => { page.act = () => { throw new Error('network'); }; await pick('Weekly'); await say('shorten paragraph 2'); return { stands: ['shorten paragraph 2', t('stewardShell.chat.handOffUnknown', { title: 'Weekly' })], button: t('stewardShell.chat.handOffCheck') }; },
+  'a press that works': async () => { page.press('Rename it'); await tick(); return { stands: [t('stewardShell.chat.actDone', { label: 'Rename it' })] }; },
+  'a press that fails': async () => { page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } }); page.press('Rename it'); await tick(); return { stands: [t('stewardShell.chat.errNotFound')] }; },
+  'a press on its way': async () => { const way = later(); page.act = () => way.wait; page.press('Rename it'); await tick(); return { stands: ['Shall I?'], ends: () => way.give({ ok: true, kind: 'tool', result: { ok: true } }), then: [t('stewardShell.chat.actDone', { label: 'Rename it' })] }; },
+};
+const back2 = kept => isBack(AWAY.to, { newVisit: false, ...kept });
+const offered = async words => { await (await heard(words, 'Shall I?'))([RENAME]); };
+// The page is opened in the morning, a while into the visit: something was said before the page was loaded again.
+const loaded = (clock, visit) => { clock(MORNING + 60000); return world({ clock, visit, history: [{ role: 'user', content: 'said before F5', createdAt: new Date(MORNING + 1000).toISOString() }] }); };
+const ORDERS = {                                            // brings the page to where the person does something; returns what happens after it
+  'the first visit is slow': async (clock, kept) => { const visit = later(); await loaded(clock, visit.wait); await offered('and the name?'); return async () => { visit.give(back2(kept)); await tick(); }; },
+  'the first visit fails': async (clock, kept) => { await loaded(clock, Promise.reject(new Error('the server is still starting'))); await offered('and the name?'); return async () => { page.visit = back2(kept); await moves(clock); }; },
+  'the first visit is never answered': async clock => { await loaded(clock, new Promise(() => {})); await offered('and the name?'); return () => moves(clock); },
+  'the page was open all night, the doing is the first thing': async (clock, kept) => { await offered('yesterday'); page.visit = back2(kept); clock(MORNING - 900); return () => moves(clock); },
+  'the page was open all night, the doing comes while it asks': async (clock, kept) => { await offered('yesterday'); const visit = later(); page.visit = visit.wait; clock(MORNING - 61500); await moves(clock); return async () => { visit.give(back2(kept)); await tick(); }; },
+};
+const KEPT = { 'for good': {}, 'for one visit': { archive: { archived: 4 } }, '24 hours': { archive: { archived: 4 }, earlier: true } };
+// A page that has only just been opened holds nothing of the evening: there the keeping time makes no difference.
+const swift = async () => { for (let i = 0; i < 12; i++) await new Promise(resolve => setImmediate(resolve)); await rest(1); };
+for (const [order, before] of Object.entries(ORDERS)) test('what the person did since they came back stays on the page: ' + order, async context => {
+  const clock = evening(context), night = order.includes('all night');
+  tick = swift; context.after(() => { tick = rest; });
+  for (const [kept, visit] of Object.entries(KEPT).slice(night ? 0 : 1, night ? 3 : 2)) for (const [doing, does] of Object.entries(DOINGS)) {
+    const name = kept + ', ' + doing;
+    clock(EVENING - 600000); await world({ clock });
+    const after = await before(clock, visit), acted = page.calls.length;
+    const { stands, ends, then = [], button } = await does();
+    clock(Date.now() + 2000); await after(); await moves(clock); await moves(clock);
+    if (ends) { for (const words of stands) assert.equal(standing(words), 1, name + ', under way: ' + words + ' | ' + page.rows().join(' | ')); await ends(); await tick(); await moves(clock); }
+    for (const words of [...stands, ...then]) assert.equal(standing(words), 1, name + ': ' + words + ' | ' + page.rows().join(' | '));
+    if (button) assert.ok(page.feed.querySelectorAll('.steward-act').some(one => one.textContent === button && !one.disabled), name + ': the button is there: ' + button);
+    const place = words => page.rows().findIndex(row => row.includes(words));
+    if (order.includes('never')) assert.deepEqual(reports(), [], name);
+    else {
+      assert.equal(reports().length, 1, name + ': the report stands once | ' + page.rows().join(' | '));
+      if (!night) assert.ok(reports()[0] < place('said before F5') && place('said before F5') < place(stands[0]) && standing('said before F5') === 1, name + ': in order | ' + page.rows().join(' | '));
+      else if (kept !== 'for good') { assert.ok(reports()[0] < place(stands[0]), name + ': the report stands above it | ' + page.rows().join(' | ')); assert.equal(standing('yesterday'), 0, name + ': the talk of the evening is in the archive'); }
+      else assert.equal(standing('yesterday'), 1, name + ': the talk of the evening stays');
+    }
+    assert.equal(page.input.value, '', name + ': nothing is put into the box that stands on the page');
+    assert.equal(page.calls.slice(acted).filter(([route, body]) => route === '/api/steward/act' && body.act).length, /thread|press/.test(doing) ? 1 : 0, name + ': done once');
+    assert.ok(page.feed.children.findLast(row => row.className !== undefined && row.classList.contains('steward-msg-ruyi')).contains(document.getElementById('stewardAvatar')), name + ': the steward stands beside the last thing it said');
+  }
+});
+
+// The slices "while you were away" and "calm rounds" meet here: the record is drawn in front of what stands on the page, and so is its grey line.
+test('calm rounds before what the person has just said are one grey line, also when the first visit is slow and the record is drawn in front of it', async context => {
+  const clock = evening(context), visit = later(), calm = second => stored(new Date(MORNING + second * 1000).toISOString(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } });
+  const interrupted = { role: 'assistant', content: '{"say":"","why":"","acts":[],"actions":[]}', createdAt: new Date(MORNING + 25000).toISOString() };   // he spoke just when it was written: it has no stamp
+  await loaded(clock, visit.wait); page.history.push(calm(10), calm(20), interrupted, calm(30));
+  await (await heard('stop the monthly report', 'Stopped.'))();
+  visit.give(back2()); await tick();
+  const grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), place = words => page.rows().findIndex(row => row.includes(words));
+  assert.deepEqual(grey(), ['3'], page.rows().join(' | ')); assert.equal(standing(t('stewardShell.chat.unreadable')), 0);
+  assert.ok(place('said before F5') < place('定时巡检 3 次') && place('定时巡检 3 次') < place('stop the monthly report'), page.rows().join(' | '));
+  clock(Date.now() + 61000); page.history.push(calm(200)); await page.conversation.appendSince(); await tick();
+  assert.deepEqual(grey(), ['3', '1'], 'the next one comes after his words: a line of its own');
+});
+
+// The grey line stands for several answers of the record and carries only the time of the last one, so it is made anew with the record and never kept beside it.
+test('calm rounds stay one line with the right number, however often the person looks at the workbench and comes back', async context => {
+  const clock = evening(context), grey = () => page.feed.children.filter(row => row.dataset?.quiet).map(row => row.dataset.quiet), looks = async times => { for (let i = 0; i < times; i++) { clock(Date.now() + 60000); leave(); await back(); await tick(); } };
+  const calm = async () => { clock(Date.now() + 1800000); page.history.push(stored(stamp(), { say: '', why: '', acts: [], quiet: 1, trigger: { kind: 'inbox' } })); await page.conversation.appendSince(); await tick(); };
+  clock(MORNING); await world({ clock, visit: isBack(AWAY.to) }); for (let i = 0; i < 3; i++) await calm();
+  page.visit = back2(); assert.deepEqual(grey(), ['3']); await looks(2); assert.deepEqual(grey(), ['3'], page.rows().join(' | '));
+  await (await heard('stop the monthly report', 'Stopped.'))(); await calm(); await looks(2); const rows = page.rows().join(' | ');
+  assert.deepEqual(grey(), ['3', '1'], rows); assert.ok(rows.indexOf('定时巡检 3 次') < rows.indexOf('stop the monthly report') && rows.indexOf('Stopped.') < rows.indexOf('定时巡检 1 次'), rows);
+  // The talk has just gone into the archive: there is no record to draw the line from, so it stays.
+  clock(Date.now() + 1000); const startedAt = stamp(); await calm(); page.visit = isBack(startedAt, { archive: { archived: 9 } }); await moves(clock); assert.deepEqual([grey(), standing('Stopped.')], [['2'], 0], page.rows().join(' | '));
+});
+test('the same failure several times in a row is told once, also after a look at the workbench', async context => {
+  const clock = evening(context), failure = ms => ({ role: 'assistant', content: '[Fake 请求失败] HTTP 401: bad key', createdAt: new Date(ms).toISOString(), segments: [{ id: 's1', type: 'error', text: 'HTTP 401: bad key', errorClass: 'provider_misconfigured' }] });
+  const notice = ms => ({ role: 'user', content: '[收件箱] 一批', meta: { origin: 'inbox', inboxSeqs: [1] }, createdAt: new Date(ms).toISOString() }), told = () => page.rows().length;
+  clock(MORNING + 7200000); await world({ clock, visit: back2(), history: [1, 2, 3].flatMap(i => [notice(MORNING + i * 1800000), failure(MORNING + i * 1800000 + 1000)]) });
+  const once = told(); for (let i = 0; i < 3; i++) { clock(Date.now() + 60000); leave(); await back(); await tick(); } assert.equal(told(), once, page.rows().join(' | '));
+  page.history.push({ role: 'user', content: 'and now?', createdAt: stamp() }, failure(Date.now() + 1000)); clock(Date.now() + 60000); leave(); await back(); await tick(); assert.equal(told(), once + 2, 'after his own words it is an answer to him');
+});
+
+test('the report names the reason why a task did not run, in both languages', async context => {
+  context.after(() => { words = zh; });
+  const { awayReport } = await load('steward-away.js'), text = counts => awayReport({ away: { ...AWAY, tasks: [{ taskId: 'a', title: 'X', counts }] }, pending: [] }, { t, open() {} }).textContent;
+  assert.match(text({ held: 1, noAnswer: 2, cost: 3, stewardOff: 4, busy: 5 }), /先别动那条线程，没跑 1 次、.*上限，没跑 3 次、没轮到 5 次、管家关着或停着，没跑 4 次、模型没答上来，没跑 2 次/);
+  words = en; assert.match(text({ held: 1, noAnswer: 2 }), /leave that thread alone: 1.*did not answer: 2/);
+});
+test('the report of a held thread that was cut off: not finished, and why nobody went on with it, in both languages', async context => {
+  context.after(() => { words = zh; });
+  const { awayReport } = await load('steward-away.js'), text = more => awayReport({ away: { ...AWAY, threads: [{ sessionId: 'sess_T', title: '报价', rounds: 1, failed: 0, said: '', ...more }] }, pending: [] }, { t, open() {} }).textContent;
+  assert.match(text({ state: 'stopped', heldCut: true }), /做了 1 轮、现在已停工、没做完（你说过先别动它）/); assert.doesNotMatch(text({ state: 'stopped' }), /先别动/);
+  words = en; assert.match(text({ state: 'stopped', heldCut: true }), /not finished \(you said to leave it alone\)/);
+});
+
+test('the talk cannot be read this moment: the page asks again at the next movement, and what stands on it stays', async context => {
+  const clock = evening(context), api = page.api; let held = true;
+  page.api = (url, options) => (held && url.startsWith('/api/sessions/steward') ? Promise.reject(Object.assign(new Error('held'), { status: 503 })) : api(url, options));
+  const visit = later(); clock(MORNING); Object.assign(page, { clock, visit: visit.wait }); await open(); clock(MORNING + 1000);
+  await (await heard('stop the monthly report', 'Stopped.'))();
+  visit.give(back2()); await tick();
+  assert.deepEqual([standing('stop the monthly report'), reports()], [1, []]);
+  held = false; page.visit = back2(); await moves(clock);
+  assert.deepEqual([standing('stop the monthly report'), standing('Stopped.'), reports()], [1, 1, [0]]);
+});
+
+test('without a model: a sentence that was not taken waits in the box, and the card goes when a model is there', async () => {
+  page.refuse = async () => ({ ok: false, text: async () => JSON.stringify({ ok: false, error: { code: 'steward.unsupported_engine', message: 'no', params: {} } }) });
+  await say('never delivered'); page.refuse = null;
+  page.state.config.providers = []; page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
+  assert.equal(page.input.value, 'never delivered'); assert.equal(standing(t('stewardShell.chat.needModel')), 1);
+  page.state.config.providers = [{ id: 'p', type: 'openai' }]; page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
+  assert.deepEqual([standing(t('stewardShell.chat.needModel')), reports()], [0, [0]]);
+});
+
+test('a look at the workbench keeps hand-overs, press receipts and refusals made in this visit, each once', async () => {
+  await say('and the name?');
+  page.feed.querySelectorAll('.steward-msg-user').at(-1).dataset.sentAt = '2026-12-26T07:00:00.400Z';
+  page.streams[0].reply({ createdAt: '2026-12-26T07:00:01.000Z', say: 'Shall I rename?', acts: [RENAME] }); await tick();
+  page.history.push({ role: 'user', content: 'and the name?', createdAt: '2026-12-26T07:00:00.500Z' }, stored('2026-12-26T07:00:01.000Z', { say: 'Shall I rename?' }));
+  page.press('Rename it'); await tick();
+  await say('another one');
+  page.feed.querySelectorAll('.steward-msg-user').at(-1).dataset.sentAt = '2026-12-26T07:00:01.400Z';
+  page.streams[1].reply({ createdAt: '2026-12-26T07:00:02.000Z', say: 'Shall I again?', acts: [{ ...RENAME, label: 'Refuse me' }] }); await tick();
+  page.history.push({ role: 'user', content: 'another one', createdAt: '2026-12-26T07:00:01.500Z' }, stored('2026-12-26T07:00:02.000Z', { say: 'Shall I again?' }));
+  page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'not_found' } });
+  page.press('Refuse me'); await tick();
+  page.act = null;
+  await pick('Weekly'); await say('check the third supplier');
+  const done = t('stewardShell.chat.actDone', { label: 'Rename it' }), bad = t('stewardShell.chat.errNotFound');
+  const check = () => {
+    assert.equal(standing('check the third supplier'), 1);
+    assert.equal(standing(t('stewardShell.chat.handedOff', { title: 'Weekly' })), 1);
+    assert.equal(standing(done), 1);
+    assert.equal(standing(bad), 1);
+    assert.equal(standing('and the name?'), 1);
+    assert.equal(standing('Shall I rename?'), 1);
+    assert.equal(standing('another one'), 1);
+    assert.equal(standing('Shall I again?'), 1);
+  };
+  leave(); await back();
+  check();
+  assert.ok(page.feed.querySelectorAll('.steward-act').some(btn => btn.textContent === t('stewardShell.chat.undo')), 'Undo with it');
+  page.state.config.providers = []; page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick();
+  check();   // the engine gate card replaces the top, not what was done in this visit
+  page.state.config.providers = [{ id: 'p', type: 'openai' }];
+});
+
+test('an answered "continue" row is not taken for the same words said again in another window', async () => {
+  await say('继续');
+  page.feed.querySelector('.steward-msg-user').dataset.sentAt = '2026-12-26T07:00:00.000Z';
+  page.streams[0].reply({ say: 'part one', createdAt: '2026-12-26T07:00:01.000Z' }); await tick();
+  const stamp = at => new Date(Date.parse('2026-12-26T07:00:01.000Z') + at).toISOString();
+  page.history.push({ role: 'user', content: '继续', createdAt: stamp(10000) }, stored(stamp(11000), { say: 'part two' }));
+  await page.conversation.appendSince('');
+  const lines = page.rows().filter(row => row.includes('继续') || row.includes('part ')).map(row => (row.includes('继续') ? '继续' : row.includes('part one') ? 'part one' : 'part two'));
+  assert.deepEqual(lines, ['继续', 'part one', '继续', 'part two'], page.rows().join(' || '));
+});
+
+test('an unsure hand-over kept because Check was pressed keeps the row with its words', async context => {
+  const clock = evening(context); await world({ clock });
+  clock(EVENING + 60000);
+  page.act = () => { throw new Error('network'); };
+  await pick('Weekly'); await say('evening sentence');
+  page.act = null;
+  page.visit = back2({ archive: { archived: 4 }, earlier: true });
+  clock(MORNING); page.press(t('stewardShell.chat.handOffCheck')); await tick();
+  await moves(clock);
+  assert.equal(standing('evening sentence'), 1, page.rows().join(' | '));
+  assert.equal(standing(t('stewardShell.chat.handOffUnknown', { title: 'Weekly' })), 1, page.rows().join(' | '));
+});
+
+test('an "earlier talk" box opened with the first press of the morning is still open after the visit report', async context => {
+  const clock = evening(context), visit = { ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], earlier: true };
+  await world({ clock, visit });
+  const api = page.api;
+  page.api = (url, options) => url.startsWith('/api/steward/talks')
+    ? Promise.resolve({ ok: true, messages: [{ role: 'user', text: 'old words', at: '2026-12-24T08:00:00.000Z' }], more: false })
+    : api(url, options);
+  await open();   // world() already opened with the unwrapped api; bind a conversation to the wrapper
+  clock(MORNING);
+  page.feed.querySelector('.steward-earlier .steward-act').click(); await tick();
+  assert.ok(page.feed.querySelector('.steward-earlier-rows').textContent.includes('old words'));
+  page.visit = back2({ archive: { archived: 4 }, earlier: true });
+  await moves(clock); await tick();
+  assert.equal(page.feed.querySelectorAll('.steward-earlier').length, 1);
+  assert.ok(page.feed.querySelector('.steward-earlier-rows').textContent.includes('old words'), 'the new box opened its first piece at once');
+});
+
+test('the report of one absence stands once: the page had no focus, the person speaks, then moves the mouse', async () => {
+  page.visit = isBack('2026-12-26T06:00:00.000Z'); await open();
+  assert.deepEqual(reports(), [0]);
+  await say('stop the monthly report'); page.streams[0].reply({ say: 'Stopped.' }); await tick();
+  page.feed.scrollTop = 0; const place = page.feed.scrollTop;
+  page.visit = isBack('2026-12-26T06:00:30.000Z', { newVisit: false, away: { ...AWAY, to: '2026-12-26T06:00:30.000Z', upcoming: 3 } });
+  await move();
+  assert.deepEqual(reports(), [0], page.rows().join(' | '));
+  assert.match(page.rows()[0], /3 件/, 'it is the new one');
+  assert.equal(page.feed.scrollTop, place, 'and the page does not jump');
+  page.visit = { ok: true, newVisit: false }; await move();
+  assert.deepEqual(reports(), [0]);
+  // The next night it comes as a report of its own, after the talk.
+  page.visit = isBack('2026-12-27T06:00:00.000Z', { away: { ...AWAY, from: '2026-12-26T18:00:00.000Z', to: '2026-12-27T06:00:00.000Z' } }); await move();
+  assert.deepEqual(reports(), [0, 3]);
+});
+
+test('a second window gets the report, too; without an absence nobody is welcomed again; a first visit that failed is made up for', async () => {
+  page.visit = isBack('2026-12-26T06:00:00.000Z', { newVisit: false }); await move();
+  assert.deepEqual(reports(), [1], 'another window has asked first');
+  page.visit = isBack('2026-12-26T07:00:00.000Z', { away: null }); await move();
+  assert.deepEqual([reports(), page.rows().length], [[1], 2]);
+  page.visit = Promise.reject(new Error('the server is still starting')); await open();
+  assert.deepEqual(page.rows(), []);
+  page.visit = isBack('2026-12-26T08:00:00.000Z', { newVisit: false }); page.history.push({ role: 'user', content: 'said before', createdAt: '2026-12-26T08:00:01.000Z' }); await move();
+  assert.deepEqual(reports(), [0]); assert.ok(page.rows()[1].includes('said before'));
+});
+
+test('what cannot be read is said to be unread: the cost at the head and in the report, and no "nothing new" beside it', async () => {
+  const { awayReport, showStewardSpent } = await load('steward-away.js'), head = make('p', { id: 'stewardSpent' });
+  const text = (away, more = {}) => awayReport({ away: { ...AWAY, ...away }, pending: [], ...more }, { t, open() {} }).textContent;
+  assert.equal(showStewardSpent(null, t), t('stewardShell.away.spentUnknown')); assert.equal(head.hidden, false);
+  assert.equal(showStewardSpent({ money: {}, tokens: 0 }, t), ''); assert.equal(head.hidden, true);
+  const costless = text({ unread: ['spent'] }, { spent: null });
+  assert.ok(costless.includes(t('stewardShell.away.spentUnknown')) && costless.includes(t('stewardShell.chat.digestNone')), costless); assert.doesNotMatch(costless, /花了 0/);
+  assert.ok(!costless.includes(t('stewardShell.away.unread')), 'said once');
+  const held = text({ unread: ['threads'] });
+  assert.ok(held.includes(t('stewardShell.away.unread')) && !held.includes(t('stewardShell.chat.digestNone')), held);
+  const older = text({ didUnsigned: AWAY.from });
+  assert.ok(older.includes('旧版本') && !older.includes(t('stewardShell.chat.digestNone')), older);
+  assert.match(text({ tasks: [{ taskId: 'a', title: '巡检', counts: { missed: 501, failed: 2 }, atLeast: true }, { taskId: 'b', title: '月报', counts: { missed: 18 } }] }), /巡检：错过 501\+ 次、没做成 2 次.*月报：错过 18 次/s);
 });
 
 test('the time in the head of a thread moves on', async () => {
@@ -744,4 +1026,31 @@ test('the time in the head of a thread moves on', async () => {
     listed('sess_T', { state: 'running', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.hidden, true, 'at work: no time, as in the list');
     listed('sess_T', { state: 'done', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.textContent, '刚刚', 'the time of the list');
   } finally { Date.now = real; document.documentElement.lang = ''; }
+});
+
+test('words that come back from a handover stand in a box as tall as they are, not in one line', () => {
+  page.input.value = ''; page.input.style.height = '';
+  assert.equal(page.composer.restoreHandOffDraft({ sessionId: 'sess_T', title: 'Weekly', text: 'one\ntwo\nthree', attachments: [] }).ok, true);
+  assert.deepEqual([page.input.value, page.input.style.height !== ''], ['one\ntwo\nthree', true]);
+});
+
+// What was agreed with the steward (plan 170, item 6), as it is drawn under an answer, in both languages.
+const agreedRow = async frame => { page.streams.length = 0; await say('go'); page.streams[0].reply(frame); await tick(); return page.feed.lastElementChild; }, agreedAct = (args, more = {}) => ({ kind: 'tool', tool: 'steward_agreement', args, named: true, label: '改清单', sessionId: 'sess_T', about: 'Weekly', ...more });
+const inBoth = async check => { try { for (const dict of [en, zh]) { words = dict; await check(); } } finally { words = zh; } };
+test('agreed: over two buttons for one thread stands the sentence of the hold, not the one of the smaller step', () => inBoth(async () => {
+  const needs = async acts => (await agreedRow({ acts })).querySelectorAll('.steward-act-need').map(line => line.textContent), step = { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'x' }, sessionId: 'sess_T', about: 'Weekly', label: '接着办', named: true, need: 'agreed_step' };
+  assert.deepEqual([await needs([step, agreedAct({ action: 'end', id: 'agr_1' }, { need: 'agreed_hold' })]), await needs([step])], [[t('stewardShell.acts.need.agreed_hold')], [t('stewardShell.acts.need.agreed_step')]]);
+}));
+test('agreed: a hold that ended because the thread is gone does not say that it may go on', () => inBoth(async () => {
+  const said = async title => (await agreedRow({ actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: true, id: 'agr_1', kind: 'hold', text: 'x', title, ended: true } }] })).querySelectorAll('[data-receipt="action"]').map(line => line.textContent);
+  assert.deepEqual([await said('Weekly'), await said('')], [[t('stewardShell.agreed.did.freed', { title: 'Weekly' })], [t('stewardShell.agreed.did.gone')]]);
+}));
+test('agreed: while the list cannot be read, the page says so and not that he has spoken of the thread', () => inBoth(async () => {
+  const row = await agreedRow({ acts: [{ kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'x' }, sessionId: 'sess_T', about: 'Weekly', label: '接着办', named: true, need: 'agreed_unread' }], actions: [{ tool: 'steward_agreement', args: {}, label: '改清单', result: { ok: false, error: 'agreements_unavailable', message: '说好的事那张清单这一刻读写不了，没有放开线程' } }] });
+  assert.deepEqual(row.querySelectorAll('.steward-act-need').map(line => line.textContent), [words['stewardShell.acts.need.agreed_unread']]);
+  const [line] = row.querySelectorAll('[data-receipt="action"]').map(one => one.textContent); assert.ok(line.endsWith(words['stewardShell.chat.errAgreedUnavailable']), line); if (words === en) assert.doesNotMatch(line, /[\u4e00-\u9fff]/);
+}));
+test('agreed: a button that writes something down says what', async () => {
+  const labels = async () => page.buttons(await agreedRow({ acts: [agreedAct({ action: 'add', kind: 'hold', sessionId: 'sess_T', quote: '先别动' }), agreedAct({ action: 'add', kind: 'wish', quote: 'always write amounts with tax, please' }, { sessionId: '', about: '' })] }));
+  try { words = en; assert.deepEqual(await labels(), ['Note: leave this thread alone', 'Note: always write amounts wi…']); } finally { words = zh; }
 });

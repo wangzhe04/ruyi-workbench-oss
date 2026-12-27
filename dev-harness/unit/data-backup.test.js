@@ -48,6 +48,11 @@ test('the entry that is on its way into the settings of the Claude program is le
   const result = await w.run({}), got = await contents(result.file); assert.ok(!got.files.has('data/' + rel)); assert.ok(result.omitted.some(row => row.path === 'data/' + rel && row.reason === 'runtime' && row.files === 1));
 });
 
+test('the list of what was written into the settings of Kimi Code belongs to this computer: it is left out', async t => {
+  const w = world(t); fs.writeFileSync(path.join(w.base, 'kimi-mcp-sync.json'), '{"managedIds":["ruyi"],"previous":{}}');
+  const result = await w.run({}), got = await contents(result.file); assert.ok(!got.files.has('data/kimi-mcp-sync.json')); assert.ok(result.omitted.some(row => row.path === 'data/kimi-mcp-sync.json' && row.reason === 'runtime'));
+});
+
 test('what a check of 3.1 put aside stays out of the backup and is named: some of it can be sealed, and nobody would notice there', async t => {
   const w = world(t), dir = path.join(w.base, 'quarantine-v1', '2026-12-01T10-00-00-000Z-0123abcd', 'data', 'sessions'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'sess_one.json.corrupt-1'), '{"workData":2,"version":2}');
   const result = await w.run({}), got = await contents(result.file); assert.equal(result.complete, true); assert.equal([...got.files.keys()].some(name => /quarantine/.test(name)), false);

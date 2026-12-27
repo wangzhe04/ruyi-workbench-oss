@@ -1,10 +1,10 @@
 """System information and utility tools."""
 
 import os
-import time
 import platform
 import psutil
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.hands import HANDS
 
 
 @mcp.tool()
@@ -62,7 +62,7 @@ def wait(seconds: float) -> dict:
     if requested < 0:
         return {"ok": False, "error": "seconds must be >= 0"}
     waited = min(requested, 300.0)
-    time.sleep(waited)
+    HANDS.sleep(waited)
     out = {"success": True, "waited_seconds": waited}
     if requested > 300.0:
         out["capped"] = True

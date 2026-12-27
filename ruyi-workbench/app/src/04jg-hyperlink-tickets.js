@@ -4,7 +4,7 @@
 // What a step does and when a plan is finished is decided by the module that owns the plan.
 const HyperLinkTickets=(()=>{
   const {schema,sha,short,problem,damaged,delivered}=HyperLinkReceipts;
-  const drafts=new Map(), locks=new Map();
+  const drafts=new Map(), held=new Map(), locks=new Map();
   const isId=v=>typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
   const count=(v,max)=>Number.isInteger(v) && v>=0 && v<=max;
   const stable=v=>JSON.stringify(v,(_,x)=>x && typeof x==='object' && !Array.isArray(x)?
@@ -19,16 +19,35 @@ const HyperLinkTickets=(()=>{
   }
   const only=(v,names)=>!!v && typeof v==='object' && !Array.isArray(v) && Object.keys(v).every(k=>names.includes(k));
 
+  // How a step came to be allowed: on its card by the user or by the steward, by an earlier yes for the whole thread, or by
+  // the permission mode without a question. Kept with the step. A version that does not know the field reads the journal all
+  // the same, because the checksum covers whatever is there.
+  const agreements=Object.freeze(['card','steward','thread','mode']);
+
   // A plan that nobody has started yet. It is kept for a quarter of an hour in this process only.
   function remember(id,value) {
     const now=Date.now();
-    for (const [key,x] of drafts) if (now>=x.expires || key===id) drafts.delete(key);
-    while (drafts.size>=64) drafts.delete(drafts.keys().next().value);
+    for (const [key,x] of drafts) if (now>=x.expires && !held.has(key) || key===id) drafts.delete(key);
+    while (drafts.size>=64) drafts.delete([...drafts.keys()].find(key=>!held.has(key))||drafts.keys().next().value);
     drafts.set(id,{value,expires:now+15*60*1000});
   }
   function recall(id) {
     const draft=drafts.get(id);
-    return draft && draft.expires>Date.now()?draft.value:undefined;
+    return draft && (held.has(id) || draft.expires>Date.now())?draft.value:undefined;
+  }
+  // A step that waits for the user keeps its plan, however long that takes. Returns what ends the wait: from then on the
+  // quarter of an hour runs anew. A plan that is forgotten already does not come back.
+  function hold(id) {
+    let waits=true;
+    if (recall(id)===undefined) drafts.delete(id);
+    held.set(id,(held.get(id)||0)+1);
+    return ()=>{
+      if (!waits) return;
+      waits=false;
+      if (held.get(id)>1) held.set(id,held.get(id)-1); else held.delete(id);
+      const draft=drafts.get(id);
+      if (draft) draft.expires=Date.now()+15*60*1000;
+    };
   }
 
   // counters: the names of what is counted. maxima(plan) and budget(plan) give the ceilings, whole(plan) checks its shape.
@@ -126,15 +145,15 @@ const HyperLinkTickets=(()=>{
       const idempotencyKey=short([id,step,fingerprint].join('/'));
       const jobId=module.keyed(idempotencyKey);
       const body={schema,scope:state.scope,identity,step,briefId:id,tool,fingerprint,signature:ticket.signature,prev:state.prev,
-        jobId,run:short(identity+'/'+jobId),cost,...(step===1?{plan:state.plan}:{})};
+        jobId,run:short(identity+'/'+jobId),cost,...(step===1?{plan:state.plan}:{}),...(agreements.includes(ctx.agreed?.how)?{agreed:ctx.agreed.how}:{})};
       const receipt={...body,checksum:hash(body)};
       const reserve=async()=>runKeyedChain(locks,path.join(dir,id),async()=>{
         const fresh=await records(id);
         if (!fresh || fresh.prev!==state.prev || hash(fresh.plan)!==hash(state.plan))
-          return invalid('Budget changed before submission. Recheck the brief.');
+          return invalid('Budget changed before submission. Recheck the brief.',{step:'expired'});
         const final=await plan(fresh);
         if (!final.expanded || hash(final.expanded)!==hash(expanded))
-          return invalid('Inputs changed before submission. Nothing sent.');
+          return invalid('Inputs changed before submission. Nothing sent.',{step:'changed'});
         const file=path.join(dir,name(id,step));
         let handle;
         try {
@@ -144,12 +163,12 @@ const HyperLinkTickets=(()=>{
           await handle.sync();
           drafts.delete(id);
         } catch {
-          return invalid('Could not reserve a unique durable budget slot. No engine work was submitted.');
+          return invalid('Could not reserve a unique durable budget slot. No engine work was submitted.',{step:'expired'});
         } finally { await handle?.close(); }
       });
       return {ok:true,expanded:{...expanded,idempotencyKey},reserve,compact:true};
     }
     return {identity,invalid,zero,hash,lookup,journal,records,propose,wellFormed,resume,mismatch,claim};
   }
-  return Object.freeze({isId,stable,remember,book,clear:()=>drafts.clear()});
+  return Object.freeze({isId,stable,remember,hold,book,clear:()=>{ drafts.clear(); held.clear(); }});
 })();

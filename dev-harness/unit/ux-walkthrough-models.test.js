@@ -37,6 +37,7 @@ describe('E 服务商报错的人话', () => {
       ['rate', 'rate_limited', 'HTTP 429: slow down'], ['credit', 'provider_no_credit', 'HTTP 402'], ['idle', 'idle_timeout', ''],
       ['cut', 'network_down', 'terminated (UND_ERR_SOCKET other side closed)'], ['timeout', 'network_down', 'ETIMEDOUT'], ['network', 'network_down', 'fetch failed'],
       ['server', 'provider_error', 'HTTP 500: <html>'], ['rejected', 'provider_error', 'HTTP 422: nope'], ['key', 'provider_misconfigured', 'HTTP 403'],
+      ['launch', 'launch_error', 'role library locked'], ['launchNotSaved', 'launch_error:not_saved', 'role library locked'],
     ];
     const zh = catalog('zh-CN'), en = catalog('en-US');
     for (const [kind, errorClass, raw] of cases) {
@@ -115,7 +116,7 @@ describe('D 每条线程自己的草稿', () => {
     const doc = new EventTarget(), input = new EventTarget(), store = new Map(Object.entries(seed));
     input.value = '';
     const page = { id: '' }, returned = [], looks = [];
-    const drafts = createComposerDrafts({ input, currentId: () => page.id, documentRef: doc, later: queueMicrotask, cameBack: (id, files) => returned.push([id, files.map(file => file.name)]), lookAgain: id => looks.push(id),
+    const drafts = createComposerDrafts({ input, currentId: () => page.id, documentRef: doc, later: queueMicrotask, pause: 0, cameBack: (id, files) => returned.push([id, files.map(file => file.name)]), lookAgain: id => looks.push(id),
       storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
       tabStorage: { getItem: k => tab.get(k) ?? null, setItem: (k, v) => tab.set(k, v) } });
     const type = text => { input.value = text; input.dispatchEvent(new Event('input')); };
@@ -267,7 +268,7 @@ describe('D 每条线程自己的草稿', () => {
     try {
       const store = new Map(), shared = tell => ({ getItem: k => store.get(k) ?? null, setItem: (k, v) => { store.set(k, v); for (const other of heard) if (other !== tell()) other({ key: k, newValue: v }); }, removeItem: k => { store.delete(k); for (const other of heard) if (other !== tell()) other({ key: k, newValue: null }); } });
       const open = () => { const at = heard.length, doc = Object.assign(new EventTarget(), { hasFocus: () => doc.focus === true }), input = Object.assign(new EventTarget(), { value: '' });
-        const drafts = createComposerDrafts({ input, currentId: () => 'A', documentRef: doc, later: queueMicrotask, storage: shared(() => heard[at]), tabStorage: null }); doc.dispatchEvent(new Event('ruyi:thread-shown')); return { doc, input, drafts }; };
+        const drafts = createComposerDrafts({ input, currentId: () => 'A', documentRef: doc, later: queueMicrotask, pause: 0, storage: shared(() => heard[at]), tabStorage: null }); doc.dispatchEvent(new Event('ruyi:thread-shown')); return { doc, input, drafts }; };
       const one = open(), two = open(); one.doc.focus = true; one.input.value = '发出去的那句'; one.input.dispatchEvent(new Event('input')); assert.equal(two.input.value, '发出去的那句', '对照：没发之前两边是同一份');
       one.input.value = ''; const key = one.drafts.fly('A', '发出去的那句', 0); assert.equal(two.input.value, '');
       one.doc.focus = false; two.doc.focus = true; one.drafts.landed('A', key); two.drafts.seen('A', { session: { messages: [{ role: 'user', content: '发出去的那句', turnSeq: 1 }] }, resumable: {} });

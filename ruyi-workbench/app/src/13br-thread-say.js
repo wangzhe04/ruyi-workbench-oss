@@ -7,8 +7,7 @@
 //   the thread waits for an answer    the words are the answer, if `asked` names the question: the page showed it to the
 //                                     person before the sentence was begun. Without that they are refused once, with the
 //                                     number of the question: nobody agrees to something they have not read
-//                                     Kimi Code reads no sentences there, only choices and filled fields: words that are not
-//                                     exactly one choice are refused, and a plan is approved on its card, never by a word
+//                                     A question of a connected service is answered in its window only: typed words are refused
 //   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
 //   it waits until it may start       refused, with what it waits for
 //   it works                          the words go into the running turn (mode: queue | interrupt). A turn that waits for
@@ -79,9 +78,11 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
 // Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
 // before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
 // turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
-// Stored by the engine, and then stopped before the model was asked (it was looking for memories): only the end is missing.
+// Stored by the engine, and then stopped or failed before the model was asked (its program could not be reached): only the end is
+// missing. That goes for a turn that nobody typed as well, of the steward or of the scheduler.
 ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
-  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  if (!owner.userWords.length && (session.kind === 'steward' || (Number(session.turnSeq) || 0) === owner.turnSeqAtStart)) return;
+  if (!SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
   const turnSeq = owner.turnSeqAtStart + 1, open = rows => { const row = rows.at(-1); return row?.role === 'user' && row.turnSeq === turnSeq && !row.steered; };
   const head = await readSessionHeadResilient(session.id), stored = Boolean(head) && Number(head.turnSeq || 0) !== owner.turnSeqAtStart;
   if (stored && !open(session.messages)) return;
@@ -100,11 +101,11 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
-  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
+  if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 
-const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
+const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending']);
 // The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
 // (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.
 const SAY_REFUSED = Object.freeze({ propose_required: 'thread.waits_permission', 'steward.queued': 'thread.queued', attachment_channel_unsupported: 'thread.answer_text_only', relay_failed: 'thread.answer_missed' });

@@ -1,6 +1,7 @@
 'use strict';
 
 import { derivePresence, presenceLabelKey } from './steward-presence.js';
+import { greetStewardState, nodStewardFigure, showStewardFigure } from './steward-avatar.js';
 import { createStewardConversation } from './steward-conversation.js';
 import { createStewardComposer } from './steward-composer.js';
 import { createStewardDrawer, STEWARD_NEW_THREAD_EVENT } from './steward-drawer.js';
@@ -9,7 +10,10 @@ import { createStewardBoard, STEWARD_FOCUS_THREAD_EVENT } from './steward-board.
 import { createThreadHead } from './thread-head.js';
 import { createQuietCard } from './quiet-card.js';
 import { createStewardDecisions } from './steward-decisions.js';
+import { openAgreements } from './steward-agreements.js';
 import { bindOldTalks } from './steward-old-talks.js';
+import { showStewardRetry } from './steward-retry-line.js';
+import { showStewardSpent } from './steward-away.js';
 import { toast, CONFIG_CHANGED_EVENT } from './util.js';   // 123-M2：安静卡「稍后」建不成那条 reminder 时的一句提示；走查 P0：配置换新的那一个事件名
 import { stewardEscapeStack, byId, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS as POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117j UX-F3：Esc 逐层的唯一监听点；33 号文 §4：轮询常量（下限/默认/容差）也只有那一份；121-K2b：事件流连着时的兜底节拍同源；轮询生命周期（启停／门控）同一份
 // 33 号文 §4「`steward-shell.js:92,105,108`」：壳模式本机偏好只有一份定义，byId 只有
@@ -218,12 +222,8 @@ export function createStewardShellDomain({
     presenceState = next;
     const avatar = byId('stewardAvatar');
     if (avatar) {
-      avatar.dataset.state = next;
-      if (entering) {
-        avatar.classList.remove('pulse', 'shake');
-        if (next === 'waiting_you') { void avatar.offsetWidth; avatar.classList.add('pulse'); }
-        else if (next === 'error') { void avatar.offsetWidth; avatar.classList.add('shake'); }
-      }
+      showStewardFigure(avatar, next);
+      if (entering) greetStewardState(avatar, next);
     }
     // 117j W2-3：头部那枚 6px 状态点。头像跟着话走之后它是头部唯一的状态投影，读的仍是这一处
     // 算出来的 next —— 绝不另起一份判据（117b 的「三处一次写完」现在是四处，仍然只有一个真值）。
@@ -247,17 +247,10 @@ export function createStewardShellDomain({
   // 「点一下」是一次性视觉信号，不是第八个状态 —— 线程回报时管家多半仍是 idle，presenceInputs
   // 一个字都不该被它写脏（derivePresence 是纯投影，掺一个 nudge 字段进去就等于给它加了记忆）。
   // 所以另开这一个显式口子，与 renderPresence 里 .pulse/.shake 那套一次性类同一条纪律。
-  // 【零计时器】：类由 animationend 自己摘 —— steward-avatar.css 保证 .is-nudged 一定有动画在播
-  // （reduced-motion 下也留着光环，正是为了这个事件一定回来），本文件的 setInterval／setTimeout
-  // 计数因此一个没变（steward-avatar.static F1 与 steward-shell.static C2a 都盯着）。
+  // 【零计时器】：类由它自己那段动画的 animationend 摘（steward-avatar.js 的 playOnce；减少动态效果时换成一段什么都不改变的
+  // 动画，事件照样回来），本文件的 setInterval／setTimeout 计数因此一个没变。
   function nudgeAvatar() {
-    const avatar = byId('stewardAvatar');
-    if (!avatar) return false;
-    avatar.classList.remove('is-nudged');
-    void avatar.offsetWidth;   // 强制重排：同一帧内摘了又加，不重排的话动画不会重放
-    avatar.addEventListener('animationend', () => avatar.classList.remove('is-nudged'), { once: true });
-    avatar.classList.add('is-nudged');
-    return true;
+    return nodStewardFigure(byId('stewardAvatar'));
   }
 
   // GET /api/steward/state 没有独立的 pending 字段(13h-steward-runner.js stewardRunnerState 只有
@@ -322,7 +315,7 @@ export function createStewardShellDomain({
         needsYouCount: boardNeedsYouCount(),
       });
       // 117e：头部常驻停机键与设置页的运行态读同一份真值，不各自再发一条请求。
-      settings.setStopped(response.stopped === true);
+      settings.setStopped(response.stopped === true); showStewardRetry(response.retry, t); showStewardSpent(response.spent, t);
       // Inbox and remote-owner turns load persisted messages by watermark; local submissions paint themselves.
       // 用户自己发的那一条是 sendToSteward 当场画的，再追加一次就重了；首次轮询也跳过（那一条
       // 属于进壳之前，enterVisit 已经画过）。
@@ -529,7 +522,7 @@ export function createStewardShellDomain({
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
     refreshRows: () => (boardHandle ? boardHandle.refreshBoard() : Promise.resolve(0)),
     presenceState: () => presenceApi.current(),
-    backToSteward,   // 2026-09-24：线程头「回到管家」
+    backToSteward, openServices: () => openSettingsTab('providers'),   // 2026-09-24：线程头「回到管家」
   });
   // 117h：一行状态 → 看板 → 「现在这一件」。「现在这一件」不另起抽屉，直接把 117d 那一份换成
   // docked 挂法（drawer.setMount），所以这里把 drawer 子域整个交给它。
@@ -576,7 +569,7 @@ export function createStewardShellDomain({
   conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
-  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn);   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
+  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn); drawer.setOpenServices(() => openSettingsTab('providers'));   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
   // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {
@@ -715,7 +708,7 @@ export function createStewardShellDomain({
     // 原样通过 —— 既有断言只加不改。
     settings,
     fillStewardSettings: () => settings.fillStewardSettings(),
-    openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
+    openStewardPanel: (section, providerId) => section === 'agreed' ? openAgreements({ api, t }) : settings.openPanel(section, providerId),
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,

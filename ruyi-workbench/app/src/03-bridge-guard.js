@@ -162,12 +162,14 @@ function normalizeCwd(cwd, fallback) {
 
 // v0.8-S0 cwd guardrail: a resolved working dir sitting AT the user's home or its Desktop/Documents/
 // Downloads root is the highest-risk "tidy this folder" target (it acts on everything the user owns).
+// "Desktop" and "Documents" are also the places where Windows really has them (OneDrive moves them): UserFolders.known(),
+// asked for once after the start.
 // Returns { path, reason } to attach to the turn's meta event, or null when the dir is task-specific.
 function cwdWarning(resolvedDir) {
   if (!resolvedDir) return null;
   const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
   const home = os.homedir();
-  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads')].map(norm));
+  const roots = new Set([home, path.join(home, 'Desktop'), path.join(home, 'Documents'), path.join(home, 'Downloads'), ...UserFolders.known()].map(norm));
   if (roots.has(norm(resolvedDir))) {
     return { path: resolvedDir, reason: 'working-dir-is-user-root' };
   }
@@ -404,6 +406,10 @@ async function assertFileAccessCeiling(targets) {
   }
   ceiling.assertCurrent();
 }
+// The second folder of a thread, filled by 03ab: has(session); root(session, config, toWrite) '' or its real path; covers(target, session, config) it counts
+// like the thread's own folder; refuses(target, session, config, whole) '' or why nothing is written there; earlier(session) for taking back changes.
+// For the engines: forClaude(session, config, given) { dirs, deny }; named(session, config, text) a command works there; note(session, config, words).
+const SecondFolderHooks = {};
 function fileAllowedRoots(session, config) {
   const roots = [];
   const push = p => {
@@ -411,6 +417,7 @@ function fileAllowedRoots(session, config) {
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
+  push(SecondFolderHooks.root?.(session, config));
   if (config && typeof config.defaultWorkspace === 'string') push(config.defaultWorkspace);
   for (const w of (config && Array.isArray(config.recentWorkspaces) ? config.recentWorkspaces : [])) push(w);
   // v2.7 (workspace permissions): trusted workspaces with read access also join the read-root set.
@@ -436,6 +443,7 @@ function workspaceWriteRoots(session, config) {
     try { roots.push(path.resolve(p.trim())); } catch { /* skip unresolvable */ }
   };
   if (session && typeof session.cwd === 'string') push(session.cwd);
+  push(SecondFolderHooks.root?.(session, config, true));
   push(dataRoot());
   for (const w of (config && Array.isArray(config.workspaces) ? config.workspaces : [])) {
     if (w && typeof w === 'object' && w.write !== false) push(w.path);
@@ -592,6 +600,34 @@ function isSensitiveDataPath(p) {
   } catch { /* 非法路径按不敏感处理，由其它围栏兜底 */ }
   return false;
 }
+// Can anything below this folder be private at all? Most folders have nothing of Ruyi in or around them, and to ask isSensitiveDataPath
+// about 10,000 files one by one takes seconds in which nothing else runs. The folders are the ones that it knows; unit/sensitive-folders.test.js
+// compares the two.
+function mayHoldSensitiveData(dir) {
+  const bases = [dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(dir) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])].map(base => path.resolve(base));
+  const folders = [...bases.flatMap(base => [base, base + '-components']), ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders ? DataBackupHooks.guardFolders() : [])];
+  if (folders.some(folder => pathWithinRoot(folder, dir) || pathWithinRoot(dir, folder))) return true;
+  return bases.some(base => pathWithinRoot(path.dirname(base), dir) || /^\.ruyi-work-data-rehearsal-/i.test(path.relative(path.dirname(base), path.resolve(dir)).split(/[\\/]/)[0]));
+}
+// The files among rows ({ path }) that are not private. One question per folder; file by file only in a data folder itself, where private and
+// other files lie side by side.
+async function withoutSensitivePaths(rows, root) {
+  if (!mayHoldSensitiveData(root)) return rows;
+  const folders = new Map(), kept = [];
+  for (const row of rows) {
+    const dir = path.dirname(row.path);
+    if (!folders.has(dir)) {
+      folders.set(dir, isSensitiveDataPath(dir) ? 'all' : isSensitiveDataPath(path.join(dir, 'config.json')) || /[\\/]\.work-data(?:[\\/]|$)/i.test(dir) ? 'each' : 'none');
+      if (folders.size % 50 === 0) await new Promise(setImmediate);
+    }
+    const how = folders.get(dir);
+    if (how === 'all' || (how === 'each' || /[\\/]\.ruyi-[^\\/]*$/i.test(row.path)) && isSensitiveDataPath(row.path)) continue;
+    kept.push(row);
+  }
+  return kept;
+}
 // 安全走查 S7(硬链接):isSensitiveDataPath 是按路径(词法 / realpath)比的,工作区里 `ln config.json hard.json` 造出的硬链接
 // 是同一个 inode 的另一个名字,路径上与数据根毫无关系 —— file_read / file_search / archive_zip 都会把里面的明文密钥读出来。
 // 所以对两份最要命的文件(config.json 明文 provider 密钥、runtime.json WCW token)再按 dev+ino 比一道:
@@ -651,7 +687,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -1404,6 +1440,12 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   if (own) return { ok: true, absPath: real, own: true };   // own:遍历这个根时,里面的条目也放行(11 walkFiles 的 ownRoot)
   // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
   if (write && !(opts && opts.rootSet === 'read')) {
+    // The second folder of the thread (03ab): read only there, or off in the settings, holds in every permission mode.
+    const held = SecondFolderHooks.refuses?.(real, opts?.owner || session, config, opts?.whole);
+    if (held) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-second-folder', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: held };
+    }
     // 隐私模式不去碰没核实是本机的文件夹:核实不了的(网络盘、盘查超时)按字面比。一次盘查管这一趟的所有文件夹。
     // 盘查不展开 8.3 短名(ARCHIV~1):核实是本机之后再取一次真名来比,目标自己在上面已经核实过。
     const locate = !privateOriginal ? realpathForContainment : async p => {
@@ -1433,6 +1475,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 只给检查点回滚用(安全审计 #8):bridged 写快照当初按读根集合(guardWorkspacePath)入账,回滚写回同一处要认得它;
   // 三层硬地板与受保护数据照旧先拦。
   const roots = (write && !(opts && opts.rootSet === 'read')) ? workspaceWriteRoots(session, config) : fileAllowedRoots(session, config);
+  if (write && opts?.rootSet === 'read') roots.push(...SecondFolderHooks.earlier?.(session) || []);
   const realRoots = [];
   if (privateOriginal) {
     // One matching current grant is sufficient. Do not probe unrelated configured
@@ -1446,6 +1489,15 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     }
   } else realRoots.push(...await Promise.all(roots.map(r => realpathForContainment(r))));
   if (pathWithinAnyRoot(real, realRoots)) return { ok: true, absPath: real };
+  // 只有 file_copy 的来源这样问(opts.delivered):已装组件交付给这个项目的那一个文件,记录里写着它的大小和摘要。
+  // 只许复制出来:直接读、列、搜,组件文件夹里的别的文件,任何写入,都照下面拒。
+  if (!write && opts?.delivered) {
+    const sha256 = await RuyiHyperLink.deliveredFile?.(real, ctx, config);
+    if (sha256) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'read', decision: 'allow-delivered', pathLen: abs.length });
+      return { ok: true, absPath: real, sha256 };
+    }
+  }
   if (write) {
     logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny', pathLen: abs.length });
     return { ok: false, code: 'not-allowed', error: OUTSIDE_WORKSPACE_WRITE_ERROR };
@@ -1516,7 +1568,8 @@ async function nativeWriteAlwaysAsks(toolName, args, ctx) {
     try {
       const p = await WriteBoundaryHooks.resolvePath(target, ctx);
       if (await remoteUncDenialResolved([target, p], session, ctx && ctx.config)) return true;   // 先于任何 I/O,同 guardFileToolPath
-      if (await outsideThreadFolder(normalizeGuardPath(await realpathForContainment(p)), ctx && ctx.workingDir || session && session.cwd)) return true;
+      const real = normalizeGuardPath(await realpathForContainment(p));
+      if (await outsideThreadFolder(real, ctx && ctx.workingDir || session && session.cwd) && !SecondFolderHooks.covers?.(real, session, ctx?.config)) return true;
     } catch { return true; }
   }
   return false;
@@ -1543,7 +1596,7 @@ async function cliWriteTarget(input, ctx, tool) {
       if (!g.ok && (g.error === OUTSIDE_WORKSPACE_WRITE_ERROR || g.error === UNC_DENIED_ERROR)) { alwaysAsk = true; continue; }
       if (!g.ok && g.code !== 'autoexec-denied') return { refusal: g };
       const real = g.ok ? g.absPath : normalizeGuardPath(await realpathForContainment(target));
-      const outside = await outsideThreadFolder(real, session && session.cwd);
+      const outside = await outsideThreadFolder(real, session && session.cwd) && !SecondFolderHooks.covers?.(real, session, ctx?.config);
       if (!g.ok) {
         const floor = p => isAutoLoadedLaunchConfigPath(p) || userHomePersistenceHit(p) || isOsCriticalPath(p)
           || AUTOEXEC_DENYLIST.some(re => !PROJECT_RUN_FILES.includes(re) && re.test(normalizeAutoexecPath(p)));
@@ -1596,10 +1649,12 @@ async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
   if (!targets.length) return null;
   const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
   for (const target of targets) {
-    const off = await switchedOffWriteFolder(normalizeGuardPath(path.resolve(target.path)), '', ctx, config, realpathForContainment, target.mode === 'delete');
-    if (!off) continue;
-    logEvent({ kind: 'workspace_boundary', tool: unprefixedBridgedName(bridgedName), op: 'write', decision: 'deny-write-off', pathLen: target.path.length });
-    return { ok: false, code: 'not-allowed', error: switchedOffWriteError(off), path: target.path };
+    const abs = normalizeGuardPath(path.resolve(target.path)), off = await switchedOffWriteFolder(abs, '', ctx, config, realpathForContainment, target.mode === 'delete');
+    const held = off ? switchedOffWriteError(off) : SecondFolderHooks.has?.(ctx?.session) && !uncHostAndPath(abs)   // another computer is not asked: such a folder is always here
+      ? SecondFolderHooks.refuses(normalizeGuardPath(await realpathForContainment(abs)), ctx.session, config, target.mode === 'delete') : '';
+    if (!held) continue;
+    logEvent({ kind: 'workspace_boundary', tool: unprefixedBridgedName(bridgedName), op: 'write', decision: off ? 'deny-write-off' : 'deny-second-folder', pathLen: target.path.length });
+    return { ok: false, code: 'not-allowed', error: held, path: target.path };
   }
   return null;
 }
@@ -1646,7 +1701,7 @@ function isDesktopComponentTool(bridgedName, config) {
 // 授权书「cwd 须在 grantRoot 内」也因为不传 cwd 就被绕开。现在 guardWorkspaceExecute 把解析结果随 ok 一并
 // 交回(cwd 字段),三个工具只用交回的这一个值,不各自再推一遍。
 // ctx.workingDir 排在会话 cwd 前:原生回合把它注入 ctx(09 runOpenAiTurn:请求级 cwd,缺省会话 cwd),提示词里的
-// 「工作目录」、文件工具根(12 resolveFileToolRoot)、资源租约(06g)用的都是它;没有它的调用方(Kimi 桥、
+// 「工作目录」、文件工具根(12 resolveFileToolRoot)、资源租约(06g)用的都是它;没有它的调用方(
 // /api/tools 直调、MCP 子进程)逐字节同修前的判法。
 function resolveExecCwd(cwd, ctx, config) {
   const session = ctx && ctx.session ? ctx.session : null;
@@ -2073,7 +2128,11 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
     } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
+    // 换过模型、或这句话以后重发给能看图的模型,都还是这份记录:所以只说读字的结果,看没看见图由它自己对照。
+    if (['nobody', 'empty'].includes(file.ocrBy)) lines.push(`  (${file.ocrBy === 'empty' ? 'no words were found in this picture' : 'the words in this picture could not be read'}. If the picture itself is not attached for you and you cannot open it, you have not seen it: say so instead of guessing)`);
     if (file.ocrText) {
+      if (file.ocrBy === 'windows') lines.push('  (the words in this picture as the text recognition of Windows read them; figures are often wrong: say so when you use one)');
+      if (file.ocrBy === 'scan-text') lines.push('  (the words in this picture as the component Scan text read them; [?] marks what it is not sure of, other places can be wrong too)');
       lines.push('  <attachment kind="image-ocr" untrusted>');
       lines.push(fence(file.ocrText));
       lines.push('  </attachment>');

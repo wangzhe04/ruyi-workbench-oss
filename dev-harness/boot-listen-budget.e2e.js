@@ -131,8 +131,8 @@ function getJson(pathname, token, timeoutMs) {
     const beforeListen = boot.slice(bootStart, listenAt);
     const afterListen = boot.slice(listenAt);
     ok(boot.includes('await listenWithFallback(server, requestedPort, host, config)'), 's 端口被占时顺延,实际端口由监听返回');
-    // 架构还债批 4:启动时的 Kimi MCP 同步收进 01 syncAgentCliMcpManifests(按 CLI 登记表推给从用户配置读 MCP 的那一家)。
-    for (const name of ['syncMcpServersToClaude(config)', 'syncAgentCliMcpManifests(config)', 'getCapabilities(config)']) {
+    // 启动时往别的程序的设置里推清单的只有 Claude Code 这一处。
+    for (const name of ['syncMcpServersToClaude(config)', 'getCapabilities(config)']) {
       ok(!beforeListen.includes(name) && !afterListen.includes(name) && warm.includes(name), `s boot 段 listen 之前不再调 ${name}，统一在延后 warmup helper`);
     }
     ok(!/await generateMcpConfig\(\)/.test(beforeListen)
@@ -165,7 +165,7 @@ function getJson(pathname, token, timeoutMs) {
     const warmAt = warm.indexOf('ensureDesktopMcpWarm(config).then(');
     const afterProbe = sliceBlock(warm, 'settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([', '])))', { inclusive: true });
     ok(warmAt > 0 && afterProbe
-      && ['syncMcpServersToClaude(config)', 'syncAgentCliMcpManifests(config)', 'getCapabilities(config)', 'generateMcpConfig()']
+      && ['syncMcpServersToClaude(config)', 'getCapabilities(config)', 'generateMcpConfig()']
         .every(name => afterProbe.includes(name) && warm.indexOf(name) > warmAt),
       's 真 warmup helper 先 ensureDesktopMcpWarm(),四处工作均在完成后的同一分支（同步前缀全部吃缓存）');
   } finally {

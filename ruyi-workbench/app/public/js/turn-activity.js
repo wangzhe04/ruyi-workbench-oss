@@ -36,12 +36,10 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'assistant_delta',
   'budget_guard',
   'cli_rights',
-  'commands_off',
   'compact',
   'context_estimate',
   'error',
   'failover',
-  'kimi_plan_decision',
   'loop_recovery',
   'meta',
   'permission_decision',
@@ -61,7 +59,6 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'tool_progress',
   'tool_result',
   'tool_use',
-  'tool_use_update',
   'usage',
 ]);
 
@@ -71,7 +68,6 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
 export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'autonomy_grant',
   'autonomy_grant_consumed',
-  'kimi_plan_snapshot',   // Kimi 自己的计划清单，只读：没有要人批准的。真的要批准时来的是一个提问（ask_user）
   'mission',
   'observation_reduced',
   'observation_reduction_shadow',
@@ -136,8 +132,9 @@ function pushNotice(state, key, severity, data) {
   while (state.notices.length > NOTICE_LIMIT) state.notices.shift();
 }
 
-function setPending(state, key, kind, id, label) {
-  state.pending.set(key, { kind, id: String(id || ''), label: String(label || '') });
+// job：动作任务是哪一种（事实里的 kind），有它就说它的名字，不说工具名。
+function setPending(state, key, kind, id, label, job) {
+  state.pending.set(key, { kind, id: String(id || ''), label: String(label || ''), ...(job ? { job: String(job) } : {}) });
 }
 
 function clearPending(state, key) {
@@ -229,12 +226,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
       }
 
-      case 'tool_use_update': {
-        const card = state.tools.get(String(evt.id || ''));
-        if (card && evt.name) card.name = String(evt.name);
-        break;
-      }
-
       case 'tool_progress': {
         // 112b: 长工具心跳。服务端已经在算 elapsedMs,客户端不再自算(自算会在标签页休眠后跳变)。
         const card = state.tools.get(String(evt.id || ''));
@@ -260,6 +251,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
             blockers: Array.isArray(evt.blockers) ? evt.blockers.map(item => typeof item === 'string' ? item : item?.group).filter(Boolean) : [],
             subagentId: String(evt.subagentId || ''),
             why: evt.wait && typeof evt.wait === 'object' ? evt.wait : null,   // 上限与并发位：是哪一条、到了多少
+            holder: evt.holder && typeof evt.holder === 'object' ? evt.holder : null,   // 一步工具在等文件夹：谁、在做什么（06g holderForPage）
           });
         } else if (evt.state === 'acquired' || evt.state === 'released') {
           state.resourceWaits.delete(key);
@@ -301,11 +293,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         pushNotice(state, 'failover', 'warn', { to: String(evt.to || ''), ...(evt.scope === 'subagent' ? { from: String(evt.from || ''), scope: 'subagent' } : {}) });
         break;
 
-      case 'commands_off':
-        pushNotice(state, 'commands_off', 'warn', {});
-        break;
-
-      case 'cli_rights':   // 权限或开关中途改了:Claude Code / Kimi Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
+      case 'cli_rights':   // 权限或开关中途改了:Claude Code 这一回合接不住(kept),或者接住了但问不了人(refuses)
         pushNotice(state, 'cli_rights', 'warn', { state: String(evt.state || ''), cli: String(evt.agentCliLabel || '') });
         break;
 
@@ -395,10 +383,10 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'permission_request':
-        setPending(state, permissionKey(evt.requestId), 'permission', evt.requestId, evt.toolName);
+        setPending(state, permissionKey(evt.requestId), 'permission', evt.requestId, evt.toolName, evt.job?.kind);
         break;
       case 'permission_paused':
-        setPending(state, permissionKey(evt.requestId), 'permission_paused', evt.requestId, evt.toolName);
+        setPending(state, permissionKey(evt.requestId), 'permission_paused', evt.requestId, evt.toolName, state.pending.get(permissionKey(evt.requestId))?.job);
         break;
       case 'permission_decision':
         if (evt.requestId) clearPending(state, permissionKey(evt.requestId));
@@ -409,7 +397,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         setPending(state, 'plan', 'plan', evt.planId, '');
         break;
       case 'plan_decision':
-      case 'kimi_plan_decision':
         clearPending(state, 'plan');
         break;
 
@@ -507,10 +494,37 @@ export function resourceHolderWords(groups, translate) {
   }))];
 }
 
+// Another thread holds the folder: one sentence that says who, whether it waits for the person, and when this one goes on. No
+// word about resources or locks. `folder` lets the line put buttons next to it (folder-wait.js).
+// `stays`: this turn cannot go to another folder.
+function describeFolderWait({ blockedBy: blocker, stays }, translate) {
+  const name = String(blocker.title || '').trim() || translate('turnActivity.folder.someone');
+  const how = blocker.queued ? 'queued' : !blocker.asks ? 'works' : blocker.asks === 'question' ? 'asks' : 'asksYes';
+  const head = translate(`turnActivity.folder.${how}`, { p1: name });
+  return { severity: 'warn', label: '', action: head, head, text: head, folder: { sessionId: String(blocker.sessionId || ''), name, asks: String(blocker.asks || ''), ...(stays ? { stays: true } : {}) } };
+}
+// One step of a turn waits for the folder: which thread or helper is in the way, and what it does there. `look`: the name can be
+// clicked, but there is nothing to choose; the step goes on by itself.
+function describeStepWait(holder, translate) {
+  const title = String(holder.title || '').trim(), agent = String(holder.agent || ''), name = title || translate('turnActivity.folder.someone');
+  const thread = title ? translate('turnActivity.step.thread', { p1: title }) : name;
+  const who = agent ? holder.sessionId ? translate('turnActivity.step.agentOf', { p1: thread, p2: agent }) : translate('turnActivity.step.agent', { p1: agent })
+    : holder.same ? translate('turnActivity.step.same') : holder.sessionId ? thread : translate('turnActivity.step.other');
+  const command = String(holder.command || ''), does = ['command', 'task', 'queued'].includes(holder.does) ? holder.does : 'works';
+  const head = translate(`turnActivity.step.${does === 'command' && command ? 'commandNamed' : does}`, { p1: who, p2: command });
+  return { severity: 'warn', label: '', action: head, head, text: head, ...(holder.sessionId ? { folder: { sessionId: String(holder.sessionId), name, look: true } } : {}) };
+}
+// Numbers of turns and runs mean nothing to a person, and of a path the last part is enough here.
+const holderWords = (group, translate) => /^(?:turn:|run[^:]*:)/.test(String(group)) ? resourceHolderWords([group], translate)[0] : String(group);
+const placeWords = resource => /^(?:file|office|workspace):./.test(resource) ? resource.replace(/[\\/]+$/, '').split(/[\\/]/).pop().replace(/^\w+:/, '') || resource : resource;
+function describeNotices(snapshot, translate) {
+  return (snapshot.notices || []).map(notice => ({ severity: notice.severity, key: notice.key, text: describeTurnNotice(notice, translate) })).filter(notice => notice.text);
+}
+
 // ── 渲染侧:结构化状态 -> 一行人话。文案键在四份 locale 里,t() 由调用方注入(与 health-i18n.js 同款)。
 // 返回 { severity, label, action, parts, text, notices },两壳各自决定放在哪、怎么排版。
-// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。
-export function describeTurnActivity(snapshot, t, { toolLabel = name => name } = {}) {
+// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。jobLabel：动作任务的名字（motion-card motionTitle）。
+export function describeTurnActivity(snapshot, t, { toolLabel = name => name, jobLabel = () => '' } = {}) {
   const translate = typeof t === 'function' ? t : (key => key);
   if (!snapshot) return { severity: 'idle', label: '', action: '', parts: [], text: '', notices: [] };
 
@@ -524,7 +538,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name } =
     severity = 'attention';
     const waiting = snapshot.waiting || {};
     action = waiting.kind === 'permission' || waiting.kind === 'permission_paused'
-      ? translate('turnActivity.waiting.permission', { p1: waiting.label ? toolLabel(waiting.label) : translate('turnActivity.waiting.someTool') })
+      ? translate('turnActivity.waiting.permission', { p1: waiting.job && jobLabel(waiting.job) || (waiting.label ? toolLabel(waiting.label) : translate('turnActivity.waiting.someTool')) })
       : waiting.kind === 'plan'
         ? translate('turnActivity.waiting.plan')
         : translate('turnActivity.waiting.question');
@@ -534,10 +548,12 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name } =
     severity = 'warn';
     const wait = snapshot.resourceWait || {};
     const listSeparator = typeof t === 'function' ? t('common.listSeparator') : '、';   // 未注入 t 时照旧用顿号（translate 的兜底会把键名本身印出来）
-    const resources = (wait.resources || []).join(listSeparator);
-    const blockers = (wait.blockers || []).join(listSeparator);
+    const resources = (wait.resources || []).map(placeWords).join(listSeparator);
+    const blockers = [...new Set((wait.blockers || []).map(group => holderWords(group, translate)))].join(listSeparator);
     const programs = (wait.resources || []).filter(name => String(name).startsWith('shared:')).map(name => String(name).slice(7));
     const why = wait.why || {}, resource = String((wait.resources || [])[0] || '');
+    if (why.reason === 'lock' && why.blockedBy) return { ...describeFolderWait(why, translate), parts, notices: describeNotices(snapshot, translate) };
+    if (wait.holder) return { ...describeStepWait(wait.holder, translate), parts, notices: describeNotices(snapshot, translate) };
     if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
     else if (resource === 'steward:budget') action = !['cost_per_day', 'turns_per_hour'].includes(why.axis) || why.spent == null ? translate('turnActivity.waiting.budget')
       : translate(why.axis === 'cost_per_day' ? 'turnActivity.waiting.budgetCost' : 'turnActivity.waiting.budgetTurns', { p1: [why.spent, why.currency].filter(part => part != null && part !== '').join(' '), p2: why.limit });
@@ -575,11 +591,7 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name } =
     }
   }
 
-  const notices = (snapshot.notices || []).map(notice => ({
-    severity: notice.severity,
-    key: notice.key,
-    text: describeTurnNotice(notice, translate),
-  })).filter(notice => notice.text);
+  const notices = describeNotices(snapshot, translate);
 
   // head = 「阶段 · 当前动作」,parts = 后续可省略的细节。窄屏只留 head 与第一段(390px 实测:
   // 整句会被省略号从中间截断,而「在干什么」恰恰在句首,细节在句尾 —— 分段才能按重要性丢)。
@@ -603,8 +615,6 @@ export function describeTurnNotice(notice, t) {
       return translate('turnActivity.notice.loopRecovery', { p1: data.tool, p2: data.attempt, p3: data.max });
     case 'failover':
       return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
-    case 'commands_off':
-      return translate('turnActivity.notice.commandsOff');
     case 'cli_rights':
       return translate(data.state === 'refuses' ? 'turnActivity.notice.cliRightsRefuses' : 'turnActivity.notice.cliRightsKept', { p1: data.cli });
     case 'resume_recovery':

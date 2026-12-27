@@ -11,7 +11,9 @@ envelope and a safety net:
     ``_AUDITED_BY_NAME`` — the single choke point for tools whose module is edited elsewhere);
   * a tool module that fails to import does not take the server down: the failure is logged to stderr and
     surfaced by ``diagnostics().load_errors`` while every other tool stays registered;
-  * failures carry a non-empty message and (where an obvious next step exists) a ``hint``.
+  * failures carry a non-empty message and (where an obvious next step exists) a ``hint``;
+  * a tool that the person stopped with the stop key answers ``stopped_by_person`` (utils/hands.py);
+  * a tool that shows what is on the screens adds the number of their ``arrangement`` (utils/screens.py).
 """
 
 import sys
@@ -41,6 +43,9 @@ if sys.platform == "win32":
         import warnings as _warnings
         _warnings.warn(f"CoInitializeEx(MTA) returned 0x{_hr & 0xFFFFFFFF:08X}; COM apartment may not be MTA")
 
+# Before pyautogui is loaded: it sets the older DPI mode for the whole process, and the first who sets it decides.
+from ai_computer_control.utils import screens  # noqa: E402
+
 import functools
 import inspect
 import time
@@ -48,6 +53,7 @@ import time
 from mcp.server.fastmcp import FastMCP
 
 from ai_computer_control.utils.errors import exc_text, hint_for
+from ai_computer_control.utils.hands import HANDS, Stopped
 
 VERSION = "1.9.1"
 
@@ -219,7 +225,11 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
             async def wrapper(*args, **kwargs):
                 t0 = time.monotonic()
                 try:
-                    out = _normalize(await fn(*args, **kwargs), tool_name)
+                    seen = screens.before(tool_name)
+                    with HANDS.call(tool_name) as call:
+                        out = HANDS.tell(screens.stamp(_normalize(await fn(*args, **kwargs), tool_name), seen), call)
+                except Stopped as e:   # the person pressed the stop key
+                    out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
                     out = _fail_envelope(e, tool_name)
                 _record(out, args, kwargs, t0)
@@ -229,12 +239,18 @@ def tool(*d_args, audit: bool = False, **d_kwargs):
             def wrapper(*args, **kwargs):
                 t0 = time.monotonic()
                 try:
-                    out = _normalize(fn(*args, **kwargs), tool_name)
+                    seen = screens.before(tool_name)
+                    with HANDS.call(tool_name) as call:
+                        out = HANDS.tell(screens.stamp(_normalize(fn(*args, **kwargs), tool_name), seen), call)
+                except Stopped as e:   # the person pressed the stop key
+                    out = HANDS.answer(e)
                 except Exception as e:  # noqa: BLE001 — clean envelope, never a protocol error
                     out = _fail_envelope(e, tool_name)
                 _record(out, args, kwargs, t0)
                 return out
 
+        # The model pays for every space: Python before 3.13 leaves the indentation of the source in the text.
+        wrapper.__doc__ = inspect.cleandoc(wrapper.__doc__ or "") or None
         registered = _raw_tool(*d_args, **d_kwargs)(wrapper)
         _slim_registered_schema(d_kwargs.get("name") or (d_args[0] if d_args and isinstance(d_args[0], str)
                                                          else tool_name))
@@ -367,7 +383,10 @@ HIDDEN_TOOLS: list[str] = _apply_hidden_tools()
 
 def main():
     """Run the MCP server."""
-    mcp.run(transport="stdio")
+    try:
+        mcp.run(transport="stdio")
+    finally:
+        HANDS.close()   # nothing stays held down
 
 
 if __name__ == "__main__":

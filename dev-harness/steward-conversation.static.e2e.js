@@ -130,7 +130,8 @@ for (const pattern of FORBIDDEN) {
     `C2 stewardShell.* 文案零出现 ${pattern.source}`);
 }
 for (const pattern of FORBIDDEN) {
-  ok(!pattern.test(html), `C3 index.html 零出现 ${pattern.source}`);
+  // 看的是写给人看的字：图形的坐标（d="…"、data: 图标）里碰巧的 3.0 不算。
+  ok(!pattern.test(html.replace(/ d="[^"]*"| href="data:[^"]*"/g, '')), `C3 index.html 零出现 ${pattern.source}`);
 }
 
 ok(!/preroute|routeHint|hintedThread/i.test(composerCode + conversationCode), '输入不触发匹配，普通消息不带猜测的目标');
@@ -633,7 +634,7 @@ ok(manualDeliveryPath.length > 0
   && !/\b(?:sendToSteward|handOff|appendSteward|api|fetch)\(/.test(manualDeliveryPath)
   && !/lastRenderedAt\s*=/.test(manualDeliveryPath),
   'P7b 主动重开只接受真实来源 sessionId 与正整数 turnSeq 并复用交付渲染，不伪造回复、不推进回放水位、不直接发请求');
-ok(/api\('\/api\/sessions\/' \+ encodeURIComponent\(sessionId\)\)/.test(conversationCode),
+ok(/api\('\/api\/sessions\/' \+ encodeURIComponent\(sessionId\) \+ '\?view=transcript'\)/.test(conversationCode),
   'P8 取原文走【既有】的 GET /api/sessions/<id>（13d 的信封本来就带 session.messages，零新增路由）');
 const fetchSites = (conversationCode.match(/\bfetch\(/g) || []).length;
 ok(fetchSites === 1,
@@ -671,7 +672,9 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 155 §3：privacy-failure.js 是零 import 的纯叶子（保护拦下时的那句人话，工作台与语音用的同一份）。
 // 3.3：api-error-i18n.js 是零 import 的纯叶子（填的值不合规矩时的那句人话，答题窗口、右栏用的同一份）。
 // 3.3：permission-summary.js 只依赖 util.js（代批的类别名，与事项待决、行动流水同一张表）。
-const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+// 3.4：model-choice.js 是纯函数叶子（设置里选没选过模型，和服务端 02e 同一套规则），「还没给管家选模型」那句靠它。
+// 3.4 (170-7 / 170-9): steward-away.js draws what the person is told when they come back, and earlier talk; it imports leaves only and sends nothing by itself.
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './model-choice.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './steward-away.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-quiet-line.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);

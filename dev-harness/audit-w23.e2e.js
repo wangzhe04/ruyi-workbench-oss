@@ -136,7 +136,7 @@ const BROWSER ={ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site', 
   // ---- P2 #6a: 回合级 401/403 归 provider_misconfigured(源形状) ----
   {
     const i = src.indexOf("else if (!ok && errorMsg) {");
-    const slice = i > 0 ? src.slice(i, i + 700) : '';
+    const slice = i > 0 ? src.slice(i, i + 900) : '';
     ok(/provider_misconfigured/.test(slice), 'P2#6a 回合失败分类新增 provider_misconfigured 分支');
     ok(/HTTP 401[\s\S]*provider_misconfigured/.test(slice), 'P2#6a 401/403 命中鉴权分支(在 network/tool_error 之前)');
   }

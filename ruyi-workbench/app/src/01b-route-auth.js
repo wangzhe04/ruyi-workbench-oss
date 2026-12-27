@@ -87,6 +87,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
+  { m: 'GET', p: '/api/session/second-folder', auth: 'token' },   // 13ca. The path itself never comes in a request: the person picks it in a window of Windows
+  { m: 'POST', p: '/api/session/second-folder', auth: 'token' },
   // Clears many threads at once: the token from everybody, like the other routes that change much. Before the prefix below.
   { m: 'POST', p: '/api/sessions/bulk-delete', auth: 'token' },
   { m: 'POST', p: '/api/sessions/', auth: 'token-browser', prefix: true },
@@ -96,13 +98,15 @@ const ROUTE_AUTH = [
   // v2.5: 删除用户技能(写盘 paths.skills/<id>)。token 级同 /api/mcp/connectors DELETE(配置变更)。
   { m: 'DELETE', p: '/api/skills', auth: 'token' },
   { m: 'POST', p: '/api/session/memories', auth: 'token-browser' },
+  { m: 'GET', p: '/api/memory/folder', auth: 'token' },   // names and folders of every project; a program without the token may not join them
+  { m: 'POST', p: '/api/memory/folder', auth: 'token' },
   { m: 'POST', p: '/api/memory', auth: 'token-browser' },
   { m: 'POST', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/memory/', auth: 'token-browser', prefix: true },
   { m: 'POST', p: '/api/stop', auth: 'token-browser' },
+  { m: 'POST', p: '/api/desktop-hands/resume', auth: 'token' },   // 13by: after the stop key, the button of the page that lets Ruyi use the desktop again
   { m: 'POST', p: '/api/provider/compact', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent/compact', auth: 'token-browser' },
-  { m: 'GET', p: '/api/kimi/status', auth: 'token-browser' },
   { m: 'POST', p: '/api/permission/decision', auth: 'token-browser' },
   { m: 'POST', p: '/api/chat/answer', auth: 'token-browser' },
   // 提问续时心跳:弹窗打开期间前端周期调用,把挂起提问的超时重新上满(打字多也不被掐断)。
@@ -115,6 +119,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/hyperlink/master', auth: 'token' },
   { m: 'POST', p: '/api/config', auth: 'token' },
   { m: 'POST', p: '/api/provider/test', auth: 'token' },
+  { m: 'POST', p: '/api/provider/address', auth: 'token' },
   // 127-114b(26 号文 §3): ASR 语音转写 —— 全波唯一出网面(用户音频字节出网到所配 ASR 端点),
   // 写面且内容敏感,一律 token 级(不给 token-browser,与 /api/steward/* 同一档)。
   { m: 'POST', p: '/api/audio/transcribe', auth: 'token' },
@@ -215,6 +220,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/steward/visit', auth: 'token' },
   { m: 'POST', p: '/api/steward/reset', auth: 'token' },
   { m: 'GET', p: '/api/steward/talks', auth: 'token' },   // 「新对话」收起来的旧对话:只读
+  { m: 'GET', p: '/api/steward/agreements', auth: 'token' },
+  { m: 'POST', p: '/api/steward/agreements/remove', auth: 'token' },
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
@@ -224,6 +231,8 @@ const ROUTE_AUTH = [
   // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },
+  { m: 'POST', p: '/api/steward/arbiter/together', auth: 'token' },
+  { m: 'POST', p: '/api/steward/arbiter/elsewhere', auth: 'token' },
   // 第116波116-2e(27号文§4「面板」): 管家记忆面板。读面透出的是「管家记得的关于你」的全部原文
   // (身份/偏好/习惯),写面能改能清 —— 敏感度同上,六条一律 token 级(不给 token-browser)。
   { m: 'GET', p: '/api/steward/memory', auth: 'token' },

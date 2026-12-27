@@ -175,6 +175,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
     logEvent({ kind: 'overlay_apply', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version, force });
+    if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'added' });
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
     return send(res, json(r.json));
   }
@@ -197,6 +198,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     // -Force:API 跑在服务内,PS1 rollback 默认拒(服务在跑);-Force 跳过端口拒,文件覆写后 restart 加载恢复的旧文件(同 apply 语义)。
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
     logEvent({ kind: 'overlay_rollback', ok: !!(r.ok && r.json && r.json.ok) });
+    if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'removed' });
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
     return send(res, json(r.json));
   }

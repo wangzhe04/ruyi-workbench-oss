@@ -2,7 +2,11 @@
 
 import base64
 import io
+import re
+
 from PIL import Image
+
+from ai_computer_control.utils import screens
 
 
 def pil_to_base64(image: Image.Image, format: str = "PNG", quality: int = 85) -> str:
@@ -14,6 +18,20 @@ def pil_to_base64(image: Image.Image, format: str = "PNG", quality: int = 85) ->
     else:
         image.save(buffer, format=format)
     return base64.b64encode(buffer.getvalue()).decode("utf-8")
+
+
+def fitted(width: int, height: int, max_width) -> tuple[int, int, float]:
+    """(width, height, scale) of the picture that stands for width x height pixels of the screen. A place in it is at origin + place / scale.
+
+    The scale keeps six digits: with four, a place in a picture of three wide monitors came out up to six pixels beside itself. The height
+    is rounded down: with one row more, the last one could be a place on the monitor below."""
+    try:
+        budget = int(max_width or 0)
+    except (TypeError, ValueError):
+        budget = 0
+    if budget <= 0 or width <= budget:
+        return width, height, 1.0
+    return budget, max(1, height * budget // width), round(budget / width, 6)
 
 
 def encode_with_budget(image: Image.Image, max_width: int = 0, fmt: str = "png",
@@ -42,17 +60,8 @@ def encode_with_budget(image: Image.Image, max_width: int = 0, fmt: str = "png",
         (returned_width / original_width; <1.0 means downscaled), and 'format'.
     """
     fmt = (fmt or "png").lower()
-    orig_w, orig_h = image.width, image.height
-    scale = 1.0
-    out_img = image
-    try:
-        mw = int(max_width or 0)
-    except Exception:
-        mw = 0
-    if mw > 0 and orig_w > 0 and mw < orig_w:
-        scale = mw / float(orig_w)
-        new_h = max(1, int(round(orig_h * scale)))
-        out_img = image.resize((mw, new_h), Image.LANCZOS)
+    width, height, scale = fitted(image.width, image.height, max_width)
+    out_img = image if (width, height) == image.size else image.resize((width, height), Image.LANCZOS)
     pil_fmt = "JPEG" if fmt in ("jpeg", "jpg") else "PNG"
     buffer = io.BytesIO()
     if pil_fmt == "JPEG":
@@ -64,7 +73,7 @@ def encode_with_budget(image: Image.Image, max_width: int = 0, fmt: str = "png",
         "image": base64.b64encode(buffer.getvalue()).decode("utf-8"),
         "width": out_img.width,
         "height": out_img.height,
-        "scale": round(scale, 4),
+        "scale": scale,
         "format": "jpeg" if pil_fmt == "JPEG" else "png",
     }
 
@@ -73,64 +82,18 @@ def encode_with_budget(image: Image.Image, max_width: int = 0, fmt: str = "png",
 #
 # Every capture used to go through pyautogui.screenshot(region=...) / ImageGrab.grab(bbox=...), which on
 # Windows only sees the PRIMARY monitor: a region on a second display was cropped out of nothing and
-# came back as a silent all-black image with ok:true. grab_screen() is the one place that knows about
-# the virtual desktop (GetSystemMetrics 76..79: origin can be negative), validates the region against it,
-# and reports the capture origin so the caller can map image pixels back to screen coordinates.
+# came back as a silent all-black image with ok:true. grab_screen() is the one place that takes pictures
+# of the desktop: it knows the screens (utils/screens.py), validates the region against them, and reports
+# the capture origin and the arrangement, so the caller can map image pixels back to screen coordinates.
 
 
-def _sys_metric(index: int):
-    """GetSystemMetrics(index) as a real int, or None when unavailable (non-Windows / stubbed ctypes)."""
-    try:
-        import ctypes
-        v = ctypes.windll.user32.GetSystemMetrics(index)
-    except Exception:
-        return None
-    return v if isinstance(v, int) and not isinstance(v, bool) else None
-
-
-def virtual_screen_rect():
-    """(left, top, width, height) of the whole virtual desktop, or None when it cannot be determined."""
-    left, top, w, h = (_sys_metric(i) for i in (76, 77, 78, 79))
-    if None in (left, top, w, h) or w <= 0 or h <= 0:
-        return None
-    return left, top, w, h
-
-
-def primary_screen_size():
-    """(width, height) of the primary monitor (its origin is always 0,0), or None."""
-    w, h = _sys_metric(0), _sys_metric(1)
-    if w is None or h is None or w <= 0 or h <= 0:
-        return None
-    return w, h
-
-
-def monitor_rects():
-    """[(left, top, width, height)] per monitor in EnumDisplayMonitors order (== list_monitors index)."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        out = []
-        proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
-                                    ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
-
-        def _cb(_hmon, _hdc, lprc, _lparam):
-            r = lprc.contents
-            out.append((int(r.left), int(r.top), int(r.right - r.left), int(r.bottom - r.top)))
-            return True
-
-        ctypes.windll.user32.EnumDisplayMonitors(0, 0, proc_t(_cb), 0)
-        return out
-    except Exception:
-        return []
-
-
-def clip_to_virtual(region):
+def clip_to_virtual(region, here=None):
     """Clip region (x, y, w, h) to the virtual desktop.
 
     Returns (clipped_region_or_None, bounds_or_None). clipped is None when the region does not intersect
-    the desktop at all; when the desktop size is unknown the region is returned unchanged (no validation).
+    the desktop at all; when the screens are unknown the region is returned unchanged (no validation).
     """
-    bounds = virtual_screen_rect()
+    bounds = (here or screens.now()).box
     x, y, w, h = (int(v) for v in region)
     if bounds is None:
         return (x, y, w, h), None
@@ -165,13 +128,14 @@ BLANK_FRAME_HINT = (
 
 
 def capture_fields(image: Image.Image, info: dict) -> dict:
-    """Result keys describing a grab_screen() capture: origin, clipped flag, blank-frame warning."""
+    """Result keys describing a grab_screen() capture: origin, arrangement, other screens, clipped flag, blank-frame warning."""
     out = {"origin": dict(info.get("origin") or {"x": 0, "y": 0})}
     if info.get("clipped"):
         out["clipped"] = True
         out["requested_region"] = info.get("requested_region")
-    if info.get("monitor") is not None:
-        out["monitor"] = info["monitor"]
+    for key in ("monitor", "arrangement", "monitors", "other_monitors", "not_shown"):
+        if info.get(key) is not None:
+            out[key] = info[key]
     if is_blank_frame(image):
         out["blank"] = True
         out["warning"] = BLANK_FRAME_WARNING
@@ -186,58 +150,79 @@ def grab_screen(region=None, monitor=None):
         region: optional (x, y, w, h) in VIRTUAL-SCREEN coordinates (negative x/y are valid on a
             secondary display left of / above the primary). Partly off-desktop regions are clipped
             (info['clipped']); a region wholly outside raises ValueError instead of returning black.
-        monitor: optional 'all' (whole virtual desktop) or a monitor index (list_monitors order).
+        monitor: optional 'all' (whole virtual desktop) or a monitor index or id (see list_monitors).
             Ignored when `region` is given.
 
     With neither argument the PRIMARY monitor is captured (keeps the default image size / token cost
-    unchanged on multi-monitor rigs).
+    unchanged on multi-monitor rigs); info then says which other screens there are.
 
-    info: {'origin': {'x','y'}} - virtual-screen coordinates of the image's top-left pixel; plus
-    'clipped'/'requested_region' when a region was clipped and 'monitor' when one was selected.
+    info: {'origin': {'x','y'}} - virtual-screen coordinates of the image's top-left pixel; 'arrangement' - the
+    number of the arrangement of the screens it was taken in; plus 'clipped'/'requested_region' when a region
+    was clipped and 'monitor' when one was selected.
     """
+    for again in (True, False):
+        here = screens.now()
+        img, info = _grab(here, region, monitor)
+        if screens.now().number == here.number:
+            break
+        if not again:   # a place in a picture that was taken half before and half after the change belongs nowhere
+            raise RuntimeError("the screens were being rearranged while the picture was taken; try again in a moment")
+    if here.number is not None:
+        info["arrangement"] = here.number
+    return img, info
+
+
+def _wanted(here, region, monitor):
+    """(region or None for the primary screen, info) for what grab_screen was asked."""
+    if region is not None or monitor is None:
+        return region, {} if region is not None else screens.beside(here.main, here)
+    name = str(monitor).strip().lower()
+    if name in ("all", "virtual"):
+        if here.box is None:
+            raise ValueError("cannot determine the virtual desktop bounds for monitor='all'")
+        return here.box, {"monitor": "all", **({"monitors": screens.short(here.screens)} if len(here.screens) > 1 else {})}
+    screen = here.called(name)
+    if screen:
+        return screen.rect, {"monitor": screen.number}
+    have = ", ".join(str(s.number) for s in here.screens) or "none"
+    gone = screens.unplugged(name)
+    if gone:
+        raise ValueError(f"monitor {name} ({gone}) is no longer connected (have {have}; see list_monitors)")
+    if not re.fullmatch(r"-?\d+", name):
+        raise ValueError(f"monitor must be 'all' or a monitor index (have {have}; see list_monitors)")
+    raise ValueError(f"monitor {name} not found (have {have}; see list_monitors)")
+
+
+def _grab(here, region, monitor):
     from PIL import ImageGrab
 
-    info: dict = {}
-    if region is None and monitor is not None:
-        m = str(monitor).strip().lower()
-        if m in ("all", "virtual"):
-            rect = virtual_screen_rect()
-            if rect is None:
-                raise ValueError("cannot determine the virtual desktop bounds for monitor='all'")
-            region = rect
-            info["monitor"] = "all"
-        else:
-            try:
-                idx = int(m)
-            except ValueError:
-                raise ValueError("monitor must be 'all' or a monitor index (see list_monitors)") from None
-            rects = monitor_rects()
-            if not (0 <= idx < len(rects)):
-                raise ValueError(f"monitor {idx} not found (have {len(rects)}; see list_monitors)")
-            region = rects[idx]
-            info["monitor"] = idx
-
+    region, info = _wanted(here, region, monitor)
     if region is None:
         img = ImageGrab.grab()
         info["origin"] = {"x": 0, "y": 0}
         return img, info
 
     x, y, w, h = (int(v) for v in region)
-    clipped, bounds = clip_to_virtual((x, y, w, h))
+    clipped, bounds = clip_to_virtual((x, y, w, h), here)
     if clipped is None:
-        b = "unknown" if bounds is None else f"x={bounds[0]}..{bounds[0] + bounds[2]}, y={bounds[1]}..{bounds[1] + bounds[3]}"
-        raise ValueError(f"region ({x},{y},{w},{h}) is outside the virtual desktop ({b}); "
+        raise ValueError(f"region ({x},{y},{w},{h}) is outside the virtual desktop ({bounds_text(bounds)}); "
                          f"see get_screen_info/list_monitors for the valid coordinate space")
+    if here.screens and not here.holding(clipped):
+        raise ValueError(f"region ({x},{y},{w},{h}) lies between the screens of the virtual desktop, where no screen shows anything; "
+                         f"see get_screen_info/list_monitors for where the screens are")
     if clipped != (x, y, w, h):
         info["clipped"] = True
         info["requested_region"] = {"x": x, "y": y, "width": w, "height": h}
     cx, cy, cw, ch = clipped
-    prim = primary_screen_size()
-    inside_primary = prim is not None and cx >= 0 and cy >= 0 and cx + cw <= prim[0] and cy + ch <= prim[1]
+    inside_primary = here.main is not None and here.main.primary and here.main.shared(clipped) == cw * ch
     # Only pay for the whole-desktop BitBlt when the region leaves the primary monitor.
     img = ImageGrab.grab(bbox=(cx, cy, cx + cw, cy + ch), all_screens=not inside_primary)
     info["origin"] = {"x": cx, "y": cy}
     return img, info
+
+
+def bounds_text(bounds) -> str:
+    return "unknown" if bounds is None else f"x={bounds[0]}..{bounds[0] + bounds[2]}, y={bounds[1]}..{bounds[1] + bounds[3]}"
 
 
 def pil_to_bytes(image: Image.Image, format: str = "PNG") -> bytes:

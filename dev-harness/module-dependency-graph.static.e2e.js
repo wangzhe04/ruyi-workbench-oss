@@ -71,7 +71,7 @@ ok(hooks && JSON.stringify(hooks.provides) === JSON.stringify(['AgentLoopHooks']
   '103b isolation pilot exposes one namespace instead of fourteen hook internals');
 ok(hooks && ['makeId', 'logEvent', 'redact'].every(symbol => hooks.requires.some(req => req.symbol === symbol)),
   '103b isolation pilot declares its three injected external dependencies');
-for (const consumer of ['05-claude-engine.js', '05b-kimi-bridge.js', '09-workflow.js', '14-main.js']) {
+for (const consumer of ['05-claude-engine.js', '09-workflow.js', '14-main.js']) {
   const module = graph.modules.find(item => item.file === consumer);
   ok(module && module.requires.some(req => req.provider === '06c-agent-loop-hooks.js' && req.symbol === 'AgentLoopHooks'),
     `103b ${consumer} consumes the isolated AgentLoopHooks namespace`);

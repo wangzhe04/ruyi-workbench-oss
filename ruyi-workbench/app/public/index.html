@@ -15,7 +15,7 @@
     <meta name="wcw-token" content="__WCW_TOKEN__" />
     <title data-i18n="app.title">如意工作台</title>
     <!-- v0.8-S8 favicon:内联如意 tile 主标(藏蓝墨底 + 固定深色版青花/鎏金 #6b8ff2/#f2c14e)。data-URI,无外链。 -->
-    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20120%20120'%3E%3Crect%20x='2'%20y='2'%20width='116'%20height='116'%20rx='26'%20fill='%230e1526'/%3E%3Cg%20transform='translate(10,10)%20scale(0.84)'%3E%3Cg%20transform='rotate(42%2060%2060)'%3E%3Cpath%20fill='%236b8ff2'%20d='M60%2062%20C46%2055%2030%2044%2030%2032%20A13%2013%200%200%201%2053%2024%20A7.5%207.5%200%201%201%2067%2024%20A13%2013%200%200%201%2090%2032%20C90%2044%2074%2055%2060%2062%20Z'/%3E%3Cpath%20fill='none'%20stroke='%236b8ff2'%20stroke-width='9.5'%20stroke-linecap='round'%20d='M60%2057%20C53.5%2073.7%2066.5%2090.3%2057.7%20107'/%3E%3C/g%3E%3Cpath%20fill='%23f2c14e'%20d='M28%2016%20C29.8%2022%2031.6%2023.8%2037%2025.5%20C31.6%2027.2%2029.8%2029%2028%2035%20C26.2%2029%2024.4%2027.2%2019%2025.5%20C24.4%2023.8%2026.2%2022%2028%2016%20Z'/%3E%3C/g%3E%3C/svg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Crect%20width='16'%20height='16'%20rx='3.52'%20fill='%232050c8'/%3E%3Cpath%20fill='%23ffffff'%20d='M6.823%209.489C7.637%209.96%207.984%2010.876%207.658%2011.763C7.477%2012.254%207.116%2012.654%206.664%2012.912C6.121%2013.222%205.482%2013.311%204.87%2013.198C4.119%2013.06%203.461%2012.636%202.978%2012.05C2.297%2011.224%201.989%2010.13%202%209.07C2.014%207.74%202.518%206.459%203.351%205.429C4.359%204.185%205.804%203.35%207.384%203.088C8.891%202.839%2010.444%203.121%2011.758%203.902C12.826%204.537%2013.758%205.522%2014.175%206.707C14.463%207.527%2014.486%208.418%2014.176%209.236C13.919%209.916%2013.442%2010.501%2012.805%2010.859C12.265%2011.162%2011.634%2011.285%2011.022%2011.169C10.507%2011.071%2010.034%2010.805%209.7%2010.398C9.103%209.668%209.078%208.651%209.699%207.928C9.854%207.748%2010.038%207.598%2010.243%207.478C10.48%207.349%2010.776%207.374%2010.954%207.588C11.055%207.711%2011.092%207.872%2011.058%208.027C11.023%208.192%2010.921%208.319%2010.779%208.406C10.41%208.622%2010.227%209.008%2010.38%209.419C10.462%209.64%2010.628%209.819%2010.833%209.934C11.098%2010.084%2011.414%2010.121%2011.712%2010.065C12.462%209.923%2012.923%209.268%2012.914%208.521C12.906%207.829%2012.547%207.353%2011.986%206.98C11.289%206.517%2010.201%206.158%209.376%206.024C8.797%205.93%208.237%205.934%207.667%206.077C7.145%206.207%206.654%206.445%206.229%206.774C5.866%207.055%205.559%207.395%205.32%207.785C5.112%208.125%204.972%208.48%204.842%208.855C4.732%209.173%204.623%209.504%204.54%209.831C4.464%2010.124%204.406%2010.439%204.425%2010.743C4.455%2011.217%204.692%2011.609%205.108%2011.842C5.57%2012.1%206.124%2012.04%206.466%2011.619C6.709%2011.319%206.764%2010.913%206.499%2010.609C6.437%2010.537%206.362%2010.476%206.281%2010.428C6.047%2010.286%205.919%2010.014%206.017%209.749C6.074%209.598%206.196%209.484%206.349%209.435C6.512%209.382%206.675%209.407%206.823%209.489Z'/%3E%3C/svg%3E" />
     <!-- EC-D CSS physical layers. Order is the original monolith cascade; keep synchronized with styles.css. -->
     <link rel="stylesheet" href="/css/tokens.css" />
     <link rel="stylesheet" href="/css/themes/color-schemes.css" />
@@ -115,7 +115,7 @@
       <header class="app-topbar" id="appTopbar">
         <div class="tb-left">
           <!-- 123-S3（2026-09-14 用户走查）：品牌标（121-K8 云头 ＋「如意」字）从顶栏撤下 —— 窗口
-               标题栏已印「如意工作台 Ruyi Workbench」，顶栏再印一遍属重复。云头形状仍在
+               标题栏已印「如意工作台 Ruyi Workbench」，顶栏再印一遍属重复。如意标仍在
                tokens.css 的 --ruyi-cloud（空状态水印）与引导页 48px 品牌标（下方 data-i18n-attr=
                aria-label:brand.name 那枚）里服役。.tb-left 槽位保留，
                维持顶栏三列栅格。连接态 #statusLine 仍在线程头第二行右端（121-K5）。 -->
@@ -249,10 +249,13 @@
            last-start-error.json,下次成功启动读出即删) ②本次因原端口被占而【自动改用】的端口。
            默认隐藏,由 renderStartNotice() 按 GET /api/status 的 startNotice 字段填。
            3.3: 在两个视角的上方。以前在工作台的中栏里,管家视角(默认)根本看不到它。 -->
+      <div id="appNotices">
+      <div id="desktopHandsBar" class="start-notice hidden" role="alert" data-testid="desktopHandsBar"></div>
       <div id="startNoticeBar" class="start-notice hidden" role="status" aria-live="polite" data-testid="startNoticeBar">
         <span class="start-notice-icon" aria-hidden="true" data-icon="bell" data-icon-size="15"></span>
         <div id="startNoticeBody" class="start-notice-body"></div>
         <button id="startNoticeDismiss" class="start-notice-dismiss" type="button" title="知道了" aria-label="知道了" data-i18n-attr="title:common.close;aria-label:common.close">×</button>
+      </div>
       </div>
       <div class="app-shell">
       <!-- ============ CHAT PANE ============ -->
@@ -285,7 +288,7 @@
             <span id="threadState" class="steward-board-pill th-state" hidden></span>
             <span id="threadOrigin" class="th-origin" hidden></span>
             <!-- 管家条（§2.5／§4.4）：工作台里管家在场的唯一表达。小 avatar 与七态同源
-                 （js/steward-avatar.js 的 renderStewardAvatar），一句话随 watched／seatedBy 变，
+                 （js/steward-avatar.js 的 showStewardFigure），一句话随 watched／seatedBy 变，
                  开关写 PATCH /api/sessions/:id {stewardWatch}（02:1114 认它，写 true 派 thread.adopted）。 -->
             <div id="threadStewardBand" class="th-steward" hidden>
               <span id="threadStewardAvatar" class="th-steward-avatar" aria-hidden="true"></span>
@@ -423,12 +426,11 @@
 
         <section id="messages" class="messages" data-testid="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-atomic="false" aria-label="对话" data-i18n-attr="aria-label:chat.conversationAria">
           <div class="empty-state" id="emptyState">
-            <!-- 第89波:如意云标(48px),24×24 几何,随主题走 --brand-* 变量(123-S3 后顶栏品牌标已撤,它是硕果仅存的一枚)。 -->
+            <!-- 如意标(48px),随主题走 --brand-qh。图形由 dev-harness/brand-generate.js 从 docs/branding/source 写入，不手改。 -->
             <div class="empty-logo" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="48" height="48" role="img" aria-label="如意 Ruyi" data-i18n-attr="aria-label:brand.name">
-                <path fill="none" stroke="var(--brand-qh)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/>
-                <circle fill="var(--brand-au)" cx="19.4" cy="3.4" r="1.5"/>
-              </svg>
+              <!-- brand:mark -->
+              <svg viewBox="0 0 256 256" width="48" height="48" role="img" aria-label="如意 Ruyi" data-i18n-attr="aria-label:brand.name"><path fill="var(--brand-qh)" d="M84.74 157.64C99.1 153.35 113.86 158.83 120.69 172.44C124.25 179.52 124.97 187.63 123.12 195.3C120.91 204.47 115.25 212.29 107.71 217.85C98.14 224.92 86.25 227.87 74.45 227.1C59.08 226.08 44.74 218.95 33.69 208.38C19.09 194.43 10.68 175.2 8.55 155.25C5.87 130.12 13.09 104.98 27.1 84.11C42.28 61.47 64.93 44.42 90.69 35.61C120.67 25.35 153.52 26.64 182.47 39.56C206.54 50.29 227.67 69.1 239.19 93C247.56 110.35 250.48 129.99 245.73 148.8C241.97 163.65 233.51 177.1 221.04 186.12C210.89 193.47 198.41 197.52 185.85 196.55C175.58 195.76 165.77 191.63 158.41 184.37C152.2 178.23 148.11 170.18 147.29 161.45C146.57 153.92 148.36 146.29 152.68 140.04C156.34 134.75 161.62 130.77 167.86 129.07C175.25 127.07 183.17 128.63 189.61 132.66C192.14 134.2 193.52 137.14 192.46 140C191.12 143.6 186.96 144.59 183.74 142.82C177.76 139.66 171.07 140.53 166.82 145.98C161.5 152.8 163.27 162.42 168.81 168.54C172.46 172.57 177.48 175.05 182.83 175.87C189.67 176.92 196.67 175.24 202.49 171.55C209.03 167.41 213.74 161.01 216.16 153.69C219.08 144.86 218.55 135.24 215 126.67C208.53 111.03 192.31 100.04 177.21 93.77C159.4 86.37 138.9 83.77 119.98 88.04C98.14 92.97 80.15 106.38 68.8 125.58C61.48 137.97 55.01 155.74 55.74 170.29C56.17 178.86 59.02 186.98 65 193.27C69.51 198.02 75.58 201.39 82.12 202.2C87.41 202.86 92.77 201.77 97.17 198.7C100.49 196.39 103.07 193.07 104.26 189.19C106.13 183.11 104.15 175.81 98.21 172.8C95.26 171.29 91.75 171.18 88.57 171.91C84.95 172.8 81.09 171.41 79.49 167.91C78.57 165.91 78.66 163.64 79.65 161.69C80.72 159.61 82.53 158.28 84.74 157.64Z"/></svg>
+              <!-- /brand:mark -->
             </div>
             <h2 data-i18n="emptyState.title">说说要做什么</h2>
             <p data-i18n="emptyState.description">直接说，或把文件拖进来。</p>
@@ -441,12 +443,16 @@
         <section class="composer">
           <div id="dropHint" class="drop-hint hidden" data-i18n="composer.dropHint">松开：文件当附件，文件夹设为工作文件夹</div>
           <div id="resumeBanner" class="resume-banner hidden"></div>
+          <div id="memoryFolderLine" class="resume-banner hidden" role="status"></div>
+          <div id="ownCopyLine" class="resume-banner hidden" role="status"></div>
+          <div id="modelLine" class="resume-banner hidden" role="status"></div>
           <div id="attachmentTray" class="attachment-tray"></div>
           <!-- 121-K8（34 号文 §2.10.2「输入框改胶囊」）：#composerHint 从 .composer-actions 里搬到
                胶囊【上方】。它装的是插话队列卡（一条一张，可以好几行高）与计划暂停时的提示 ——
                塞在一行 50px 的胶囊里，要么把输入框挤没、要么把胶囊撑成一个圆角很大的方盒。
                id 一个字没动，chat-stream-runtime.js／interaction-prompts.js 仍按 id 找它。 -->
           <span id="composerHint" class="composer-hint"></span>
+          <p id="secondFolderLine" class="composer-hint" hidden></p>
           <p id="threadConsent" class="composer-hint" hidden></p>
           <div class="composer-box">
             <textarea id="promptInput" rows="1" placeholder="说你想做什么" data-i18n-attr="placeholder:chat.placeholder" data-testid="promptInput"></textarea>
@@ -519,7 +525,11 @@
           <div id="fileTree" class="file-tree"></div>
           <div id="filePreview" class="file-preview hidden"></div>
           <div class="workspace-assist">
-            <span class="workspace-assist-mark" aria-hidden="true">R</span>
+            <span class="workspace-assist-mark" aria-hidden="true">
+              <!-- brand:assist -->
+              <svg viewBox="0 0 20 20" width="18" height="18"><path fill="currentColor" d="M7.355 12.206C8.664 12.559 9.529 13.688 9.405 15.055C9.34 15.78 9 16.447 8.486 16.957C7.858 17.58 7.017 17.93 6.14 18.002C5.01 18.094 3.893 17.73 2.976 17.078C1.743 16.202 0.923 14.863 0.546 13.41C0.056 11.518 0.318 9.511 1.142 7.751C2.148 5.604 3.945 3.892 6.099 2.916C8.296 1.921 10.779 1.726 13.1 2.384C15.222 2.986 17.177 4.309 18.424 6.141C19.333 7.478 19.838 9.064 19.668 10.686C19.538 11.922 19.016 13.098 18.118 13.967C17.38 14.682 16.42 15.149 15.389 15.219C14.54 15.276 13.688 15.057 12.998 14.554C12.404 14.121 11.965 13.5 11.79 12.783C11.638 12.161 11.696 11.502 11.979 10.926C12.333 10.207 13.001 9.713 13.767 9.506C13.984 9.453 14.194 9.463 14.398 9.559C14.576 9.642 14.722 9.784 14.804 9.963C14.909 10.191 14.899 10.451 14.785 10.674C14.664 10.911 14.457 11.063 14.204 11.137C13.707 11.277 13.382 11.657 13.437 12.184C13.467 12.482 13.617 12.755 13.831 12.962C14.121 13.242 14.51 13.391 14.909 13.418C15.362 13.449 15.828 13.324 16.21 13.08C16.707 12.761 17.03 12.263 17.169 11.694C17.343 10.977 17.223 10.175 16.861 9.535C16.369 8.666 15.427 8.101 14.537 7.713C13.737 7.364 12.826 7.087 11.968 6.928C11.105 6.769 10.269 6.74 9.406 6.916C7.908 7.222 6.553 8.11 5.707 9.387C5.353 9.92 5.126 10.469 4.905 11.065C4.712 11.588 4.503 12.146 4.371 12.686C4.126 13.693 4.193 14.658 4.982 15.403C5.557 15.945 6.433 16.234 7.121 15.72C7.527 15.416 7.805 14.835 7.556 14.347C7.431 14.101 7.17 13.938 6.911 13.865C6.693 13.801 6.513 13.685 6.382 13.497C6.267 13.333 6.211 13.134 6.23 12.934C6.253 12.68 6.394 12.456 6.608 12.318C6.836 12.17 7.095 12.142 7.355 12.206Z"/></svg>
+              <!-- /brand:assist -->
+            </span>
             <p data-i18n="tool.askRuyiForFiles">需要找内容或读取文件？直接在对话里告诉 Ruyi，它会自动选择合适的工具。</p>
           </div>
         </section>
@@ -565,6 +575,7 @@
               <button id="memoryToolboxRefreshBtn" class="mini pane-icon-button" data-i18n="common.refresh">刷新</button>
             </div>
           </div>
+          <div id="memoryFolderPanel" class="memory-folder-panel hidden"></div>
           <div id="memoryToolboxOverview" class="memory-overview" aria-live="polite"></div>
           <div class="memory-toolbar">
             <label class="memory-search" aria-label="搜索记忆" data-i18n-attr="aria-label:memory.toolbox.searchAria">
@@ -591,7 +602,7 @@
                (专家模式它们是常驻页签;本行由 CSS 仅在简易模式显示)。switchTab 不拦这两个 tab,点击即切。 -->
           <div class="agent-runs-subnav">
             <button type="button" id="usageMiniLink" class="link-mini" data-i18n="usage.title">用量</button>
-            <button type="button" id="auditMiniLink" class="link-mini" data-i18n="audit.miniLinkLabel">审计</button>
+            <button type="button" id="auditMiniLink" class="link-mini" data-i18n="audit.miniLinkLabel">记录</button>
           </div>
           <details class="workflow-launch">
             <summary data-i18n="workflow.monitor.template">从模板启动工作流</summary>
@@ -602,24 +613,35 @@
         </section>
 
         <section class="tool-section" id="tab-audit">
-          <!-- v0.9-S8 (§4 B4): 审计中心 — merged read-only timeline of workbench logs + desktop MCP audit_tail
-               (new→old). Each row: local time + source badge (工作台 blue / 桌面 orange) + type + summary;
-               click a row to expand its full record (JSON, textContent — never innerHTML, XSS-safe). Filters:
-               source dropdown + type text box (both filter the already-fetched list client-side). Loads once
-               when the tab opens (no polling — the audit view must be quiet). -->
+          <!-- Three lists, newest first: what was done (js/activity-record.js: who, what, in which thread), every technical entry
+               of the log, and the list the desktop component keeps. A technical row opens to its full entry (textContent, never
+               innerHTML). Loads when the tab opens and after a turn, never by a timer. -->
           <div class="debug-head">
-            <label data-i18n="audit.title">审计时间线</label>
+            <label data-i18n="audit.title">记录</label>
             <button id="auditRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
           </div>
           <div class="audit-filters">
-            <select id="auditSourceFilter" class="mini-select" aria-label="按来源过滤" data-i18n-attr="aria-label:audit.sourceFilterLabel">
-              <option value="" data-i18n="audit.allSources">全部来源</option>
-              <option value="workbench" data-i18n="audit.source.workbench">工作台</option>
-              <option value="desktop" data-i18n="audit.source.desktop">桌面</option>
+            <select id="auditSourceFilter" class="mini-select" aria-label="看哪一种记录" data-i18n-attr="aria-label:audit.viewLabel">
+              <option value="record" data-i18n="audit.view.record">做过什么</option>
+              <option value="workbench" data-i18n="audit.view.technical">技术记录</option>
+              <option value="desktop" data-i18n="audit.view.desktop">桌面组件的操作</option>
             </select>
-            <input id="auditTypeFilter" type="text" class="mini-input" placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" />
+            <input id="auditTypeFilter" type="text" class="mini-input" hidden placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" />
+          </div>
+          <div id="auditIntro" class="audit-intro" hidden>
+            <p id="auditIntroText"></p>
+            <details>
+              <summary data-i18n="acts.scope">这里有什么、没有什么</summary>
+              <p data-i18n="acts.scope.uses">每一轮写的是它用了几次会改动东西的工具。</p>
+              <p data-i18n="acts.scope.files">变了几个文件，是如意在这条线程的文件夹里看到的，所以写“至少”。</p>
+              <p data-i18n="acts.scope.asked">不是每个动作都会来问你。</p>
+              <p data-i18n="acts.scope.missing">不在这里的：命令做了什么。</p>
+              <p data-i18n="acts.scope.data">这份记录是数据的一部分：恢复备份或改用另一份数据之后，这里是那一份数据的记录。</p>
+              <p data-i18n="acts.scope.never">绝不写进来的：对话里的话、命令、网址、文件的名字和内容、密钥、你的回答。</p>
+            </details>
           </div>
           <div id="auditList" class="audit-list"></div>
+          <button type="button" id="auditOlderBtn" class="mini audit-older" data-i18n="acts.older" hidden>更早的</button>
         </section>
 
         <section class="tool-section" id="tab-usage">
@@ -665,22 +687,12 @@
       <header id="stewardHeader" class="steward-header">
         <button type="button" id="stewardAvatar" class="steward-avatar" data-state="idle"
                 data-i18n-attr="aria-label:stewardShell.avatarLabel" aria-label="如意的头像">
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <!-- 117i：主体渐变（原型 #avg）。两端的 stop-color 由 css/views/steward-avatar.css
-                 用 --accent / --accent-2 上色，所以这里不写任何色值。 -->
-            <defs>
-              <linearGradient id="stewardAvatarGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop class="sa-stop-a" offset="0"></stop>
-                <stop class="sa-stop-b" offset="1"></stop>
-              </linearGradient>
-            </defs>
-            <circle class="sa-ring" cx="50" cy="50" r="44"></circle>
-            <circle class="sa-body" cx="50" cy="50" r="31"></circle>
-            <g class="sa-eyes">
-              <ellipse class="sa-eye" cx="41.5" cy="49" rx="3.1" ry="5.2"></ellipse>
-              <ellipse class="sa-eye" cx="58.5" cy="49" rx="3.1" ry="5.2"></ellipse>
-            </g>
-          </svg>
+          <!-- 管家是一个人形（一头卷发、两只眼睛），没有环也没有底。两份：L 用在 40px 以上，M 用在话旁边（36px）；
+               换状态由 js/steward-avatar.js 换图。图形由 dev-harness/brand-generate.js 写入，不手改。 -->
+          <!-- brand:steward -->
+          <svg class="sa-svg" data-size="L" viewBox="0 8 120 120" aria-hidden="true"><g class="sa-figure"><path class="sa-hair" d="M9.8 99.54C7.02 94.95 4.63 90.12 3.08 84.99C1.5 79.73 0.74 74.27 0.87 68.78C1 63.16 2.05 57.6 4.01 52.34C6.02 46.95 8.98 41.96 12.76 37.62C16.6 33.21 21.21 29.54 26.37 26.8C31.61 24.02 37.33 22.23 43.25 21.71C48.97 21.2 54.75 21.88 60.11 23.95C64.82 25.76 69.08 28.58 72.49 32.29C75.4 35.47 77.64 39.22 78.81 43.36C79.68 46.43 79.96 49.64 79.44 52.78C78.97 55.62 77.89 58.34 76.16 60.64C74.67 62.62 72.77 64.25 70.55 65.35C68.3 66.46 65.82 67 63.31 66.88C61.32 66.79 59.36 66.28 57.58 65.38C55.81 64.48 54.25 63.23 53 61.69C51.45 59.8 50.43 57.53 50.03 55.12C49.38 51.3 50.36 47.4 52.65 44.27C54.02 42.4 56.64 41.99 58.52 43.36C60.39 44.73 60.8 47.35 59.43 49.23C58.52 50.47 58.21 52.05 58.55 53.55C58.75 54.44 59.18 55.26 59.8 55.92C60.29 56.43 60.87 56.83 61.52 57.08C62.16 57.34 62.84 57.45 63.52 57.41C64.37 57.36 65.19 57.09 65.9 56.63C66.64 56.15 67.24 55.49 67.67 54.72C68.24 53.72 68.51 52.59 68.53 51.44C68.56 49.94 68.19 48.47 67.56 47.1C66.56 44.95 64.96 43.13 63.03 41.74C60.68 40.03 57.89 39.04 54.99 38.74C51.67 38.39 48.34 38.9 45.1 39.7C41.55 40.58 38.1 41.82 34.87 43.52C31.59 45.25 28.62 47.47 25.95 50.04C23.19 52.7 20.7 55.63 18.52 58.77C16.13 62.2 14.17 65.92 12.91 69.91C11.57 74.17 11 78.65 11.26 83.11C11.52 87.78 12.51 92.43 14.93 96.43C15.79 97.85 15.33 99.7 13.92 100.55C12.5 101.41 10.66 100.96 9.8 99.54Z"/><g class="sa-look"><path class="sa-eye" d="M33.8 84C33.8 80.69 35.41 78 37.4 78C39.39 78 41 80.69 41 84C41 87.31 39.39 90 37.4 90C35.41 90 33.8 87.31 33.8 84Z"/><path class="sa-eye" d="M51 84C51 80.69 52.61 78 54.6 78C56.59 78 58.2 80.69 58.2 84C58.2 87.31 56.59 90 54.6 90C52.61 90 51 87.31 51 84Z"/></g></g></svg>
+          <svg class="sa-svg" data-size="M" viewBox="0 8 116 116" aria-hidden="true"><g class="sa-figure"><path class="sa-hair" d="M9.73 99.87C7.01 95.42 4.57 90.79 2.93 85.84C1.25 80.76 0.32 75.46 0.24 70.11C0.15 64.62 0.92 59.15 2.58 53.91C4.28 48.53 6.9 43.49 10.34 39.02C13.84 34.47 18.12 30.58 22.99 27.54C27.91 24.47 33.36 22.31 39.08 21.28C45.01 20.22 51.11 20.4 56.9 22.05C61.66 23.4 66.1 25.72 69.86 28.95C73.33 31.93 76.15 35.6 78 39.78C79.58 43.34 80.43 47.2 80.25 51.08C80.1 54.27 79.29 57.4 77.71 60.18C76.3 62.66 74.35 64.81 71.93 66.33C69.81 67.65 67.41 68.49 64.92 68.64C62.82 68.77 60.7 68.46 58.77 67.61C56.72 66.71 54.92 65.3 53.67 63.44C52.68 61.99 52.02 60.33 51.82 58.58C51.54 56.14 52.11 53.68 53.46 51.63C54.91 49.42 57.88 48.81 60.09 50.26C62.3 51.71 62.91 54.68 61.46 56.89C61.38 57.01 61.4 57.17 61.44 57.32C61.49 57.49 61.58 57.65 61.7 57.78C61.93 58.04 62.24 58.22 62.58 58.31C63.04 58.45 63.52 58.46 63.99 58.37C64.71 58.23 65.38 57.89 65.95 57.43C66.74 56.78 67.33 55.93 67.71 54.98C68.21 53.75 68.34 52.4 68.2 51.08C68 49.17 67.25 47.37 66.18 45.78C64.78 43.69 62.88 42 60.68 40.79C58.29 39.47 55.62 38.79 52.9 38.68C49.47 38.53 46.07 39.23 42.79 40.25C39.41 41.3 36.15 42.71 33.13 44.55C30.09 46.41 27.36 48.73 24.95 51.36C22.49 54.07 20.33 57.04 18.47 60.19C16.46 63.59 14.85 67.2 13.79 71C12.65 75.08 12.1 79.3 12.27 83.54C12.45 88 13.23 92.49 15.56 96.3C16.55 97.92 16.04 100.02 14.43 101.01C12.82 101.99 10.71 101.48 9.73 99.87Z"/><g class="sa-look"><path class="sa-eye" d="M32.47 84C32.47 79.86 34.48 76.5 36.97 76.5C39.46 76.5 41.47 79.86 41.47 84C41.47 88.14 39.46 91.5 36.97 91.5C34.48 91.5 32.47 88.14 32.47 84Z"/><path class="sa-eye" d="M50.53 84C50.53 79.86 52.54 76.5 55.03 76.5C57.52 76.5 59.53 79.86 59.53 84C59.53 88.14 57.52 91.5 55.03 91.5C52.54 91.5 50.53 88.14 50.53 84Z"/></g></g></svg>
+          <!-- /brand:steward -->
         </button>
         <div class="steward-header-text">
           <strong class="steward-name" data-i18n="stewardShell.name">如意</strong>
@@ -709,6 +721,8 @@
         <!-- 117e 的盾牌与停机键（§8.2／§8.6）已搬到两视角共用的顶栏（121-K4，§2.2）：它们管的是
              【全局】默认权限与全局停机，不该只在管家视角里够得着。行为与 id 一个字没动。 -->
       </header>
+      <!-- 170-9: what the steward itself has cost today. No limit is set unless somebody set one, so it always stands here (js/steward-away.js). -->
+      <p id="stewardSpent" class="steward-spent" hidden></p>
       <div id="stewardFeed" class="steward-feed" role="log" aria-live="polite" aria-label="管家对话" data-i18n-attr="aria-label:stewardShell.feedLabel"></div>
       <div id="stewardComposer" class="steward-composer">
         <label class="steward-composer-label" for="stewardComposerInput" data-i18n="stewardShell.composerLabel">对管家说</label>
@@ -946,6 +960,7 @@
              输入框那句提示【按五态换】：等你不出这一段（答案走 ④ 的问答框），在跑说「递给它一句」，
              收工说「接着说」，其余仍是「直接对这条线程说」。 -->
         <div id="stewardDrawerFoot" class="steward-drawer-foot">
+          <div id="stewardDrawerModelLine" class="resume-banner hidden" role="status" hidden></div>
           <label id="stewardDrawerComposerLabel" class="steward-drawer-foot-label" for="stewardDrawerInput"
                  data-i18n="stewardShell.drawer.composerLabel">直接对这条线程说</label>
           <textarea id="stewardDrawerInput" class="steward-drawer-input" rows="2"
@@ -1027,7 +1042,7 @@
             </section>
             <section class="settings-nav-group" data-group="integrations">
               <button type="button" class="settings-nav-label" data-group="integrations" aria-expanded="false"><span class="settings-nav-chevron" aria-hidden="true"></span><span data-i18n="settings.group.integrations">工具与集成</span></button>
-              <button type="button" data-stab="network" data-i18n="settings.network">联网搜索</button>
+              <button type="button" data-stab="network" data-i18n="settings.network">网络</button>
               <button type="button" data-stab="integrations" data-i18n="settings.integrations">集成与 MCP</button>
               <button type="button" data-stab="toolbox" data-i18n="settings.nav.toolbox">扩展组件</button>
               <button type="button" data-stab="skills" data-i18n="settings.nav.skills">技能与模板</button>
@@ -1051,31 +1066,7 @@
             <!-- W6：「对话主模型」搬进「模型分配」，「月度成本预算」搬进「用量与限额」；本页只留界面、工作区、提醒与进程选项。 -->
             <details class="settings-fold" id="settingsFoldInterface" open>
             <summary><span data-i18n="settings.fold.interface">界面与语言</span></summary>
-            <div class="field-block">
-              <label for="cfgLocale" data-i18n="settings.language">语言</label>
-              <select id="cfgLocale">
-                <option value="auto" data-i18n="settings.language.auto">跟随系统</option>
-                <option value="zh-CN" data-i18n="settings.language.zhCN">简体中文</option>
-                <option value="en-US" data-i18n="settings.language.enUS">English</option>
-              </select>
-            </div>
-            <!-- v0.9-S1 (C1): 界面模式 + 输出风格 -->
-            <div class="field-grid">
-              <div class="field-block">
-                <label for="cfgUiMode" data-i18n="settings.uiMode">界面模式</label>
-                <select id="cfgUiMode">
-                  <option value="pro" data-i18n="settings.uiMode.pro">专家（完整三栏 / 调试面板）</option>
-                  <option value="simple" data-i18n="settings.uiMode.simple">精简（对话里说人话、收起开发者细节）</option>
-                </select>
-              </div>
-              <div class="field-block">
-                <label for="cfgOutputStyle" data-i18n="settings.outputStyle">输出风格</label>
-                <select id="cfgOutputStyle">
-                  <option value="detailed" data-i18n="settings.outputStyle.detailed">详细（默认）</option>
-                  <option value="concise" data-i18n="settings.outputStyle.concise">简洁（直接给结果）</option>
-                </select>
-              </div>
-            </div>
+            <template data-form="interface"></template>
             <div class="field-block">
               <label for="cfgShellMode" data-i18n="shell.settingLabel">启动默认视角</label>
               <select id="cfgShellMode">
@@ -1147,9 +1138,7 @@
               <button type="button" id="reopenOnboardingBtn" class="btn btn-sm" data-i18n="onboarding.wizard.reopen">重新打开引导</button>
               <p class="field-help muted" data-i18n="onboarding.wizard.reopenHint">忘了怎么配？随时可以再走一遍新手引导。</p>
             </div>
-            <div class="field-row">
-              <label class="check"><input type="checkbox" id="cfgKillDisc" /> <span data-i18n="settings.stopTasksOnClose">关闭页面时同时结束正在运行的任务</span></label>
-            </div>
+            <template data-form="closing"></template>
             </details>
           </div>
 
@@ -1182,22 +1171,11 @@
             <section class="settings-section" id="settingsSecWait" aria-labelledby="settingsSecWaitHeading">
               <h4 id="settingsSecWaitHeading" class="settings-subhead" data-i18n="settings.security.waitTitle">等你回话的时限</h4>
               <p class="muted prov-hint" data-i18n="settings.security.waitHint">线程停下来问你要不要放行、或者向你提问时，最多等多久。不限时 = 一直等到你回来（出厂设置）；设了时限，到点权限请求按「拒绝」处理，提问按「没有回答」继续。</p>
-              <div class="field-grid">
-                <div class="field-block">
-                  <label for="cfgPermissionTimeout" data-i18n="settings.security.permissionTimeout">权限请求等多久</label>
-                  <select id="cfgPermissionTimeout"></select>
-                </div>
-                <div class="field-block">
-                  <label for="cfgQuestionTimeout" data-i18n="settings.security.questionTimeout">提问等多久</label>
-                  <select id="cfgQuestionTimeout"></select>
-                </div>
-              </div>
+              <template data-form="wait"></template>
             </section>
             <section class="settings-section settings-expert-only" id="settingsSecCliPermission" data-agent-cli-only="claude" aria-labelledby="settingsSecCliPermissionHeading">
               <h4 id="settingsSecCliPermissionHeading" class="settings-subhead" data-i18n="settings.security.cliTitle">命令行引擎的权限弹窗</h4>
-              <div class="field-row">
-                <label class="check"><input type="checkbox" id="cfgPermBridge" /> <span data-i18n="settings.permissionBridge">权限弹窗桥接（--permission-prompt-tool；需非 bypass 权限模式）</span></label>
-              </div>
+              <template data-form="bridge"></template>
             </section>
           </div>
 
@@ -1210,22 +1188,7 @@
               <h4 id="settingsSecSpendHeading" class="settings-subhead" data-i18n="settings.limits.spendTitle">花费</h4>
               <p class="settings-minor-head" data-i18n="settings.monthlyBudget.title">月度成本预算（可选）</p>
               <p class="muted prov-hint" data-i18n="settings.monthlyBudget.hint">设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。留空 = 不设预算。金额只作估算参照，非实际扣费。</p>
-              <div class="field-grid">
-                <div class="field-block">
-                  <label for="cfgUsageBudgetMonthly" data-i18n="settings.monthlyBudget.amount">每月预算金额</label>
-                  <input id="cfgUsageBudgetMonthly" type="number" min="0" step="1" placeholder="如 200（留空 = 不设）" data-i18n-attr="placeholder:settings.monthlyBudget.amountPlaceholder" />
-                </div>
-                <div class="field-block">
-                  <label for="cfgUsageBudgetCurrency" data-i18n="settings.currency">币种</label>
-                  <select id="cfgUsageBudgetCurrency">
-                    <option value="CNY" data-i18n="settings.currency.CNY">人民币 ¥ (CNY)</option>
-                    <option value="USD" data-i18n="settings.currency.USD">美元 $ (USD)</option>
-                    <option value="EUR" data-i18n="settings.currency.EUR">欧元 € (EUR)</option>
-                    <option value="GBP" data-i18n="settings.currency.GBP">英镑 £ (GBP)</option>
-                    <option value="JPY" data-i18n="settings.currency.JPY">日元 ¥ (JPY)</option>
-                  </select>
-                </div>
-              </div>
+              <template data-form="budget"></template>
               <div class="field-grid">
                 <div class="field-block">
                   <label for="cfgStewardMaxCostPerDay" data-i18n="settings.steward.maxCostPerDay">管家每天最多花</label>
@@ -1237,7 +1200,7 @@
                   <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
-              <p class="field-help muted" data-i18n="settings.limits.usdNote">这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。</p>
+              <p class="field-help muted" data-i18n="settings.limits.usdNote">0 就是不设上限，出厂不设。这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。几点停的、为什么停，记在管家的行动流水里。</p>
             </section>
             <section class="settings-section" id="settingsSecTurns" aria-labelledby="settingsSecTurnsHeading">
               <h4 id="settingsSecTurnsHeading" class="settings-subhead" data-i18n="settings.limits.turnsTitle">回合</h4>
@@ -1252,18 +1215,7 @@
                   <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
-              <!-- 兼容模型的起始轮数和进展续增规则。 -->
-              <div class="field-grid settings-expert-only">
-                <div class="field-block">
-                  <label for="cfgOpenaiMaxToolIterations" data-i18n="settings.advanced.maxToolIterations">工具调用起始轮数</label>
-                  <input id="cfgOpenaiMaxToolIterations" type="number" min="1" max="200" step="1" placeholder="100" />
-                  <p class="field-help muted" data-i18n="settings.advanced.maxToolIterations.hint">兼容模型的普通任务可设 1–200 轮，默认 100 轮。长任务和团队模式主线程从 200 轮开始。主、子 Agent 持续取得进展时，每次增加 50 轮，没有固定总上限。节点或自定义角色指定的上限仍生效。</p>
-                </div>
-                <div class="field-block" data-agent-cli-only="claude">
-                  <label for="cfgMaxTurns" data-i18n="settings.maxTurns">最大轮次 --max-turns</label>
-                  <input id="cfgMaxTurns" type="text" placeholder="留空=不限" data-i18n-attr="placeholder:settings.maxTurnsPlaceholder" />
-                </div>
-              </div>
+              <template data-form="turns"></template>
             </section>
             <section class="settings-section" id="settingsSecParallel" aria-labelledby="settingsSecParallelHeading">
               <h4 id="settingsSecParallelHeading" class="settings-subhead" data-i18n="settings.limits.parallelTitle">并发</h4>
@@ -1276,43 +1228,11 @@
                 <label><input type="checkbox" id="cfgStewardWorkspaceParallel" /> <span data-i18n="settings.steward.workspaceParallel">允许同一工作区的服务商线程并行</span></label>
                 <p class="field-help muted" data-i18n="settings.steward.workspaceParallelHint">独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。</p>
               </div>
-              <div class="field-grid settings-expert-only">
-                <div class="field-block">
-                  <label for="cfgSubagentMaxConcurrent" data-i18n="settings.advanced.subagentConcurrency">子代理每阶段并发数</label>
-                  <input id="cfgSubagentMaxConcurrent" type="number" min="1" max="64" step="1" placeholder="16" />
-                  <p class="field-help muted" data-i18n="settings.advanced.subagentConcurrency.hint">每个工作流最多同时运行 1–64 个子代理，默认 16。并发越高，对模型接口的请求越密集。</p>
-                </div>
-                <div class="field-block">
-                  <label for="cfgSubagentMaxPerTurn" data-i18n="settings.advanced.subagentPerTurn">子代理每回合总数</label>
-                  <input id="cfgSubagentMaxPerTurn" type="number" min="0" max="256" step="1" placeholder="64" />
-                  <p class="field-help muted" data-i18n="settings.advanced.subagentPerTurn.hint">单次对话回合累计可启动 0–256 个代理节点，默认 64。设为 0 可关闭回合内派遣。</p>
-                </div>
-              </div>
-              <div class="field-row">
-                <label class="check"><input type="checkbox" id="cfgAgentAutoWake" /> <span data-i18n="settings.advanced.agentAutoWake">后台任务跑完后自动唤醒对话</span></label>
-                <p class="field-help muted" data-i18n="settings.advanced.agentAutoWake.hint">模型把任务交给后台代理、后台命令或组件（动作、配音等）后先结束了回合，跑完时由工作台自动起一个回合把结果交给模型继续处理；关掉则等你下一句话时再送达。</p>
-              </div>
+              <template data-form="agents"></template>
             </section>
             <section class="settings-section settings-expert-only" id="settingsSecWorkflow" aria-labelledby="settingsSecWorkflowHeading">
               <h4 id="settingsSecWorkflowHeading" class="settings-subhead" data-i18n="settings.limits.workflowTitle">工作流与时限</h4>
-              <div class="field-grid">
-                <div class="field-block">
-                  <label for="cfgAgentWorkflowMaxNodes" data-i18n="settings.advanced.workflowMaxNodes">Agent 工作流节点数上限</label>
-                  <input id="cfgAgentWorkflowMaxNodes" type="number" min="1" max="256" step="1" placeholder="128" />
-                  <p class="field-help muted" data-i18n="settings.advanced.workflowMaxNodes.hint">单个工作流可包含 1–256 个节点，默认 128，包含任务池追加的节点。对话中发起的工作流还受每回合总数限制。</p>
-                </div>
-                <div class="field-block">
-                  <label for="cfgAgentNodeWrapUpMinutes" data-i18n="settings.advanced.agentNodeWrapUp">节点自动收尾（分钟）</label>
-                  <input id="cfgAgentNodeWrapUpMinutes" type="number" min="0" max="120" step="1" placeholder="0" />
-                  <p class="field-help muted" data-i18n="settings.advanced.agentNodeWrapUp.hint">默认 0，不按总运行时长催停长任务。设置正数后，到时要求节点收尾；此后无进展超过宽限期，或总时长达到约两倍设置值时才中止该节点。空闲超时、明确停止和用户预算始终生效。</p>
-                </div>
-              </div>
-              <!-- turnIdleTimeoutMs 此前没有界面：服务端钳 [1, 60] 分钟、出厂 10 分钟（01-config normalizeConfig）。 -->
-              <div class="field-block">
-                <label for="cfgTurnIdleMinutes" data-i18n="settings.limits.turnIdle">一个回合多久没动静算卡住（分钟）</label>
-                <input id="cfgTurnIdleMinutes" type="number" min="1" max="60" step="1" placeholder="10" />
-                <p class="field-help muted" data-i18n="settings.limits.turnIdleHint">回合里连续这么久收不到任何事件（流式输出、工具心跳、子代理进度都算动静），就判定它卡住并结束这一回合；子代理节点与工作流同样按这个时长判空闲。范围 1–60 分钟（默认 10）。</p>
-              </div>
+              <template data-form="workflow"></template>
             </section>
           </div>
 
@@ -1394,7 +1314,7 @@
                   <input id="cfgStewardPollMs" type="number" min="5" max="120" step="1" />
                 </div>
                 <div class="field-block">
-                  <label for="cfgStewardVisitIdle" data-i18n="settings.steward.visitIdle">多久没动算一次新到访（分钟）</label>
+                  <label for="cfgStewardVisitIdle" data-i18n="settings.steward.visitIdle">你多久没来，算离开过（分钟）</label>
                   <input id="cfgStewardVisitIdle" type="number" min="5" max="1440" step="1" />
                 </div>
               </div>
@@ -1511,9 +1431,11 @@
                       <option value="new-session" data-i18n="settings.steward.schedule.target.new">由管家安排，通常新开一条</option>
                       <option value="always-new" data-i18n="settings.steward.schedule.target.always">每次都新开一条线程</option>
                       <option value="existing-session" data-i18n="settings.steward.schedule.target.existing">在一条已有线程里</option>
+                      <option value="steward" id="cfgStewardScheduleTargetSteward" data-i18n="settings.steward.schedule.target.steward" hidden disabled>管家自己看，不开线程</option>
                     </select>
                   </div>
                 </div>
+                <p class="field-help muted" id="cfgStewardScheduleStewardHint" data-i18n="settings.steward.schedule.form.stewardHint" hidden>到点叫醒管家，让它照你写的看一眼，没事就一句话带过。它能做的，和平时自己醒来时一样。管家关着、花费到顶或模型连不上时，这次不跑，运行记录里写着原因。只有新建的任务能这样选。</p>
                 <div class="field-block" id="cfgStewardScheduleTextBlock">
                   <label for="cfgStewardScheduleText" data-i18n="settings.steward.schedule.form.text">说什么</label>
                   <textarea id="cfgStewardScheduleText" rows="3" maxlength="4000" placeholder="到点要提醒的话，或要让如意去做的那件事" data-i18n-attr="placeholder:settings.steward.schedule.form.textPlaceholder"></textarea>
@@ -1730,7 +1652,7 @@
             </div>
           </div>
 
-          <!-- ===== Agent CLI (Claude Code / Kimi Code) ===== -->
+          <!-- ===== Agent CLI (Claude Code) ===== -->
           <!-- W6：只留命令行引擎自己的项。「用哪个命令行引擎」并进了「模型分配」的主模型那一行（原 #cfgAgentCliType）， -->
           <!-- --max-turns 去了「用量与限额」、权限弹窗桥接去了「权限与安全」、MCP 命令模式去了「集成与 MCP」。 -->
 <!-- ===== 语音识别（2026-10 设置补全：修前 renderAsrSettings 追加在「服务商」页最底下）===== -->
@@ -1743,44 +1665,7 @@
             <p id="agentCliCapabilityHint" class="field-help muted"></p>
             <section class="settings-section" id="settingsSecCliEngine" aria-labelledby="settingsSecCliEngineHeading">
               <h4 id="settingsSecCliEngineHeading" class="settings-subhead" data-i18n="settings.agentCli.sectionEngine">命令行引擎</h4>
-            <div class="field-block" data-agent-cli-path="claude">
-              <label for="claudePathInput" data-i18n="settings.claudePath">Claude CLI 路径</label>
-              <input id="claudePathInput" type="text" placeholder="claude.cmd 或内网 CLI 完整路径" data-i18n-attr="placeholder:settings.claudePathPlaceholder" />
-            </div>
-            <div class="field-block" data-agent-cli-path="kimi">
-              <label for="kimiPathInput" data-i18n="settings.kimiPath">Kimi Code CLI 路径</label>
-              <input id="kimiPathInput" type="text" placeholder="kimi.cmd 或 kimi.exe" data-i18n-attr="placeholder:settings.kimiPathPlaceholder" />
-            </div>
-            <div class="field-row" data-agent-cli-only="claude">
-              <label class="check"><input type="checkbox" id="cfgPartial" /> <span data-i18n="settings.partialStreaming">实时流式 (--include-partial-messages)</span></label>
-            </div>
-            <div class="field-row">
-              <label class="check"><input type="checkbox" id="cfgResume" /> <span data-i18n="settings.resumeAgentCli">自动续接 Agent CLI 会话</span></label>
-            </div>
-            <div class="field-grid">
-              <div class="field-block">
-                <label for="cfgThinkingEffort" data-i18n="settings.thinkingEffort">思考强度</label>
-                <select id="cfgThinkingEffort">
-                  <option value="" data-i18n="thinkingEffort.default">默认（继承 CLI 配置）</option>
-                  <option value="low" data-i18n="thinkingEffort.low">低</option>
-                  <option value="medium" data-i18n="thinkingEffort.medium">中</option>
-                  <option value="high" data-i18n="thinkingEffort.high">高</option>
-                  <option value="xhigh" data-i18n="thinkingEffort.xhigh">超高</option>
-                  <option value="max" data-i18n="thinkingEffort.max">最大</option>
-                </select>
-              </div>
-            </div>
-            <div class="field-block">
-              <label for="cfgExtraArgs" data-i18n="settings.extraArgs">额外 CLI 参数 (每行一个)</label>
-              <textarea id="cfgExtraArgs" rows="3" placeholder="--foo&#10;bar"></textarea>
-            </div>
-            <div class="field-block" data-agent-cli-only="claude">
-              <label for="cfgEngineMode" data-i18n="settings.chatEngine">对话引擎</label>
-              <select id="cfgEngineMode">
-                <option value="legacy" data-i18n="settings.engineMode.legacy">legacy（稳定，单向）</option>
-                <option value="interactive" data-i18n="settings.engineMode.interactive">interactive（可触发提问弹窗/权限）</option>
-              </select>
-            </div>
+            <template data-form="cliEngine"></template>
             </section>
             <section class="settings-section" id="settingsSecCliEndpoint" data-agent-cli-only="claude" aria-labelledby="settingsSecCliEndpointHeading">
               <h4 id="settingsSecCliEndpointHeading" class="settings-subhead" data-i18n="settings.anthropicEndpoint.title">第三方 Anthropic 兼容端点（Coding Plan）</h4>
@@ -1790,68 +1675,19 @@
               <select id="cfgClaudeEndpointPreset"></select>
               <button type="button" id="applyClaudeEndpointPresetBtn" class="mini" data-i18n="settings.applyPreset">应用预设</button>
             </div>
-            <div class="field-grid" data-agent-cli-only="claude">
-              <div class="field-block">
-                <label for="cfgModelsApiBase" data-i18n="settings.endpointBaseUrl">端点 Base URL（留空=沿用系统环境变量 ANTHROPIC_BASE_URL）</label>
-                <input id="cfgModelsApiBase" type="text" placeholder="https://api.example.com/anthropic" />
-              </div>
-              <div class="field-block">
-                <label for="cfgModelsApiKey" data-i18n="settings.endpointApiKey">端点密钥（留空=沿用系统环境变量）</label>
-                <input id="cfgModelsApiKey" type="password" placeholder="留空=沿用系统环境变量" autocomplete="off" data-i18n-attr="placeholder:settings.endpointApiKeyPlaceholder" />
-              </div>
-              <div class="field-block">
-                <label for="cfgClaudeAuthMode" data-i18n="settings.authMode">鉴权方式</label>
-                <select id="cfgClaudeAuthMode">
-                  <option value="auto" data-i18n="settings.authMode.auto">自动（两种请求头都发，兼容大多数端点）</option>
-                  <option value="bearer" data-i18n="settings.authMode.bearer">Bearer Token（ANTHROPIC_AUTH_TOKEN，第三方 Coding Plan 常用）</option>
-                  <option value="x-api-key" data-i18n="settings.authMode.apiKey">x-api-key（ANTHROPIC_API_KEY，Anthropic 官方协议）</option>
-                </select>
-              </div>
-            </div>
-            <div class="field-grid" data-agent-cli-only="claude">
-              <div class="field-block">
-                <label for="cfgClaudePriceIn" data-i18n="settings.pricing.input">输入单价（每百万 token，可选）</label>
-                <input id="cfgClaudePriceIn" type="number" min="0" step="0.01" placeholder="留空 = 不估算成本" data-i18n-attr="placeholder:settings.pricing.unavailablePlaceholder" />
-              </div>
-              <div class="field-block">
-                <label for="cfgClaudePriceOut" data-i18n="settings.pricing.output">输出单价（每百万 token，可选）</label>
-                <input id="cfgClaudePriceOut" type="number" min="0" step="0.01" placeholder="留空 = 不估算成本" data-i18n-attr="placeholder:settings.pricing.unavailablePlaceholder" />
-              </div>
-              <div class="field-block">
-                <label for="cfgClaudePriceCurrency" data-i18n="settings.currency">币种</label>
-                <select id="cfgClaudePriceCurrency">
-                  <option value="CNY" data-i18n="settings.currency.CNY">人民币 ¥ (CNY)</option>
-                  <option value="USD" data-i18n="settings.currency.USD">美元 $ (USD)</option>
-                  <option value="EUR" data-i18n="settings.currency.EUR">欧元 € (EUR)</option>
-                  <option value="GBP" data-i18n="settings.currency.GBP">英镑 £ (GBP)</option>
-                  <option value="JPY" data-i18n="settings.currency.JPY">日元 ¥ (JPY)</option>
-                </select>
-              </div>
-            </div>
+            <template data-form="cliEndpoint"></template>
             <p class="muted prov-hint" data-agent-cli-only="claude" data-i18n="settings.pricing.hint">若上方端点是第三方 Coding Plan，此处单价供成本估算参考（后端支持时生效）。当前第三方计划内用量默认只显 token 消耗；计划内（订阅）计费不等于按量扣费，切勿当作实际花费。</p>
             </section>
             <section class="settings-section" id="settingsSecCliModels" data-agent-cli-only="claude" aria-labelledby="settingsSecCliModelsHeading">
               <h4 id="settingsSecCliModelsHeading" class="settings-subhead" data-i18n="settings.modelDiscovery">模型清单发现</h4>
-            <div class="field-row" data-agent-cli-only="claude">
-              <label class="check"><input type="checkbox" id="cfgDiscoverModels" /> <span data-i18n="settings.discoverModels">自动向上方端点拉取可用模型（GET /v1/models；失败自动回退到内置清单）</span></label>
-            </div>
-            <div class="field-block">
-              <label for="cfgExtraModels" data-i18n="settings.extraModels">自定义模型（每行一个，可写 id 或 id|显示名）</label>
-              <textarea id="cfgExtraModels" rows="2" placeholder="claude-opus-5-5|我的Opus&#10;my-internal-model" data-i18n-attr="placeholder:settings.extraModelsPlaceholder"></textarea>
-            </div>
+            <template data-form="cliModels"></template>
             </section>
             <!-- 31 版：交错思维 beta 与 MAX_THINKING_TOKENS 只对不认自适应思考的老模型／老 CLI 有意义（Opus／Sonnet 4.6 起由上方「思考强度」控制）， -->
             <!-- 从「命令行引擎」段挪进这一段专家项；控件 id 与设置键（betaInterleavedThinking／thinkingBudget）一个没动。 -->
             <section class="settings-section settings-expert-only" id="settingsSecCliLegacyThinking" data-agent-cli-only="claude" aria-labelledby="settingsSecCliLegacyThinkingHeading">
               <h4 id="settingsSecCliLegacyThinkingHeading" class="settings-subhead" data-i18n="settings.agentCli.sectionLegacyThinking">老模型思考选项（专家）</h4>
               <p class="field-help muted" data-i18n="settings.agentCli.legacyThinkingHint">新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。</p>
-              <div class="field-row">
-                <label class="check"><input type="checkbox" id="cfgBeta" /> <span data-i18n="settings.betaThinking">交错思维 beta（仅老 CLI 需要；新模型请勿勾）</span></label>
-              </div>
-              <div class="field-block">
-                <label for="cfgThinkBudget" data-i18n="settings.thinkingBudget">思考预算 MAX_THINKING_TOKENS</label>
-                <input id="cfgThinkBudget" type="text" placeholder="留空=自适应(adaptive，推荐新模型)；填数字=固定预算(enabled)" data-i18n-attr="placeholder:settings.thinkingBudgetPlaceholder" />
-              </div>
+              <template data-form="cliThinking"></template>
             </section>
           </div>
 
@@ -1871,33 +1707,12 @@
             <div id="nativeClaudeRoleList" class="native-claude-role-list"></div>
           </div>
 
-          <!-- ===== 联网搜索 (v1.0-S3 B1) ===== -->
+          <!-- ===== 网络:代理与公司证书(settings-catalog.js 补入)＋联网搜索 (v1.0-S3 B1) ===== -->
           <div class="settings-tab" id="stab-network">
-            <p class="muted prov-hint" data-i18n="settings.network.hint">配置后 AI 可以联网搜索；断网时自动读本地缓存。</p>
             <section class="settings-section" id="settingsSecSearch" aria-labelledby="settingsSecSearchHeading">
               <h4 id="settingsSecSearchHeading" class="settings-subhead" data-i18n="settings.network.sectionSearch">搜索服务</h4>
-              <div class="field-block">
-                <label for="cfgSearchType" data-i18n="settings.searchService">搜索服务</label>
-                <select id="cfgSearchType">
-                  <option value="none" data-i18n="settings.search.none">不启用</option>
-                  <option value="builtin" data-i18n="settings.search.builtin">内置免费搜索（开箱即用）</option>
-                  <option value="searxng" data-i18n="settings.search.searxng">SearXNG（自建实例）</option>
-                  <option value="bing" data-i18n="settings.search.bing">Bing 搜索 API</option>
-                  <option value="brave" data-i18n="settings.search.brave">Brave 搜索 API</option>
-                  <option value="tavily" data-i18n="settings.search.tavily">Tavily（AI 搜索 API）</option>
-                  <option value="bocha" data-i18n="settings.search.bocha">博查 Bocha（中文搜索 API）</option>
-                  <option value="deepseek" data-i18n="settings.search.deepseek">DeepSeek（搜索与网页抓取 API）</option>
-                  <option value="custom" data-i18n="settings.search.custom">自定义（兼容 SearXNG JSON）</option>
-                </select>
-              </div>
-              <div class="field-block" id="cfgSearchBaseUrlRow">
-                <label for="cfgSearchBaseUrl" data-i18n="settings.searchBaseUrl">端点 Base URL</label>
-                <input id="cfgSearchBaseUrl" type="text" placeholder="例如 http://127.0.0.1:8888" data-i18n-attr="placeholder:settings.searchBaseUrlPlaceholder" />
-              </div>
-              <div class="field-block" id="cfgSearchApiKeyRow">
-                <label for="cfgSearchApiKey" data-i18n="settings.apiKey">API 密钥</label>
-                <input id="cfgSearchApiKey" type="password" autocomplete="off" placeholder="留空=不改动已保存的密钥" data-i18n-attr="placeholder:settings.apiKeyPlaceholder" />
-              </div>
+              <p class="muted prov-hint" data-i18n="settings.network.hint">配置后 AI 可以联网搜索；断网时自动读本地缓存。</p>
+              <template data-form="search"></template>
             </section>
           </div>
 
@@ -1909,51 +1724,16 @@
             <section class="settings-section" id="settingsSecDesktop" aria-labelledby="settingsSecDesktopHeading">
               <h4 id="settingsSecDesktopHeading" class="settings-subhead" data-i18n="settings.integrations.desktopTitle">桌面控制</h4>
               <p class="muted prov-hint" data-i18n="settings.integrations.hint">将桌面控制 MCP（ai-computer-control）接入工作台，可用截图、控窗、OCR 等能力。Claude 引擎由 CLI 自行拉起；原生 Provider 引擎则由工作台内建 MCP 客户端桥接。</p>
-              <div class="field-row">
-                <label class="check"><input type="checkbox" id="cfgDesktopMcpEnabled" /> <span data-i18n="settings.enableDesktopMcp">启用桌面 MCP（ai-computer-control）</span></label>
-              </div>
+              <template data-form="desktopOn"></template>
               <div class="field-block">
                 <label data-i18n="settings.detectionStatus">探测状态</label>
                 <div class="adv-row"><code id="cfgDesktopMcpStatus" class="adv-val">—</code></div>
               </div>
-              <div class="field-block">
-                <label for="cfgDesktopMcpCommand" data-i18n="settings.commandOverride">命令覆盖（留空 = 自动探测）</label>
-                <input id="cfgDesktopMcpCommand" type="text" placeholder="留空自动探测；或 python / ai-computer-control.exe 完整路径" data-i18n-attr="placeholder:settings.commandOverridePlaceholder" />
-              </div>
-              <div class="field-grid">
-                <div class="field-block">
-                  <label for="cfgDesktopMcpArgs" data-i18n="settings.arguments">参数（每行一个）</label>
-                  <textarea id="cfgDesktopMcpArgs" rows="3" placeholder="-X&#10;utf8&#10;-m&#10;ai_computer_control.server"></textarea>
-                </div>
-                <div class="field-block">
-                  <label for="cfgDesktopMcpCwd" data-i18n="settings.workingDirectory">工作目录 cwd（留空 = 自动）</label>
-                  <input id="cfgDesktopMcpCwd" type="text" placeholder="C:\Users\...\ai-computer-control" />
-                </div>
-              </div>
+              <template data-form="desktop"></template>
             </section>
             <section class="settings-section" id="settingsSecBrowser" aria-labelledby="settingsSecBrowserHeading">
               <h4 id="settingsSecBrowserHeading" class="settings-subhead" data-i18n="settings.integrations.browserTitle">浏览器</h4>
-              <div class="field-block">
-                <label for="cfgBrowserMode" data-i18n="settings.browserTarget">浏览器目标</label>
-                <select id="cfgBrowserMode">
-                  <option value="system" data-i18n="settings.browserTarget.system">系统默认浏览器（推荐，复用用户会话）</option>
-                  <option value="managed" data-i18n="settings.browserTarget.managed">已安装的默认 Chromium 浏览器（DOM 自动化，会开独立窗口）</option>
-                  <option value="custom" data-i18n="settings.browserTarget.custom">自定义 Chromium 可执行文件</option>
-                  <option value="cdp" data-i18n="settings.browserTarget.cdp">连接现有浏览器 CDP 调试端口</option>
-                  <option value="bundled" data-i18n="settings.browserTarget.bundled">内置 Chrome for Testing（隔离测试）</option>
-                </select>
-                <p class="field-help muted" data-i18n="settings.browserTarget.hint">默认浏览器模式通过截图、UIA/OCR 操控真实用户窗口；需要 DOM 级 browser_* 工具时再选择受控、CDP 或内置模式。</p>
-              </div>
-              <div class="field-grid">
-                <div class="field-block">
-                  <label for="cfgBrowserExecutable" data-i18n="settings.browserExecutable">自定义浏览器路径（custom 模式）</label>
-                  <input id="cfgBrowserExecutable" type="text" placeholder="C:\Program Files\...\chrome.exe" />
-                </div>
-                <div class="field-block">
-                  <label for="cfgBrowserCdpUrl" data-i18n="settings.browserCdpUrl">CDP 地址（cdp 模式）</label>
-                  <input id="cfgBrowserCdpUrl" type="text" placeholder="http://127.0.0.1:9222" />
-                </div>
-              </div>
+              <template data-form="browser"></template>
             </section>
             <!-- 第55波 EC-C 55c：统一连接器清单 + 健康灯 + 重测/启停/移除。v1.0.2 (G5c) 的「从文件夹导入」只留这一枚。 -->
             <section class="settings-section" id="settingsSecMcp" aria-labelledby="settingsSecMcpHeading">
@@ -1966,17 +1746,7 @@
               <p class="field-help muted" id="mcpListHint"> </p>
               <div class="mcp-conn-list" id="mcpConnList"></div>
               <section id="mcpConsumersPanel"></section>
-              <div class="field-row">
-                <label class="check"><input type="checkbox" id="cfgBridgeExternal" /> <span data-i18n="settings.bridgeExternalMcp">把外部 MCP 工具也桥接给原生 Provider 引擎（关闭则 Provider 只用工作台自有工具）</span></label>
-              </div>
-              <div class="field-block">
-                <label for="cfgMcpMode" data-i18n="settings.mcpCommandMode">MCP 命令模式</label>
-                <select id="cfgMcpMode">
-                  <option value="auto" data-i18n="settings.mcpMode.auto">auto（优先 node+server.js）</option>
-                  <option value="node">node</option>
-                  <option value="exe">exe</option>
-                </select>
-              </div>
+              <template data-form="mcp"></template>
               <div class="field-block">
                 <label data-i18n="settings.mcp.compat">传输兼容性说明</label>
                 <div class="mcp-compat" id="mcpCompatBox"></div>
@@ -2082,24 +1852,7 @@
           <div class="settings-tab" id="stab-advanced">
             <section class="settings-section" id="settingsSecAdvTools" aria-labelledby="settingsSecAdvToolsHeading">
               <h4 id="settingsSecAdvToolsHeading" class="settings-subhead" data-i18n="settings.advanced.sectionTools">工具与摘要</h4>
-              <div class="field-block">
-                <label for="cfgToolLoadingMode" data-i18n="settings.advanced.toolLoadingMode">工具提示词装载</label>
-                <select id="cfgToolLoadingMode">
-                  <option value="auto" data-i18n="settings.advanced.toolLoadingAuto">智能按需（推荐）</option>
-                  <option value="full" data-i18n="settings.advanced.toolLoadingFull">全部常驻（兼容模式）</option>
-                </select>
-                <p class="field-help muted" data-i18n="settings.advanced.toolLoadingMode.hint">智能按需会先判断任务，只装载相关工具；缺少能力时 AI 可继续搜索并装载。Claude CLI 与 OpenAI 兼容引擎都会生效。</p>
-              </div>
-              <!-- 105f: 摘要单发上限三档(仅「单发优先」开关开启时生效;默认 32K)。 -->
-              <div class="field-block">
-                <label for="cfgSummarySingleShotMax" data-i18n="settings.advanced.summarySingleShotMax">摘要单发输入上限</label>
-                <select id="cfgSummarySingleShotMax">
-                  <option value="16384" data-i18n="settings.advanced.summarySingleShot16">16K（保守）</option>
-                  <option value="32768" data-i18n="settings.advanced.summarySingleShot32">32K（推荐）</option>
-                  <option value="65536" data-i18n="settings.advanced.summarySingleShot64">64K（激进）</option>
-                </select>
-                <p class="field-help muted" data-i18n="settings.advanced.summarySingleShotMax.hint">估算不超过此上限的摘要走单次调用，超出自动分块。实测 32K 单发约需 40–51 秒（22-S0 基线），远程摘要超时 180 秒；64K 档贴近超时线，慢模型有作废风险。仅在「摘要单发优先」实验开关开启时生效。</p>
-              </div>
+              <template data-form="tools"></template>
             </section>
             <section class="settings-section" id="settingsSecAdvVersion" aria-labelledby="settingsSecAdvVersionHeading">
               <h4 id="settingsSecAdvVersionHeading" class="settings-subhead" data-i18n="settings.advanced.sectionVersion">版本</h4>

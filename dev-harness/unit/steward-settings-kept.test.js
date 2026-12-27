@@ -13,7 +13,7 @@ const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
 const texts = Object.fromEntries(['zh-CN', 'en-US'].map(name => [name, JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8'))]));
 let zh = texts['zh-CN'];
 const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
-const index = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+const index = require('../lib/drawn-index.js').drawnIndex(PUBLIC);
 const group = index.slice(index.indexOf('<section class="steward-settings-group" id="cfgStewardGroupSchedule"'));
 const SCHEDULE = group.slice(0, group.indexOf('</section>') + '</section>'.length);
 const $ = id => document.getElementById(id), form = name => $('cfgStewardSchedule' + name);

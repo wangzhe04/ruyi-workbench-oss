@@ -141,7 +141,9 @@ async function desktopLifetimeStopInfrastructure() {
     const semantic = await SemanticRuntimeHooks.shutdown();
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
-  if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox();
+  if (typeof DocumentReadingHooks !== 'undefined') DocumentReadingHooks.stop?.();
+  if (typeof ComputerAwakeHooks !== 'undefined') ComputerAwakeHooks.stop?.();
+  if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox({ closing: true });
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});
   await WorkDataMaintenanceHooks.closeInfrastructure(ticket);
@@ -152,13 +154,14 @@ async function desktopLifetimeStop() {
   desktopLifetimeStopping = true;
   if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();
   DesktopLifetimeDiagnostic.stage('begin');
+  await tellBeforeClosing();   // 06g: what two wrote into one file goes into the ledger before the commands are stopped and before nothing new is taken in
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
   if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();
   const lease = DataBackupHooks.takeLease?.() || WorkDataMaintenanceHooks.begin();
   const settlers = [...turnSettlers.values()];
   DesktopLifetimeDiagnostic.stage('cancel');
   for (const row of settlers) if (typeof row.cancel === 'function') row.cancel('shutdown');
-  for (const [runId, row] of activeAgentRuns) await agentRunActionCommand({ sessionId: row.run.sessionId, runId, action: 'stop' });
+  for (const [runId, row] of activeAgentRuns) await agentRunActionCommand({ sessionId: row.run.sessionId, runId, action: 'stop', by: 'ruyi' });
   stopAllActiveTurnsSync('shutdown');
   DesktopLifetimeDiagnostic.stage('infrastructure');
   await desktopLifetimeStopInfrastructure();

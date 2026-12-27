@@ -1,6 +1,6 @@
 'use strict';
 // hunt2 · http 区(HTTP 层健壮性)回归锁。每条都是修前能复现的故障:
-//   [S1] 分离式外部启动(office_open / browser_open / 代码编辑器 / Kimi 授权网址 / 资源管理器兜底 / --open)
+//   [S1] 分离式外部启动(office_open / browser_open / 代码编辑器 / 资源管理器兜底 / --open)
 //        找不到程序时 ENOENT 是 ChildProcess 上的【异步】'error' 事件;修前没有监听者 → uncaughtException →
 //        服务 process.exit(1),而工具先回了「opened」。spawnDetachedChecked 是它们共用的唯一入口。
 //   [S2] createSession 收到非字符串 cwd / title(请求体直传)不再原样落盘(修前 {"cwd":5} 让这条会话每回合都死)。
@@ -248,10 +248,7 @@ test('[H9] /api/events/stream 连接数有上限(第 33 条 → 503),已有连�
 
 // ---------------------------------------------------------------------------------------------
 // 结构锁(判据本身是结构性的:这段代码必须挂监听 / 必须先判流已收尾)。
-test('[L1] 子进程 stdin 挂了 error 监听(Kimi ACP RPC、PowerShell 会话):EPIPE 不成 uncaughtException', () => {
-  const rpc = functionBlock(readSrc('05b-kimi-bridge.js'), 'createKimiAcpRpc');
-  assert.ok(rpc.length > 200, '切到 createKimiAcpRpc');
-  assert.match(rpc, /child\.stdin\.on\('error'/);
+test('[L1] 子进程 stdin 挂了 error 监听(PowerShell 会话):EPIPE 不成 uncaughtException', () => {
   const shell = functionBlock(readSrc('11-native-tools.js'), 'shellStart');
   assert.ok(shell.length > 200, '切到 shellStart');
   assert.match(shell, /child\.stdin\.on\('error'/);
@@ -261,8 +258,7 @@ test('[L2] NDJSON 流壳:收尾后的迟到事件不写、res 挂 error 监听(s
   for (const [file, fn] of [['10-context-governance.js', 'streamChat'], ['13h-steward-runner.js', 'handleStewardRunnerApiRoutes']]) {
     const block = functionBlock(readSrc(file), fn);
     assert.ok(block.length > 200, `切到 ${fn}`);
-    const guards = block.match(/if \(res\.writableEnded \|\| res\.destroyed\) return;/g) || [];
-    assert.ok(guards.length >= 2, `${fn}:flushDeltas 与 writeEvent 都先判流已收尾(实 ${guards.length})`);
+    assert.ok(block.includes('= createTurnEventWriter(res, '), `${fn}:写事件只走共用的那一个(收尾后不写由 unit/turn-event-writer.test.js 钉)`);
     assert.match(block, /res\.on\('error', \(\) => \{\}\)/, `${fn}:res 上挂 error 监听`);
   }
 });

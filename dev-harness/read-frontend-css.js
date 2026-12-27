@@ -121,9 +121,40 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.3 上面两条合到一起（两边的前值 a235a783… 与 b0f7edff…），改的不是同一层，统一重钉一次。
 // 把 tool-pane.css 换成 d18541db5 的复现 a235a783…，把 layout.css 换成 d18541db5 的复现 b0f7edff…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 上面两边并到一起（两边的前值 06a56206… 与 31c101aa…）：只有 components/tool-pane.css 来自连接器那一刀，重钉。按 HEAD 和 MERGE_HEAD 重算，两个前值都复现（算法自证已做）。
+// 3.4 做过什么的记录：views/workspace.css 加了上面那段说明与一行一件事的样子（.audit-intro、.audit-older、.act-row）。其余层未动。
+// 将该层替回 int/3.3（3e3219fe1）复现前值 82a002b7…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.4 并入做过什么的记录（两边的前值 a9e14145… 与 574a3cdb…）：layout.css 的窄左栏搜索与 views/workspace.css 的记录样式没有同一层，合到一起后统一重钉一次。
+// 把 views/workspace.css 换成合并前的 int/3.4，复现 a9e14145…；把 layout.css 换成 3e3219fe1 的，复现 574a3cdb…（算法自证已做）。
+// 3.4 并入 int/3.3 的页面启动点击（两边的前值 29b32af7… 与 a235a783…）：layout.css 的 .early-held 与 views/workspace.css 的记录样式没有同一层，合到一起后统一重钉一次。
+// 把 layout.css 换成合并前的 int/3.4，复现 29b32af7…；把 views/workspace.css 换成 int/3.3 的，复现 a235a783…（算法自证已做）。
+// 3.4 并入去掉加密后的 int/3.3（两边的前值 77b338b4… 与 94cf4fda…）：components/tool-pane.css 与 views/settings.css 来自 int/3.3，views/workspace.css 的记录样式来自 3.4，合到一起后统一重钉一次。
+// 把前两层换成合并前的 int/3.4，复现 77b338b4…；把 views/workspace.css 换成 int/3.3 的，复现 94cf4fda…（算法自证已做）。
 // 上面两刀并到一起（两边的前值 a5b5b3fb… 与 a235a783…）：layout.css 来自 int/3.3，views/settings.css 来自去掉加密，合到一起后重钉。
 // 把 layout.css 换成 6b56a1ff2 的，复现 a5b5b3fb…；把 views/settings.css 换成 81f100638 的，复现 a235a783…（算法自证已做）。
-const LEGACY_STYLES_SHA256 = '94cf4fda025380237eb2411ab4f360d602e912291faadd8d1be1c901ff5616af';
+// 3.4 新标与新管家（前值 9a2c0079…）：views/steward-avatar.css 整层重写（一个人形，没有环与底），tokens.css 的 --ruyi-cloud 换成新标的轮廓，
+// themes/color-schemes.css 的 --brand-qh、--brand-au 换成标的颜色，components/chat-primitives.css 去掉标下面那块浅底、同一处不叠两枚标，layout.css 只改注释。
+// 将这五层替回 int/3.4（d211f493e）复现前值 9a2c0079…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 合并（两边的前值 9a2c0079… 与 3f24d865…）：css/tokens.css  = MERGE_HEAD；css/themes/color-schemes.css  = MERGE_HEAD；css/layout.css  = MERGE_HEAD；css/components/chat-primitives.css  = MERGE_HEAD；css/views/steward-avatar.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 3f24d865… 与 e0c7049b…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/prompt-dock.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.4 作业的结论列表（前值 c4f2302d…）：views/hyperlink.css 加结论几行的样子。其余层未动。
+// 将该层替回 90406e8a4 复现前值 c4f2302d…（算法自证已做）。
+// 3.5 提问窗口的新控件（前值 b0f7edff…）：components/tool-pane.css 加 .ask-field*、.ask-pick*（可搜索的长列表）和 .ask-switch（开关）。其余层未动。
+// 将该层替回 claude/w33-page-3（e71d021a9）复现前值 b0f7edff…（算法自证已做）。
+// 合并（两边的前值 616e82cc… 与 a39168b2…）：css/tokens.css = HEAD；css/themes/color-schemes.css = HEAD；css/layout.css = HEAD；css/components/chat-primitives.css = HEAD；css/states/chat-live.css = HEAD；css/components/tool-pane.css  = MERGE_HEAD；css/views/workspace.css = HEAD；css/views/steward-avatar.css = HEAD；css/views/settings.css = HEAD；css/views/prompt-dock.css = HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.4 等文件夹时说清谁占着（前值 fe86281c…）：components/chat-composer.css 加等待那一行的样子。其余层未动。
+// 将该层替回 109d70672 复现前值 fe86281c…（算法自证已做）。
+// 3.4 记忆跟着项目走（前值 4713d9cd…）：components/tool-pane.css 加记忆页顶上那一行（用谁的记忆）的样子。其余层未动；换回合并前的这一层，复现前值（算法自证已做）。
+// 3.4 服务怎么连（前值 4713d9cd…）：views/settings.css 加 .prov-real（实际会请求）、.prov-conn-*（密钥放在哪、请求头、网址参数、备用地址，每项一行字）与 .prov-report（给 IT 看的那一段）。其余层未动。
+// 将该层替回 b553243c3 复现前值 4713d9cd…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 合并（两边的前值 2d653b1b… 与 d526c1cf…）：css/components/tool-pane.css = HEAD；css/views/settings.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.4 你不在的时候（前值 5ac3c0ef…）：views/steward-shell.css 加「管家今天花了多少」那一行（中栏多一行网格，行号写死）；views/steward-conversation.css 加那一段与「看更早的」的样子。
+// 其余层未动；将这两层替回 a14833ffe 复现前值 5ac3c0ef…（css-now.js HEAD 已证）。
+// 同一片复核后（前值 580d2f42…）：views/steward-conversation.css 的 .steward-away 去掉多出来的 margin-bottom，「没有新事」那一句下面的按钮回到原处。替回 HEAD 复现前值（css-now.js HEAD 已证）。
+// 3.4 开工前可以用自己的副本（前值 5ac3c0ef…）：components/chat-composer.css 给那一行加两条换行规则（#ownCopyLine）。其余层未动。
+// 合并（两边的前值 3bc8204f… 与 9a7f5e92…）：css/components/chat-composer.css  = MERGE_HEAD；css/views/steward-shell.css = HEAD；css/views/steward-conversation.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 9ebda8e7… 与 9a7f5e92…）：css/components/chat-composer.css  = MERGE_HEAD；css/views/steward-conversation.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 ca1dd3c8… 与 72cf9a04…）：css/views/steward-shell.css = HEAD；css/views/steward-conversation.css。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+const LEGACY_STYLES_SHA256 = 'efeaa27570494dcb77585dcd71c1e0db10055594fceb4396bcc3c732bd358ce1';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

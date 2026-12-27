@@ -1,5 +1,8 @@
 'use strict';
 
+import { buildRuyiMark } from './brand-mark.js';
+import { showFolderNote } from './folder-wait.js';
+
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
 // 且结果未显式标记失败(success/ok !== false)时,返回该图片的绝对路径;否则返回 null。
@@ -22,6 +25,29 @@ function stripBridgedToolPrefix(toolName) {
   const idx = name.lastIndexOf('__');
   return idx >= 0 ? name.slice(idx + 2) : name;
 }
+// 这一步没有开始：内容在点头之后变了，或者计划里的这一步已经失效。回话可能是对象、JSON 文本，或 MCP 的内容块。
+// 只信如意自己给的（code 以 rlink. 开头）：别的工具或一份文件里也可能写着 step。
+export function toolStepNoticeKey(result) {
+  let value = result?.step ? result : result?.content ?? result;
+  if (Array.isArray(value)) value = value.find(block => block?.type === 'text')?.text;
+  if (typeof value === 'string') {
+    if (!value.includes('"step"')) return '';
+    try { value = JSON.parse(value); } catch { return ''; }
+  }
+  return value?.ok === false && String(value.code || '').startsWith('rlink.') && (value.step === 'changed' || value.step === 'expired') ? 'hyperlink.step.' + value.step : '';
+}
+
+// 清空徽标位。回 true = 不用再往下画：没有这个位置，或已经写上了「这一步没有开始」（不展开卡片也要读得到）。
+function startStaleBadge(host, result, t) {
+  if (!host) return true;
+  host.textContent = '';
+  delete host.dataset.stale;
+  const step = toolStepNoticeKey(result);
+  if (!step) return false;
+  host.dataset.stale = 'step'; host.textContent = t(step); host.title = '';
+  return true;
+}
+
 export function detectToolImagePath(toolName, result) {
   if (!result || typeof result !== 'object') return null;
   if (result.success === false || result.ok === false) return null;
@@ -223,6 +249,16 @@ export function moduleSummary(result, t) {
   return [t('hl.state.'+link.state), ...(files ? [t('hl.card.files',{n:files})] : [])];
 }
 
+// Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some.
+function withConclusions(host, link) {
+  if (Array.isArray(link?.findings) && link.findings.length) {
+    const told = document.createElement('div');
+    host.appendChild(told);
+    import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {});
+  }
+  return link;
+}
+
 export function toolResultRichParts(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const texts = [], images = [], meta = {};
@@ -371,7 +407,7 @@ export function createChatRenderPrimitives(deps = {}) {
     apiErrText,
     privacyFailure = () => null,
     privacyFailureCard = () => null,
-    bindDisclosureSource = () => {}, worksThread = () => undefined,
+    bindDisclosureSource = () => {}, worksThread = () => undefined, settingsRead = () => null,
     copyDisclosure = () => { toast(t("privacy.export.sourceMissing"), "err"); },
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
@@ -747,7 +783,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const row = document.createElement(role === 'assistant' ? 'article' : 'div');
     row.className = `message ${role}`;
     if (role === 'assistant') row.setAttribute('aria-label', t('chat.assistantTurnAria'));
-    // v3 (§C4): 头像从字母方块升级为品牌 SVG —— 用户=中性人形剪影 / 助手=如意云头(引擎色底白标) / 系统=无底色 ⚙。
+    // v3 (§C4): 头像从字母方块升级为品牌 SVG —— 用户=中性人形剪影 / 助手=如意标(引擎色底白标) / 系统=无底色 ⚙。
     const avatar = el('div', 'avatar');
     buildMsgAvatar(avatar, role);
     const main = el('div', 'msg-main');
@@ -774,13 +810,10 @@ export function createChatRenderPrimitives(deps = {}) {
   function buildMsgAvatar(box, role) {
     const NS = 'http://www.w3.org/2000/svg';
     if (role === 'assistant') {
-      // 如意云头(与 --ruyi-cloud 同一三瓣路径),fill=currentColor(=--accent-ink 白);底色由调用处按引擎色设。
-      const svg = document.createElementNS(NS, 'svg');
-      svg.setAttribute('viewBox', '0 0 120 70'); svg.setAttribute('width', '22'); svg.setAttribute('height', '13');
-      svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('fill', 'currentColor');
-      const cloud = document.createElementNS(NS, 'path');
-      cloud.setAttribute('d', 'M60 62 C46 55 30 44 30 32 A13 13 0 0 1 53 24 A7.5 7.5 0 1 1 67 24 A13 13 0 0 1 90 32 C90 44 74 55 60 62 Z');
-      svg.appendChild(cloud); box.appendChild(svg);
+      // 如意标,fill=currentColor(=--accent-ink 白);底色由调用处按引擎色设。
+      const svg = buildRuyiMark(20);
+      svg.setAttribute('aria-hidden', 'true');
+      box.appendChild(svg);
     } else if (role === 'user') {
       // 中性人形剪影(头 + 肩),fill=currentColor(=--ink)。
       const svg = document.createElementNS(NS, 'svg');
@@ -1034,9 +1067,7 @@ export function createChatRenderPrimitives(deps = {}) {
   }
   // 幂等(先清空 + 去掉标记):流式路径拿到结果后再调一次也不会画两枚。
   function renderStaleBadgeInto(host, name, result) {
-    if (!host) return;
-    host.textContent = '';
-    delete host.dataset.stale;
+    if (startStaleBadge(host, result, t)) return;
     const days = staleCacheDays(name, result);
     if (days == null) return;
     host.dataset.stale = 'cache';
@@ -1161,7 +1192,7 @@ export function createChatRenderPrimitives(deps = {}) {
   }
   // input = the card's tool arguments; only consulted to resolve the tool a tool_invoke_* proxy actually ran.
   function renderToolResultInto(resPre, name, result, input, owner = '') {
-    if (!resPre) return;
+    if (!resPre) return; showFolderNote(resPre, result, { el, t });
     const privacyErrorResult = result && typeof result === 'object' && result.ok !== true && result.isError !== false
       && (result.ok === false || result.isError === true || result.type === 'error' || result.resultUnavailable === true
         || result.errorInfo && typeof result.errorInfo === 'object' || result.error && typeof result.error === 'object');
@@ -1178,7 +1209,7 @@ export function createChatRenderPrimitives(deps = {}) {
       if (linkedTool === 'audio_transcribe') details.open = true;
       details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
       resPre.appendChild(details);
-      const link = linkedTool === 'hyperlink' ? result?.receipt : result?.rlink;
+      const link = withConclusions(resPre, linkedTool === 'hyperlink' ? result?.receipt : result?.rlink);
       if (typeof openHyperLinkProject === 'function' && (link?.profile === 'motion' || moduleLabels.length)
           && typeof link.run === 'string' && /^[a-f0-9]{32}$/.test(link.run)) {
         const open = el('button','mini hl-card-open',t('hl.openReceipt'));
@@ -1314,7 +1345,9 @@ export function createChatRenderPrimitives(deps = {}) {
     return 0;
   }
   let contextWindowSave = Promise.resolve();
-  function setCtxWindowManual(n, model) {
+  // Which model this is for, and the limits of the others, are in the settings.
+  function setCtxWindowManual(n, model) { return settingsRead()?.then(() => saveCtxWindow(n, model)) ?? saveCtxWindow(n, model); }
+  function saveCtxWindow(n, model) {
     const key = contextOverrideKey(model), legacyKey = ctxWindowKey(model), value = clampContextWindow(n);
     // Capture the route now, but merge at save time: two quick edits must not drop each other's keys.
     const save = contextWindowSave.catch(() => {}).then(async () => {
@@ -1331,14 +1364,13 @@ export function createChatRenderPrimitives(deps = {}) {
         if (state.status && contextOverrideKey() === key) state.status.contextWindowResolved = fresh.contextWindowResolved;
       } catch { /* The setting is already saved; a status refresh failure must not undo it. */ }
     });
-    contextWindowSave = save;
-    return save;
+    return contextWindowSave = save;
   }
   async function syncContextWindowManual() {
     try {
-      await contextWindowSave;
-      const overrides = state.config?.contextWindowOverrides || {};
-      const value = ctxWindowManual();
+      let old = false; try { old = Object.keys(localStorage).some(key => key.startsWith('wcw.ctxWindow')); } catch { /* ignore */ }
+      if (old) await settingsRead(); await contextWindowSave;
+      const overrides = state.config?.contextWindowOverrides || {}, value = ctxWindowManual();
       if (!Object.prototype.hasOwnProperty.call(overrides, contextOverrideKey()) && value > 0) await setCtxWindowManual(value);
     } catch (e) { contextWindowSave = Promise.resolve(); throw e; }
   }
@@ -1670,7 +1702,7 @@ export function createChatRenderPrimitives(deps = {}) {
         if (!m) continue;
         if (m.role === 'user') turns++;
         if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && f.path) filePaths.add(f.path); }
+          for (const f of m.turnSummary.filesChanged) { if (f && f.revertible && !f.unclear && f.path) filePaths.add(f.path); }
           changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
         }
       }
@@ -1685,7 +1717,7 @@ export function createChatRenderPrimitives(deps = {}) {
     try {
       // GET 期间切到了别的会话:别把回溯后的这条写回 state(会盖掉刚打开的那条)—— 取回来之后再判一次。
       if (state.currentSession?.id === sid) {
-        const s = await api(`/api/sessions/${sid}`);
+        const s = await api(`/api/sessions/${sid}?view=transcript`);
         if (state.currentSession?.id === sid) {
           state.currentSession = s.session; state.resumable = s.resumable || null; state.msgWindowStart = null;
           renderCurrentSession(); renderResumeBanner();

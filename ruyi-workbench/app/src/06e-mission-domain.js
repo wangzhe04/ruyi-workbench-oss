@@ -37,6 +37,20 @@ function buildMissionPromptSection(mission, engine, config) {
 // HTTP 响应流】上自动续跑,直到:①全部里程碑 done(mission_complete);②预算耗尽(archive-pause,非报错);
 // ③停滞(digest K 轮不变 → 降 supervised + mission_stuck 卡片)。红线:驱动器不放宽任何权限(exec 弹窗照旧等人/
 // 超时,权限门在各引擎内部,驱动器够不着也不试图绕);自动回合全额记账(runOpenAiTurn 内 appendUsageLedger 照常)。
+// The run broke off with an error or a stop that passed by the driver, or before it had begun: nobody drives this task any more, and
+// with `until-done` left in its ledger the thread would show as running for good. Only the head is written. The conversation in the
+// hands of the broken turn may hold half of a turn, which 13br keepWords puts in order from the disk.
+async function pauseMissionAfterBreak({ session, config, emit, stopped }) {
+  const m = session.mission;
+  if (m?.autoMode !== 'until-done' || sessionObjectIsStale(session)) return;
+  m.autoMode = 'supervised'; m.updatedAt = nowIso();
+  await disarmMissionInHead(session.id);
+  logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: stopped ? 'not_alive' : 'broke_off' });
+  emit({ type: 'mission', mission: m, ...(stopped ? {} : { state: 'stuck', reason: missionPausedByPreparation(config) }) });
+}
+const missionPausedByPreparation = config => getPromptPack(config?.locale) === PROMPT_EN
+  ? 'Automatic progress paused: the last turn did not start. The reason stands in the thread. Resume when it is dealt with.'
+  : '自动推进已暂停：上一轮没有开始，原因写在对话里。处理好之后再继续。';
 async function runMissionDriver({ session, config, provider, emit, runTurn, getLastTokens, getLastResult, isAlive, ownsSession }) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const allDone = () => (session.mission.milestones.length > 0 && session.mission.milestones.every(m => m.status === 'done'));
@@ -47,9 +61,11 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     const alive = isAlive();
     const result = getLastResult?.();
     // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
+    // 准备时就出错的一轮(09 endUnprepared)也一样:再发几遍只会用用户的名义多出几轮同样的错。
     // 回答没存进对话的那一回合(10b)也停:页面刚说了它没存上,不能自己又往下做。
     const unsaved = result?.errorClass === 'may_have_executed:answer_not_saved';
-    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured' && !allDone());
+    const unprepared = /^launch_error\b/.test(result?.errorClass || '');
+    const blocked = alive && result?.ok === false && (unsaved || (unprepared || result.errorClass === 'provider_misconfigured') && !allDone());
     if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
@@ -64,7 +80,7 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
         await saveSession(session).catch(() => disarmMissionInHead(session.id));
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
-          const reason = unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
+          const reason = unprepared ? missionPausedByPreparation(config) : unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused: the last answer could not be saved. Check what was done, then resume.'
             : '自动推进已暂停：上一个回答没能存进对话。请先核对做到了哪里，再继续。') : getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused. Check the provider URL, model and API key in Settings, then resume.'

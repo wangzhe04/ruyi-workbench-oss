@@ -15,6 +15,10 @@
       "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folders; the launchers of npm, pnpm and yarn started with the program that was found; which folders count as work folders: inWorkFolder, foldersOfConnector) and spawnDetachedChecked; no outgoing edges"
     },
     {
+      "file": "00d-this-computer.js",
+      "note": "3.5 机1: what is different on a real computer: where Windows keeps Desktop, Documents and Downloads (UserFolders), whether the Visual C++ runtime that onnxruntime.dll loads is there (VcRuntime), a text without the home folder of the user (withoutHomePath); its only outgoing edge is 00c"
+    },
+    {
       "file": "01b-route-auth.js",
       "note": "110-2a: 从 01-config.js 搬出 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)"
     },
@@ -53,6 +57,10 @@
     {
       "file": "01j-local-crypto.js",
       "note": "81-P1: bounded shared Windows DPAPI helper, no app dependencies"
+    },
+    {
+      "file": "01w-provider-connection.js",
+      "note": "3.4 (plan 167): how a service is connected, in one place (ProviderConnection): the address as it is or completed, address parameters, the place of the key, headers merged without regard to case, which values are secrets, and the row beside providers[] in config.json (providerConnections); no outgoing edges"
     },
     {
       "file": "01-config.js",
@@ -119,6 +127,14 @@
       "note": "架构还债批 3·B: 从 02-session-store.js 搬出回合摘要的工具分类表(TURN_SUMMARY_FILE_TOOLS/TURN_SUMMARY_COMMAND_TOOLS/TURN_SUMMARY_KNOWN_TOOLS/ARTIFACT_OUTPUT_PATH_KEYS/ARTIFACT_BRIDGED_WRITE_*/unprefixedBridgedName/isBridgedWriteTool)与不可逆操作账分类(IRREVERSIBLE_NATIVE_KIND/IRREVERSIBLE_BRIDGED_KIND/CLAUDE_IRREVERSIBLE_KIND/IRREVERSIBLE_LEDGER_MAX/irreversibleToolKind/irreversibleDetail);零出边,不进任何环;纯搬家,零行为变更"
     },
     {
+      "file": "02g-command-looks.js",
+      "note": "3.4 (plan 171): a short, fixed list of commands that only look (git status, Get-Content ...). They take no reservation in the folder and wait for nobody; whatever is not certain is not on the list. No outgoing edges"
+    },
+    {
+      "file": "02h-command-kinds.js",
+      "note": "3.4 (plan 171): may a command run beside another one? Git, installing and building take turns; scripts and package.json are read, what cannot be read takes turns. Pure, no outgoing edges; not wired in yet (it needs the undo rules of the next slice)"
+    },
+    {
       "file": "02-session-store.js",
       "note": "会话存储 v2(head+NDJSON 正文)/索引/load-save/checkpoint journal/日志"
     },
@@ -139,12 +155,20 @@
       "note": "Explicit ordinary-thread workspace membership and bounded native file-operation receipts"
     },
     {
+      "file": "03ab-second-folder.js",
+      "note": "3.4 (plan 171): the second folder of one thread, given by a person in the folder window of Windows (13ca): what may be opened, may it be changed, what the file tools and Claude Code get, kept beside the threads and not in them; fills SecondFolderHooks (03)"
+    },
+    {
       "file": "03b-privacy-local-drive.js",
       "note": "隐私本地接收方盘类型固定行查询;无引用/off不启动"
     },
     {
       "file": "03c-component-rules.js",
       "note": "3.2(155 号文 §4.3): 组件在登记里声明的规矩只在这里读 —— 存不存用户的文字、会不会外传、需要的工作台版本与约定版本、程序与模型的许可；没写按「会存、可能外传」算；零出边"
+    },
+    {
+      "file": "03d-component-words.js",
+      "note": "3.4: 组件在登记里带来的三样只在这里读 —— 叫它的词(首轮带哪些工具)、最多三条短规则、申请按只读对待的工具；没写就用内置的那份；零出边"
     },
     {
       "file": "04-visual-pipeline.js",
@@ -157,6 +181,10 @@
     {
       "file": "04l-mcp-protocol.js",
       "note": "3.3(155 号文 EXT-16): MCP 的两种说法(握手＋会话 / 2026-07-28 每次请求自带说明)与怎么认出服务器会哪一种;零出边,两个客户端在 04"
+    },
+    {
+      "file": "04n-component-tools.js",
+      "note": "3.5: the last list of tools of every component of the toolbox (04 KeptToolLists), used in a turn that begins while the component is still starting; names, descriptions, schemas and role marks only, bound to the program that gave them; no outgoing edges"
     },
     {
       "file": "04m-question-form.js",
@@ -209,6 +237,10 @@
     {
       "file": "04jb-hyperlink-index.js",
       "note": "Bounded in-memory receipt index with per-query filesystem identity checks"
+    },
+    {
+      "file": "04jbf-hyperlink-findings.js",
+      "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module"
     },
     {
       "file": "04jc-hyperlink-receipts.js",
@@ -291,6 +323,10 @@
       "note": "Aggregate bounded motion reservations and observed engine time for explicit brief IDs"
     },
     {
+      "file": "04jyg-motion-card.js",
+      "note": "Motion: what a job will make, in numbers and names, for the card that asks before it starts"
+    },
+    {
       "file": "04jyz-motion-brief.js",
       "note": "Motion brief: what a take must show, the next bounded production step and when it is done"
     },
@@ -316,23 +352,15 @@
     },
     {
       "file": "05a-cli-live-rights.js",
-      "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code / Kimi Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环"
+      "note": "3.3:回合中途改了权限档或关了命令/桌面开关时告诉正在跑的 Claude Code 进程(followCliRights/followClaudeRights);该用什么、事件总线、日志都由调用方传进来;零出边,不进任何环"
+    },
+    {
+      "file": "05b-cli-turn-prep.js",
+      "note": "命令行引擎回合开头:超过阈值先压缩;上一回合没读到的插话带进这条消息"
     },
     {
       "file": "05-claude-engine.js",
       "note": "runClaudeTurn/stream-json 解析/spawn 环境/权限桥接线"
-    },
-    {
-      "file": "05b-kimi-bridge.js",
-      "note": "Kimi Code ACP 驱动：会话/流式/工具/权限/提问/排队 steer；Server API 原生压缩与 wire 状态补强"
-    },
-    {
-      "file": "05c-kimi-search-policy.js",
-      "note": "Kimi ACP 原生只读 Grep/Glob 安全分类器"
-    },
-    {
-      "file": "05d-kimi-prompt-parts.js",
-      "note": "Kimi ACP 本回合提示词/图片 ContentBlock 安全降级"
     },
     {
       "file": "06-provider-engine.js",
@@ -345,6 +373,10 @@
     {
       "file": "06c-agent-loop-hooks.js",
       "note": "第75d波 Escapade Harness 小迭代:Agent Loop 只读生命周期钩子、故障隔离与 trace spine"
+    },
+    {
+      "file": "06da-memory-folders.js",
+      "note": "3.4 忆2: which project the notes of a folder belong to (folder.json beside the notes, recognised or joined), the one function from folder key to project key; no edge into the dependency ring, the moving itself is bound late (MemoryFolderHooks, 13bu)"
     },
     {
       "file": "06h-retrieval-index.js",
@@ -447,6 +479,14 @@
       "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges"
     },
     {
+      "file": "10c-activity-record.js",
+      "note": "The record of what was done, as a person reads it: the one writer (with the table of facts an entry may hold), the classes of tools, and the reader; bound late to ActivityHooks, no inbound edges"
+    },
+    {
+      "file": "10c-document-search.js",
+      "note": "file_search in folders with documents: the parts of a pattern and the order of the passages; a leaf, the search thread itself is in 11"
+    },
+    {
       "file": "11-native-tools.js",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },
@@ -472,6 +512,10 @@
     {
       "file": "11g-hyperlink-wake.js",
       "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work"
+    },
+    {
+      "file": "11h-outbound-network.js",
+      "note": "3.4: settings 「网络」 (certificates Windows trusts; proxy off / of this computer / typed in) for Ruyi's own requests; where a request goes is decided by 11 proxyForUrl; fills OutboundNetworkHooks (04)"
     },
     {
       "file": "12-tool-dispatch.js",
@@ -512,6 +556,10 @@
     {
       "file": "13i-steward-inbox.js",
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)"
+    },
+    {
+      "file": "13i1-steward-visits.js",
+      "note": "plan 170-7/170-9: when the person was last here (their words, or the page in front of them), the absence before this visit, and from when to when the steward stood still; <data>/steward/visit-v1.json"
     },
     {
       "file": "13j-steward-tool-base.js",
@@ -566,12 +614,32 @@
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)"
     },
     {
+      "file": "13bu-memory-folders.js",
+      "note": "3.4 忆3: use another project's notes, merge, separate, rename, delete; the moving of notes between projects and its continuation after a crash; GET/POST /api/memory/folder (called only through MemoryFolderHooks)"
+    },
+    {
       "file": "13bs-thread-follow.js",
       "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)"
     },
     {
+      "file": "13bt-thread-folder.js",
+      "note": "A turn that waits for its folder goes to work in another one: an empty folder or a git worktree (155, 3.4; called only through ThreadHooks)"
+    },
+    {
+      "file": "13bw-model-choice.js",
+      "note": "plan 167: a turn without a model to answer it (a retired program, or none chosen) stops before it is registered; the card 'choose a model' for what nobody reads. Called only through SessionExecutionHooks"
+    },
+    {
+      "file": "13o1-steward-agreements.js",
+      "note": "3.4 (plan 170, item 6): one list of what was agreed with the steward (<data>/steward/agreements-v1.json): lasting wishes and threads to be left alone in the person's own sentences, promises and open things of the steward; the part of each request, the program's own check that a held thread is left alone, the steward_agreement tool and the two routes of the page; reached only through StewardHooks and SchedulerHooks, no incoming edges"
+    },
+    {
       "file": "13l1-steward-resource-scope.js",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用"
+    },
+    {
+      "file": "13h1-steward-away.js",
+      "note": "plan 170-9: the report 'while you were away', put together from the inbox, the list of actions, the runs of scheduled tasks and the usage ledger, by no model; what the steward itself has spent (called only through StewardHooks)"
     },
     {
       "file": "13r-event-stream.js",
@@ -588,6 +656,26 @@
     {
       "file": "13u-migration-center.js",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
+    },
+    {
+      "file": "13bx-kimi-leftovers.js",
+      "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks"
+    },
+    {
+      "file": "13bv-provider-check.js",
+      "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges"
+    },
+    {
+      "file": "13by-desktop-hands.js",
+      "note": "3.4: the stop key of the desktop component as the workbench sees it: stops every turn and helper that used the desktop, refuses the desktop until the person allows it, hands over the chosen key; gives each click the number of the arrangement of the screens that its thread saw last; fills DesktopHandsHooks (00-boot)"
+    },
+    {
+      "file": "13bz-computer-awake.js",
+      "note": "3.4 (plan 170): no automatic sleep of Windows while a thread runs or a round of the steward is ahead; one small PowerShell helper that lives as long as the wish, for the browser version and the program window alike; fills ComputerAwakeHooks (00-boot), no incoming edges"
+    },
+    {
+      "file": "13ca-second-folder.js",
+      "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
     },
     {
       "file": "13ab-privacy-api.js",
@@ -676,6 +764,10 @@
     {
       "file": "13ax-desktop-lifetime.js",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority"
+    },
+    {
+      "file": "13bs-document-reading.js",
+      "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges"
     },
     {
       "file": "14-main.js",

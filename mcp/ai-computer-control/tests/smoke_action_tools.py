@@ -8,6 +8,7 @@ Run: python -X utf8 tests/smoke_action_tools.py
 """
 
 import asyncio
+import contextlib
 import os
 import sys
 import tempfile
@@ -17,11 +18,17 @@ import types
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
 os.environ.setdefault("WCW_DATA_DIR", os.path.join(tempfile.gettempdir(), "acc_smoke_action_data"))
+os.environ["ACC_STOP_KEY"] = "off"   # these tests take no hot key; smoke_stop_key.py has its own
 
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import (act_and_verify, batch, desktop_extra, dialog, keyboard,  # noqa: E402
                                        mouse, record, sync, uia, window)
-from ai_computer_control.utils import geometry, waits  # noqa: E402
+from ai_computer_control.utils import waits  # noqa: E402
+from ai_computer_control.utils.hands import HANDS  # noqa: E402
+from screens_fakes import MAIN, plug, screen  # noqa: E402
+
+HANDS._windows = object()   # the layers above the sender are faked; an event that gets through must fail, not reach the desktop
+plug(MAIN)                    # and the screens are always the same ones
 
 _FAILURES: list[str] = []
 
@@ -34,43 +41,36 @@ def check(cond: bool, msg: str) -> None:
 
 # --------------------------------------------------------------------------------------------- F2
 def test_virtual_bounds():
-    print("F2 virtual-desktop bounds")
-    metrics = {76: -1920, 77: 0, 78: 3840, 79: 1080}
-    b = geometry.virtual_desktop_bounds(get_metric=lambda i: metrics[i])
-    check(b == (-1920, 0, 3840, 1080), "bounds come from SM_*VIRTUALSCREEN (negative origin kept)")
-    check(geometry.point_in_bounds(-500, 100, b) and geometry.point_in_bounds(1919, 1079, b),
-          "a secondary-monitor point (-500,100) and the far corner are inside")
-    check(not geometry.point_in_bounds(1920, 0, b) and not geometry.point_in_bounds(-1921, 0, b)
-          and not geometry.point_in_bounds(0, 1080, b), "one pixel past every edge is outside")
-    fb = geometry.virtual_desktop_bounds(get_metric=lambda i: 0, primary_size=lambda: (1280, 720))
-    check(fb == (0, 0, 1280, 720), "unusable metrics fall back to the primary screen at the origin")
-
+    print("F2 the pointer tools accept what some monitor shows, and nothing else")
+    desk = plug(MAIN._replace(right=1920, bottom=1080), screen("DEL41A8", -1920, 0, 1920, 1080))   # the second one has negative coordinates
     calls = []
-    old = (mouse._virtual_bounds, mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag,
-           mouse.pyautogui.position)
-    mouse._virtual_bounds = lambda: (-1920, 0, 3840, 1080)
+    old = (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.mouseDown, mouse.pyautogui.mouseUp, mouse.pyautogui.position)
     mouse.pyautogui.click = lambda **kw: calls.append(("click", kw["x"], kw["y"]))
-    mouse.pyautogui.moveTo = lambda *a, **kw: calls.append(("move", a, kw))
-    mouse.pyautogui.drag = lambda *a, **kw: calls.append(("drag", a))
-    cur = {"x": -500, "y": 100}
-    mouse.pyautogui.position = lambda: types.SimpleNamespace(x=cur["x"], y=cur["y"])
+    mouse.pyautogui.moveTo = lambda x, y, **kw: (calls.append(("move", x, y)), desk.move(x, y))
+    mouse.pyautogui.mouseDown = lambda **kw: calls.append(("down", *desk.at))
+    mouse.pyautogui.mouseUp = lambda **kw: calls.append(("up", *desk.at))
+    mouse.pyautogui.position = lambda: types.SimpleNamespace(x=desk.at[0], y=desk.at[1])
     try:
-        r = mouse.mouse_click(-500, 100)
-        check(r.get("ok") is True and ("click", -500, 100) in calls, "mouse_click on display 2 (-500,100) is allowed")
+        for x, y in ((-500, 100), (-1920, 0), (1919, 1079)):
+            r = mouse.mouse_click(x, y)
+            check(r.get("ok") is True and ("click", x, y) in calls, f"mouse_click at ({x},{y}) is allowed")
         calls.clear()
-        r = mouse.mouse_click(5000, 100)
-        check(r.get("ok") is False and "virtual desktop" in r.get("error", "") and not calls,
-              "mouse_click outside the virtual desktop is refused before any click")
+        for x, y in ((5000, 100), (1920, 0), (-1921, 0), (0, 1080)):
+            r = mouse.mouse_click(x, y)
+            check(r.get("ok") is False and "virtual desktop" in r.get("error", "") and not calls,
+                  f"mouse_click at ({x},{y}), outside the virtual desktop, is refused before any click")
         r = mouse.mouse_move(-3000, 10)
         check(r.get("ok") is False and not calls, "mouse_move outside the virtual desktop is refused")
         r = mouse.mouse_drag(-100, 10, 9999, 10)
         check(r.get("ok") is False and not calls, "mouse_drag with an off-desktop end is refused")
-        cur.update(x=-100, y=10)
+        r = mouse.mouse_drag(-100, 10, -40, 20)
+        check(r.get("ok") is True and [c for c in calls if c[0] != "move"] == [("down", -100, 10), ("up", -40, 20)], "mouse_drag inside the desktop (secondary display) is allowed")
+        calls.clear()
         r = mouse.mouse_drag(-100, 10, -100, 10)
-        check(r.get("ok") is True, "mouse_drag inside the desktop (secondary display) is allowed")
+        check(r.get("ok") is True and [c for c in calls if c[0] != "move"] == [], "a drag that ends where it begins is no click")
     finally:
-        (mouse._virtual_bounds, mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.drag,
-         mouse.pyautogui.position) = old
+        (mouse.pyautogui.click, mouse.pyautogui.moveTo, mouse.pyautogui.mouseDown, mouse.pyautogui.mouseUp, mouse.pyautogui.position) = old
+        plug(MAIN)
 
 
 # ------------------------------------------------------------------------------------- F5 / F11
@@ -700,7 +700,7 @@ def test_type_text():
 
     calls = []
     saved = (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
-             keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext)
+             keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._plain_letters)
     clip = {"v": "OLD"}
     keyboard.pyautogui.typewrite = lambda t, interval=0: calls.append(("type", t))
     keyboard.pyautogui.hotkey = lambda *k: calls.append(("hotkey", k))
@@ -708,6 +708,7 @@ def test_type_text():
     keyboard.pyperclip.copy = lambda t: (clip.update(v=t), calls.append(("copy", t)))
     keyboard.pyperclip.paste = lambda: clip["v"]
     keyboard._clipboard_has_nontext = lambda: False
+    keyboard._plain_letters = lambda letters: contextlib.nullcontext({"plain": True})
     try:
         r = keyboard.type_text("a" * 300)
         check(r.get("method") == "clipboard" and r.get("route") == "long" and not [c for c in calls if c[0] == "type"],
@@ -738,7 +739,7 @@ def test_type_text():
               "a clipboard write by someone else during the paste is not clobbered by the restore")
     finally:
         (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
-         keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext) = saved
+         keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._plain_letters) = saved
 
 
 # -------------------------------------------------------------------------------------------- F17
@@ -763,6 +764,21 @@ def test_record_steps():
     check(tools[6] == ("hotkey", {"keys": ["shift", "tab"]}) and len(tools) == 7, "Shift+Tab is a hotkey step")
     check(record._events_to_steps([(0, "key", {"key": "a"}), (30, "key", {"key": "enter"})])[1]
           == {"tool": "wait", "args": {"seconds": 5.0}}, "long idle gaps are capped at 5s")
+
+    def recorded(*parts, message=0x020A):
+        """Through the real listener of pynput, which is not started."""
+        wheel, got = record._WholeNotches(), []
+        ear = record._pynput_mouse.Listener(on_scroll=lambda *a: got.append(wheel.turned()), win32_event_filter=wheel.heard)
+        for part in parts:
+            row = ear._MSLLHOOKSTRUCT(mouseData=(part & 0xFFFF) << 16)
+            ear._handle_message(0, message, record.ctypes.addressof(row))
+        return [n for n in got if n]
+
+    if record._AVAILABLE:
+        check(recorded(-120, -240, 120) == [-1, -2, 1], "a wheel with notches is recorded as it was turned")
+        check(recorded(*[-4] * 60) == [-1, -1] and recorded(*[4] * 60) == [1, 1] and recorded(*[-30] * 8) == [-1, -1],
+              "a touchpad: the small parts add up to whole notches, the same in both directions")
+        check(recorded(120, message=0x020E) == [], "turned sideways: not taken for up and down")
 
 
 def main() -> int:

@@ -613,10 +613,10 @@ test('model leases yield before enqueue, expose only the conflicting owner, and 
       const result=I.__eval('toolFailureResult')(error);
       assert.equal(result.code,'resource_busy');
       assert.equal(result.executed,false);
-      assert.equal(result.holder.group,'run_ABC:reader');
+      assert.equal(result.holder.who,'another conversation or agent','in words, not the number of a run or a turn');
       assert.deepEqual(result.resourceTypes,['file']);
       assert.ok(result.retryAfterMs>0 && result.holder.heldMs>=0 && result.retryable);
-      assert.ok(!JSON.stringify(result).includes('private.txt') && !JSON.stringify(result).includes(owner));
+      assert.ok(!JSON.stringify(result).includes('private.txt') && !JSON.stringify(result).includes(owner) && !JSON.stringify(result).includes('run_ABC'));
       return true;
     });
     assert.equal(I.resourceWaiters.length,depth);
@@ -641,7 +641,7 @@ test('scoped Node analysis locks only the input and enforces the same list in th
   try {
     assert.deepEqual(infer(input),res('read:file:scoped.txt'));
     assert.deepEqual(infer({...input,readFiles:[]}),[]);
-    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder.map(spec=>({...spec,guess:'watched'})));
+    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder.map(spec=>({...spec,guess:'watched',beside:true})));   // beside: no Git, installing or building (02h)
     assert.deepEqual(I.inferToolResources('tool_invoke_exec',{name:'script_run',arguments:JSON.stringify(input)},null,proj,'exec'),infer(input));
     if (!process.allowedNodeEnvironmentFlags.has('--permission')) {
       assert.equal((await a.call('script_run',input)).code,'invalid_read_scope');
@@ -676,7 +676,7 @@ test('a queued conflicting writer is visible to an otherwise compatible reader w
   try {
     await assert.rejects(I.acquireResourceLease('third',read,null,null,null,null,{yieldOnBusy:true}),e=>{
       assert.equal(e.resourceBusy.holder,null);
-      assert.equal(e.resourceBusy.queuedBy,'second');
+      assert.equal(e.resourceBusy.queuedBy,'another conversation or agent');
       assert.equal(e.resourceBusy.queueAhead,1);
       return true;
     });

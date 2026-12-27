@@ -4,16 +4,15 @@ import { el, fmtBytes } from './util.js';
 import { hasTranslation, ownName } from './i18n.js';
 import { api } from './net.js';
 import { icon } from './icons.js';
-import { count, positive, runId, refRun, digest, rows, trackName, trackPlace, mediaKind } from './hyperlink-core.js';
+import { count, positive, runId, refRun, digest, rows, plain, trackName, trackPlace, mediaKind } from './hyperlink-core.js';
 import { text, note, heading, button, badge, group, label, progress, feedback, date, numberField, trackInput, projectCopyButton,
   opName, statusText } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes, saveBlob } from './hyperlink-files.js';
+import { conclusions, mountFindings, whose } from './hyperlink-findings.js';
 
 const kinds=['audio','video','image','text','model','data'];
 const shown={audio:48e6,video:maxArtifactBytes,image:40e6,text:4e6};
-// One line of a component: no control characters, no direction marks, never longer than `size`.
-export const plain=(value,size=80)=>typeof value==='string'
-  ? value.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g,' ').replace(/\s+/g,' ').trim().slice(0,size) : '';
+export { plain };
 
 // What ships with the workbench is called by the page. Anything else by its own name, in English too when it gives one.
 export const moduleName=m=>(m?.source!=='declared' || m.bundled===true) && hasTranslation('hl.module.'+m?.id)?text('module.'+m.id):plain(ownName(m)) || plain(m?.id) || text('task');
@@ -29,7 +28,18 @@ export const validFile=row=>runId(row?.run) && refRun(row.ref)===row.run && dige
 const titleOf=row=>{ const at=Number(/:(\d{1,3})$/.exec(row.ref || '')?.[1] || 0); return plain(row.name) || text('kind.'+kindOf(row))+(at?' '+(at+1):''); };
 const sizeOf=row=>[positive(row.durationMs)?lasts(row.durationMs):positive(row.frames) && positive(row.fps)?lasts(row.frames/row.fps*1000):'',
   positive(row.width) && positive(row.height)?row.width+' × '+row.height:'',positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ');
-const failedOf=row=>rows(row.checks,24).filter(c=>['failed','invalid'].includes(c?.status)).map(c=>plain(c.reason,300) || text('checkFailed',{name:plain(c.name)}));
+const failedChecks=row=>rows(row.checks,24).filter(c=>['failed','invalid'].includes(c?.status)).map(c=>({code:plain(c.name),status:'failed',text:plain(c.reason,300) || text('checkFailed',{name:plain(c.name)})}));
+const failedOf=row=>failedChecks(row).map(c=>c.text);
+// What was found: the list of the component, or for one without a list the checks that failed. `media` is a player, or one
+// that is still on its way. Its clock is the clock of the file.
+function told(host,row,{media,draft,most,label}={}) {
+  const list=conclusions(row,failedChecks(row)), wrong=list?[]:failedOf(row), byFrame=positive(row.fps) && positive(row.frames);
+  if (list) mountFindings(host,list,{draft,ref:row.ref,most,label,named:whose(row),timed:!byFrame,jump:media && ['audio','video'].includes(kindOf(row)) && (async (first,last,at)=>{
+    const player=await media;
+    if (player?.isConnected) player.currentTime=byFrame?at/row.fps:at/1000;
+  })});
+  if (wrong.length) { const lines=el('ul','hl-problems'); wrong.forEach(w=>lines.append(el('li','',w))); host.append(lines); }
+}
 
 // ---- state: waiting with a place in line, running with its stage, stopped with the reason ----------------------------
 
@@ -291,7 +301,7 @@ function entry(row) {
   line.append(caption,el('span','hl-id',positive(row.durationMs)?lasts(row.durationMs):''));
   parts.push(el('span','hl-sub',[date(row.updated),positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(statusText('partial'),'warn'));
-  if (failedOf(row).length) parts.push(badge(text('file.flagged'),'warn'));
+  if (failedOf(row).length || rows(row.findings,64).some(f=>f?.status==='failed')) parts.push(badge(text('file.flagged'),'warn'));
   return parts;
 }
 
@@ -324,11 +334,9 @@ function show(pane,row,shell,{signal,editAllowed,choose}) {
   head.append(summary,actions);
   pane.append(head,error);
   if (pinned?.ref===row.ref) pane.append(note(text('pinned')));
-  const wrong=failedOf(row);
-  if (wrong.length) { const list=el('ul','hl-problems'); wrong.forEach(w=>list.append(el('li','',w))); pane.append(list); }
-  const media=el('section','hl-media');
-  pane.append(media);
-  viewer(media,row,ctx);
+  const media=el('section','hl-media'), notes=el('div');
+  pane.append(notes,media);
+  told(notes,row,{media:viewer(media,row,ctx),draft});
   pane.append(fileActions(row,ctx));
   if (module?.timeline!==false) mountPlace(pane,row,ctx);
   const records=el('div','hl-tools');
@@ -340,12 +348,15 @@ function showPair(pane,a,b,ctx) {
   const pair=el('div','hl-pair-files'), players=[];
   for (const [role,row] of [['A',a],['B',b]]) {
     const side=el('section','hl-media'), stage=el('div');
+    let ready=()=>{};
     const use=button(text('useTake',{role,name:titleOf(row)}),()=>ctx.choose(row.ref));
     use.dataset.choice=role;
     side.append(el('strong','',role+' · '+titleOf(row)),note([sizeOf(row),date(row.updated)].filter(Boolean).join(' · ')),stage,use);
+    if (conclusions(row)) told(side,row,{media:new Promise(done=>{ ready=done; }),most:3});
     pair.append(side);
     // One sound at a time, and B goes on where A was: that is how two takes are told apart by ear.
     viewer(stage,row,ctx).then(media=>{
+      ready(media);
       if (!media) return;
       players.push(media);
       media.addEventListener('play',()=>{ for (const other of players) if (other!==media && !other.paused) { other.pause(); if (other.currentTime<media.duration) media.currentTime=other.currentTime; } });
@@ -358,8 +369,7 @@ function showPair(pane,a,b,ctx) {
 export function showReceipt(pane,r,shell) {
   const module=shell.moduleOf(r.profile), {signal,sessionId,current,query,draft}=shell;
   if (r.state!=='done') pane.append(stateBox(r,{draft,tool:module?.statusTool}));
-  const wrong=r.state==='failed'?[]:failedOf(r);
-  if (wrong.length) { const list=el('ul','hl-problems'); wrong.forEach(w=>list.append(el('li','',w))); pane.append(list); }
+  if (r.state!=='failed') told(pane,r);
   const files=rows(r.artifacts,128).filter(a=>refRun(a?.ref)===r.run && digest(a.sha256) && ['done','partial'].includes(r.state)).map(a=>({...a,run:r.run,state:r.state,profile:r.profile,updated:r.updated,
     ...(a.role==='master' && !a.startMs?{timeline:r.timeline}:{})}));
   if (!files.length) return;

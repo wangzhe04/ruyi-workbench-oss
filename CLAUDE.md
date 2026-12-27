@@ -24,7 +24,7 @@
 - 线程五态:有卡片走 `stewardThreadStateFromCard`,只有会话头走 `stewardThreadStateFromHead`(06i),不要手拼证据键。
   改判据要两边同改:06i `STEWARD_THREAD_STATE_RULES` 与 `public/js/mission-state.js` 的 `RULES` 是同 id、同顺序的判定表,
   `unit/thread-state-differential.test.js` 在整张证据网格上逐格比对两边输出。
-- 按 agent CLI(Claude Code / Kimi Code)分叉的知识只住三张表:`01f` `AGENT_CLI_TYPES`(标签、路径、装机候选、起进程、MCP 清单同步)、
+- 按 agent CLI(Claude Code;Kimi Code 自 3.4 起停用 `retired`:认得、画得出、不启动、不提供)分叉的知识只住三张表:`01f` `AGENT_CLI_TYPES`(标签、路径、装机候选、起进程、MCP 清单同步)、
   `05` `AGENT_CLI_ADAPTERS`(回合骨架与模型清单、原生压缩、上下文探测等能力)、前端 `public/js/agent-cli-registry.js`。
   归一一律 `normalizeAgentCliType`,不要再写 `x === 'kimi' ? 'kimi' : 'claude'`(`unit/agent-cli-registry*.test.js` 会红)。
 - 按服务商线协议(`provider.apiStyle`:chat / responses / anthropic)分叉的知识只住两张表:`04i` `PROVIDER_WIRE_PROTOCOLS`(端点、请求头、
@@ -32,6 +32,8 @@
   Anthropic Messages 的编解码纯函数住 `04i-provider-anthropic.js`(假端点 `dev-harness/lib/fake-anthropic-provider.js`)。调用点一律
   `providerWireProtocol(provider).xxx`,归一用 `normalizeProviderApiStyle`,不要再写 `apiStyle === 'responses' ? …`
   (`unit/provider-wire-protocols.test.js` 会红);流式事件语法有整套特征语料锁(`unit/provider-wire-stream.test.js`)。
+- 一家服务怎么连(照写地址、网址参数、密钥放哪、请求头合并、哪些值算密码、config.json 里怎么存)只问 `01w` `ProviderConnection`。
+  拼地址的函数收整个服务商对象,别只递 `provider.baseUrl`(`unit/provider-request-differential.test.js` 会红);带密钥的请求走 04h `providerFetch`。
 - 新增 exec 档内建工具:决定进不进不可逆账(02f `IRREVERSIBLE_NATIVE_KIND`),否则 `unit/tool-metadata-consistency.test.js` 会红。
 - 新模块默认挂在依赖环外:需要调用后加载的模块时走 `*Hooks` 延迟绑定(先例 06j / 13t)。
   强连通分量的规模有上限(`module-dependency-graph.static.e2e.js`)。

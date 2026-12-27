@@ -405,7 +405,9 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     try {
       const result = await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
-      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
+      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}),
+        // 只看不改的命令不排队(06g),可能正挨着别人的 git 提交在跑:不让它为了刷新索引去占 git 的锁。
+        ...(CommandLooks.looks(command) ? { env: CommandLooks.environment(process.env) } : {}) });
       // 「程序 | Select-Object -First N」:拿够 N 行后 PowerShell 会停掉前面的程序,退出码成了 4294967295。光报这个数字,模型只当脚本坏了。
       if (opts && opts.shape && result.code === 4294967295 && !result.timedOut && !result.interrupted && stopsEarly(command)) {
         result.error = '前面的程序多半是被 Select-Object -First 提前停掉的(拿够行数就停),不是它自己报错;它可能没有跑完';

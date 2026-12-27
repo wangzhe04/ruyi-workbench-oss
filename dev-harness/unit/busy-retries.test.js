@@ -14,7 +14,7 @@ const busy = brief => Object.assign(new Error('busy'), { code: 'resource_busy', 
 
 test('a file that another call holds for a moment is asked for again, within a bound', async () => {
   let calls = 0, until = 3;
-  const { run, clock } = load('06g-resource-leases.js', ['BRIEF_LEASE_WAIT_MS', 'BRIEF_LEASE_POLL_MS', 'BRIEF_LEASE_QUIET_MS', 'BRIEF_LEASE_WAIT_MAX_MS', 'refusedLeases'], 'acquireBriefLease', { process: { env: {} }, Number, Math, Map, noteRefusedLease() {}, resourceBlockers: () => [], acquireResourceLease: async () => { if (++calls < until) throw busy(true); return 'token'; } });
+  const { run, clock } = load('06g-resource-leases.js', ['BRIEF_LEASE_WAIT_MS', 'BRIEF_LEASE_POLL_MS', 'BRIEF_LEASE_QUIET_MS', 'BRIEF_LEASE_WAIT_MAX_MS', 'refusedLeases'], 'acquireBriefLease', { process: { env: {} }, Number, Math, Map, noteRefusedLease() {}, longestHolder: (blockers, shown) => shown, resourceBlockers: () => [], acquireResourceLease: async () => { if (++calls < until) throw busy(true); return 'token'; } });
   assert.equal(await run('g', []), 'token'); assert.equal(calls, 3);
   calls = 0; until = Infinity; clock.now = 0;
   await assert.rejects(run('g', []), { code: 'resource_busy' });
@@ -24,7 +24,7 @@ test('a file that another call holds for a moment is asked for again, within a b
 test('a lease for a whole task and any other failure are reported at once', async () => {
   for (const error of [busy(false), Object.assign(new Error('x'), { name: 'AbortError' })]) {
     let calls = 0;
-    const { run } = load('06g-resource-leases.js', ['BRIEF_LEASE_WAIT_MS', 'BRIEF_LEASE_POLL_MS', 'BRIEF_LEASE_QUIET_MS', 'BRIEF_LEASE_WAIT_MAX_MS', 'refusedLeases'], 'acquireBriefLease', { process: { env: {} }, Number, Math, Map, noteRefusedLease() {}, resourceBlockers: () => [], acquireResourceLease: async () => { calls++; throw error; } });
+    const { run } = load('06g-resource-leases.js', ['BRIEF_LEASE_WAIT_MS', 'BRIEF_LEASE_POLL_MS', 'BRIEF_LEASE_QUIET_MS', 'BRIEF_LEASE_WAIT_MAX_MS', 'refusedLeases'], 'acquireBriefLease', { process: { env: {} }, Number, Math, Map, noteRefusedLease() {}, longestHolder: (blockers, shown) => shown, resourceBlockers: () => [], acquireResourceLease: async () => { calls++; throw error; } });
     await assert.rejects(run('g', []), thrown => thrown === error); assert.equal(calls, 1);
   }
 });

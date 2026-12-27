@@ -30,7 +30,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '081821802cc1b0ed8dc775909e6a4a2e1c687c36f0fb96fb5e3a2f3b6e109d47',
+    'native-file-read.py': 'a04da56468df00c7dbd99c1f4f66912052ead49287a1781b50bfb7771d57a02c',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -308,7 +308,7 @@ const MediaImageHost = (() => {
     const provider = activeOpenAiProvider(config);
     if (!provider || provider.vision !== true) fail('vision_required');
     const wire = providerWireProtocol(provider);
-    return MediaImageService.recipientHash(wire.completionUrl(provider.baseUrl), wire.requestHeaders(provider, { model: provider.model }));
+    return MediaImageService.recipientHash(wire.completionUrl(provider), wire.requestHeaders(provider, { model: provider.model }));
   }
   async function prepare(input, signal) {
     tracePhase('host.prepare.begin');
@@ -464,8 +464,8 @@ const MediaImageHost = (() => {
   // past: the message stands in the thread already. Its picture is not sent again, so nothing about it is checked: one that was
   // refused, or whose reference ran out, would otherwise refuse every later turn of the thread.
   function attachmentPrompt(file, past = false) {
-    const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) return null;
-    if (!(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
+    const covered = past && Boolean(file?.protectedImage), policy = PrivacyGateway.captureMediaPolicy(); if (!policy && !covered) return null;   // it was covered then: its name stays withheld when protection is off
+    if (!covered && !(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
     if (past) return '- protected.png: image of an earlier message, not attached here; original filename, path and OCR text withheld.';
     service.referenceFor(file);
     return '- protected.png: locally processed image attached below; original filename, path and OCR text withheld.';
@@ -508,7 +508,7 @@ const MediaImageHost = (() => {
       send(res, apiFailure(code, {}, code, error?.statusCode || 409)); return true;
     } finally { req.removeListener('aborted', abort); res.removeListener('close', closed); }
   }
-  PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
+  PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { FileVisualIo.forgetTexts(); void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
   // A reference in an old message while protection is off: it was made while it was on, and nobody can load it.
   const leftBehind = url => !PrivacyGateway.active() && MediaImageService.referenceId(url) !== null;

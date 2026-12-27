@@ -159,7 +159,7 @@ function watchHeadFixture(api, refreshRows) {
   const notices = [], store = new Map();
   nodes.promptInput = { value: '', dispatchEvent() {} };
   const ctx = {
-    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
+    elementById: (page, id) => page.getElementById(id) || null, createQuickSwitchChips: () => ({ setSession() {} }), createModelLine: () => ({ paint() {}, sent() {} }), chatProviders: () => [], doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
     localStorage: { removeItem: key => store.delete(key) }, Event, rerenderAllQuickSwitchChips() {}, stewardBandKey: () => '', toast: key => notices.push(key), apiErrText: value => value };
   const factory = vm.runInNewContext(source.slice(source.indexOf('export function createThreadHead')).replace('export ', '') + '\ncreateThreadHead', ctx);
   const head = factory({ api, refreshRows, state, missionRowOf: id => rows[id] });

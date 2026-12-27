@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离（见 lib 
 // DeepSeek 的 https://api.deepseek.com/anthropic)。假网关是 lib/fake-anthropic-provider.js(models:null = 不提供模型清单)。
 //   A1 不另设协议预设:「自定义」卡粘 https://api.deepseek.com/anthropic,协议即自动是 Anthropic;
 //   A2 Anthropic 卡片:协议下拉在 Base URL 正下方(不在折叠组里)、提示与占位符按协议;「思考」是唯一的思考开关
-//      (通用「推理链」隐藏),语音转写两项隐藏,认证方式收在「连接细节」里,拒答改派在非官方地址上不显示;
+//      (通用「推理链」隐藏),语音转写两项隐藏,认证方式是「密钥放在哪」那一行,拒答改派在非官方地址上不显示;
 //   A3 在一张 OpenAI 兼容卡上粘 …/anthropic/v1/messages:协议自动切到 Anthropic 并提示;失焦后剥掉端点后缀;
 //   A4 用户手动选过协议后,再改地址不再被自动切换;
 //   A5 「测试连接」:网关没有模型清单 → 用填好的模型发一次试探,状态行说「连接成功 + 不提供模型清单」,不再报「端点地址可能不对」;
@@ -72,7 +72,7 @@ const { ok } = t;
         thinkingShown: shown(card.querySelector('.prov-anthropic-thinking select')),
         reasonShown: shown(card.querySelector('.prov-cap .prov-reason')),
         asrShown: shown(card.querySelector('.prov-asr-protocol')), audioShown: shown(card.querySelector('.prov-audio-base')),
-        authInDetails: !!card.querySelector('.prov-anthropic-more .prov-anthropic-auth select'),
+        authRow: card.querySelector('[data-conn=place] .prov-conn-value')?.textContent, moreShown: shown(card.querySelector('.prov-anthropic-more')),
         fallbacksShown: shown(card.querySelector('.prov-anthropic-fallbacks')),
       };
     })()`);
@@ -80,7 +80,8 @@ const { ok } = t;
     ok(/\/anthropic/.test(a2.hint) && /anthropic/i.test(a2.placeholder) && !/^\[provider\./.test(a2.hint), `A2 提示与占位符按 Anthropic 写(${JSON.stringify([a2.hint.slice(0, 40), a2.placeholder])})`);
     ok(a2.anthShown && !a2.anthInCap && a2.thinkingShown && !a2.reasonShown, `A2 「思考」在主区且是唯一的思考开关(${JSON.stringify([a2.anthShown, a2.anthInCap, a2.thinkingShown, a2.reasonShown])})`);
     ok(!a2.asrShown && !a2.audioShown, 'A2 语音转写两项在 Anthropic 卡片上隐藏');
-    ok(a2.authInDetails && !a2.fallbacksShown, `A2 认证方式收进「连接细节」;非官方地址不显示拒答改派(${JSON.stringify([a2.authInDetails, a2.fallbacksShown])})`);
+    // 3.4:认证方式并进「密钥放在哪」那一行(所有协议同一行,平常一行字);「连接细节」里只剩官方地址才有的拒答改派。
+    ok(a2.authRow === '自动' && !a2.moreShown && !a2.fallbacksShown, `A2 认证方式是「密钥放在哪」一行;非官方地址不显示拒答改派(${JSON.stringify([a2.authRow, a2.moreShown, a2.fallbacksShown])})`);
 
     // ── A3 / A4 在 OpenAI 兼容卡上粘地址 ──
     const gwUrl = gw.url + '/anthropic';

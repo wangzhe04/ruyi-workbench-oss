@@ -66,7 +66,8 @@ const EVIL_MD = [
         }).observe(document, { attributes: true, subtree: true });
       })();` });
     await fx.cdp.send('Page.reload', { ignoreCache: true });
-    ok(Boolean(await fx.waitForEval(READY)), 'C1 重载后首屏就绪(CSP 去掉 unsafe-inline 后应用照常起来)');
+    // The page of before the reload is ready too, and answers until the new one stands: only the new one has __w2.
+    ok(Boolean(await fx.waitForEval('Boolean(window.__w2) && (' + READY + ')')), 'C1 重载后首屏就绪(CSP 去掉 unsafe-inline 后应用照常起来)');
     const probe = await fx.evaluate(`JSON.stringify(window.__w2)`).then(JSON.parse);
     ok(probe.violations.length === 0 && logSecurity.length === 0, `C2 零 CSP 违规(securitypolicyviolation ${JSON.stringify(probe.violations)} / 日志 ${JSON.stringify(logSecurity)})`);
     for (const attr of ['data-theme', 'data-ui-mode', 'data-density', 'data-shell-mode']) {

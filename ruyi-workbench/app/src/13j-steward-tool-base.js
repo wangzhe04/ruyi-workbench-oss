@@ -178,7 +178,9 @@ function stewardAppendDecision(row) {
     mayAct: String((row && row.mayAct) || ''),
     undoRef: (row && row.undoRef) || null,
     basis: (row && row.basis && typeof row.basis === 'object') ? row.basis : {},
+    pressed: (row && row.pressed) || false,   // 用户亲手按的(true,'page' = 不经管家的按钮):「管家做了什么」里不算它(13h1)。没有这一格的行是旧版本写的
   };
+  ActivityHooks.stewardDid(record);
   stewardDecisionChain = stewardDecisionChain.catch(() => {}).then(() => stewardDecisionJournal().withOperation(async operation => {
     const journal = stewardDecisionJournal(), file = stewardDecisionsPath();
     await journal.preflight(operation);
@@ -242,7 +244,7 @@ async function stewardReadDecisionsText() {
 }
 
 
-// { limit, sessionId, since } -> { ok, rows, total, limit }
+// { limit, sessionId, since, all } -> { ok, rows, total, limit, cut }(all:尾窗里有多少给多少,供 13h1 拼「你不在的时候」;cut:更早的行不在尾窗里)
 //   · rows 按时间【倒序】(最近的在最前),这是行动流水页的自然阅读序;
 //   · since 认 ISO 时间串(比 seq 稳:seq 是 per-process 计数器,重启即从 1 重来),给了就只回
 //     `at > since` 的行;非法值当没给(不是报错 —— 只读面对坏参数一律降级为「不过滤」);
@@ -250,7 +252,7 @@ async function stewardReadDecisionsText() {
 async function stewardDecisionsRead(opts) {
   const o = (opts && typeof opts === 'object') ? opts : {};
   const rawLimit = Number(o.limit);
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+  const limit = o.all === true ? Infinity : Number.isFinite(rawLimit) && rawLimit > 0
     ? Math.min(STEWARD_DECISIONS_LIMIT_MAX, Math.max(1, Math.round(rawLimit)))
     : STEWARD_DECISIONS_LIMIT_DEFAULT;
   const sessionId = safeSessionId(String(o.sessionId || ''));
@@ -278,10 +280,44 @@ async function stewardDecisionsRead(opts) {
       undoRef: (row.undoRef && typeof row.undoRef === 'object') ? row.undoRef : null,
       basis: (row.basis && typeof row.basis === 'object') ? stewardMaskDecisionArgs(row.basis) : {},
       ...(row.cost != null ? { cost: Number(row.cost) || 0 } : {}),
+      ...(row.pressed !== undefined ? { pressed: row.pressed } : {}),
     });
   }
   matched.reverse();
-  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit };
+  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}) };
+}
+
+// 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
+// 加上替线程做的小核对(steward-check 记在线程名下)。每日上限、用量工具、页面上那一行都用这一条。
+const stewardOwnUsage = row => row.sessionId === STEWARD_SESSION_ID || (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check'));
+
+// ── 170-5:有人设了每天的花费上限,花到了就停 —— 几点停的、为什么停,记进行动流水 ──────────────
+// 修前只有一条给程序看的日志,第二天早上没人知道夜里几点停的。which:'steward' 管家自己的上限(13p),'threads' 全部线程的(13n)。
+// full = { cost, currency, limit, waiting },没到上限传 null。同一天同一个上限只记一笔;重启以后先看流水里有没有,不重记。
+// 又能接着做时再记一笔(停着的时候重启过就没有这一笔:停的那一笔还在)。回几点停下的(ISO),没停回 ''。
+const STEWARD_COST_STOPS = Object.freeze({ steward: ['steward_cost_stopped', 'steward_cost_over'], threads: ['threads_cost_stopped', 'threads_cost_over'] });
+const stewardCostStops = new Map();
+async function stewardNoteCostStop(which, full) {
+  const [stoppedTool, overTool] = STEWARD_COST_STOPS[which], day = usageDayKey(Date.now()), known = stewardCostStops.get(which);
+  const write = (tool, args, reason) => stewardAppendDecision({ tool, args, mayAct: 'propose', basis: { auto: true, origin: 'day-cost', reason } });
+  if (!full) {
+    if (!known) return '';
+    stewardCostStops.delete(which); await known.found;
+    write(overTool, { since: known.at }, '没有到上限了,接着做');
+    return '';
+  }
+  if (known && known.day === day && known.limit === full.limit) { await known.found; return known.at; }
+  const stop = { day, limit: full.limit, at: nowIso() };
+  stewardCostStops.set(which, stop);
+  stop.found = (async () => {
+    const rows = known ? [] : (await stewardDecisionsRead({ limit: STEWARD_DECISIONS_LIMIT_MAX }).catch(() => ({ rows: [] }))).rows;
+    const last = rows.find(row => row.tool === stoppedTool || row.tool === overTool);
+    if (last && last.tool === stoppedTool && usageDayKey(Date.parse(last.at)) === day && Number(last.args.limit) === full.limit) { stop.at = last.at; return; }
+    const spent = [full.cost, full.currency].filter(part => part !== '' && part != null).join(' ');
+    write(stoppedTool, { spent, limit: full.limit, waiting: full.waiting }, `今天花了 ${spent},到了上限 ${full.limit}`);
+  })();
+  await stop.found;
+  return stop.at;
 }
 
 // **住在 13j 不住在 06i**:实测 manifest 里 06i@18 排在 06d@19 【之前】—— 06i 引用 06d 的
@@ -314,7 +350,7 @@ function stewardMemoryScopeMatches(entry, scope) {
   const own = stewardNormalizeMemoryScope(entry && entry.scope);
   if (!own) return true;
   const want = stewardNormalizeMemoryScope(scope);
-  return !want ? true : own === want;
+  return !want ? true : sameMemoryProject(own.slice(STEWARD_SCOPE_PROJECT_PREFIX.length), want.slice(STEWARD_SCOPE_PROJECT_PREFIX.length));
 }
 // **住在 06i 不住在 13o**:拼接序是 06i -> 13f -> 13j -> 13k -> 13l -> 13g -> 13m -> 13o,
 // 13g 的面板行也要用它 —— 放 13o 就成了 13g 引用它后面的符号(前向边),steward-runner.static ②
@@ -327,12 +363,10 @@ function stewardMemoryScopeLabel(scope, config) {
   if (!normalized) return '';
   const rows = [...(Array.isArray(config && config.workspaces) ? config.workspaces : []),
     ...(Array.isArray(config && config.recentWorkspaces) ? config.recentWorkspaces : [])];
-  for (const row of rows) {
-    const cwd = typeof row === 'string' ? row : String((row && row.cwd) || '');
-    if (cwd && stewardMemoryScopeOf(cwd) === normalized) {
-      return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
-    }
-  }
+  // 常用文件夹那张表的字段叫 path(修前找的是 cwd,永远对不上,屏上只剩 8 位编号)。先找记下它的那个文件夹,再找同一个项目的别的文件夹。
+  const folders = rows.map(row => (typeof row === 'string' ? row : String((row && (row.path || row.cwd)) || ''))).filter(Boolean);
+  const cwd = folders.find(folder => stewardMemoryScopeOf(folder) === normalized) || folders.find(folder => stewardMemoryScopeMatches({ scope: normalized }, stewardMemoryScopeOf(folder)));
+  if (cwd) return `,只在「${stewardSanitizeText(cwd.split(/[\\/]/).filter(Boolean).pop() || cwd)}」里成立`;
   return `,只在某个项目里成立(${normalized.slice('project:'.length, 'project:'.length + 8)})`;
 }
 
@@ -456,6 +490,14 @@ function stewardMutateMemory(mutator) {
   stewardMemoryChain = next.catch(() => {});
   return next;
 }
+
+// 3.4: the notes of a project are deleted, and with them what the steward kept about it.
+MemoryFolderHooks.forgetStewardProject = belongs => stewardMutateMemory(store => {
+  const kept = store.entries.filter(entry => { const scope = stewardNormalizeMemoryScope(entry.scope); return !scope || !belongs(scope.slice(STEWARD_SCOPE_PROJECT_PREFIX.length)); });
+  const count = store.entries.length - kept.length;
+  store.entries = kept;
+  return { persist: count > 0, result: count };
+});
 
 // ── 深读预算:不限调用次数，累计字符 ≤ stewardReadBudgetChars ─────────────────────────
 // 桶键与 105a observation_recall 同款:会话 id + 回合键(10 providerTurnQuotaKey:优先 turnSeq,回合内稳定、
@@ -780,7 +822,7 @@ async function stewardContinueAttachments(raw) {
     // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
     const words = textLike && stat.size <= 256 * 1024 ? attachmentWords({ textPreview: decodeTextFileBytes(await fsp.readFile(real), true) }, 12000) : media ? attachmentWords(item, 4000) : {};
     attachments.push({ id, name, path: real, size: stat.size, textPreview: '', ...words,
-      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
+      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image', ...pictureWords(item) } : {}),
       ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
   }
   return { ok: true, attachments };
@@ -869,9 +911,9 @@ async function stewardUserAskedWatch(ctx, watch, title, otherTitles = []) {
   }));
 }
 
-// 其它任务的名字:用户那句话同样说得通另一条时,看管就不直接切。读不到清单按「说不准」办。
+// 其它任务的名字:用户那句话同样说得通另一条时,看管就不直接切。读不到清单按「说不准」办。屏幕上看到的名字(起好的短名)和原来的标题都算:他念的是看到的那个。
 async function stewardOtherThreadTitles(sessionId) {
-  return (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => String(meta.title || ''));
+  return (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => `${sessionDisplayTitle(meta)} ${meta.title || ''}`);
 }
 
 // 用户在线程里时,交给管家的线程照管(2026-12-22 用户拍板,改掉 121-K3 的「坐着就不动手」):他随时可以插话或停止。

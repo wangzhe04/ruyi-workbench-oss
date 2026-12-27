@@ -1,0 +1,209 @@
+{
+ "d0526ece28974acaabcc9ebb12226f6f": [],
+ "8699ea19e8dcb11a8d6d9aea4fbff016": [],
+ "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee": [
+  {
+   "code": "preview_unavailable",
+   "group": "files",
+   "status": "inconclusive",
+   "text": "The picture program failed. Make the preview again with kimodo_review.",
+   "of": 6,
+   "args": {
+    "take": 2
+   }
+  }
+ ],
+ "95900fadd1ba41bb999f40afe1aeb90f": [],
+ "32170a47cb7d61148538c0cc5462f682": [],
+ "09152e8a8c0c474888a7a966fd2cb7ee": [],
+ "0000000000000000000000000000012d": [
+  {
+   "code": "analysis_limits",
+   "group": "numbers",
+   "status": "inconclusive",
+   "text": "Analysis limits could not be decided: something could not be measured.",
+   "source": 0
+  },
+  {
+   "code": "max_contact_drift_metres",
+   "group": "numbers",
+   "status": "inconclusive",
+   "text": "Max contact drift could not be measured, and the limit is 0.02.",
+   "source": 0
+  }
+ ],
+ "85ec4ed3bfaf4ad1b703333150341a36": [
+  {
+   "code": "scene_constraints",
+   "group": "space",
+   "status": "inconclusive",
+   "text": "Scene constraints could not be decided: something could not be measured.",
+   "source": 0
+  },
+  {
+   "code": "scene_contact",
+   "group": "space",
+   "status": "inconclusive",
+   "text": "Right hand should stay on its place (scene 1): this could not be measured in all frames.",
+   "source": 0,
+   "args": {
+    "part": "right-hand"
+   }
+  }
+ ],
+ "c6b9730045f15f3dad4bb5b1459c4fd7": [
+  {
+   "code": "space_constraints",
+   "group": "space",
+   "status": "failed",
+   "text": "The motion breaks a rule of space in the request.",
+   "source": 0
+  },
+  {
+   "code": "space_avoid",
+   "group": "space",
+   "status": "failed",
+   "text": "Pelvis should stay out of its box (space 1): 0.011 m off at frame 20.",
+   "source": 0,
+   "frames": [
+    20,
+    21
+   ],
+   "at": 20,
+   "value": 0.01099999999999989,
+   "limit": 0.0,
+   "unit": "m",
+   "args": {
+    "part": "pelvis"
+   }
+  }
+ ],
+ "610a29f46beb45f5aeb29856e4270d12": [],
+ "96ce5755002e44b4a74443625003e409": [
+  {
+   "code": "audition_constraints",
+   "group": "takes",
+   "status": "inconclusive",
+   "text": "Audition constraints could not be decided: something could not be measured."
+  },
+  {
+   "code": "forward_min_fraction",
+   "group": "numbers",
+   "status": "inconclusive",
+   "text": "Forward min fraction could not be measured, and the limit is 0.",
+   "source": 0,
+   "args": {
+    "take": 1
+   }
+  }
+ ],
+ "f3fdde3cc36c41dd9a88d3c58f649612": [],
+ "3e4a96829a9647fba222dbe7449ad912": [],
+ "284b1ea7daad4321aa623a998851fecb": [
+  {
+   "code": "scene_constraints",
+   "group": "space",
+   "status": "failed",
+   "text": "The motion breaks a rule of scene in the request.",
+   "of": 1
+  },
+  {
+   "code": "scene_contact",
+   "group": "space",
+   "status": "failed",
+   "text": "Right hand should stay on its place (scene 1): 11.010 m off at frame 23.",
+   "of": 1,
+   "frames": [
+    23,
+    27
+   ],
+   "at": 23,
+   "value": 11.009701473571983,
+   "limit": 0.003,
+   "unit": "m",
+   "args": {
+    "part": "right-hand"
+   }
+  },
+  {
+   "code": "scene_avoid",
+   "group": "space",
+   "status": "failed",
+   "text": "Pelvis should stay out of its box (scene 2): 0.978 m off at frame 10.",
+   "of": 1,
+   "frames": [
+    0,
+    59
+   ],
+   "at": 10,
+   "value": 0.9777598418295383,
+   "limit": 0.005,
+   "unit": "m",
+   "args": {
+    "part": "pelvis"
+   }
+  }
+ ],
+ "1a785dc6dcc4ec89cc4e7741992a93e0": [
+  {
+   "code": "seam_sliding",
+   "group": "joins",
+   "status": "inconclusive",
+   "text": "Contact labels depend on velocity. Verify the target rig and ground.",
+   "of": 2
+  }
+ ],
+ "e03f366f7ff6475ea8b7322586febac5": [
+  {
+   "code": "time_map_guard",
+   "group": "timing",
+   "status": "failed",
+   "text": "The new timing was not used: it made max penetration worse.",
+   "of": 1
+  }
+ ],
+ "2d052ca0eec7ab75cf202cb232932ca1": [],
+ "ba8dd9d4c76a3e472a628464f7fe5186": [
+  {
+   "code": "not_everything",
+   "group": "list",
+   "status": "inconclusive",
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer."
+  }
+ ],
+ "23e9e172eef0d000cad82e778545bbb9": [
+  {
+   "code": "not_everything",
+   "group": "list",
+   "status": "inconclusive",
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer."
+  }
+ ],
+ "3f62f0f39202dc0ab576ccdb253611b3": [
+  {
+   "code": "not_everything",
+   "group": "list",
+   "status": "inconclusive",
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer, frames checked of the answer, max root step of the answer and 7 more parts."
+  }
+ ],
+ "f2ec1752ff30ca2811e8df6900dcd815": [
+  {
+   "code": "not_everything",
+   "group": "list",
+   "status": "inconclusive",
+   "text": "This list is not everything: nobody can tell how much is missing from the bytes of the answer, frames checked of the answer, max root step of the answer and 7 more parts."
+  }
+ ],
+ "8b359e9b52fd4714b96e46bd2163d10d": [],
+ "00000000000000000000000000000004": [],
+ "89302b3eb4c9476b8e19f96a7246aade": [
+  {
+   "code": "ue_asset_reload",
+   "group": "files",
+   "status": "inconclusive",
+   "text": "Nobody has opened the asset in Unreal to check it.",
+   "of": 3
+  }
+ ]
+}

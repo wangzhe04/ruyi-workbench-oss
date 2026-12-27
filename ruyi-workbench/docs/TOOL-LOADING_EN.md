@@ -32,7 +32,7 @@ While the conversation is short, an opened tool joins the tool list at once. Lat
 |---|---|
 | Self-configured model service (Chat, Responses, and Anthropic protocols) | Directory plus `tool_open`, `tool_call` |
 | Sub-agents and workflow nodes | Use the directory when assigned tools exceed 24; otherwise include all directly |
-| Claude Code, Kimi Code | At the start of each turn, give the CLI a set of tools; find the rest with `tool_search`; invoke them with `tool_invoke_read`, `tool_invoke_edit`, `tool_invoke_exec` according to permission level |
+| Claude Code | At the start of each turn, give the CLI a set of tools; find the rest with `tool_search`; invoke them with `tool_invoke_read`, `tool_invoke_edit`, `tool_invoke_exec` according to permission level |
 
 Old sessions that already contain calls such as `tool_search` and `tool_load` continue to work.
 

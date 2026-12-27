@@ -2,7 +2,7 @@
 
 // EC-D 第61波：成本/用量看板领域（缓存、范围筛选、聚合与 SVG 图表）。
 import { api } from './net.js';
-import { $, el, fmtTokens, toast } from './util.js';
+import { $, el, fmtMoney, fmtTokens, toast } from './util.js';
 import { getLocale, t } from './i18n.js';
 
 export function createUsageDashboardDomain({
@@ -18,19 +18,11 @@ export function createUsageDashboardDomain({
    costTrusted=false）只显 token 消耗 + 来源，不伪造金额。
    ============================================================ */
 const usageState = { loaded: false, range: 'month', data: null };
-// 币种符号 + 排序权重（¥ 在前，与需求示例「¥1.80 · $0.42」一致）。未知币种回退为「CODE 」前缀。
-const CURRENCY_SYMBOL = { CNY: '¥', USD: '$', EUR: '€', GBP: '£', JPY: 'JP¥', HKD: 'HK$', TWD: 'NT$', KRW: '₩' };
+// 币种排序权重（¥ 在前，与需求示例「¥1.80 · $0.42」一致）。符号与金额写法在 util.js fmtMoney。
 const CURRENCY_ORDER = { CNY: 0, USD: 1, EUR: 2, GBP: 3, JPY: 4 };
 // 数值小工具：整数千分位、金额（round 到合理精度，避免 0.30000004）、SVG 坐标两位小数。
 function fmtInt(n) { return (Number(n) || 0).toLocaleString(getLocale()); }
 function round2(x) { return Math.round((Number(x) || 0) * 100) / 100; }
-function fmtMoney(amount, currency) {
-  const n = Number(amount) || 0;
-  const sym = CURRENCY_SYMBOL[currency] || (currency ? currency + ' ' : '');
-  // <1 的小额保留至多 4 位有效小数（如 $0.0032），其余 2 位；toLocaleString 负责千分位与裁尾零。
-  const maxFrac = (n !== 0 && Math.abs(n) < 1) ? 4 : 2;
-  return sym + n.toLocaleString(getLocale(), { minimumFractionDigits: 2, maximumFractionDigits: maxFrac });
-}
 // costsByCurrency({USD:0.42,CNY:1.8}) → 「约 ¥1.80 · 约 $0.42」。空/全 0 → ''。prefix 用于「约 」前缀。
 function fmtCostsByCurrency(costs, prefix) {
   const entries = Object.entries(costs || {}).filter(([, v]) => Number(v) > 0);

@@ -417,7 +417,7 @@ const MemorySemanticRecall = (() => {
             },
           });
           const d = request.read();
-          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))===true),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
+          const kept=lexical.filter(row=>row.shared>0&&d.weakAccepted.get(fields.get(host.key(row.entry)))!==false),lexicalKeys=new Set(kept.map(row=>host.key(row.entry))),bestByKey=new Map();
           for(let n=0;n<d.semanticAccepted.length;n++){
             if(d.semanticAccepted[n]!==true)continue;
             const field=request.fieldAt(n);
@@ -547,7 +547,7 @@ const MemorySemanticRecall = (() => {
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
           const added=[...bestByKey.values()].sort((a,b)=>b.semanticScore-a.semanticScore||host.key(a.entry).localeCompare(host.key(b.entry)));const addedKeys=new Set(added.map(row=>host.key(row.entry))),rows=[...kept,...added,...lexical.filter(row=>!row.shared&&!addedKeys.has(host.key(row.entry)))].slice(0,limit);
-          await context.check?.('finish');request.read();return result(rows,decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:true,complete:decision.complete}});
+          await context.check?.('finish');request.read();return result(rows,!['ready','partial'].includes(scored.status)?scored.status:decision.complete?'ready':'partial',{modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,semanticOnlyMatches:rows.filter(row=>row.semanticOnly).length,coverage:{...coverage,encodedFragments:scored.coverage?.cached||0,admissionEvaluated:known,complete:known&&decision.complete}});
         }finally{request.dispose();}
       }
     }
@@ -591,7 +591,7 @@ const memoryHeaderPrewarm = (() => {
     const cwd = session?.cwd;
     if (!cwd || typeof cwd !== 'string' || session.memoriesExplicit === true || session.kind === 'steward'
         || SemanticRuntimeTransportProof.method() === null) return;
-    const key = projectKeyForCwd(cwd), now = Date.now();
+    const key = memoryProjectKey(cwd), now = Date.now();
     if (running.has(key) || now - (opened.get(key) || 0) < 60000) return;
     opened.delete(key);
     if (opened.size >= 64) opened.delete(opened.keys().next().value);
@@ -650,7 +650,7 @@ const memoryHeaderPrewarm = (() => {
   }
   function schedule(cwd, entries, debounce = false) {
     if (typeof cwd !== 'string') return;
-    const key = cwd ? projectKeyForCwd(cwd) : '', current = running.get(key), list = Array.isArray(entries) && entries.length ? entries.slice(0, 128) : null;
+    const key = cwd ? memoryProjectKey(cwd) : '', current = running.get(key), list = Array.isArray(entries) && entries.length ? entries.slice(0, 128) : null;
     if (current) {
       current.pending = mergeEntries(current.pending, list);
       if (current.timer && current.debouncing) {

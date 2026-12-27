@@ -279,7 +279,7 @@ test('native MCP returns real image content blocks, with base64 stripped from JS
     // verification. Neither the verifier nor McpStdioClient RPC path is replaced.
     const started = client.start(); child = client.child;
     assert.ok(child && child.pid);
-    reg = { child, pid: child.pid, kind: 'kimi-acp', state: 'running', exited: false, session };
+    reg = { child, pid: child.pid, kind: 'claude', state: 'running', exited: false, session };
     internals.registerSessionExecutionChild(session.id, reg, owner); internals.InternalMcpRelay.bind(grant, reg, owner);
     await started;
     const r = await client._rpc('tools/call', { name: 'file_read', arguments: { path: path.join(ws, 'pic.png') } }, 10000);

@@ -115,6 +115,7 @@ export const CONFIRM_TEXT = Object.freeze({
   revertTurn: Object.freeze({ titleKey: 'changes.revertTurn.confirmTitle', bodyKey: 'changes.revertTurn.confirm', okKey: 'changes.revertTurn', cancelKey: 'common.cancel' }),
   revertFileCreate: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm.create', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
   revertFileModify: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
+  revertFileUnclear: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm.unclear', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
   revertFileDelete: Object.freeze({ titleKey: 'changes.revert.confirmTitle', bodyKey: 'changes.revert.confirm.delete', okKey: 'changes.revert', cancelKey: 'common.cancel' }),
   // 权限切「全自动」：chips 菜单内与设置页两处共用（那两处保持就地形态，理由见各自文件）。
   permissionAuto: Object.freeze({

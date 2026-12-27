@@ -291,7 +291,7 @@ function driver({ entries, config = { semanticRetrievalV1: true, runtimeMemoryVe
     memoryBodyAuthority: async () => authority,
     memoryStatBaseline: registry => new Map(registry.map(e => [e.id, fileStamps.get(e.id)])),
     memoryEntriesUnchanged: async (batch, baseline) => batch.every(e => baseline.get(e.id) === fileStamps.get(e.id)),
-    memoryRetrievalKey: e => e.id, memoryExplicitRetrievalText: e => e.text, memoryRetrievalText: e => e.text, projectKeyForCwd: cwd => 'project:' + cwd,
+    memoryRetrievalKey: e => e.id, memoryExplicitRetrievalText: e => e.text, memoryRetrievalText: e => e.text, memoryProjectKey: cwd => 'project:' + cwd,
     rankMemoriesForRecallDetailed: () => ({ entries: [], fillKeys: new Set() }), rankRelevantMemoriesScored: () => [], memorySemanticBudgetSafe: () => true,
   });
   // setup() already evaluated all of 06hc in f.c; its host closures resolve these globals at call time.

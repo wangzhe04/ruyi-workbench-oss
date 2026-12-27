@@ -10,6 +10,7 @@ install hint (macro_list still works — it only reads the macros directory). Th
 ocr/vision/uia/browser.
 """
 
+import ctypes
 import json
 import os
 import threading
@@ -18,6 +19,7 @@ import time
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.errors import exc_text
 from ai_computer_control.paths import data_dir
+from ai_computer_control.utils import screens
 
 try:
     from pynput import mouse as _pynput_mouse  # type: ignore
@@ -46,6 +48,24 @@ def _macros_dir() -> str:
     return d
 
 
+class _WholeNotches:
+    """A touchpad turns the wheel by small parts of a notch (120). pynput makes a whole notch of each part downwards and nothing of one
+    upwards, so the parts are added up here. Its listener calls `heard` with every raw event, right before on_scroll."""
+
+    def __init__(self):
+        self.new = self.parts = 0
+
+    def heard(self, message, data):
+        self.new = ctypes.c_short(data.mouseData >> 16).value if message == 0x020A else 0   # WM_MOUSEWHEEL
+
+    def turned(self) -> int:
+        self.parts += self.new
+        self.new = 0
+        notches = int(self.parts / 120)
+        self.parts -= notches * 120
+        return notches
+
+
 class _Recorder:
     """Collects raw events; converts to the macro_run step vocabulary on stop."""
 
@@ -71,16 +91,20 @@ class _Recorder:
             if pressed:  # record on press only (a click = down+up; replay is a single mouse_click)
                 self._events.append((time.monotonic(), "click",
                                      {"x": int(x), "y": int(y),
-                                      "button": getattr(button, "name", "left")}))
+                                      "button": getattr(button, "name", "left"), "arrangement": screens.now().number}))
+
+        wheel = _WholeNotches()
 
         def on_scroll(x, y, dx, dy):
-            self._events.append((time.monotonic(), "scroll",
-                                 {"x": int(x), "y": int(y), "amount": int(dy)}))
+            notches = wheel.turned()
+            if notches:
+                self._events.append((time.monotonic(), "scroll",
+                                     {"x": int(x), "y": int(y), "amount": notches, "arrangement": screens.now().number}))
 
         def on_press(key):
             self._events.append((time.monotonic(), "key", {"key": _key_name(key)}))
 
-        self._mouse_listener = _pynput_mouse.Listener(on_click=on_click, on_scroll=on_scroll)
+        self._mouse_listener = _pynput_mouse.Listener(on_click=on_click, on_scroll=on_scroll, win32_event_filter=wheel.heard)
         def on_release(key):
             self._events.append((time.monotonic(), "keyup", {"key": _key_name(key)}))
 
@@ -146,6 +170,11 @@ def _chord_base(key: str, mods: list[str]) -> str:
             return chr(ord(key) + 96)
         return key.lower()
     return key
+
+
+def _seen_in(payload: dict) -> dict:
+    """The arrangement of the monitors in which the place was recorded: with another one nothing is replayed, instead of clicking elsewhere."""
+    return {"arrangement": payload["arrangement"]} if payload.get("arrangement") else {}
 
 
 def _events_to_steps(events, gap_s: float = _WAIT_GAP_S) -> list[dict]:
@@ -217,11 +246,11 @@ def _events_to_steps(events, gap_s: float = _WAIT_GAP_S) -> list[dict]:
         elif kind == "click":
             flush_text()
             add({"tool": "mouse_click",
-                 "args": {"x": payload["x"], "y": payload["y"], "button": payload["button"]}}, t)
+                 "args": {"x": payload["x"], "y": payload["y"], "button": payload["button"], **_seen_in(payload)}}, t)
         elif kind == "scroll":
             flush_text()
             add({"tool": "scroll_at",
-                 "args": {"x": payload["x"], "y": payload["y"], "amount": payload["amount"]}}, t)
+                 "args": {"x": payload["x"], "y": payload["y"], "amount": payload["amount"], **_seen_in(payload)}}, t)
     flush_text()
     return steps
 
@@ -291,7 +320,8 @@ def record_stop(save_as: str | None = None) -> dict:
     Returns:
         dict with ok, 'steps' (list of {tool,args} replayable by macro_run), 'count', and 'path' when saved. Steps
         keep the recorded pacing (a `wait` step for pauses over 0.3s, capped at 5s); shortcuts such as Ctrl+C are
-        one `hotkey` step.
+        one `hotkey` step. Clicks carry the 'arrangement' of the monitors they were recorded in: when these stand differently or
+        have another size or scaling, macro_run does nothing; record again, or leave the numbers out to run it all the same.
     """
     if not _AVAILABLE:
         return _unavailable()

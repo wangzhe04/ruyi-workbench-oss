@@ -17,7 +17,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //     ① GET /api/status 与其它回显面(POST /api/config 回包、/api/mcp/connectors、workbench_self_status、mcp_list)全文零明文,
 //        env／headers 键名可见、值是 ••••<后4位>,args 显示脱敏;
 //     ② 掩码原样回传 → 磁盘逐字节不变;改一个 env 为新明文 → 照存;删一个键 → 删掉;新 id／改名／改了启动向量 → 清空不落掩码;
-//     ③ 磁盘、.mcp.json、Kimi 的 mcp.json、`claude mcp add-json` 的实参、MCP 子进程 env、远程请求头拿到的都是真值。
+//     ③ 磁盘、.mcp.json、`claude mcp add-json` 的实参、MCP 子进程 env、远程请求头拿到的都是真值。
 'use strict';
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
@@ -337,7 +337,7 @@ function walk(dir, acc, skip) {
     fs.writeFileSync(cfgPath, JSON.stringify({
       credentialEncryptionV1: process.platform === 'win32', configSchema: 11, version: '1.0.0', permissionMode: 'bypass', autoImportClaudeCodeMcp: false, enableMcpDropIn: false,
       desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
-      claudePath: fakeClaude, agentCliType: 'kimi', includeWorkbenchMcp: true,
+      claudePath: fakeClaude, includeWorkbenchMcp: true,
       stewardEnabledV1: false, stewardThreadBriefV1: false,
       externalMcpServers: [STDIO, REMOTE],
     }, null, 2));
@@ -351,8 +351,8 @@ function walk(dir, acc, skip) {
       const token = await getToken(PORT_F);
       ok(!!token, '(f) UI token scraped');
       const hdr = { 'x-wcw-token': token };
-      // 启动期的两路同步是 fire-and-forget:等它们各落一次,再清掉产物,之后看到的就只属于「掩码回传」那一次保存。
-      for (let i = 0; i < 100 && !(/add-json hyg-stdio/.test(readText(CLAUDE_LOG)) && fs.existsSync(KIMI_FILE)); i++) await sleep(150);
+      // 启动期的同步是 fire-and-forget:等它落一次,再清掉产物,之后看到的就只属于「掩码回传」那一次保存。
+      for (let i = 0; i < 100 && !/add-json hyg-stdio/.test(readText(CLAUDE_LOG)); i++) await sleep(150);
       await sleep(1000);
       const diskBase = await readDisk();
       const physicalMcp = fs.readFileSync(cfgPath, 'utf8');
@@ -362,7 +362,7 @@ function walk(dir, acc, skip) {
       ok(baseStdio && baseStdio.env.GITHUB_TOKEN === GH && baseRemote && baseRemote.headers.Authorization === 'Bearer ' + BEARER_VAL, '(f) fixture on disk carries the real env/header values');
 
       // ① GET /api/status:全文零明文;键名可见;值是掩码;args 显示脱敏;结构字段原样。
-      // 本段首个 /api/status 撞的是冷探针(选了 Kimi CLI 时 --version + provider list 各 ~0.9 s,偶有桌面组件
+      // 本段首个 /api/status 撞的是冷探针(--version ~0.9 s,偶有桌面组件
       // Python 探测同步插进来再 +2 s):本段验的是掩码不是延迟(延迟归 perf 闸),给冷启动一个现实的上限。
       const st = await getJson(PORT_F, '/api/status', undefined, 15000);
       const sStdio = st.json && st.json.config ? findIn(st.json.config.externalMcpServers, 'hyg-stdio') : null;
@@ -381,7 +381,7 @@ function walk(dir, acc, skip) {
         '(f①) remote url credential masked, scheme/host/path still visible (got ' + (sRemote && sRemote.url) + ')');
 
       // ② 掩码原样回传 → 磁盘逐字节不变,回包零明文。先清掉启动期的同步产物,③ 看到的只属于这一次保存。
-      fs.rmSync(CLAUDE_LOG, { force: true }); fs.rmSync(KIMI_FILE, { force: true });
+      fs.rmSync(CLAUDE_LOG, { force: true });
       const echoed = st.json.config.externalMcpServers;
       const save1 = await postJson(PORT_F, '/api/config', { externalMcpServers: echoed }, hdr, 20000);
       ok(save1.status === 200 && save1.json && save1.json.ok === true, '(f②) POST /api/config with masked MCP echo ok (status ' + save1.status + ')');
@@ -408,11 +408,7 @@ function walk(dir, acc, skip) {
       const gRemote = gen && gen.mcpServers && gen.mcpServers['hyg-remote'];
       ok(gStdio && gStdio.env.GITHUB_TOKEN === GH && gStdio.args[2] === ARG_TOKEN && gRemote && gRemote.headers.Authorization === 'Bearer ' + BEARER_VAL
         && !readText(GEN_FILE).includes(MASK) && !readText(GEN_FILE).includes(REDACTED), '(f③) generated workbench.mcp.json carries real values, no masks');
-      const kimi = safeParse(readText(KIMI_FILE));
-      const kStdio = kimi && kimi.mcpServers && kimi.mcpServers['hyg-stdio'];
-      const kRemote = kimi && kimi.mcpServers && kimi.mcpServers['hyg-remote'];
-      ok(kStdio && kStdio.env.GITHUB_TOKEN === GH && kStdio.args[2] === ARG_TOKEN && kRemote && kRemote.headers.Authorization === 'Bearer ' + BEARER_VAL
-        && !readText(KIMI_FILE).includes(MASK) && !readText(KIMI_FILE).includes(REDACTED), '(f③) Kimi sync (mcp.json written by this save) carries real values, no masks (exists=' + fs.existsSync(KIMI_FILE) + ')');
+      ok(!fs.existsSync(KIMI_FILE), '(f③) nothing is written into the settings of Kimi Code any more (3.4)');
       for (let i = 0; i < 100 && !/add-json hyg-stdio/.test(readText(CLAUDE_LOG)); i++) await sleep(150);   // 保存不等 claude 那一步(unit/claude-connector-handover)
       const addJsonLines = readText(CLAUDE_LOG).split(/\r?\n/).filter(l => /add-json hyg-stdio/.test(l));
       ok(addJsonLines.length >= 1 && addJsonLines.every(l => l.includes(GH) && l.includes(ARG_TOKEN) && l.includes(DB_PW)),

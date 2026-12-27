@@ -1191,7 +1191,7 @@ try {
     `U6 「看全文」走的是与抽屉同一个入口 openClassicWindow(sessionId)，带的是那条线程的 id（实测 ${JSON.stringify(classicOpens)}）`);
   ok(Array.isArray(deliverA.calls) && deliverA.calls.length === 2
     && deliverA.calls[0].indexOf('/api/sessions/steward?since=') === 0
-    && deliverA.calls[1] === '/api/sessions/' + DELIVER_THREAD,
+    && deliverA.calls[1] === '/api/sessions/' + DELIVER_THREAD + '?view=transcript',
     `U7 取原文是【懒】的：两条管家回复只发了一发信封请求（收件箱那条），且走既有的 GET /api/sessions/<id>（实测 ${JSON.stringify(deliverA.calls)}）`);
   ok(deliverShot.whyMarkup === 0,
     `U8 ※ 浮层仍然零 h1/h2/strong/li —— 交付卡进了 markdown，机器回执没有（实测 ${deliverShot.whyMarkup}）`);
@@ -1560,8 +1560,8 @@ try {
   // 历史 1 发 ＋ A 的三个回合各 1 发 ＋ B 的一个回合 1 发 = 5 发，与本刀之前一模一样。
   ok(Array.isArray(threadRun.calls) && threadRun.calls.length === 5
     && threadRun.calls[0].indexOf('/api/sessions/steward?since=') === 0
-    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_A).length === 3
-    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_B).length === 1,
+    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_A + '?view=transcript').length === 3
+    && threadRun.calls.filter(url => url === '/api/sessions/' + THREAD_B + '?view=transcript').length === 1,
     `V9 卡头零新增请求：它与同一行的交付原文 await 同一个被缓存的 promise（实测 ${JSON.stringify(threadRun.calls)}）`);
 
   // ─── X F2 频道条 → 121-K4-3 整段退役（34 号文 §2.4／§12 末条）─────────────────────────────
@@ -1893,7 +1893,7 @@ try {
     const conv = mod.createStewardConversation({
       api: async url => {
         const route = String(url).split('?')[0];
-        window.__ruyiV1Calls.push(route);
+        window.__ruyiV1Calls.push(String(url));
         if (route === '/api/steward/visit') return { ok: true, newVisit: false, pending: [], visit: { startedAt: '2000-01-01T00:00:00.000Z' } };
         if (route === '/api/sessions/steward') return history;
         if (route === '/api/steward/act') return { ok: true }; // 真信封:顶层 ok(13q stewardRunAct);652802e 起前端按它认回执
@@ -1942,8 +1942,8 @@ try {
   ok(Boolean(vInRow) && vInRow.deliverables === 1 && Boolean(vAskRow) && vAskRow.deliverables === 0,
     `AA3 ③ 的边界：交付卡【没有】跟着放出来 —— 收件箱那一行有（${vInRow && vInRow.deliverables}），刚开的线程那一行没有（${vAskRow && vAskRow.deliverables}），它这一回合还没有任何交付`);
   ok(Array.isArray(vRun.calls) && vRun.calls.length === 4
-    && vRun.calls.filter(url => url === '/api/sessions/' + V_ASK).length === 1
-    && vRun.calls.filter(url => url === '/api/sessions/' + V_IN).length === 1,
+    && vRun.calls.filter(url => url === '/api/sessions/' + V_ASK + '?view=transcript').length === 1
+    && vRun.calls.filter(url => url === '/api/sessions/' + V_IN + '?view=transcript').length === 1,
     `AA4 ③ 的代价是【一条线程一发信封】（卡头要线程名与药丸），交付卡与卡头 await 同一个被缓存的 promise 所以零新增（实测 ${JSON.stringify(vRun.calls)}）`);
   ok(Boolean(vInRow) && vInRow.fulls.length === 1 && vInRow.fulls[0] === zh['stewardShell.chat.deliverableFull']
     && vInRow.fulls[0] !== zh['stewardShell.drawer.fullText'],
@@ -2089,7 +2089,8 @@ try {
     // ① 收件箱回合到达时壳层就是这么调的（不传参 → 用水位）。
     const rendered = await conv.appendSince();
     const usersAfterAppend = users();
-    // ③ 防御：把水位撇开、按到访起点【硬拉】两次 —— 第一次只该补上没画过的那条，第二次一条都不该画。
+    // ③ 防御：把水位撇开、按到访起点【硬拉】两次 —— 三条都已经在屏上，一条都不该画。
+    // 170-7 起改了口径：你在这一页刚说的那句，画的时候不知道记录里的时刻；修前它因此会被再画一枚，现在按原话认出来、盖上时刻。
     const r2 = await conv.appendSince(${JSON.stringify(AB_VISIT_AT)});
     const usersAfterR2 = users();
     const r3 = await conv.appendSince(${JSON.stringify(AB_VISIT_AT)});
@@ -2100,8 +2101,8 @@ try {
     `AB1 ① 用户自己发的那一轮把水位推到了本回合之后：随后那一发 appendSince()（收件箱回合走的就是它）实得 rendered ${abRun && abRun.rendered}，应为 0`);
   ok(Boolean(abRun) && abRun.usersAfterAppend === 1,
     `AB2 ① 用户那句话在屏上恰一枚气泡（修前是两枚 —— 用户 2026-09-13 贴出来的正是它；实测 ${abRun && abRun.usersAfterAppend} 枚）`);
-  ok(Boolean(abRun) && abRun.r2 === 1 && abRun.usersAfterR2 === 2,
-    `AB3 ③ 防御的正面：按到访起点硬拉，服务端回 3 条，只有【没盖过 data-created-at】的那条用户消息被画（实测 r2=${abRun && abRun.r2}）—— 问候与刚才那条回复都被认了出来`);
+  ok(Boolean(abRun) && abRun.r2 === 0 && abRun.usersAfterR2 === 1,
+    `AB3 ③ 防御的正面：按到访起点硬拉，服务端回 3 条，问候、刚说的那句、刚才那条回复都被认了出来（实测 r2=${abRun && abRun.r2}，用户气泡 ${abRun && abRun.usersAfterR2} 枚）`);
   ok(Boolean(abRun) && abRun.r3 === 0 && abRun.usersAfterR3 === abRun.usersAfterR2,
     `AB4 ③ 同一发再来一次：三条全都盖过身份，一条都不再画（实测 r3=${abRun && abRun.r3}，用户气泡 ${abRun && abRun.usersAfterR2} → ${abRun && abRun.usersAfterR3}）`);
 

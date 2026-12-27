@@ -6,6 +6,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
 const { video } = require('./lib/reference-media-fixtures');
 const root = path.resolve(__dirname, '../ruyi-workbench');
 const code = fs.readFileSync(path.join(root, 'app/src/11e-media-generation.js'), 'utf8');
+const { providerConnectionTestHooks: { ProviderConnection } } = require(path.join(root, 'app/server.js'));   // the module asks it for headers and addresses
 const transport = fs.readFileSync(path.join(root, 'desktop/tower-transport.js'), 'utf8');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 async function fixture(protocol, kind, site) {
@@ -103,7 +104,7 @@ async function fixture(protocol, kind, site) {
     assert.equal(id,'node:timers/promises');
     return {setTimeout:async()=>{}};
   };
-  const media = new Function('require','fetch','testBrowser',code.replace('web ||= towerBrowser(', 'web ||= testBrowser(')+';return MediaGeneration;')(mockRequire,fetch,browser);
+  const media = new Function('require','fetch','testBrowser','ProviderConnection',code.replace('web ||= towerBrowser(', 'web ||= testBrowser(')+';return MediaGeneration;')(mockRequire,fetch,browser,ProviderConnection);
   const deps = { base, provider:{baseUrl:base+(site==='--private' && kind==='video' ? ':80':'')+'/zi/proxy/v1',apiKey:'mock-key'}, model, protocol,
     assertAllowed(){}, async save(bytes){ saved=bytes;return {ok:true,output_path:'local'}; },
     async getAsset(link,opts){assert.equal(link,url);assert(!opts.headers);return {ok:true,body:isVideo?video:png};} };

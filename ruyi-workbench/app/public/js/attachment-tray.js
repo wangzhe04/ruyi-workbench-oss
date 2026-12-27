@@ -14,10 +14,12 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { prepareProtectedImages, releaseImagePreviews, discardProtectedImage, isProtectedImage } from './protected-image-state.js';
 import { openImageRegionEditor } from './image-region-editor.js';
+import { pictureWordsNote } from './picture-words.js';
 export { prepareProtectedImages } from './protected-image-state.js';
 
 const IMAGE_NAME_RE = /\.(png|jpe?g|gif|webp|bmp|avif|svg)$/i;
 const UPLOAD_MAX_BYTES = 90 * 1048576;
+const SLOW_PICTURE_MS = 1500;   // 文件就在本机,传得很快:还没完就是在读图里的字
 const needsProtectedPreview = record => isProtectedImage(record) && (state.config?.privacyModeV1 || 'off') !== 'off';
 
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
@@ -54,6 +56,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         pill.appendChild(thumb);
       }
       pill.append(el('span', '', `${f.name} · ${fmtBytes(f.size)}`));
+      const words = pictureWordsNote(f);
+      if (words) pill.append(words);
       if (protectedPreview) {
         const preview = el('button', 'attach-protected-preview', t(f.imageBasePreview ? 'mediaImage.editRegions' : 'mediaImage.reviewCurrent'));
         preview.type = 'button';
@@ -77,7 +81,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     for (const slot of uploads) {
       const pill = el('span', 'attachment-pill uploading');
       pill.setAttribute('aria-busy', 'true');
-      pill.append(el('span', '', `${slot.name} · ${t('chat.attachmentUploading')}`));
+      pill.append(el('span', '', `${slot.name} · ${t(slot.slow ? 'chat.attachmentPicture' : 'chat.attachmentUploading')}`));
       // W2-F10：占位也有 ×（与已传好的附件同一枚按钮、同一个样式）。上传卡住时发送一直被「附件还在上传」拦着，
       // 修前只能刷新页面；现在点 × 就中止这一发（AbortController）并撤掉占位。
       const x = el('button', 'attach-x'); x.type = 'button'; x.appendChild(icon('close', 12));
@@ -92,6 +96,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   function showThreadTray() {
     const id = String(state.currentSession?.id || '');
     if (id === owner) return;
+    if (ahead?.to === id) moveAhead(); else ahead = null;
     const mine = kept.get(id) || { attachments: [], uploads: [] };
     kept.delete(id);
     if (owner === null) {   // 右栏可能已经替它带上了附件
@@ -120,7 +125,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   }
   globalThis.document?.addEventListener('ruyi:thread-gone', event => {
     const id = String(event.detail?.id || ''), tray = kept.get(id);
-    if (id && id === owner) { owner = null; left = [...state.attachments, ...pendingUploads]; }
+    if (id && id === owner) { moveAhead(); owner = null; left = [...state.attachments, ...pendingUploads]; }
     else if (tray) { kept.delete(id); letGo(tray, [...tray.attachments, ...tray.uploads]); }
   });
   // 传完的那一刻人可能已经在别的线程：落进它出发时那条线程的托盘。
@@ -142,8 +147,31 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // 「＋ 新线程」可能失败或被后一次取代：先记下此刻手上的是哪几个，等那条线程真的成了当前线程，这几个留给原来那条，
   // 这中间新加的归新线程。
   const captures = new Set();
-  globalThis.document?.addEventListener('ruyi:thread-not-created', () => captures.clear());
+  globalThis.document?.addEventListener('ruyi:thread-not-created', () => { captures.clear(); ahead = null; });
+  // 点了另一条线程、它还没打开时加的，归刚点的那条，与那会儿打的字同一条规矩（composer-drafts.js wordsAhead／leaveAhead）：
+  // 它打开了、人又去点了别的，就移到它名下；没打开，留在手上这条。
+  let ahead = null;
+  function moveAhead() {
+    if (!ahead) return;
+    const { to, records, uploads } = ahead; ahead = null;
+    for (const slot of uploads) if (slot.record) records.add(slot.record);
+    const files = state.attachments.filter(record => !records.has(record)), slots = pendingUploads.filter(slot => !uploads.has(slot));
+    if (!files.length && !slots.length) return;
+    state.attachments = state.attachments.filter(record => records.has(record));
+    pendingUploads = pendingUploads.filter(slot => uploads.has(slot));
+    for (const slot of slots) slot.owner = to;
+    keptFor(to).attachments.push(...files); keptFor(to).uploads.push(...slots);
+    state.uploading = pendingUploads.length;
+    renderAttachments();
+  }
+  globalThis.document?.addEventListener('ruyi:thread-opening', event => {
+    moveAhead();
+    const to = String(event.detail?.id || '');
+    if (owner && to && to !== owner && !captures.size) ahead = { to, id: owner, records: new Set(state.attachments), uploads: new Set(pendingUploads) };
+  });
+  globalThis.document?.addEventListener('ruyi:thread-creating', moveAhead);
   function captureAttachmentCleanup() {
+    moveAhead();
     const first = [...captures].find(capture => capture.id === owner);   // 没等建好又按了一次：这中间加的仍归新线程
     const uploads = new Set(first ? first.uploads : pendingUploads), records = new Set(first ? first.records : state.attachments), mine = { id: owner, records, uploads };
     captures.add(mine);
@@ -168,21 +196,25 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // id：这几个文件是给哪条线程的；缺省是工作台开着的那条。
   async function uploadFiles(files, id = '') {
     const to = String(id || state.currentSession?.id || '');
+    // 谁的模型来读它：它将归哪条线程。点了另一条、还没打开时是刚点的那条；正在新建时那条还没有，不指名，按新线程的默认来。
+    const reader = String(id || (captures.size ? '' : ahead?.to || to));
     const list = [...files].filter(Boolean);
     const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: to, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
     if (to && to !== owner && id) {
       keptFor(to).uploads.push(...slots);
     } else pendingUploads.push(...slots);
+    if (id) for (const held of [...captures, ahead]) if (held?.id === to) for (const slot of slots) held.uploads.add(slot);   // 指名给手上这条的，不跟着去新的那条
     state.uploading = pendingUploads.length;
     renderAttachments();
     for (let i = 0; i < list.length; i++) {
       const file = list[i], slot = slots[i];
+      const slow = IMAGE_NAME_RE.test(String(file.name || '')) ? setTimeout(() => { slot.slow = true; if (trayOf(slot)) renderAttachments(); }, SLOW_PICTURE_MS) : null;
       try {
         if (slot.cancelled) continue;
         if (file.size > UPLOAD_MAX_BYTES) { toast(t('toast.fileTooLarge', { p1: file.name }), 'err'); continue; }
         const data = await fileToBase64(file);
         if (slot.cancelled) continue;
-        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data }), signal: slot.controller.signal });
+        const res = await api('/api/upload', { method: 'POST', body: JSON.stringify({ name: file.name, data, sessionId: reader }), signal: slot.controller.signal });
         // 取消／清场之后才回来的结果不进托盘（服务端已落盘的那份文件不会被引用，无害）。
         if (slot.cancelled) continue;
         const record = res.file;
@@ -190,12 +222,12 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
           record.previewUrl = URL.createObjectURL(file);
         }
         if (record) { slot.record = record; (trayOf(slot)?.attachments || state.attachments).push(record); }
-        const thread = slot.owner || state.currentSession?.id;
-        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, isCurrent:inFront(thread) });
+        const thread = reader || slot.owner || state.currentSession?.id;
+        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, isCurrent:() => inFront(thread)() || ahead?.to === thread });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');
-      } finally { settleSlot(slot); }
+      } finally { clearTimeout(slow); settleSlot(slot); }
     }
   }
 
@@ -211,7 +243,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     const attachments = id === owner ? state.attachments : keptFor(id).attachments;
     const mark = file => String(file.id || file.path || file.name || ''), here = new Set(attachments.map(mark));   // 从消息里取回的是另一份记录，同一个文件不放两遍
     attachments.unshift(...files.filter(file => !here.has(mark(file))));
-    for (const capture of captures) if (capture.id === id) for (const file of files) capture.records.add(file);   // 正在新建线程：它们不是写给新线程的
+    for (const capture of [...captures, ahead]) if (capture?.id === id) for (const file of files) capture.records.add(file);   // 正在新建、正在打开别的线程：它们不是写给那条的
     renderAttachments();
   }
   // 第二处托盘：{ host(), id() }。

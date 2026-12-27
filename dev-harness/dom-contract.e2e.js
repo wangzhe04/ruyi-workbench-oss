@@ -21,7 +21,7 @@ const path = require('path');
 const { readFrontendSrc, frontendSrcFiles, PUB } = require('./read-frontend-src.js');
 const { readFrontendCss } = require('./read-frontend-css.js');
 
-const html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
+const html = require('./lib/drawn-index.js').drawnIndex(PUB);   // the settings forms drawn in
 const src = readFrontendSrc();
 
 let fail = 0;

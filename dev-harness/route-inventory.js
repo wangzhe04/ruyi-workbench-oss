@@ -47,6 +47,8 @@ const ROUTER_FILES = [
   '13g-steward.js',
   // 第 116 波 116f：管家回合与到访路由（13h 拼接顺序在 13g 之后，经 13g 的处理器末尾转交）。
   '13h-steward-runner.js',
+  // 3.4 (plan 170): the list of what was agreed with the steward (over StewardHooks, from 13h).
+  '13o1-steward-agreements.js',
   // 第 121 波 K2a：事件流 GET /api/events/stream（13r 拼接顺序在 13 之后，经 00-boot 的
   // EventStreamHooks 延迟绑定挂接，与 13g 的 StewardHooks 同款）。
   '13r-event-stream.js',
@@ -56,7 +58,12 @@ const ROUTER_FILES = [
   '13ab-privacy-api.js',
   '13ac-mcp-consumer.js',
   '13be-media-image-host.js',
+  // 3.4（方案 167）：「测试连接」与「实际会请求哪个地址」（经 01w 的 ProviderCheckHooks 延迟绑定挂接）。
+  '13bv-provider-check.js',
+  // 3.4: the person allows the desktop again after the stop key (over DesktopHandsHooks of 00-boot).
+  '13by-desktop-hands.js',
   '13bp-data-backup-host.js',
+  '13bu-memory-folders.js',
 ];
 const ROUTE_AUTH_FILE = '01b-route-auth.js';
 
@@ -94,6 +101,7 @@ const DOMAIN_BY_HANDLER = [
   ['handleStewardRunnerApiRoutes', 'steward'],
   ['handleEventStreamApiRoutes', 'event-stream'],
   ['handleSchedulerApiRoutes', 'scheduler'],
+  ['handleProviderCheckApiRoutes', 'provider-check'],
 ];
 const DOMAIN_BY_FILE = {
   '13-http-router.js': 'core-inline',
@@ -103,10 +111,13 @@ const DOMAIN_BY_FILE = {
   '13e-pretender-index.js': 'pretender-index',
   '13g-steward.js': 'steward',
   '13h-steward-runner.js': 'steward',
+  '13o1-steward-agreements.js': 'steward',
   '13r-event-stream.js': 'event-stream',
   '13s-scheduler.js': 'scheduler',
   '13ac-mcp-consumer.js': 'mcp-consumer',
+  '13bv-provider-check.js': 'provider-check',
   '13bp-data-backup-host.js': 'data-backup',
+  '13bu-memory-folders.js': 'memory-folders',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -230,7 +241,7 @@ function scanRouterSource(text, fileName = 'fixture.js') {
     const line = lines[i];
     const trimmed = line.trim();
     if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
-    if (line.includes('return await handleApi(')) continue; // 顶层 /api/ 分派行,不是路由判定点
+    if (line.includes('return await serveApi(')) continue; // 顶层 /api/ 分派行,不是路由判定点
 
     // 域路由委派行(handleApi -> 域 handler),记录为域入口。
     const dm = line.match(/await\s+(handle[A-Za-z]+ApiRoutes?|handleSteerApiRoute)\s*\(/);

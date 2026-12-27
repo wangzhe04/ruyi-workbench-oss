@@ -11,7 +11,7 @@ Object.assign(process.env, require('./lib/release-checks').releaseEnvironment(pa
 const app = require('./lib/server-internals').loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'PrivacyLocalDriveProbe', 'runSessionTurn', 'runSubAgentCore', 'createSession', 'loadSession', 'mutateConfig', 'readConfig'], { withEval: true });
 const fixture = require('./lib/privacy-test-fixture').fixture();
 app.PrivacyCore.configHooks.sealLocal = fixture.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = fixture.vault.openLocal;
-const control = app.__eval(`(() => { const state = { executions: [] }; detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {}; const execute = toolCall; toolCall = async (name, args, context) => { state.executions.push(name); return execute(name, args, context); }; return state; })()`);
+const control = app.__eval(`(() => { const state = { executions: [] }; detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {}; const execute = toolCall; toolCall = async (name, args, context) => { state.executions.push(name); return execute(name, args, context); }; return state; })()`);
 const t = createRunner('PRIVACY DISCLOSURE CONTRACT');
 let active = null;
 async function check(label, task) { try { await task(); t.ok(true, label); } catch (error) { t.ok(false, label + ': ' + error.stack); } }

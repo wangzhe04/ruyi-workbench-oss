@@ -60,7 +60,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
       bumpSessionDiskWriteSeq() {}, scheduleSessionIndexUpdate() {}, markPretenderIndexDirty() {}, logEvent() {},
       SessionExecutionHooks: { owns: (sid, owner) => context.turnSettlers.get(sid) === owner },
       activeChildren: new Map(), turnSettlers: new Map(), turnOutcomePending: new Map(), activeAgentRuns: new Map(),
-      EventStreamHooks: { backgroundShells: { rows: () => [] } }, StewardHooks: {}, stewardSanitizeText: String,
+      ActivityHooks: require('./lib/activity-silent'), EventStreamHooks: { backgroundShells: { rows: () => [] } }, StewardHooks: {}, stewardSanitizeText: String,
       stewardRuntime: { cold: false, cursor: { sessionTurns: { sess_cold: { turnSeq: 1, stamp: 'old-cursor' } } }, sourcesSeen: { sessionTurns: 0 } },
       safeJsonParse: (text, fallback) => { try { return JSON.parse(text); } catch { return fallback; } },
       loadSession: async id => { try { const head = JSON.parse(await api.readSessionHeadText(id)); return { ...head, messages: [], providerHistory: [] }; } catch (error) { if (error.code === 'ENOENT') return null; throw error; } },
@@ -168,8 +168,8 @@ async function coldControls() {
   } finally { await newer.close(); }
 }
 function effectControls() {
-  const fire = functionBlock(scheduler, 'schedulerFireOnce'), context = vm.createContext({ path, fs, isWorkbenchOwnFile: () => false, isTemporaryWorkFile: () => false, nowIso: () => '2026-10-30T09:00:00Z', meaningfulChange: false, pendingAsks: new Set(), permissionDenied: 0, costTokens: 0, askOpenSince: 0, askClosedMs: 0, askCapMs: 1000, executionFinished: false, timer: null, queueTimedOut: false, timedOut: false, task: { id: 'sch_effects', payload: { kind: 'playbook' } }, runId: 'run_effects', occKey: 'sch_effects@2026-10-30T09:00:00.000Z' });
-  const source = functionBlock(core, 'turnResultStopped') + '\n' + shared('02f-turn-effect-kinds.js') + '\n' + constBlock(store, 'ARTIFACT_IMG_EXTS') + '\n' + constBlock(store, 'TURN_WORKS_MAX') + '\n' + names(store, ['asResultObject', 'kindForPath', 'turnSummaryWork', 'turnSummaryWorks', 'buildTurnSummary']) + '\n' + functionBlock(scheduler, 'schedulerTurnOutcome') + '\n' + bracedBlock(fire, 'const onEvent = evt =>') + ';\n({summary:buildTurnSummary,onEvent,outcome:({' + bracedBlock(fire, 'schedulerOutcome: turn =>') + '}).schedulerOutcome})';
+  const fire = functionBlock(scheduler, 'schedulerFireOnce'), context = vm.createContext({ path, fs, isWorkbenchOwnFile: () => false, isTemporaryWorkFile: () => false, nowIso: () => '2026-10-30T09:00:00Z', meaningfulChange: false, pendingAsks: new Set(), permissionDenied: 0, costTokens: 0, askOpenSince: 0, askClosedMs: 0, askCapMs: 1000, executionFinished: false, timer: null, queueTimedOut: false, timedOut: false, schedMode: 'ontime', schedulerRuntime: { askedFor: new Set() }, task: { id: 'sch_effects', payload: { kind: 'playbook' } }, runId: 'run_effects', occKey: 'sch_effects@2026-10-30T09:00:00.000Z' });
+  const source = functionBlock(core, 'turnResultStopped') + '\n' + functionBlock(scheduler, 'schedulerUsageTokens') + '\n' + shared('02f-turn-effect-kinds.js') + '\n' + constBlock(store, 'ARTIFACT_IMG_EXTS') + '\n' + constBlock(store, 'TURN_WORKS_MAX') + '\n' + names(store, ['asResultObject', 'kindForPath', 'turnSummaryWork', 'turnSummaryWorks', 'buildTurnSummary']) + '\n' + functionBlock(scheduler, 'schedulerTurnOutcome') + '\n' + bracedBlock(fire, 'const onEvent = evt =>') + ';\n({summary:buildTurnSummary,onEvent,outcome:({' + bracedBlock(fire, 'schedulerOutcome: turn =>') + '}).schedulerOutcome})';
   const api = vm.runInContext(source, context, { timeout: 1000 });
   const cases = [
     ['read', [{ name: 'file_read', input: { path: 'C:/synthetic/a.txt' }, result: { ok: true, content: 'UNCHANGED' } }], [], true],

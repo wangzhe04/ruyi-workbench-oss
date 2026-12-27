@@ -96,7 +96,8 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
   writeConfig(HOME, FAKE_PORT);
   // Two file_read steps so the turn spans two API calls → a real boundary for injection to land at.
   const seq = JSON.stringify([{ name: 'file_read', args: { path: f1 } }, { name: 'file_read', args: { path: f2 } }]);
-  const fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_TOOL_SEQUENCE: seq, FAKE_STREAM_DELAY_MS: '150' }, windowsHide: true });
+  const HOLD = path.join(HOME, 'hold-the-answer');
+  const fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_TOOL_SEQUENCE: seq, FAKE_STREAM_DELAY_MS: '150', FAKE_HOLD_FILE: HOLD }, windowsHide: true });
   fake.stdout.on('data', d => String(d).trim() && console.log('[fake] ' + String(d).trim()));
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
@@ -129,22 +130,26 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const noTokDelete = await deleteJson(WB_PORT, '/api/steer', { sessionId: sid, text: STEER_TEXT });
     ok(noTokDelete.status === 403, '(no-token) cancel steer → 403 (got ' + noTokDelete.status + ')');
 
-    // New cancel API: queue then withdraw at the meta boundary, before the delayed fake provider emits its
-    // first tool call. The canceled text must never reach either the stream or persisted session messages.
+    // New cancel API: queue then withdraw while the model has been asked and has not answered (HOLD). Before that the turn would take the text
+    // along in its first question, and there would be nothing left to withdraw.
+    // The canceled text must never reach either the stream or persisted session messages.
     const cancelSession = await postJson(WB_PORT, '/api/sessions', { title: 'steer cancel test', cwd: HOME }, { 'x-wcw-token': token });
     const cancelSid = cancelSession.body && cancelSession.body.session && cancelSession.body.session.id;
     const cancelText = '[用户插话] 这条应被撤回';
     let queueThenCancel = null;
+    fs.writeFileSync(HOLD, '');
     const cancelEvents = await streamChatLive(WB_PORT, { sessionId: cancelSid, message: '撤回一条插话', cwd: HOME }, evt => {
       if (evt.type === 'meta' && !queueThenCancel) {
-        queueThenCancel = postJson(WB_PORT, '/api/steer', { sessionId: cancelSid, text: cancelText }, { 'x-wcw-token': token })
+        const asked = async () => { for (const end = Date.now() + 20 * 1000; Date.now() < end && !fs.existsSync(HOLD + '.asked');) await sleep(20); };
+        queueThenCancel = asked().then(() => postJson(WB_PORT, '/api/steer', { sessionId: cancelSid, text: cancelText }, { 'x-wcw-token': token }))
           .then(queued => deleteJson(WB_PORT, '/api/steer', { sessionId: cancelSid, text: cancelText }, { 'x-wcw-token': token }).then(canceled => ({ queued, canceled })))
-          .catch(error => ({ error }));
+          .catch(error => ({ error }))
+          .finally(() => fs.rmSync(HOLD, { force: true }));
       }
     });
     const cancelResult = await queueThenCancel;
     ok(cancelResult && cancelResult.queued && cancelResult.queued.body && cancelResult.queued.body.ok === true && cancelResult.queued.body.queued === 1, '(cancel) steer first enters queue');
-    ok(cancelResult && cancelResult.canceled && cancelResult.canceled.status === 200 && cancelResult.canceled.body && cancelResult.canceled.body.ok === true && cancelResult.canceled.body.remaining === 0, '(cancel) DELETE is authorized and removes the queued steer');
+    ok(cancelResult && cancelResult.canceled && cancelResult.canceled.status === 200 && cancelResult.canceled.body && cancelResult.canceled.body.ok === true && cancelResult.canceled.body.remaining === 0, '(cancel) DELETE is authorized and removes the queued steer (' + JSON.stringify(cancelResult).slice(0, 700) + ')');
     ok(!cancelEvents.some(e => e.type === 'steered' && e.text === '这条应被撤回'), '(cancel) withdrawn steer emits no steered event');
     const canceledHistory = await getJson(WB_PORT, '/api/sessions/' + cancelSid);
     const canceledMessages = (canceledHistory.session && canceledHistory.session.messages) || [];

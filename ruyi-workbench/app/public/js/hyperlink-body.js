@@ -1,6 +1,6 @@
 import { el } from './util.js';
 import { auditionTiming } from './hyperlink-timing.js';
-import { checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
+import { checkedAnalysis, sceneEvidence, candidateMetrics } from './hyperlink-model.js';
 import { count, positive, rows, refRun } from './hyperlink-core.js';
 import { failedChecks } from './chat-render-primitives.js';
 import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
@@ -290,8 +290,9 @@ export const unmeasuredDraft=item=>{
   const open=name=>rows(item?.checks).some(c=>c?.name===name && c.status==='not_verified');
   return item?.operation==='motion_fit' && open('fit_takes') || posesChecked.every(open);
 };
-export function constraintWarnings(item) {
-  const draft=unmeasuredDraft(item), labels=draft?[text('draftUnchecked')]:[];
+// What was asked for and not met, by the name of its check.
+function unmetChecks(item) {
+  const draft=unmeasuredDraft(item), found=[];
   for (const [name,check,delivery,unmet] of [['targets','effector_targets','targets_unmet','targetsUnmet'],
     ['clearance','body_clearance','clearance_unmet','clearanceUnmet'],
     ['reach','limb_reach','reach_unmet','reachUnmet'],['scene','scene_constraints','scene_unmet','sceneUnmet'],
@@ -300,11 +301,35 @@ export function constraintWarnings(item) {
     const status=rows(item?.checks).find(c=>c?.name===check)?.status;
     const problem=v=>['failed','inconclusive','not_verified'].includes(v);
     if (item?.delivery===delivery || problem(status) || problem(item?.[name]?.status) ||
-        problem(item?.[name+'Summary']?.status)) labels.push(text(unmet));
+        problem(item?.[name+'Summary']?.status)) found.push({code:check,text:text(unmet),
+      status:item?.delivery===delivery || [status,item?.[name]?.status,item?.[name+'Summary']?.status].includes('failed')?'failed':'inconclusive'});
   }
+  return found;
+}
+// `listed`: the conclusions stand in a list (olderFindings), so only what is no conclusion is named here.
+export function constraintWarnings(item,listed=false) {
+  const labels=[...(unmeasuredDraft(item)?[text('draftUnchecked')]:[]),...(listed?[]:unmetChecks(item).map(c=>c.text))];
   const other=rows(item?.warnings).find(w=>w?.kind==='assessment_differs');
   if (other) labels.push(text(rows(other.parts,8).includes('report')?'assessmentUnread':'assessmentDiffers'));
-  return [...labels,...failedChecks(item).map(name=>text('checkFailed',{name}))];
+  return [...labels,...(listed?[]:failedChecks(item).map(name=>text('checkFailed',{name})))];
+}
+// Everything that the boxes below a take call failed or undecided, as conclusions. They stand in for what the list of the
+// engine leaves out, so a take with a list never shows less than one without.
+export function olderFindings(item) {
+  const found=unmetChecks(item), add=(code,status,caption)=>{ if (!found.some(f=>f.code===code)) found.push({code,status,text:caption}); };
+  const draft=unmeasuredDraft(item), report=checkedAnalysis(item)?.report;
+  for (const [key,code,caption] of [['biomechanics','biomechanics_limits','bodyUnmet'],['space','space_constraints','spaceUnmet'],['scene','scene_constraints','sceneUnmet']])
+    if (['failed','inconclusive'].includes(report?.[key]?.status)) add(code,report[key].status,text(caption));
+  if (item?.fit?.passed===false && !draft) add('fit_takes','failed',text('fitFailed'));
+  for (const c of rows(item?.checks,24)) {
+    if (typeof c?.name!=='string' || !/^[a-z][a-z0-9_.-]{0,47}$/.test(c.name) || draft && [...posesChecked,'fit_takes'].includes(c.name)) continue;
+    if (['failed','invalid'].includes(c.status)) add(c.name,'failed',text('checkFailed',{name:c.name}));
+    else if (c.status==='inconclusive') add(c.name,'inconclusive',text('findings.undecided',{name:c.name}));
+  }
+  if (['failed','inconclusive'].includes(report?.status) && !found.length) add('analysis_limits',report.status,text('analysis')+' · '+text('analysis.'+report.status));
+  for (const m of candidateMetrics(item)) if (m.exceeds)
+    add(m.key.replace(/[A-Z]/g,c=>'_'+c.toLowerCase()),'failed',text(m.key)+' '+m.value+(m.unit?' '+m.unit:'')+' · '+text('exceeds'));
+  return found;
 }
 
 export function evidenceShortcut(hints,pane,item) {

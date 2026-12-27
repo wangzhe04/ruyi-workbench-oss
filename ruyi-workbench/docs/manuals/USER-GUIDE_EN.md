@@ -10,15 +10,20 @@ See also: [Chinese edition](USER-GUIDE_CN.md) · [administrator guide](ADMIN-GUI
 
 ### Open the workbench
 
-Double-click Start-Workbench.cmd or the shortcut prepared by your administrator. A browser opens the local Ruyi
-page; the window title reads Ruyi Workbench and the top bar carries a **Steward | Workbench** segmented control. If
-the page does not open, open the local address supplied by the administrator; the default port is 8765.
+Double-click Start-Workbench.cmd or the shortcut prepared by your administrator. Ruyi opens in its own window,
+or in the browser when this computer cannot show that window; the window title reads Ruyi Workbench and the top bar carries a **Steward | Workbench** segmented control. If
+neither opens, open the local address supplied by the administrator; the default port is 8765.
+
+**The first time, Windows may stop the double click.** "Windows protected your PC" appears because the program is not
+signed. If the package came from the release page or from your administrator, click **More info**, then **Run anyway**;
+in "Open File - Security Warning", click **Run**. If there is no **Run anyway**, a policy of your organisation forbids
+it: ask your administrator.
 
 ### Complete first-run setup
 
 A new install opens in the **steward view**. Choose **Start the guide** in the welcome content, or use the model-setup prompt when no model is ready. The wizard follows **Language → Engine → Provider → Steward model → Workspace → Safety → Done**; complete the steps needed for your engine.
 
-1. **Connect a model.** Local Ollama and LM Studio need no key. A cloud or on-prem provider needs its address, model name and the appropriate credentials; test the connection after entering them. An installed Claude Code or Kimi Code can be selected as an Agent CLI instead.
+1. **Connect a model.** Local Ollama and LM Studio need no key. A cloud or on-prem provider needs its address, model name and the appropriate credentials; test the connection after entering them. An installed Claude Code can be selected as an Agent CLI instead.
 2. **Choose a workspace and permission mode.** Select the materials for this task and decide which actions should ask you first. The workspace is not an operating-system sandbox; see section 2.
 3. **Send a task.** Finishing returns to the steward view, where you can describe the work directly. The workbench view also offers task cards in an empty conversation.
 
@@ -96,7 +101,7 @@ Ask me every step. You can change the mode at any time, also while work is going
   without a mode of its own, changing the default counts as well.
 - A step that has already begun is finished. To end the work at once, press Stop.
 - A scheduled task with a mode of its own follows when you make the thread stricter, but not when you make it looser.
-- In threads with Claude Code or Kimi Code, Ruyi tells the running program right away. Now and then it cannot take the change;
+- In threads with Claude Code, Ruyi tells the running program right away. Now and then it cannot take the change;
   the thread says so, and the next turn follows the new mode.
 
 A permission window can offer "Do not ask again for this in this thread". While that is active, a line above the
@@ -127,8 +132,8 @@ which project or which day, or it may want you to confirm something on its web p
 - **When it can ask**: only a service connected over the new MCP protocol (2026-07-28), only in a thread that uses a
   model provider, and only in a turn that you started yourself on the page. It cannot ask in the steward conversation,
   from a helper, or in a turn that the steward, a schedule or a background task started. Nor can it in the further
-  rounds that a task takes while it is advancing automatically, even one that you started. In Claude Code and Kimi Code
-  threads those programs handle connectors themselves.
+  rounds that a task takes while it is advancing automatically, even one that you started. In Claude Code
+  threads that program handles connectors itself.
 - **Passwords and card numbers**: a form that visibly asks for a password, key or card number is declined by Ruyi and
   not shown. That only stops thoughtless services, so do not type such things even if asked.
 
@@ -137,7 +142,7 @@ which project or which day, or it may want you to confirm something on its web p
 Ruyi separates recovery points, execution records and rollback controls. **Automatic recovery requires a supported operation and the necessary saved checkpoint.**
 
 - **Checkpoints** save originals before supported file writes, edits and deletes. A size limit or another failure can prevent an original from being stored; rollback reports this.
-- **Activity** records tool and permission events for inspection (in Simple mode: the **Audit** link at the top of the **AI work** tab).
+- **Activity** says who started what, what was allowed or refused and what was put in or taken out; the technical entries are another view of the same page (in Simple mode: the **Record** link at the top of the **AI work** tab).
 - **Changes** rolls back recoverable edits individually or by turn, reporting successful and unsuccessful restores separately.
 
 Renames that the file tools make of files up to 5 MB can be undone per round; larger files keep the new name. Renames by a script, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
@@ -184,7 +189,9 @@ printed text in scanned PDFs, scans and photos, on your own PC. On our drawn tes
 accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
 Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
 success. Scanned PDFs met while reading or searching files in any thread can go to the component, too. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
-**compare figures and names with the original**.
+**compare figures and names with the original**. The same goes for pictures pasted into the chat:
+if the current model cannot see them, Scan text reads the words for it, or Windows if the component is not installed.
+The attachment says who read them; one picture often takes several seconds, sometimes more than ten.
 
 ### Draft a report or export a PDF
 
@@ -238,7 +245,13 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
   **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "At most" and
   "Pause everything" control concurrency.
-- At the foot are four entries: **Scheduled tasks**, **Action log**, **What it remembers**, **Health · usage**.
+- At the foot are five entries: **Scheduled tasks**, **What we agreed**, **Action log**, **What it remembers**, **Health · usage**.
+- **What we agreed** is the list between you and the steward: what you want, threads to leave alone, what the steward promised you and
+  what is not finished yet, each with its end. Tell the steward and it is noted: a wish as your whole message, or the sentences about it when the
+  message is long. A line under the answer says what was noted. Only you can change it. A thread that is to be left alone is held back by the program: the steward does not go on with
+  it by itself until the day has come. You always can. To let a thread go earlier, send a message that says only that, with its full name:
+  "You can go on with the monthly report". With anything else in the message the entry stays, and the answer has a button: one press does
+  it. What you asked for ends only with that button or with "Take off" in the list.
 
 ### The steward view
 
@@ -288,9 +301,9 @@ The tabs on the right (all seven of Expert mode):
 - **Memory**: workbench memory (section 6).
 - **Workflows**: run summaries, pending approvals and issues. Expand details for member tasks, logs and handled items, or launch a template. The **Crew** tab in the middle shows the collaboration canvas.
 - **Usage**: tokens and cost for today, this week, this month or all time (section 6).
-- **Activity**: a filterable timeline of everything the AI did; click a row for the full record.
+- **Activity**: what was done, line by line; switch to the technical entries for a filterable timeline and click a row for the full record.
 
-A new installation starts in Simple mode (switch in the gear menu). There the right pane has five tabs: **Usage** and **Activity** are not among them, and the **Workflows** tab is called **AI work**. Open the two pages with the small links at the top of that tab, **Usage and cost** and **Audit**.
+A new installation starts in Simple mode (switch in the gear menu). There the right pane has five tabs: **Usage** and **Activity** are not among them, and the **Workflows** tab is called **AI work**. Open the two pages with the small links at the top of that tab, **Usage and cost** and **Record**.
 
 Simple mode emphasizes files, artifacts, changes, and progress with plain-language labels. Expert mode shows fuller
 status and details in the conversation and the right pane; the settings are the same in both modes. In both, low-level terminal, desktop, MCP, search, and read operations remain model tools
@@ -323,6 +336,17 @@ all threads", or use the search box on the left (it reads the texts from two cha
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
+### Making Ruyi stop while it uses your mouse and keyboard
+
+- While Ruyi uses the mouse and keyboard, a small line at the top of the screen says so and names the key that stops it. As shipped this is **Ctrl + Alt + Esc**. It works in every program; you need not switch back to Ruyi first.
+- When you press it, Ruyi stops at once, releases the keys and mouse buttons it holds, puts the text of your clipboard back and drops the remaining steps. Every thread, helper and scheduled task that used the desktop stops; the others go on. The thread says "You pressed the stop key".
+- After that Ruyi does not touch the desktop again by itself, not from another thread either. A line at the top of Ruyi's page stays until you click "Let it go on". If you want the stopped work continued, tell Ruyi. A scheduled task that was stopped this way, or that needs the desktop meanwhile, is recorded as needing you, not as done. Before you run it again, open the thread and see how far it got.
+- Under Settings → General → Permissions & safety → Stop key you can choose Ctrl + Alt + Backspace or Pause instead, or no key at all. If another program owns the chosen key, Ruyi takes another one and tells you.
+- The same place has "Let go when I use the mouse or keyboard", off as shipped. Switched on, Ruyi lets go and waits as soon as you move the mouse or press a key while it is acting. The thread does not end; Ruyi says what is left to do. It acts again only after you click "Let it go on" and tell it to.
+- 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
+- What has left already cannot be taken back, for example a "Send" that was just clicked.
+- The desktop component has to be updated together with this version of Ruyi; an older component has no stop key.
+
 ## 5. Settings
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.
@@ -335,7 +359,7 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-Configure either a local Agent CLI path (Claude Code or Kimi Code, under Models & Services → Agent CLI) or an
+Configure either a local Agent CLI path (Claude Code, under Models & Services → Agent CLI) or an
 OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
 API and an Anthropic-compatible gateway both use "custom": enter the base URL and key the service gave you. The
@@ -373,6 +397,16 @@ language (Follow system, Simplified Chinese, or English), and the **Default view
 lands in the **Steward (default)** or the **Workbench**. That is only a local interface preference: it migrates and
 rewrites no thread data, you can switch back at any time, and the top-bar control always works too. While the
 steward master switch is off, only the workbench view is available.
+
+### Threads that Kimi Code used to answer
+
+Ruyi no longer starts the Kimi Code program on your computer. Those threads are all there: the content, the tools that were
+used, the plan, the changed files, undo and export are as before, marked as answered by Kimi Code. Open one and press
+"Choose a model" above the input box to go on. With a service of a model provider, what was said so far comes along; with
+Claude Code only the latest part does (about 24,000 characters at most). To keep using Kimi models, enter their key under
+Model providers. A scheduled task that points at such a thread is paused; switch it on again after choosing a model, or, if
+it runs once and its time has passed, press "Run now" or set a new time. Importing connectors, skills and global
+instructions from Kimi Code stays in the Migration center.
 
 ### Notify me when I am needed
 
@@ -473,7 +507,7 @@ MCP is the common way for other programs to offer tools to an AI. Version 2026-0
   refused. Connectors that worked before work as before.
 - **Limits**: an old-style SSE address is only connected the old way. The new way was tried only against the official
   example server. A server that speaks only a newer version does not connect, and the reason names both versions.
-  Whether it works in Claude Code and Kimi Code threads depends on those programs.
+  Whether it works in Claude Code threads depends on that program.
 - Such a server can ask you something in the middle of its work: see "Questions from a connected service" in section 2.
 
 Workbench memory stores personal practices or project conventions after a draft-and-confirm step. Project memories
@@ -671,11 +705,20 @@ Opening another thread, switching the view or pressing the microphone stops it t
 - **What happens then** — **Just remind me** (**no model call, no cost**: a reminder appears in the inbox at the
   appointed time), **Let Ruyi run one turn** (real work), or **Run a saved Playbook**: choose a saved one-click task and
   fill in its inputs and **Acceptance conditions (one per line)**. The version of the task as it was when you saved is used.
-- **Where it runs** — three choices:
+- **Where it runs** — four choices:
   - **The steward decides, usually a new thread** (default): the steward is woken first, looks at the task and at the last
     runs, then continues an existing thread or opens a new one.
   - **Always a new thread**: opened directly, without asking the steward.
   - **Inside an existing thread**: tied to the thread you pick.
+  - **The steward looks, no thread**: for a regular look such as "every half hour, see how the threads are doing".
+    The steward wakes up once and looks at what you wrote; if you are talking with it, it waits until you are done. When there is
+    nothing new and the task comes again within the hour, it says nothing: such looks in a row are one grey line in the talk. With
+    a longer interval it says one sentence. When you press **Run now** or ask for the look in the talk, it always answers you; closed before
+    it has looked, Ruyi goes on with it at the next start. If Ruyi is ended by force or the power fails while the steward is looking,
+    it does not look again by itself; it tells you that the result of that look is not known. It may
+    do what it may always do on its own, and threads that you said to leave alone stay alone here, too; the task has no permission
+    or model of its own. If the steward is off, has reached its limit for cost, or gets no answer from the model, the run is left
+    out; if the answer of the model is empty or breaks off in the middle, the run has failed. **Recent runs** says why. Only a new task can be set to this.
 - **How far it may go on its own** — this task's own permission profile, capped by your global profile and never
   including full automation. **Ask-every-step approves nothing while you are away**: an unanswered prompt waits
   for `schedulerAskWaitMinutes` (30 minutes by default) and is then rejected, the run is recorded as **Waiting

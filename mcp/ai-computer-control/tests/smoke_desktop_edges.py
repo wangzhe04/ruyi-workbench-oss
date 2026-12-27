@@ -20,6 +20,7 @@ Run with UTF-8:  python -X utf8 tests/smoke_desktop_edges.py
 
 import asyncio
 import ctypes
+import contextlib
 import os
 import shutil
 import sys
@@ -33,6 +34,7 @@ sys.path.insert(0, os.path.join(_ROOT, "src"))
 _TMP = tempfile.mkdtemp(prefix="acc_desktop_edges_")
 os.environ.setdefault("WCW_DATA_DIR", os.path.join(_TMP, "data"))
 os.makedirs(os.environ["WCW_DATA_DIR"], exist_ok=True)
+os.environ["ACC_STOP_KEY"] = "off"   # these tests take no hot key; smoke_stop_key.py has its own
 
 
 class _AnyModule(types.ModuleType):
@@ -66,6 +68,12 @@ if not hasattr(ctypes, "windll"):
 
 import ai_computer_control.server as server  # noqa: E402
 from ai_computer_control.tools import application, filesystem, keyboard, mouse, ocr, shell  # noqa: E402
+from ai_computer_control.utils import pointer  # noqa: E402
+from ai_computer_control.utils.hands import HANDS  # noqa: E402
+from screens_fakes import MAIN, plug, screen  # noqa: E402
+
+HANDS._windows = object()   # the layers above the sender are faked; an event that gets through must fail, not reach the desktop
+plug(MAIN)                    # and the screens are always the same ones
 
 _FAILURES: list[str] = []
 
@@ -240,7 +248,7 @@ def test_type_text_trailing_enter():
     pyag = keyboard.pyautogui
     fake_clip = types.SimpleNamespace(paste=lambda: "OLD", copy=lambda t: events.append(("copy", t)))
     with Patch((keyboard, "pyperclip", fake_clip), (keyboard, "_clipboard_has_nontext", lambda: False),
-               (keyboard, "_clipboard_seq", lambda: 1),
+               (keyboard, "_clipboard_seq", lambda: 1), (keyboard, "_plain_letters", lambda letters: contextlib.nullcontext({"plain": True})),
                (pyag, "hotkey", lambda *k: events.append(("hotkey", k))),
                (pyag, "press", lambda k: events.append(("press", k))),
                (pyag, "typewrite", lambda t, interval=0: events.append(("typewrite", t))),
@@ -272,13 +280,11 @@ def test_scroll_bounds():
         if not clamp["on"]:
             cur.update(x=x, y=y)
 
-    fake_dll = types.SimpleNamespace(user32=types.SimpleNamespace(
-        mouse_event=lambda *a: calls.append(("hwheel", a))))
-    with Patch((mouse, "_virtual_bounds", lambda: (-1920, 0, 3840, 1080)),
-               (pyag, "moveTo", move_to),
+    plug(MAIN._replace(right=1920, bottom=1080), screen("DEL41A8", -1920, 0, 1920, 1080))
+    with Patch((pyag, "moveTo", move_to),
                (pyag, "position", lambda: types.SimpleNamespace(x=cur["x"], y=cur["y"])),
-               (pyag, "scroll", lambda n: calls.append(("scroll", n))),
-               (mouse, "ctypes", types.SimpleNamespace(windll=fake_dll))):
+               (pyag, "sleep", lambda s: None),
+               (mouse, "HANDS", types.SimpleNamespace(mouse=lambda flags, dx, dy, data: calls.append(("scroll" if flags == 0x0800 else "hwheel", data))))):
         r = mouse.mouse_scroll(-3, x=5000, y=100)
         check(r.get("ok") is False and "virtual desktop" in r.get("error", "") and not calls,
               f"mouse_scroll at an off-desktop point is refused before moving or scrolling (got {r})")
@@ -289,24 +295,30 @@ def test_scroll_bounds():
         check(r.get("ok") is False and not calls, "horizontal scroll off-desktop is refused too (no wheel event)")
 
         r = mouse.mouse_scroll(2, x=-500, y=100)
-        check(r.get("ok") is True and calls == [("move", -500, 100), ("scroll", 2)],
+        check(r.get("ok") is True and calls == [("move", -500, 100), ("scroll", 120), ("scroll", 120)],
               f"a secondary-display point scrolls after moving there (calls {calls})")
         calls.clear()
         r = mouse.scroll_at(300, 200, -4)
-        check(r.get("ok") is True and calls == [("move", 300, 200), ("scroll", -4)], "scroll_at on-desktop scrolls")
+        check(r.get("ok") is True and calls == [("move", 300, 200)] + [("scroll", -120)] * 4, "scroll_at on-desktop scrolls, one event of 120 for each notch")
+        calls.clear()
+        mouse.scroll_at(300, 200, -600)
+        check(calls[-1] == ("scroll", -600), "a number as Windows counts, from an older macro, is not multiplied")
         calls.clear()
         r = mouse.mouse_scroll(1, x=10, y=10, direction="horizontal")
-        check(r.get("ok") is True and ("hwheel", (0x01000, 0, 0, 120, 0)) in calls, "horizontal scroll sends the wheel event")
+        check(r.get("ok") is True and ("hwheel", 120) in calls, "horizontal scroll sends the wheel event")
+        calls.clear()
+        r = mouse.mouse_scroll(120, x=10, y=10, direction="horizontal")
+        check(r.get("ok") is False and not [c for c in calls if c[0] == "hwheel"], "sideways, 120 notches are refused: that number has no other meaning there")
         calls.clear()
         r = mouse.mouse_scroll(5)
-        check(r.get("ok") is True and calls == [("scroll", 5)], "no x/y: scrolls where the cursor already is")
+        check(r.get("ok") is True and calls == [("scroll", 120)] * 5, "no x/y: scrolls where the cursor already is")
 
         calls.clear()
         cur.update(x=0, y=0)
         clamp["on"] = True    # the OS keeps the cursor elsewhere (locked / clamped)
         r = mouse.mouse_scroll(-3, x=100, y=100)
         check(r.get("ok") is False and r.get("reached") is False and "did not land" in r.get("error", "")
-              and ("scroll", -3) not in calls and r.get("actual_x") == 0,
+              and not [c for c in calls if c[0] == "scroll"] and r.get("actual_x") == 0,
               f"a cursor that does not land on the target gets NO wheel event (got {r}, calls {calls})")
         calls.clear()
         r = mouse.scroll_at(100, 100, 3)
@@ -335,10 +347,9 @@ def test_ocr_full_matching():
                 "lines": [], "words": [dict(w, center=list(w["center"])) for w in words], "words_total": n}
 
     clicks = []
-    pyag = sys.modules["pyautogui"]
     img = touch(os.path.join(_TMP, "ocr.png"), b"\x89PNG fake")
     with Patch((ocr, "_AVAILABLE", True), (ocr, "_screenshot_png", lambda region=None: b"png"),
-               (ocr, "_recognize", fake_recognize), (pyag, "click", lambda x, y: clicks.append((x, y)))):
+               (ocr, "_recognize", fake_recognize), (pointer, "click", lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1])):
         r = asyncio.run(ocr.ocr_screen())
         check(r.get("success") and len(r["words"]) == 500 and r.get("truncated") is True and r.get("words_total") == n
               and r.get("hint") and r["text"].endswith("w0699"),

@@ -142,7 +142,7 @@ test('a document that could not be opened for a moment is asked for again', need
   for (const code of ['file_unavailable', 'read_failed']) {
     fs.writeFileSync(said, ''); fs.utimesSync(file, new Date(), new Date(Date.now() - (code === 'read_failed' ? 5000 : 0)));
     fs.writeFileSync(stub, `import json,sys\nfiles=json.loads(sys.stdin.buffer.read())\nfirst=not open(${JSON.stringify(said)}).read()\nopen(${JSON.stringify(said)},'a').write('x')\nfor name,page in files: print(json.dumps({'path':name,**({'code':'${code}'} if first else {'text':'here'})}))\n`);
-    assert.equal((await FileVisualIo.documentTexts([file], stub, null, 5)).get(file).code, code); assert.equal((await FileVisualIo.documentTexts([file], stub, null, 5)).get(file).text, 'here');
+    assert.equal((await FileVisualIo.documentTexts([file], stub, null, 5)).get(file).code, code); assert.equal(FileVisualIo.textOf((await FileVisualIo.documentTexts([file], stub, null, 5)).get(file)), 'here');
   }
   // A folder with the name of a document cannot be opened as a file: the same error as for a file in use.
   const dir = path.join(f.ws, 'c.docx'); fs.mkdirSync(dir);
@@ -198,16 +198,19 @@ test('files that another program holds, and what the search program cannot open,
     for (const pattern of ['暗号', '暗号(?=)']) {   // the second one only the built-in engine understands
       const r = await f.search(pattern); assert.deepEqual(names(r.matches), ['free.csv'], JSON.stringify(r)); assert.deepEqual(r.filesNotRead, [{ relativePath: 'locked.csv', reason: 'in_use' }], pattern); assert.equal(r.filesNotReadCount, 1); assert.match(r.filesNotReadHint, /NOT searched/);
     }
+    // Beside a document the .csv files are searched apart from the rest and put in order with it.
+    fs.writeFileSync(path.join(f.ws, 'x.docx'), word(para(run('别的'))));
+    for (const pattern of ['暗号', '暗号(?=)']) { const r = await f.search(pattern); assert.deepEqual([names(r.matches), r.filesNotRead], [['free.csv'], [{ relativePath: 'locked.csv', reason: 'in_use' }]], pattern); }
   } finally { holder.stdin.end('\n'); await new Promise(done => holder.once('exit', done)); }
   assert.equal((await f.search('暗号')).filesNotRead, undefined);
 });
 test('a pattern that is also plain text finds it in documents, too', needsPython, async () => {
   const f = folder({ 'a.docx': word(para(run('金额(元)写在这里'))), 'b.docx': word(para(run('别的'))) }), r = await f.search('金额(元)');
   assert.deepEqual(names(r.matches), ['a.docx']); assert.match(r.patternNote, /literal/);
-  fs.writeFileSync(path.join(f.ws, 'c.txt'), '金额元'); const both = await f.search('金额(元)'); assert.deepEqual(names(both.matches).sort(), ['a.docx', 'c.txt'], 'the text file fits the pattern, the document the words'); assert.match(both.patternNote, /PDF files the regex matched nothing.*literal/);
+  fs.writeFileSync(path.join(f.ws, 'c.txt'), '金额元'); const both = await f.search('金额(元)'); assert.deepEqual(names(both.matches).sort(), ['a.docx', 'c.txt'], 'the text file fits the pattern, the document the words'); assert.match(both.patternNote, /also searched as literal text/);
   assert.equal((await f.search('没有(这个)')).patternNote, undefined);
   const plus = folder({ 'a.docx': word(para(run('AAB'))), 'b.docx': word(para(run('A+B'))) }); assert.deepEqual(names((await plus.search('A+B')).matches).sort(), ['a.docx', 'b.docx']);
-  const g = folder({ 'a.docx': word(para(run('金额元'))), 'b.docx': word(para(run('金额(元)'))), 'c.txt': '金额(元)' }), all = await g.search('金额(元)'); assert.deepEqual(names(all.matches).sort(), ['a.docx', 'b.docx', 'c.txt'], JSON.stringify(all).slice(0, 500)); assert.match(all.patternNote, /literal text are included/);
+  const g = folder({ 'a.docx': word(para(run('金额元'))), 'b.docx': word(para(run('金额(元)'))), 'c.txt': '金额(元)' }), all = await g.search('金额(元)'); assert.deepEqual(names(all.matches).sort(), ['a.docx', 'b.docx', 'c.txt'], JSON.stringify(all).slice(0, 500)); assert.match(all.patternNote, /also searched as literal text/);
 });
 
 // The smallest PDF with one font. objects[2] is the font; pages: the operators of each page.

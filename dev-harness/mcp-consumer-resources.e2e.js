@@ -11,7 +11,7 @@ const { fixture } = require('./lib/privacy-test-fixture');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-consumer-relay-')), data = path.join(root, 'data'), workspace = path.join(root, 'workspace');
 fs.mkdirSync(workspace, { recursive: true });
 Object.assign(process.env, require('./lib/release-checks').releaseEnvironment(path.join(root, 'home'), data));
-const app = require('./lib/server-internals').loadServerInternals(['McpConsumers', 'PrivacyCore', 'PrivacyGateway', 'handleApi', 'send', 'mutateConfig', 'readConfig', 'journalReadIndex', 'journalRollback', 'loadSession', 'saveSession', 'activeChildren', 'recordSessionExecutionOwner', 'turnSettlers', 'generateMcpConfig', 'syncMcpServersToKimiNow', 'classifyAgentMcpCandidate'], { withEval: true });
+const app = require('./lib/server-internals').loadServerInternals(['McpConsumers', 'PrivacyCore', 'PrivacyGateway', 'handleApi', 'send', 'mutateConfig', 'readConfig', 'journalReadIndex', 'journalRollback', 'loadSession', 'saveSession', 'activeChildren', 'recordSessionExecutionOwner', 'turnSettlers', 'generateMcpConfig', 'classifyAgentMcpCandidate'], { withEval: true });
 const { vault } = fixture(); app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
 const t = createRunner('MCP CONSUMER RESOURCES'), { ok } = t;
 const serverFile = path.resolve(__dirname, '../ruyi-workbench/app/server.js'), children = [], adminToken = 'a'.repeat(32);

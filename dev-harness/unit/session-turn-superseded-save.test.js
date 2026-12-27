@@ -114,17 +114,18 @@ test('[S4] 引擎层:过期回合收尾之后,更新回合的消息与 providerH
 test('[S5] 结构锁:三个引擎的收尾只有一份(10b),每个引擎只有一处调用,被顶替时不派 thread.done', () => {
   // [S4] 在停止即时生效之后,过期回合多半抢在更新回合收尾之前写完(更新回合的收尾存再把正文写对),引擎层行为
   // 测不出「收尾存有没有过闸」;行为由 unit/turn-end.test.js 在三个引擎上钉(含被顶替),这里只钉「没有第二份」。
-  const { functionBlock } = require('../lib/source-slice');
   const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
   const code = file => fs.readFileSync(path.join(SRC, file), 'utf8').split('\n').map(line => line.replace(/\/\/.*$/, '')).join('\n');
   const calls = (name, defined) => fs.readdirSync(SRC).filter(file => file.endsWith('.js')).flatMap(file => Array((code(file).match(new RegExp('(?<!function )\\b' + name + '\\(', 'g')) || []).length).fill(file)).filter(file => file !== defined);
   for (const step of ['reconcileWorkspaceTurnBaseline', 'turnJournalEntries', 'buildTurnSummary', 'DeliveryHooks.capture', 'takeResults', 'finalizeMissionAfterTurn', 'saveTurnFinalSession', 'finalizeAll'])
     // 13br keepWords:收下了、却没有任何引擎接手的回合,没有收尾可走,那句话由它存一次,过的是同一道闸(只有还归它的回合才写)。
     assert.deepEqual(calls(step.replace('.', '\\.')), ['10b-turn-end.js', ...(step === 'saveTurnFinalSession' ? ['13br-thread-say.js'] : [])], step + ' 只在收尾那一份里');
-  assert.deepEqual(calls('SessionExecutionHooks\\.endTurn').sort(), ['05-claude-engine.js', '05b-kimi-bridge.js', '09-workflow.js'], '每个引擎交一次数据');
+  // 09 交两处:回合跑完,以及准备阶段断掉的回合(endUnprepared)。两处进的是同一份收尾,过期与否在那里判。
+  assert.deepEqual(calls('SessionExecutionHooks\\.endTurn').sort(), ['05-claude-engine.js', '09-workflow.js', '09-workflow.js'], '每个引擎交一次数据,09 另有一处给没准备成的回合');
+  assert.equal((require('../lib/source-slice').functionBlock(code('09-workflow.js'), 'endUnprepared').match(/SessionExecutionHooks\.endTurn\(/g) || []).length, 1, '09 的第二处在 endUnprepared');
   assert.equal((code('10b-turn-end.js').match(/'thread\.done'/g) || []).length, 1);
   // 09 回合中途的存盘(工具轨迹、计划、强压重试)都带 dropIfTurnSuperseded。
-  const run = functionBlock(fs.readFileSync(path.join(SRC, '09-workflow.js'), 'utf8'), 'runOpenAiTurn');
+  const run = require('../lib/turn-source').turnSource();
   assert.match(run, /const turnSaveOpts = \{[^}]*dropIfTurnSuperseded: true[^}]*executionOwner[^}]*\};/, '工具循环的共享保存选项携带本次 executionOwner');
   const afterStart = run.slice(run.indexOf('const turnSaveOpts'));
   const loop = afterStart.slice(afterStart.indexOf('for (let iter = 0; ; iter++)'));

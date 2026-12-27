@@ -15,7 +15,8 @@ import { questions } from './thread-say.js';
 import { createPressGuard } from './prompt-press.js';
 import { createConsentWithLines } from './thread-consent.js';
 import { createViewingTracker } from './presence-viewing.js';
-import { askedBy, askIntro, declineButton, oneAnswer, pageAddress, protectedNotice, questionText } from './direct-question.js';
+import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
+import { drawQuestion } from './form-fields.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -25,6 +26,39 @@ function shownQuestions(queue) {
 
 // 哪一枚麦克风正开着（工作台、管家各一枚；状态写在按钮上，见 composer-voice.js）。
 const voiceBusy = () => Boolean(document.querySelector(['starting', 'warming', 'recording', 'transcribing'].map(state => `.composer-voice[data-state="${state}"]`).join()));
+
+// 权限弹窗里动作任务（payload.job）的几块，以及与它共用位置的两行。
+function appendJobSentence(body, job) {
+  body.appendChild(el('p', 'perm-plain', job.text));
+  if (job.facts.length) body.appendChild(el('p', 'perm-facts', job.facts.join(' · ')));
+}
+// Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
+// (server truth); the front-end does NOT re-implement the tier→revertible table.
+function appendRevertLine(body, { revertible, own, job }) {
+  const revLine = el('div', `perm-revert ${revertible ? 'yes' : 'no'}`,
+    revertible ? t('permission.revertible') : t('permission.notRevertible'));
+  if (job?.warning) revLine.textContent += ' ' + job.warning;
+  if (!own && !job?.harmless) body.append(revLine);   // 只写组件自己的文件夹：没有要撤销的改动
+  else if (job?.warning) body.append(el('div', 'perm-revert no', job.warning));
+}
+function appendJobWords(body, job, preStyle) {   // 发给引擎的原话，一字不改
+  const words = el('pre', 'perm-preview perm-words'); words.style.cssText = preStyle;
+  words.textContent = job.words.join('\n');
+  body.append(el('div', 'perm-words-label', t('permission.motion.words')), words);
+}
+function appendTechArgs(tech, { job, input, preStyle }) {
+  if (job?.sent) tech.appendChild(el('div', 'perm-words-label', t('permission.motion.sent')));
+  const pre = el('pre'); pre.style.cssText = preStyle;
+  const raw = job?.sent || input;   // 有最终发出去的那一份就给那一份
+  pre.textContent = (() => { try { return typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2); } catch { return String(raw); } })();
+  tech.appendChild(pre);
+}
+function appendLasting(body, sessBox, id) {
+  const lasting = el('p', 'perm-lasting', t('permission.motion.lasting'));
+  lasting.id = 'permLasting-' + id;
+  sessBox.setAttribute('aria-describedby', lasting.id);
+  body.appendChild(lasting);
+}
 
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -186,81 +220,9 @@ function renderAskModal(item, ctx) {
   const states = [];
   list.forEach((q, qi) => {
     if (!q) return;
-    const options = Array.isArray(q.options) ? q.options : [];
-    const requestedMode = String(q.answerMode || '').toLowerCase();
-    let mode = ['single', 'multiple', 'text'].includes(requestedMode)
-      ? requestedMode
-      : (options.length ? (q.multiSelect ? 'multiple' : 'single') : 'text');
-    if (!options.length && mode !== 'text') mode = 'text';
-    const block = document.createElement('fieldset');
-    block.className = 'ask-question-card';
-    const legend = document.createElement('legend');
-    legend.className = 'ask-question-legend';
-    const header = el('span', 'ask-question-kicker', q.header || t('ask.questionLabel', { number: qi + 1 }));
-    const modeHint = el('span', 'ask-mode-hint', mode === 'multiple' ? t('ask.chooseMany') : (mode === 'text' ? t('ask.writeAnswer') : t('ask.chooseOne')));
-    legend.append(header, modeHint);
-    block.appendChild(legend);
-    block.appendChild(el('div', 'ask-question-text', questionText(q) || t('ask.questionLabel', { number: qi + 1 })));
-    if (q.from?.page) block.appendChild(pageAddress(q.from));
-    const state = {
-      questionId: String(q.id || `question_${qi + 1}`),
-      question: questionText(q) || `q${qi}`,
-      mode,
-      options: [],
-      otherInput: null,
-      otherText: null,
-      textInput: null,
-      block,
-    };
-    if (options.length && mode !== 'text') {
-      const optionList = el('div', 'ask-option-list');
-      options.forEach((opt, oi) => {
-        const label = typeof opt === 'string' ? opt : (opt.label || opt.value || JSON.stringify(opt));
-        const optionId = String((opt && typeof opt === 'object' && opt.id) || `option_${oi + 1}`);
-        const description = typeof opt === 'object' ? String(opt.description || '') : '';
-        const wrap = el('label', 'ask-option-card');
-        const inp = document.createElement('input');
-        inp.type = mode === 'multiple' ? 'checkbox' : 'radio';
-        inp.name = `ask-${qid}-q${qi}`; inp.value = optionId;
-        const indicator = el('span', 'ask-option-indicator'); indicator.setAttribute('aria-hidden', 'true');
-        const copy = el('span', 'ask-option-copy');
-        copy.appendChild(el('span', 'ask-option-label', label));
-        if (description) copy.appendChild(el('span', 'ask-option-description', description));
-        wrap.append(inp, indicator, copy);
-        optionList.appendChild(wrap);
-        state.options.push({ id: optionId, label, input: inp, wrap });
-      });
-      if (q.allowOther !== false) {
-        const other = el('div', 'ask-other-card');
-        const choice = el('label', 'ask-option-card ask-other-choice');
-        const inp = document.createElement('input');
-        inp.type = mode === 'multiple' ? 'checkbox' : 'radio';
-        inp.name = `ask-${qid}-q${qi}`; inp.value = '__other__';
-        const indicator = el('span', 'ask-option-indicator'); indicator.setAttribute('aria-hidden', 'true');
-        const copy = el('span', 'ask-option-copy');
-        copy.appendChild(el('span', 'ask-option-label', q.otherLabel || t('ask.other')));
-        copy.appendChild(el('span', 'ask-option-description', t('ask.otherDescription')));
-        choice.append(inp, indicator, copy);
-        const text = document.createElement('textarea');
-        text.className = 'ask-text-input ask-other-input';
-        text.rows = 2; text.maxLength = 4000;
-        text.placeholder = q.otherPlaceholder || t('ask.otherPlaceholder');
-        text.setAttribute('aria-label', q.otherLabel || t('ask.other'));
-        text.disabled = true;
-        other.append(choice, text);
-        optionList.appendChild(other);
-        state.otherInput = inp; state.otherText = text; state.otherWrap = choice;
-      }
-      block.appendChild(optionList);
-    } else {
-      const inp = document.createElement('textarea');
-      inp.className = 'ask-text-input'; inp.rows = 3; inp.maxLength = 4000;
-      inp.placeholder = q.otherPlaceholder || t('ask.textPlaceholder');
-      inp.setAttribute('aria-label', questionText(q) || t('ask.questionLabel', { number: qi + 1 }));
-      block.appendChild(inp); state.textInput = inp;
-    }
-    body.appendChild(block);
-    states.push(state);
+    const drawn = drawQuestion(q, qi, qid);   // form-fields.js
+    body.appendChild(drawn.block);
+    states.push(drawn);
   });
   const submit = el('button', 'primary ask-submit', t('ask.submit'));
   submit.disabled = true;
@@ -310,73 +272,21 @@ function renderAskModal(item, ctx) {
         .catch(e => { const status = Number(e && e.status) || 0; if (status >= 400 && status < 500) clearInterval(heartbeatTimer); });
     }, 30000);
   }
-  const collectAnswers = () => states.map(state => {
-    const selected = state.options.filter(option => option.input.checked);
-    const otherText = state.otherInput?.checked ? String(state.otherText?.value || '').trim() : '';
-    const text = state.mode === 'text' ? String(state.textInput?.value || '').trim() : otherText;
-    return {
-      questionId: state.questionId,
-      question: state.question,
-      selectedOptionIds: selected.map(option => option.id),
-      otherText: text,
-      // Legacy field keeps older Workbench servers/clients interoperable during overlay upgrades.
-      answer: [...selected.map(option => option.label), ...(text ? [text] : [])],
-    };
-  });
+  const collectAnswers = () => states.map(state => state.answer());
   const syncState = () => {
     let allAnswered = states.length > 0;
-    for (const state of states) {
-      for (const option of state.options) option.wrap.classList.toggle('selected', option.input.checked);
-      if (state.otherWrap) state.otherWrap.classList.toggle('selected', !!state.otherInput?.checked);
-      if (state.otherText) state.otherText.disabled = !state.otherInput?.checked;
-      const selectedCount = state.options.filter(option => option.input.checked).length;
-      const otherReady = !!state.otherInput?.checked && !!String(state.otherText?.value || '').trim();
-      const textReady = !!String(state.textInput?.value || '').trim();
-      const otherComplete = !state.otherInput?.checked || otherReady;
-      const answered = state.mode === 'text' ? textReady : (selectedCount > 0 || otherReady) && otherComplete;
-      state.block.classList.toggle('needs-answer', !answered);
-      allAnswered = allAnswered && answered;
-    }
+    for (const state of states) allAnswered = state.sync() && allAnswered;
     submit.disabled = one.sending || !allAnswered;
     footHint.textContent = allAnswered ? t('ask.ready') : t('ask.answerAll');
     footHint.classList.toggle('ready', allAnswered);
   };
   // F4:草稿回填 / 存档。存档挂在每一个会改答案的控件事件上(change / input),不靠关闭时的回调 ——
   // 「稍后处理」、自动收起走的是 close() 而不是 cancel,没有收尾钩子可挂。
-  const saveDraft = () => {
-    const draft = {};
-    for (const state of states) {
-      draft[state.questionId] = {
-        selected: state.options.filter(option => option.input.checked).map(option => option.id),
-        otherChecked: Boolean(state.otherInput?.checked),
-        otherText: String(state.otherText?.value || ''),
-        text: String(state.textInput?.value || ''),
-      };
-    }
-    askDrafts.set(qid, draft);
-  };
-  const restoreDraft = () => {
-    const saved = askDrafts.get(qid);
-    if (!saved) return;
-    for (const state of states) {
-      const d = saved[state.questionId];
-      if (!d) continue;
-      for (const option of state.options) option.input.checked = d.selected.includes(option.id);
-      if (state.otherInput) state.otherInput.checked = d.otherChecked;
-      if (state.otherText) state.otherText.value = d.otherText;
-      if (state.textInput) state.textInput.value = d.text;
-    }
-  };
-  restoreDraft();
+  const saveDraft = () => askDrafts.set(qid, Object.fromEntries(states.map(state => [state.questionId, state.draft()])));
+  const saved = askDrafts.get(qid);
   for (const state of states) {
-    state.options.forEach(option => option.input.addEventListener('change', () => { syncState(); saveDraft(); }));
-    state.otherInput?.addEventListener('change', () => { syncState(); saveDraft(); });
-    state.otherText?.addEventListener('input', () => {
-      if (String(state.otherText.value || '').trim()) state.otherInput.checked = true;
-      syncState();
-      saveDraft();
-    });
-    state.textInput?.addEventListener('input', () => { syncState(); saveDraft(); });
+    if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
+    state.listen(() => { syncState(); saveDraft(); });
   }
   body.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !submit.disabled) {
@@ -485,7 +395,7 @@ function autoAnswer(raw) {
   if (raw.type !== 'permission' || !sessionAllowCovers(raw.sessionId, raw.payload)) return false;
   if (autoAllowing.has(raw.id)) return true;
   autoAllowing.add(raw.id);
-  void decide(raw.id, 'allow', undefined, true).then(ok => {
+  void decide(raw.id, 'allow', { standing: true, consent: 'thread' }, true).then(ok => {   // 记进计划的账:是先前那一句「不再问我」答的
     autoAllowing.delete(raw.id);
     if (ok) promptQueue.settle(raw.id);
     else promptQueue.offer(raw);
@@ -518,36 +428,33 @@ function renderPermissionModal(item, ctx) {
   // Humanized title + raw tool name (mono, secondary) so power users still see exactly what runs.
   const titleRow = el('div', 'perm-title-row');
   const own = evt.ownFolder === true, verb = permissionVerb(display.name, { humanizeToolName, ownFolder: own });
-  titleRow.append(el('span', 'perm-verb', verb));
-  const badge = el('span', `perm-tier ${tierMeta.cls}`), view = describePermission(item);
+  const view = describePermission(item), job = view.title ? view : null;   // 动作任务：标题和这一句代替工具名与参数
+  if (!job) titleRow.append(el('span', 'perm-verb', verb));
+  const badge = el('span', `perm-tier ${tierMeta.cls}`);
   badge.append(el('span', 'perm-tier-dot'), el('span', '', tierMeta.label));
-  if (!own) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
+  if (!own && !job?.harmless) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
   // 为什么停下来问(删数据 / 关程序 / 往外发一大段数据 …),与管家「事项待决」同一份说法。
   if (view.note) titleRow.append(el('span', 'steward-decision-category', view.note));
-  body.append(titleRow);
-  const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
+  if (titleRow.childNodes.length) body.append(titleRow);
+  const plain = job ? null : permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
+  if (job) appendJobSentence(body, job);
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
-  // Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
-  // (server truth); the front-end does NOT re-implement the tier→revertible table.
-  const revLine = el('div', `perm-revert ${revertible ? 'yes' : 'no'}`,
-    revertible ? t('permission.revertible') : t('permission.notRevertible'));
-  if (!own) body.append(revLine);   // 只写组件自己的文件夹：没有要撤销的改动
+  appendRevertLine(body, { revertible, own, job });
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
     preview.textContent = permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) });
     body.appendChild(preview);
   }
+  if (job?.words.length) appendJobWords(body, job, preStyle);
   const tech = document.createElement('details');
   tech.className = 'perm-tech';
   // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
-  tech.open = !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
+  tech.open = !job && !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
   tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
   tech.appendChild(el('div', 's-title perm-rawname', tool));
-  const pre = el('pre'); pre.style.cssText = preStyle;
-  pre.textContent = (() => { try { return JSON.stringify(evt.input, null, 2); } catch { return String(evt.input); } })();
-  tech.appendChild(pre);
+  appendTechArgs(tech, { job, input: evt.input, preStyle });
   body.appendChild(tech);
   // "本次线程自动允许" 与 "永久" 两个勾选都只给 read/edit 档(与收件坞「都允许」、永久规则同一条线)。
   // 执行档(命令/脚本/桌面)不给:按工具名放行等于这条线程里之后任何【不同】的命令都静默执行。
@@ -559,6 +466,7 @@ function renderPermissionModal(item, ctx) {
     const sessWrap = el('label', 'check');
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);
+    if (job) appendLasting(body, sessBox, item.id);
     const permWrap = el('label', 'check perm-persist');
     permBox = document.createElement('input'); permBox.type = 'checkbox';
     permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
@@ -575,7 +483,7 @@ function renderPermissionModal(item, ctx) {
   foot.append(minimizeButton(ctx, modalRef), deny, allow);
   // 135：Esc／✕／点背影 = 收进右下角小窗。修前是「取消即拒绝」,叠着几个弹窗时一次 Esc 全部拒掉。
   // 拒绝只剩那枚明确的「拒绝」按钮;没人管的申请仍按后端超时自动拒绝(小窗里有倒计时)。
-  const modal = buildModal(t('permission.request.title', { action: verb }), body, foot, () => ctx.minimize());
+  const modal = buildModal(job ? job.title : t('permission.request.title', { action: verb }), body, foot, () => ctx.minimize());
   modalRef.current = modal;
   modal.backdrop.classList.add('permission-modal', 'prompt-queue-modal');
   modal.backdrop.dataset.sessionId = sid;
@@ -611,7 +519,7 @@ function renderPermissionModal(item, ctx) {
       for (const queued of promptQueue.list()) {
         if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
         if (String(queued.payload.toolName || '') !== tool || !sessionAllowCovers(sid, queued.payload)) continue;
-        void decide(queued.id, 'allow', { scope: 'session' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
+        void decide(queued.id, 'allow', { scope: 'session', standing: true, consent: 'thread' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
       }
     }
     if (permBox && permBox.checked) {

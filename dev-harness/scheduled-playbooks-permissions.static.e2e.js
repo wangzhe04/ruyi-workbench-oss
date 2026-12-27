@@ -48,7 +48,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
     TOOL_HANDLERS: { file_write: { handler: () => { effects++; return { captureOnly: true }; } } },
     NATIVE_COMMAND_TOOL_NAMES: new Set(), NATIVE_DESKTOP_TOOL_NAMES: new Set(),
     nativeToolDisabledByPolicy: () => '', normalizeMetaToolArgs: (_name, args) => args, validateNativeToolArgs: () => null,
-    inWorkFolder: (folder, work) => work(),
+    inWorkFolder: (folder, work) => work(), tellLostStores: result => result,
   });
   let source = common;
   if (!baseline) source += '\n' + constBlock(boot, 'RUYI_EVENT_SUBSCRIBERS') + '\n' + constBlock(boot, 'RUYI_EVENTS') + '\n'
@@ -95,13 +95,13 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
 async function pendingDecision(f) {
   const answer = f.api.requestNativePermission(f.context.sessionId, 'file_write', { path: 'C:/synthetic-unused/old.md' }, f.context.onEvent, 1000, 'edit', null);
   const entry = f.context.pendingPermissions.get('permission_control'); assert.ok(entry);
-  Object.assign(f.context, { type: 'permission', action: 'allow', payload: {}, missionId: f.context.sessionId, interventionId: 'permission_control', runtimeEntry: entry });
+  Object.assign(f.context, { type: 'permission', action: 'allow', payload: {}, command: {}, source: 'contract', missionId: f.context.sessionId, interventionId: 'permission_control', runtimeEntry: entry });
   const text = functionBlock(decision, 'decideIntervention');
   const preflight = bracedBlock(text, 'const preflight = async authoritative =>') + ';', execute = bracedBlock(text, 'const execute = () =>') + ';';
   const resolverStart = text.indexOf('resolveStatus: ') + 'resolveStatus: '.length;
   const resolverEnd = text.indexOf(',\n        extra:', resolverStart);
   assert.ok(resolverEnd > resolverStart);
-  const parts = vm.runInContext('(function(){\n' + preflight + '\n' + execute + '\nreturn {preflight, execute, status:' + text.slice(resolverStart, resolverEnd) + '};})()', f.context, { timeout: 1000 });
+  const parts = vm.runInContext('(function(){\n' + functionBlock(decision, 'permissionAgreedBy') + '\n' + preflight + '\n' + execute + '\nreturn {preflight, execute, status:' + text.slice(resolverStart, resolverEnd) + '};})()', f.context, { timeout: 1000 });
   return { answer, entry, parts };
 }
 const revoked = error => error && ['SCHEDULER_AUTHORITY_REVOKED', 'STEWARD_TURN_CANCELLED'].includes(error.code);

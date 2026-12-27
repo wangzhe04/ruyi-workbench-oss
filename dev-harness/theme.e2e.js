@@ -126,9 +126,10 @@ function parseTokenBlock(css, selector) {
   const emIdx = html.indexOf('class="empty-logo"');
   ok(emIdx >= 0, '(d) index.html 存在 .empty-logo 容器');
   if (emIdx >= 0) {
-    const tail = html.slice(emIdx, emIdx + 800);
+    const tail = html.slice(emIdx, html.indexOf('</div>', emIdx));
     ok(/<svg[\s>]/.test(tail), '(d) .empty-logo 内含内联 <svg>');
-    ok(/var\(--brand-qh\)/.test(tail) && /var\(--brand-au\)/.test(tail), '(d) 内联 svg 走 --brand-qh/--brand-au 填色');
+    // 标只有一种颜色，走主题 token；金色只留给「管家在等你」，不进标（图形本身由 brand-mark.static 逐份核对）。
+    ok(/fill="var\(--brand-qh\)"/.test(tail) && !/--brand-au|#[0-9a-f]{3,6}\b/i.test(tail), '(d) 内联 svg 走 --brand-qh 填色,不写死颜色、不带金色');
   }
 
   console.log('\nTHEME E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));

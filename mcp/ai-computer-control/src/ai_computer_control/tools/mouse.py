@@ -1,60 +1,46 @@
 """Mouse control tools."""
 
-import ctypes
 import pyautogui
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import geometry
+from ai_computer_control.utils import pointer
+from ai_computer_control.utils.hands import HANDS, adopt_pyautogui
+
+adopt_pyautogui(pyautogui)   # every event gets Ruyi's signature and obeys the stop key
 
 # Disable pyautogui fail-safe. NOTE: this is process-wide and intentional — the agent may legitimately
 # need to reach a screen corner, which pyautogui's default FAILSAFE would abort with an exception.
 pyautogui.FAILSAFE = False
 
 _WHEEL_DELTA = 120
-_MOUSEEVENTF_HWHEEL = 0x01000
+_MOUSEEVENTF_WHEEL, _MOUSEEVENTF_HWHEEL = 0x0800, 0x01000
 
 
-def _pos() -> tuple[int, int]:
-    p = pyautogui.position()
-    return int(p.x), int(p.y)
+def _turn_wheel(notches: int, which: int = _MOUSEEVENTF_WHEEL) -> None:
+    """One event for each notch, as a real wheel sends them: many programs limit how far one event scrolls. Windows counts 120 for a
+    notch; pyautogui.scroll passes its number on as it is, so "3" turned the wheel by a fortieth of a notch. From 120 on a vertical number
+    is taken as counted by Windows: only such numbers did anything before, and macros hold them."""
+    notches = int(notches)
+    if which == _MOUSEEVENTF_WHEEL and abs(notches) >= _WHEEL_DELTA:
+        HANDS.mouse(which, 0, 0, notches)
+        return
+    for _ in range(abs(notches)):
+        HANDS.mouse(which, 0, 0, _WHEEL_DELTA if notches > 0 else -_WHEEL_DELTA)
+        pyautogui.sleep(0.01)
 
 
-def _virtual_bounds() -> tuple[int, int, int, int]:
-    """Virtual-desktop rect (all monitors) — the same space get_screen_info reports as 'virtual'."""
-    return geometry.virtual_desktop_bounds()
-
-
-def _off_desktop(what: str, *points) -> dict | None:
-    """Refusal dict if any (x, y) in `points` is outside the virtual desktop, else None."""
-    bounds = _virtual_bounds()
-    for x, y in points:
-        if not geometry.point_in_bounds(x, y, bounds):
-            return geometry.outside_error(what, x, y, bounds)
-    return None
-
-
-def _reached(x: int, y: int, tol: int = 2) -> dict:
-    """Read back the real cursor position after a move so a clamped/off-screen target is visible."""
-    ax, ay = _pos()
-    return {"actual_x": ax, "actual_y": ay, "reached": abs(ax - x) <= tol and abs(ay - y) <= tol}
-
-
-def _move_for_scroll(x: int, y: int) -> dict | None:
+def _move_for_scroll(x: int, y: int, arrangement: int | None) -> dict | None:
     """Park the cursor at (x, y) before a wheel event; a refusal dict if the wheel must NOT be sent.
 
     The wheel goes to whatever window is under the cursor, so scrolling after a clamped/off-screen move would
-    scroll an unrelated window at the screen edge. Same two guards as click/move/drag: refuse a target outside
-    the virtual desktop before moving, and read the cursor back after moving.
+    scroll an unrelated window at the screen edge. Same guards as click/move/drag: refuse a target that no screen
+    shows or that was seen in another arrangement of the screens, and read the cursor back after moving.
     """
-    refused = _off_desktop("scroll", (x, y))
+    refused = pointer.refusal("scroll", (x, y), arrangement=arrangement)
     if refused:
         return refused
-    pyautogui.moveTo(x, y)
-    landed = _reached(x, y)
-    if not landed["reached"]:
-        return {"ok": False,
-                "error": (f"cursor did not land on ({x},{y}) (it is at {landed['actual_x']},{landed['actual_y']}); "
-                          f"not scrolling, the wheel would hit another window"),
-                **landed}
+    at = pointer.go(x, y)
+    if not at["reached"]:
+        return pointer.missed(x, y, at, "not scrolling, the wheel would hit another window")
     return None
 
 
@@ -65,56 +51,52 @@ def mouse_click(
     button: str = "left",
     clicks: int = 1,
     interval: float = 0.1,
+    arrangement: int | None = None,
 ) -> dict:
     """Click the mouse at the specified coordinates.
 
     Args:
-        x: X coordinate.
-        y: Y coordinate.
+        x: X coordinate (virtual-screen pixels; negative on a monitor left of the primary).
+        y: Y coordinate (negative above the primary).
         button: "left", "right", or "middle".
         clicks: Number of clicks (1 single, 2 double).
         interval: Seconds between multiple clicks.
+        arrangement: The 'arrangement' number (six digits) that came with the picture or place the coordinates are from.
+            If the screens have changed since, nothing is clicked ('arrangement_changed'): look again. Omitted: the
+            last look counts.
 
     Returns:
-        dict with 'ok', the requested position, and the ACTUAL cursor position ('actual_x/y', 'reached') so a
-        clamped target does not read as success. Targets outside the virtual desktop (see get_screen_info
-        'virtual') are refused.
+        dict with 'ok', the requested position, and the ACTUAL cursor position ('actual_x/y', 'reached'); with several
+        monitors also 'monitor', the one that was clicked: check the result there. Targets that no monitor shows (see
+        get_screen_info) are refused, and nothing is clicked unless the cursor landed on the target.
     """
     try:
         # b2-P1: 越界预校验 —— 先于点击拦截,避免「先点后报」在屏边缘真实误点
-        # F2: 边界用虚拟桌面(与 get_screen_info 一致),副屏(含负坐标)可点。
-        refused = _off_desktop("click", (x, y))
-        if refused:
-            return refused
-        pyautogui.click(x=x, y=y, button=button, clicks=clicks, interval=interval)
-        out = {"ok": True, "x": x, "y": y, "button": button, "clicks": clicks, **_reached(x, y)}
-        if not out["reached"]:
-            out["note"] = "cursor did not land on the requested point (clamped/off-screen); the click may have missed."
-        return out
+        return pointer.click(x, y, button=button, clicks=clicks, interval=interval, arrangement=arrangement)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
 
 @mcp.tool(audit=True)
-def mouse_move(x: int, y: int, duration: float = 0.2) -> dict:
+def mouse_move(x: int, y: int, duration: float = 0.2, arrangement: int | None = None) -> dict:
     """Move the mouse cursor to the specified coordinates.
 
     Args:
         x: Target X coordinate.
         y: Target Y coordinate.
         duration: Time in seconds for the movement animation.
+        arrangement: See mouse_click.
 
     Returns:
         dict with 'ok', the requested position, and the ACTUAL position reached.
     """
     try:
-        refused = _off_desktop("move", (x, y))
+        refused = pointer.refusal("move", (x, y), arrangement=arrangement)
         if refused:
             return refused
-        pyautogui.moveTo(x=x, y=y, duration=duration)
-        out = {"ok": True, "x": x, "y": y, **_reached(x, y)}
+        out = {"ok": True, "x": x, "y": y, **pointer.go(x, y, duration=duration)}
         if not out["reached"]:
-            out["note"] = "cursor was clamped to the virtual desktop bounds; target is off-screen."
+            out["note"] = "the cursor is not on the target; something else holds or moves it."
         return out
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
@@ -128,6 +110,7 @@ def mouse_drag(
     end_y: int,
     duration: float = 0.5,
     button: str = "left",
+    arrangement: int | None = None,
 ) -> dict:
     """Drag the mouse from one position to another.
 
@@ -138,30 +121,37 @@ def mouse_drag(
         end_y: Ending Y coordinate.
         duration: Time in seconds for the drag operation.
         button: Mouse button to hold during drag.
+        arrangement: See mouse_click.
 
     Returns:
-        dict with 'ok', start/end positions, and the ACTUAL end position reached.
+        dict with 'ok', start/end positions, and the ACTUAL end position reached. When the cursor does not get to the end,
+        what it holds is brought back to the start and let go there ('ok': false).
     """
     try:
-        refused = _off_desktop("drag", (start_x, start_y), (end_x, end_y))
+        refused = pointer.refusal("drag", (start_x, start_y), (end_x, end_y), arrangement=arrangement)
         if refused:
             return refused
-        pyautogui.moveTo(start_x, start_y)
-        pyautogui.drag(
-            end_x - start_x,
-            end_y - start_y,
-            duration=duration,
-            button=button,
-        )
-        out = {
+        at = pointer.go(start_x, start_y)
+        if not at["reached"]:
+            return pointer.missed(start_x, start_y, at, "not dragging, it would take hold of something else")
+        if (start_x, start_y) != (end_x, end_y):   # nothing to drag is no click either
+            pyautogui.mouseDown(button=button)
+            try:
+                at = pointer.go(end_x, end_y, duration=duration)
+                if not at["reached"]:
+                    back = pointer.go(start_x, start_y)
+            finally:
+                pyautogui.mouseUp(button=button)
+            if not at["reached"]:
+                where = "back at the start" if back["reached"] else f"at ({back['actual_x']},{back['actual_y']}), look what is there now"
+                return pointer.missed(end_x, end_y, at, f"what was dragged was not dropped there but let go {where}")
+        return {
             "ok": True,
             "start": {"x": start_x, "y": start_y},
             "end": {"x": end_x, "y": end_y},
-            **_reached(end_x, end_y),
+            **at,
+            **pointer.on(end_x, end_y),
         }
-        if not out["reached"]:
-            out["note"] = "drag did not end on the requested point (clamped/off-screen)."
-        return out
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
@@ -172,51 +162,55 @@ def mouse_scroll(
     x: int | None = None,
     y: int | None = None,
     direction: str = "vertical",
+    arrangement: int | None = None,
 ) -> dict:
     """Scroll the mouse wheel.
 
     Args:
-        clicks: Wheel notches. Positive = up/right, negative = down/left.
+        clicks: Wheel notches, at most 119 (vertically, 120 = one notch in Windows units). Positive = up/right, negative = down/left.
         x: Optional X to scroll at (default: current position).
         y: Optional Y to scroll at (default: current position).
         direction: "vertical" (default) or "horizontal" (a real WM_MOUSEHWHEEL event; pyautogui's hscroll is a
             no-op on Windows).
+        arrangement: See mouse_click.
 
     Returns:
-        dict with 'ok' and scroll details. With x/y, a target outside the virtual desktop (see get_screen_info
-        'virtual') or a cursor that does not land there is refused BEFORE any wheel event.
+        dict with 'ok' and scroll details. With x/y, a target that no monitor shows (see get_screen_info) or a cursor
+        that does not land there is refused BEFORE any wheel event.
     """
     try:
         if x is not None and y is not None:
-            refused = _move_for_scroll(x, y)
+            refused = _move_for_scroll(x, y, arrangement)
             if refused:
                 return refused
+        if direction == "horizontal" and abs(clicks) >= _WHEEL_DELTA:
+            return {"ok": False, "error": f"at most {_WHEEL_DELTA - 1} notches at a time (got {clicks})"}
         if direction == "horizontal":
             # pyautogui.hscroll delegates to the vertical wheel on Windows -> content moves the wrong
             # way. Send a genuine horizontal wheel event instead. dwData>0 = right.
-            ctypes.windll.user32.mouse_event(_MOUSEEVENTF_HWHEEL, 0, 0, int(clicks) * _WHEEL_DELTA, 0)
+            _turn_wheel(clicks, _MOUSEEVENTF_HWHEEL)
         else:
-            pyautogui.scroll(clicks)
+            _turn_wheel(clicks)
         return {"ok": True, "clicks": clicks, "direction": direction}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
 
 @mcp.tool(audit=True)
-def scroll_at(x: int, y: int, amount: int) -> dict:
-    """Scroll the wheel by `amount` at screen position (x, y). Positive = up, negative = down.
+def scroll_at(x: int, y: int, amount: int, arrangement: int | None = None) -> dict:
+    """Scroll the wheel by `amount` notches (at most 119, see mouse_scroll) at screen position (x, y). Positive = up, negative = down.
 
-    Convenience wrapper over mouse_scroll for the (x, y, amount) calling convention.
+    Convenience wrapper over mouse_scroll for the (x, y, amount) calling convention ('arrangement': see mouse_click).
 
     Returns:
-        dict with 'ok', position, and amount. A target outside the virtual desktop, or a cursor that does not
+        dict with 'ok', position, and amount. A target that no monitor shows, or a cursor that does not
         land there, is refused before any wheel event.
     """
     try:
-        refused = _move_for_scroll(x, y)
+        refused = _move_for_scroll(x, y, arrangement)
         if refused:
             return refused
-        pyautogui.scroll(amount)
+        _turn_wheel(amount)
         return {"ok": True, "x": x, "y": y, "amount": amount}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}

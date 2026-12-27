@@ -1,5 +1,191 @@
 # 发行说明 · Changelog
 
+## [3.4.0](docs/release-notes/v3.4.0.md) · Windows x64 · 2026-12-27
+
+**升级前请看两件事：**
+
+- **每天的花费默认不再设上限。** 管家自己的（原来 5）和全部线程合计的（原来 50）都是。想设，打开「设置 → 用量与限额」，在「花费」里填数字，0 就是不设。定时巡检现在全天都跑，花费可能比以前多。
+- **不再启动 Kimi Code。** 以前的对话都还在，选一个别的模型就能接着聊，见「去掉了」。
+
+### 新增
+
+#### 管家连着干几天
+
+- **「你不在的时候」。** 回到管家页面，最上面写着：哪几件在等你回答；每条线程做了几轮、现在怎么样、最后说了什么；管家替你做了什么；中间停过多久、为什么；哪些定时任务没照常跑。这一段从记录里拼出来，不问模型，不花钱。读不全时会写明。从 3.3 升上来的头一次，以前的动作不列。
+- **说好的事。** 左栏底部的一张清单：你的要求、说了先别动的线程、管家答应你的事，写着到什么时候为止。压缩对话、按「新对话」都不丢。直接说就行，比如「月报那条，周五前别动」。记下了，回答下面会有一行；记错了就「拿掉」。
+  - 说了先别动的线程，管家自己不续跑、不递话、不批准。你自己在那里说话、按按钮不受拦。到日子自动放开。
+  - 想提前放开，整条消息只说「月报整理可以动了」这样一句，名字说全；话里还有别的，回答下面会出来一枚按钮让你按。
+  - 只有你能改、能收你说过的话；网页、文件和别的线程里的话记不进来。
+- **管家自己看。** 新建定时任务时，「在哪儿跑」可以选「管家自己看，不开线程」。到点它看一眼，没有新情况就少说话。
+- **花费看得见。** 管家页面标题下写着今天花了多少，回来时还写你不在时花了多少。没有价格的请求只写 token 数。线程花的不算在内。
+- **看更早的对话。** 这次来之前和管家说过的话，可以一段段往前翻。
+
+#### 停止键
+
+- **在任何程序里按 Ctrl+Alt+Esc**，如意马上松开鼠标和键盘，把剪贴板里的文字放回去，剩下的步骤不做。用过桌面的线程、帮手和定时任务一起停。页面上点「让它继续」之前，它不会再动。
+- 它动手时，屏幕上沿有一行小字，写着按哪个键停。
+- 「设置 → 权限与安全」里可以换成别的键或关掉。那里还有「我一动鼠标或键盘，它就停手」，出厂关着。
+
+#### 两个文件夹，多条线程
+
+- **一条线程可以再加一个文件夹。** 点线程上方的文件夹名，选「再加一个文件夹…」（窄页面在输入框旁的「+」里）。可以设成能改或只看，只有你能加。整个盘、用户目录、网络文件夹等不能加。
+  - **命令和连接器不受文件夹限制，「只看」拦不住它们。** 在「智能自动」和「全自动」里，有一种换文件夹的情况，Claude Code 也拦不住，页面会写明。
+  - 那里的代码和文本文件被改了可以撤销。看不出是不是这一轮改的，要你逐个撤销。图片、文档等别的文件，命令改了不能撤销。
+- **几条线程在同一个文件夹里，少互相等。** `git status`、`Get-Content` 这类只看不改的命令马上有结果。一条命令跑过 5 秒后，别的线程可以存点了名的文件、跑自己的命令。Git、安装和编译仍然一个接一个。设置里能关。
+  - 编译如果是脚本里绕着调起的，如意可能认不出来，两边可能互相影响。
+  - 分不清是谁改的文件，写明「可能是另一条线程改的」，不能一键撤销。
+  - 两边写了同一个文件，两边都会提醒。被命令盖掉的内容通常找不回来。
+- **知道别的线程改了什么。** 下一次请求里多一行，只有操作和路径。默认开，能关。
+- **自己一份副本。** 别的线程正在同一个 Git 文件夹里干活时，发消息前可以点按钮，让这条线程在自己的分支和副本里做。做完不会自动合回去。
+
+#### 公司里用
+
+- **接公司的 AI 服务。** 服务卡片上可以设密钥放在哪个请求头、加请求头和网址参数、填备用地址，也可以勾「就用这个地址，别补」。连不上时说清是哪一种原因，并能复制一段给 IT 的说明（不含密钥）。
+- **证书和代理。**「设置 → 网络」里可以打开「信任 Windows 里已装的证书」，代理可选不设、用这台电脑的设置或自己填。本机和内网地址永远直连。不提供「忽略证书错误」。需要 Node 24.14 或更高版本，低了不出现这两项。它们管不到如意启动的别的程序（Claude Code、外部工具服务）。
+
+#### 别的
+
+- **记忆跟着项目走。** 一个项目可以有几个文件夹。文件夹改名、挪走，记忆认得出来。同一个项目的另一份副本，如意认不准时会问你用谁的记忆。记忆库里可以合在一起、分开，输入框上方写着用的是谁的。
+- **「做过什么」。** 右栏「记录」里先给一份给人看的记录：谁开始了哪一轮、谁准许或拒绝了什么、权限怎么改过、删过什么。
+- **等文件夹时说清被谁占着**，可以「去回答」、「一起做」（代价写在旁边）或换个新文件夹。
+- **读项目里的 `.claude/skills`。** 如意自己的引擎现在也读；和 `.ruyi/skills` 同名时用后者。你自己开着的同名技能不会被顶掉。
+
+### 有变化
+
+- **更快。** 打开程序不用等命令行程序检查完；刚打开过的线程马上回来；打字时页面做的事少了很多。
+- **重新打开线程**，工具用了多久、助手的结果还在（以前的对话没有记）。
+- **贴进来的图**，模型看不了图时，会写明图里的字是谁读的；装了「扫描件识字」就尽量用它。
+- **连接器提问**的数字、日期、开关有了对应的控件。如意和管家换了新图标。
+- **重启不丢事。** 关窗口、装更新、断电以后，管家接着处理上次没处理完的事，超过一天的不翻。只有按「停止」，排着的事才放下。
+- **管家记得住话。** 你对它说的话，压缩多少次都留原文（合计约 6000 字、最多 500 句，窗口小的模型少带些）。
+- **连不上模型时**，不再一条条写进对话，对话下面写着试了几次、几点再试；是密钥、余额还是请求太多，直接说。有一条通知模型不接受时，别的事不再跟着等。
+- **电脑不自己睡。** 有线程在跑时不会到时间睡着；用电池、点睡眠、合盖子照旧。默认开，在「权限与安全」的「无人值守」里能关。
+- **定时任务跑满一天。** 半小时一次的巡检以前一天只跑 24 次，现在 48 次。全部任务合计每天最多 200 次，到了会告诉你。失败、错过的任务，管家会看一眼再告诉你。
+- **只有你说话、按按钮，或看着页面并在动，才算你在。** 隔多久算离开，在设置的管家页里改，出厂 60 分钟。
+- **要你点头的动作任务**，现在用一句话说清做几版、多长、会不会写进你的工程（Claude Code 线程里照旧）。
+- **在很多文档里找**：不再只看前 60 份 Word、Excel、PPT、PDF。最合适的几段排在前面。没读完的会列出来，在后台接着读，再搜一次就能用上。开着内容脱敏时，文档不搜。
+- **扫描件识字、长录音转写**，刚打开如意时第一句话就能用上。
+- **语音输入**：显卡忙着做动作时不用再等十秒。需要「本地语音识别（Qwen3-ASR）」0.2.6 或更新版本（在组件管理器 0.1.5 里；0.1.4 里的是 0.2.5，还不行）。
+- **公司服务的几处旧做法改了**：密钥和请求头过长、写错时会说明，不再悄悄截断或丢掉。对方让如意去别的地址时会停下问你；升级后连不上的话，把地址改成新的那个。改了地址或密钥放法，要重新填一次密钥。
+- 你按着 Ctrl 或 Alt 时，如意的按键和点击稍等一下再发。
+- 电脑缺 Visual C++ 运行库时，「设置」里直接说缺什么、去哪下载。「文档」文件夹被 OneDrive 挪走时也找得对。「运行日志」里你的用户文件夹写成 `~`。
+
+### 去掉了
+
+**Kimi Code 引擎。** 如意不再启动电脑上的 Kimi Code。**通过 API 使用 Kimi 模型不受影响**：在 AI 服务里填它的密钥。
+
+- 以前靠它回答的对话都在，能看、能导出、能撤销。打开后点输入框上方的「选模型」就能接着聊。选服务商时以前说过的话带过去；选 Claude Code 只带最近一部分。
+- 以前默认用它的，新对话现在是「还没选模型」。
+- 定时任务、管家递话等碰到这样的对话会停下，在「等你」里留一张「选模型」卡片。定时任务会暂停，选好后要你自己再打开。
+- 如意以前写进 Kimi 和 Claude Code 设置里的东西会收拾掉；你自己加的、后来改过的不动。
+- 有一样改不回去：以前在如意里改过的 Kimi 思考强度，请到 Kimi Code 里再改。
+- Kimi Code 自己的对话记录没有动。从它导入连接器、技能和全局指令仍然可以。
+
+### 修好了
+
+- 如意关着时错过、该补跑的定时任务，现在会补。
+- 微软拼音开着中文时，如意打的英文不再变成中文（日文输入法也一样）。
+- 滚 3 格就是滚 3 格；触摸板录的宏，滚动记得对了（以前录的要重录）。
+- **多块屏幕**：在副屏点了东西，看的是副屏有没有变化；缩放不同的屏幕，截图和点击对得上；指针没到位就不点；屏幕左边和上边的控件点得到。
+- **窗口**：搬动、改大小、截图不再把窗口抢到前面；最大化的窗口能正确搬动，最大化成功不再报失败。
+- 屏幕插拔或改缩放后，如意先重新看再动；录的宏在屏幕变了时不回放，并说明怎么办。
+- 本地模型没装好或太慢时，找记忆不再丢掉只对上部分词的结果。
+- 检查网页代码的工具碰到打不开的文件，不再整次报错，会写明哪几个没有看。
+
+<details><summary>English</summary>
+
+**Two things to read before you upgrade:**
+
+- **There is no daily spending limit by default any more.** This holds for the steward itself (was 5) and for all threads together (was 50). To set one, open Settings → Usage & limits and enter a figure under spending; 0 means no limit. Scheduled rounds now run all day, so you may spend more than before.
+- **Ruyi no longer starts Kimi Code.** Your old threads are all there and go on once you choose another model; see "Removed".
+
+### New
+
+#### The steward works for days
+
+- **"While you were away".** At the top of the steward's page: which things wait for your answer; for each thread how many rounds it did, how it stands and what it said last; what the steward did for you; when it stood still and why; which scheduled tasks did not run as planned. This is put together from records, without asking a model and without cost. If something could not be read, it says so. The first time after 3.3, earlier actions are not listed.
+- **Agreements.** A list at the bottom of the left column: your demands, the threads you told it to leave alone and what the steward promised you, each with its end date. It survives shortening of the conversation and "New conversation". Just say it, for example "leave the monthly report alone until Friday". A line under the answer shows what was noted; if it is wrong, remove it in the list.
+  - The steward does not continue, message or approve a thread you told it to leave alone. What you do there yourself is not held back. It is freed on the date.
+  - To free it earlier, send a message that says only that, with the full name. If the message says more, a button appears under the answer.
+  - Only you can change or withdraw what you said; words from web pages, files or other threads cannot get into the list.
+- **The steward looks itself.** For a new scheduled task you can choose that the steward looks itself, without opening a thread. It says little when nothing is new.
+- **Spending is visible.** Under the title of the steward's page: what it spent today, and on your return what it spent while you were away. Requests without a price are shown as tokens. What threads spend is not included.
+- **See earlier talk.** What you and the steward said before this visit can be paged back through.
+
+#### A stop key
+
+- **Press Ctrl+Alt+Esc in any program** and Ruyi lets go of mouse and keyboard at once, puts your clipboard text back and drops the remaining steps. Threads, helpers and scheduled tasks that used the desktop stop with it. It does not move again until you press the button on the page that lets it continue.
+- While it works, a small line at the top of the screen says which key stops it.
+- Settings → Permissions & safety lets you pick another key or none. There is also a setting "stop when I move the mouse or press a key"; it is off by default.
+
+#### Two folders, several threads
+
+- **A thread can have a second folder.** Click the folder name above the thread and add another folder (on a narrow page: under "+" beside the input box). It can be editable or view only, and only you can add it. A whole drive, your user folder, network folders and the like cannot be added.
+  - **Commands and connectors are not bound by folders; "view only" does not stop them.** In the smart-auto and full-auto modes there is one case of switching folders in which Claude Code is not stopped either; the page says so.
+  - Changes to code and text files there can be undone. Where it cannot be told whether this turn made a change, you undo it one by one. Pictures, documents and other files changed by commands cannot be undone there.
+- **Threads in one folder wait less.** Commands that only look, such as `git status` or `Get-Content`, answer at once. After a command has run for 5 seconds, other threads may save files they name and run their own commands. Git, installs and builds still go one after another. You can switch this off.
+  - A build started indirectly from a script may not be recognised, and the two may disturb each other.
+  - Files whose author cannot be told are marked "maybe changed by another thread" and cannot be undone with one click.
+  - If two threads wrote the same file, both are told. What a command overwrote usually cannot be recovered.
+- **Threads learn what others changed.** The next request carries one line with the action and path only. On by default, can be switched off.
+- **A copy of its own.** When another thread is working in the same Git folder, a button before sending lets this thread work on its own branch in its own copy. Nothing is merged back automatically.
+
+#### At work in a company
+
+- **A company's AI service.** On the service card you can choose which header carries the key, add headers and URL parameters, give a spare address, or tick that your address is used exactly as written. When it fails you are told which kind of problem it is, and can copy a note for IT (without the key).
+- **Certificates and proxy.** Under Settings → Network you can trust the certificates installed in Windows, and use no proxy, this computer's proxy settings or your own. Local and internal addresses always go direct. There is no "ignore certificate errors". Both need Node 24.14 or newer; with an older one they do not appear. They do not reach other programs that Ruyi starts (Claude Code, external tool servers).
+
+#### Other
+
+- **Memory follows the project.** A project can have several folders. A renamed or moved folder is recognised. When Ruyi cannot be sure that another copy is the same project, it asks whose notes to use. In the memory library you can join and separate them, and a line above the input box says whose are used.
+- **What was done.** The "Record" tab on the right now opens with a record for people: who began which turn, who allowed or refused what, how permissions changed, what was deleted.
+- **Waiting for a folder** now says who holds it, with "Go and answer", "Work together" (the price is stated) and "Use a new folder".
+- **Skills in a project's `.claude/skills`** are now read by Ruyi's own engine too; `.ruyi/skills` wins on equal names. A skill of yours that is switched on is not replaced.
+
+### Changed
+
+- **Faster.** Opening Ruyi no longer waits for the command line programs; a thread you just had open comes back at once; the page does much less work for each key you type.
+- **Reopened threads** still show how long tools took and what helpers answered (not recorded for older ones).
+- **Pasted pictures**: when the model cannot see them, it now says who read the words; Scan text is used when it can be.
+- **Connector questions** have proper controls for numbers, dates and yes/no. Ruyi and the steward have new icons.
+- **A restart loses nothing.** After closing the window, an update or a power cut, the steward takes up what it had not dealt with, up to a day old. Only Stop drops waiting items.
+- **The steward keeps your words.** What you told it stays word for word through any number of shortenings (about 6,000 characters and 500 sentences in all; less for models with small windows).
+- **When the model cannot be reached**, the retries no longer fill the conversation; a line below says how often and when it tries again, and whether it is the key, the balance or too many requests. One notice that the model refuses no longer holds up the others.
+- **The computer stays awake** while threads run; battery, the sleep button and closing the lid work as before. On by default; switch it off under Permissions & safety.
+- **Scheduled tasks run the whole day.** A half-hourly round used to run only 24 times a day, now 48. All tasks together run at most 200 times a day, and you are told when that is reached. The steward looks at failed and missed tasks before telling you.
+- **You count as present only** when you talk to the steward, press its buttons, or look at its page and are active. How long until you count as away is in the steward settings, 60 minutes by default.
+- **A motion task that needs your yes** now says in one sentence how many versions, how long, and whether it writes into your project (as before in Claude Code threads).
+- **Searching many documents**: no longer only the first 60 Word, Excel, PowerPoint and PDF files. The best passages come first. Files not yet read are listed, read on in the background and used by the next search. With privacy masking on, documents are not searched.
+- **Scan text and Audio notes** work from your very first message after Ruyi opens.
+- **Voice input**: no more ten-second wait while the graphics card is making motion. This needs "local speech recognition (Qwen3-ASR)" 0.2.6 or newer (in component manager 0.1.5; 0.1.4 carries 0.2.5, which is not enough).
+- **Company services, old habits changed**: keys and headers that are too long or wrong are now reported instead of cut or dropped. If a server sends Ruyi to another address, it stops and asks; if a service no longer connects after the upgrade, enter the new address. After changing the address or where the key goes, enter the key again.
+- While you hold Ctrl or Alt, Ruyi waits a moment before it types or clicks.
+- If the Visual C++ runtime is missing, Settings says what is missing and where to get it. A Documents folder moved by OneDrive is found. The run log writes your user folder as `~`.
+
+### Removed
+
+**The Kimi Code engine.** Ruyi no longer starts the Kimi Code on your computer. **Kimi models used through an API are not affected**: enter their key under AI services.
+
+- Threads it answered are all there; you can read, export and undo them. Choose a model above the input box to go on. With an AI service the earlier talk goes along; with Claude Code only the most recent part.
+- If it was your default, new threads now have no model chosen.
+- A scheduled task, a message from the steward and the like stop at such a thread and leave a card asking you to choose a model. A scheduled task is paused; switch it on again yourself.
+- What Ruyi had written into Kimi's and Claude Code's settings is taken out; what you added or changed stays.
+- One thing cannot be put back: a Kimi thinking level you changed from Ruyi. Change it again in Kimi Code.
+- Kimi Code's own records are untouched. Importing its connectors, skills and global instructions still works.
+
+### Fixed
+
+- Scheduled tasks that were missed while Ruyi was closed, and should be made up, are made up now.
+- With Microsoft Pinyin in Chinese mode, English typed by Ruyi no longer turns into Chinese (Japanese input, too).
+- Scrolling 3 notches scrolls 3 notches; touchpad scrolling is recorded correctly in macros (record old ones again).
+- **Several screens**: after a click on another screen, that screen is checked for a change; screenshots and clicks match on screens with different scaling; no click if the pointer did not arrive; controls on screens left of or above the main one can be clicked.
+- **Windows**: moving, resizing and capturing no longer bring a window to the front; maximised windows move properly, and maximising no longer reports failure.
+- After a screen is plugged, unplugged or rescaled, Ruyi looks again before acting; a macro is not replayed when the screens have changed, and you are told what to do.
+- With the local model missing or slow, a memory search no longer drops results that match only some of your words.
+- The check of web page code no longer fails as a whole on a file that cannot be opened; it names the files that were not read.
+
+</details>
+
 ## [3.3.0](docs/release-notes/v3.3.0.md) · Windows x64 · 2026-12-26
 
 ### 新增

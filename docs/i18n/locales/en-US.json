@@ -53,6 +53,7 @@
   "ask.answerAll": "Answer every question to continue",
   "ask.chooseMany": "Choose any",
   "ask.chooseOne": "Choose one",
+  "ask.dayAndTime": "Fill in both the date and the time",
   "ask.introDetail": "Asked by {{engine}}; your response goes directly back to the current task",
   "ask.introTitle": "Your input is needed",
   "ask.direct.title": "“{{name}}” asks you something",
@@ -66,28 +67,31 @@
   "ask.direct.oddAddress": "Careful: the address contains special characters and may imitate another site.",
   "ask.direct.thisComputer": "This is a page of a program on this computer, not on the internet.",
   "ask.direct.sendAnyway": "Send as typed",
+  "ask.chosen": "Chosen: {{names}}",
   "ask.direct.comma": ", ",
   "ask.direct.given": "Asked by “{{name}}”. Ruyi does not keep your answer.",
   "ask.direct.named": "Connected service “{{name}}” asks: {{words}}",
   "error.api.valueProtected": "The answer contains something protected and was not sent yet. Please confirm it in the window.",
+  "ask.noMatch": "Nothing matches",
   "ask.other": "Other — write my own answer",
   "ask.otherDescription": "Choose this to enter an answer that is not listed",
   "ask.otherPlaceholder": "Type another answer",
   "ask.placeholder": "Enter answer",
   "ask.questionLabel": "Question {{number}}",
   "ask.ready": "All answers are ready",
+  "ask.search": "Search",
   "ask.sending": "Sending…",
   "ask.submit": "Submit answers",
   "ask.textPlaceholder": "Type your answer",
   "ask.title": "Question from the model",
+  "ask.tooMany": "Too many picked to send at once: take some off",
   "ask.writeAnswer": "Free response",
   "audit.desktopUnavailable": "Desktop-operation audit requires the ai-computer-control bridge",
-  "audit.empty": "No audit records yet",
-  "audit.loadFailed": "Could not load audit records: {{reason}}",
+  "audit.empty": "No entries",
+  "audit.loadFailed": "Could not load the record: {{reason}}",
   "audit.loading": "Loading…",
   "audit.source.desktop": "Desktop",
   "audit.source.workbench": "Workbench",
-  "audit.sourceFilterLabel": "Filter by source",
   "audit.summaryWithBits": "{{base}} ({{bits}})",
   "audit.kind.turn_start": "Turn started",
   "audit.kind.turn_end": "Turn ended",
@@ -110,9 +114,9 @@
   "audit.bit.remaining.other": "{{count}} uses left",
   "audit.bit.grants.one": "{{count}} grant",
   "audit.bit.grants.other": "{{count}} grants",
+  "audit.title": "Record",
   "audit.bit.files.one": "{{count}} file",
   "audit.bit.files.other": "{{count}} files",
-  "audit.title": "Audit timeline",
   "brand.name": "Ruyi Workbench",
   "capability.available": "Available",
   "capability.badge.offline": "Capability matrix: offline (click to view)",
@@ -178,6 +182,7 @@
   "changes.revert": "Revert",
   "changes.revert.confirm": "Revert the changes to “{{path}}”? It goes back to how it was before this turn; its current content is overwritten.",
   "changes.revert.confirm.create": "“{{path}}” was created in this turn. Reverting deletes it, and it can't be brought back.",
+  "changes.revert.confirm.unclear": "Nothing shows that this turn changed “{{path}}”; it may have been you. Reverting puts it back to how it was before the turn; if it did not exist then, it is deleted. A copy of what is there now is kept.",
   "changes.revert.confirm.delete": "“{{path}}” was deleted in this turn. Reverting brings it back with its content from before the deletion.",
   "changes.revert.confirmTitle": "Revert this file",
   "changes.revert.done": "Reverted",
@@ -186,6 +191,7 @@
   "changes.revert.reason.tooLarge": "no earlier copy was kept (too large, or changed by a command)",
   "changes.revert.reason.peerChanged": "Another thread is editing this file or has updated it since the checkpoint. The current file and checkpoint were kept. Review the diff to merge the changes.",
   "changes.revert.reason.moveKept": "The original place could not be restored, so the file at its new place was left alone. Otherwise it would be gone from both.",
+  "changes.revert.reason.unclear": "nothing shows that this turn changed it, so it was left alone. To revert it, press “Revert” in its own line.",
   "changes.revert.partial.one": "Reverted {{reverted}} file; {{failed}} could not be reverted: {{reason}}",
   "changes.revert.partial.other": "Reverted {{reverted}} files; {{failed}} could not be reverted: {{reason}}",
   "changes.revertTitle": "Revert to previous state",
@@ -204,6 +210,12 @@
   "changes.sizeBefore": "Was {{size}}",
   "changes.lineDelta": "+{{added}} lines / −{{removed}} lines",
   "changes.skippedLabel": "No earlier copy, cannot be reverted",
+  "changes.unsureLabel": "Maybe changed by another thread, cannot be reverted",
+  "changes.sharedFolder": "Another thread was at work at the same time and may have changed this folder, too. Nobody can tell whose changes are whose, so what commands, connectors and desktop control changed cannot be reverted with one click",
+  "changes.notOurs": "Stored by another thread, so not counted here and left alone by an undo: {{files}}",
+  "changes.sharedIn": "Another thread was at work at the same time and may have changed “{{folders}}”, too. Nobody can tell whose changes are whose there, so what commands, connectors and desktop control changed there cannot be reverted with one click",
+  "changes.notRecorded": "Not all files in “{{folders}}” were recorded before the turn began, so what commands changed there may be missing here, and not all of it can be reverted",
+  "changes.unclear": "These files changed during this turn, but nothing shows that the turn did it; it may have been you. “Revert entire turn” leaves them alone, each has its own “Revert”: {{files}}",
   "changes.title": "Changes in this turn",
   "changes.tool.agent_merge": "Merged from a helper's folder",
   "changes.tool.archive_unzip": "Extract",
@@ -237,6 +249,15 @@
   "chat.attachRemoveAria": "Remove attachment",
   "chat.attachCancelAria": "Cancel upload of {{name}}",
   "chat.attachmentUploading": "Uploading…",
+  "chat.attachmentPicture": "Processing the picture…",
+  "chat.pictureWords.component": "Words in the picture read",
+  "chat.pictureWords.componentHelp": "The model in use at upload cannot see pictures. The component Scan text read the words in this one for it. Please check figures and names.",
+  "chat.pictureWords.windows": "Words read by Windows, figures are often wrong",
+  "chat.pictureWords.windowsHelp": "The model in use at upload cannot see pictures. The text recognition of Windows read the words in this one for it. The optional component Scan text is far more accurate: Settings → Tools & integrations → Add-on components. If it is installed but busy with another scan, Windows reads as well.",
+  "chat.pictureWords.empty": "No words found in the picture",
+  "chat.pictureWords.emptyHelp": "The model in use at upload cannot see pictures, and no words were found in this one, so it does not know what the picture shows. To have it look at pictures, choose a model that can, and tick “Vision support (can analyze images/screenshots)” for its provider in the settings.",
+  "chat.pictureWords.nobody": "The words in the picture could not be read",
+  "chat.pictureWords.nobodyHelp": "The model in use at upload cannot see pictures, and the words in this one could not be read. You can install the optional component Scan text: Settings → Tools & integrations → Add-on components. Or choose a model that can see pictures, and tick “Vision support (can analyze images/screenshots)” for its provider in the settings.",
   "chat.editResend": "Edit & resend",
   "chat.editResendKeepDraft": "The composer already has an unsent draft — send or clear it first, then edit & resend",
   "chat.expandAll": "Expand all",
@@ -375,6 +396,9 @@
   "error.need.integer": "enter a whole number",
   "error.need.min": "it must be at least {{limit}}",
   "error.need.max": "it must be at most {{limit}}",
+  "error.need.above": "it must be greater than {{limit}}",
+  "error.need.below": "it must be less than {{limit}}",
+  "error.need.multipleOf": "it must be a multiple of {{limit}}",
   "error.need.minLength": "it needs at least {{limit}} characters",
   "error.need.maxLength": "it can have at most {{limit}} characters",
   "error.need.pattern": "it does not have the format that was asked for ({{limit}})",
@@ -441,12 +465,16 @@
   "health.cli.title": "Ruyi health check",
   "health.item.agent-cli.hint.bad": "No command-line engine was found. This does not block you: adding a provider key also lets you start chatting.",
   "health.item.agent-cli.hint.ok": "A usable command-line engine was found.",
+  "health.item.agent-cli.hint.searching": "Still looking for the command-line engine. This updates by itself.",
   "health.item.agent-cli.label": "Command-line AI engine",
   "health.item.agent-cli.next.bad": "Open the Model providers page, add a model provider and fill in its key.",
+  "health.item.agent-cli.next.searching": "Nothing to do: it updates by itself in a few seconds.",
   "health.item.claude-cli.hint.bad": "No command-line engine was found. This does not block you: adding a provider key also lets you start chatting.",
   "health.item.claude-cli.hint.ok": "A usable command-line engine was found.",
+  "health.item.claude-cli.hint.searching": "Still looking for the command-line engine. This updates by itself.",
   "health.item.claude-cli.label": "Command-line AI engine",
   "health.item.claude-cli.next.bad": "Open the Model providers page, add a model provider and fill in its key.",
+  "health.item.claude-cli.next.searching": "Nothing to do: it updates by itself in a few seconds.",
   "health.item.data-writable.hint.bad": "Ruyi cannot write to its own data folder, so threads and settings will not be saved.",
   "health.item.data-writable.hint.ok": "Threads and settings can be saved normally.",
   "health.item.data-writable.label": "Saving your data",
@@ -518,7 +546,7 @@
   "help.doc.unknown": "No such document.",
   "help.logs.empty": "This log file is empty so far.",
   "help.logs.fileLabel": "{{file}} · last {{count}} lines",
-  "help.logs.hint": "This is Ruyi's own runtime log. If something goes wrong, copy the whole thing and send it to whoever supports you.",
+  "help.logs.hint": "This is Ruyi's own runtime log. If something goes wrong, copy the whole thing and send it to whoever supports you. Your user folder is written as ~, but the names of other folders and files can still be in it, so have a look before you send it.",
   "help.logs.lines": "Lines shown",
   "help.logs.loadFailed": "Could not read the log: {{reason}}",
   "help.logs.loading": "Reading the log…",
@@ -742,7 +770,7 @@
   "onboarding.wizard.done.playbookMissing": "That task card has not loaded yet. Close the wizard and you will find it on the home screen.",
   "onboarding.wizard.done.title": "All set. Try a task",
   "onboarding.wizard.engine.cli.action": "Open command-line tool settings",
-  "onboarding.wizard.engine.cli.description": "Claude Code or Kimi Code is already installed on this machine.",
+  "onboarding.wizard.engine.cli.description": "Claude Code is already installed on this machine.",
   "onboarding.wizard.engine.cli.hint": "The tool path and endpoint live in Settings. Configure them there, then come back here.",
   "onboarding.wizard.engine.cli.summary": "For users who already have a command-line tool",
   "onboarding.wizard.engine.cli.title": "I already have a command-line tool",
@@ -997,14 +1025,11 @@
   "playbook.create.saveFailed": "Could not save the playbook: {{reason}}",
   "playbook.create.saved": "Saved as a one-click task",
   "playbook.create.saving": "Saving…",
-  "provider.advanced": "Advanced (system prompt / sampling temperature / backup endpoints)",
+  "provider.advanced": "Advanced (system prompt / temperature)",
   "provider.apiKey": "API key",
   "provider.apiKeyOptionalPlaceholder": "Not needed for a local model - leave it blank",
   "provider.apiKeyOptionalHint": "A local model needs no API key; leave this blank.",
   "provider.autoDetect": "Auto-detect",
-  "provider.backupEndpoints": "Backup endpoints (one per line, up to 3; used in order if the primary endpoint is unavailable)",
-  "provider.customHeaders": "Custom HTTP headers (one per line, Name: value; sent on every request to this provider; overrides built-in headers if names collide)",
-  "provider.customHeadersPlaceholder": "X-Organization: org-123",
   "provider.configureApiKey": "Configure API key",
   "provider.contextAutoHint": "Leave blank for automatic detection or enter 8,000 to 10,000,000 tokens, such as 128K or 3.5M. Switch to this engine to see the active value and source.",
   "provider.contextLocalHint": "A local model server decides the real context length: Ollama uses OLLAMA_CONTEXT_LENGTH or the model's num_ctx; LM Studio uses the Context Length set when the model is loaded; llama.cpp uses --ctx-size. If it is smaller than the conversation needs, the server silently drops the overflow instead of reporting an error. Raise it on the server, or enter the server's actual window above so Ruyi compacts in time. If this address is a relay gateway to a cloud model (such as new-api, one-api or LiteLLM), enter the upstream model's window above.",
@@ -1307,11 +1332,8 @@
   "settings.newThreadEngine.lastNone": "Nothing recorded yet, so a new thread follows the global setting. Only your own picks count: switching engine/model in a thread header, or a turn you started yourself. Turns the steward dispatches do not count.",
   "settings.newThreadEngine.lastIs": "Last used: {{p1}}. Only your own picks count: switching engine/model in a thread header, or a turn you started yourself. Turns the steward dispatches do not count.",
   "settings.agentCli.hint.claude": "Full support: live streaming, interactive steering, permission bridge, native agents, and per-turn MCP configuration.",
-  "settings.agentCli.hint.kimi": "Kimi Code uses its official interactive ACP protocol: session resume, streamed replies/thoughts, tools, model, thinking effort, Manual/YOLO/Auto/Plan, stop, permission approval, and structured questions are mapped into Ruyi; context usage and native compaction still use Kimi's authoritative state. ACP does not yet expose native mid-prompt steer, so Ruyi queues it as the immediate follow-up in the same native session. Ruyi MCP entries are merged into KIMI_CODE_HOME/mcp.json (default ~/.kimi-code/mcp.json).",
   "settings.claudePath": "Claude CLI path",
   "settings.claudePathPlaceholder": "claude.cmd or the complete path to an internal CLI",
-  "settings.kimiPath": "Kimi Code CLI path",
-  "settings.kimiPathPlaceholder": "kimi.cmd, kimi.exe, or a complete path",
   "settings.commandOverride": "Command override (leave blank for auto-detection)",
   "settings.commandOverridePlaceholder": "Leave blank to auto-detect, or enter the full python / ai-computer-control.exe path",
   "settings.currency": "Currency",
@@ -1387,7 +1409,7 @@
   "settings.limits.tab": "Usage & limits",
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
+  "settings.limits.usdNote": "0 means no limit, and no limit is set at first. Both daily limits use the spending recorded in Usage, and each currency is counted by itself: 50 stops at ¥50 and at $50 separately. When it stopped and why is written in the activity log of the steward.",
   "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
@@ -1570,7 +1592,7 @@
   "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
   "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Only costs in the chosen currency count; others are neither converted nor added. Leave it blank for no budget; amounts are estimates, not actual charges.",
   "settings.monthlyBudget.title": "Monthly cost budget (optional)",
-  "settings.network": "Web search",
+  "settings.network": "Network",
   "settings.network.hint": "Once configured, AI can search the web and automatically use the local cache while offline.",
   "settings.outputStyle": "Response style",
   "settings.outputStyle.concise": "Concise (answer first)",
@@ -1800,6 +1822,7 @@
   "skills.status.offline": "Needs the network and you are offline: work from local files for now, or reopen this once the connection is back",
   "skills.status.unknown": "Status unknown: the capabilities this card needs have not been checked",
   "skills.source.builtin": "Built-in",
+  "skills.source.second-folder": "Second folder",
   "skills.source.project": "Project",
   "skills.source.user": "User",
   "skills.source.claude-code": "Claude Code",
@@ -1833,6 +1856,7 @@
   "skills.unavailableReason": "This skill is no longer in the registry (it may have been deleted or become hidden after the workspace changed).",
   "skills.viewTemplate": "View template",
   "status.agentCliMissing": "{{engine}} was not found (configure it under Agent CLI in Settings).",
+  "status.agentCliSearching": "Looking for {{engine}}…",
   "status.connecting": "Connecting to local service…",
   "startNotice.portFallback": "Now using port {{actual}} because {{requested}} is taken by another program or reserved by Windows.",
   "startNotice.error.portUnavailable": "The previous launch failed: ten consecutive ports were all held by other programs.",
@@ -1943,6 +1967,7 @@
   "toast.rollbackDone": "Rolled back: {{p1}}",
   "toast.rollbackFail": "Rollback failed: {{p1}}",
   "toast.saveFail": "Save failed: {{p1}}",
+  "toast.settingsNotRead": "The settings are still being read. Please try again in a moment.",
   "toast.sessionEndedNoAnswer": "Thread ended; cannot answer",
   "toast.sessionImported": "Thread imported",
   "toast.steerFail": "Steer failed: {{p1}}",
@@ -3349,7 +3374,6 @@
   "error.code.steerAnswerPending": "It has just asked you something, so this message was not sent. Answer first, then send it again.",
   "error.code.threadNotStarted": "The turn did not start, and this message was not sent.",
   "error.code.steerQueueFull": "Too many messages are already waiting for this turn, so this one was not sent. Send it again after its next step.",
-  "error.code.steerKimiSettling": "This turn is just finishing, so the message was not sent. Send it again in a few seconds.",
   "error.code.steerEngineUnsupported": "The program running this turn does not take messages in between, so this one was not sent. Send it when the turn is done.",
   "error.code.steerInjectFailed": "The message could not reach the running turn and was not sent. Send it again; if that fails too, stop the turn first.",
   "error.code.steerNoLiveTurn": "It has just stopped, so this message was not sent. Press Send again.",
@@ -3735,6 +3759,29 @@
   "hl.file.show": "Open",
   "hl.file.search": "Find by name or number",
   "hl.file.flagged": "A check failed",
+  "hl.findings.failed": "{{n}} not met",
+  "hl.findings.open": "{{n}} undecided",
+  "hl.findings.warned": "{{n}} will be seen",
+  "hl.findings.cut": "The list is not complete",
+  "hl.findings.score": "Score {{n}}",
+  "hl.findings.scoreRules": "Score {{n}} (rules version {{rules}})",
+  "hl.findings.fine": "No problem reported",
+  "hl.findings.status.failed": "Not met",
+  "hl.findings.status.inconclusive": "Undecided",
+  "hl.findings.status.warning": "Will be seen",
+  "hl.findings.status.measured": "Measured only",
+  "hl.findings.status.passed": "Met",
+  "hl.findings.undecided": "Check undecided: {{name}}",
+  "hl.findings.frame": "frame {{frame}}",
+  "hl.findings.frames": "frames {{start}}–{{end}}",
+  "hl.findings.show": "Show {{place}}",
+  "hl.findings.at": " ({{place}})",
+  "hl.findings.fix": "Let AI fix this",
+  "hl.findings.fixHint": "Only puts a sentence into the message box. Nothing starts by itself.",
+  "hl.findings.fixDraft": "Change HyperLink work {{ref}}{{place}}: {{what}}{{fix}} Keep the rest as it is and save a new version.",
+  "hl.findings.more": "Show {{n}} more",
+  "hl.findings.left": "{{n}} more are not listed",
+  "hl.findings.numbers": "All measurements",
   "hl.place": "Put on the timeline",
   "hl.place.where": "Where to put it",
   "hl.place.new": "A new timeline",
@@ -4016,6 +4063,109 @@
   "tools.verb.media_generate": "Generate media",
   "permission.plain.voice.one": "Speak {{count}} line with the voices of this computer and save it as a sound file. Files in your project stay unchanged.",
   "permission.plain.voice.other": "Speak {{count}} lines with the voices of this computer and save them as sound files. Files in your project stay unchanged.",
+  "permission.motion.title.make": "New motion",
+  "permission.motion.title.edit": "Edit a motion",
+  "permission.motion.title.view": "View a motion",
+  "permission.motion.title.import": "Import a motion",
+  "permission.motion.title.export": "Export a motion",
+  "permission.motion.title.project": "Add to a project",
+  "permission.motion.title.stop": "Stop a job",
+  "permission.motion.title.engine": "Motion engine",
+  "permission.motion.make.one": "Make {{count}} version of a new {{about}}motion, {{seconds}} sec",
+  "permission.motion.make.other": "Make {{count}} versions of a new {{about}}motion, {{seconds}} sec each",
+  "permission.motion.makeOpen": "Make a new {{about}}motion, {{seconds}} sec per version. The motion engine decides how many",
+  "permission.motion.about": "“{{name}}” ",
+  "permission.motion.parts": ", in {{n}} parts",
+  "permission.motion.several": "Make {{count}} different motions, 1 version each, {{seconds}} sec in total",
+  "permission.motion.redo.one": "Redo seconds {{start}}–{{end}}{{part}}, keep the rest, and save {{count}} new version. Source: {{from}}",
+  "permission.motion.redo.other": "Redo seconds {{start}}–{{end}}{{part}}, keep the rest, and save {{count}} new versions. Source: {{from}}",
+  "permission.motion.part": " ({{name}})",
+  "permission.motion.edit": "Edit {{from}} and save it as a new motion",
+  "permission.motion.repair": "Fix what failed the checks in {{from}} and save it as a new motion",
+  "permission.motion.speed": "Change only the speed of {{from}} and save it as a new motion",
+  "permission.motion.join": "Join {{count}} clips into a new motion",
+  "permission.motion.loop": "Turn {{from}} into a loop and save it as a new motion",
+  "permission.motion.export": "Export {{from}} again. The motion does not change",
+  "permission.motion.poses.one": "Make a new motion from {{count}} key pose",
+  "permission.motion.poses.other": "Make a new motion from {{count}} key poses",
+  "permission.motion.change.one": "Change {{from}} with {{count}} key pose and save it as a new motion",
+  "permission.motion.change.other": "Change {{from}} with {{count}} key poses and save it as a new motion",
+  "permission.motion.continue": "Make a new motion that continues {{from}}",
+  "permission.motion.scene.one": "Make a scene with {{count}} person",
+  "permission.motion.scene.other": "Make a scene with {{count}} people, one motion each",
+  "permission.motion.fit.one": "Fit {{from}} to {{count}} thing ({{which}}), one new motion. It may not fit",
+  "permission.motion.fit.other": "Fit {{from}} to {{count}} things ({{which}}), one new motion each. Some may not fit",
+  "permission.motion.thing.car": "car",
+  "permission.motion.thing.door": "door",
+  "permission.motion.thing.chair": "chair",
+  "permission.motion.thing.ladder": "ladder",
+  "permission.motion.thing.cupboard": "cupboard",
+  "permission.motion.thing.other": "custom",
+  "permission.motion.perform": "Adjust {{changes}} in {{from}} and save it as a new motion",
+  "permission.motion.change.style": "style",
+  "permission.motion.change.alive": "small movements",
+  "permission.motion.change.accents": "accents",
+  "permission.motion.change.tempo": "rhythm (this changes the length)",
+  "permission.motion.change.chains": "hair and cloth",
+  "permission.motion.change.face": "face",
+  "permission.motion.change.speech": "lips",
+  "permission.motion.follow": "Make a motion from the video readings {{from}}",
+  "permission.motion.film": "Make a preview of {{from}}{{span}}. The motion does not change",
+  "permission.motion.span": " (seconds {{start}}–{{end}})",
+  "permission.motion.pictures": "Take a few pictures of {{from}}. The motion does not change",
+  "permission.motion.view": "Prepare a 3D view of {{from}}. The motion does not change",
+  "permission.motion.video": "Read a rough motion from the video {{from}} and make a preview",
+  "permission.motion.check.one": "Check {{count}} motion. Report only",
+  "permission.motion.check.other": "Check {{count}} motions. Report only",
+  "permission.motion.checkOne": "Check {{from}}. Report only",
+  "permission.motion.compare.one": "Check how well {{count}} motion fits this sentence. Report only",
+  "permission.motion.compare.other": "Check which of {{count}} motions fits this sentence best. Report only",
+  "permission.motion.inspect": "See what is in {{from}}. Report only",
+  "permission.motion.listen": "Find the beats in {{from}}. Report only",
+  "permission.motion.import": "Import {{from}} as a motion you can edit",
+  "permission.motion.convert": "Save a {{to}} copy of {{from}}",
+  "permission.motion.convertMany": "Save {{count}} motions in one {{to}} file",
+  "permission.motion.project": "Look at the project “{{name}}”. Nothing is changed",
+  "permission.motion.projects": "Look at the projects you have granted. Nothing is changed",
+  "permission.motion.unreal": "Start Unreal in the background and take an animation out of the project. Its assets do not change",
+  "permission.motion.add": "Add a new animation to the {{program}}project “{{name}}”. Nothing is overwritten. Source: {{from}}",
+  "permission.motion.addBlender": "Save a copy with the new animation next to the {{program}}project “{{name}}”. Source: {{from}}",
+  "permission.motion.verify": "Check the animation added to “{{name}}” earlier. Nothing is written",
+  "permission.motion.set": "Add a set of {{count}} animations to the {{program}}project “{{name}}”. Nothing is overwritten",
+  "permission.motion.state": "Check the state of the motion engine. No motion is made",
+  "permission.motion.advice": "Look up advice on making motions. No motion is made",
+  "permission.motion.stop": "Stop a job of the motion engine. Unfinished work is lost",
+  "permission.motion.unknown": "Ruyi does not know this step of the motion engine, “{{name}}”, and cannot say what it does",
+  "permission.motion.seconds": ", {{seconds}} sec",
+  "permission.motion.total": ", {{seconds}} sec in total",
+  "permission.motion.end": ".",
+  "permission.motion.and": ", ",
+  "permission.motion.quote": "“{{name}}”",
+  "permission.motion.today": "{{time}} today",
+  "permission.motion.from.take": "the motion from {{when}}{{take}}",
+  "permission.motion.from.number": " (take {{n}})",
+  "permission.motion.from.who": " ({{who}})",
+  "permission.motion.from.example": "the built-in motion “{{name}}”",
+  "permission.motion.from.poses": "new key poses",
+  "permission.motion.from.unknown": "a motion without a record",
+  "permission.motion.passing": " Only versions that pass the checks are kept, perhaps none.",
+  "permission.motion.passingAll": " Kept only if every version passes the checks.",
+  "permission.motion.againAll": " Kept only if every version passes the checks. Otherwise all are made again, {{most}} at most.",
+  "permission.motion.eachPerson": ", one for each person",
+  "permission.motion.starts": " Starts {{program}} in the background.",
+  "permission.motion.again": " Versions that fail the checks are made again, {{most}} at most. There may be fewer in the end.",
+  "permission.motion.draft": " A draft only, not checked.",
+  "permission.motion.open": " The length is only known when it is done.",
+  "permission.motion.gpu": "Uses the graphics card",
+  "permission.motion.gpuMaybe": "May use the graphics card",
+  "permission.motion.big": "Large job, takes much longer than usual",
+  "permission.motion.unchanged": "Existing motions stay unchanged",
+  "permission.motion.strange": "Has settings Ruyi does not know, see Technical details.",
+  "permission.motion.words": "English motion text",
+  "permission.motion.sent": "What is really sent",
+  "permission.motion.lasting": "This covers any number of versions and any length.",
+  "hyperlink.step.changed": "The details have just changed. This step was not started.",
+  "hyperlink.step.expired": "This step is no longer valid. Nothing was started.",
   "permission.plain.voiceStop": "Stop a voice-over that is not finished.",
   "permission.plain.generateMedia": "Send text to a media service and save {{file}}. Charges may apply.",
   "tools.verb.http_download": "Download file",
@@ -4448,7 +4598,6 @@
   "common.relevance": "Relevance ",
   "chat.compacting": "⏳ Compacting…",
   "chat.compactHint": "Compacting context — this may take a moment",
-  "chat.compactStartedKimi": "Kimi is compacting native context…",
   "chat.compactStartedGeneric": "Summarizing in segments and rebuilding context…",
   "chat.compactRunning": "Compaction in progress…",
   "chat.compactRunningElapsed": "Compaction in progress · {{seconds}}s…",
@@ -4624,7 +4773,6 @@
   "ctx.meter.aria": "Context usage (open to view, set the limit or compact now)",
   "ctx.compact.label": "Compaction model",
   "ctx.compact.defaultProvider": "Default (the conversation's current model)",
-  "ctx.compact.defaultKimi": "Default (Kimi native compaction)",
   "ctx.compact.defaultClaude": "Default (Claude native /compact)",
   "ctx.compact.windowNote": "Compaction input is safely segmented to the {{window}} window; the limit above still reflects the current conversation model.",
   "ctx.compact.hintDefault": "Default uses the native compaction capability of the current access mode.",
@@ -4667,6 +4815,7 @@
   "chat.agentEnvelopeSummary": "Agent summary",
   "chat.agentEnvelopeArtifacts": "Artifacts: {{list}}",
   "chat.nativeAgentCompleted": "✓ Completed",
+  "chat.helperWentOn": "Moved to the background · no result came back here",
   "chat.nativeAgentInterrupted": "⚠ Interrupted",
   "workflow.nativeClaude.runTitle": "Claude Native Agents",
   "workflow.spawnAgent.runTitle": "Ad-hoc agent",
@@ -4942,6 +5091,21 @@
   ,"turnActivity.waiting.turn": "waiting for a turn with {{p1}}; {{p2}} is using it"
   ,"turnActivity.holder.agent": "agent “{{p1}}”"
   ,"turnActivity.holder.other": "another agent or conversation"
+  ,"turnActivity.step.thread": "“{{p1}}”"
+  ,"turnActivity.step.agent": "Agent “{{p1}}”"
+  ,"turnActivity.step.agentOf": "Agent “{{p2}}” of {{p1}}"
+  ,"turnActivity.step.same": "Another step of this thread"
+  ,"turnActivity.step.other": "Another thread or agent"
+  ,"turnActivity.step.command": "{{p1}} is running a command in this folder. This step waits for it"
+  ,"turnActivity.step.commandNamed": "{{p1}} is running a command in this folder ({{p2}}). This step waits for it"
+  ,"turnActivity.step.works": "{{p1}} is changing files here. This step waits for it"
+  ,"turnActivity.step.task": "{{p1}} keeps this until its own task is done. This step waits for it"
+  ,"turnActivity.step.queued": "{{p1}} is ahead and needs the same folder"
+  ,"tool.folderNote.byThis": "While this command ran, {{files}} was changed, by it or by somebody else, and another thread or agent stored it too. What one of them wrote may be gone and cannot always be brought back, please check it."
+  ,"tool.folderNote.byThisUndo": "While this command ran, {{files}} was changed, by it or by somebody else, and another thread or agent stored it after that. The undo of that change over there brings back what was there before."
+  ,"tool.folderNote.byOther": "{{files}}: stored here while a command of another thread or agent was writing the same file. What was stored may be gone or incomplete, please check it."
+  ,"tool.folderNote.more": ", and {{count}} more"
+  ,"tool.folderNote.beside": "Another thread or agent was at work in this folder while this command ran. These files may have been changed by the other one and cannot be reverted with one click: {{files}}"
   ,"turnActivity.orchestrating.partialWait": "{{p1}} running, {{p3}} waiting for resources, {{p2}} total"
   ,"turnActivity.orchestrating.detail": "{{p1}}/{{p2}} members running"
   ,"turnActivity.part.toolElapsed": "this call {{p1}}"
@@ -4957,7 +5121,6 @@
   ,"turnActivity.notice.resumeRecovery": "The engine session expired and is being reopened"
   ,"turnActivity.notice.cliRightsKept": "{{p1}} cannot take the change of permission or switch during this turn: until the turn ends it goes on as it began, and the next turn follows the new setting. To end it now, press Stop."
   ,"turnActivity.notice.cliRightsRefuses": "{{p1}} now follows the stricter permission. It cannot ask you during this turn, so it refuses the steps that need your yes. From the next turn on it asks you."
-  ,"turnActivity.notice.commandsOff": "Kimi Code wanted to run a command. \"Allow running commands\" is off, so Ruyi did not run it"
   ,"turnActivity.notice.subagentStalled": "A member has made no move for {{p1}} rounds"
   ,"turnActivity.notice.adaptiveToolBudget": "Member tool steps changed from {{p1}} to {{p2}}"
   ,"turnActivity.tool.budgetSoft": "past the {{p1}}s soft budget, still waiting"
@@ -4987,12 +5150,60 @@
   ,"stewardShell.chat.needModel": "I'm not connected to a model yet, so I can't reply."
   ,"stewardShell.chat.needModelHow": "Connect one first (about 5 minutes): a local Ollama / LM Studio, or a key for a hosted service. Then just tell me what you need done."
   ,"stewardShell.chat.connectModel": "Connect a model"
-  ,"stewardShell.chat.engineNeedsOpenAi": "The steward needs a native model API endpoint to reply; your main model runs through a command-line engine. You can let the steward use the service below separately."
-  ,"stewardShell.chat.digest": "{{count}} things happened while you were away:"
+  ,"stewardShell.chat.engineNeedsOpenAi": "The steward needs an AI service to answer, and the main model is not one. It can use this service on its own."
   ,"stewardShell.chat.digestNone": "Nothing new while you were away."
-  ,"stewardShell.digest.commitment.upcoming": "Scheduled tasks firing within 24 hours: {{count}}"
-  ,"stewardShell.digest.commitment.missed": "Scheduled tasks overdue or with an unknown result: {{count}}"
-  ,"stewardShell.digest.commitment.needsYou": "Scheduled tasks waiting for you: {{count}}"
+  ,"stewardShell.away.today": "Spent by the steward today: {{today}}"
+  ,"stewardShell.away.span": "While you were away: {{from}} to {{to}}, {{long}}."
+  ,"stewardShell.away.days": "{{days}} d {{hours}} h"
+  ,"stewardShell.away.hours": "{{hours}} h {{minutes}} min"
+  ,"stewardShell.away.minutes": "{{minutes}} min"
+  ,"stewardShell.away.spent": "The steward itself has spent {{today}} today and {{away}} while you were away. "
+  ,"stewardShell.away.spentToday": "The steward itself has spent {{today}} today. "
+  ,"stewardShell.away.spentAside": "What the threads spent is not included."
+  ,"stewardShell.away.spentUnknown": "What the steward has spent cannot be read right now."
+  ,"stewardShell.away.tokens": "{{tokens}} tokens (no price known)"
+  ,"stewardShell.away.waiting": "Waiting for your answer"
+  ,"stewardShell.away.threads": "Threads"
+  ,"stewardShell.away.rounds": "rounds: {{count}}"
+  ,"stewardShell.away.failed": "failed: {{count}}"
+  ,"stewardShell.away.now": "now: {{state}}"
+  ,"stewardShell.away.heldCut": "not finished (you said to leave it alone)"
+  ,"stewardShell.away.said": "Last said: {{text}}"
+  ,"stewardShell.away.threadsMore": "Threads not listed here: {{count}}. They are in the list on the left."
+  ,"stewardShell.away.did": "What the steward did"
+  ,"stewardShell.away.didOne": "{{what}}: {{count}}"
+  ,"stewardShell.away.didIn": "{{what}}: {{count}} ({{threads}})"
+  ,"stewardShell.away.didOther": "Something else"
+  ,"stewardShell.away.didSince": "There were many actions. Only those since {{time}} are listed."
+  ,"stewardShell.away.didUnsigned": "Actions noted by the older version, up to {{time}}, are not listed: it did not note whether the steward or you did them."
+  ,"stewardShell.away.stood": "When it stood still"
+  ,"stewardShell.away.stoodFrom": "{{from}} to {{to}}: {{why}}"
+  ,"stewardShell.away.stoodSince": "Since {{from}}, and still now: {{why}}"
+  ,"stewardShell.away.still.closed": "Ruyi was not running."
+  ,"stewardShell.away.still.asleep": "The computer was asleep."
+  ,"stewardShell.away.still.stopped": "The steward was stopped, or switched off in the settings."
+  ,"stewardShell.away.still.hourly": "The steward reached its limit of rounds per hour ({{limit}})."
+  ,"stewardShell.away.still.cost": "The steward reached the daily limit on cost that you set ({{limit}})."
+  ,"stewardShell.away.still.threadsCost": "All threads together reached the daily limit on cost that you set ({{limit}}). New rounds are waiting."
+  ,"stewardShell.away.still.noModel": "There was no model that the steward could use."
+  ,"stewardShell.away.tasks": "Scheduled tasks that did not run as planned"
+  ,"stewardShell.away.task": "{{title}}: {{what}}"
+  ,"stewardShell.away.notRun.missed": "missed: {{count}}"
+  ,"stewardShell.away.notRun.full": "not run, daily limit reached: {{count}}"
+  ,"stewardShell.away.notRun.busy": "no free place: {{count}}"
+  ,"stewardShell.away.notRun.noModel": "no model to answer: {{count}}"
+  ,"stewardShell.away.notRun.noAnswer": "not run, the model did not answer: {{count}}"
+  ,"stewardShell.away.notRun.cost": "not run, the steward had reached its daily limit for cost: {{count}}"
+  ,"stewardShell.away.notRun.stewardOff": "not run, the steward was off or stopped: {{count}}"
+  ,"stewardShell.away.notRun.held": "not run, you said to leave that thread alone: {{count}}"
+  ,"stewardShell.away.notRun.failed": "failed: {{count}}"
+  ,"stewardShell.away.notRun.unknown": "result unknown: {{count}}"
+  ,"stewardShell.away.notRun.needsYou": "stopped to wait for you: {{count}}"
+  ,"stewardShell.away.taskOff": "switched off now"
+  ,"stewardShell.away.upcoming": "Scheduled tasks in the next 24 hours: {{count}}."
+  ,"stewardShell.away.unread": "Some of the records cannot be read right now, so something may be missing here."
+  ,"stewardShell.away.more": "{{count}} more"
+  ,"stewardShell.away.earlier": "Show earlier talk"
   ,"stewardShell.chat.openFocus": "Open “{{title}}”"
   ,"stewardShell.chat.openThread": "Open this thread"
   ,"stewardShell.chat.gotIt": "Got it"
@@ -5008,8 +5219,8 @@
   ,"stewardShell.chat.whyDone": "Done"
   ,"stewardShell.chat.queued": "Queued"
   ,"stewardShell.chat.queueFull": "Hold on a moment — a few lines are still waiting to go out."
-  ,"stewardShell.chat.pendingWhy": "This thread is waiting on your call ({{type}})."
   ,"stewardShell.chat.actionLine": "Done: {{tool}} — {{state}}"
+  ,"stewardShell.chat.actionNotDoneLine": "Not done: {{tool}} — {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "I started it, but got no receipt"
   ,"stewardShell.chat.actionDone": "succeeded"
   ,"stewardShell.chat.contractIncomplete": "It took no action this turn — anything above that sounds already done did not happen."
@@ -5037,13 +5248,14 @@
   ,"stewardShell.chat.actDone": "Done: {{label}}"
   ,"stewardShell.chat.errProposeRequired": "This one needs you to confirm it yourself in settings."
   ,"stewardShell.chat.errNotFound": "I couldn't find it — it may have changed."
+  ,"stewardShell.chat.chooseModel": "No model is chosen for the steward yet. Pick one under Settings › Steward."
   ,"stewardShell.chat.errBusy": "That thread is still busy with the previous one, so this line did not go through. Say it again once it stops."
   ,"stewardShell.chat.errQueued": "That thread is still in the queue ({{wait}}), so this line did not go through. Say it again once it starts running."
   ,"stewardShell.chat.errQueuedPlain": "That thread is still in the queue, so this line did not go through. Say it again once it starts running."
   ,"stewardShell.chat.errConflict": "This was just changed elsewhere; refresh and try again."
   ,"stewardShell.chat.errGeneric": "Didn't go through: {{error}}"
   ,"stewardShell.chat.engineNotListed": "The steward's provider \"{{provider}}\" is no longer in your provider list, so it cannot run a single turn. Pick another one, or add it back in settings."
-  ,"stewardShell.chat.engineUnsupported": "The steward needs a native model API endpoint, while your main model runs through a command-line engine. Pick a provider for the steward to start chatting."
+  ,"stewardShell.chat.engineUnsupported": "The steward needs an AI service to answer, and the main model is not one. Choose a service for the steward alone, and you can talk."
   ,"stewardShell.chat.useProvider": "Use “{{provider}}”"
   ,"stewardShell.chat.providerSwitched": "Now using “{{provider}}”"
   ,"stewardShell.chat.listSeparator": ", "
@@ -5127,8 +5339,8 @@
   ,"stewardShell.drawer.queueHead": "What it is waiting for"
   ,"stewardShell.drawer.queueUnknown": "Queued, not its turn yet"
   ,"stewardShell.wait.needsYou": "Waiting on you ({{n}} pending)"
-  ,"stewardShell.wait.lock": "Waiting for the folder lock: held by “{{who}}”"
-  ,"stewardShell.wait.lockUnknown": "Waiting for the folder lock: held by another thread"
+  ,"stewardShell.wait.lock": "Waiting for the folder: “{{who}}” is working in it"
+  ,"stewardShell.wait.lockUnknown": "Waiting for the folder: another thread is working in it"
   ,"stewardShell.wait.budgetCost": "Waiting on budget: all threads spent {{spent}} today, the limit is {{limit}}"
   ,"stewardShell.wait.budgetTurns": "Waiting on budget: all threads started {{spent}} turns this hour, the limit is {{limit}}"
   ,"stewardShell.wait.slotAhead": "Waiting for a slot: {{n}} ahead of it"
@@ -5330,7 +5542,7 @@
   ,"settings.steward.providerSaved": "Saved value: {{value}}"
   ,"settings.steward.model": "Model for the steward"
   ,"settings.steward.pollSeconds": "How often to check the inbox (seconds)"
-  ,"settings.steward.visitIdle": "Idle time that starts a new visit (minutes)"
+  ,"settings.steward.visitIdle": "How long until you count as away (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
   ,"settings.steward.maxCostPerDay": "Steward spend per day"
   ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"
@@ -5496,6 +5708,8 @@
   ,"settings.steward.decisions.noUndo": "cannot be undone"
   ,"settings.steward.decisions.noPermission": "Follows the global setting"
   ,"settings.steward.decisions.detail": "{{tool}} · undo anchor {{kind}} · arguments {{args}}"
+  ,"settings.steward.decisions.costStop": "{{spent}} spent today, your limit is {{limit}}; {{waiting}} waiting when it stopped"
+  ,"settings.steward.decisions.costOver": "it had stopped at {{since}}"
   ,"settings.steward.decisions.basisInbox": "Inbox event #{{seq}}"
   ,"settings.steward.decisions.basisAuto": "Acted on its own"
   ,"settings.steward.decisions.basisMemory": "Used {{count}} remembered lines"
@@ -5621,6 +5835,7 @@
   ,"rail.jumpGroup": "Jump to the group that needs you most"
   ,"rail.pocket.schedule": "Scheduled tasks"
   ,"rail.pocket.decisions": "Action log"
+  ,"rail.pocket.agreed": "What we agreed"
   ,"rail.pocket.memory": "What it remembers"
   ,"rail.pocket.doctor": "Health · usage"
   ,"rail.pocket.new": "New"
@@ -5789,9 +6004,8 @@
   ,"navigation.runSelector": "Run selector"
   ,"navigation.contextBoard": "Context board"
   ,"workflow.editorButton": "New / Edit"
-  ,"audit.miniLinkLabel": "Audit"
+  ,"audit.miniLinkLabel": "Record"
   ,"workflow.tabDescription": "Run from a template, or build a DAG visually; supports conditions, loops, quality gates, and failure policies."
-  ,"audit.allSources": "All sources"
   ,"audit.typeFilterPlaceholder": "Filter by type (e.g. turn_start)"
   ,"usage.range.month": "This month"
   ,"usage.range.all": "All"
@@ -5862,6 +6076,8 @@
   ,"settings.catalog.tier.read": "Read"
   ,"settings.catalog.tier.edit": "Edit"
   ,"settings.catalog.tier.exec": "Execute"
+  ,"settings.catalog.keepComputerAwake": "Keep the computer awake while threads run"
+  ,"settings.catalog.keepComputerAwake.hint": "Only the sleep that Windows starts by itself is held off. Your own Sleep, a closed lid and running on battery stay as they are, and the screen still turns off. Between two scheduled rounds, a thread that the steward looks after and that is not finished counts too. A command that a thread left running in the background does not count, such as a web server that stays on. When everything has stopped, the computer may sleep at once."
   ,"settings.catalog.unattended.title": "Unattended runs"
   ,"settings.catalog.unattended.hint": "What background runs do when they hit a permission request or a restart while you are away."
   ,"settings.catalog.budgetGuard.title": "Per-turn token budget"
@@ -5969,9 +6185,30 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
+  ,"settings.catalog.outbound.title": "Network: proxy and company certificates"
+  ,"settings.catalog.outbound.hint": "Applies to every request Ruyi itself sends, not to one service. This computer, private addresses, names without a dot, and names ending in .local, .lan, .internal, .localdomain or .home.arpa always go direct."
+  ,"settings.catalog.outbound.needsNode": "The Node that runs Ruyi does not have this; it needs 24.14 or later."
+  ,"settings.catalog.trustSystemCertificates": "Trust the certificates installed in Windows"
+  ,"settings.catalog.trustSystemCertificates.hint": "Company networks often use their own certificate. On takes effect at once; off takes effect after Ruyi restarts. While it is on, whoever can install certificates in Windows (your company, security software) can see the traffic, as with a browser."
+  ,"settings.catalog.networkProxyMode": "Proxy"
+  ,"settings.catalog.networkProxyMode.hint": "\"This computer's settings\" reads HTTPS_PROXY, HTTP_PROXY and NO_PROXY, else the plain host:port set in Windows (no automatic configuration script). With \"No proxy\" the web tools still read these variables as before."
+  ,"settings.catalog.proxyMode.off": "No proxy"
+  ,"settings.catalog.proxyMode.system": "This computer's settings"
+  ,"settings.catalog.proxyMode.manual": "Typed in"
+  ,"settings.catalog.networkProxyUrl": "Proxy address"
+  ,"settings.catalog.networkProxyUrl.hint": "Write host:port, or http://user:password@host:port. Write @ inside a password as %40. A saved password is shown as ••••. The credential recovery package does not carry the proxy settings: type them again on another computer."
+  ,"settings.catalog.networkProxyUrl.refused": "This proxy address was not taken. Write host:port (http:// and user:password@ may stand in front). socks and automatic configuration scripts are not supported."
+  ,"settings.catalog.networkProxyUrl.placeholder": "http://proxy.corp.example:8080"
+  ,"settings.catalog.networkProxyBypass": "More addresses that go direct"
+  ,"settings.catalog.networkProxyBypass.hint": "Separated by commas, for example *.corp.example, git.example.com."
+  ,"settings.catalog.networkProxyBypass.placeholder": "*.corp.example"
+  ,"provider.testError.certificate": "This certificate is not on the list Ruyi trusts. Common in company networks: turn on \"Trust the certificates installed in Windows\" and try again."
+  ,"provider.testError.certificateUnknown": "This certificate is not on the list Ruyi trusts: ask your IT to install the root certificate in Windows, then restart Ruyi. ({{detail}})"
+  ,"provider.testError.openNetwork.trustSystemCertificates": "Open the certificate setting"
+  ,"provider.testError.openNetwork.networkProxyMode": "Open the proxy setting"
   ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models, one of them as the default, and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
-  ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
+  ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code use Ruyi's file, search and desktop tools via MCP. When off, it uses only its own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
   ,"settings.catalog.enableMcpDropIn.hint": "Subfolders of the install's mcp folder that contain ruyi-mcp.json are connected automatically."
   ,"settings.catalog.toolCatalogCacheTtlMs": "External tool list cache"
@@ -6064,11 +6301,6 @@
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
   ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
-  ,"provider.anthropicAuth": "Authentication"
-  ,"provider.anthropicAuth.auto": "Automatic (recommended)"
-  ,"provider.anthropicAuth.xApiKey": "x-api-key header"
-  ,"provider.anthropicAuth.bearer": "Bearer token"
-  ,"provider.anthropicAuth.hint": "How the key is sent. Automatic: the official host gets x-api-key only, other hosts get both. Switch manually only if a gateway rejects the key."
   ,"provider.anthropicThinking": "Thinking"
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
@@ -6136,6 +6368,10 @@
   ,"settings.steward.auto.scheduleHint": "When a task is due, the steward looks at it and at the last runs, then continues an existing thread or opens a new one. Tasks you tied to a thread stay there. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
   ,"settings.steward.auto.continueUnfinishedHint": "When a thread ends a turn but its plan still has open steps, or the \"previous task is unfinished\" banner is showing, the steward presses Continue for you. A thread is continued only a few times in a row and stops when the plan makes no progress; every continuation is logged in the action log."
+  ,"settings.steward.tool.costStopped": "The steward reached its spending limit for the day and stopped"
+  ,"settings.steward.tool.costOver": "The steward went on"
+  ,"settings.steward.tool.threadsCostStopped": "All threads together reached the spending limit for the day; new turns wait"
+  ,"settings.steward.tool.threadsCostOver": "The threads went on"
   ,"settings.steward.tool.continueStopped": "Unfinished, no more auto-continue"
   ,"role.discardTitle": "Discard unsaved role changes?"
   ,"role.discardBody": "This page has role edits that are not saved yet. Continuing discards them and loads the saved roles instead."
@@ -6183,10 +6419,6 @@
   ,"chat.subagent.note.init": "Initializing sub-agent…"
   ,"chat.subagent.note.streaming": "Model is streaming a reply"
   ,"chat.subagent.note.generating": "Generating · {{chars}} chars"
-  ,"chat.subagent.note.kimiRunning": "Kimi sub-agent running"
-  ,"chat.subagent.note.kimiRunningFor": "Kimi sub-agent running · {{secs}}s"
-  ,"chat.subagent.note.kimiPaused": "Kimi sub-agent paused: {{reason}}"
-  ,"chat.subagent.note.kimiPausedWaiting": "Kimi sub-agent paused: waiting to continue"
   ,"stewardShell.askYou.permission": "Waiting for your approval: {{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}} “{{name}}”"
 ,"stewardShell.chat.newConversation": "New conversation"
@@ -6379,7 +6611,7 @@
   ,"privacy.blocked": "Blocked while privacy is enabled"
   ,"privacy.channel.nativeText": "Native models: threads, subagents, summaries and retries"
   ,"privacy.channel.managedMcpText": "Managed MCP in native turns: text results, resources and bounded notifications"
-  ,"privacy.channel.cli": "Claude / Kimi CLI, including native tools, resume and compaction"
+  ,"privacy.channel.cli": "Claude Code, including native tools, resume and compaction"
   ,"privacy.channel.standaloneMcp": "Independent MCP direct access without issued credentials"
   ,"privacy.channel.media": "Images, video, binary attachments, and recordings for a recognizer that may send them on"
   ,"privacy.channel.serverTools": "Server tools and signed or encrypted reasoning"
@@ -6625,18 +6857,22 @@
   ,"settings.steward.schedule.form.zoneInvalid": "Choose a valid time zone, such as Asia/Shanghai or America/New_York."
   ,"settings.steward.schedule.payload.playbook": "Run a saved Playbook"
   ,"settings.steward.schedule.recovery.approval": "Review permissions in the pending list. Approving a Playbook does not grant future permissions."
-  ,"settings.steward.schedule.recovery.emptyReply": "The model returned no text. Open the thread and check which actions ran before retrying."
+  ,"settings.steward.schedule.recovery.desktopStopped": "You pressed the stop key, so Ruyi may not use the mouse and keyboard and this run did not finish. First open the thread and see how far it got, then click \"Let it go on\" above the page and decide whether to run it again."
+  ,"settings.steward.schedule.recovery.personTookOver": "You took the mouse or keyboard, so Ruyi let go and this run did not finish. First open the thread and see how far it got, then click \"Let it go on\" above the page and decide whether to run it again."
+  ,"settings.steward.schedule.recovery.emptyReply": "The model returned no text, so nothing came of this run. You can run it again."
   ,"settings.steward.schedule.recovery.outputLimit": "The reply reached the output limit. Review the partial result, then narrow the task or split it into steps."
   ,"settings.steward.schedule.recovery.contextExceeded": "The input exceeded the context limit. Shorten the instructions or include less reference material."
   ,"settings.steward.schedule.recovery.contentFiltered": "The provider filtered the reply. Review the instructions and reference material."
   ,"settings.steward.schedule.recovery.toolLoop": "The model repeated the same tool call, so this run was stopped. Check the instructions or the previous step's result, then run again."
-  ,"settings.steward.schedule.recovery.toolCallLimit": "This run used up its tool-call rounds before finishing. Open the thread to see the progress, then narrow the task or split it into steps."
-  ,"settings.steward.schedule.recovery.budgetGuard": "This run used up its per-turn token budget before finishing. Open the thread to see the progress, then raise the turn token budget or narrow the task."
+  ,"settings.steward.schedule.recovery.toolCallLimit": "This run used up its tool-call rounds before finishing. See how far it got, then narrow the task or split it into steps."
+  ,"settings.steward.schedule.recovery.budgetGuard": "This run used up its per-turn token budget before finishing. See how far it got, then raise the turn token budget or narrow the task."
   ,"settings.steward.schedule.recovery.mayHaveExecuted": "Actions with effects already ran, such as writing files or sending messages, but the run did not finish normally, so they may have taken effect. Open the thread and check the results before running again to avoid repeating them."
   ,"settings.steward.schedule.recovery.providerConfig": "Check the provider URL, model and API key in Settings before running again."
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
   ,"settings.steward.schedule.recovery.targetBusy": "The destination was busy, so this run was skipped. The next scheduled time is unchanged."
-  ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this run began, so nothing was done. It was handled by the catch-up setting after restart."
+  ,"settings.steward.schedule.recovery.dayFull": "This task reached its number of runs for the day, so this run was left out. It goes on after midnight."
+  ,"settings.steward.schedule.recovery.dayFullAll": "All scheduled tasks together ran 200 times today, which is the most for one day, so this run was left out. They go on after midnight."
+  ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this run began, so nothing was done. If it was due by its schedule, the catch-up setting decided after the restart; if you had pressed “Run now”, press it again."
   ,"settings.steward.schedule.recovery.withdrawn": "You paused or removed it, or turned scheduled tasks off, before it began. This run did not happen."
   ,"settings.steward.schedule.recovery.targetMissing": "The destination thread is missing. Edit the schedule to choose another thread."
   ,"settings.steward.schedule.recovery.unknown": "The result is unknown and will not replay automatically. Check the thread before starting a new run."
@@ -6704,6 +6940,7 @@
   ,"error.code.workDataJournalDowngradeRefused": "This record is encrypted and Ruyi cannot read it directly, so it was refused to avoid damage. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn it into normal data."
   ,"error.code.workDataJournalShape": "The run journal format was not recognized, so nothing continued to protect your data. Restart Ruyi; if it persists, first make a backup under Settings → General → Permissions & safety → Backup and restore."
   ,"error.code.workDataJournalSourceChanged": "The run journal changed while being read, so this did not complete. Try again shortly."
+  ,"error.code.workDataKeyAbsent": "Something here is encrypted and Ruyi cannot read it directly, so nothing was changed. Quit Ruyi first, then run Convert-Encrypted-Data.cmd in the program folder to turn it into normal data."
   ,"error.code.workDataKeyChanged": "The work data encryption key changed during this operation (for example, encryption was just turned on or off), so it did not complete. Restart Ruyi and try again."
   ,"error.code.workDataKeyUnavailable": "The work-data key could not be read right now (Windows data protection did not answer in time, or the key file is in use by another program). This is not key loss; please try again shortly."
   ,"error.code.workDataStoreBinding": "The work data store binding check failed and nothing was saved. Restart Ruyi and try again."
@@ -6842,7 +7079,6 @@
   ,"workData.blocker.index": "Index builds: {{count}}"
   ,"workData.blocker.shells": "Terminal commands: {{count}}"
   ,"workData.blocker.services": "Toolbox services starting or stopping: {{count}}"
-  ,"workData.blocker.helperRequests": "Helper process requests: {{count}}"
   ,"workData.blocker.requests": "Requests in progress: {{count}}"
   ,"workData.blocker.writes": "Data writes: {{count}}"
   ,"workData.blocker.pendingWrites": "Data still waiting to be written to disk"
@@ -6858,6 +7094,7 @@
   ,"settings.catalog.semanticRetrievalV1.status.cooldown": "Model: cooling down. It failed to start last time; after the cooldown it is tried again the next time a search by meaning is needed (nothing retries in the background). Keyword search is used meanwhile."
   ,"settings.catalog.semanticRetrievalV1.status.unavailable": "Model: unavailable. Restart Ruyi or repair the local semantic component; keyword search is used meanwhile."
   ,"settings.catalog.semanticRetrievalV1.status.assetsMissing": "Model: cooling down. The local semantic component is missing files; once repaired, it is tried again the next time a search by meaning is needed. Keyword search is used meanwhile."
+  ,"settings.catalog.semanticRetrievalV1.status.runtimeMissing": "Model: cannot start. This computer lacks the Microsoft Visual C++ runtime (missing: {{files}}). Download and install it from https://aka.ms/vc14/vc_redist.x64.exe (needs an administrator password). Then open Ruyi again. Keyword search is used meanwhile, and everything else works as usual."
   ,"settings.catalog.semanticRetrievalV1.status.assetsMismatch": "Model: unavailable. The local semantic component does not match what this version expects (usually after an upgrade that did not update it); reinstall the semantic component. Keyword search is used meanwhile."
   ,"settings.catalog.semanticRetrievalV1.status.disabledByHost": "Model: disabled by a startup setting (RUYI_DISABLE_SEMANTIC)."
   ,"settings.catalog.semanticRetrievalV1.status.unknown": "Model: checking…"
@@ -6940,8 +7177,12 @@
   ,"workflow.isolation.ask.rest": "Merge only the others"
   ,"workflow.isolation.ask.all": "Merge these too"
   ,"error.code.agentFolderMerging": "The changes of this helper are being merged, or wait for the project folder. There is no need to press again."
+  ,"settings.catalog.filesPastCommandsV1": "A command holds nobody up after 5 seconds"
+  ,"settings.catalog.filesPastCommandsV1.hint": "Once a command has run for 5 seconds, other threads and agents in the same folder need not wait for its end: they can store the files they name and begin commands of their own, tests included. Git, installing, building and work on whole folders still take turns. Two commands at once can disturb each other, for example when a test reads a file that is only half changed. Nobody can say who changed a file meanwhile, so such files are marked and cannot be reverted with one click. A file that the command itself has just written must be read again before it is stored, deleted or copied. When both write the same file, what one of them wrote may be gone; both are told. When this is off, everything waits for the end of the command."
+  ,"settings.catalog.folderNewsV1": "Tell threads in one folder which files were just changed"
+  ,"settings.catalog.folderNewsV1.hint": "When several threads work in one folder and one of them changes a file, the others learn of it with their next request: what was done and the path of the file, no content, and nobody is woken by it. A Claude Code thread learns of it with your next message. Files that Claude Code changes by itself are told when its turn has ended, if they are known to be its work. Names that could give away a key or a password are left out. When this is off, only threads that you have put into one group know of each other."
   ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
-  ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers take turns in the project folder."
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers run their commands in the project folder: the second one waits until the first has run for 5 seconds; Git, installing and building take turns."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
   ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
   ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. “Open folder” on the card shows what it wrote."
@@ -6970,6 +7211,10 @@
   ,"error.turn.server.next": "It is usually temporary. Try again in a moment."
   ,"error.turn.rejected.title": "{{provider}} returned an error"
   ,"error.turn.rejected.next": "Try again or use another model. The reason is in the original message below."
+  ,"error.turn.launch.title": "This turn did not start"
+  ,"error.turn.launch.next": "Send it again. If that does not help, look at the workbench log."
+  ,"error.turn.launchNotSaved.title": "This turn did not start, and the thread could not be saved"
+  ,"error.turn.launchNotSaved.next": "Another program kept this thread’s file open, or the disk is full. What you added meanwhile stands only on the screen: copy it first, then free the file or some space and send it again."
   ,"error.turn.idle.title": "Nothing happened for a long time, so it was stopped"
   ,"error.turn.idle.next": "You can try again. If it keeps happening, make the task smaller."
   ,"error.turn.thisProvider": "The provider"
@@ -7361,9 +7606,6 @@
   ,"error.code.playbookIncomplete": "It cannot be saved yet: a title and the text of the task are needed."
   ,"error.code.skillNotFound": "The skill “{{id}}” was not found. It may have been deleted already."
   ,"error.code.skillNotYours": "You did not add this skill yourself, so it cannot be deleted here."
-  ,"error.code.kimiCliMissing": "Kimi Code was not found on this computer. Install it first, or enter its location in the settings."
-  ,"error.code.kimiModelsUnreadable": "The list of models could not be read from Kimi Code. Please try again later."
-  ,"error.code.kimiNoSession": "This thread has not talked to Kimi Code yet, so there is nothing to compact."
   ,"error.code.claudeCompactNative": "Use /compact in a thread with Claude Code, or choose a model for compacting in the settings first."
   ,"error.api.chineseNote": "It did not work. Ruyi has only a Chinese note about it: “{{detail}}”"
   ,"media.newer": "This file has been written again. This is still the earlier version."
@@ -7376,7 +7618,6 @@
   ,"media.newerFailed": "The new version could not be loaded ({{reason}}). This is still the earlier version."
   ,"media.earlier": "Back to the earlier one"
   ,"stewardShell.drawer.stoppedSince": "Stopped · last touched {{elapsed}}"
-  ,"stewardShell.chat.digestStopped": "“{{title}}” stopped before it was done."
   ,"settings.toolbox.failed.noFreePort": "No free port was found for it on this computer. Restart Ruyi and try again."
   ,"settings.toolbox.failed.portTaken": "Another program is on the port it needs. Close that program, or restart the computer, and try again."
   ,"settings.toolbox.failed.healthTimeout": "It was started but was not ready in time. This happens when the computer is busy. It is started again when it is used a little later."
@@ -7410,7 +7651,265 @@
   ,"stewardShell.chat.errTurnFailed": "The steward's turn did not finish."
   ,"stewardShell.drawer.answerNotDelivered": "Your decision for “{{title}}” was not delivered. {{reason}}"
   ,"stewardShell.drawer.typedNotDelivered": "Your answer for “{{title}}” was not delivered; the words are still in its box. {{reason}}"
+  ,"audit.view.record": "What was done"
+  ,"audit.view.technical": "Technical entries"
+  ,"audit.view.desktop": "Actions of the desktop component"
+  ,"audit.viewLabel": "Which record to show"
+  ,"acts.intro": "Who started what, what was allowed and by whom, and what was put in, taken out or taken back - as far as Ruyi can see it. The record begins with version 3.4. Entries are kept for at least {{days}} days."
+  ,"acts.scope": "What is in here, and what is not"
+  ,"acts.scope.uses": "For every turn you see how often it used tools that can change something; calls that failed or were refused count too. Reading, searching and its own notes and lists are not written down. Every call of a connector counts, because Ruyi does not know what a connector does on its side."
+  ,"acts.scope.files": "The number of changed files is what Ruyi saw in the folder of the thread, so it says \"at least\". Files that a command changed or removed elsewhere are not known here. What you changed there yourself at the same time is counted with the others."
+  ,"acts.scope.asked": "Not every action was asked about. It may follow from a right given earlier, perhaps before this record began, or from the settings of Claude Code or Kimi itself."
+  ,"acts.scope.missing": "Not in here: your own conversation with the steward (what it did is in here), what a command did, the tools of the steps of a crew, what helpers did that Claude Code or Kimi started themselves, turns that never began, what other programs write with Ruyi's tools, and the last seconds before a power cut."
+  ,"acts.scope.never": "Never written down: words of a conversation, commands, addresses, names and contents of files, keys, your answers. The name of a thread is looked up when the list is shown."
+  ,"acts.empty": "Nothing yet. The record begins with version 3.4."
+  ,"acts.emptyDays": "Nothing on these days."
+  ,"acts.older": "Older"
+  ,"acts.unknown": "Something this page does not know yet."
+  ,"acts.unreadable": "The record of {{day}} cannot be read."
+  ,"acts.comma": ", "
+  ,"acts.threadGone": "a deleted thread"
+  ,"acts.openThread": "Open this thread"
+  ,"acts.by.you": "You"
+  ,"acts.by.earlier": "You (chosen before)"
+  ,"acts.by.steward": "The steward"
+  ,"acts.by.schedule": "A scheduled task"
+  ,"acts.by.ruyi": "Ruyi by itself"
+  ,"acts.by.thread": "Another thread"
+  ,"acts.by.assistant": "The assistant in the thread"
+  ,"acts.by.nobody": "Nobody"
+  ,"acts.by.unknown": "Not known who"
+  ,"acts.by.viaSteward": "{{who}} (through the steward)"
+  ,"acts.mode.global": "follow the default"
+  ,"acts.use.command.one": "commands ({{count}})"
+  ,"acts.use.command.other": "commands ({{count}})"
+  ,"acts.use.desktop.one": "the desktop ({{count}})"
+  ,"acts.use.desktop.other": "the desktop ({{count}})"
+  ,"acts.use.connector.one": "connectors ({{count}})"
+  ,"acts.use.connector.other": "connectors ({{count}})"
+  ,"acts.use.file.one": "file tools ({{count}})"
+  ,"acts.use.file.other": "file tools ({{count}})"
+  ,"acts.use.helper.one": "helpers ({{count}})"
+  ,"acts.use.helper.other": "helpers ({{count}})"
+  ,"acts.use.other.one": "other tools ({{count}})"
+  ,"acts.use.other.other": "other tools ({{count}})"
+  ,"acts.kind.command": "to run a command"
+  ,"acts.kind.desktop": "to use the desktop"
+  ,"acts.kind.connector": "to use a connector"
+  ,"acts.kind.file": "to change files"
+  ,"acts.kind.helper": "to call in helpers"
+  ,"acts.kind.look": "to look something up"
+  ,"acts.kind.other": "to do something else"
+  ,"acts.turn.running": "Began a turn at {{time}}. It is still running."
+  ,"acts.turn.cutOff": "Began a turn at {{time}}. No end of it was recorded: Ruyi may have been closed or broken off. What it did until then is not known here."
+  ,"acts.turn.done": "Began a turn, and it was finished."
+  ,"acts.turn.stopped": "Began a turn, and it was stopped."
+  ,"acts.turn.failed": "Began a turn. It ended with an error."
+  ,"acts.turn.silent": "Began a turn. It was ended because nothing had come from it for too long."
+  ,"acts.turn.unsaved": "Began a turn. It ran, but its answer could not be saved."
+  ,"acts.turn.broken": "Began a turn. It broke off, and what it did until then is not known here."
+  ,"acts.turn.mode": "Permission for this turn: {{mode}}."
+  ,"acts.turn.used": "It used: {{list}}."
+  ,"acts.turn.onlyRead": "It only read and answered."
+  ,"acts.turn.files.one": "While it worked, at least {{count}} file changed."
+  ,"acts.turn.files.other": "While it worked, at least {{count}} files changed."
+  ,"acts.about.permission": "the request {{kind}}"
+  ,"acts.about.question": "a question"
+  ,"acts.about.plan": "a plan"
+  ,"acts.about.pool": "the request to add a step to a crew"
+  ,"acts.about.replan": "the request to change the plan of a crew"
+  ,"acts.settled.allowed": "Allowed {{what}}."
+  ,"acts.settled.refused": "Refused {{what}}."
+  ,"acts.settled.answered": "Answered {{what}}."
+  ,"acts.settled.declined": "Skipped {{what}} without an answer."
+  ,"acts.settled.approved": "Approved {{what}}."
+  ,"acts.settled.rejected": "Turned down {{what}}."
+  ,"acts.settled.late": "Nobody answered in time: {{what}}."
+  ,"acts.settled.withdrawn": "No longer needed before anybody answered: {{what}}."
+  ,"acts.settled.closed": "Ruyi was closed before anybody answered: {{what}}."
+  ,"acts.settled.unknown": "Answered, but it is not known whether the action took place: {{what}}."
+  ,"acts.threadMode": "Changed the permission of this thread: {{mode}}."
+  ,"acts.threadDesktop.on": "Allowed this thread to use the desktop."
+  ,"acts.threadDesktop.off": "This thread may no longer use the desktop."
+  ,"acts.threadDesktop.global": "Whether this thread may use the desktop follows the default again."
+  ,"acts.threadWatch.on": "Handed this thread to the steward."
+  ,"acts.threadWatch.off": "The steward is not to look after this thread."
+  ,"acts.defaultMode": "Changed the default permission: {{mode}}."
+  ,"acts.toolAlways.on": "\"{{name}}\" is always allowed from now on, without asking."
+  ,"acts.toolAlways.off": "\"{{name}}\" is no longer always allowed."
+  ,"acts.toolLevel.read": "\"{{name}}\" counts as a tool that only reads from now on."
+  ,"acts.toolLevel.edit": "\"{{name}}\" counts as a tool that changes files from now on."
+  ,"acts.toolLevel.exec": "\"{{name}}\" counts as a tool that runs commands from now on."
+  ,"acts.toolLevel.global": "What kind of tool \"{{name}}\" is, is left to Ruyi again."
+  ,"acts.switch.on": "Switched on: {{name}}."
+  ,"acts.switch.off": "Switched off: {{name}}."
+  ,"acts.switch.changed": "Changed: {{name}}."
+  ,"acts.switchName.outside": "reading and writing files outside the work folders"
+  ,"acts.switchName.commands": "running commands"
+  ,"acts.switchName.desktop": "using the desktop"
+  ,"acts.switchName.ask": "asking about permission requests of Claude Code in Ruyi"
+  ,"acts.switchName.steward": "the steward"
+  ,"acts.switchName.steward_allows": "the steward allows by rules in your place"
+  ,"acts.switchName.steward_alone": "what the steward may do by itself"
+  ,"acts.switchName.schedule": "scheduled tasks"
+  ,"acts.switchName.take_over": "taking over connectors of Claude Code and other programs at the start"
+  ,"acts.switchName.drop_in": "connectors that work as soon as they lie in their folder"
+  ,"acts.switchName.connectors": "connectors for your own model services"
+  ,"acts.switchName.privacy": "privacy protection"
+  ,"acts.switchName.keys": "encryption of keys"
+  ,"acts.switchName.crew_steps": "crews add a few steps without asking"
+  ,"acts.switchName.roles": "the roles of helpers and what they may do"
+  ,"acts.switchName.claude_args": "the extra arguments Claude Code is started with"
+  ,"acts.switchName.component": "the desktop component"
+  ,"acts.folders": "Changed the work folders: {{list}}."
+  ,"acts.folders.added.one": "{{count}} added"
+  ,"acts.folders.added.other": "{{count}} added"
+  ,"acts.folders.removed.one": "{{count}} taken off"
+  ,"acts.folders.removed.other": "{{count}} taken off"
+  ,"acts.folders.changed.one": "other rights for {{count}}"
+  ,"acts.folders.changed.other": "other rights for {{count}}"
+  ,"acts.keep.one": "Entries are now kept for {{count}} day."
+  ,"acts.keep.other": "Entries are now kept for {{count}} days."
+  ,"acts.pass.given": "Gave a grant {{kind}} without asking, until {{until}}."
+  ,"acts.pass.times.one": "At most {{count}} time."
+  ,"acts.pass.times.other": "At most {{count}} times."
+  ,"acts.pass.run": "Only for that turn."
+  ,"acts.pass.taken.one": "Took back {{count}} grant."
+  ,"acts.pass.taken.other": "Took back {{count}} grants."
+  ,"acts.schedule.added": "Made a scheduled task."
+  ,"acts.schedule.changed": "Changed a scheduled task."
+  ,"acts.schedule.on": "Switched on a scheduled task."
+  ,"acts.schedule.off": "Switched off a scheduled task."
+  ,"acts.schedule.gaveUp": "Switched off a scheduled task that had failed several times."
+  ,"acts.schedule.removed": "Deleted a scheduled task."
+  ,"acts.program.added": "Let another program use Ruyi's tools."
+  ,"acts.program.removed": "Took a program's access to Ruyi's tools away."
+  ,"acts.connector.added": "Added the connector \"{{name}}\"."
+  ,"acts.connector.added.unnamed": "Added a connector."
+  ,"acts.connector.changed": "Changed the connector \"{{name}}\"."
+  ,"acts.connector.changed.unnamed": "Changed a connector."
+  ,"acts.connector.on": "Switched on the connector \"{{name}}\"."
+  ,"acts.connector.on.unnamed": "Switched on a connector."
+  ,"acts.connector.off": "Switched off the connector \"{{name}}\"."
+  ,"acts.connector.off.unnamed": "Switched off a connector."
+  ,"acts.connector.removed": "Removed the connector \"{{name}}\"."
+  ,"acts.connector.removed.unnamed": "Removed a connector."
+  ,"acts.skill.added.one": "Took over {{count}} skill from another program."
+  ,"acts.skill.added.other": "Took over {{count}} skills from other programs."
+  ,"acts.skill.always": "The skill \"{{name}}\" is used in every thread from now on."
+  ,"acts.skill.always.unnamed": "A skill is used in every thread from now on."
+  ,"acts.skill.on_demand": "The skill \"{{name}}\" is no longer used in every thread."
+  ,"acts.skill.on_demand.unnamed": "A skill is no longer used in every thread."
+  ,"acts.skill.removed": "Deleted the skill \"{{name}}\"."
+  ,"acts.skill.removed.unnamed": "Deleted a skill."
+  ,"acts.update.added": "Installed an update of Ruyi."
+  ,"acts.update.removed": "Went back to Ruyi as it was before the update."
+  ,"acts.data.backup": "Backing up the data."
+  ,"acts.data.restore": "Restoring data from a backup."
+  ,"acts.data.switch": "Changing over to other data."
+  ,"acts.data.home": "Moving the data back to its usual place."
+  ,"acts.data.convert": "Turning encrypted data into ordinary data."
+  ,"acts.data.remove": "Deleting old copies of the data."
+  ,"acts.data.failed": "It did not succeed."
+  ,"acts.data.cancelled": "It was cancelled."
+  ,"acts.filesBack.one": "Put {{count}} file back as it was."
+  ,"acts.filesBack.other": "Put {{count}} files back as they were."
+  ,"acts.filesBack.also.one": "{{count}} file was put back as it was."
+  ,"acts.filesBack.also.other": "{{count}} files were put back as they were."
+  ,"acts.filesFailed.one": "{{count}} could not be put back."
+  ,"acts.filesFailed.other": "{{count}} could not be put back."
+  ,"acts.rewound.one": "Took back {{count}} turn of the conversation."
+  ,"acts.rewound.other": "Took back {{count}} turns of the conversation."
+  ,"acts.threadsDeleted.one": "Deleted {{count}} thread."
+  ,"acts.threadsDeleted.other": "Deleted {{count}} threads."
+  ,"acts.helperWork.merged": "Put the work of a helper into the project."
+  ,"acts.helperWork.discarded": "Threw away work of a helper that was not in the project yet."
+  ,"acts.crew.began.one": "Called in {{count}} helper."
+  ,"acts.crew.began.other": "Started a crew with {{count}} steps."
+  ,"acts.crew.running": "It is still running."
+  ,"acts.crew.noEnd": "No end of it was recorded."
+  ,"acts.crew.succeeded.one": "The helper is done."
+  ,"acts.crew.succeeded.other": "The crew with {{count}} steps is done."
+  ,"acts.crew.partial.one": "The helper did only part of it."
+  ,"acts.crew.partial.other": "The crew with {{count}} steps did only part of it."
+  ,"acts.crew.failed.one": "The helper failed."
+  ,"acts.crew.failed.other": "The crew with {{count}} steps failed."
+  ,"acts.crew.stopped.one": "The helper was stopped."
+  ,"acts.crew.stopped.other": "The crew with {{count}} steps was stopped."
+  ,"acts.crew.stoppedBy": "Stopped by: {{who}}."
+  ,"acts.steward.pause": "Paused a crew."
+  ,"acts.steward.resume": "Let a crew go on."
+  ,"acts.steward.stop": "Stopped a crew."
+  ,"acts.steward.retry_node": "Had a crew do a step again."
+  ,"acts.steward.steer_node": "Added a word to a step of a crew."
+  ,"acts.steward.steward_notify": "Sent you a notice."
+  ,"acts.steward.other": "Did something."
+  ,"acts.turn.incomplete": "Began a turn. It ended before it was complete."
+  ,"acts.pass.ended.one": "Took back {{count}} grant because the work was stopped or taken over."
+  ,"acts.pass.ended.other": "Took back {{count}} grants because the work was stopped or taken over."
+  ,"acts.switchName.privacy_rules": "the rules of privacy protection"
+  ,"acts.component.added": "Took in the component \"{{name}}\"."
+  ,"acts.component.added.unnamed": "Took in a component."
+  ,"acts.component.on": "Switched on the component \"{{name}}\"."
+  ,"acts.component.on.unnamed": "Switched on a component."
+  ,"acts.component.off": "Switched off the component \"{{name}}\"."
+  ,"acts.component.off.unnamed": "Switched off a component."
+  ,"acts.turn.stop.you": "You stopped it."
+  ,"acts.turn.stop.steward": "The steward stopped it."
+  ,"acts.turn.stop.time": "The time it was given was used up."
+  ,"acts.turn.stop.closed": "Ruyi was being closed."
+  ,"acts.turn.stop.away": "The page had gone away."
+  ,"acts.turn.stop.next": "The next message had come."
+  ,"acts.turn.nothingYet": "It had used nothing that can change something."
+  ,"acts.settled.too_late": "Allowed {{what}}, but the right behind it was gone by then, so it was not done."
+  ,"acts.settled.kept": "You chose not to be asked again in this thread."
+  ,"acts.threadFolder": "Moved this thread to another work folder."
+  ,"acts.threadSkills": "Changed which skills this thread uses."
+  ,"acts.service.added": "Added a model service."
+  ,"acts.service.changed": "Changed the address or the key of a model service."
+  ,"acts.service.removed": "Removed a model service."
+  ,"acts.otherPrograms.changed": "Tidied up settings of Claude Code or other programs."
+  ,"acts.otherPrograms.put_back": "Put settings of Claude Code or other programs back as they were."
+  ,"acts.otherPrograms.files.one": "{{count}} file was changed."
+  ,"acts.otherPrograms.files.other": "{{count}} files were changed."
+  ,"acts.oldVersion": "Moved the folder of an old Ruyi to the recycle bin."
+  ,"acts.switchName.claude_service": "the address or key of the service that Claude Code uses"
+  ,"acts.switchName.browser": "which browser Ruyi uses"
+  ,"acts.scope.data": "The record is part of your data: after restoring a backup or changing over to other data, you see the record of that data."
+  ,"acts.steward.steward_thread_new": "Opened a new thread."
+  ,"acts.steward.steward_thread_continue": "Told this thread to go on."
+  ,"acts.steward.steward_thread_note": "Added a word to this thread."
+  ,"acts.steward.steward_thread_rename": "Renamed this thread."
+  ,"acts.steward.steward_thread_workspace": "Moved this thread to another work folder."
+  ,"acts.steward.steward_thread_prioritize": "Moved this thread to the front of the queue."
+  ,"acts.steward.steward_thread_stop": "Stopped what this thread was doing."
+  ,"acts.steward.steward_quick_ask": "Opened a thread to look something up."
+  ,"acts.steward.steward_memory_write": "Made a note in its memory."
+  ,"acts.steward.steward_memory_veto": "Dropped a note from its memory."
+  ,"acts.steward.steward_memory_panel_edit": "Changed a note in the steward's memory."
+  ,"acts.steward.steward_memory_panel_restore": "Brought back a note in the steward's memory."
+  ,"acts.steward.steward_memory_panel_clear": "Cleared the steward's memory."
+  ,"acts.steward.steward_config_set": "Changed settings."
+  ,"acts.steward.steward_skill_toggle": "Changed which skills a thread uses."
+  ,"acts.steward.steward_schedule_create": "Made a scheduled task."
+  ,"acts.steward.steward_schedule_pause": "Switched off a scheduled task."
+  ,"acts.steward.steward_schedule_resume": "Switched on a scheduled task."
+  ,"acts.steward.steward_schedule_run_now": "Had a scheduled task run at once."
+  ,"acts.steward.steward_schedule_delete": "Deleted a scheduled task."
+  ,"acts.steward.steward_run_action": "Did something with a crew."
+  ,"acts.turn.stop.right": "The right it was given had been taken back."
+  ,"acts.skill.taken_out.one": "Took out {{count}} skill again that had come from another program."
+  ,"acts.skill.taken_out.other": "Took out {{count}} skills again that had come from other programs."
   ,"composer.notSentYet": "The page was still starting, so this was not sent. It is still in the box: have a look and press send again."
+  ,"error.code.interventionRunStopping": "The crew is stopping, so this proposal cannot be decided now. The task can be done in a new run."
+  ,"error.code.interventionRunStateChanged": "The crew changed just now, so this did not take effect. Look at where it stands, then decide again."
+  ,"error.code.interventionPoolItemUnavailable": "This proposal is not waiting for a decision any more. Refresh and look again."
+  ,"error.code.interventionAlreadyTerminal": "This request has been decided already. Nothing more to press."
+  ,"error.code.interventionNotPending": "This request is being handled. Wait a moment; nothing more to press."
+  ,"error.code.interventionPoolOff": "This crew does not take proposed tasks, so this one cannot be added."
+  ,"error.code.interventionTurnBudgetExhausted": "This turn has started as many helpers as it may, so this task cannot be added now. It can be done in a new run."
+  ,"error.code.interventionTurnBudgetUnavailable": "The Workbench cannot tell how many helpers this turn may still start, so the task was not added."
+  ,"error.code.interventionExecutionFailed": "Carrying out this decision failed, so it did not take effect."
   ,"chat.escAgain": "Press Esc once more to stop this run."
   ,"chat.escWaiting": "It is waiting for your answer, so Esc does not stop it. To stop it, press “Stop”."
   ,"settings.unsaved.title": "Something is not saved yet"
@@ -7455,4 +7954,340 @@
   ,"onboarding.wizard.done.steward.pick": "Choose one for the steward"
   ,"onboarding.wizard.completed.silent": "The guide is finished, but the trial question got no answer. Until that is corrected, Ruyi may not be able to answer."
   ,"onboarding.wizard.completed.steward": "The guide is finished, but the steward has no model that works. It cannot answer until you choose one."
+  ,"stewardShell.wait.lockAsks": "Waiting for the folder: “{{who}}” holds it and waits for you"
+  ,"turnActivity.folder.works": "“{{p1}}” is working in this folder. This thread goes on when it is done"
+  ,"turnActivity.folder.queued": "“{{p1}}” is ahead of this thread and needs the same folder"
+  ,"turnActivity.folder.asks": "“{{p1}}” holds this folder and waits for your answer"
+  ,"turnActivity.folder.asksYes": "“{{p1}}” holds this folder and waits for your approval"
+  ,"turnActivity.folder.someone": "Another thread"
+  ,"folderWait.look": "Open this thread"
+  ,"folderWait.answer": "Go and answer"
+  ,"folderWait.more": "Other ways"
+  ,"folderWait.together": "Work together"
+  ,"folderWait.togetherCost": "Do not wait: both work in this folder at the same time. Files changed by commands or Claude Code in this turn cannot be undone with one click, in either thread."
+  ,"folderWait.goesOn": "It is its turn already"
+  ,"error.code.threadCopyUncommitted": "Files without a commit: {{count}}. The new copy does not have them."
+  ,"error.code.threadCopyNoCommit": "This repository has no commit yet, so it cannot be copied."
+  ,"error.code.threadCopyFailed": "No copy of this repository could be made."
+  ,"error.code.threadFolderFailed": "No new folder could be made. Check in Settings that the root folder can be written to."
+  ,"error.code.threadFolderLimited": "Reading, writing or commands are switched off for this folder. A new folder would not have that limit, so nothing was moved."
+  ,"error.code.threadFolderLimitedInside": "In this repository reading, writing or commands are switched off for {{folder}}. A copy would not have that limit, so none was made."
+  ,"error.code.threadCannotMove": "This turn was not started by your own words, so it cannot go to another folder."
+  ,"folderWait.making": "The new folder is being made …"
+  ,"folderWait.elsewhere": "Use a new folder"
+  ,"folderWait.elsewhereHint": "Starts at once. A Git repository: a copy from the last commit, on a branch of its own; nothing is merged back by itself. Any other folder: an empty folder, good for new texts and for research. To change the files that are here, keep waiting. The memory of this project does not always come along: the memory page says whose is used, and there you can choose it."
+  ,"folderWait.openAnyway": "Go on anyway"
+  ,"folderWait.keepWaiting": "Keep waiting"
+  ,"folderWait.emptyFolder": "Use an empty folder"
+  ,"folderWait.inCopy": "Working in a new copy: {{folder}}, branch {{branch}}. Nothing is merged back by itself."
+  ,"folderWait.inEmpty": "Working in a new folder: {{folder}}"
+  ,"ownCopy.offer": "“{{name}}” is working in this folder right now. Should this thread work in a copy of its own?"
+  ,"ownCopy.offerNew": " A new thread then goes on, with what was said so far."
+  ,"ownCopy.make": "Use an own copy"
+  ,"ownCopy.makeHint": "A copy from the last commit, on a branch of its own. Nothing is merged back by itself. If you do not press this, the thread works in this folder as before."
+  ,"ownCopy.making": "Making the copy …"
+  ,"ownCopy.stay": "No copy"
+  ,"ownCopy.place": "This thread works in its own copy. Branch: {{branch}}. Folder: {{folder}}. Nothing is merged back by itself."
+  ,"ownCopy.alone": "Nobody else is at work in this folder now, so no copy was made."
+  ,"ownCopy.began": "This thread has started working already, so no copy was made."
+  ,"ownCopy.inList": "The new thread that goes on is in the list on the left."
+  ,"ownCopy.willSend": "This will be sent in the copy, as soon as it is ready. Keep this thread open."
+  ,"ownCopy.notSent": "This was not sent. It is still in the box."
+  ,"ownCopy.placeNoBranch": "This thread works in its own copy. Folder: {{folder}}. No branch is checked out there now. Nothing is merged back by itself."
+  ,"settings.toolbox.words.title": "Words and rules it adds to a conversation"
+  ,"settings.toolbox.words.triggers": "These words call it: {{words}}"
+  ,"settings.toolbox.words.rules": "When its tools are there, the model reads:"
+  ,"settings.toolbox.words.readGranted": "These tools only look and run without asking you: {{tools}}"
+  ,"settings.toolbox.words.readAsks": "It asks to treat these tools as only looking, so that they run without asking you. This is the word of the component. Tick them only if you trust it. A tick goes by the name of the component: it still counts after an update, or when another component with the same name takes its place:"
+  ,"settings.toolbox.words.readRefused": "It asked the same for these tools, and Ruyi does not agree: {{tools}}"
+  ,"settings.toolbox.words.faults": "These places in its registration are wrong, and the whole field is not used: {{fields}}."
+  ,"memory.folder.new": "A new folder: its memory starts empty."
+  ,"memory.folder.now": "The memory used here is that of “{{name}}”."
+  ,"memory.folder.nowShared": "The memory used here is that of “{{name}}”, shared by {{count}} folders."
+  ,"memory.folder.held": "Still held by another program: {{count}}. They will follow by themselves."
+  ,"memory.folder.sealed": "Encrypted and not readable: {{count}}. They stay where they are for now. Once Convert-Encrypted-Data.cmd in the program folder has turned them into plain data, they follow by themselves."
+  ,"memory.folder.useOther": "Use another project's memory…"
+  ,"memory.folder.auto": "This is another folder of “{{name}}”; its memory is used here too."
+  ,"memory.folder.joined": "This folder now uses the memory of “{{name}}”. What is saved here goes to “{{name}}” too."
+  ,"memory.folder.separate": "Separate"
+  ,"memory.folder.merge": "This is another folder of “{{name}}”, and both have memories."
+  ,"memory.folder.mergeDo": "Put together"
+  ,"memory.folder.no": "No"
+  ,"memory.folder.late": "{{count}} memories saved elsewhere were added to “{{name}}”."
+  ,"memory.folder.replaced": "There is a new folder at this address."
+  ,"memory.folder.keep": "Keep using the memory of “{{name}}”"
+  ,"memory.folder.fresh": "Start empty"
+  ,"memory.folder.damaged": "The record of which project's memory this folder uses cannot be read. Until you choose, nothing new is saved here."
+  ,"memory.folder.keepHere": "Go on with the one here"
+  ,"memory.folder.chooseTitle": "Whose memory? What is saved here will go to that project too."
+  ,"memory.folder.projectLine": "{{count}} memories · {{path}}"
+  ,"memory.folder.mergeTitle": "Put together with “{{name}}”"
+  ,"memory.folder.mergeText": "The {{count}} memories of this folder move to “{{name}}”; no second copy stays. From then on both use the same ones."
+  ,"memory.folder.similar": "{{count}} pairs look alike and may say different things:"
+  ,"memory.folder.pair": "Here: {{here}} ({{hereText}}) / “{{name}}”: {{there}} ({{thereText}})"
+  ,"memory.folder.keepBoth": "Keep both"
+  ,"memory.folder.keepOurs": "Keep the one from here"
+  ,"memory.folder.keepTheirs": "Keep the one from “{{name}}”"
+  ,"memory.folder.movedSaveAgain": "This folder uses the notes of “{{name}}” now, so nothing was saved yet. Press save again to put the note there."
+  ,"memory.folder.threadChanged": "Another thread is open by now, so nothing was changed. Go back to that thread and ask again."
+  ,"memory.folder.merged": "Put together: {{count}} moved to “{{name}}”"
+  ,"memory.folder.notedHere": "{{count}} memories were saved in this folder."
+  ,"memory.folder.tied": "{{count}} more replace, or are replaced by, memories of “{{name}}” and stay there."
+  ,"memory.folder.alreadyRead": "This conversation has already read the memory of “{{name}}”. For a clean separation, start a new one."
+  ,"memory.folder.separateTitle": "Separate from “{{name}}”"
+  ,"memory.folder.take": "Take them along (recommended)"
+  ,"memory.folder.leave": "Leave them in “{{name}}”"
+  ,"memory.folder.separated": "Separated from “{{name}}”"
+  ,"error.api.memoryFolderDamaged": "The record of which project's memory “{{name}}” uses cannot be read. Choose again above the input box; until then nothing new is saved."
+  ,"error.api.memoryProjectGone": "This project no longer exists."
+  ,"error.api.memoryFolderHasNotes": "This folder has {{count}} memories of its own. To use another project's, put both together."
+  ,"error.api.memoryFolderAlone": "This folder is already a project of its own."
+  ,"error.api.memoryProjectChanged": "The number of memories has changed (now {{count}}); nothing was deleted. Look again first."
+  ,"error.api.memoryProjectPartlyDeleted": "{{left}} memories are held by another program and were not deleted; the others are gone. Close it and try again."
+  ,"error.api.memoryFolderSlow": "The folder “{{name}}” does not answer at the moment, so it is not known yet which project it belongs to. Nothing was saved; try again shortly."
+  ,"error.api.memoryFolderMoved": "This folder uses the memory of another project by now. Nothing was changed; look at the list again."
+  ,"error.api.memoryFolderNotOpen": "No conversation works in this folder."
+  ,"provider.connection.asks": "Will actually request: "
+  ,"provider.connection.exact": "Use this address as it is"
+  ,"provider.connection.exactHint": "When ticked, conversations go to exactly this address, and Ruyi adds no path of its own (/v1/…) to it. The list of models, speech and pictures do not use it."
+  ,"provider.connection.change": "Change"
+  ,"provider.connection.close": "Close"
+  ,"provider.connection.none": "None"
+  ,"provider.connection.count": "{{count}}: {{names}}"
+  ,"provider.connection.field.place": "Where the key goes"
+  ,"provider.connection.field.extraHeaders": "Request headers"
+  ,"provider.connection.field.query": "Address parameters"
+  ,"provider.connection.field.extraBaseUrls": "Backup addresses"
+  ,"provider.connection.field.apiKey": "API key"
+  ,"provider.connection.field.baseUrl": "Address"
+  ,"provider.connection.field.audioBaseUrl": "Speech address"
+  ,"provider.connection.field.authHeader": "Header for the key"
+  ,"provider.connection.problemAt": "{{field}}, line {{line}}, {{problem}}"
+  ,"provider.connection.problemIn": "{{field}} {{problem}}"
+  ,"provider.connection.name": "Name"
+  ,"provider.connection.value": "Value"
+  ,"provider.connection.name.extraHeaders": "Name, for example X-Department"
+  ,"provider.connection.name.query": "Name, for example api-version"
+  ,"provider.connection.secret": "This is a secret"
+  ,"provider.connection.remove": "Remove"
+  ,"provider.connection.removeOne": "Remove {{name}}"
+  ,"provider.connection.add.extraHeaders": "+ Add a header"
+  ,"provider.connection.add.query": "+ Add a parameter"
+  ,"provider.connection.add.extraBaseUrls": "+ Add a backup address"
+  ,"provider.connection.backupHint": "Up to three. They are tried in order when the main address cannot be reached, with the same key, headers and parameters."
+  ,"provider.connection.typeAgain": "This value is hidden. To show it, type it again."
+  ,"provider.connection.keyAgain": "The key goes to another place now: enter it again before you save."
+  ,"provider.connection.taken": "The parameters in the address have moved to \"Address parameters\"."
+  ,"provider.connection.fixFirst": "One row is not right; it is marked. Correct it, then save."
+  ,"provider.connection.place.auto": "Automatic"
+  ,"provider.connection.place.none": "No key (headers only)"
+  ,"provider.connection.place.own": "A header of your own"
+  ,"provider.connection.place.in": "In {{name}}"
+  ,"provider.connection.place.unnamed": "(no name yet)"
+  ,"provider.connection.place.hint": "Automatic fits most services. Change it only if your company names another header."
+  ,"provider.connection.place.noneHint": "No key is sent, only the headers below."
+  ,"provider.connection.problem.key_too_long": "is longer than 8192 characters and was not saved."
+  ,"provider.connection.problem.key_characters": "contains characters that a request cannot carry, such as Chinese characters or line breaks."
+  ,"provider.connection.problem.name_empty": "has no name."
+  ,"provider.connection.problem.name_characters": "has a name with characters that are not allowed. Use letters, digits and hyphens; what follows the colon belongs in the value."
+  ,"provider.connection.problem.name_too_long": "has a name that is too long."
+  ,"provider.connection.problem.name_twice": "has the same name as a line above."
+  ,"provider.connection.problem.value_characters": "has a value with characters that a request cannot carry, such as Chinese characters or line breaks."
+  ,"provider.connection.problem.value_too_long": "has a value longer than 8192 characters and was not saved."
+  ,"provider.connection.problem.value_again": "needs its value again: the hidden one belongs to the old name."
+  ,"provider.connection.problem.too_many": "can have at most 20 lines."
+  ,"provider.connection.problem.too_large": "are too long in total."
+  ,"provider.connection.problem.address_too_long": "is too long; the limit is 400 characters."
+  ,"provider.connection.problem.address_parameters": "cannot have parameters of its own; it uses the address parameters of the main address."
+  ,"provider.connection.problem.line_without_colon": "has no colon. Write a line as \"Name: value\"."
+  ,"provider.fix.exact": "Use this address as it is"
+  ,"provider.fix.otherPlace": "Try another way (at most {{count}} questions)"
+  ,"provider.fix.placeKept": "Connected ({{place}}). This is now saved with the service."
+  ,"provider.fix.placeFound": "Connected ({{place}}). Save to keep it."
+  ,"provider.report.show": "Copy for IT"
+  ,"provider.report.copy": "Copy"
+  ,"provider.report.note": "Keys and values marked as secret are not in it. If the address itself contains a key, remove it yourself."
+  ,"provider.report.title": "Ruyi could not connect to the AI service: {{value}}"
+  ,"provider.report.address": "Address: {{value}}"
+  ,"provider.report.way": "Request: {{value}}"
+  ,"provider.report.headers": "Headers (names only): {{value}}"
+  ,"provider.report.reply": "Reply: {{value}}"
+  ,"provider.report.nothing": "(nothing)"
+  ,"provider.testError.keyPlace": "It may want the key in another place, for example in another header ({{detail}})"
+  ,"provider.testError.noPlace": "{{asked}} other places were tried and none was accepted. Check the key, or see which header the instructions of your company name."
+  ,"provider.testError.redirected": "It sends us to another address: {{target}}. Requests stay with the address you entered; if the other one is right, enter it instead."
+  ,"provider.testError.unreachableProxy": "The address cannot be reached ({{detail}}). This computer is set to use a proxy ({{proxy}}); this request did not go through it. Try going through it?"
+  ,"provider.testError.proxyFailed": "The address cannot be reached ({{detail}}). This request went through the proxy {{proxy}}, which did not answer: check that the proxy runs and that the address is right."
+  ,"provider.testError.proxyRefused": "The proxy {{proxy}} did not let this request through ({{detail}}). Check the address of the service, or choose another proxy in the settings."
+  ,"provider.testError.proxyPassword": "The proxy {{proxy}} wants another user name and password: enter them in the proxy address in the settings."
+  ,"provider.testError.modelNames": "It has: {{names}}. They are now in the list of models."
+  ,"provider.testError.askedAddress": "The address that was asked: {{address}}."
+  ,"error.code.providerConnectionInvalid": "Something in the way this service is connected is not right, so nothing was saved. Correct the marked line and save again."
+  ,"modelChoice.none": "No model is chosen yet. Connect an AI service or choose a model, and you can start."
+  ,"modelChoice.noneShort": "No model chosen"
+  ,"modelChoice.retired": "This thread used to be answered by the {{engine}} program on this computer, and Ruyi no longer starts that program. The conversation is all here: choose a model and go on. To keep using Kimi models, enter their key under AI services."
+  ,"modelChoice.chosen": "What was said so far comes along. The new model does not know the files that were read and the commands that were run; it looks again when it needs to."
+  ,"modelChoice.chosenProgram": "The latest part of the conversation comes along (about 24,000 characters at most, 6,000 for each message), what is older does not. The new model does not know the files that were read and the commands that were run; it looks again when it needs to."
+  ,"modelChoice.choose": "Choose a model"
+  ,"modelChoice.connect": "Connect an AI service"
+  ,"modelChoice.firstSaved": "Selected model {{model}} from the next turn; new tasks use it too."
+  ,"modelChoice.later": "Not now"
+  ,"modelChoice.noCompact": "Choose a model first, then it can be compacted"
+  ,"modelChoice.card.retired": "This thread used to be answered by a program that Ruyi no longer starts. It can go on once you choose a model."
+  ,"modelChoice.card.none": "No model is chosen. This thread can go on once you choose one."
+  ,"modelChoice.waited.scheduler": "A scheduled task wanted to work here. It did not run and is paused now. Choose a model, then switch the task on again; a task that runs once and whose time has passed needs “Run now” or a new time."
+  ,"modelChoice.waited.steward": "The steward wanted to pass a sentence on to this thread. It was not delivered. Choose a model, then ask the steward again."
+  ,"modelChoice.waited.thread_relay": "Another thread wanted to hand its result over to this one. It did not begin. Choose a model, then hand it over again."
+  ,"modelChoice.waited.agent_wake": "Work in the background is finished. The result is kept and goes to the model with the next thing you say here."
+  ,"modelChoice.waited.agent_run": "A crew was interrupted when Ruyi restarted, and it waits there. Choose a model, then continue it under Crew."
+  ,"decisions.type.model": "Choose a model"
+  ,"stewardShell.board.asksYou.model": "Choose a model"
+  ,"settings.steward.schedule.recovery.noModel": "No model could answer the thread it uses, so the task is paused. Choose a model in that thread, then switch the task on again; a task that runs once and whose time has passed needs “Run now” or a new time."
+  ,"acts.connector.left_in_kimi": "The connector \"{{name}}\" was changed in the settings of Kimi Code, so it was left alone."
+  ,"acts.connector.left_in_kimi.unnamed": "A connector was changed in the settings of Kimi Code, so it was left alone."
+  ,"error.code.modelEngineRetired": "Ruyi no longer starts {{engine}}, so it cannot be chosen. Choose another model; to keep using Kimi models, enter their key under AI services."
+  ,"error.code.modelThreadRetired": "Nothing was started. This thread used to be answered by {{engine}}, and Ruyi no longer starts that program. Choose a model above the input box, then try again."
+  ,"error.code.agentRunServiceGone": "The model service this crew used was removed from the settings. Choose an AI service for this thread, then press \"Resume incomplete nodes\"."
+  ,"error.code.modelServiceGone": "The model service of this thread is no longer in the settings. Choose a model for it and try again."
+  ,"error.code.modelNotChosen": "Nothing was started, because no model is chosen. Connect an AI service or choose a model above the input box, then try again."
+  ,"chat.stoppedByKey": "You pressed the stop key. This turn was stopped here."
+  ,"desktopHands.stopped": "You pressed the stop key. Ruyi has let go of the mouse and keyboard and will not touch them until you click \"Let it go on\"."
+  ,"desktopHands.resume": "Let it go on"
+  ,"desktopHands.resumed": "Ruyi may use the mouse and keyboard again. What was stopped does not go on by itself; tell Ruyi if you want it to."
+  ,"desktopHands.otherKey": "Another program owns {{taken}}. This time {{key}} stops Ruyi."
+  ,"desktopHands.noKey": "Other programs own the stop keys, so none works this time. You can choose another one under Settings → General → Permissions & safety."
+  ,"error.code.desktopResumeFailed": "The stop could not be lifted, so Ruyi still leaves the mouse and keyboard alone. Please click again in a moment."
+  ,"settings.catalog.desktopStop.title": "Stop key"
+  ,"settings.catalog.desktopStop.hint": "While Ruyi uses the mouse and keyboard, this key stops it in every program at once and releases what it holds down. While Ruyi does nothing, the key works as usual for other programs. The steward cannot change this."
+  ,"settings.catalog.desktopStopKey": "Key that stops Ruyi"
+  ,"settings.catalog.desktopStopKey.hint": "While Ruyi acts, a line at the top of the screen names the key. If another program owns it, Ruyi takes another key and tells you. Some laptops have no Pause key."
+  ,"settings.catalog.stopKey.ctrl-alt-esc": "Ctrl + Alt + Esc"
+  ,"settings.catalog.stopKey.ctrl-alt-backspace": "Ctrl + Alt + Backspace"
+  ,"settings.catalog.stopKey.pause": "Pause"
+  ,"settings.catalog.stopKey.off": "No stop key"
+  ,"desktopHands.tookOver": "You took the mouse or keyboard, so Ruyi let go. It will not touch them until you click \"Let it go on\"."
+  ,"settings.catalog.desktopPauseOnPerson": "Let go when I use the mouse or keyboard"
+  ,"settings.catalog.desktopPauseOnPerson.hint": "If you move the mouse or press a key while Ruyi is acting, it lets go and waits until you click \"Let it go on\". A slight tremble does not count. Off as shipped; the stop key above works either way."
+  ,"capability.noStopKey": " (older component, no stop key)"
+  ,"stewardShell.chat.quietRounds": "Scheduled rounds: {{count}}. The steward changed nothing and had nothing to report. Last one: {{time}}."
+  ,"stewardShell.retry.next": "{{why}} Attempts so far: {{tries}}. Next one at {{time}}."
+  ,"stewardShell.retry.now": "{{why}} Attempts so far: {{tries}}. Trying again now."
+  ,"stewardShell.retry.down": "The steward's model cannot be reached."
+  ,"stewardShell.retry.refused": "The model cannot deal with what the steward has to work on."
+  ,"stewardShell.retry.key": "The steward's model cannot be used: the key, the address or the model name is wrong. Please check Settings → Models & Services."
+  ,"stewardShell.retry.credit": "The steward's model cannot be used: the account has no credit left or a quota is used up. Please add credit with the provider or choose another model for the steward."
+  ,"stewardShell.retry.busy": "The model provider asks to wait because of too many requests."
+  ,"stewardShell.retry.error": "The provider of the steward's model reports an error."
+  ,"stewardShell.retry.unsaved": "The steward's conversation cannot be saved: another program may be holding the file, or the disk is full."
+  ,"secondFolder.menu": "Add another folder …"
+  ,"secondFolder.menuOther": "Choose another second folder …"
+  ,"secondFolder.keepOwn": "Keep the thread’s own folder and use one more"
+  ,"secondFolder.title": "Second folder"
+  ,"secondFolder.edit": "Second folder: {{name}}, can be changed."
+  ,"secondFolder.read": "Second folder: {{name}}, read only."
+  ,"secondFolder.writeOff": "Second folder: {{name}}, read only (writing is off in Settings)."
+  ,"secondFolder.readOff": "The second folder “{{name}}” cannot be used: reading is off in Settings."
+  ,"secondFolder.closed": "The second folder “{{name}}” cannot be used: this place is protected."
+  ,"secondFolder.gone": "The second folder “{{name}}” is gone. The thread works as before. Put the folder back and it counts again."
+  ,"secondFolder.moved": "“{{name}}” now leads to another place, so it does not count any more. Choose it again to use it."
+  ,"secondFolder.inside": "The thread’s own folder lies in “{{name}}”, so that one does not count on its own."
+  ,"secondFolder.own": "“{{name}}” is the thread’s own folder now, so it is no longer a second one."
+  ,"secondFolder.insideRead": "The thread’s own folder lies in “{{name}}” and can be changed. File tools change nothing else in it."
+  ,"secondFolder.insideClaude": "Claude Code still can, in “Smart auto” and “Fully automatic”."
+  ,"secondFolder.claudeBeside": "Claude Code threads that share this folder do not wait for each other here."
+  ,"secondFolder.makeReadOnly": "Make read only"
+  ,"secondFolder.allowEdit": "Allow changes …"
+  ,"secondFolder.pickAgain": "Choose again …"
+  ,"secondFolder.other": "Another one …"
+  ,"secondFolder.remove": "Take away"
+  ,"secondFolder.more": "What this means"
+  ,"secondFolder.meansEdit": "This thread may read and change files here, as in its own folder."
+  ,"secondFolder.meansRead": "This thread may read files here. Tools that change files do not work here. To allow changes, choose this folder once more in the window that opens."
+  ,"secondFolder.meansOff": "This thread may read files here. Writing is off in Settings, so it changes nothing."
+  ,"secondFolder.commands": "Commands and connectors are not held inside a folder. If they are allowed, they can change files here, also when it says read only."
+  ,"secondFolder.undo": "Code and text files that a command or Claude Code changes here can be undone with one click if they were recorded before the turn began; if there was no time for that, “Changes in this turn” says so. Where nothing shows who changed a file, it can only be undone by itself. Neither listed nor undone are other files such as pictures and documents, files that Git ignores, and, in a folder without Git, what lies in folders such as dist, build, out, vendor or node_modules."
+  ,"secondFolder.undoRead": "While it is read only, files that a command changes here are not recorded and cannot be undone with one click. What was recorded before that can still be undone."
+  ,"secondFolder.stays": "New files and notes stay with the thread’s own folder. A copy of this thread does not have the second one. Its CLAUDE.md goes to the model too, and its skills can be switched on in the skill library."
+  ,"secondFolder.added": "This thread can use “{{name}}” now, too, and may change files there."
+  ,"secondFolder.addedThere": "The thread “{{thread}}” can use “{{name}}” now, too, and may change files there."
+  ,"secondFolder.nextMessage": "Claude Code uses it from your next message on."
+  ,"secondFolder.noThread": "Send your first message, then add a folder to the thread."
+  ,"secondFolder.leftBehind": "The second folder “{{name}}” did not come along to the new thread."
+  ,"acts.secondFolder.added": "Gave this thread a second folder, where it may change files."
+  ,"acts.secondFolder.read_only": "Made the second folder of this thread read only."
+  ,"acts.secondFolder.removed": "Took the second folder away from this thread."
+  ,"error.code.secondFolderNetwork": "A network folder cannot be the second folder yet. Choose a folder on this computer."
+  ,"error.code.secondFolderDrive": "A whole drive cannot be given to a thread. Choose a folder on it."
+  ,"error.code.secondFolderHome": "A whole user folder cannot be given to a thread. Choose a folder in it."
+  ,"error.code.secondFolderProtected": "This place is protected: it holds files of Windows, of programs or of Ruyi itself. Choose another folder."
+  ,"error.code.secondFolderGone": "This folder cannot be opened. It may have been moved or deleted just now. Choose again."
+  ,"error.code.secondFolderOwn": "This folder already belongs to the thread’s own folder. There is nothing to add."
+  ,"error.code.secondFolderAround": "The thread’s own folder lies in this one. To use all of it, make it the work folder of the thread."
+  ,"error.code.secondFolderReadOff": "Reading is off for “{{folder}}” in Settings, so nothing was added. To use it, turn reading on under Workspace permissions in Settings."
+  ,"error.code.secondFolderWindowOpen": "The window for choosing a folder is open already. It may be behind another window."
+  ,"error.code.secondFolderWindowFailed": "The window for choosing a folder did not open, so nothing was added."
+  ,"stewardShell.agreed.title": "What we agreed"
+  ,"stewardShell.agreed.about": "The steward keeps to this every time it wakes up. Take off what you no longer want. To add something, just tell the steward."
+  ,"stewardShell.agreed.none": "Nothing yet. Tell the steward and it is noted here, for example: \"Leave the monthly report alone until Friday\"."
+  ,"stewardShell.agreed.loading": "Reading…"
+  ,"stewardShell.agreed.kind.wish": "What you want"
+  ,"stewardShell.agreed.kind.hold": "Threads to leave alone"
+  ,"stewardShell.agreed.kind.promise": "What the steward promised you"
+  ,"stewardShell.agreed.kind.open": "Not finished yet"
+  ,"stewardShell.agreed.kind.handover": "Said when you handed a thread over"
+  ,"stewardShell.agreed.over": "Their time is up"
+  ,"stewardShell.agreed.quote": "“{{text}}”"
+  ,"stewardShell.agreed.note": "Note of the steward: {{text}}"
+  ,"stewardShell.agreed.thread": "Thread “{{title}}”"
+  ,"stewardShell.agreed.threadGone": "This thread is not there any more"
+  ,"stewardShell.agreed.said": "You said it {{when}}"
+  ,"stewardShell.agreed.until": "Until {{when}}"
+  ,"stewardShell.agreed.noEnd": "No end was given, so it stays"
+  ,"stewardShell.agreed.takeOff": "Take off"
+  ,"stewardShell.agreed.sure": "Then it no longer counts."
+  ,"stewardShell.agreed.sureHold": "Then the steward may go on with this thread at once."
+  ,"stewardShell.agreed.yes": "Take off"
+  ,"stewardShell.agreed.keep": "Keep"
+  ,"stewardShell.agreed.gone": "It is off the list."
+  ,"error.code.stewardAgreementNotFound": "This entry is not on the list any more."
+  ,"settings.steward.tool.agreement": "Changed “What we agreed”"
+  ,"stewardShell.acts.name.agreement": "Change “What we agreed”"
+  ,"stewardShell.acts.need.agreed_hold": "You said to leave this thread alone, so this is up to you."
+  ,"stewardShell.acts.need.agreed_unread": "“What we agreed” cannot be read right now, so it is not clear whether this thread is to be left alone. This is up to you."
+  ,"stewardShell.chat.errAgreedUnavailable": "“What we agreed” cannot be read or saved right now, so the thread was not let go. Say it again in a moment."
+  ,"stewardShell.chat.errAgreedNeedsYou": "This one needs a word from you, or a press in “What we agreed” at the foot of the left column."
+  ,"stewardShell.chat.errAgreedOutside": "The steward has read something from outside in this round, so nothing was noted in “What we agreed”. Say one more sentence and it can."
+  ,"stewardShell.chat.errAgreedWhich": "It was not clear which thread you meant, so nothing was noted. Just say the name of the thread."
+  ,"stewardShell.acts.need.agreed_step": "You said to leave this thread alone. This does one step, and then it is left alone as before."
+  ,"stewardShell.chat.errAgreedChanged": "You have spoken of this again since, so this button no longer counts. “What we agreed”, at the foot of the left column, shows what stands now, and you can take it off there."
+  ,"stewardShell.agreed.did.noted": "Noted: {{what}}. {{end}} (you can take it off in “What we agreed”)."
+  ,"stewardShell.agreed.did.ended": "No longer on the list: {{what}}."
+  ,"stewardShell.agreed.did.freed": "“{{title}}” may go on again."
+  ,"stewardShell.agreed.freed": "Leaving “{{title}}” alone, which this says as well, no longer counts. The rest does."
+  ,"stewardShell.agreed.freedGone": "The thread that this says to leave alone is not there any more. The rest still counts."
+  ,"stewardShell.agreed.did.gone": "Taken off the list: a thread to be left alone that is not there any more."
+  ,"stewardShell.acts.name.agreedNote": "Note: {{text}}"
+  ,"stewardShell.acts.name.agreedNoteHold": "leave this thread alone"
+  ,"stewardShell.agreed.did.hold": "leave “{{title}}” alone"
+  ,"stewardShell.agreed.did.wish": "you want: “{{text}}”"
+  ,"stewardShell.agreed.did.promise": "the steward promised: “{{text}}”"
+  ,"stewardShell.agreed.did.open": "not finished yet: “{{text}}”"
+  ,"stewardShell.acts.need.agreed_wish": "You asked for this, so changing it is up to you."
+  ,"stewardShell.acts.name.agreedHold": "Let it go on now"
+  ,"stewardShell.acts.name.agreedWish": "Take this wish off"
+  ,"stewardShell.acts.name.agreedUntil": "Only until {{when}}"
+  ,"settings.steward.schedule.recovery.agreedHold": "You said to leave that thread alone, so this run was skipped. The schedule stays as it is."
+  ,"settings.steward.schedule.recovery.agreedHoldOnce": "You said to leave that thread alone, so this did not run. It was set to run only once and will not run by itself again."
+  ,"settings.steward.schedule.target.steward": "The steward looks, no thread"
+  ,"settings.steward.schedule.bySteward": "The steward looks itself"
+  ,"settings.steward.schedule.form.stewardHint": "When it is due, the steward wakes up and looks at what you wrote. When all is well it says so in a sentence; if the task comes again within the hour, it says nothing and the talk only keeps one grey line. It may do what it may always do on its own, and no more. If the steward is off, has reached its limit for cost, or gets no answer from the model, this run is left out and the history says why. Only a new task can be set to this."
+  ,"settings.steward.schedule.recovery.stewardOff": "The steward was off or stopped, so this run was left out."
+  ,"settings.steward.schedule.recovery.stewardNoModel": "The steward has no model to answer with, so this run was left out. Choose one on the steward page of the settings."
+  ,"settings.steward.schedule.recovery.stewardCost": "The steward had reached your daily limit for cost, so this run was left out. To let it go on, raise the limit under Settings → Usage & limits."
+  ,"settings.steward.schedule.recovery.stewardBusy": "The steward had no time: it was talking with you, was busy with something else, or had used up its turns for the hour. This run was left out."
+  ,"settings.steward.schedule.recovery.stewardModel": "The steward tried several times, but the model did not answer, so this run was left out."
+  ,"settings.steward.schedule.recovery.stopped": "It was stopped before it was finished."
+  ,"settings.steward.schedule.recovery.unknownNoThread": "Ruyi was closed in the middle of it, so nobody knows whether it was finished. It is not repeated."
+  ,"settings.steward.schedule.recovery.mayHaveExecutedNoThread": "The steward may already have acted, for example told a thread to go on, but did not finish. See in your talk with it what it did before you run it again, so that nothing is done twice."
+  ,"acts.steward.steward_agreement": "Changed “What we agreed”."
 }

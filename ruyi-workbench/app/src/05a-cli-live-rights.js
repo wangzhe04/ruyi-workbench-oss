@@ -1,6 +1,6 @@
-// 05a-cli-live-rights.js - 3.3:Claude Code / Kimi Code 的回合跑到一半,用户改了权限档或关了「允许执行命令」「允许桌面控制」:告诉正在跑的那个进程。
+// 05a-cli-live-rights.js - 3.3:Claude Code 的回合跑到一半,用户改了权限档或关了「允许执行命令」「允许桌面控制」:告诉正在跑的那个进程。
 // 它们的档位和关掉的工具是启动参数,修前一直管到这个回合结束,而线程上早就显示着新的那一档。
-// Claude Code(交互模式,stdin 开着)认两条控制消息:set_permission_mode 与 apply_flag_settings;Kimi 认 ACP 的 mode 设置。
+// Claude Code(交互模式,stdin 开着)认两条控制消息:set_permission_mode 与 apply_flag_settings。
 // 本机 Claude Code 2.1.202 配本地假端点实测:下一个工具调用起就按新的走。
 // 进程不认、没有回话、或根本递不进去(legacy 模式 stdin 已关)时不装作改成了:onMissed 让页面说清楚,要立刻停就按「停止」。
 
@@ -24,7 +24,7 @@ function followCliRights(host, { began, wanted, apply, onMissed, onTaken = () =>
     told = line;
   };
   const check = () => { chain = chain.then(look).catch(error => host.log({ kind: 'cli_rights_failed', error: String(error && error.message || error).slice(0, 200) })); return chain; };
-  const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'config.written'].includes(name)) check(); });
+  const leave = host.events.subscribe(name => { if (['session.permission_mode', 'session.desktop_tools', 'session.second_folder', 'config.written'].includes(name)) check(); });
   check();   // 从解析档位到进程起来隔着好几步,这中间改的也要补上
   return () => { closed = true; leave(); };
 }

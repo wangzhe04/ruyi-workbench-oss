@@ -32,7 +32,7 @@
 |---|---|
 | 自己配置的模型服务（Chat、Responses、Anthropic 三种协议） | 名录加 `tool_open`、`tool_call` |
 | 子智能体和工作流节点 | 分到的工具超过 24 个时使用名录，否则直接全部带上 |
-| Claude Code、Kimi Code | 每回合开始时交给 CLI 一组工具，其余用 `tool_search` 查找，用 `tool_invoke_read`、`tool_invoke_edit`、`tool_invoke_exec` 按权限级别调用 |
+| Claude Code | 每回合开始时交给 CLI 一组工具，其余用 `tool_search` 查找，用 `tool_invoke_read`、`tool_invoke_edit`、`tool_invoke_exec` 按权限级别调用 |
 
 旧会话里已有的 `tool_search`、`tool_load` 等调用记录仍可继续。
 

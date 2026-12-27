@@ -134,11 +134,11 @@ const SIMPLE_TABS = PRO_TABS;
       "c => ((c.providers || []).find(p => p && p.id === 'qwen') || {}).model === 'qwen-turbo'"),
       'S2b 主模型的模型选 qwen-turbo → providers[qwen].model 落盘');
     const cliOptions = await ev(`[...document.getElementById('cfgMainProvider').options].map(o => o.textContent)`);
-    ok(cliOptions.filter(text => /Claude Code|Kimi Code/.test(text)).length === 2, `S2c 两个命令行引擎在主模型下拉里各是一项（引擎三处合一处；实见 ${JSON.stringify(cliOptions)}）`);
-    ok(await pickSaved('#cfgMainProvider', '~cli:kimi', c => c.activeProvider === '' && c.agentCliType === 'kimi', "c => c.agentCliType === 'kimi'"),
-      'S2d 选 Kimi Code → 一次写 activeProvider:"" ＋ agentCliType:kimi');
-    ok(/Kimi Code/.test(await ev(`(document.getElementById('agentCliCurrentHint') || {}).textContent || ''`)),
-      'S2e Agent CLI 页顶上那句跟着说「这里是 Kimi Code 的设置」');
+    ok(cliOptions.filter(text => /Claude Code/.test(text)).length === 1 && !cliOptions.some(text => /Kimi Code/.test(text)), `S2c 命令行引擎在主模型下拉里是一项，停用的 Kimi Code 不在里面（引擎三处合一处；实见 ${JSON.stringify(cliOptions)}）`);
+    ok(await pickSaved('#cfgMainProvider', '~cli:claude', c => c.activeProvider === 'claude-cli' && c.agentCliType === 'claude', "c => c.activeProvider === 'claude-cli'"),
+      'S2d 选 Claude Code → 一次写 activeProvider:"claude-cli" ＋ agentCliType:claude（空值从此只表示「还没选」）');
+    ok(/Claude Code/.test(await ev(`(document.getElementById('agentCliCurrentHint') || {}).textContent || ''`)),
+      'S2e Agent CLI 页顶上那句说「这里是 Claude Code 的设置」');
     ok(await pickSaved('#cfgMainProvider', 'qwen', c => c.activeProvider === 'qwen' && qwenModel(c) === 'qwen-turbo', "c => c.activeProvider === 'qwen'"),
       'S2f 换回 Qwen（它的缺省模型仍是刚才选的 qwen-turbo）');
     ok(await pickSaved('#cfgNewThreadEngine', 'global', c => c.newThreadEngine === 'global', "c => c.newThreadEngine === 'global'"), 'S2g 新线程默认引擎即存');
@@ -181,10 +181,10 @@ const SIMPLE_TABS = PRO_TABS;
     };
     const s2p = await optionIs('#cfgMainModel', '不指定（用清单第一个）');
     ok(s2p === true, `S2p 主模型选的是服务商：留空那一项说「不指定（用清单第一个）」（${s2p}）`);
-    const s2q = (await pickSaved('#cfgMainProvider', '~cli:kimi', c => c.activeProvider === '' && c.agentCliType === 'kimi', "c => c.agentCliType === 'kimi'"))
-      && await optionIs('#cfgMainModel', 'Kimi Code 自带的默认模型');
+    const s2q = (await pickSaved('#cfgMainProvider', '~cli:claude', c => c.activeProvider === 'claude-cli', "c => c.activeProvider === 'claude-cli'"))
+      && await optionIs('#cfgMainModel', 'Claude Code 自带的默认模型');
     ok(s2q === true && await pickSaved('#cfgMainProvider', 'qwen', c => c.activeProvider === 'qwen' && qwenModel(c) === 'qwen-turbo', "c => c.activeProvider === 'qwen'"),
-      `S2q 主模型选的是命令行引擎：留空那一项说「Kimi Code 自带的默认模型」，换回 Qwen 不丢它的模型（${s2q}）`);
+      `S2q 主模型选的是命令行引擎：留空那一项说「Claude Code 自带的默认模型」，换回 Qwen 不丢它的模型（${s2q}）`);
     const s2r = [await optionIs('#cfgStewardModel', '用这家服务商的默认模型'), await optionIs('#cfgCompactModel', '用这家服务商的默认模型')];
     ok(s2r.every(r => r === true), `S2r 管家、压缩两行选了服务商：留空那一项说「用这家服务商的默认模型」（${JSON.stringify(s2r)}）`);
     const s2s = (await pickSaved('#cfgStewardProviderId', '', c => c.stewardProviderId === '' && c.stewardModel === '', "c => c.stewardProviderId === ''"))
@@ -296,7 +296,7 @@ const SIMPLE_TABS = PRO_TABS;
     ok(/工具调用起始轮数/.test(budgetCopy) && /1–200/.test(budgetCopy) && /每次增加 50 轮/.test(budgetCopy) &&
       /没有固定总上限/.test(budgetCopy) && !/300/.test(budgetCopy), 'S7e2 显示起始范围和续增规则，移除旧的 300 轮上限');
     await switchTab('security');
-    // 命令行引擎那一段只对 Claude Code 显示（data-agent-cli-only，S2d 把命令行引擎切成了 Kimi）—— 这里只钉「简易档不再额外藏它」：
+    // 命令行引擎那一段只对 Claude Code 显示（data-agent-cli-only）—— 这里只钉「简易档不再额外藏它」：
     // 它若不显示，唯一的原因只能是按引擎显隐的 .hidden。
     ok(await visible('#cfgStewardDefaultPermission')
       && await ev(`(() => { const n = document.getElementById('settingsSecCliPermission'); return Boolean(n) && (n.offsetParent !== null || n.classList.contains('hidden')); })()`),

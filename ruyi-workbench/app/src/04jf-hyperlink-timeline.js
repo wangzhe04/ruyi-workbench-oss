@@ -254,7 +254,8 @@ const HyperLinkTimeline=(()=>{
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name].join(' ').toLowerCase().includes(w))) continue;
-        found.push({...shelfRow(module,row,a),...(wanted && row.timeline?{timeline:row.timeline}:{})});
+        // Only the page draws them. A model reads the record of the job.
+        found.push({...shelfRow(module,row,a),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?HyperLinkFindings.about(row,a):{})});
       }
     }
     if (wanted) {

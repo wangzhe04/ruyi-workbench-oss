@@ -53,7 +53,11 @@ const RuyiMotionBrief=(()=>{
     if (has('motion_listen')) out.sound='motion_listen reads beats, accents and pauses of a WAV and how strongly given words are said. Put its beats into tempo and its words into speech of motion_keyframe.';
     return Object.keys(out).length?{more:out}:{};
   }
-  function create({dir,ctx,module,studio,read,qualityLimits,search,auditionFields,tools}) {
+  // The card names the kind of motion with the word of the plan.
+  const aboutOf=spec=>[spec.purpose,spec.activity].find(word=>word && word!=='general')||'';
+  // Beside a ticket that does not hold any more. Nobody used its step: what it works on is not the same any more.
+  const lapsed=(stage,state,ticket)=>({stage,...(state.history.length<ticket.step?{step:'changed'}:{})});
+  function create({dir,ctx,module,studio,read,qualityLimits,search,auditionFields,tools,offline}) {
     const {schema,sha,delivered}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
     const book=HyperLinkTickets.book({dir,ctx,studio,module,read,counters:Object.keys(intent.maxima),maxSteps,
       spec:plan=>plan.intent,maxima:plan=>plan.intent.actions?RuyiMotionSet.maxima:intent.maxima,budget:plan=>plan.intent.budget,
@@ -716,18 +720,19 @@ const RuyiMotionBrief=(()=>{
       if (staged && !sequence.accepts(spec,input.segments,sha))
         return invalid('Supply the exact English text used for planning in every phase that has its own.');
       const text=staged?input.segments.map(s=>s.text):tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
-      const refused=refusal(spec,tool);
+      // offline: the step is only worked out for the card, and the engine is not running. The call itself asks its tools.
+      const refused=offline?null:refusal(spec,tool);
       if (refused) return refused.code?refused:invalid(refused);
       if (tool==='kimodo_generate' && !staged && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
       const action=planned.output.next;
       if (!planned.expanded || !action || action.tool!==tool || !RuyiMotionEvidence.sameSettings(action.arguments.rlinkBrief,ticket))
-        return invalid('This step has expired or has already been reserved. Resume by brief ID.',{stage:planned.output.stage});
+        return invalid('This step has expired or has already been reserved. Resume by brief ID.',lapsed(planned.output.stage,state,ticket));
       const {rlinkBrief,...required}=action.arguments;
       const wrong=book.mismatch(required,input||{},planned.expanded,intent.optionKeys);
       if (wrong) return wrong;
-      return book.claim({state,ticket,tool,expanded:planned.expanded,cost:planned.cost,plan:fresh=>decide(id,fresh,text)});
+      return {...book.claim({state,ticket,tool,expanded:planned.expanded,cost:planned.cost,plan:fresh=>decide(id,fresh,text)}),stage:planned.output.stage,about:aboutOf(spec)};
     }
     async function prepare(tool,input,ticket) {
       const {returnNext,...authorization}=ticket?.returnNext===true?ticket:{};

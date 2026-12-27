@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "id": "3f2a9c0d5b1e4a7f8c6d2e9b0a1f4c73",
+  "state": "done",
+  "rlink": {
+    "schema": "ruyi.hyperlink.v1",
+    "profile": "my-voice",
+    "operation": "voice_generate",
+    "artifacts": [
+      {
+        "path": "jobs/3f2a9c0d5b1e4a7f8c6d2e9b0a1f4c73/take-1.wav",
+        "role": "master",
+        "type": "audio.speech",
+        "bytes": 30924,
+        "sha256": "64cb1f0e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2",
+        "durationMs": 1930
+      }
+    ],
+    "checks": [ { "name": "artifact_integrity", "status": "passed" } ],
+    "findings": [
+      {
+        "of": 0,
+        "code": "clipping",
+        "group": "level",
+        "status": "failed",
+        "frames": [1250, 1410],
+        "at": 1300,
+        "value": 7,
+        "limit": 0,
+        "unit": "samples",
+        "args": { "part": "second-line" },
+        "text": "The second line is clipped in 7 places.",
+        "fix": "Lower the gain by 3 dB and speak the second line again."
+      },
+      {
+        "of": 0,
+        "code": "pause",
+        "group": "timing",
+        "status": "passed",
+        "frames": [1100, 1250],
+        "value": 150,
+        "unit": "ms",
+        "text": "The pause between the lines is 150 ms."
+      },
+      {
+        "code": "score",
+        "status": "measured",
+        "value": 82,
+        "args": { "rules": 1 },
+        "text": "Score 82 of 100, rules version 1."
+      }
+    ]
+  }
+}

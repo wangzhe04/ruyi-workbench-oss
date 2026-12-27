@@ -24,7 +24,7 @@ function fixture(extra={}){
   normalizeTodoItems:items=>items||[],loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
   makeId:prefix=>prefix+'_one',nowIso:()=> '2026-10-24',MISSION_MAX_TEXT:1000,applyMissionUpdate:(mission,body,trusted)=>{state.trusted=trusted;return{...mission,...body};},maybeFinalizeMission:async()=>{},bumpMissionChangeSeq:async()=>1,
   requestUserQuestion:async(sid,id,questions,onEvent)=>{state.question={sid,id,questions};onEvent({type:'question'});return{ok:true,answers:{one:'two'},content:'answer'};},
-  inWorkFolder:(folder,work)=>work(),CLI_WRITE_TOOLS:['Write','Edit','MultiEdit','NotebookEdit'],cliWriteTarget:async()=>({}),liveSessionPermissionMode:()=>null,threadPermissionModeNow:(session,config)=>context.resolvePermissionMode({session,config}),helperLaunch:(session,config,mode)=>({config,permModeOverride:mode}),configAtCall:async config=>config,applySessionPermissionModeOverride:session=>session,applySessionDesktopToolsOverride:session=>session,threadConsentMark:()=>'run:0',cliBehindThread:()=>false,cliEngineMode:reg=>reg.permissionMode,CLAUDE_COMMAND_TOOLS:['Bash'],toolDisabledByPolicy:()=>false,blockedSinceAsked:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
+  inWorkFolder:(folder,work)=>work(),CLI_WRITE_TOOLS:['Write','Edit','MultiEdit','NotebookEdit'],cliWriteTarget:async()=>({}),liveSessionPermissionMode:()=>null,threadPermissionModeNow:(session,config)=>context.resolvePermissionMode({session,config}),helperLaunch:(session,config,mode)=>({config,permModeOverride:mode}),configAtCall:async config=>config,applySessionPermissionModeOverride:session=>session,applySessionDesktopToolsOverride:session=>session,threadConsentMark:()=>'run:0',cliCommandAllowed:()=>{},cliBehindThread:()=>false,cliEngineMode:reg=>reg.permissionMode,CLAUDE_COMMAND_TOOLS:['Bash'],toolDisabledByPolicy:()=>false,blockedSinceAsked:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
   logEvent:()=>{},driverAutoSessions:new Set(),permissionWaitMs:()=>3000,pendingPermissions:new Map(),registerIntervention:()=>{},
   EventStreamHooks:{markAgentEnvelopeDelivered:(session,id)=>{session.delivered=id;}},resolveWaitAgentsMs:value=>value||1000,waitForAgentRunResults:async(sid,ids,ms,signal,heartbeat)=>{heartbeat();return{ok:true,runIds:ids};},settleWaitEnvelopes:(session,out)=>{session.settled=out.runIds;},agentRunResultSlice:async args=>({ok:true,live:false,runStatus:'succeeded',runId:args.runId}),
   ...extra};
@@ -132,7 +132,7 @@ test('actual typed proxy and toolCall refuse CLI resource even with a live provi
   tool_invoke_read:{handler:(args,ctx)=>f.context.invokeAdaptiveMcpTool('read',args.name,args.arguments||{},ctx)},
   tool_invoke_exec:{handler:async(args,ctx)=>f.context.toolCall(args.name,args.arguments||{},ctx)}};
  f.context.TOOL_HANDLERS=handlers;
- vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\n'+'var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{};'+['nativeReaderOf','toolCall','mcpCatalogForContext'].map(name=>functionBlock(read('12-tool-dispatch.js'),name)).join('\n'),f.context);
+ vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\n'+'var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{},tellLostStores=result=>result;'+['nativeReaderOf','toolCall','mcpCatalogForContext'].map(name=>functionBlock(read('12-tool-dispatch.js'),name)).join('\n'),f.context);
  const expected=plain(f.context.ManagedMcp.rejected({code:'privacy.mcp_native_turn_required'}));
  for(const args of [{name:'mcp_resource',arguments:{op:'list'}},{name:'tool_invoke_read',arguments:{name:'mcp_resource',arguments:{op:'read',resourceId:'forged'}}}]){
   const name=args.name==='tool_invoke_read'?'tool_invoke_exec':'tool_invoke_read';
@@ -248,7 +248,7 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
   else{assert.equal(f.state.calls.length,0);assert.deepEqual([out.ok,out.code,out.executed],[false,'paid_submission_not_approved',false]);assert.match(out.error,/did not allow.*No\./);}
  }
  // The engine keeps the mode its turn began with. A stricter mode set meanwhile must not make the workbench believe the engine has asked.
- for(const kind of ['claude','kimi-acp']){const f=start('default');Object.assign(f.g.reg,{kind,permissionMode:'auto'});
+ for(const kind of ['claude']){const f=start('default');Object.assign(f.g.reg,{kind,permissionMode:'auto'});
   const pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0,kind);clearTimeout(entry.timer);entry.resolve({behavior:'deny',message:'No.'});await pending;}
  // The thread was made stricter during the turn and the engine did not take it over: what it calls through the workbench is asked
  // here, by the present mode. Its own question (permission_prompt) is not asked about once more.
@@ -257,7 +257,7 @@ test('new paid work of a command-line engine in smart auto is put to the user, a
   if(answer!=='block'){const entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0);clearTimeout(entry.timer);entry.resolve({behavior:answer,message:'No.'});}
   const out=said(await pending);if(answer==='allow')assert.equal(f.state.calls.length,1);else{assert.equal(f.state.calls.length,0,answer);assert.deepEqual([out.ok,out.code],[false,'permission_denied']);}
   const own=f.request(f.g.token,rpc('permission_prompt',{tool_name:'Write',input:{}}));await own;assert.equal(gates.includes('permission_prompt'),false);}
- for(const [file,at] of [['05-claude-engine.js','const reg = {'],['05b-kimi-bridge.js','    reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/get permissionMode\(\) \{ return permissionModeNow\(session\.id, config\)/,file);}
+ for(const [file,at] of [['05-claude-engine.js','const reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/get permissionMode\(\) \{ return permissionModeNow\(session\.id, config\)/,file);}
  for(const mode of ['bypass','default','acceptEdits']){const f=start(mode);await f.request(f.g.token,call);assert.equal(f.state.calls.length,1,mode+': the user chose it, or the engine asked itself');assert.equal(f.state.events.some(e=>e.type==='permission_request'),false,mode);}
  // A helper of a workflow has nobody to ask. The mode of its thread counts, not the one its own process runs with.
  for(const mode of ['auto','default','bypass']){
@@ -327,7 +327,7 @@ test('shared services and HTTP adapters preserve frozen original CLI receipts an
   for(const baseline of [true,false]){
    const f=fixture(),g=f.acquire(),body={token:'ordinary',sessionId:'sid',...args};f.state.session.mission={goal:'old'};
    Object.assign(f.context,{readJsonBody:async()=>body,tokenMatches:()=>true,tokenOk:()=>false,resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,
-    detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>[],orchestrateModeProblem:()=>null,
+    detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,unroutedThreadRoute:()=>undefined,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>[],orchestrateModeProblem:()=>null,
     deliverAgentRunEnvelope:async()=>{},buildAgentRunEnvelope:run=>({ok:true,runId:run.id}),runAgentWorkflow:async options=>{f.state.workflow={session:options.parentSession.id,mode:options.permModeOverride,nodes:options.nodes};await options.onComplete({id:'run_one'});return{ok:true,runId:'run_one'};}});
    let response;
    if(baseline){const route=bracedBlock(read(file),marker),pathname=name==='launch'?'/api/agent-workflow/launch':'/api/'+(name==='question'?'question/request':name==='permission'?'permission/request':name);const run=vm.runInContext('(async function(req,res,pathname){'+route+'})',f.context);const res={};await run({method:'POST'},res,pathname);response={body:res.raw,status:res.status};}
@@ -342,7 +342,7 @@ test('a CLI model cannot launch helpers that could not use their rights; the wor
  for(const envelope of [true,false]){
   const f=fixture(),g=f.acquire(),seen=[];let launched=0;
   Object.assign(f.context,{resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,
-   resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>['roles'],orchestrateModeProblem:(nodes,roles)=>{seen.push([nodes[0].id,roles[0]]);return'no rights';},
+   resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,unroutedThreadRoute:()=>undefined,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>['roles'],orchestrateModeProblem:(nodes,roles)=>{seen.push([nodes[0].id,roles[0]]);return'no rights';},
    deliverAgentRunEnvelope:async()=>{},buildAgentRunEnvelope:run=>({ok:true,runId:run.id}),runAgentWorkflow:async options=>{launched++;await options.onComplete({id:'run_one'});return{ok:true,runId:'run_one'};}});
   const reply=JSON.stringify(plain(await f.context.cliAgentLaunchService({token:'ordinary',sessionId:'sid',task:'work',envelope},{ownerReg:g.reg,ownerCheck:()=>{},trusted:false})));
   assert.deepEqual([launched,seen.length,/permission_mode/.test(reply)&&/no rights/.test(reply)],envelope?[0,1,true]:[1,0,false],reply);
@@ -383,7 +383,7 @@ test('actual nested toolCall cannot bypass node scope through a typed proxy and 
  const f=fixture(),c=nodeContext(f),grant=f.relay.createNode({config:f.state.config,context:c});f.relay.bindNode(grant,child());let effects=0,issued;
  const handlers={file_read:{handler:async(args,ctx)=>{issued=ctx;return{ok:true};}},todo_write:{handler:async()=>{effects++;return{ok:true};}},tool_invoke_exec:{handler:async(args,ctx)=>f.context.toolCall(args.name,args.arguments||{},ctx)}};
  Object.assign(f.context,{PrivacyGateway:{active:()=>false,assertSupported:()=>{},assertToolChannel:()=>{},withExecution:async(name,args,ctx,run)=>run(args)},TOOL_HANDLERS:handlers,NATIVE_COMMAND_TOOL_NAMES:new Set(),NATIVE_DESKTOP_TOOL_NAMES:new Set(),nativeToolDisabledByPolicy:()=>'',unknownToolError:()=>Error('unknown'),normalizeMetaToolArgs:(name,args)=>args,validateNativeToolArgs:()=>null,normalizeToolInvokeArgs:args=>args,toolInvokeMissingNameResult:()=>null});
- vm.runInContext('var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{};'+functionBlock(read('12-tool-dispatch.js'),'nativeReaderOf')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
+ vm.runInContext('var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{},tellLostStores=result=>result;'+functionBlock(read('12-tool-dispatch.js'),'nativeReaderOf')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
  const token=grant.definition.env.RUYI_INTERNAL_MCP_CAP;assert.ok(last(await f.request(token,rpc('tool_invoke_exec',{name:'todo_write'}))).error);assert.equal(effects,0);
  await f.request(token,rpc('file_read'));assert.ok(issued);await assert.rejects(f.context.toolCall('file_read',{},issued),/internal_mcp.unavailable/);
 });
@@ -400,7 +400,7 @@ test('post-await receipt mutations and UI events require the original execution 
   const f=fixture(),g=f.acquire(),gate=deferred(),entered=deferred();let receiptEffects=0;
   const ownerCheck=()=>{if(f.children.get('sid')!==g.reg)throw Error('lost exact owner');},options={ownerReg:g.reg,ownerCheck};
   Object.assign(f.context,{setTimeout:()=>({}),EventStreamHooks:{markAgentEnvelopeDelivered:()=>{receiptEffects++;}},settleWaitEnvelopes:()=>{receiptEffects++;},
-    resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>[],orchestrateModeProblem:()=>null,
+    resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,unroutedThreadRoute:()=>undefined,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>[],orchestrateModeProblem:()=>null,
     deliverAgentRunEnvelope:async()=>{receiptEffects++;},buildAgentRunEnvelope:run=>({ok:true,runId:run.id}),bumpMissionChangeSeq:async()=>{receiptEffects++;return 1;}});
   f.state.session.mission={goal:'old'};
   let pending;
@@ -421,30 +421,13 @@ test('real bridged adaptive dispatch rechecks exact owner before checkpoint and 
   const f=fixture(),g=f.acquire(),gate=deferred(),entered=deferred();let checkpoints=0,calls=0;
   const bridge={serverId:'external',toolName:'write'},item={name:'external_write',tier:'edit',tool:{function:{parameters:{}}}};
   Object.assign(f.context,{isControlPlaneToolName:()=>false,adaptiveSessionOptions:async()=>({session:null,desktopOverride:null}),adaptiveCatalogForMcp:async()=>({bridged:{route:{}},catalog:[item]}),resolveBridge:()=>bridge,
-    toolDisabledByPolicy:()=>'',bridgedToolTier:()=> 'edit',toolInvokeTierCovers:()=>true,toolArgsMissingRequired:()=>[],getBridgedClient:async()=>({callTool:async()=>{calls++;return{ok:true};}}),
+    keptToolArrives:async()=>null,RuyiHyperLink:{paidTool:()=>false},toolDisabledByPolicy:()=>'',bridgedToolTier:()=> 'edit',toolInvokeTierCovers:()=>true,toolArgsMissingRequired:()=>[],getBridgedClient:async()=>({callTool:async()=>{calls++;return{ok:true};}}),
     bridgedOfficeScriptGate:()=>null,bridgedWriteRelativePathArg:()=>null,bridgedReadPathGate:async()=>{if(cut==='checkpoint'){entered.resolve();await gate.promise;}return null;},journalBridgedWrite:async()=>{checkpoints++;},
     withToolArgsGuide:value=>value,PrivacyGateway:{assertSupported:()=>{},revalidateExecution:async(name,args)=>{if(cut==='external'){entered.resolve();await gate.promise;}return args;}}});
   const invoke=vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\ninvokeAdaptiveMcpTool',f.context);f.state.onCall=(name,args,ctx)=>invoke('edit','external_write',{},ctx);
   const pending=f.request(g.token,rpc('tool_invoke_edit',{name:'external_write'}));await entered.promise;f.children.set('sid',{...g.reg});gate.resolve();await pending;
   assert.equal(checkpoints,cut==='checkpoint'?0:1,cut);assert.equal(calls,0,cut);
  }
-});
-
-test('real Kimi environment merge keeps its own capability but fixed blanks shield external and readonly MCP children',async()=>{
- const f=fixture(),g=f.acquire(),configSource=read('01-config.js');let generated;
- // The serving environment intentionally has no grant: fixed blanks must anticipate the future Kimi env.
- Object.assign(f.context,{RuyiHyperLink:{paidComponent:id=>id==='paid'},process:{env:{},execPath:process.execPath},ensureDirs:async()=>{},ensureDesktopMcpWarm:async()=>{},mcpConfigFilePath:()=> 'C:/base/generated/full.json',
-   resolveExternalMcpServers:()=>[{id:'external',command:'external.exe',env:{USER_EXTERNAL_SECRET:'keep'}},{id:'desktop',command:'desktop.exe'},{id:'paid',command:'paid.exe'}],desktopMcpPolicyEnv:()=>({}),atomicWriteJson:async(file,value)=>{generated=plain(value);}});
- vm.runInContext('let mcpConfigGeneration = Promise.resolve();'+['BRIDGED_ENV_KEEP','BRIDGED_ENV_DROP','BRIDGED_CLI_ENV_BLANK_KEYS'].map(name=>constBlock(configSource,name)).join('\n')+'\n'+['bridgedEnvKeyStripped','bridgedCliServerEnv','addExternalMcpServersToMap','writeGeneratedMcpConfig','generateMcpConfig'].map(name=>functionBlock(configSource,name)).join('\n'),f.context);
- await f.context.generateMcpConfig();assert.equal(generated.mcpServers.paid,undefined,'paid tools are only reached through the workbench');
- const prepared=functionBlock(read('05b-kimi-bridge.js'),'runKimiAcpTurnPrepared'),envCode=prepared.slice(prepared.indexOf('  const env ='),prepared.indexOf('  const spawn ='));
- f.context.permissionWaitMs=()=>1000;f.context.syncMcpServersToKimi=async()=>{};
- const merge=vm.runInContext('(async function(config,session,internalMcpGrant){'+envCode+'\nreturn env;})',f.context),mainEnv=await merge({includeWorkbenchMcp:true},f.state.session,g.grant);
- assert.equal(mainEnv.RUYI_INTERNAL_MCP_CAP,g.token);assert.equal({...mainEnv,...generated.mcpServers.ruyi.env}.RUYI_INTERNAL_MCP_CAP,g.token);
- for(const name of ['external','desktop']){const childEnv={...mainEnv,...generated.mcpServers[name].env};assert.equal(childEnv.RUYI_INTERNAL_MCP_CAP,'');assert.equal(childEnv.RUYI_INTERNAL_MCP_PORT,'');assert.equal(childEnv.WCW_TOKEN,'');}
- assert.equal(generated.mcpServers.external.env.USER_EXTERNAL_SECRET,'keep');
- const spawnEnv=vm.runInContext(functionBlock(original('04-permission-runtime.js'),'bridgedServerSpawnEnv')+'\nbridgedServerSpawnEnv',f.context);assert.equal(spawnEnv(mainEnv,{USER_EXTERNAL_SECRET:'keep'}).RUYI_INTERNAL_MCP_CAP,undefined);
- const transport=transportFixture(()=>{});await transport.relay.startRelay();assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_CAP,undefined);assert.equal(transport.proc.env.RUYI_INTERNAL_MCP_PORT,undefined);
 });
 
 test('an expired permission timer clears only its own prompt through command-core denial without stale pause or UI effects',async()=>{

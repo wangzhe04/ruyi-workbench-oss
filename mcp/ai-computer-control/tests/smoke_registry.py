@@ -44,6 +44,20 @@ _EXPECTED = {
 }
 
 
+def _unknown_names(folder) -> list:
+    import ast
+    import importlib
+    asked = set()
+    for where, _, files in os.walk(folder):
+        for file in files:
+            if file.endswith(".py"):
+                with open(os.path.join(where, file), encoding="utf-8") as fh:
+                    asked.update((x.value.id, x.attr, file) for x in ast.walk(ast.parse(fh.read()))
+                                 if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id.startswith("win32"))
+    assert any(module == "win32gui" for module, _, _ in asked)   # it does look
+    return sorted(f"{module}.{name} ({file})" for module, name, file in asked if not hasattr(importlib.import_module(module), name))
+
+
 def main() -> int:
     tools = server.mcp._tool_manager.list_tools()
     names = {t.name for t in tools}
@@ -87,6 +101,12 @@ def main() -> int:
     no_desc = sorted(t.name for t in tools if not (t.description or "").strip())
     if no_desc:
         failures.append(f"tools missing description: {no_desc}")
+
+    # 4b) what the code asks of pywin32 is there. The tests use invented windows, and those once knew an IsZoomed that win32gui does not have:
+    #     maximize_window said it had failed each time, and move_window left a maximized window maximized.
+    unknown = _unknown_names(os.path.join(_ROOT, "src"))
+    if unknown:
+        failures.append(f"pywin32 has no such name: {unknown}")
 
     # 5) no duplicate names
     if len(names) != len(tools):

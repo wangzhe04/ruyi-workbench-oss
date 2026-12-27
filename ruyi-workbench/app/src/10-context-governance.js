@@ -241,7 +241,7 @@ const CTX_PROBE_TTL_MS = 10 * 60 * 1000;
 function contextObservationKey(provider, model) {
   const id = typeof provider === 'string' ? provider : provider?.id;
   const wire = providerWireProtocol(provider?.apiStyle);
-  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(provider?.baseUrl)).digest('hex');
+  const endpoint = crypto.createHash('sha256').update(wire.id + '\0' + wire.completionUrl(typeof provider === 'string' ? '' : ProviderConnection.withoutQuery(provider))).digest('hex');
   return JSON.stringify([id || '', String(model || ''), endpoint]);
 }
 // 本机端点:【训练长度】不覆盖已知的【运行时】值。Ollama 的 /api/ps 只列已加载的模型,而它默认 keep_alive(5 分钟)比
@@ -814,7 +814,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
   const placements = []; // Only wire offsets and digests, never media or history snapshots.
   const policyGuard = PrivacyGateway.disclosurePolicyGuard();
   const fileRoute = adapter.fileVideo === true ? Object.freeze({ id: provider.id, model,
-    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider.baseUrl) }) : null;
+    style: providerWireProtocol(provider).id, url: providerWireProtocol(provider).completionUrl(provider) }) : null;
   let bytesHeld = 0, inlineBytes = 0, destination, closed = false;
   function assertAllowed() {
     signal?.throwIfAborted();
@@ -955,7 +955,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     const current = stored.providers?.find(p => p.id === fileRoute.id);
     if (!current) return false;
     const wire = providerWireProtocol(current);
-    return wire.id === fileRoute.style && wire.completionUrl(current.baseUrl) === fileRoute.url
+    return wire.id === fileRoute.style && wire.completionUrl(current) === fileRoute.url
       && wire.nativeMedia(current, fileRoute.model)?.fileVideo === true;
   }
   function withhold(item) {
@@ -1349,7 +1349,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
     else try{semantic=await observationSemanticRetrieval.score(query,fragments.map(row=>row.text),{scopeId:'observation:'+id,signal:ctx.signal,identities:fragments.map(row=>[row.rawRef,row.offset]),maxEncodeDocuments:128,beforeEncode:SemanticFailurePolicy.guard(check)});}catch(error){if(!SemanticFailurePolicy.degradable(error,ctx.signal))throw error;semantic={status:'unavailable',scores:[]};}await check();
   }
   const minScore=semantic.minScore??0.85;
-  const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)!==true)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen];return {...fragments[chosen],lexical,semanticScore:score,semanticAccepted:!semantic.admission||semantic.admission.accepted?.[chosen]===true,rankScore:lexical?100+lexical:score};})
+  const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)===false)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen];return {...fragments[chosen],lexical,semanticScore:score,semanticAccepted:!semantic.admission||semantic.admission.accepted?.[chosen]===true,rankScore:lexical?100+lexical:score};})
     .filter(row=>row.lexical>0||row.semanticAccepted&&typeof row.semanticScore==='number'&&Number.isFinite(row.semanticScore)&&row.semanticScore>=minScore)
     .sort((a,b)=>b.rankScore-a.rankScore||a.rawRef.localeCompare(b.rawRef)||a.offset-b.offset);
   const chosen=[],used=new Set();for(const row of ranked){if(used.has(row.rawRef))continue;used.add(row.rawRef);chosen.push(row);if(chosen.length>=Math.min(8,Math.max(1,Math.floor(maxChars/320))))break;}
@@ -1455,7 +1455,7 @@ async function observationCommittedMessages(session,ctx,request) {
       else try{semantic=await observationSemanticRetrieval.score(request.query,fragments.map(row=>row.text),{scopeId:'observation-message:'+id,signal:ctx.signal,identities,documentCacheIdentities,maxEncodeDocuments:128,beforeEncode:SemanticFailurePolicy.guard(async()=>{await check();verifyViews();})});}catch(error){if(!SemanticFailurePolicy.degradable(error,ctx.signal))throw error;semantic={status:'unavailable',scores:[]};}await check();verifyViews();
     }
     const phrase=request.query.normalize('NFKC').toLowerCase(),terms=[...new Set(retrievalTerms(request.query).filter(x=>typeof x==='string'&&!x.startsWith('#')).map(x=>x.normalize('NFKC').toLowerCase()))];
-    const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)!==true)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen],accepted=!semantic.admission||semantic.admission.accepted?.[chosen]===true;return {...fragments[chosen],lexical,score,rankScore:lexical?100+lexical:score,accepted};}).filter(row=>row.lexical>0||row.accepted&&Number.isFinite(row.score)&&row.score>=(semantic.minScore??0.85)).sort((a,b)=>b.rankScore-a.rankScore||b.row.ordinal-a.row.ordinal||a.start-b.start);
+    const ranked=fragments.map((row,n)=>{const text=row.text.normalize('NFKC').toLowerCase(),exact=text.includes(phrase),matches=terms.filter(term=>text.includes(term)).length;let lexical=exact?30+matches:matches>=Math.max(1,Math.ceil(terms.length/2))?matches:0,chosen=n;if(windowAdmission&&lexical){const key=windowAdmission.keys[n];if(windowAdmission.weak.get(key)===false)lexical=0;else chosen=windowAdmission.windows.get(key)??n;}const score=semantic.scores[chosen],accepted=!semantic.admission||semantic.admission.accepted?.[chosen]===true;return {...fragments[chosen],lexical,score,rankScore:lexical?100+lexical:score,accepted};}).filter(row=>row.lexical>0||row.accepted&&Number.isFinite(row.score)&&row.score>=(semantic.minScore??0.85)).sort((a,b)=>b.rankScore-a.rankScore||b.row.ordinal-a.row.ordinal||a.start-b.start);
     const candidates=[],seen=new Set();for(const hit of ranked){if(seen.has(hit.row.ordinal))continue;seen.add(hit.row.ordinal);const ref={v:1,generation,epoch:proof.epoch,revision:proof.revision,ordinal:hit.row.ordinal,role:hit.row.role,identity:hit.row.identity,raw:hit.row.raw,rawStart:0,rawEnd:hit.row.content.length,projected:hit.row.projected,projectedStart:hit.start,projectedEnd:hit.end};const compact=[generation,...[ref.epoch,ref.revision].map(x=>Buffer.from(x,'hex').toString('base64url')),ref.ordinal,ref.role,...[ref.identity,ref.raw].map(x=>Buffer.from(x,'hex').toString('base64url')),ref.rawEnd,Buffer.from(ref.projected,'hex').toString('base64url'),ref.projectedStart,ref.projectedEnd,1,Buffer.from(digest(JSON.stringify([id,anchor])),'hex').toString('base64url')];const sealed=await PrivacyCore.configHooks.sealLocal(JSON.stringify(compact),'observation-message-ref-v2',id);sync();const env=sealed.envelope,toUrl=x=>Buffer.from(x,'base64').toString('base64url');const messageRef='message:v2:'+sealed.instanceId+'.'+toUrl(env.nonce)+'.'+toUrl(env.ciphertext)+'.'+toUrl(env.tag);const candidate={kind:'message',messageRef,role:hit.row.role,offset:hit.start,coordinate:'privacy-projected-utf16',snippet:hit.text,rankScore:hit.rankScore,...(hit.lexical?{lexicalScore:hit.lexical}:{semanticScore:hit.score})};if(hit.row.view)PrivacyGateway.markSourceView(candidate,['/snippet'],hit.row.view);observationCandidateKey.set(candidate,JSON.stringify([id,generation,proof.epoch,proof.revision,hit.row.ordinal,hit.row.identity,hit.start,hit.end]));candidates.push(candidate);if(candidates.length>=Math.min(8,Math.max(1,Math.floor(request.maxChars/320))))break;}
     await check();verifyViews();windowAdmission?.assertCurrent();const result={candidates,coverage:{source:'committed-display-messages',complete:omitted===0&&totalFragments<=256&&(!windowAdmission||windowAdmission.complete),selection:'most-recent',eligibleMessages:eligible,scannedMessages:rows.length,omittedMessages:omitted,retainedMessageFragments:totalFragments,scannedFragments:fragments.length,truncated:omitted>0||totalFragments>256},semantic:{status:semantic.status,answerability:'not-assessed'}};observationResultChecks.set(result,()=>typeof PrivacyGateway!=='undefined'?PrivacyGateway.withPolicy(id,async()=>{await check();verifyViews();windowAdmission?.assertCurrent();}):check());observationResultFinal.set(result,()=>{sync();verifyViews();windowAdmission?.assertCurrent();});return result;
   };
@@ -1743,6 +1743,7 @@ async function rehydrateObservation(sessionId, rawRef) {
 // compactions providerHistory stays strictly append-only (no rewriting old messages) so the prefix cache
 // stays warm. Already-evaporated messages (content starts with EVAPORATED_PREFIX) are skipped so a repeat
 // pass is a no-op (idempotent) and doesn't re-smash an already-cold prefix.
+// One exception: a round of the steward in which nothing happened gives its place at the very end to one line (13q stewardFoldQuietRound).
 // Returns the number of tool messages evaporated on this pass (0 = nothing to do).
 // 126-111a: 历史的【单元起点】—— 一个单元 = 一条非 tool 消息 ＋ 紧随其后的全部 tool 回复。
 // 判据写成「role !== 'tool'」而不是枚举 user/assistant:tool 消息按 OpenAI 的配对铁律永远紧跟
@@ -1875,7 +1876,7 @@ function evaporateHistory(history, opts) {
   // toolNames 原本只在 reducer 开着时才算;去重也要用它(只认 file_read),所以两者有一个要就算。
   // 都不要时仍然是 null —— 与改前逐字节同义。
   const toolNames = (useReducer || dedupeReads) ? observationToolNames(history) : null;
-  let count = 0;
+  let count = opts && opts.shortenNotices ? opts.shortenNotices(history, boundary) : 0;   // 170-8:管家的旧事件通知(13p);只有管家的对话才给这个函数
   for (let i = 0; i < boundary; i++) {
     const m = history[i];
     if (!m || m.role !== 'tool' || typeof m.content !== 'string') continue;
@@ -2893,7 +2894,7 @@ function summaryTranscript(history) {
 async function singleSummaryCall(provider, messages, model, econCtx, promptOverride, extraSignal, config, prepared) {
   const wire = providerWireProtocol(provider); // 58 号批 1:端点、请求头、请求体、回体解析都问协议登记表
   const summaryPrompt = typeof promptOverride === 'string' && promptOverride ? promptOverride : summaryPromptWithGuidance(config);
-  const chatUrl = prepared ? prepared.url : wire.completionUrl(provider.baseUrl);
+  const chatUrl = prepared ? prepared.url : wire.completionUrl(provider);
   const headers = prepared ? prepared.headers : wire.requestHeaders(provider, { model });
   const sysIdentity = buildProviderSystemPrompt(provider, model, '', [], null, null, null, true);
   const stage = econCtx && SUMMARY_POLICY_STAGES.has(econCtx.summaryStage)
@@ -2987,7 +2988,7 @@ async function singleSummaryCall(provider, messages, model, econCtx, promptOverr
       const payload = await res.json().catch(error => { if (error instanceof SyntaxError) return null; throw error; });
       // 105j:非流式回体按协议解析(04i decodeCompletion)。尤其要保留 status/incomplete_details/usage,不能把
       // reasoning-only 或命中输出上限的响应误报成普通 empty summary。
-      const decoded = wire.decodeCompletion(payload);
+      const decoded = wire.decodeCompletion(providerCleanFailure(payload, headers));
       const summary = decoded.text.trim();
       const usage = decoded.usage;
       let result;
@@ -3264,7 +3265,7 @@ async function providerSummaryCallCore(provider, history, opts) {
 }
 
 // 105c: 实体抽检 wrapper —— providerSummaryCallCore 的唯一出口增强点。开关关/摘要不成功/抽检内部异常
-// 都原样透传;只有 sc.ok 且显式开启时才做抽样检查(见 applySummaryEntityCheck)。管家会话的摘要(promptOverride)只留三节,不查:
+// 都原样透传;只有 sc.ok 且显式开启时才做抽样检查(见 applySummaryEntityCheck)。管家会话的摘要(promptOverride)只留四节,不查:
 // 修前也查、也付修补的钱,而修补稿过不了五节校验,从来没有被采用过。
 async function providerSummaryCall(provider, history, opts) {
   if (!provider) return { ok: false, error: 'configured compaction provider is unavailable' };
@@ -3379,7 +3380,7 @@ function compactHistoryFromSession(session) {
     if (!message || !['user', 'assistant'].includes(message.role)) continue;
     let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
-      const refs = message.attachments.map(item => String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);
+      const refs = message.attachments.map(item => item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);   // 遮盖图原名与路径不外发给摘要模型
       if (refs.length) content += `\n\n[本轮附件]\n${refs.join('\n')}`;
     }
     if (message.role === 'assistant') {
@@ -3457,12 +3458,6 @@ async function agentConversationContextMeta(config, session) {
   const manualModel = String(config && config.model || '').trim();
   let contextWindow = configuredConversationWindow(config, 'agent', agentCliType, manualModel);
   let contextWindowSource = contextWindow ? 'manual' : '';
-  // CLI 自己能报上下文窗口(适配器 contextStatus;Kimi = Server API 探测)时先问它;未登记的类型归 claude,不探测。
-  const nativeStatus = agentCliAdapter(agentCliType).contextStatus;
-  if (!contextWindow && nativeStatus) {
-    try { contextWindow = await nativeStatus.probeWindow(config, model); } catch { /* fall through to name table */ }
-    if (contextWindow > 0) contextWindowSource = 'probe';
-  }
   if (!contextWindow) {
     const messages = session && Array.isArray(session.messages) ? session.messages : [];
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -3498,6 +3493,8 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
+  const nobody = sessionModelRefusal(storedConfig, session);
+  if (nobody) return { ok: false, error: { code: nobody.code, params: nobody.apiParams || {}, message: nobody.message } };   // it would drop the program's own conversation number: an earlier version could not go on
   const resolved = resolveCompactionProvider(config, null);
   if (!resolved.provider || resolved.isDefault) return { ok: false, error: 'no external compaction model selected' };
   let compactSource = session;
@@ -3512,7 +3509,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       if (!message || !['user', 'assistant'].includes(message.role)) continue;
       const content = [{ type: 'text', text: String(message.content || '') }], slot = { attachments: [] };
       if (message.role === 'user') for (const item of Array.isArray(message.attachments) ? message.attachments : []) {
-        const value = String(item && (item.path || item.name || item.filename) || '');
+        const value = item?.protectedImage ? 'protected.png' : String(item && (item.path || item.name || item.filename) || '');   // 与 compactHistoryFromSession 同规:遮盖图不带原名和路径
         if (value) { slot.attachments.push(content.length); content.push({ type: 'text', text: value }); }
       }
       if (message.role === 'assistant' && message.turnSummary && typeof message.turnSummary === 'object') {
@@ -3754,6 +3751,9 @@ function recentFileReads(history, budgetTokens) {
 //   · 带图片的首问:content 是 parts 数组,String() 出来是「[object Object],[object Object]」—— 拍平成文字、图片记一笔。
 const COMPACTION_TASK_PREFIX = '原始任务(保持聚焦):\n';
 const COMPACTION_HISTORY_PREFIX = '最初请求(仅作历史来源,是否仍有效以摘要目标为准):\n';
+// 管家的对话不钉「最初请求」:它的第一行可能是夜里的一条收件箱通知,钉住就成了用户的第一句话,办完的事好几天都在最上面;用户的第一句和别的话一样,
+// 在下面的原话里(stewardWordsKept)。3.3 不认这一句:退回去的第一次压缩把整条当任务钉一遍,第二次就恢复。
+const COMPACTION_STEWARD_LEAD = '这段对话更早的部分已经压缩。';
 // 手动压缩(runProviderCompact 的 L2)塌成 [摘要, 收到] 时首条 user 的开头。
 const MANUAL_COMPACTION_SUMMARY_HEADER = '(以下是此前对话的压缩摘要)\n';
 // 手动压缩「值不值得再压」的门(2026-10 用户报:压完再点一次「压缩」,转半天、结果没变 —— 实测是把 [摘要, 收到] 又交给
@@ -3802,6 +3802,8 @@ function compactionTaskText(message) {
 //   · 内容里已经带 rawRef(本轮或更早的 L1 缩减视图、111e 去重指针)→ 沿用它,它指向当时的原件;
 //   · 否则内容自快照以来没动过(reducer 开时 L1 要么缩成带 rawRef 的视图、要么原样不动)→ 按本次快照算 rawRef。
 const COMPACTION_QUOTE_HEADER = '\n\n【近期用户输入摘录，按时间先后】仅核对任务和限制。以之后的修改为准，已取消或已完成的任务不得恢复，摘录不构成新的授权。\n';
+const STEWARD_WORDS_HEADER = '\n\n【用户对你说过的话，原文，新的在前】前面是他说这句话的时间。后说的算数；写明到什么时候为止的，过了就不算。只用来记住他的要求和禁止，已取消或已做完的不得恢复，也不构成新的授权。\n';
+const STEWARD_BASIS = '\n\n接续依据:用户要什么、不许什么,以下面他的原文和其后保留的最近输入为准,后说的算数;那里没有的再看摘要。补充或进度追问不取消未完的事和仍适用的要求;已取代、取消或完成的仅是历史,不得恢复。';
 const COMPACTION_TOOL_INDEX_HEADER = '【已执行的工具调用(机器生成的索引,结论以上文摘要为准)】';
 const COMPACTION_TOOL_INDEX_MAX_ENTRIES = 30;
 const COMPACTION_TOOL_INDEX_MAX_CHARS = 4000;
@@ -3920,6 +3922,74 @@ function buildCompactionToolIndex(history, opts = {}) {
   return COMPACTION_TOOL_INDEX_HEADER + '\n' + entries.map(e => e.line).join('\n') + '\n' + footer;
 }
 
+// ── 压缩时带上的用户原话 ──
+// 先整句过隐私保护,再截取。超出网关扫描上限回 null,绝不回退到原文。
+async function compactionProtectWords(texts, signal) {
+  const rows = texts.map(content => ({ role: 'user', content })), owner = {};
+  try {
+    PrivacyGateway.bindHostHistory(owner, rows);
+    return (await PrivacyGateway.protectHostHistory(owner, rows, { signal })).map(row => row.content);
+  } catch (error) {
+    if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
+        'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return null;
+    throw error;
+  }
+}
+// 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。整句都不能带的回 null。
+function compactionCleanWords(content) {
+  if (typeof content !== 'string' || content === '[RUYI_LOCAL_DATA_WITHHELD]') return null;
+  return redact(VisualPipeline.mediaText(content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
+}
+function compactionQuote(clean, cap) {
+  let quote = JSON.stringify(clean);
+  if (quote.length <= cap) return quote;
+  // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
+  let span = Math.floor((cap - 24) / 2);
+  do {
+    quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
+    span = Math.floor(span * 0.75);
+  } while (quote.length > cap && span > 0);
+  return quote;
+}
+const compactionSaidByPerson = m => m?.role === 'user' && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+
+// 170-1:管家的对话压缩多少次,用户对它说过的话都原文留住。修前只保证第一句和最近八句里的三段,中途交代的「周五前别动这条线程」
+// 压几次就没了,没人看着的管家照旧去动。每次都从存好的对话里重取,不靠上一份摘要:撤回的那几句(02 rewindSession)、归档走的
+// (13q stewardArchiveConversation)已经不在里面。归档按「24 小时」留下的几句还算数:模型那边清空以后,下一回合就从它们重建(09 syncProviderHistoryFromDisplay)。
+// 新的在前,每句带时间,原话合计约 6000 字、最多 500 句(时间和引号不占这 6000 字;小模型连它们一起不超过预算的一成)。放不下就到那里为止并写明
+// 还有几句 —— 不跳着挑:旧的在、改口的那句不在,比两句都不在更糟。回答到一半停下的那句写明停了:摘要以后,历史里那句「停了」就不在了。
+const STEWARD_WORDS_CHARS = 6000, STEWARD_WORDS_ROWS = 500, STEWARD_WORDS_ONE = 1500, STEWARD_WORDS_FEWEST = 120;
+async function stewardWordsKept(plan, session, signal) {
+  const shown = (plan.kept || []).filter(row => row?.role === 'user').map(row => typeof row.content === 'string' ? row.content : String(row.content?.[0]?.text || ''));
+  const stopped = new Set(session.messages.filter(m => m?.role === 'assistant' && m.source === 'aborted' && m.turnSeq).map(m => m.turnSeq));
+  const said = [], seen = new Set();
+  for (let i = session.messages.length - 1; i >= 0; i--) {
+    const m = session.messages[i];
+    if (!compactionSaidByPerson(m) || typeof m.content !== 'string' || !m.content.trim() || seen.has(m.content)) continue;
+    seen.add(m.content);
+    const start = (m.steered ? '[用户插话] ' : '') + m.content;
+    if (!shown.some(body => body === start || body.startsWith(start + '\n\n'))) said.push(m);
+  }
+  let left = STEWARD_WORDS_CHARS, both = Math.floor(plan.budget * 0.1), wanted = 0;
+  for (let room = Math.min(left, both); wanted < Math.min(said.length, STEWARD_WORDS_ROWS) && room > 0; wanted++) room -= Math.min(said[wanted].content.length, STEWARD_WORDS_ONE);
+  const texts = said.slice(0, wanted).map(m => m.content), lines = [];
+  // 超出扫描上限的多半是哪一句贴了整份文件:一句一句再来,只少那一句。
+  const together = texts.length ? await compactionProtectWords(texts, signal) : [];
+  for (const [i, text] of texts.entries()) {
+    const safe = together ? together[i] : (await compactionProtectWords([text], signal) || [])[0];
+    const clean = compactionCleanWords(safe), at = Date.parse(String(said[i].createdAt || ''));
+    const start = '- ' + (Number.isFinite(at) ? localTurnTimeParts(at).stamp + ' ' : '');
+    const end = stopped.has(said[i].turnSeq) ? '(这句还没答完就停下了。要求和禁止照旧算数;要办的事,还要不要做先问用户)' : '', cap = Math.min(STEWARD_WORDS_ONE, left, both - start.length - end.length);
+    if (cap < STEWARD_WORDS_FEWEST) break;
+    const words = clean === null ? '(这句话没能带上。拿不准时问用户)' : compactionQuote(clean, cap);
+    lines.push(start + words + end); left -= words.length - 2; both -= start.length + words.length + end.length + 1;
+  }
+  if (!lines.length) return { count: 0, block: '' };
+  const more = said.length - lines.length;
+  return { count: lines.length, block: STEWARD_WORDS_HEADER + lines.join('\n') + (more ? `\n(更早的还有 ${more} 句没有带上。拿不准以前说过什么,就问用户)` : '') + '\n' };
+}
+
 const CompactionPlan = (() => {
   const defaults = CONTEXT_GOVERNANCE_RULES.compactionPlan;
   // 趋势只在同一次执行、同一路由内成立。仅计追加的工具结果，系统提示、工具目录和校准变化不算增长。
@@ -3983,6 +4053,11 @@ const CompactionPlan = (() => {
       n + (row?.role === 'assistant' && Array.isArray(row.tool_calls) ? row.tool_calls.length : 0), 0) };
     const empty = { meta, block: '' };
     if (plan.scope !== 'main' || !Array.isArray(session?.messages) || !history.length) return empty;
+    if (session.kind === 'steward') {
+      const words = await stewardWordsKept(plan, session, signal);
+      meta.retainedInstructions = words.count;
+      return { meta, block: words.block, steward: true };
+    }
     const candidates = [];
     const cap = Math.min(1600, Math.floor(plan.budget * 0.05));
     const first = history.find(row => row?.role === 'user');
@@ -3993,7 +4068,7 @@ const CompactionPlan = (() => {
     const users = history.filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'));
     for (let i = session.messages.length - 1, seen = 0; i >= 0 && seen < 8; i--) {
       const m = session.messages[i];
-      if (m?.role !== 'user' || m.source === 'mission-driver' || (m.meta?.origin && m.meta.origin !== 'external-owner')) continue;
+      if (!compactionSaidByPerson(m)) continue;
       seen++;
       const text = m.content;
       if (typeof text !== 'string' || !text.trim() || candidates.some(item => item.text === text)) continue;
@@ -4010,34 +4085,13 @@ const CompactionPlan = (() => {
     }
     if (!candidates.length || cap < 60) return empty;
     // 先保护完整输入，再选摘录。上次保留的是脱敏后的引文，重复压缩用相同口径核对。
-    const rows = candidates.map(({ text }) => ({ role: 'user', content: text }));
-    const owner = {};
-    let safe;
-    try {
-      PrivacyGateway.bindHostHistory(owner, rows);
-      safe = await PrivacyGateway.protectHostHistory(owner, rows, { signal });
-    } catch (error) {
-      // 摘录是额外的上下文。超出网关扫描上限时舍弃整组摘录，绝不回退到原文。
-      if (!signal?.aborted && ['privacy.text_limit', 'privacy.structure_limit', 'privacy.aggregate_limit',
-          'privacy.learned_scan_limit', 'privacy.matches_limit', 'privacy.regex_input_limit', 'privacy.regex_matches_limit'].includes(error?.code)) return empty;
-      throw error;
-    }
+    const safe = await compactionProtectWords(candidates.map(({ text }) => text), signal);
+    if (!safe) return empty;   // 摘录是额外的上下文。超出网关扫描上限时舍弃整组。
     const quotes = [];
-    for (const [i, row] of safe.entries()) {
-      if (typeof row.content !== 'string' || row.content === '[RUYI_LOCAL_DATA_WITHHELD]') continue;
-      // 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。
-      const clean = redact(VisualPipeline.mediaText(row.content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
-        .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
-      let quote = JSON.stringify(clean);
-      if (quote.length > cap) {
-        const part = Math.floor((cap - 24) / 2);
-        // 已编码的字符可能有转义。按原文取首尾，最后再核对实际长度。
-        let span = part;
-        do {
-          quote = JSON.stringify(clean.slice(0, span) + ' …[中间省略]… ' + clean.slice(-span));
-          span = Math.floor(span * 0.75);
-        } while (quote.length > cap && span > 0);
-      }
+    for (const [i, content] of safe.entries()) {
+      const clean = compactionCleanWords(content);
+      if (clean === null) continue;
+      const quote = compactionQuote(clean, cap);
       if (candidates[i].prior && !previous.includes(quote)) continue;
       if (quote.length <= cap && !quotes.includes(quote)) quotes.push(quote);
     }
@@ -4126,7 +4180,7 @@ const CompactionPlan = (() => {
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
   }
-  // extras.toolIndex:buildCompactionToolIndex 的结果('' / 缺省 = 不附,重播种逐字节同修前)。
+  // extras.toolIndex:buildCompactionToolIndex 的结果('' / 缺省 = 不附,重播种逐字节同修前)。extras.steward:管家的对话(见 stewardWordsKept)。
   function reseed(plan, summary, extras) {
     const forced = plan && plan.trigger === 'forced_400';
     const subagent = plan && plan.scope === 'subagent';
@@ -4160,7 +4214,7 @@ const CompactionPlan = (() => {
       : '';
     const indexBlock = extras && extras.toolIndex ? '\n\n' + String(extras.toolIndex) : '';
     return [
-      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX : COMPACTION_HISTORY_PREFIX) + taskText + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
+      { role: 'user', content: (subagent ? COMPACTION_TASK_PREFIX + taskText : extras?.steward ? COMPACTION_STEWARD_LEAD : COMPACTION_HISTORY_PREFIX + taskText) + '\n\n' + heading + '\n' + String(summary || '') + (subagent ? '' : extras?.steward ? STEWARD_BASIS : '\n\n接续依据:摘要中的【目标】/Goal是当前仍有效目标;结合其后保留的最近用户输入推进。补充或进度追问不取消未完目标、仍适用约束与流程;已取代、取消或完成的目标仅是历史,不得恢复。') + (extras?.continuity || '') + fileBlock + indexBlock },
       { role: 'assistant', content: acknowledgement },
       ...bridged,
     ];
@@ -4222,6 +4276,11 @@ const CompactionPlan = (() => {
 // 冷却期内不为腾余量去碰一个刚失败过的摘要服务;超预算必须压的那条路照旧(由滞回水位管节奏)。
 const compactionSummaryFailures = new Map();
 const COMPACTION_SUMMARY_FAILURE_COOLDOWN_MS = 10 * 60 * 1000;
+// 管家的最后一步(170-4):摘要写不出来,对话又放不进模型的窗口 —— 再往下每次唤醒都会失败,没人看着时就一直停在那里。原文已经另存(没存成就不走
+// 这一步),这里不用模型:用户的话和最近一段由 continuity 与尾部带上,前面放一句实话。别的线程有人看着,照旧。local = 没花钱,也不是一份摘要。
+const stewardWithoutSummary = config => ({ ok: true, local: true, summary: String(config.locale || '').startsWith('en')
+  ? 'No summary could be made. The earlier talk is stored elsewhere word for word; here are only a few things the user said and the latest part. When you are not sure what was agreed before, look it up with your tools or ask the user. Do not guess.'
+  : '摘要没能写出来。更早的对话原文已经另外存好,这里只有用户说过的几句话和最近一段。以前定过什么拿不准时,先用工具去看,或者问用户,不要猜。' });
 async function runAutoCompaction(ctx) {
   const { history, scope, provider, model, sys, tools, config, budget, window, watermark, snapshot, onEvent, eventFields = {}, logFields = {}, onLevel1, summaryAuxCtx, promptOverride, planOpts = {}, signal, scratchpadHint } = ctx;
   // 重入滞回(45f 观感/空转修复):一次成功压缩后,重新武装水位 = 压后估算 + max(2K, 2% 窗口)。
@@ -4289,6 +4348,7 @@ async function runAutoCompaction(ctx) {
     config, rawRefPrefix, rawRefLookup, media:early?undefined:'auto',
     boundaryBudget: evaporateBudgetBoundaryEnabled(config) ? budget : 0, // 126-111a:开关是在这儿把的门
     dedupeReads: historyReadDedupEnabled(config), // 126-111e:同上,开关在调用点把门
+    shortenNotices: ctx.privacyHistoryOwner?.kind === 'steward' ? StewardHooks.shortenNotices : null,
   };
   // 历史没几个 token 时不付摘要;省不下一成也不付(快到窗口上限时只要能变小就压;管家会话的摘要很短,不计它的篇幅)。
   const tooSmall = size => size - overhead < Math.min(2000, budget * 0.1);
@@ -4399,7 +4459,7 @@ async function runAutoCompaction(ctx) {
   // 回合已经停了:L2 一次都不发(L1 若有斩获照常算数,历史只被 L1 原地改过、配对完好)。
   if (!viaPrefix && signal && signal.aborted) return leave(compacted ? { compacted, level: 1, before, watermark: estimate(), aborted: true } : { compacted, level: 0, before, aborted: true });
   if (!summaryOpen) onEvent({ type: 'compact', mode: 'summary', phase: 'started', trigger: 'auto', ...eventFields, beforeTokens: before2, contextWindow: window });
-  const sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
+  let sc = viaPrefix ? viaPrefix.sc : await providerSummaryCall(summaryProvider, history, {
     model: compactTarget.model,
     privacyHistoryOwner: ctx.privacyHistoryOwner,
     config,
@@ -4422,14 +4482,15 @@ async function runAutoCompaction(ctx) {
     // 白等一次摘要超时(最长几分钟)、再报一次失败。历史再涨过「水位 + 余量」才会重试。
     compactionSummaryFailures.set(summaryKey, Date.now());
     holdOff(rearmMargin);
-    return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
+    if (!(promptOverride && rawRefPrefix && (compacted ? estimate() : held) >= window * 0.95)) return compacted ? { compacted, level: 1, before, watermark: estimate() } : { compacted, level: 0, before, watermark: before, summaryFailed: true };
+    sc = stewardWithoutSummary(config);
   }
-  compactionSummaryFailures.delete(summaryKey);
+  if (!sc.local) compactionSummaryFailures.delete(summaryKey);
   // 被摘要掉那段里的工具调用索引(见 buildCompactionToolIndex)。
   const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
   const toolIndex = toolIndexOf(plan, indexHistory);
   const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
-  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
+  const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block, steward: retained.steward });
   if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
   // 126-111b:按单元退化保留时,切口是「非 tool 的那一条」,配对天然不会被劈开。这里仍然过一遍
   // 既有的 repairProviderHistoryPairing 当安全网 —— **它应当一条都修不到**(e2e 就是这么断言的);
@@ -4480,7 +4541,7 @@ async function runForcedOverflowCompaction(ctx) {
   // 与 beforeTokens 同一把尺子(未校准的估算),差额就是系统提示和工具表。
   const overheadTokens = Math.max(0, (Number(beforeTokens) || 0) - estimateHistoryTokens(history));
   const evaporated = evaporateHistory(history, {
-    config, rawRefPrefix, rawRefLookup, media:'overflow',
+    config, rawRefPrefix, rawRefLookup, media:'overflow', shortenNotices: ctx.privacyHistoryOwner?.kind === 'steward' ? StewardHooks.shortenNotices : null,
     onReduced: meta => {
       onEvent({ type: 'observation_reduced', source: 'runtime-v1', ...eventFields, ...meta });
       logEvent({ kind: 'observation_reduced', ...logFields, ...meta });
@@ -4488,18 +4549,22 @@ async function runForcedOverflowCompaction(ctx) {
   });
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const plan = CompactionPlan.create({ scope, trigger: 'forced_400', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, overheadTokens, ...(scope === 'main' ? { conversationWindow: true } : {}) });
-  const sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
-    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx, targetTokens: plan.summaryTarget, ...(signal ? { signal } : {}) });
+  const steward = scope === 'main' && ctx.privacyHistoryOwner?.kind === 'steward';
+  let sc = (signal && signal.aborted) ? { ok: false, aborted: true, error: 'summary request cancelled (turn stopped)' }
+    : await providerSummaryCall(compactTarget.provider, history, { model: compactTarget.model, config, privacyHistoryOwner: ctx.privacyHistoryOwner, auxCtx: summaryAuxCtx,
+      ...(steward && typeof StewardHooks.visitNotesPrompt === 'function' ? { promptOverride: String(StewardHooks.visitNotesPrompt(config) || '') } : { targetTokens: plan.summaryTarget }), ...(signal ? { signal } : {}) });
   if (sc && sc.aborted) {
     // 停止取消了强压的摘要:收掉状态条;返回 aborted,调用方不重试(回合已停)。L1 的原地蒸发保留(配对完好)。
     onEvent({ type: 'compact', mode: 'forced_400', phase: 'failed', trigger: 'forced_400', ...eventFields, aborted: true, error: String(sc.error || 'cancelled') });
     return { level: evaporated > 0 ? 1 : 0, evaporated, aborted: true };
   }
+  // 设置里的窗口填大了,自动那条路到不了 95% 就先被拒在这里。只是快到上限时断了线不算:对话还放得下,等线路好了再说。
+  if (steward && rawRefPrefix && !(sc && sc.ok) && isContextOverflowError(error)) sc = stewardWithoutSummary(config);
   if (sc && sc.ok) {
     const indexHistory = ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(ctx.privacyHistoryOwner, history) : history;
     const toolIndex = buildCompactionToolIndex(indexHistory, { upto: plan.boundary > 0 ? plan.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true });
     const retained = await CompactionPlan.continuity(plan, ctx.privacyHistoryOwner, indexHistory, signal);
-    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block });
+    const reseeded = CompactionPlan.reseed(plan, sc.summary, { toolIndex, continuity: retained.block, steward: retained.steward });
     if (ctx.privacyHistoryOwner && typeof PrivacyGateway !== 'undefined') PrivacyGateway.restoreHostHistoryProjection(ctx.privacyHistoryOwner, reseeded, true);
     return { level: 2, evaporated, reseeded, sc, summaryProvider: compactTarget.provider, retention: retained.meta };
   }
@@ -4624,7 +4689,7 @@ async function runProviderCompact(sessionId, opts = {}, privacyBound = false) {
   const budgetPlan = CompactionPlan.create({ scope: 'main', trigger: 'manual', history: work, provider, model, config, conversationWindow: true });
   const beforeTokens = estimateHistoryTokens(work);
   const evaporated = evaporateHistory(work, {
-    config, rawRefPrefix, rawRefLookup, media:'manual',
+    config, rawRefPrefix, rawRefLookup, media:'manual', shortenNotices: session.kind === 'steward' ? StewardHooks.shortenNotices : null,
     boundaryBudget: evaporateBudgetBoundaryEnabled(config) ? budgetPlan.budget : 0,
     dedupeReads: historyReadDedupEnabled(config),
   });
@@ -4761,8 +4826,8 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
       onLevel1: ({ evaporated, before, after }) => upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated, saved: before - after, beforeTokens: before, afterTokens: after }),
       summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'auto_L2' },
-      // 116f(§11.2):管家会话的 L2 摘要 prompt 换成 06b 的 steward.visitNotes(只留「已做的决定 /
-      // 递出去的话 / 未完成事项」三节)。普通会话不传,摘要内核逐字节走原路径。
+      // 116f(§11.2):管家会话的 L2 摘要 prompt 换成 06b 的 steward.visitNotes(「用户的要求和禁止 / 已做的决定 /
+      // 递出去的话 / 未完成事项」四节)。普通会话不传,摘要内核逐字节走原路径。
       promptOverride: stewardBudget > 0 && typeof StewardHooks.visitNotesPrompt === 'function' ? String(StewardHooks.visitNotesPrompt(config) || '') : '',
       // 116f: 重播种计划与判预算用同一个预算口径(管家的尾预算不能按普通会话那份大预算算,否则压完仍旧超管家自己的线)。
       planOpts: { conversationWindow: true, ...(stewardBudget > 0 ? { budgetOverride: stewardBudget } : {}) },
@@ -4771,9 +4836,9 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       // 草稿本只发给普通会话的主回合(C2):摘要后的工具索引多一句「要原样留着的写进草稿本」。
       scratchpadHint: !(session && session.kind === 'steward'),
     });
-    if (r.sc?.ok) recordCompactUsage(session, r.summaryProvider, r.sc);
+    if (r.sc?.ok && !r.sc.local) recordCompactUsage(session, r.summaryProvider, r.sc);
     if (r.level === 2) { // v1.4-OSS 用量看板(补): 自动压缩(L2 摘要)调用入 aux 台账
-      await maybeWriteSessionNotes(session, r.sc.summary, config);
+      if (!r.sc.local) await maybeWriteSessionNotes(session, r.sc.summary, config);
       ownerOptions?.recordings?.compact();
       session.providerHistory = r.reseeded;
       upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2, retention: r.retention });
@@ -4798,7 +4863,7 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
 //     请求级 > 会话级 > 全局,每层只认 PERMISSION_MODES 白名单,非法/缺失静默回落,绝不回写全局配置);
 //   · 会话装载/新建(缺 id 或 loadSession 返回空 → createSession)与 configForSessionEngineRoute 路由派生;
 //   · pinnedRoute 校验(会话绑定 openai 但 provider 不可用 → 抛错,由下面的 catch 转成 error 事件);
-//   · 引擎分派:activeOpenAiProvider 有值走 runOpenAiTurn,否则走 runClaudeTurn(Claude/Kimi 桥同签名);
+//   · 引擎分派:activeOpenAiProvider 有值走 runOpenAiTurn,否则走 runClaudeTurn(Claude Code);
 //     含 agentTeam 门(仅首回合且 subagentMaxPerTurn>0)、附件(仅首回合)、driverAuto 续跑回合;
 //   · driverAutoSessions 进出(第27f波:CLI 桥权限超时 → 存档暂停的判定依据);
 //   · 回合用量取样 lastTurnTokens(含 cache_read/cache_creation,对抗轮 P3)与 turnStopped 观测(对抗轮 P2);
@@ -4869,6 +4934,9 @@ async function runSessionTurn(input) {
   // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
   // 用户删掉的线程也不在此列,不论这一回合是谁起的(定时任务、另一个窗口、还在路上的一句话):不许换个 id 又冒出来。
   if (!loadedSession && (source === AGENT_WAKE_SOURCE || body.sessionId && (['steward', 'thread_relay'].includes(source) || sessionDeleteTombstones.has(body.sessionId)))) throw sessionGoneError();
+  // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
+  // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
+  await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
   if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
   if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   if (loadedSession && body.expectedDelivery) {
@@ -5023,11 +5091,10 @@ async function runSessionTurn(input) {
   }
 
   // 第26波b: 捕获每回合的 token 用量(账本预算计量)+ 停止信号。usage 事件透传不变,仅旁路记录。
-  let lastTurnTokens = 0, turnStopped = false;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
+  let lastTurnTokens = 0, turnStopped = false, lastResult = null;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
   // 116c-0: 进程内调用方拿不到 SSE 流,只能靠返回值。下面三个都是只读取样(累加 usage 帧、记住最后一个
   // result 事件),不参与任何判定,也不改变事件流。
   const usageTotals = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, frames: 0 };
-  let lastResult = null;
   // 127 波 2-quater B2 返工:本回合里「调了读外部内容的工具、结果还没回来」的那几条(键 = subagentId + 工具调用 id,
   // 值 = 算污染的那个工具名)。只活在这一次 runSessionTurn 里;结果回来就删,见 emit 里粘性污染位的写入点。
   const stewardTaintInFlight = new Map();
@@ -5059,21 +5126,18 @@ async function runSessionTurn(input) {
     // **写在工具【结果】回来那一刻,不写在 tool_use**(主会话复核抓到的缺陷):外部内容是随结果进线程的,而原生回合
     // 先发 tool_use 再过权限闸(09 发 tool_use → requestNativePermission)。修前在 tool_use 就置位,一条停在待决上的
     // 写型 http_request 会先把【自己】写进粘性位,管家再去判它时恒为 tainted / sticky:http_request —— 拍板 1「写型
-    // http_request 交给管家判断」在真路径上永远做不到;tool_invoke_* 代理调这几个工具同理。所以 tool_use(以及 Kimi
-    // 改名改参的 tool_use_update)只把「这条调用会带外部内容回来」记进本回合的 stewardTaintInFlight;同一条调用的
+    // http_request 交给管家判断」在真路径上永远做不到;tool_invoke_* 代理调这几个工具同理。所以 tool_use 只把「这条调用会带外部内容回来」记进本回合的 stewardTaintInFlight;同一条调用的
     // tool_result 到了才置位 —— 不看 isError(被拒、出错也照算,保守:判不清它有没有读到东西)。三个引擎的
-    // tool_result 都与自己的 tool_use 同 id(09 `{type:'tool_result', id: tc.id}`、05 `id: ev.id`、05b ACP `id` /
-    // 子会话 `kimi:<child>:<tool>`),子代理的调用带 subagentId,键里一起算,父子两边的 id 撞不到一起。
+    // tool_result 都与自己的 tool_use 同 id(09 `{type:'tool_result', id: tc.id}`、05 `id: ev.id`),子代理的调用带 subagentId,键里一起算,父子两边的 id 撞不到一起。
     // 子代理只认 start、班组任一事件都算(它们在自己的循环里读什么,父回合看不见),这两条照旧在事件到达时置位。
     // 只写内存里这一份会话,随引擎既有的 saveSession 落盘(09 每批工具之后都存一次:读进来的内容进 providerHistory
     // 与这个位落盘是同一次写)。活回合里管家读的也是这同一个会话对象(13k stewardExemptLiveTurn 经登记表的
     // reg.session),所以结果一回来就生效。已经置过就不再改:记的是「第一次读外部内容的那一步」,清除只由用户
     // 亲发消息做(见上面 source === 'http' 那一行)。
     let taintedBy = '';
-    if (evt && (evt.type === 'tool_use' || evt.type === 'tool_use_update') && evt.id) {
+    if (evt && evt.type === 'tool_use' && evt.id) {
       const inFlightKey = String(evt.subagentId || '') + '\u0000' + String(evt.id);
       const inFlightName = stewardTaintToolCall(evt.name, evt.input);
-      // 改名改参之后不算了,也不撤掉先前那一次的记号(保守:它先前被判成会读外部内容)。
       if (inFlightName) stewardTaintInFlight.set(inFlightKey, inFlightName);
     } else if (evt && evt.type === 'tool_result' && evt.id) {
       const inFlightKey = String(evt.subagentId || '') + '\u0000' + String(evt.id);
@@ -5090,7 +5154,7 @@ async function runSessionTurn(input) {
         turnSeq: Math.max(0, Number(session.turnSeq) || 0),
       };
     }
-    ThreadHooks.turnEvent?.(session, driverRunId, evt);   // 13bs:别处的页面照着同一串事件看这一回合
+    ThreadHooks.turnEvent?.(session, driverRunId, evt); DesktopHandsHooks.turnEvent?.(session, evt);   // 13bs:别处的页面照着同一串事件看这一回合;13by:命令行引擎自己动了桌面
     onEvent(evt);
   };
   // 第27波:本次回合 = 一个「run」。登记活动 runId,scope:'run' 授权绑定它(含首回合内经 UI 签发的 bindNextRun 补绑)。
@@ -5118,14 +5182,13 @@ async function runSessionTurn(input) {
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
       if (executionAbort.signal.aborted) return;
-      this.cancelRequested = true; this.phase = 'stopping'; turnStopped = true;
+      this.cancelRequested = true; this.phase = 'stopping'; this.stopReason ||= reason; turnStopped = true;
       executionAbort.abort();
       const child = activeChildren.get(session.id);
       if (child && child.executionOwner === this) stopSession(session.id, reason);
     },
   };
   recordSessionExecutionOwner(session.id, settleEntry);
-  settleEntry.promise.then(registerWorkspaceAttribution(session.id, body.cwd || session.cwd, config.defaultWorkspace));
   ownSettleEntry = settleEntry;
   let turnError = '';
   let privacySettingsResult = null;
@@ -5202,7 +5265,7 @@ async function runSessionTurn(input) {
         // Child CLI nodes take a workspace lease in runSubAgent. Direct CLI
         // turns and thread relay admission retain the exclusive arbiter path.
         toolScoped: !!provider && config.stewardWorkspaceParallelV1 === true && source !== 'thread_relay',
-        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit,
+        sessionId: session.id, title: session.title, cwd: body.cwd || session.cwd, config, signal: executionAbort.signal, executionOwner: settleEntry, onEvent: emit, turn: { runBasis, body, session },   // turn: the person can send it to another folder while it waits (13bt)
       });
       // 排队中被 /api/stop 或断线取消:这不是错误,是「没跑成」。抛一个带 code 的哨兵,由下面的 catch
       // 翻成一条 process/stopped(而不是 error 事件)—— 返回值里 stopped:true、ok:true,与被停的回合同形。
@@ -5211,6 +5274,7 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
+    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
     if (pinnedRoute?.engine === 'openai' && !provider) {
@@ -5220,7 +5284,7 @@ async function runSessionTurn(input) {
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
       assertSessionExecutionOwner(session.id, settleEntry);
-      lastTurnTokens = 0;
+      lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       const atts = driverAuto ? [] : attachments;
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
@@ -5239,10 +5303,10 @@ async function runSessionTurn(input) {
           if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
           else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
         });
-      } finally { if (driverAuto) driverAutoSessions.delete(session.id); }
+      } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
     // 116-5a(27 号文 §11.8「线程自动摘要」)：首回合的线程要起名字。位置纪律:判据只在这里(三引擎共用本函数),
-    // 不在三个引擎里各钉一遍(自动命名 isUntitledSessionTitle 就是在 05/05b/09 各写了一遍,那是要避开的前例)。
+    // 不在各个引擎里各钉一遍(自动命名 isUntitledSessionTitle 就是在 05/09 各写了一遍,那是要避开的前例)。
     // 150 U6:起名【排在主回合之后】。修前首回合发起时就并行打一发起名请求,它比主回合的请求先到端点 ——
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
@@ -5267,9 +5331,9 @@ async function runSessionTurn(input) {
       emit({ type: 'process', state: 'stopped' });
       if (!lastResult) emit({ type: 'result', ok: false, aborted: true, sessionId: session.id });
     } else {
-      turnError = err.message || String(err);
-      emit({ type: 'error', error: turnError });
+      emit({ type: 'error', error: turnError = err.message || String(err) });
     }
+    if (turnSettlers.get(session.id) === settleEntry) await pauseMissionAfterBreak({ session, config, emit, stopped: turnStopped || settleEntry.cancelRequested });
   } finally {
     onFlush();  // D1:回合收尾 flush 残留 delta,防最后一批丢(HTTP 壳的合批缓冲;进程内调用方通常是空实现)
     // Admission/provider failures can leave this owner at the previous turnSeq.
@@ -5513,6 +5577,8 @@ async function runAgentWake(sessionId, reason) {
   turn.then(done => agentWakeSettled(sessionId, runIds, done), error => {
     // 线程在 runAgentWake 校验之后被删:没有东西可唤醒,安静跳过(runSessionTurn 对系统来源不新建会话)。
     if (error && error.code === 'SESSION_NOT_FOUND') { logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'session_gone' }); return; }
+    // 没有模型能答(13bw 已在线程上放了待答卡片):这一次不算叫过,信封留在账本里,选了模型后随下一句话送达。
+    if (isModelRefusal(error)) { for (const job of pending) attempted.delete(agentWakeJobKey(job)); logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'no_model' }); return; }
     // 起回合那一刻撞上别处起的回合(409):那一回合会收件,退回记账,让它收尾时还能补唤醒。
     if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
       for (const job of pending) attempted.delete(agentWakeJobKey(job));
@@ -5556,17 +5622,20 @@ async function scheduleAgentWakesAtBoot() {
   } catch { return 0; }
 }
 
-// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
-async function streamChat(req, res) {
-  const body = await readJsonBody(req);
-  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
-  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
-  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
-  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
-    return send(res, apiSessionIdInvalid());
-  }
-  // D1:assistant_delta/thinking_delta 高频小事件合批(50ms 窗口),减前端重渲染 60-80%;边界事件立即 flush 保顺序
-  let deltaBuffer = []; let flushTimer = null;
+// The stream of a turn to the page, one for a thread and for the steward (13h). The first piece of a stretch of text, or of
+// thought, goes out at once: that is the moment a person waits for. What follows is collected for 50 ms (D1: 60 to 80 percent
+// fewer drawings). Every other event sends what is collected first, so the order stays.
+function createTurnEventWriter(res, threadId = () => '') {
+  const askedAt = Date.now();
+  let deltaBuffer = []; let flushTimer = null; let stretch = ''; let saidFirstWord = false;
+  const write = evt => {
+    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
+    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
+    if (res.writableEnded || res.destroyed) return;
+    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    // The one number a person feels: from the request to the first word of the answer (dev-harness/speed-moments.js reads it).
+    if (evt && evt.type === 'assistant_delta' && !saidFirstWord) { saidFirstWord = true; logEvent({ kind: 'turn_first_word', sessionId: threadId(), ms: Date.now() - askedAt }); }
+  };
   const flushDeltas = () => {
     if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
     if (!deltaBuffer.length) return;
@@ -5577,23 +5646,34 @@ async function streamChat(req, res) {
       else merged.push({ ...d });
     }
     deltaBuffer = [];
-    // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-    // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-    if (res.writableEnded || res.destroyed) return;
-    for (const evt of merged) {
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    }
+    for (const evt of merged) write(evt);
   };
   const writeEvent = evt => {
     if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-      deltaBuffer.push(evt);
-      if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+      if (stretch === evt.type) {
+        deltaBuffer.push(evt);
+        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
+        return;
+      }
+      flushDeltas(); stretch = evt.type; write(evt);
       return;
     }
-    flushDeltas();  // D1:边界事件先 flush 积压 delta,保顺序
-    if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-    try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
+    flushDeltas(); stretch = '';
+    write(evt);
   };
+  return { writeEvent, flushDeltas };
+}
+
+// HTTP 壳:只做「解析 body / 起流 / 构造 sink / 调核心 / 收尾 res.end」。回合语义全在 runSessionTurn 里。
+async function streamChat(req, res) {
+  const body = await readJsonBody(req);
+  // 带了 sessionId 却不是合法 id(`foo.bar`、数字、对象…)= 客户端以为在续一条会话:回 400,不再静默新建一条
+  // (前端只发服务端给过的 sess_* / steward)。没带(或空串)才是「开新会话」;合法但不存在的 id 仍按原语义
+  // 新建(会话文件损坏被隔离后的兜底,见 runSessionTurn)。
+  if (body.sessionId != null && body.sessionId !== '' && !(typeof body.sessionId === 'string' && safeSessionId(body.sessionId))) {
+    return send(res, apiSessionIdInvalid());
+  }
+  const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => displayScope || safeSessionId(body.sessionId) || '');
   // This is a user-facing HTTP copy only. The engine's events, stored messages and
   // provider history keep their opaque references. Bind new sessions from the host's
   // session frame, never from a model/subagent-supplied scope identifier.

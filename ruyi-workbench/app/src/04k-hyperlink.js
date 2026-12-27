@@ -160,7 +160,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (link) {
       row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
       if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
+      if (base.ownJob) row.ownJob = true;
       module.finish(row, link, {name,args,id:base.jobId,result,part});
+      Object.assign(row, HyperLinkFindings.read(link, row.artifacts.length, row.sources));
     } else {
       const state = changedFiles || done ? 'invalid' :
         ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
@@ -186,7 +188,7 @@ Object.assign(RuyiHyperLink, (() => {
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
       if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
-      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name } : {}) }, {toolRow,name,args,part,stage,queue});
+      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name, ownJob: true } : {}) }, {toolRow,name,args,part,stage,queue});
       const {row,done} = said;
       if (said.wrongScope || row.state === 'unknown') return;
       // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
@@ -311,7 +313,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function ask(client, module, id, part) {
     const row = module.tools.get(module.statusTool);
     if (!row || !client.tools?.some(t => t.name === row.name)) return null;
-    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{}),...part});
+    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{}),...part}, undefined, {meta:HyperLinkFindings.wish});
     const result = said && typeof said === 'object' && (said.id === undefined || said.id === id) ? ending(module, settled(said)) : null;
     track(client, module, id, result);
     return result;
@@ -458,13 +460,66 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
-  async function call(client, bridge, input, ctx) {
+  // A call that acts on the desktop first passes the stop key of the person (13by).
+  const call = (client, bridge, input, ctx) => DesktopHandsHooks.around ? DesktopHandsHooks.around(bridge, input, ctx, given => callComponent(client, bridge, given, ctx)) : callComponent(client, bridge, input, ctx);
+  async function callComponent(client, bridge, input, ctx) {
     const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
     if (module?.source !== 'declared' || toolOf(module, bridge.toolName, {component:found.component,tools:client.tools})?.role !== 'submit') return answerCall(client, bridge, input, ctx);
     // The program also stays until the caller has the answer: a job of a second would otherwise end it before that.
     client.submitting = (client.submitting || 0) + 1;
     try { return await answerCall(client, bridge, input, ctx); }
     finally { client.submitting--; if (client._abandoned?.size) void endWhenFree(client, module); }
+  }
+  // What a call would really make, for the card that asks the user first (07 requestNativePermission). Nothing is started,
+  // sent or spent here, and the component need not run. {job}: facts without a sentence, the page has the words. {refused}:
+  // a step of a plan that is no longer valid, so nobody has to be asked. {digest}: goes along with the yes, and the call
+  // sends only what stood on the card. release() has to be called once the user has answered: until then the plan is kept.
+  // job.sent: the arguments a step of a plan really goes out with, the call itself only names the step.
+  async function describe(bridge, input, ctx) {
+    const found = moduleFor(bridge?.serverId, ctx?.config), module = found?.module, entry = module?.card && entryFor(module, ctx.config, ctx), name = bridge?.toolName;
+    if (!entry) return null;   // a tool that nobody here knows has a card too, and it says so
+    const {rlinkWait, rlinkBrief, ...requested} = input && typeof input === 'object' ? input : {};
+    const studio = studioOf(module, entry), tools = connected({module,entry}) || undefined, planned = rlinkBrief !== undefined;
+    let args = requested, stage = '', about = '', dir = '';
+    if (planned && uncontrolled(module, name, ctx)) return {refused:unstarted(uncontrolled(module, name, ctx))};
+    if (enabled(ctx.config) && ctx.session) dir = await (planned ? project(ctx) : existingProject(ctx)).catch(() => '');
+    // Whatever else is wrong with a step is told by the call.
+    const release = planned ? HyperLinkTickets.hold(rlinkBrief?.id) : () => {};
+    try {
+      if (planned) {
+        if (!dir) { release(); return null; }
+        const step = await module.brief.open({dir,ctx,studio,read:studio.read,tools,offline:!tools}).submission(name,args,rlinkBrief);
+        if (!step.ok) { release(); return {refused:{...step,step:'expired'}}; }
+        ({expanded:args,stage='',about=''} = step);
+      }
+      const source = async file => {
+        const id = dir && typeof file === 'string' && /^jobs[\\/]([a-f0-9]{32})[\\/]/.exec(file)?.[1];
+        return id ? {id, rows:(await Promise.all(['',...(module.suffixes||[])].map(async suffix => studio.read(dir, await studio.runOf(dir,id,suffix)+'.json').catch(() => null)))).filter(delivered)} : null;
+      };
+      return {job:{...await module.card(name, args, {source,stage,about,entry}),...(planned?{planned,sent:args}:{})}, digest:agreedOn(bridge,args), release};
+    } catch { release(); return null; }
+  }
+  const agreedOn = ({serverId,toolName}, args) => short(HyperLinkTickets.stable([serverId,toolName,args]));
+  // Says in a result that nothing was started, and why: what it would make has 'changed', or the step of the plan has 'expired'.
+  const unstarted = (failure, step = 'expired') => ({step, ...failure});
+  const uncontrolled = (module, name, ctx) => (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)) &&
+    problem('brief', 'Controlled work needs the original visible project, session and tool.');
+  // Says no when the user agreed to something else than these arguments (describe). Without a card there is nothing to compare.
+  const notAgreed = (bridge, args, ctx) => !!ctx?.agreed?.digest && ctx.agreed.digest !== agreedOn(bridge, args) &&
+    unstarted(problem('changed', 'What this call would make now is not what the user agreed to. Nothing was sent. Look at the plan again, then ask again.'), 'changed');
+  // The step of a plan as it goes out now. Without ok it says why nothing is sent.
+  async function controlledStep({module, entry, bridge, ctx, dir, studio, args, ticket, submits}) {
+    let step;
+    try {
+      step = await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(bridge.toolName,args,ticket);
+    } catch { step = problem('brief','Brief evidence unavailable. No work submitted.'); }
+    if (!step.ok) return submits ? unstarted(step) : step;
+    return notAgreed(bridge, step.expanded, ctx) || step;
+  }
+  // The records of a project that has some. Asking what a call would make must not begin a history.
+  async function existingProject(ctx) {
+    const dir = path.join(paths.data, 'hyperlink', sha(await fsp.realpath(ctx.projectDir || ctx.workingDir || ctx.session.cwd)));
+    return (await fsp.lstat(dir)).isDirectory() ? dir : '';
   }
   async function answerCall(client, bridge, input, ctx) {
     const name = bridge.toolName, signal = ctx?.signal, server = bridge.serverId;
@@ -484,6 +539,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
+    if (rlinkBrief === undefined && notAgreed(bridge, args, ctx)) return notAgreed(bridge, args, ctx);
     const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
     const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
     const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
@@ -544,7 +600,7 @@ Object.assign(RuyiHyperLink, (() => {
         const ordering = module.source === 'declared' && spec?.role === 'submit';
         if (ordering) client.submitting = (client.submitting || 0) + 1;
         try {
-          const raw = await client.callTool(tool, value);
+          const raw = await client.callTool(tool, value, undefined, ['submit','status'].includes(spec?.role) ? {meta:HyperLinkFindings.wish} : undefined);
           const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
           // Another question of this kind says nothing about the card.
           if (spec?.role === 'info' && result?.compute !== undefined) {
@@ -598,8 +654,7 @@ Object.assign(RuyiHyperLink, (() => {
       + 'complete in the ' + what + '. ' + (id ? 'Check job ' + id + (statusTool ? ' with ' + statusTool : '') + ' before repeating anything.' : 'Check its jobs before repeating the call.'),
       { ...(id ? { id } : {}), ...extra });
     const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(module.jobId(value?.id) ? value.id : '') : result; };
-    if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)))
-      return problem('brief','Controlled work needs the original visible project, session and tool.');
+    if (rlinkBrief!==undefined && uncontrolled(module, name, ctx)) return uncontrolled(module, name, ctx);
     if (module.direct && Object.hasOwn(module.direct,name)) return module.direct[name]({direct,input,requested,client,entry,config:ctx.config});
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
@@ -636,9 +691,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,statusTool) || !mcpToolAllowed(client,statusTool) ||
           !module.brief.ready(client) || name!==statusTool && !keyName)
         return problem('brief',module.brief.needs);
-      try {
-        managed=await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(name,args,rlinkBrief);
-      } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
+      managed=await controlledStep({module,entry,bridge,ctx,dir,studio,args,ticket:rlinkBrief,submits});
       if (!managed.ok) return managed;
       args=managed.expanded;
     }
@@ -664,7 +717,7 @@ Object.assign(RuyiHyperLink, (() => {
         return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
-    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
+    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name, ownJob: true } : {}) });
     const resume = (id, extra) => { const t = toolRow(statusTool); return { tool: statusTool, id, rlinkWait: 120, ...extra, ...(t.id !== 'id' ? { arguments: { [t.id]: id, rlinkWait: 120 } } : {}) }; };
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the launch details at every result boundary.
@@ -711,11 +764,11 @@ Object.assign(RuyiHyperLink, (() => {
         let allowed=false;
         try { allowed=await authorize(false); }
         finally { if (!allowed) await save({ ...base(anticipated), state: 'not_submitted' }); }
-        if (!allowed) return problem('changed','Access changed. Nothing was sent. This step of the brief is used up. Start a new brief.');
+        if (!allowed) return unstarted(problem('changed','Access changed. Nothing was sent. This step of the brief is used up. Start a new brief.'));
       }
       const opening=await save({ ...base(anticipated), state: 'submitting' });
       if (managed && (opening.recorded===false || opening.state!=='submitting'))
-        return problem('brief',module.brief.stale);
+        return unstarted(problem('brief',module.brief.stale));
       // An interrupt while the receipt was written means nothing is sent:
       // record that this submission never reached the component.
       if (signal?.aborted) {
@@ -746,7 +799,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (submits) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
         const row = await save({ schema, identity: ownerOf(anticipated), profile: module.id, run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
-        return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
+        return { ...result, ok: false, rlink: HyperLinkFindings.brief(view(row), 8), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
       if (!submits && module.jobId(anticipated) && await unknownJob(module, studio.root, anticipated, result)) {
@@ -816,9 +869,9 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: HyperLinkFindings.brief(view(row), 8)});
     const pending = ['running', 'cancelling'].includes(row.state);
-    const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
+    const rlink = { ...HyperLinkFindings.brief(view(row), 8), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);
     if (row.state === 'invalid') {
       const failed = link ? module.broken(link.checks, link.operation, link) : [];
@@ -1239,7 +1292,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (reference && !row.awaitingVerification && row.artifacts?.[Number(reference[2])]?.ref!==args.ref)
           return problem('not_found','No such artifact in this visible receipt.',{run:row.run,state:row.state,jobId:row.jobId,
             nextActions:[row.jobId?'Call '+statusTool+' with this jobId, then inspect by run.':'Inspect by run to list current refs.']});
-        const receipt=view(row);
+        const receipt=ctx.recheckProject?view(row):HyperLinkFindings.brief(view(row),24);
         if (module.graded && !receipt.quality_gate) Object.assign(receipt,module.verdict(row));
         if (row.awaitingVerification) return {ok:true,cached:false,execution_state:row.execution_state,
           quality_gate:'not_evaluated',receipt:{...receipt,state:row.execution_state,stage:undefined},recheck:statusTool,
@@ -1378,7 +1431,7 @@ Object.assign(RuyiHyperLink, (() => {
   // The role of a tool at the component behind this server id, or nothing.
   function roleOf(server,tool) {
     const found=typeof server==='string' && server.startsWith('toolbox-')?RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server):null;
-    return found?toolOf(found.module,tool,{component:found.component,tools:mcpClients.get(server)?.tools}):null;
+    return found?toolOf(found.module,tool,{component:found.component,tools:componentToolList(server)}):null;
   }
   // Programs of this computer that a call opens, for the queue of shared programs (06ga). Nothing for an unknown tool.
   async function programs(server,tool,input,config) {
@@ -1411,7 +1464,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!route && !bare && !/^(?:mcp__toolbox-|toolbox_)/.test(name)) return false;
     return RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>{
       if (!module?.server || route && route.serverId!==module.server) return false;
-      const about={component,tools:mcpClients.get(module.server)?.tools};
+      const about={component,tools:componentToolList(module.server)};
       return (route?[route.toolName]:RuyiHyperLinkModules.namesOf(module,about)).some(tool=>
         toolOf(module,tool,about)?.paid===true && (route || (bare ? tool===name : calledAs(module.server,tool).includes(name))));
     });
@@ -1419,10 +1472,10 @@ Object.assign(RuyiHyperLink, (() => {
   // Whether a component with a declaration says that this tool starts work. Such a tool is no reading tool, whatever its name.
   const startsWork=route=>{ const found=typeof route?.serverId==='string' && route.serverId.startsWith('toolbox-') &&
       RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===route.serverId);
-    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:mcpClients.get(route.serverId)?.tools})?.role==='submit'; };
+    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:componentToolList(route.serverId)})?.role==='submit'; };
   // A component with paid tools is never handed to a command-line engine to run by itself: there nobody would ask.
   const paidComponent=server=>typeof server==='string' && server.startsWith('toolbox-') && RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>
-    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:mcpClients.get(server)?.tools}).some(toolName=>paidTool({serverId:server,toolName})));
+    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:componentToolList(server)}).some(toolName=>paidTool({serverId:server,toolName})));
   Object.assign(RuyiHyperLink,{askHolders,startsWork,paidComponent});
   // Problems of the declaration of one component, for the settings page.
   function declaration(component) {
@@ -1441,6 +1494,26 @@ Object.assign(RuyiHyperLink, (() => {
       const dir=await project(ctx).catch(error=>error?.code==='ENOENT'?formerProject(ctx):'');
       return !!dir && (await studioOf(module,null).records(dir,jobId)).some(delivered);
     } catch { return false; }
+  }
+  // The source of a file_copy: one file that an installed component delivered to this project. The record has to name this
+  // very file, and it still has to be what was delivered. The job has to have been submitted from here (ownJob): anybody who
+  // knows an id can ask for its state, and that writes a record as well. Returns the digest, for a second look at the copy.
+  async function deliveredFile(real, ctx, config) {
+    try {
+      if (!enabled(config) || config.workDataEncryptionV1) return '';
+      const open=access(config,ctx);
+      for (const {module,studio,entry} of open.rows.values()) {
+        const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');
+        const name=root ? path.relative(root,real).split(path.sep).join('/') : '', id=name.split('/')[1];
+        if (!name || name.startsWith('..') || path.isAbsolute(name) || !module.path(name) || !module.jobId(id)) continue;
+        for (const row of await studio.records(await project(ctx),id)) for (const a of row.ownJob===true && delivered(row) && open.visible(row) && row.artifacts || []) {
+          if (a.path!==name || !digestPattern.test(a.sha256)) continue;
+          const at=await HyperLinkFiles.inStudio(root,name);
+          if (at && at.st.size===a.bytes && (await HyperLinkFiles.digest(at.file,ctx?.signal)).sha256===a.sha256) return a.sha256;
+        }
+      }
+    } catch (error) { if (ctx?.signal?.aborted) throw error; /* otherwise: nothing that this project was given */ }
+    return '';
   }
   // The records of a project folder that was renamed or moved, for a thread that still names it. Never made new.
   function formerProject(ctx) {
@@ -1498,6 +1571,6 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
-    paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
+  return { contract: RuyiHyperLinkModules.contract, call, describe, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+    paidTool, programs, leases, declaration, takesPart, made, deliveredFile, digestOf:async file=>(await HyperLinkFiles.digest(file)).sha256, jobId:general.jobId };
 })());

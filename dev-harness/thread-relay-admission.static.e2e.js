@@ -70,7 +70,7 @@ function fixture() {
   };
   async function finish(sid, owner, result = { ok: true }, stopped = false) {
     const session = value(sid), inputs = { session, source: 'http', STEWARD_SESSION_ID: 'steward', lastResult: result, turnError: '', nowIso: now, SessionExecutionHooks: {}, StewardHooks: {},
-      body: {}, todosStartSig: '', settleEntry: owner, turnSettlers: owners, turnOutcomePending: sandbox.turnOutcomePending, sessionMissionId: s => s.missionId, stewardWatchedThread: helpers.stewardWatchedThread, turnResultStopped: helpers.turnResultStopped };
+      body: {}, todosStartSig: '', settleEntry: owner, turnSettlers: owners, activeChildren: new Map(), turnOutcomePending: sandbox.turnOutcomePending, sessionMissionId: s => s.missionId, stewardWatchedThread: helpers.stewardWatchedThread, turnResultStopped: helpers.turnResultStopped };
     const patch = await vm.runInNewContext('(function(){' + outcomeClause + '})()', inputs);
     if (patch) session.stewardLastTurn = copy(patch);
     sandbox.turnOutcomePending.delete(sid); // The synthetic metadata writer committed the patch above.

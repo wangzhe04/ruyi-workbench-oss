@@ -329,3 +329,39 @@ test('a connector that Claude Code keeps on its own: said after "off" and after 
   keeps = 'values'; assert.ok((await press('settings.mcp.action.disable')).includes(t('settings.mcp.claudeKeepsValues', { p1: 'crm' })));
   keeps = ''; assert.equal((await press('settings.mcp.action.disable')).includes('Claude Code'), false);
 });
+
+// The tools a component may use without asking (config.toolbox.readOnly) are a right like the ones above.
+const asking = (id, ...tools) => ({ id, name: id, state: 'running', words: { readOnly: tools.map(tool => ({ tool, state: 'asks' })) } });
+function toolboxPage(toolbox, elsewhere, components = [asking('my-voice', 'a', 'b', 'c'), asking('ears', 'x')]) {
+  const windows = twoWindows({ toolbox }, elsewhere ? { toolbox: elsewhere } : {});
+  state.status = { ...state.status, toolbox: { autoDiscover: toolbox.autoDiscover, components } };
+  domain.fillSettings();
+  const row = id => document.querySelectorAll('.toolbox-row')[components.findIndex(one => one.id === id)];
+  const box = (id, tool) => row(id).querySelectorAll('details input').find(one => one.parentNode.textContent.trim() === tool);
+  const tick = (target, on) => { target.checked = on; page.fire(target, 'change'); };
+  return { ...windows, row, box, tick };
+}
+const agreements = (readOnly, more = {}) => ({ autoDiscover: true, disabled: [], seen: [], ...more, readOnly });
+test('a tool that lost its right in another window does not get it back with the next change of a component', async () => {
+  const { saved, row, box, tick } = toolboxPage(agreements({ 'my-voice': ['a', 'b'] }), agreements({ 'my-voice': ['a'], ears: ['x'] }, { disabled: ['ears'] }));
+  tick(row('my-voice').querySelector('input'), false); await page.wait(20);
+  assert.deepEqual([saved.toolbox.readOnly, saved.toolbox.disabled], [{ 'my-voice': ['a'], ears: ['x'] }, ['ears', 'my-voice']], 'and the component that was switched off there stays off');
+  tick(box('my-voice', 'c'), true); await page.wait(20);
+  assert.deepEqual(saved.toolbox.readOnly, { 'my-voice': ['a', 'c'], ears: ['x'] });
+});
+test('several ticks one right after the other are all saved', async () => {
+  const { saved, box, tick } = toolboxPage(agreements({ 'my-voice': ['a', 'b'], ears: ['x'] }));
+  tick(box('my-voice', 'a'), false); tick(box('my-voice', 'b'), false); tick(box('ears', 'x'), false); tick(box('my-voice', 'c'), true);
+  await page.wait(60);
+  assert.deepEqual(saved.toolbox.readOnly, { 'my-voice': ['c'], ears: [] });
+});
+test('the list of tools stays open and keeps the focus when the components are drawn again', async () => {
+  const { row, box, tick } = toolboxPage(agreements({}));
+  row('my-voice').querySelector('details').open = true;
+  const before = box('my-voice', 'b'); before.focus(); tick(before, true); await page.wait(20);
+  domain.fillSettings();   // what the status does 2.5 seconds later
+  assert.equal(before.isConnected, false);
+  assert.deepEqual([row('my-voice'), row('ears')].map(one => Boolean(one.querySelector('details').open)), [true, false]);
+  assert.equal(document.activeElement === box('my-voice', 'b'), true);
+  assert.equal(box('my-voice', 'b').checked, true);
+});

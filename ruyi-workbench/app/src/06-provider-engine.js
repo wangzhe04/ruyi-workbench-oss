@@ -109,6 +109,9 @@ const ERROR_CLASSES = {
   context_exceeded: { zh: '输入超出了模型的上下文长度', next: '缩短任务说明或减少参考材料' },
   content_filter: { zh: '模型服务商过滤了回复', next: '检查任务说明和参考材料' },
   tool_call_limit: { zh: '工具调用轮数用完,回合在完成前停下', next: '打开线程查看进度,再缩小任务范围或分步执行' },
+  // 停止键与人自己接手(13by)。停下之前可能已经做了一部分,所以下一步都是先看,不是重跑。
+  desktop_stopped: { zh: '用户按过停止键,如意不能动鼠标和键盘,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
+  person_took_over: { zh: '用户自己动了鼠标或键盘,如意先停手了,这一回合没有做完', next: '先打开线程看它做到了哪里,再点页面上方的「让它继续」;不要直接重跑,以免重复执行' },
   budget_guard: { zh: '回合 token 预算用完,回合在完成前停下', next: '打开线程查看进度;调高回合 token 预算,或缩小任务范围' },
 };
 
@@ -183,7 +186,7 @@ function networkAnchors(config) {
   if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
-  if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
+  if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerServiceUrl(provider, ''));
   if (process.env.WCW_TEST_NO_NET_ANCHORS !== '1') { for (const a of NETWORK_ANCHORS) list.push(a); }
   return [...new Set(list.filter(Boolean))];
 }
@@ -270,6 +273,7 @@ async function probeDesktopMcp(config) {
       return false;
     };
     out.optional = { ocr: pick('ocr'), uia: pick('uia'), cv2: pick('cv2'), playwright: pick('playwright') };
+    if (diag?.version) out.stopKey = Boolean(diag.stop_key);   // an older component has none (13by); the capability list says so
     return out;
   } catch { return out; }
 }
@@ -543,7 +547,7 @@ async function readWorkbenchAudit(limit, opts) {
     let raw;
     try { raw = (await readWorkbenchLogFile(path.join(paths.logs, logs[fi]))).text; }
     catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; continue; }
-    const lines = raw.split('\n').filter(l => l.trim());
+    const lines = raw.split('\n').filter(l => l.trim() && !l.includes('"kind":"act"'));   // those are for the record a person reads (10c)
     const recs = [];
     // 没有 kind 过滤时先取尾再解析(与修前同一个代价:大日志不必整份 JSON.parse)。
     for (const line of (kinds || excludeKinds) ? lines : lines.slice(-(limit - picked.length))) {
@@ -1452,9 +1456,12 @@ function playbookReuseMessages(session) {
   }).filter(row => row.text.trim() && !row.source.startsWith('aborted') && !row.meta?.origin && !['mission-driver', 'repair'].includes(row.source));
 }
 // A draft sends the words of one thread. They go to the service that this thread uses, never quietly to the default for new threads
-// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default.
+// (13ae has the same rule for a launch from the panel). A thread of an agent CLI has no such service and keeps the default. A thread that
+// nobody answers any more sends its words to no one until a model is chosen for it (plan 167).
 function draftProviderOf(config, session) {
-  const own = inferSessionEngineRoute(session)?.engine === 'openai';
+  const nobody = sessionModelRefusal(config, session);   // the sentences of the turn, by their code (the page has both languages)
+  if (nobody) return { provider: null, gone: { reason: nobody.code, params: nobody.apiParams || {}, error: nobody.message } };
+  const own = (inferSessionEngineRoute(session) || unroutedThreadRoute(config))?.engine === 'openai';
   const provider = activeOpenAiProvider(own ? configForSessionEngineRoute(config, session) : config);
   // reason: the page has these words in both languages (draft.threadServiceGone).
   return { provider, gone: provider || !own ? null : { reason: 'thread_service_gone', error: '这条线程用的模型服务已经不在设置里。先给这条线程选一个模型,再起草' } };
@@ -1465,7 +1472,7 @@ async function playbookReuseSources(sessionId) {
   const rows = playbookReuseMessages(session);
   const view = row => ({ ref: row.ref, position: row.index, turnSeq: row.turnSeq, text: row.text.slice(0, 6000), truncated: row.text.length > 6000, artifacts: row.artifacts });
   const { provider, gone } = draftProviderOf(await readConfig(), session);
-  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
+  return { ok: true, canDraft: !!provider, ...(gone ? { reason: gone.reason, ...(gone.params ? { params: gone.params } : {}) } : {}), results: rows.filter(r => r.role === 'assistant').slice(-12).map(view), corrections: rows.filter(r => r.role === 'user').slice(-24).map(view) };
 }
 function resolvePlaybookRecognition(session, selection) {
   if (!selection || typeof selection !== 'object' || !Array.isArray(selection.correctionRefs) || selection.correctionRefs.length > 12 || new Set(selection.correctionRefs).size !== selection.correctionRefs.length) return { error: 'playbook_selection_invalid' };
@@ -1525,22 +1532,7 @@ async function draftPlaybookBound(sessionId, options) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const userMsg = attempt === 0 ? promptText : (promptText + (withheld ? '\n\n上一次的输出里还留着受保护内容的代号。请去掉代号再写一遍,只输出一个 JSON 对象。' : '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。'));
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
-    // v1.4-OSS 用量看板(补): 每次实际发出的起草补全各记一行 aux(note:'playbook-draft')。usage 缺失直接跳过
-    // 不估算(量级小,宁缺毋滥)。防御式 —— 记账绝不可影响起草流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if (inTok > 0 || outTok > 0) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'playbook-draft',
-        });
-      }
-    } catch { /* accounting must never break drafting */ }
+    bookAuxUsage(provider, sc, 'playbook-draft', session.id, session.turnSeq);   // 每次实际发出的起草补全各记一行
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
     // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个;reuse 由用户选定的成果来定,不归模型写。
@@ -1589,7 +1581,7 @@ function mergeAuxCallUsage(rows) {
 // 每次调用至多一次 400/422 兼容重打(推理模型拒收 temperature、端点不认推理 / 输出字段)与一次输出升档(命中上限)。
 async function providerRawCompletion(provider, history, options) {
   const wire = providerWireProtocol(provider);
-  const chatUrl = wire.completionUrl(provider.baseUrl);
+  const chatUrl = wire.completionUrl(provider);
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   if (!chatUrl || !model || typeof fetch !== 'function') {
     return { ok: false, error: !chatUrl ? 'provider base URL is not set' : (!model ? 'no model selected for this provider' : 'fetch unavailable') };
@@ -1893,24 +1885,9 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
       // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
       if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
-      // 记账:与 playbook-draft / json-repair 逐条同款(kind:'aux' + note)。usage 缺失直接跳过不估算。
       // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为
-      // 用户开了几条新线程而提前停机。防御式:记账绝不可影响摘要,更不可影响回合。
-      try {
-        const u = sc && sc.usage;
-        const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-        const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-        const cachedInTok = cachedInputTokensFromUsage(u);
-        if (inTok > 0 || outTok > 0) {
-          const ledgerModel = (sc && sc.model) || provider.model || '';
-          const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-          appendUsageLedger({
-            sessionId: sid, engine: 'openai', provider: provider.id, model: ledgerModel,
-            inTok, outTok, cachedInTok, cost, currency, estimated: false,
-            turnSeq: Math.max(0, Number(head.turnSeq) || 0), kind: 'aux', note: 'thread-brief',
-          });
-        }
-      } catch { /* accounting must never break the brief */ }
+      // 用户开了几条新线程而提前停机。
+      bookAuxUsage(provider, sc, 'thread-brief', sid, Math.max(0, Number(head.turnSeq) || 0));
       const parsed = (sc && sc.ok) ? parseThreadBrief(sc.content) : null;
       // 150 U6:模型回了话、只是解析不出合法名字 —— 不重试(修前同一提示词再问三遍,一条消息 4 次起名调用)。
       // 取消的也不重试。只有端点没回话(sc.ok 为假)才走下面的退避。
@@ -1957,23 +1934,7 @@ async function repairNodeJsonViaProvider(provider, config, session, node, schema
     const rawSlice = rawStr.length <= 12000 ? rawStr : (rawStr.slice(0, 2000) + '\n…(中段省略)…\n' + rawStr.slice(-10000));
     const user = '下面的文本本应是一个 JSON 对象，但解析失败了。请只输出修正后的 JSON 对象。\n\n解析错误：' + String(parseError || '').slice(0, 300) + schemaHint + '\n\n原始输出：\n' + rawSlice;
     const sc = await providerRawCompletion(provider, [{ role: 'system', content: sys }, { role: 'user', content: user }], options);
-    // v1.4-OSS 用量看板(补): 每次实际发出的修复补全记一行 aux(note:'json-repair')。usage 缺失直接跳过不估算。
-    // 防御式 —— 记账绝不可影响修复流程。
-    try {
-      const u = sc && sc.usage;
-      const inTok = u ? (Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0) : 0;
-      const outTok = u ? (Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0) : 0;
-      const cachedInTok = cachedInputTokensFromUsage(u);
-      if ((inTok > 0 || outTok > 0) && session && session.id) {
-        const ledgerModel = sc.model || provider.model || '';
-        const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
-        appendUsageLedger({
-          sessionId: session.id, engine: 'openai', provider: provider.id, model: ledgerModel,
-          inTok, outTok, cachedInTok, cost, currency, estimated: false, turnSeq: session.turnSeq, kind: 'aux', note: 'json-repair',
-          agentKey: node && node.id,
-        });
-      }
-    } catch { /* accounting must never break repair */ }
+    if (session && session.id) bookAuxUsage(provider, sc, 'json-repair', session.id, session.turnSeq, node && node.id);
     if (sc && sc.ok && sc.content) return sc.content;
   } catch { /* repair must never break node execution */ }
   return null;
@@ -2274,27 +2235,55 @@ function createToolIterationTracker(policy) {
 // Read cwd's project-memory file (CLAUDE.md preferred, then AGENTS.md), ≤16KB. Returns { text, name,
 // truncated } or null when neither exists. Runtime reads the USER'S OWN file (clean-room safe); the content
 // is fenced + labeled as untrusted reference input by the caller so a malicious repo can't hijack the系统层.
-async function readProjectMemory(cwd) {
-  const dir = String(cwd || '').trim();
+// second: the second folder of the thread (secondFolderOf). Its notes come as .second = { folder, name, text, truncated } and share
+// the 16KB: the own folder first, what does not fit is said (text '').
+async function readProjectMemory(cwd, second = '') {
+  const own = await readProjectGuide(String(cwd || '').trim(), PROJECT_MEMORY_CAP);
+  if (!second) return own;
+  const more = await readProjectGuide(second, PROJECT_MEMORY_CAP - Buffer.byteLength(own?.text || '', 'utf8'), true);
+  return more ? { ...(own || { text: '', name: '', truncated: false }), second: { folder: second, ...more } } : own;
+}
+// The second folder of a thread as far as its notes and skills are concerned (03ab): '' without one, or while nothing of it may be read.
+const secondFolderOf = (session, config) => SecondFolderHooks.root?.(session, config) || '';
+// What the model is told about the notes of the second folder, '' for none. The same words for both engines; `claude`: see noMention.
+function secondNotes(memory, config, claude = false) {
+  const more = memory?.second;
+  // The paths stay as they are, or they cannot be opened. In a folder like "Kunden @home" Claude Code could then look for "home" in the thread's own folder: harmless.
+  return more ? getPromptPack(config && config.locale).secondMemory({ ...more, file: path.join(more.folder, more.name), text: claude ? noMention(more.text) : more.text }) : '';
+}
+// Claude Code attaches the file behind every @name in a message it is sent, at the start, after a space or after 。、？！, wherever that file is
+// (2.1.201). Text of the second folder goes to it in such a message and must not do that: a sign without width after the @ ends it. Every @
+// gets one that does not stand in a mail address, so that the next version may look at other places.
+const noMention = text => String(text).replace(/(?<![\w.%+-])@/g, '@\u200b');
+// For Claude Code (05, 07). It reads CLAUDE.md of an added folder only with CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, which holds for
+// every added folder, also those of the settings. So Ruyi hands over the notes of this one folder itself, read as for its own engine.
+async function secondNotesFor(session, config, cwd) {
+  const second = secondFolderOf(session, config);
+  return second ? secondNotes(await readProjectMemory(cwd, second).catch(() => null), config, true) : '';
+}
+// added: a second folder. A link there is not followed: it could lead anywhere, also to a share that does not answer. Its text cannot
+// make any tag, so it can neither close the fence nor pass for another part of the request.
+async function readProjectGuide(dir, cap, added = false) {
   if (!dir) return null;
   for (const name of ['CLAUDE.md', 'AGENTS.md']) {
     const p = path.join(dir, name);
     try {
-      const stat = await fsp.stat(p);
+      const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
+      if (added && !text.trim()) continue;
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
       // early and let a CLAUDE.md line escape into the system layer. Rewrite the angle-bracket form to a
       // bracket form (`<project-memory` → `[project-memory`, `</project-memory` → `[/project-memory`) —
       // same byte length, so the truncation math below is unaffected.
-      text = neutralizeFenceTag(text, 'project-memory'); // P2-8: 单一事实源见 00-boot.js
+      text = added ? neutralizeAuthoredText(text) : neutralizeFenceTag(text, 'project-memory'); // P2-8: 单一事实源见 00-boot.js
       let truncated = false;
-      if (Buffer.byteLength(text, 'utf8') > PROJECT_MEMORY_CAP) {
+      if (Buffer.byteLength(text, 'utf8') > cap) {
         // Truncate to the cap by bytes (slice by chars then trim until under the byte cap — good enough).
-        text = text.slice(0, PROJECT_MEMORY_CAP);
-        while (Buffer.byteLength(text, 'utf8') > PROJECT_MEMORY_CAP) text = text.slice(0, -256);
+        text = text.slice(0, Math.max(0, cap));
+        while (Buffer.byteLength(text, 'utf8') > Math.max(0, cap)) text = text.slice(0, -256);
         truncated = true;
       }
       return { text, name, truncated };
@@ -2343,7 +2332,7 @@ function buildRuntimeIdentityFacts() {
 //     桌面控制(全局闸 + 会话级覆盖 + desktopMcp.enabled)、终端里的 rg 来源、权限档、是否管家代开。
 //     不含时间戳、端口、会话 id、联网状态这类每回合会变的东西 —— 同一能力集两次装配逐字节相同
 //     (fingerprint 同),Claude 的系统提示前缀与 Kimi 的 stdin 去重哈希都不会被它无端打破。
-//   · claude / kimi:整段 <ruyi-environment> 围栏,进 CLI 的附加指令。
+//   · claude:整段 <ruyi-environment> 围栏,进 CLI 的附加指令。
 //   · provider:身份层与运行时身份层已经说过的不再重复 —— 稳定层只补 renderDiagram(常量),易变层补
 //     权限档、提问弹窗、管家代开三句(providerEnvLines),rg 并进既有能力行(见 buildVolatileParts)。
 const ENGINE_BRIEF_OPEN = '<ruyi-environment>';
@@ -2373,24 +2362,20 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
 }
-const kimiCommandRefusedText = cfg => getPromptPack(cfg.locale).engineBrief.kimiCommandRefused;   // 05b 的拒绝说的是同一件事
 function renderCliEnvBrief(f) {
-  const askNative = agentCliAdapter(f.engine).nativeAskUserQuestion;   // 原生提问是否落到如意提问卡(适配器能力)
   const pack = getPromptPack(f.locale);
   const b = pack.engineBrief;
   const lines = [ENGINE_BRIEF_OPEN];
   lines.push(b.cliIdentity({ appName: APP_NAME, version: f.version, launchMode: f.launchMode, engineName: b.engineName[f.engine] }));
-  lines.push((f.commandsOff ? b.nativeToolsNoCommands : b.nativeTools)[f.engine]);   // 「允许执行命令」关着:07 claudeSwitchedOffTools、05b kimiSwitchedOff
+  lines.push((f.commandsOff ? b.nativeToolsNoCommands : b.nativeTools)[f.engine]);   // 「允许执行命令」关着:07 claudeSwitchedOffTools
   if (f.mcp) {
     lines.push(b.mcpIntro({ prefix: RUYI_MCP_TOOL_PREFIX }));
     lines.push(b.mcpMemory);
-    // Kimi 的原生提问经 ACP 落到如意的提问卡;Claude 交互模式禁了原生 AskUserQuestion(--disallowedTools)。
-    lines.push(askNative ? b.askNative : b.mcpAsk + (f.interactive ? b.mcpAskNoNative : ''));
+    // Claude 交互模式禁了原生 AskUserQuestion(--disallowedTools),提问走如意的 MCP 工具。
+    lines.push(b.mcpAsk + (f.interactive ? b.mcpAskNoNative : ''));
     lines.push(b.mcpToolSearch);
     if (f.orchestrate) lines.push(b.mcpOrchestrate);
     lines.push(b.mcpSelfStatus);
-  } else if (askNative) {
-    lines.push(b.askNative);
   }
   lines.push(f.desktop ? b.desktopOn : b.desktopOff);
   if (!f.commandsOff) lines.push(b.rgShell[f.rgShell || 'none']);   // 没有命令行,就谈不上在里面用 rg
@@ -2409,7 +2394,7 @@ function providerEnvLines(f, offeredNames) {
   if (f.stewardOpened) lines.push(b.stewardOpened);
   return lines;
 }
-// 返回 { text, lines, fingerprint, facts }。claude/kimi 用 text(整段围栏);provider 用 lines(易变层逐行)。
+// 返回 { text, lines, fingerprint, facts }。claude 用 text(整段围栏);provider 用 lines(易变层逐行)。
 function buildEngineEnvBrief(opts = {}) {
   const facts = engineBriefFacts(opts);
   const fingerprint = crypto.createHash('sha1').update(JSON.stringify(facts), 'utf8').digest('hex').slice(0, 12);
@@ -2489,6 +2474,24 @@ function buildStableSystemPrompt(provider, model, cwd, tools, identityOnly, conf
   if (psp) lines.push(psp);
   return lines.join('\n');
 }
+// The short rules of the components that take part in this turn, in the order of the registrations. A component brings its
+// own (03d); one that the workbench knows by itself and that brings none has the texts of the prompt pack.
+function componentRuleTexts(offered, config) {
+  // The records of a component are off under protection. Its rules start from them, so they stay away as well.
+  const recordsOn = process.env.RUYI_HYPERLINK !== '0' && (!config?.privacyModeV1 || config.privacyModeV1 === 'off');
+  const pack = getPromptPack(config && config.locale), lang = pack === PROMPT_EN ? ['en', 'zh'] : ['zh', 'en'], out = [];
+  for (const c of enabledToolboxComponents(config || {})) {
+    if (c.kind !== 'mcp') continue;
+    const own = c.words?.rules, builtin = own ? null : ComponentWords.builtin[c.id]?.rules;
+    if (!own && !(builtin && Number.parseInt(c.version, 10) >= builtin.from)) continue;
+    const linked = RuyiHyperLink.takesPart(c), records = recordsOn && linked && offered.has('hyperlink');
+    if (builtin ? !records : linked && !recordsOn) continue;
+    const prefix = sanitizeServerId('toolbox-' + c.id), has = tool => offered.has(bridgedToolFunctionName(prefix, tool));
+    const takesPart = records || [...offered].some(name => name.startsWith(prefix + '__'));
+    for (const rule of own || builtin.texts) if (rule.when ? has(rule.when) : takesPart) out.push(own ? rule[lang[0]] || rule[lang[1]] : pack.capability[rule.key]);
+  }
+  return out;
+}
 // 易变层:能力/桌面规程/搜索/风格/项目/技能/记忆/账本(每回合可能变化,自破 prefix cache)。
 // C1b 时移 user 侧;C1a 仍由 buildProviderSystemPrompt 包装进 system(行为零漂移)。
 // 108b: 末尾新增可选参数 playbookEntries(不动任何既有位置参数,旧调用点与快照夹具原样可用)。
@@ -2518,14 +2521,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
-  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' &&
-      (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
-      enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
-    add('rules',getPromptPack(config && config.locale).capability.motionBrief);
-    // An older engine has no planner, and its turns stay as they were.
-    if (offeredNames.has('toolbox_kimodo__motion_plan')) add('rules',getPromptPack(config && config.locale).capability.motionPlan);
-    if (offeredNames.has('toolbox_kimodo__motion_asset_inspect')) add('rules',getPromptPack(config && config.locale).capability.motionAssets);
-  }
+  for (const text of componentRuleTexts(offeredNames, config)) add('rules', text);
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
   }
@@ -2591,6 +2587,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     const note = projectMemory.truncated ? `（超过 16KB，已截断）` : '';
     add('references', getPromptPack(config && config.locale).projectMemory({ note, text: projectMemory.text }));
   }
+  if (projectMemory?.second) add('references', secondNotes(projectMemory, config));
   // [技能层]
   if (Array.isArray(skillEntries) && skillEntries.length) {
     const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars);
@@ -2661,10 +2658,11 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   // (同 project-memory 的 fence 手法,把尖括号换成方括号)。
   const fence = t => neutralizeAuthoredText(neutralizeFenceTag(t, 'skill-index')); // P2-8: 单一事实源见 00-boot.js
   const header = isClaude ? getPromptPack(config && config.locale).skillsHeader.claude : getPromptPack(config && config.locale).skillsHeader.provider;
+  const said = (s, text) => (isClaude && s.from ? noMention(text) : text);   // of the second folder (06 noMention)
   const body = [];
   for (const s of skills) {
-    const desc = fence(String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
-    const name = fence(String(s.name || s.id));
+    const desc = said(s, fence(String(s.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)));
+    const name = said(s, fence(String(s.name || s.id))) + (s.from ? ` (${fence(s.from)})` : '');
     if (isClaude) body.push(`- ${name}（${path.join(s.dir, 'SKILL.md')}）：${desc}`);
     else body.push(`- ${name} [${s.id}]：${desc}`);
   }
@@ -2677,7 +2675,7 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   // 复用来源和能力校验过的注册表快照。常驻项只展示索引；显式选择逐项给出正文。
   // 先分配短文档，再把剩余额度平分给长文档，输出仍按用户选取的顺序。
   const selected = skills.filter(s => s.sessionSelected).map(s => ({
-    id: s.id, dir: s.dir, body: neutralizeAuthoredText(redact(s.detail || '')),
+    id: s.id, dir: s.dir, from: s.from, body: said(s, neutralizeAuthoredText(redact(s.detail || ''))),
     clipped: (s.detail || '').length >= 12000,
   }));
   if (!selected.length) return index;
@@ -2693,7 +2691,7 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   const pack = getPromptPack(config?.locale).skillsHeader;
   const sections = selected.map(item => {
     const ref = isClaude ? ' ' + fence(path.join(item.dir, 'SKILL.md')) : '';
-    return '[' + item.id + ']' + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
+    return '[' + item.id + ']' + (item.from ? ` (${fence(item.from)})` : '') + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
   });
   return [index, isClaude ? pack.selectedCli : pack.selectedProvider, '<skill-references>',
     ...sections, '</skill-references>'].join('\n');

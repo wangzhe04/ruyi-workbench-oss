@@ -8,6 +8,7 @@ import sys
 from ai_computer_control import server as _server
 from ai_computer_control.server import mcp, VERSION
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils.hands import HANDS
 
 # Diagnostics must OBSERVE, never load: importing a tool module registers its tools, which used to defeat
 # ACC_TOOLSETS (15 -> 51 tools after one diagnostics() call). Availability of a third-party package is
@@ -127,6 +128,8 @@ def diagnostics() -> dict:
         "load_errors": dict(_server._LOAD_ERRORS),
         # Tools the host removed via ACC_HIDE_TOOLS (sorted). Empty list = nothing hidden.
         "hidden_tools": list(getattr(_server, "HIDDEN_TOOLS", [])),
+        # The key with which the person stops mouse and keyboard ("off" = switched off). The workbench reads its presence.
+        "stop_key": HANDS.status(),
     }
 
 

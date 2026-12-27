@@ -159,7 +159,7 @@ test('[cache layers] async capture revalidates skill revocation, current provide
     skillChars: 24000,
     buildVolatileParts: (_p, _t, _c, _cfg, pm, skills) => ({ full: 'legacy', rules: 'RULE', references: pm.text + skills.map(s => s.description).join(''), turn: 'STATE' }),
     effectiveSkillSelection: srv.effectiveSkillSelection, readConfig: async () => current,
-    readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
+    secondFolderOf: () => '', readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
     loadAllPlaybooks: async () => [], evalPlaybookAvailability: () => ({}), getAgentRoleLibrary: async () => [],
     neutralizeAuthoredText: x => x, getAgentWorkflows: async () => [], buildOrchestrateHint: () => '',
     buildModelHint: async (_config, p) => { if (revoke) context.session.skills = []; return p.models.join(','); } };
@@ -835,7 +835,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const governance = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/10-context-governance.js'), 'utf8');
   const append = functionBlock(governance, 'appendPromptToLastUserMessage');
   const forget = functionBlock(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/04i-provider-wire.js'), 'utf8'), 'forgetReplayBlocks');
-  const { fitHistoryRows } = require('../lib/server-internals').loadServerInternals(['fitHistoryRows']);
+  const { fitHistoryRows, showFolderNews } = require('../lib/server-internals').loadServerInternals(['fitHistoryRows', 'showFolderNews']);
   // Exercise the real asynchronous outbound reference projection. These cache
   // fixtures contain no legacy refs, so no vault or journal fixture is needed.
   const references = [constBlock(governance, 'READ_DEDUP_PREFIX'), constBlock(governance, 'COMPACTION_TOOL_INDEX_HEADER'),
@@ -845,7 +845,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const tool = { id: 'call_mission', type: 'function', function: { name: 'mission_update', arguments: '{}' } };
   const fixture = async (sentPromptPrefixByRoute = new Map()) => {
     const tools = [{ type: 'function', function: { name: 'mission_update', parameters: { type: 'object', properties: {} } } }];
-    const context = { crypto, Map, model, fitHistoryRows, freezeRoute: 'route-a', provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' }, promptConfig: () => context.config, promptLocale: 'en-US', inGit: true, summary: undefined,
+    const context = { crypto, Map, model, fitHistoryRows, showFolderNews, freezeRoute: 'route-a', provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' }, promptConfig: () => context.config, promptLocale: 'en-US', inGit: true, summary: undefined,
       session: { id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }],
         mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
       currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],

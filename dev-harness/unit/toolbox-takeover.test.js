@@ -110,3 +110,20 @@ test('[T7] when Windows names a stranger on the free port as well, the component
   assert.deepEqual([entry.state, entry.error, entry.port !== port, asked.includes(port), asked.includes(entry.port)], ['failed', 'port-taken', true, true, true]);
   assert.equal((await clip()).failure?.code, 'asr.upstream_unreachable'); assert.equal(arrived('nowhere'), 0);
 });
+for (const mode of ['off', 'enhanced']) test('[T8] the card has no room: the real component is told, and the second one of the toolbox hears the sentence (protection ' + mode + ')', async () => {
+  await app.mutateConfig(config => { config.privacyModeV1 = mode; });
+  app.ToolboxHooks.ownListener = async () => process.pid;
+  for (const id of ['asr-shim', 'asr-stream']) fs.rmSync(ledger(id), { force: true });
+  await register('asr-shim', { port: await getFreePort('127.0.0.1'), env: { FAKE_REC_FULL: '1', FAKE_REC_TEXT: 'on the processor' } });
+  assert.equal((await clip()).text, 'on the processor', 'alone it computes on the processor');
+  await register('asr-stream', { port: await getFreePort('127.0.0.1'), env: { FAKE_REC_TEXT: 'quickly' } });
+  await app.mutateConfig(config => { Object.assign(config, { asrProviderId: 'toolbox-asr-shim', asrModel: 'asr-shim-clip' }); });
+  const answer = await clip(); assert.deepEqual([answer.text, answer.providerId, answer.failure], ['quickly', 'toolbox-asr-stream', undefined], JSON.stringify(answer));
+  const told = id => fs.readFileSync(ledger(id), 'utf8').trim().split('\n').map(line => JSON.parse(line)).map(row => [row.url, row.noRoom, row.marker]);
+  assert.deepEqual(told('asr-shim'), [['/v1/audio/transcriptions', 'processor', true], ['/v1/audio/transcriptions', 'refuse', true]]);
+  assert.deepEqual(told('asr-stream'), [['/v1/audio/transcriptions', undefined, true]]);
+  // The second one says that it may pass a recording on. The user did not choose it, so it is not asked, and the first one computes.
+  await register('asr-stream', { port: await getFreePort('127.0.0.1'), sendsOut: true, env: { FAKE_REC_TEXT: 'quickly' } });
+  await app.mutateConfig(config => { Object.assign(config, { asrProviderId: 'toolbox-asr-shim', asrModel: 'asr-shim-clip' }); });
+  assert.equal((await clip()).text, 'on the processor'); assert.equal(told('asr-shim').at(-1)[1], 'processor'); assert.equal(arrived('asr-stream'), 1);
+});

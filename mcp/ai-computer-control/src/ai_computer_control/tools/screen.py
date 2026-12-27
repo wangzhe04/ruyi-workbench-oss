@@ -1,9 +1,11 @@
 """Screen capture and display information tools."""
 
 import ctypes
+
 import pyautogui
 
 from ai_computer_control.server import mcp
+from ai_computer_control.utils import screens
 from ai_computer_control.utils.image import capture_fields, encode_with_budget, grab_screen
 
 
@@ -14,7 +16,7 @@ def screenshot(
     max_width: int = 1280,
     format: str = "png",
     quality: int = 80,
-    monitor: str | None = None,
+    monitor: str | int | None = None,
 ) -> dict:
     """Take a screenshot of the primary screen, a region, a monitor, or a specific window.
 
@@ -24,16 +26,18 @@ def screenshot(
     Args:
         region: Optional "x,y,width,height" (e.g. "100,200,800,600"); may lie on any monitor.
         window_title: Capture this window (exact title, else a unique substring; ambiguous -> candidates) via PrintWindow, so a covered window works;
-            falls back to a screen crop ('occluded_possible': true) if it renders blank. Minimized -> error with a
+            falls back to a screen crop ('occluded_possible': true) if it renders blank. It stays where it is. Minimized -> error with a
             hint (window_screenshot auto-restores).
         max_width: If >0, downscale to this width; 0 = original. x_screen = origin.x + x_in_image / scale.
         format: 'png' (default) or 'jpeg' (smaller; uses 'quality').
         quality: JPEG quality 1-100 (ignored for PNG).
-        monitor: 'all' (whole virtual desktop) or an index from list_monitors. Default: primary only. Ignored when
-            region or window_title is given.
+        monitor: 'all' (whole virtual desktop) or an index or 'screen' id from list_monitors. Default: primary only; the
+            answer then lists 'other_monitors': look there after you did something there. Ignored when region or
+            window_title is given.
 
     Returns:
-        dict with 'ok', 'image' (base64), 'width', 'height', 'scale', 'format', 'origin' {x,y}; for a window also
+        dict with 'ok', 'image' (base64), 'width', 'height', 'scale', 'format', 'origin' {x,y}, 'arrangement' (a number: pass it
+        with a click; when the monitors have changed since, the click is refused); for a window also
         'matched_title' and 'method'. 'blank': true + 'warning'/'hint' = completely black frame (do not trust it as
         "the screen is empty").
     """
@@ -102,14 +106,12 @@ def get_screen_info() -> dict:
     """Get information about screen resolution, DPI, and multi-monitor setup.
 
     Returns:
-        dict with 'ok', 'primary' (width, height, dpi) and 'monitors' list.
+        dict with 'ok', 'primary' (width, height, dpi), 'virtual' (the box around all) and 'monitors' [{index, screen, x, y, width,
+        height, is_primary, dpi, scale, rotation, work}]: 'index' stays with a monitor while this server runs, 'screen' names the
+        device itself. A monitor left of or above the primary has negative x or y.
     """
     try:
         user32 = ctypes.windll.user32
-        # DPI awareness is process-wide and first-setter-wins; pyautogui (imported earlier) usually
-        # sets it first, so this call is a best-effort no-op for standalone use. Query get_dpi_info()
-        # for the TRUE current awareness.
-        user32.SetProcessDPIAware()
 
         primary_width = user32.GetSystemMetrics(0)
         primary_height = user32.GetSystemMetrics(1)
@@ -131,36 +133,12 @@ def get_screen_info() -> dict:
         if scale is None:
             scale = round(dpi / 96.0, 3)
 
-        # Multi-monitor info
-        monitors = []
-        try:
-            import win32api
-            for i, monitor in enumerate(win32api.EnumDisplayMonitors()):
-                info = win32api.GetMonitorInfo(monitor[0])
-                rect = info["Monitor"]
-                monitors.append({
-                    "index": i,
-                    "x": rect[0],
-                    "y": rect[1],
-                    "width": rect[2] - rect[0],
-                    "height": rect[3] - rect[1],
-                    "is_primary": info["Flags"] == 1,
-                })
-        except Exception:
-            monitors.append({
-                "index": 0,
-                "x": 0,
-                "y": 0,
-                "width": primary_width,
-                "height": primary_height,
-                "is_primary": True,
-            })
+        # Multi-monitor info. One picture of all facts, so that the numbers fit together.
+        here = screens.now()
+        monitors = here.rows() or [{"index": 0, "x": 0, "y": 0, "width": primary_width, "height": primary_height, "is_primary": True}]
 
-        # Virtual desktop bounds (all monitors combined) — the coordinate space clicks live in.
-        virtual = {
-            "x": user32.GetSystemMetrics(76), "y": user32.GetSystemMetrics(77),
-            "width": user32.GetSystemMetrics(78), "height": user32.GetSystemMetrics(79),
-        }
+        # Virtual desktop bounds (all monitors combined) — the coordinate space clicks live in. It can hold corners that no monitor shows.
+        x, y, width, height = here.box or (0, 0, primary_width, primary_height)
 
         return {
             "ok": True,
@@ -170,11 +148,17 @@ def get_screen_info() -> dict:
                 "dpi": dpi,
                 "scale": scale,
             },
-            "virtual": virtual,
+            "virtual": {"x": x, "y": y, "width": width, "height": height},
             "monitors": monitors,
         }
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
+
+
+def _not_searched() -> dict:
+    """Template matching looks at the main screen only: a miss names the others."""
+    here = screens.now()
+    return screens.beside(here.main, here)
 
 
 @mcp.tool()
@@ -193,7 +177,8 @@ def find_on_screen(
         confidence: Matching confidence threshold (0.0-1.0, default 0.8).
 
     Returns:
-        dict with 'ok', 'found' bool, and if found: 'x', 'y', 'width', 'height' of the match center.
+        dict with 'ok', 'found' bool, and if found: 'x', 'y', 'width', 'height' of the match center. Only the primary monitor is
+        searched; find_template(region=) searches another one.
     """
     exact_note: dict = {}
     try:
@@ -222,8 +207,8 @@ def find_on_screen(
                     "height": location.height,
                 },
             }
-        return {"ok": True, "found": False, **exact_note}
+        return {"ok": True, "found": False, **exact_note, **_not_searched()}
     except pyautogui.ImageNotFoundException:
-        return {"ok": True, "found": False, **exact_note}
+        return {"ok": True, "found": False, **exact_note, **_not_searched()}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}

@@ -13,7 +13,7 @@ const f = require('./lib/privacy-test-fixture').fixture();
 app.PrivacyCore.configHooks.sealLocal = f.vault.sealLocal; app.PrivacyCore.configHooks.openLocal = f.vault.openLocal;
 const state = app.__eval(`(() => {
   const state = { executions: [] };
-  detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};
+  detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {};
   const executeTool = toolCall;
   toolCall = async function(name, args, context) { state.executions.push({ name, args: structuredClone(args) }); return executeTool(name, args, context); };
   return state;

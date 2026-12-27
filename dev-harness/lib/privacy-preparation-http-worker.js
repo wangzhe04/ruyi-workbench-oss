@@ -27,10 +27,10 @@ const probe = app.__eval(`(() => {
     catch (error) { probe.transportErrors.push({ kind, code: error.code || '', name: error.name, message: error.message }); throw error; }
   };
   toolCall = async function(name, args, context) { probe.tools.push({ name, args: structuredClone(args) }); return execute(name, args, context); };
-  detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};
+  detectClaudePath = () => ''; maybeWriteThreadBrief = async () => {};
   // Optional background probes are outside this privacy/cancellation test.
   ensureDesktopMcpWarm = async () => {}; generateMcpConfig = async () => '';
-  syncMcpServersToClaude = async () => {}; syncAgentCliMcpManifests = async () => {};
+  syncMcpServersToClaude = async () => {};
   return probe;
 })()`);
 probe.observer = observer;

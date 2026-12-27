@@ -11,7 +11,7 @@ const t = require(path.join(repo, 'dev-harness/lib/harness')).createRunner('SCHE
 const names = ['sendError', 'readConfig', 'writeConfig', 'workDataKeys', 'paths', 'normalizeSchedulerTask', 'schedulerRuntime', 'schedulerTasksPath', 'schedulerFiresPath',
   'schedulerLoad', 'schedulerSaveTasks', 'schedulerReadTasksFile', 'schedulerRecover', 'schedulerTick', 'schedulerAppendFire', 'schedulerFireOnce', 'stopScheduler',
   'schedulerReadFireRows', 'schedulerReadFiresText', 'schedulerFireJournal', 'WorkDataJournals', 'atomicWriteJson',
-  'handleSchedulerApiRoutes', 'pretenderIndexRuntime', 'stewardImplScheduleList', 'stewardImplSchedulePause', 'stewardImplScheduleDelete', 'schedulerCommitmentsSince'];
+  'handleSchedulerApiRoutes', 'pretenderIndexRuntime', 'stewardImplScheduleList', 'stewardImplSchedulePause', 'stewardImplScheduleDelete', 'schedulerNotRun'];
 const runtimes = [], servers = [];
 const load = () => { const api = loadServerInternals(names); runtimes.push(api); return api; };
 const privateError = error => String(error?.code || '').startsWith('work_data');
@@ -70,7 +70,7 @@ async function serve(api) {
     await assert.rejects(() => cold.stewardImplScheduleList({}, {}, { schedulerEnabledV1: true }), privateError);
     await assert.rejects(() => cold.stewardImplSchedulePause({ id: task.id }, {}, { schedulerEnabledV1: true }), privateError);
     await assert.rejects(() => cold.stewardImplScheduleDelete({ id: task.id }, {}, { schedulerEnabledV1: true }), privateError);
-    await assert.rejects(() => cold.schedulerCommitmentsSince(0), privateError);
+    await assert.rejects(() => cold.schedulerNotRun(0, Date.now()), privateError);
     cold.schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: Date.now() }); await cold.schedulerTick(); assert.equal(cold.schedulerRuntime.lateQueue.length, 1);
     await assert.rejects(() => cold.schedulerRecover([]), privateError); await assert.rejects(() => cold.schedulerFireOnce(task, 'manual', Date.now()), privateError);
     assert.equal(JSON.stringify(cold.schedulerRuntime.tasks), beforeMemory); assert.equal(cold.schedulerRuntime.tasks[0], task);
@@ -114,7 +114,7 @@ async function serve(api) {
   try {
     await assert.rejects(() => fireCold.schedulerReadFireRows(), privateError);
     await assert.rejects(() => fireCold.schedulerAppendFire({ phase: 'running' }), privateError);
-    await assert.rejects(() => fireCold.schedulerCommitmentsSince(0), privateError);
+    await assert.rejects(() => fireCold.schedulerNotRun(0, Date.now()), privateError);
     const refused = await fireCall('GET', '/api/scheduler/tasks/' + task.id + '/runs'); assert.equal(refused.status, 500); assert.equal(refused.body.error.code, 'work_data_key.absent');
     assert.deepEqual(fs.readFileSync(fireFile), fireBytes); assert.deepEqual(fs.readFileSync(file), taskBytes);
   } finally { fs.renameSync(keyFile + '.missing', keyFile); }

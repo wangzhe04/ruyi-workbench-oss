@@ -2,6 +2,8 @@ Object.assign(ThreadWorkspace, createThreadWorkspace({
   io: fs, pathsApi: path, canonicalKey: samePathKey, withinRoot: pathWithinRoot, displayPath: workspaceChangeDisplayPath,
   fileTracker: createAgentWorkspaceChanges, rowHash: rows => crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
   disclose: PrivacyGateway.prepareMultiSourceDisclosure,
+  secondFolder: head => SecondFolder.root(head, lastGoodConfig),
+  newsOn: async () => (await readConfig({ cliPaths: 'provisional' })).folderNewsV1 !== false,   // a turn just after the start does not wait for the search for programs
 }));
 
 let workDataCliHelperHeld = false;
@@ -86,12 +88,14 @@ async function withSelectedWorkDataRoot(work) {
   }
 }
 async function startWorkbenchServe(argv) {
+  let looked; stewardSeen.firstLook = new Promise(resolve => { looked = resolve; });   // a page can ask before the inbox has been looked at: 13i1 stewardSeenReady
   const served = await startServer(argv);
   if (served?.stopped) { await DesktopLifetimeHooks.serving?.(); return served; }   // 13bs: only a page is shown, nothing else is started
   // 第116波116b(27号文§11.3): 服务就绪(已 listen、runtime.json 已落)之后才起管家收件箱轮询。
   // stewardEnabledV1 !== true 时 startStewardInbox 立即返回,不建目录、不起 interval、零写入。
   // 失败绝不阻断已经开起来的服务(管家是旁路,不是主链路)。
   await startStewardInbox(await readConfig()).catch(() => {});
+  looked(); stewardSeen.firstLook = null;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.serving)await DesktopLifetimeHooks.serving();
   return served;
 }
@@ -221,6 +225,9 @@ module.exports = {
   // 瞬时错误重试骨架 —— unit/transient-retry.test.js 钉判据、次数、退避序列与「首字节后不重试」。
   providerBaseWithV1, providerResponsesBase, providerApiBase, providerCompletionUrl, providerRequestHeaders, providerRawCompletion, providerFixCompletion,
   providerCallIsTransient, abortableDelay, withTransientRetry, openAiStreamOnce,
+  // 3.4(方案 167 接1):一家服务怎么连(01w)、请求不跟着转到别处与报错回体的清洗(04h)、存盘前的两道检查(05)—— 一个键收口,
+  // unit/provider-connection.test.js 与 unit/provider-request-differential.test.js 直调。
+  providerConnectionTestHooks: { ProviderConnection, ProviderConnectionCheck, providerServiceUrl, providerFetch, providerModelPostOnce, providerScrubSecrets, providersAsGiven, providerConnectionRefusal, maskedSecretConflictMessage, speechService, PrivacyGateway, ProviderCheck, ProviderCheckHooks },
   // 58 号批 1:服务商线协议登记表(04i)—— unit/provider-wire-protocols.test.js 钉成员齐全、归一口径与各成员金样。
   PROVIDER_WIRE_PROTOCOLS, normalizeProviderApiStyle, providerWireProtocol,
   // 131b(52 号文):句尾改错的三个纯函数 — exposed for unit(提示词加固形状／出参合理性／端点解析的失败码)。
@@ -329,26 +336,7 @@ module.exports = {
   singleAgentShorthandNode,
   legacySpawnToOrchestrateArgs,
   waitForAgentRunResults,
-  parseKimiWireCompaction,
-  parseKimiWireAgentEvents,
-  isKimiAcpPlanFilePath,
-  resolveKimiAcpPlanFilePath,
-  kimiAcpSessionRestoreMethods,
-  kimiAcpUnknownSessionError,
-  kimiAcpModeOptionFromActivated,
-  kimiAcpFreshActualForOperation,
-  kimiAcpInferConcreteToolInput,
-  consumeKimiAcpApproval,
-  kimiAcpSuccessfulEnterPlanMode,
-  kimiAcpNativeShellQuote,
-  kimiAcpNativeBashWrapperTexts,
-  kimiAcpNativeBashWrapperCandidate,
-  kimiAcpPermissionToolCall,
-  prepareKimiAcpSpawn,
   createTurnSegmentBuilder,
-  watchKimiWire,
-  kimiSessionStatus,
-  runKimiCompact,
   // 20-T1/20-C1/20-F1 runtime optimization pure primitives. Exported for offline replay/e2e; the master
   // shadow switch only measures candidates, while production behavior remains behind strict active flags.
   searchToolCatalog,
@@ -409,10 +397,8 @@ module.exports = {
   readConfig,
   mutateConfig,
   AGENT_CLI_TYPES,
-  normalizeAgentCliType, syncAgentCliMcpManifests, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
-  probeAgentCliLauncher,
+  normalizeAgentCliType, // 架构还债批 4:CLI 类型归一与 MCP 清单同步 —— exposed for unit/agent-cli-registry.test.js
   prepareAgentCliSpawn,
-  syncMcpServersToKimi,
   parseAgentCliEvent,
   AGENT_CLI_ADAPTERS, agentCliAdapter, // 架构还债批 3 A:CLI 适配器 —— exposed for unit/agent-cli-adapters.test.js(方法集同构 + 金样)
   providerReasoningEffort,
@@ -901,9 +887,6 @@ module.exports = {
   //   「HTTP 新建 / PATCH 写不进 workdir、PATCH 保住服务端那一份」(workdir 只在管家开着且真触发过之后才有,
   //   而那件是进程内夹具;鉴权表是另一件事,由 scheduler-api.e2e.js 经真服务钉着)。
   handleSchedulerApiRoutes,
-  // 第 123 波 M2 §3.5:管家面的两个观测口 —— 定时任务回调/承诺读口的延迟绑定命名空间,
-  //   与「回来摘要」那一支(七类事件 + 承诺三项) exposed for scheduler-steward.e2e.js 的直测。
-  stewardVisitDigest,
   // 性能批(GET /api/missions 聚合装配 + GET /api/agent-runs?view=digest 摘要缓存):unit/poll-path-caches.test.js 直调
   //   两个装配/列举函数、用 saveAgentRun 验「进程内写即作废」,并读确定性计数器(perfCounters)断言「没重算 / 没重读」。
   buildMissionAggregateRows,

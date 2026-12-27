@@ -3,7 +3,7 @@
 ## 目标机器要求
 
 - Windows 10/11 或 Windows Server。
-- 有一个可用的模型：支持 Chat Completions、Responses API 或 Anthropic Messages 的 provider 端点（如内网 vLLM、本机 Ollama / LM Studio，具体协议按端点能力配置），或本机已装好的 Claude Code / Kimi Code 命令行（也可以装好后再在设置里指定 CLI 路径）。
+- 有一个可用的模型：支持 Chat Completions、Responses API 或 Anthropic Messages 的 provider 端点（如内网 vLLM、本机 Ollama / LM Studio，具体协议按端点能力配置），或本机已装好的 Claude Code 命令行（也可以装好后再在设置里指定 CLI 路径）。
 - 不要求公网。
 - 不要求 npm install；发布压缩包固定携带 Node 运行时，`Ruyi.exe` 为可选构建产物。
 

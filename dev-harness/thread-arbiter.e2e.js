@@ -297,7 +297,7 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       const w = queueOf(s.frames, b);
       ok(w && w.wait && w.wait.reason === 'lock', `③ 第二条的等待原因是 lock(实测 ${w && w.wait ? w.wait.reason : '未观察到'})`);
       ok(w && w.wait.blockedBy && w.wait.blockedBy.sessionId === a, '③ blockedBy 指向占着这个文件夹的第一条');
-      ok(w && w.wait.label.includes('等锁') && w.wait.label.includes('lock-A'), '③ 人话里写清楚被哪条线程占着');
+      ok(w && w.wait.label.includes('等文件夹') && w.wait.label.includes('lock-A'), '③ 人话里写清楚被哪条线程占着');
       ok(s.frames.every(f => f.running.length <= 1), '③ 两条【从不】同时在跑(写互斥真的生效)');
       const waitEvt = rb.events.find(e => e.type === 'agent_resource' && e.state === 'waiting');
       ok(waitEvt && Array.isArray(waitEvt.resources) && String(waitEvt.resources[0]).startsWith('cwd-write:'),

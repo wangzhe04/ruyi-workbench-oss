@@ -545,7 +545,7 @@ async function captureRgArgs(ws, args, platform) {
     if (Array.isArray(a) && a.includes('--json')) {
       captured = a.slice();
       const child = new EventEmitter();
-      child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+      child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); for (const one of [child.stdout, child.stderr]) one.setEncoding = () => one;
       child.kill = () => {};
       setImmediate(() => child.emit('close', 1));
       return child;

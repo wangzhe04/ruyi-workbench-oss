@@ -135,18 +135,20 @@ test('conversations in one folder: each has what its own command made, and an ol
   assert.deepEqual([list(first), list(second)], [[['a.xlsx', 'create', false], ['plan.md', 'modify', false]], [['b.md', 'create', true], ['b.xlsx', 'create', false]]]);
 });
 
-test('a background command and a connector count when nobody else works in the folder; otherwise nothing is claimed', async () => {
-  const run = (id, cwd, alone) => turn(id, cwd, async ({ end, session, config }) => {
+test('a background command and a connector count when nobody else has written in the folder; otherwise nothing is claimed', async () => {
+  const run = (id, cwd, meanwhile) => turn(id, cwd, async ({ end, session, config }) => {
+    await meanwhile?.();
     const later = await optional('watchTurnFiles')?.(id, 1, cwd, { holdsFolder: true, background: true });
     await later?.(); fs.writeFileSync(path.join(cwd, 'late.pdf'), '1');
     const checkpoint = await I.journalBridgedWrite('office__report_export', { format: 'pptx' }, session, config, { sessionId: id, turnSeq: 1 });
     fs.writeFileSync(path.join(cwd, 'deck.pptx'), '1'); await checkpoint?.complete({ ok: true }); checkpoint?.release();
     return end();
   });
-  const cwd = folder('late');
-  assert.deepEqual(list(await run('sess_late', cwd)), [['deck.pptx', 'create', false], ['late.pdf', 'create', false]]);
+  const cwd = folder('late'), found = [['deck.pptx', 'create', false], ['late.pdf', 'create', false]];
+  assert.deepEqual(list(await run('sess_late', cwd)), found);
+  const beside = folder('reads'); assert.deepEqual(list(await turn('sess_reads_only', beside, async other => { await other.call('file_list', {}); return run('sess_beside', beside); })), found, 'one that only reads is not in the way');
   const both = folder('busy');
-  assert.deepEqual(list(await turn('sess_other', both, () => run('sess_busy', both))), []);
+  assert.deepEqual(list(await turn('sess_other', both, other => run('sess_busy', both, () => other.node("fs.writeFileSync('of-the-other.pdf','1')")))), []);
 });
 
 test('text files keep their former content when the turn began with a baseline', async () => {

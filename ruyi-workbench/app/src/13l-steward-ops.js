@@ -193,7 +193,7 @@ async function stewardImplUsage(args) {
     const rowDay = dayKeyOf(row.tsMs);
     if (day && rowDay !== day) return;
     stewardAddUsageRow(total, row);
-    if (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check')) stewardAddUsageRow(steward, row);
+    if (stewardOwnUsage(row)) stewardAddUsageRow(steward, row);
     const sid = String(row.sessionId || '');
     if (!bySession.has(sid)) bySession.set(sid, stewardEmptyUsageBucket());
     stewardAddUsageRow(bySession.get(sid), row);
@@ -481,6 +481,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (current.choose === 'model') return stewardFail('choose_by_option', '这条对话在等用户选一个模型,不是一道能回答的题。请用户在那条对话的输入框上方自己选,不要替他选,也不要替他收掉。', { missionId, interventionId, type });
   if (!refusing && questions.some(q => q?.from)) return stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填。请用户去那条线程里答,不要替他答。', { missionId, interventionId, type });
   if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
   const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;
@@ -552,7 +553,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     expectedVersion,
     idempotencyKey: makeId('stew'),
     source: 'steward',
-    decidedBy: 'steward',
+    decidedBy: 'steward', who: byHand ? 'you:steward' : 'steward',
     contractRequest: !ownAnswer,   // 管家自己的主意要在答案里写明是谁的主意,那份正文是这里拼的,不走外部请求的字段契约
   });
   const body = (result && result.body) || {};
@@ -564,7 +565,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
     : null;
   if (body.ok === true) {
     stewardAppendDecision({
-      tool: 'steward_decide',
+      tool: 'steward_decide', pressed: ctx?.userPressed,
       args: { type, action, toolName, tier, interventionId, expectedVersion, ...(rawPayload.feedback ? { feedback: sessionTextPrefix(String(rawPayload.feedback), 400) } : {}) },
       targetSessionId: missionId,
       permissionMode,
@@ -631,8 +632,8 @@ const STEWARD_SHOWN_CHARS = 600;
 function stewardPendingShown(iv) {
   if (!iv || String(iv.type || '') !== 'permission') return [];
   const input = iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : {}, target = unwrapToolInvokeCall({ name: String(iv.toolName || ''), input });
-  if (input.valuesUnknown === true) return null;   // Kimi named no values: a sentence is not everything (05b kimiAcpCardInput)
-  const body = target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input, rows = [];
+  const sent = pendingPermissions.get(String(iv.id))?.job?.sent;   // a step of a plan names only its number: what goes out is what counts (04k describe)
+  const body = sent || (target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input), rows = [];
   for (const [name, raw] of Object.entries(body)) {
     if (raw == null || raw === '') continue;
     let value = '';
@@ -761,7 +762,7 @@ async function stewardImplRunAction(args, ctx, config) {
   // 给节点的那句话也是递进线程的文字:读过外部内容的回合,标记先落到这条线程上。
   if (action === 'steer_node' && activeAgentRuns.has(runId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
   const cmd = await agentRunActionCommand({
-    sessionId, runId, action,
+    sessionId, runId, action, by: ctx?.userPressed === true ? 'you:steward' : 'steward',
     nodeId: args.nodeId,
     ...(automaticRetry ? { retry, allowPrompt: false } : {}),
     text: args.message == null ? '' : String(args.message),
@@ -771,13 +772,13 @@ async function stewardImplRunAction(args, ctx, config) {
   if (automaticRetry && ['confirmation_required', 'retry_unavailable'].includes(body.reason)) {
     return stewardFail('propose_required', body.error, { reason: body.reason, sessionId, runId, action, nodeId: args.nodeId });
   }
-  if (body.ok !== true) return stewardFail('run_action_failed', String(body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
+  if (body.ok !== true) return stewardFail('run_action_failed', String(body.error?.message || body.error || 'agent run action failed'), { sessionId, runId, action, status: cmd.status });
   // pause/stop 可由 resume 撤销;推进类动作没有对称撤销原语,如实标注不可撤销。
   const undoRef = action === 'pause' || action === 'stop'
     ? { kind: 'run_action', sessionId, runId, action: 'resume' }
     : { kind: 'none', note: '不可撤销' };
   stewardAppendDecision({
-    tool: 'steward_run_action',
+    tool: 'steward_run_action', pressed: ctx?.userPressed,
     args: { action, runId, nodeId: String(args.nodeId || '') },
     targetSessionId: sessionId,
     permissionMode,
@@ -985,7 +986,7 @@ async function stewardImplMemoryWrite(args, ctx, config) {
       if (revived) { existing.state = 'active'; existing.kind = kind; existing.revivedFrom = 'vetoed'; }
       // undo 的落点与面板「恢复」同源:撤销这一次复活 = 把它放回 vetoed。普通合并没有状态变化,仍是 null。
       const undoRef = { kind: 'memory', id: existing.id, prev: revived ? 'vetoed' : null };
-      stewardAppendDecision({ tool: 'steward_memory_write', args: { kind, chars: text.length, merged: true, ...(revived ? { supersedesVetoed: existing.id } : {}) }, targetSessionId: String(sourceRef.sessionId || ''), permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [existing.id] } });
+      stewardAppendDecision({ tool: 'steward_memory_write', pressed: ctx?.userPressed, args: { kind, chars: text.length, merged: true, ...(revived ? { supersedesVetoed: existing.id } : {}) }, targetSessionId: String(sourceRef.sessionId || ''), permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [existing.id] } });
       return { persist: true, result: { ok: true, id: existing.id, merged: true, ...(revived ? { revived: true } : {}), undoRef } };
     }
     const activeCount = store.entries.filter(e => e.state === 'active').length;
@@ -1012,13 +1013,13 @@ async function stewardImplMemoryWrite(args, ctx, config) {
     };
     store.entries.push(entry);
     const undoRef = { kind: 'memory', id: entry.id, prev: null };
-    stewardAppendDecision({ tool: 'steward_memory_write', args: { kind, chars: text.length, merged: false }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [entry.id] } });
+    stewardAppendDecision({ tool: 'steward_memory_write', pressed: ctx?.userPressed, args: { kind, chars: text.length, merged: false }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [entry.id] } });
     return { persist: true, result: { ok: true, id: entry.id, merged: false, undoRef } };
   });
 }
 
 // 16) steward_memory_veto
-async function stewardImplMemoryVeto(args) {
+async function stewardImplMemoryVeto(args, ctx) {
   const id = String(args.id || '');
   if (!id) return stewardFail('invalid_request', 'id is required');
   return stewardMutateMemory(async store => {
@@ -1031,7 +1032,7 @@ async function stewardImplMemoryVeto(args) {
     entry.state = 'vetoed';
     entry.updatedAt = nowIso();
     const undoRef = { kind: 'memory', id, prev };
-    stewardAppendDecision({ tool: 'steward_memory_veto', args: { id }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [id] } });
+    stewardAppendDecision({ tool: 'steward_memory_veto', pressed: ctx?.userPressed, args: { id }, targetSessionId: entry.sourceSessionId, permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [id] } });
     return { persist: true, result: { ok: true, id, state: 'vetoed', undoRef } };
   });
 }
@@ -1207,7 +1208,7 @@ async function stewardImplSkills(args, ctx, config) {
   }
   const offset = stewardClampInt(args.offset, 0, Number.MAX_SAFE_INTEGER, 0);
   const limit = stewardClampInt(args.limit, 1, STEWARD_CATALOG_ROWS, STEWARD_CATALOG_ROWS);
-  const registry = args.kind === 'mcp' ? [] : await loadSkillRegistry(cwd, config);
+  const registry = args.kind === 'mcp' ? [] : await loadSkillRegistry(cwd, config, undefined, false, null, secondFolderOf(head, config));
   const q = stewardSanitizeText(args.q || '').trim().toLowerCase();
   const matches = registry.filter(e => e.kind === 'skill' && (!q || `${e.id} ${e.name} ${e.description}`.toLowerCase().includes(q)));
   const task = stewardSanitizeText(args.task || '').slice(0, 2000).normalize('NFKC').trim().toLowerCase();
@@ -1645,7 +1646,7 @@ async function stewardImplNotify(args, ctx, config) {
   stewardNotifyRecord(now);
   RUYI_EVENTS.emit('steward.notify', { sessionId: sid, kind, text });
   stewardAppendDecision({
-    tool: 'steward_notify', args: { kind, chars: text.length }, targetSessionId: sid,
+    tool: 'steward_notify', pressed: ctx?.userPressed, args: { kind, chars: text.length }, targetSessionId: sid,
     permissionMode: '', mayAct: 'auto', undoRef: { kind: 'none' }, basis: {},
   });
   // 如实说「送出去了」而不是「他看到了」:静默时段与前台判定在前端,这里不知道结果。
@@ -1846,8 +1847,8 @@ async function stewardImplConfigSet(args, ctx, config) {
   // keys/probe/before 三处算完【之后】才塞,免得它被当成一个待写的配置键。
   patch.confirm = true;
   let saved;
-  try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected }); }
-  catch (error) { if (error && error.code === 'config.conflict') return stewardFail('config.conflict', error.message); throw error; }
+  try { saved = await ConfigPatchHooks.applyConfigPatch(patch, { capture: true, expected, by: confirmKeys.length || ctx?.userPressed === true ? 'you:steward' : 'steward' }); }
+  catch (error) { if (error && ['config.conflict', 'model.engine_retired'].includes(error.code)) return stewardFail(error.code, error.message); throw error; }
   const next = saved.config;
   const before = Object.fromEntries(keys.map(key => [key, maskProviders(saved.previous)[key]]));
   const maskedNext = maskProviders(next);
@@ -1859,7 +1860,7 @@ async function stewardImplConfigSet(args, ctx, config) {
   const receipt = stewardSettingsReceipt(keys, saved.previous, next);
   const undoRef = { kind: 'config', before, after: applied, receipt, ...(canUndo ? { action: { tool: 'steward_config_set', args: { patch: before, expected: applied, scope: 'application', undo: true } } } : {}) };
   stewardAppendDecision({
-    tool: 'steward_config_set',
+    tool: 'steward_config_set', pressed: ctx?.userPressed,
     args: { keys, confirmed: confirmKeys.length > 0 },
     targetSessionId: '',
     permissionMode: '',
@@ -1922,7 +1923,7 @@ async function stewardImplSkillToggle(args, ctx, config) {
   if (!result.ok && result.status === 409) return stewardFail('version_conflict', '这条线程在写入期间被撤回过,技能没有改成,请重试');   // 128b
   if (!result.ok) return stewardFail('not_found', String(result.error || 'session not found'));
   stewardAppendDecision({
-    tool: 'steward_skill_toggle',
+    tool: 'steward_skill_toggle', pressed: ctx?.userPressed,
     args: { skills: result.skills.map(s => s.id) },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),

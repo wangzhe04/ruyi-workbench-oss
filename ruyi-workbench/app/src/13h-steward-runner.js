@@ -82,7 +82,7 @@ async function stewardImplThreadPrioritize(args, ctx, config) {
     return { ok: true, sessionId, prioritized: false, reason: String(result.reason || 'not_queued'), wait: null };
   }
   stewardAppendDecision({
-    tool: 'steward_thread_prioritize',
+    tool: 'steward_thread_prioritize', pressed: ctx?.userPressed,
     args: { sessionId },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -124,7 +124,7 @@ async function stewardImplThreadStop(args, ctx, config) {
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session cannot stop its own turn');
   const reason = stewardSanitizeText(args.reason).trim().slice(0, STEWARD_STOP_REASON_MAX);
 
-  const receipt = requestSessionExecutionStop(sessionId, args.expectedExecution, 'steward-stop');
+  const receipt = requestSessionExecutionStop(sessionId, args.expectedExecution, 'steward-stop', ctx?.userPressed === true ? 'you' : 'steward');
   if (!receipt.ok) return stewardFail(receipt.error, receipt.error + ': read thread_status before stopping', { sessionId });
   const { stopped, queuedStopped, alreadyRequested } = receipt;
   if (!stopped && !queuedStopped) return stewardFail('not_running', '这条线程现在没有在跑,不用停', { sessionId });
@@ -133,7 +133,7 @@ async function stewardImplThreadStop(args, ctx, config) {
   // undoRef 诚实标 none,并把用户真正该走的那条路写进 note。
   const undoRef = { kind: 'none', note: '停下的回合不能原样续上;要继续用「接着办」' };
   if (!alreadyRequested) stewardAppendDecision({
-    tool: 'steward_thread_stop',
+    tool: 'steward_thread_stop', pressed: ctx?.userPressed,
     args: { stopped, queuedStopped, ...(reason ? { reason } : {}) },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
@@ -191,6 +191,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     await StewardHooks.handleDeliveryApiRoutes(req, res, pathname);
     if (res.writableEnded) return;
   }
+  await StewardHooks.handleAgreementRoutes(req, res, pathname);   // 170-6:说好的事(13o1)
+  if (res.writableEnded) return;
   // 116h(27 号文 §3.1 116h 行 / §8.10 多线程看板):线程间仲裁的只读状态与插队。
   // 状态是纯内存读模型(running/queue/hour/day),不写盘;prioritize 只动队列顺序,不打断在跑的回合。
   if (req.method === 'GET' && pathname === '/api/steward/arbiter') {
@@ -200,6 +202,17 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     return send(res, json({ ok: true, ...await stewardArbiterState(config) }));
+  }
+
+  if (req.method === 'POST' && pathname === '/api/steward/arbiter/together') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const sid = safeSessionId((await readJsonBody(req)).sessionId);
+    return send(res, sid ? json(stewardArbiterWorkTogether(sid)) : apiSessionIdInvalid());
+  }
+
+  if (req.method === 'POST' && pathname === '/api/steward/arbiter/elsewhere') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    return ThreadHooks.elsewhere(req, res);
   }
 
   if (req.method === 'POST' && pathname === '/api/steward/arbiter/prioritize') {
@@ -218,7 +231,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('invalid_session', {}, 'invalid sessionId', 400));
     }
     await stewardPreflightDecision();
-    const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config }, config);
+    const result = await stewardImplThreadPrioritize({ sessionId: body.sessionId }, { config, userPressed: 'page' }, config);
     // 116g 硬教训:域层的 {ok:false,error} 直接送进 json() 会被 normalizeApiErrorPayload 归一成
     // api.request_failed,稳定信封必须在【路由层】转成 apiFailure。
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));
@@ -232,11 +245,12 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
-  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话。只读,管家关着也能看。
+  // 以前的对话:不带 id 是列表(before 接着往前翻),带 id 是那一段说过的话;upTo 是【当前】这段对话里那一刻之前的一段(170-7「看更早的」)。只读,管家关着也能看。
   if (req.method === 'GET' && pathname === '/api/steward/talks') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const query = new URL(req.url, 'http://x').searchParams;
-    const result = query.get('id') ? await stewardTalkOpen(query.get('id')) : await stewardTalksList(query.get('before') || '');
+    const result = query.get('id') ? await stewardTalkOpen(query.get('id'))
+      : query.get('upTo') ? await stewardEarlierTalk(query.get('upTo')) : await stewardTalksList(query.get('before') || '');
     if (!result.ok) return send(res, apiFailure(result.error, {}, result.message, 404));
     return send(res, json(result, 200, { 'cache-control': 'no-store' }));
   }
@@ -248,7 +262,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
-    const result = await stewardVisit({ force: body && body.force === true });
+    const result = await stewardVisit({ force: body && body.force === true, seen: body && body.seen === true, startedAt: String((body && body.startedAt) || ''), here: !(body && body.here === false) });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
     return send(res, json(result));
   }
@@ -260,6 +274,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
       return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
     }
     const body = await readJsonBody(req).catch(() => ({}));
+    if (!(body && body.checkAttempt === true)) await stewardPersonActs(config);   // 170-7:按了按钮、给线程打了一句话,也是你在这里;核对回执是页面自己做的,不算
     // 62 号第三轮 P1：同一次递话重试带同一个 attemptId；checkAttempt 只读回执，不触发执行。
     const result = await stewardRunAct(body && body.act, config, { attemptId: body && body.attemptId, check: Boolean(body && body.checkAttempt === true), window: body && body.attemptWindow });
     if (result && result.ok === false) return send(res, apiFailure(result.error, {}, result.message || result.error, 400));
@@ -280,36 +295,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     const attachments = stewardSanitizeAttachments(body && body.attachments);
     // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
     const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
-    // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
-    // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
-    let deltaBuffer = []; let flushTimer = null;
-    const flushDeltas = () => {
-      if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
-      if (!deltaBuffer.length) return;
-      const merged = [];
-      for (const d of deltaBuffer) {
-        const last = merged[merged.length - 1];
-        if (last && last.type === d.type) last.text = (last.text || '') + (d.text || '');
-        else merged.push({ ...d });
-      }
-      deltaBuffer = [];
-      // 流已收尾(res.end 之后)的迟到事件直接丢:write-after-end 的 ERR_STREAM_WRITE_AFTER_END 是【异步】
-      // 'error' 事件,try/catch 接不住,没有监听者就是 uncaughtException → 整个服务退出。
-      if (res.writableEnded || res.destroyed) return;
-      for (const evt of merged) {
-        try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-      }
-    };
-    const writeEvent = evt => {
-      if (evt && (evt.type === 'assistant_delta' || evt.type === 'thinking_delta')) {
-        deltaBuffer.push(evt);
-        if (!flushTimer) flushTimer = setTimeout(flushDeltas, 50);
-        return;
-      }
-      flushDeltas();
-      if (res.writableEnded || res.destroyed) return;   // 迟到事件(见 flushDeltas)
-      try { res.write(`${JSON.stringify({ ...evt, ts: nowIso() })}\n`); } catch { /* client gone */ }
-    };
+    // The same writer as /api/chat/stream (10): the page gets the same stream from both talks.
+    const { writeEvent, flushDeltas } = createTurnEventWriter(res, () => STEWARD_SESSION_ID);
     const display = PrivacyGateway.createDisplayStream(STEWARD_SESSION_ID, writeEvent);
     let displayPending = Promise.resolve();
     const writeDisplayEvent = evt => {
@@ -367,16 +354,19 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
 
 // GET /api/steward/state 的运行器半边(13g 把它并进收件箱状态里一起下发)。
 async function stewardRunnerState(config) {
-  const now = Date.now();
+  const now = Date.now(), spent = await StewardHooks.spent().then(all => all.today).catch(() => null);   // 170-9:页面上常驻的那一行「管家今天花了」
+  const [currency = '', day = 0] = Object.entries((spent && spent.money) || {}).sort((a, b) => b[1] - a[1])[0] || [];
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: await stewardDayCost().then(today => ({ day: today.cost, currency: today.currency })).catch(() => ({ day: 0, currency: '' })),
+    cost: { day, currency },
+    spent,
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
     stopped: stewardRunnerRuntime.stopped,
     inflight: stewardRunnerRuntime.inflight ? stewardRunnerRuntime.inflight.kind : '',
     queued: stewardRunnerRuntime.queue.length,
+    retry: stewardRetryState(),
     noProgress: stewardRunnerRuntime.noProgress,
     // 116h:线程仲裁器的快照并进同一条状态路由 —— 看板顶部的「同时最多 N 条」与每行的等待原因
     // 读的是同一份事实,不必再多请求一次(独立的 GET /api/steward/arbiter 仍在,供只关心仲裁的调用方)。
@@ -391,6 +381,7 @@ Object.assign(StewardHooks, {
   buildSystemPrompt: buildStewardSystemPrompt,
   contextBudget: stewardContextBudget,
   visitNotesPrompt: stewardVisitNotesPrompt,
+  shortenNotices: stewardShortenNotices,   // 170-8:10 蒸发旧工具结果时,管家的旧通知一起缩短
   onInboxBatch: stewardOnInboxBatch,
   runnerState: stewardRunnerState,
   handleRunnerApiRoutes: handleStewardRunnerApiRoutes,
@@ -409,7 +400,7 @@ Object.assign(StewardHooks, {
   // 121-K5:用户在界面上手按的停止也记一行决策日志(33 号文 §0 的不对称)。挂法与上一行同款,
   // 消费者只有 13 的 POST /api/stop —— 它拼在 13h 之前,经 06i 的命名空间调,零新增前向边。
   appendUserStop: stewardAppendUserStop,
-  arbiterRefresh: stewardArbiterRefresh,
+  arbiterRefresh: () => { stewardRetrySoon(); return stewardArbiterRefresh(); },   // 170-4:改过设置(换模型、补密钥)就不必等到下一次尝试的时刻
   // 116h 的第 21 个管家工具:实现住本文件(要直接调仲裁器原语),门控壳仍是 13g 的 stewardToolHandler。
   threadPrioritize: stewardToolHandler('steward_thread_prioritize', stewardImplThreadPrioritize),
   // 117m-A4 的第 27 个管家工具:线程级停止。住本文件的理由与 threadPrioritize 同款(要直接调仲裁器
@@ -437,11 +428,7 @@ Object.assign(StewardHooks, {
   // 补法放在 13g 的 stewardToolHandler 一处(42 个工具的唯一咽喉),它经本口取真值;
   // inflight 在回合本体开跑【前】同步认领、收尾时清空,所以工具循环期间它就是当前回合的那一个。
   currentTurnTrigger: () => (stewardRunnerRuntime.inflight ? String(stewardRunnerRuntime.inflight.kind || '') : ''),
-  recoverWatchedThreads: async config => {
-    const rows = await stewardRecoveryEvents(config);
-    stewardOnInboxBatch(rows);
-    return rows.length;
-  },
+  recoverWatchedThreads: stewardCatchUpAfterStart,   // 170-3:没做完的线程 + 上次收到了却没处理的事
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
     const due = entry && entry.kind === 'inbox' && (entry.events || []).find(evt => evt?.payload?.notice === 'dispatch');   // 13t:这一回合是来安排哪条到点的定时任务
@@ -462,7 +449,7 @@ function stewardSanitizeAttachments(raw) {
     const rec = { id, name, path: String(a.path || '').slice(0, 1200), size: Math.max(0, Number(a.size) || 0) };
     if (typeof a.protectedImage?.reference === 'string') rec.protectedImage = { reference: a.protectedImage.reference };
     if (a.kind === 'audio') rec.kind = 'audio';
-    out.push(Object.assign(rec, attachmentWords(a, 4000)));   // 录音和图片里的字也带上:修前管家只看见一个文件名
+    out.push(Object.assign(rec, attachmentWords(a, 4000), pictureWords(a, 4000)));   // 录音和图片里的字也带上,图里的字是谁读的也带上
   }
   return out;
 }

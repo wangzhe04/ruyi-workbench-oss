@@ -34,7 +34,7 @@ async function probe({ source = 'thread_relay', background = false, delegation =
   // This text-only provider slice shares its real module registration cell in the same VM.
   // runAgentWorkflow 新建运行时调同文件的 deriveRunTitleFromText 定标题：一并取真函数进同一 VM（基线源码没有它时 functionBlock 回空串）。
   vm.runInNewContext(constBlock(read('00-boot.js'), 'AGENT_LIMITS') + '\n' + constBlock(read('08-agent-runs.js'), 'AGENT_INSTRUCTION_MAX') + '\n' + functionBlock(read('09-workflow.js'), 'deriveRunTitleFromText') + '\n' + functionBlock(read('09-workflow.js'), 'runAgentWorkflow') + '\n'
-    + constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n' + functionBlock(read('04h-provider-http.js'), 'providerModelPostOnce')
+    + constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n' + require('./lib/provider-send-source').sendSource()
     + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",agentRoles=[],isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
     + sliceBlock(read('09-workflow.js'), '  let subagentTotal =', ';', {inclusive:true}) + '\nconst backgroundAgentRunIds=new Set();' + launch
     + '\nreturn launchOrchestrateFromTurn;}\nSessionExecutionHooks.nestedLaunch=nestedLaunch;SessionExecutionHooks.nestedPost=providerModelPostOnce;', box);

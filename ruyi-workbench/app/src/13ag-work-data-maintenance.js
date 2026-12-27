@@ -129,7 +129,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     const scalar = [configMutateChain, configWriteChain, usageLedgerChain, engineTranscriptLedgerChain,
       sessionIndexChain, memoryUsageWriteChain, agentInstructionChain, toolboxReconcileChain,
       stewardDecisionChain, stewardMemoryChain, stewardAppendChain, schedulerTasksChain, schedulerFiresChain, migrationChain, pretenderIndexRuntime.writeChain];
-    const maps = [kimiMcpSyncChains, sessionWriteChains, sessionNotesWriteChains, sessionScratchpadChains,
+    const maps = [connectorFileChains, sessionWriteChains, sessionNotesWriteChains, sessionScratchpadChains,
       interventionWriteChains, missionChangeWriteChains, sessionMetaDeferChains, sessionMutateChains,
       journalWriteChains, journalRevertChains, missionContainerChains, voiceLexiconChains,
       memoryProposalStateChains, memoryItemWriteChains, memoryRelationChains, projectWorkflowChains, agentRunWriteChains, agentRunEventChains, backgroundJobChains,
@@ -146,7 +146,6 @@ const workDataMaintenance = WorkDataMaintenance.create({
       index: fulltext.active + inflightSessionIndex.size + sessionIndexRebuildsActive + Number(!!pretenderIndexRuntime.building) + pretenderIndexRuntime.writers,
       shells: [...shellSessions.values()].filter(row => row.running).length,
       services: [...toolboxServices.values()].filter(row => row.starting || row.stopping && row.owned && row.child?.pid && row.child.exitCode === null && row.child.signalCode === null).length,
-      helperRequests:Number(!!kimiBridgeState.starting)+kimiHttpControllers.size+kimiModelProbeChildren.size,
     } };
   },
   pause() {
@@ -231,7 +230,7 @@ async function workDataCloseInfrastructure(ticket){
   workDataInfrastructurePhase='closing';
   try{
     PrivacyLocalDriveProbe.stopSync();
-    await ToolboxHooks.stopAll();stopKimiModelProbes();await stopKimiServer({shutdown:true});
+    await ToolboxHooks.stopAll();
     killAllMcpClients();killAllShellSessions();
     while(workDataChildClosures.size)await Promise.all([...workDataChildClosures.values()].map(row=>row.done));
     if(workDataInfrastructureFailureSet)throw workDataInfrastructureCause;

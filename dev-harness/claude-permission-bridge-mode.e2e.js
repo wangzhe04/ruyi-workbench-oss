@@ -13,6 +13,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(服务启�
 //   (B) 对照:全局 auto、回合不收紧:CLI 按 auto 起;桥对 edit 档照旧直接 allow,不弹窗(auto 档的既有口径不变)。
 //   (C) 大文件:用户点「允许」后,Claude Code 拿回来执行的必须是它自己那份入参,逐字相同。3.2.0 把这份答复当普通工具结果截短,
 //       约 6 万字符以上的 Write 写出来中间缺一段、还夹着一行截断说明。经典接口与两个视角共用的决定接口各走一次。
+//   (D) 第二个文件夹:CLI 先报出要跑的命令再来问;人在点「允许」之前自己在那边写的,不算这一轮改的,「撤销整轮」不动。
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { createRunner } = require('./lib/harness');
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
@@ -25,6 +26,8 @@ const WORK = path.join(ROOT_TMP, 'work');
 const FAKE_CLI = path.join(ROOT_TMP, 'fake-cli.js');
 const CAPTURE = path.join(ROOT_TMP, 'bridge-replies.ndjson');
 const INPUT = path.join(ROOT_TMP, 'big-input.json');
+const COMMAND = path.join(ROOT_TMP, 'command.json');   // { command, writes: [file, text] }:问的是一条 Bash,放行后真的写
+const PICK = path.join(ROOT_TMP, 'pick.json');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 fs.mkdirSync(HOME, { recursive: true });
@@ -64,16 +67,22 @@ process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
     pending.set(id, { resolve, reject, timer }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n');
   });
   let reply, maxChars;
+  const bash = fs.existsSync(${JSON.stringify(COMMAND)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(COMMAND)}, 'utf8')) : null, TOOL = 'toolu_' + SID;
+  if (bash) emit({ type: 'assistant', session_id: SID, message: { role: 'assistant', content: [{ type: 'tool_use', id: TOOL, name: 'Bash', input: { command: bash.command } }] } });
   try {
     const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'permission-bridge-fixture', version: '1' } });
     if (init.error) throw Error('MCP initialize failed');
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\\n');
     const listed = await rpc('tools/list', {});
     maxChars = ((listed.result.tools.find(tool => tool.name === 'permission_prompt') || {})._meta || {})['anthropic/maxResultSizeChars'];
-    const input = fs.existsSync(${JSON.stringify(INPUT)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(INPUT)}, 'utf8')) : { file_path: ${JSON.stringify(path.join(WORK, 'x.txt'))}, content: 'x' };
-    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: 'Write', input } });
+    const input = bash ? { command: bash.command } : fs.existsSync(${JSON.stringify(INPUT)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(INPUT)}, 'utf8')) : { file_path: ${JSON.stringify(path.join(WORK, 'x.txt'))}, content: 'x' };
+    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: bash ? 'Bash' : 'Write', input } });
     if (result.error) throw Error('MCP permission prompt failed');
     reply = JSON.parse(result.result.content.find(item => item.type === 'text').text);
+    if (bash) {
+      if (reply.behavior === 'allow') fs.writeFileSync(...bash.writes);
+      emit({ type: 'user', session_id: SID, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: TOOL, is_error: reply.behavior !== 'allow', content: 'done' }] } });
+    }
   } catch (error) { reply = { error: String(error && error.message) }; }
   finally {
     child.stdin.end(); let deadline;
@@ -126,7 +135,8 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
   const PORT = await getFreePort();
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT)], {
     cwd: WB, windowsHide: true,
-    env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, RUYI_HOME: HOME, USERPROFILE: HOME, HOME, WCW_FAKE_CLAUDE: FAKE_CLI },
+    env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, RUYI_HOME: HOME, USERPROFILE: HOME, HOME, WCW_FAKE_CLAUDE: FAKE_CLI,
+      RUYI_TEST_PICK_FILE: PICK, NODE_OPTIONS: '--require=' + JSON.stringify(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/')) },
   });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
@@ -189,6 +199,26 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
       ok(JSON.stringify(back) === JSON.stringify(big), `C2 ${way}:拿回来的入参逐字相同(${String(back.content || '').length} / ${big.content.length} 字符)`);
       ok(got.maxChars === 500000, `C3 ${way}:工具清单告诉 Claude Code 这份答复可以很长(got ${got.maxChars})`);
     }
+
+    // (D) 第二个文件夹里:命令报出来以后、点「允许」之前,人自己写完了一页。
+    const { token } = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')), auth = { 'x-wcw-token': token };
+    const own = path.join(ROOT_TMP, 'own'), more = path.join(ROOT_TMP, 'more'), at = name => path.join(more, name), text = name => fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8') : null;
+    for (const dir of [own, more]) { fs.mkdirSync(dir); for (const name of ['a.js', 'b.js']) fs.writeFileSync(path.join(dir, name), 'old'); }
+    fs.writeFileSync(PICK, JSON.stringify({ pick: more })); fs.writeFileSync(COMMAND, JSON.stringify({ command: `cd "${more}" && node build.js`, writes: [at('a.js'), 'by the command'] }));
+    const two = (await postJson(PORT, '/api/sessions', { title: 'two', cwd: own })).session.id, added = await postJson(PORT, '/api/session/second-folder', { sessionId: two, action: 'add' }, auth);
+    ok(added && added.folder && added.folder.edit === true, 'D0 第二个文件夹加上了,可以改');
+    let question = 0;
+    await chatStream(PORT, { sessionId: two, message: '修改代码', cwd: own, permissionMode: 'default' }, e => {
+      if (!e || e.type !== 'permission_request') return;
+      question += 1; setTimeout(() => { fs.writeFileSync(at('b.js'), 'of the person'); fs.writeFileSync(at('mine.md'), 'a page of the person'); }, 700);
+      setTimeout(() => postJson(PORT, '/api/permission/decision', { requestId: e.requestId, behavior: 'allow' }), 1400);
+    });
+    const kept = (await (await fetch(`http://127.0.0.1:${PORT}/api/sessions/${two}`, { headers: auth })).json()).session;
+    const summary = kept.messages.map(row => row.turnSummary).filter(Boolean).at(-1) || {}, unclear = (summary.unclear && summary.unclear.files || []).map(file => path.basename(file)).sort();
+    ok(question === 1 && text('a.js') === 'by the command', `D1 问了一次,放行后命令改了那边的文件(got ${question} / ${text('a.js')})`);
+    ok(JSON.stringify(unclear) === JSON.stringify(['b.js', 'mine.md']), `D2 点「允许」之前人写的,标明看不出是这一轮改的(got ${JSON.stringify(unclear)} / ${JSON.stringify((summary.filesChanged || []).map(row => path.basename(row.path)))})`);
+    await postJson(PORT, '/api/checkpoints/rollback', { sessionId: two, turnSeq: 1 }, auth);
+    ok(text('a.js') === 'old' && text('b.js') === 'of the person' && text('mine.md') === 'a page of the person', `D3 撤销整轮:命令改的回来了,人写的还在(got ${JSON.stringify(['a.js', 'b.js', 'mine.md'].map(text))})`);
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));
   } finally {

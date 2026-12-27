@@ -115,8 +115,8 @@ try {
     && /if \(hasArtifacts\) attachStewardDeliveryPanel\(block, source,/.test(conv),
     'S3 交付卡只挂真回合;仅无正文且无本轮产物时撤掉,有产物时保留交付面板');
   const narrative = fs.readFileSync(path.join(WB, 'app', 'public', 'js', 'turn-narrative.js'), 'utf8');
-  ok(/if \(message && message\.backgroundJobId\) continue;/.test(narrative),
-    'S4 后台任务完成回执不进对话流(数据仍在,模型下一回合照读)');
+  ok(/if \(message && message\.backgroundJobId && !message\.folderNote\) continue;/.test(narrative),
+    'S4 后台任务完成回执不进对话流(数据仍在,模型下一回合照读);只有「你存过的文件可能没了」那一行要给人看');
 }
 
 // 纯函数:回执行被滤掉,其余原样

@@ -40,10 +40,9 @@ const FIELDS = {
   settingsThinkingEfforts: 'array|null',
   compactDefaultLabelKey: 'string',
   nativeCompact: 'string',
-  statusEndpoint: 'string',
   alwaysInteractive: 'boolean',
   legacyUsageSources: 'array',
-  claudeUserCommands: 'boolean',
+  claudeUserCommands: 'boolean', retired: 'boolean',
 };
 // 引擎族取值(不是 CLI 分叉):'claude' = Agent CLI 族的历史名,'openai' = 服务商族。
 const ENGINE_FAMILY_IDS = new Set(['claude', 'openai']);
@@ -93,15 +92,14 @@ test('[F] every row carries the full field set with the right types', async () =
       for (const value of row.settingsThinkingEfforts) assert.ok(registry.AGENT_CLI_THINKING_EFFORT_VALUES.includes(value), `${id} settings effort ${value} is a known value`);
     }
     assert.ok(['slash-command', 'server-api'].includes(row.nativeCompact), `${id}.nativeCompact is a known mode`);
-    assert.ok(row.statusEndpoint === '' || row.statusEndpoint.startsWith('/api/'), `${id}.statusEndpoint is '' or an /api route`);
-    assert.match(row.compactDefaultLabelKey, /^ctx\.compact\.default[A-Z]\w*$/, `${id}.compactDefaultLabelKey`);
+    assert.match(row.compactDefaultLabelKey, row.retired ? /^modelChoice\.noCompact$/ : /^ctx\.compact\.default[A-Z]\w*$/, `${id}.compactDefaultLabelKey`);
   }
   // 缺省名的 i18n 键在两份 public 语言包里都有值。
   for (const lang of ['zh-CN', 'en-US']) {
     const catalog = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', lang + '.json'), 'utf8'));
     for (const row of Object.values(registry.AGENT_CLI_REGISTRY)) {
       assert.ok(typeof catalog[row.compactDefaultLabelKey] === 'string' && catalog[row.compactDefaultLabelKey].trim(), `${lang} ${row.compactDefaultLabelKey}`);
-      assert.ok(typeof catalog[`settings.agentCli.hint.${row.id}`] === 'string', `${lang} settings.agentCli.hint.${row.id}`);
+      if (!row.retired) assert.ok(typeof catalog[`settings.agentCli.hint.${row.id}`] === 'string', `${lang} settings.agentCli.hint.${row.id}`);
     }
   }
   // 思考强度并集 = 各行候选按登记顺序去重拼起来;config.claudeThinkingEffort 的校验就用它。
@@ -123,6 +121,17 @@ test('[H] helpers normalize unknown values to the default CLI', async () => {
     assert.equal(agentCliMeta(bad), AGENT_CLI_REGISTRY[AGENT_CLI_DEFAULT_ID], `meta(${String(bad)})`);
     assert.equal(knownAgentCliMeta(bad), null, `known(${String(bad)})`);
   }
+});
+
+// Kimi Code is not started any more (plan 167): known, drawn with its name and letter, offered nowhere.
+test('[T] a retired program keeps its name and its letter, and is not among those that can be chosen', async () => {
+  const registry = await loadRegistry();
+  for (const [id, server] of Object.entries(AGENT_CLI_TYPES)) assert.equal(registry.AGENT_CLI_REGISTRY[id].retired, server.retired, `${id}.retired, the same on both sides`);
+  assert.deepEqual([...registry.OFFERED_AGENT_CLI_IDS], ['claude']);
+  assert.deepEqual([registry.agentCliMeta('kimi').label, registry.agentCliMeta('kimi').avatarLetter, registry.normalizeAgentCliType('kimi')], ['Kimi Code', 'K', 'kimi'], 'never taken for another program');
+  assert.deepEqual([registry.agentCliRetired('kimi'), registry.agentCliRetired('claude'), registry.agentCliRetired('nope'), registry.agentCliRetired(undefined)], [true, false, false, false]);
+  assert.deepEqual(['kimi', 'claude', undefined].map(registry.offeredAgentCli), ['claude', 'claude', 'claude'], 'whoever looks for a program looks for one that can be used');
+  assert.equal(registry.agentCliState({ agentCliType: 'kimi', kimiPath: 'C:\\kimi.exe' }, { detectedClaudePath: 'x', agentCliSearching: true }, 'kimi'), 'missing', 'a path that is still stored for it makes nothing ready');
 });
 
 test('[G] no public/js file other than the registry branches on an agentCliType literal', async () => {

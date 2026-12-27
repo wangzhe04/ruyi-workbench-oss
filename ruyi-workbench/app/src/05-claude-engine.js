@@ -1,53 +1,40 @@
 // ============================================================================
-// 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是 Claude Code 与 Kimi Code 两个命令行引擎共用的唯一回合骨架;
-// 凡是「这一家 CLI 怎么做」的决定(命令行参数、续接旗标、子进程环境、事件解析、回合后用量、原生子代理……)
-// 都问这里的适配器,骨架本身不再写 `agentCliType === 'claude' | 'kimi'`。加第三个 CLI = 在这张表里加一项
-// (再在 01f AGENT_CLI_TYPES 登记标签/路径键/装机候选/起进程),骨架不用动。两个适配器的方法集必须逐项相同
-// (unit/agent-cli-adapters.test.js 钉着方法集与各方法的金样输出)。
-// 架构还债批 4:05 之后的模块(05b 回合前自动压缩、06 环境说明、10 上下文窗口、13 模型清单与手动压缩)按 CLI 类型
-// 的决定也收成这里的能力成员(下面「回合外能力」一段),各处经 agentCliAdapter(type) 取,不再与 'kimi' 字面量比较。
+// 架构还债批 3 A:Agent CLI 适配器。runClaudeTurn 是命令行引擎的回合骨架(Claude Code;Kimi Code 已停用,只剩一行空适配器)。
+// 凡是「这一家 CLI 怎么做」的决定(命令行参数、续接旗标、子进程环境、事件解析、用量记账、原生子代理……)
+// 都问这里的适配器,骨架本身不按类型名分支。加一个 CLI = 在这张表里加一项(再在 01f AGENT_CLI_TYPES 登记标签/路径键/
+// 装机候选/起进程)。两个适配器的方法集必须逐项相同(unit/agent-cli-adapters.test.js 钉着方法集与各方法的金样输出)。
 //
-// 接口(ctx 形状见各方法;可选钩子取 null 表示「这一家没有这一步」,骨架据此跳过而不是空跑一次 await):
+// 接口(ctx 形状见各方法):
 //   id                              与 AGENT_CLI_TYPES 的键相同
 //   interactive(config)             是否走 stream-json 持续输入(stdin 保持打开,可插话/答题)
-//   slashCommandVerbatim            斜杠命令是否必须原样作为首个输入块(不拼恢复历史/索引/记忆)
 //   buildArgs(ctx)            async 回合主参数(续接/--add-dir/额外参数之外的全部;可能落盘 MCP 配置)
 //   resumeArgs(nativeSessionId)     续接原生会话的参数
 //   extraArgs(config)               用户配置的额外 CLI 参数(排在尾部参数最后)
 //   prepareSpawn(command, args, at) 起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
 //   cmdLineBudget(command)          整行命令长度预算(0 = 不设防,提示词不走命令行时就是 0)
 //   appendSystemPromptFlag          追加系统提示的命令行旗标;'' = 改走 stdin 的 <ruyi-agent-cli-instructions> 段
-//   runPreparedTurn(context)        null | 自有传输层接管本回合(Kimi = ACP,见 05b);fake 缝下不接管
 //   buildAgentDefinitions(cwd, config, budget)  async 原生子代理角色定义 { definitions, roles, omitted }
 //   buildEnv(config, common)        子进程环境(common = 骨架共有的那几项,插在 CLI 自己的覆盖项之前)
-//   beforeSpawn(config, onEvent)    null | async 起进程前把配置同步给 CLI 自己的设置文件
 //   thinkingEffortLabel(config)     meta 事件里的思考强度显示值
-//   watchSideChannel(session, onEvent)  回合期间旁路观察(返回停止函数;Kimi = wire 日志里的压缩/子代理事件)
 //   promptViaStdin                  非交互模式下提示词是否从 stdin 一次写入
 //   isNativeAgentTool(name)         该工具调用是否走原生子代理续跑协议
 //   parseEvent(evt)                 一行 stdout JSON → 内部事件表(init/text/thinking/tool_use/…)
 //   isResumeMissingError(stderr)    非零退出且 stderr 表明续接目标丢失 → 去掉续接自动重试一次
-//   syncPostTurnUsage(session, config, onEvent)  null | async 回合后向 CLI 取权威用量(替换流内用量)
 //   turnUsageRows(ctx)              回合用量记账的行(月度用量看板;10b 记)
 // 回合外能力(05 之后的模块经 agentCliAdapter(type) 取):
-//   nativeAskUserQuestion           原生提问工具经协议落到如意的提问卡(环境说明据此不再教它走 MCP 提问)
 //   modelCatalog.offline(config)    设置页模型下拉的即时离线清单(/api/status)
-//   modelCatalog.discover(config) async  /api/models 的整份应答(向 CLI 或端点现取)
-//   contextStatus                   null | CLI 自己报上下文占用:probeWindow(config, model) async 窗口探测(10)、
-//                                   read(config, session) async 读原生会话状态、apply(session, status) 落到会话并返回用量行、
-//                                   usage(status) 状态 → 用量行(05b 回合前自动压缩)
-//   nativeCompact                   null | CLI 原生压缩:mode(压缩事件的 mode 名)、run(sessionId, config, trigger, onEvent) async
-//                                   (05b 回合前自动压缩、13 /api/agent/compact 手动压缩;null = 只能走外部摘要重播)
+//   modelCatalog.discover(config) async  /api/models 的整份应答(向端点现取)
 // ============================================================================
 // 主回合的 Claude 进程跟着此刻的权限走(05a)。它没带权限问话工具起的(智能自动 / 全自动),改严之后问不了人,只会拒 —— 也要说清楚。
-function followClaudeTurn(reg, { config, session, interactive, onEvent }) {
+// second: what this process was started with for the second folder of the thread (03ab forClaude). A folder that the thread has no longer is denied.
+function followClaudeTurn(reg, { config, session, interactive, onEvent, second = { dirs: [], deny: [] } }) {
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
-  const rights = (mode, now) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }) });
+  const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
   const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
   return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
-    began: rights(began, config),
-    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now); },
+    began: rights(began, config, second),
+    wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
     onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
     onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
@@ -57,8 +44,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
     id: 'claude',
     interactive: config => config.engineMode === 'interactive',
-    slashCommandVerbatim: false,
-    async buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant }) {
+    async buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second }) {
       const args = ['-p', '--output-format', 'stream-json', '--verbose'];
       if (interactive) args.push('--input-format', 'stream-json');
       if (config.includePartialMessages) args.push('--include-partial-messages');
@@ -70,7 +56,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       }
       // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
-      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })];
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...(second?.deny || [])];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
       // v1.4.3: 'auto' mode uses the CLI's built-in risk classifier, no workbench bridge needed.
@@ -98,7 +84,6 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     prepareSpawn: (command, args, at) => prepareAgentCliSpawn('claude', command, args, at),
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
-    runPreparedTurn: null,
     buildAgentDefinitions: (workingDir, config, budget) => buildClaudeAgentDefinitions(workingDir, config, budget),
     // v1.4.4: effectiveAnthropicEnv overlays the config-driven third-party endpoint/model (modelsApiBase/
     // modelsApiKey/claudeAuthMode/model) onto process.env, so a frontend change to any of those actually
@@ -108,24 +93,16 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       if (config.thinkingBudget) env.MAX_THINKING_TOKENS = String(config.thinkingBudget);
       return env;
     },
-    beforeSpawn: null,
     thinkingEffortLabel: config => config.claudeThinkingEffort || 'default',
-    watchSideChannel: () => () => {},
     promptViaStdin: true,
     // Only Claude's Agent/Task tools follow the native sub-agent continuation protocol in runClaudeTurn.
     isNativeAgentTool: name => name === 'Agent' || name === 'Task',
     parseEvent: evt => parseClaudeEvent(evt),
     isResumeMissingError: stderrText => isClaudeResumeMissingError(stderrText),
-    syncPostTurnUsage: null,
-    // Claude 交互模式禁了原生 AskUserQuestion(--disallowedTools),提问走如意的 MCP 工具。
-    nativeAskUserQuestion: false,
     modelCatalog: Object.freeze({
       offline: async config => offlineModelList(config),
       discover: async config => ({ ok: true, engine: 'claude', agentCliType: 'claude', ...(await discoverModels(config)) }),
     }),
-    // Claude 的上下文占用来自流内用量帧;没有可查询的原生状态面,也没有可从外部触发的原生压缩(用户在 CLI 里打 /compact)。
-    contextStatus: null,
-    nativeCompact: null,
     // v1.4-OSS 用量看板: append this turn to the monthly cost ledger (fire-and-forget; skips zero-token turns).
     // Cost precedence: (1) config.claudePricing if the user set it (tokens×price -> a meaningful estimate for
     // BOTH direct + third-party endpoints); (2) else, for Anthropic-direct only, the CLI's notional USD; (3) else
@@ -168,60 +145,28 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       return [];
     },
   }),
+  // Retired (01f, plan 167): known, so that an old thread keeps its name. runClaudeTurn stops before it comes to these; they are the
+  // same refusal once more for a caller that does not.
   kimi: Object.freeze({
     id: 'kimi',
     interactive: () => false,
-    // Kimi ACP native slash commands must be the first content block exactly as entered.
-    slashCommandVerbatim: true,
-    // Kimi runs through its ACP stdio server (see 05b) rather than the legacy one-shot
-    // `kimi -p --output-format stream-json` surface, so it contributes no lead arguments here.
-    buildArgs: async () => [],
-    resumeArgs: nativeSessionId => ['--session', nativeSessionId],
+    buildArgs: async () => { throw agentCliRetiredError('kimi'); },
+    resumeArgs: () => [],
     extraArgs: () => [],
-    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),
-    // ACP carries the prompt over stdin as JSON-RPC, so Windows' command-line ceiling is irrelevant to Kimi.
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),   // refuses
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
-    runPreparedTurn: context => runKimiAcpTurnPrepared(context),
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
-    async beforeSpawn(config, onEvent) {
-      if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
-      await syncKimiTurnPreferences(config).catch(error => onEvent({ type: 'stderr', text: `[Kimi 设置同步] ${(error && error.message) || error}` }));
-    },
-    thinkingEffortLabel: () => 'cli-managed',
-    watchSideChannel: (session, onEvent) => (session.claudeSessionId
-      ? watchKimiWire(session.claudeSessionId, onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow)
-      : () => {}),
+    thinkingEffortLabel: () => '',
     promptViaStdin: false,
-    // Kimi may expose a same-named tool, but its stream-json tool lifecycle is already self-contained.
     isNativeAgentTool: () => false,
-    parseEvent: evt => parseKimiStreamJsonEvent(evt),
+    parseEvent: () => [],
     isResumeMissingError: () => false,
-    // Kimi's stream-json result has no usage frame. Pull the session's exact post-turn occupancy and persist
-    // it on the assistant row so reopening Ruyi cannot fall back to a stale Claude reading.
-    syncPostTurnUsage: (session, config, onEvent) => (session.claudeSessionId ? syncKimiSessionUsage(session, config, onEvent) : Promise.resolve(null)),
     turnUsageRows: () => [],
-    // Kimi 的原生提问经 ACP 落到如意的提问卡。
-    nativeAskUserQuestion: true,
-    // Kimi's `--model` values are aliases from `kimi provider list --json`; the offline form never lists Claude knownModels.
     modelCatalog: Object.freeze({
-      offline: config => kimiModelList(config),
-      async discover(config) {
-        const discovered = await discoverKimiModels(config);
-        return { ...discovered, engine: 'claude', agentCliType: 'kimi', proxyCount: discovered.discoveredCount || 0 };
-      },
-    }),
-    // Kimi exposes authoritative context usage and native compaction through its local Server API (05b).
-    contextStatus: Object.freeze({
-      probeWindow: (config, model) => kimiContextWindow(config, model),
-      read: (config, session) => kimiSessionStatus(config, session.claudeSessionId, session.claudeSessionModel),
-      apply: (session, status) => applyKimiStatusToSession(session, status),
-      usage: status => kimiUsageFromStatus(status),
-    }),
-    nativeCompact: Object.freeze({
-      mode: 'kimi-native',
-      run: (sessionId, config, trigger, onEvent) => runKimiCompact(sessionId, config, trigger, onEvent),
+      offline: async () => [],
+      discover: async () => ({ ok: true, engine: 'claude', agentCliType: 'kimi', models: [], proxyCount: 0 }),
     }),
   }),
 });
@@ -244,6 +189,13 @@ function recoveryAfterSummary(messages) {
   return copy && '\n' + copy;
 }
 
+// The further folders of the settings for Claude Code. One that the second folder of the thread does not allow to be changed is left out:
+// Claude Code would change it without asking (03ab). Claude Code reads a leading ~ as the home folder, so it is asked about as that.
+function claudeExtraDirs(session, config, workingDir) {
+  const listed = Array.isArray(config.additionalDirectories) ? config.additionalDirectories : [];
+  const meant = dir => path.resolve(workingDir || '.', dir.replace(/^~(?=$|[\\/])/, () => os.homedir()));
+  return listed.filter(dir => dir && dir !== workingDir && !SecondFolderHooks.bars?.(meant(dir), session, config));
+}
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
   _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
@@ -259,13 +211,13 @@ async function runClaudeTurn({
   onEvent = evt => {
     const normalized = evt && typeof evt === 'object' && !evt.traceId ? { ...evt, traceId: activeTraceId } : evt;
     if (liveTailReg) appendLiveTail(liveTailReg, normalized);
-    turnSegments.consume(normalized);
+    turnSegments.consume(normalized, Date.now());
     downstreamEvent(normalized);
   };
   const config = turnConfig || await readConfig();
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const cliDriver = selectedAgentCli(config);
-  const agentCliType = cliDriver.id;
+  const agentCliType = runnableAgentCli(cliDriver.id);   // a retired program: refused before a word is stored (10 stops such a turn earlier)
   const adapter = agentCliAdapter(agentCliType);   // 架构还债批 3 A:本回合一切「这一家 CLI 怎么做」都问它
   const agentCliLabel = cliDriver.label;
   const claude = cliDriver.path;
@@ -273,22 +225,17 @@ async function runClaudeTurn({
   let workspaceTurnBaseline = _workspaceBaseline;
   const promptTaskContext = buildPromptTaskContext(message, session);
   const slashCommand = String(message || '').trim().startsWith('/');
-  const kimiNativeSlashCommand = adapter.slashCommandVerbatim && slashCommand;   // 名字沿用(ACP 上下文键同名);语义 = 斜杠命令原样首块
   const currentClaudeModel = String(config.model || '');
   const currentResumeRouteKey = claudeResumeRouteKey(config);
   let resumeResetReason = '';
-  // Kimi exposes authoritative context usage through its local Server API. Check it before each turn so
-  // Ruyi's configured threshold is proactive and visible. An explicitly-selected universal compaction
-  // model applies the same preflight to Claude/Kimi and creates a summary reseed boundary when needed.
+  // An explicitly selected compaction model keeps to Ruyi's own threshold: it summarizes before the turn and starts the program anew from the summary.
   if (!_resumeRecoveryAttempt) await maybeAutoCompactAgentSession(session, config, adapter, onEvent).catch(() => false);
   // Proactive compatibility gate. This catches the two common deterministic failures without paying
   // for a doomed CLI spawn: (1) cwd changed, so Claude will search a different projects/<cwd> bucket;
   // (2) model/vendor route changed, so the old native branch is no longer a safe continuation target.
   if (!_resumeRecoveryAttempt && config.autoResumeClaudeSessions && session.claudeSessionId) {
-    // 续接闸比的是「绑定那一刻【请求】的模型」(claudeSessionRequestedModel),不是 CLI 回报的实际模型。Kimi 在
-    // config.model 为空(用「默认模型」)时,05b 会把 claudeSessionModel 改写成 Kimi 报回的实际模型(状态面板/上下文窗口要用),
-    // 拿它和空的 currentClaudeModel 比永远不等 → 每回合判「模型变了」、把原生会话重置。没有这个字段(绑定于修前的老会话 /
-    // Claude 引擎老数据)才退回 claudeSessionModel 与最近成功回合的模型。
+    // 续接闸比的是「绑定那一刻【请求】的模型」(claudeSessionRequestedModel),不是 CLI 回报的实际模型。没有这个字段(老会话)
+    // 才退回 claudeSessionModel 与最近成功回合的模型。
     const boundModel = typeof session.claudeSessionRequestedModel === 'string'
       ? session.claudeSessionRequestedModel
       : (typeof session.claudeSessionModel === 'string'
@@ -324,9 +271,7 @@ async function runClaudeTurn({
   const crossEngineGap = lastAssistantEngine(session.messages) === 'openai';
   const recoverySource = crossEngineGap ? claudeProviderTailSince(session.messages) : session.messages;
   const agentRecoverySummary = String(session.agentRecoverySummary || '').trim();
-  const recoveryHistorySource = kimiNativeSlashCommand
-    ? ''
-    : (typeof _recoveryHistoryOverride === 'string'
+  const recoveryHistorySource = (typeof _recoveryHistoryOverride === 'string'
       ? _recoveryHistoryOverride
       : (agentRecoverySummary
         ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${slashCommand ? '' : recoveryAfterSummary(session.messages)}`
@@ -356,7 +301,7 @@ async function runClaudeTurn({
       // 「这条用户消息从哪来」(同 09 runOpenAiTurn 的 messageMeta):管家递话 origin:'steward'、后台代理唤醒 origin:'agent_wake'。
       ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}),
     });
-    // 122-§2.4:起跑这一存做落盘前合并(同 09 起跑那一存的头注)—— claude/kimi 两路都从这里起跑。
+    // 122-§2.4:起跑这一存做落盘前合并(同 09 起跑那一存的头注)—— 命令行引擎从这里起跑。
     assertSessionExecutionOwner(session.id, executionOwner);
     await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
     await AgentLoopHooks.dispatchAgentLoopHooks('onTurnStart', {
@@ -384,7 +329,7 @@ async function runClaudeTurn({
   // Capture before the CLI receives the prompt. Native Claude Edit/Write/Bash bypasses Ruyi's file tool
   // dispatcher; the turn-end reconcile below converts those filesystem changes into ordinary checkpoints.
   if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
-    workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
+    workspaceTurnBaseline = await captureTurnFolders(session, workingDir, config).catch(() => null);
   }
   await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
 
@@ -398,14 +343,14 @@ async function runClaudeTurn({
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
   const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
-  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant });
+  const second = SecondFolderHooks.forClaude(session, config), args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant, second });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
     { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
   ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
   // 本条消息的记忆检索结果:回执,稍后(记忆段)再把相关记忆索引接在它后面 —— 都随每条消息变化,所以走每回合信封(turnMemoryEnvelope),
-  // 不进按 hash 去重的稳定索引(#10)。用 let 并沿用这个名字,是因为 kimi-prompt-parts 把下面那段信封装配抽出来单独执行,只认这个变量。
+  // 不进按 hash 去重的稳定索引(#10)。这个名字沿用。
   let memoryTurnCheck = buildMemoryCheckPrompt(memoryPreflight.status, config);
   // cmd8191 防线: 先把与 append/agents 无关的尾部参数(tailArgs)全部定下来,才能精确核算整行剩余预算。
   // (就是原来跟在 append 块后面的 --resume / --add-dir / extraClaudeArgs,内容不变,仅提前收集、最后统一 push。)
@@ -413,7 +358,7 @@ async function runClaudeTurn({
   if (config.autoResumeClaudeSessions && session.claudeSessionId) {
     tailArgs.push(...adapter.resumeArgs(session.claudeSessionId));
   }
-  if (workingDir) tailArgs.push('--add-dir', workingDir);
+  for (const dir of [workingDir, ...second.dirs]) if (dir) tailArgs.push('--add-dir', dir);
   // v2 跨会话记忆(C1 评审修订): 启用记忆时把记忆目录加入 --add-dir,使非 bypass 权限模式主回合 Read 可达;
   // 仅主回合,子代理 spawn 不加；默认检索命中的项目/全局记忆也算已启用。防御式,失败不阻断。
   // P2-2 最小授权: 不再 push 整个 paths.memory(会暴露其它项目组 + meta.json),按已启用条目的 scope 分组授权——
@@ -426,9 +371,7 @@ async function runClaudeTurn({
     for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
   } catch { /* ignore */ }
   // v1.4.3: additional directories from config
-  if (Array.isArray(config.additionalDirectories)) {
-    for (const dir of config.additionalDirectories) { if (dir && dir !== workingDir) tailArgs.push('--add-dir', dir); }
-  }
+  for (const dir of claudeExtraDirs(session, config, workingDir)) tailArgs.push('--add-dir', dir);
   tailArgs.push(...adapter.extraArgs(config));
 
   // cmd8191 防线: 整行预算核算。fake 缝(node 直启)不受 cmd 限制,除非 WCW_CLAUDE_CMDLINE_BUDGET 测试缝强制。
@@ -440,7 +383,7 @@ async function runClaudeTurn({
     : adapter.prepareSpawn(claude, [], { cwd: workingDir });
   const guardCmd = preflightLaunch.command;
   const guardPrefixArgs = preflightLaunch.args;
-  // 提示词不走命令行的 CLI(Kimi ACP 走 stdin JSON-RPC)预算为 0 = 不设防。
+  // 提示词不走命令行的 CLI 预算为 0 = 不设防。
   const guardBudget = adapter.cmdLineBudget(guardCmd);
   const cmdlineGuard = { budget: guardBudget, degraded: [], lineLen: 0 };
   const FLAG_APPEND_ALLOWANCE = '--append-system-prompt'.length + 1 + CMD_LINE_QUOTE_MARGIN;
@@ -460,7 +403,7 @@ async function runClaudeTurn({
   // cmd8191 防线: appendLimit 由上方整行预算核算动态给出(≤8000)——索引段移走后此处压力大幅下降,
   // 剩余段按 用户append>账本>语言政策 的顺序自然降级。
   let appendSys = '';
-  const indexSecs = []; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
+  const indexSecs = [SecondFolderHooks.note(session, config, getPromptPack(config && config.locale).toolProtocol), await secondNotesFor(session, config, workingDir)]; // P2: 稳定索引段收集器(stdin 注入,不进命令行)
   // 去重 hash 用的「稳定版」:某段的内容会随进程内缓存的冷热变化(Playbook 的可用性标注取自能力缓存 —— 冷时一律不标、热了才标),
   // 这里记下它的冷热无关版本;算 hash 时换上它,免得缓存变热的那一回合把整块 <workbench-context> 重发一遍(Windows CI 上开机探测慢,
   // 第一回合常是冷的)。发出去的仍是带标注的那一版。
@@ -493,7 +436,7 @@ async function runClaudeTurn({
     // capabilities.e2e 的身份泄漏守卫查的也是 provider 侧那条 system 首段,与本行无关。
     appendSys += `\n${getPromptPack(config && config.locale).answerShape}`;
     // 145-W3:request_user_input(交互模式禁原生 AskUserQuestion)与「按需找工具 tool_search → tool_invoke_*」
-    // 两句已并进上面的 <ruyi-environment>(Kimi 版改用原生 AskUserQuestion,经 ACP 落到如意提问卡)。
+    // 两句已并进上面的 <ruyi-environment>(提问的那一句也在里面)。
     // 管家会话不拿那段,两句照旧给它。
     if (!envBrief && interactive && config.includeWorkbenchMcp) {
       appendSys += `${appendSys ? '\n\n' : ''}When you need information or a choice from the user, call ${RUYI_MCP_CLI_TOOL_PREFIX}request_user_input. Do not use the native AskUserQuestion tool in this workbench.`;
@@ -528,7 +471,7 @@ async function runClaudeTurn({
         // P2-2: 传 onSourceMismatch —— 某技能的注册表来源与启用时锁定的 source 不一致(换 cwd 被顶替)→ 跳过注入并通知一次。
         const skillEntries = await resolveEnabledSkillEntries(session, config, workingDir, capsForSkills,
           (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
-        ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+        ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }).then(list => list.filter(e => !e.nativeToClaude));
         const skillSec = buildSkillsPromptSection(skillEntries, 'claude', config);
         // 第35波 P2: 技能索引改走 stdin(indexSecs),不再经 cmd.exe 命令行 —— 无需 %/! 全角中和,原文注入保真。
         if (skillSec) indexSecs.push(skillSec);
@@ -628,31 +571,13 @@ async function runClaudeTurn({
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
   // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
-  // 代理模式 v2:Claude/Kimi 没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
+  // 代理模式 v2:命令行引擎没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
   const agentDeliveries = (!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '';
   const assembledPrompt = (recoveryHistory || indexInjection || agentDeliveries || (!slashCommand && memoryTurnCheck))
     ? [recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope].filter(Boolean).join('\n\n')
     : basePrompt;
-  // Kimi ACP native slash commands must be the first content block exactly as entered. The separate
-  // attachments field lets the ACP adapter retain file references/degrade safely without prefixing the
-  // slash with Ruyi recovery, history, memory, or index context.
-  const fullPrompt = kimiNativeSlashCommand ? String(message == null ? '' : message) : assembledPrompt;
-
-  // 自有传输层的 CLI(Kimi = ACP stdio,见 05b)从这里接管本回合;fake 缝仍走下面的 spawn 骨架。
-  if (adapter.runPreparedTurn && !fakeClaude) {
-    const additionalDirectories = [];
-    for (let i = 0; i < tailArgs.length - 1; i++) {
-      if (tailArgs[i] === '--add-dir') additionalDirectories.push(tailArgs[++i]);
-    }
-    return adapter.runPreparedTurn({
-      executionOwner,
-      session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-      additionalDirectories, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
-      currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
-      resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand, heard,
-    });
-  }
+  const fullPrompt = assembledPrompt;
 
   // cmd8191 防线②: --agents 角色定义吃 append 之后的剩余预算(角色库顺序确定性取舍,放不下的进 omitted 上报)。
   let agentsBudget = 6000;
@@ -664,7 +589,7 @@ async function runClaudeTurn({
   if (Object.keys(claudeAgentLibrary.definitions).length) args.push('--agents', JSON.stringify(claudeAgentLibrary.definitions));
   else if (claudeAgentLibrary.omitted.length) cmdlineGuard.degraded.push('agents-dropped');
   args.push(...tailArgs);
-  // The prompt goes over stdin (interactive envelope / adapter.promptViaStdin below). Kimi branched into ACP above.
+  // The prompt goes over stdin (interactive envelope / adapter.promptViaStdin below).
 
   // cmd8191 防线③: 整行复核 —— 任何情况下绝不让整行越过预算(引号翻倍等二阶效应的最终闸口)。
   if (guardBudget > 0) {
@@ -701,7 +626,7 @@ async function runClaudeTurn({
     }
   }
 
-  // 子进程环境由适配器给(Claude:effectiveAnthropicEnv 叠第三方端点/模型 + MAX_THINKING_TOKENS;Kimi:process.env)。
+  // 子进程环境由适配器给(Claude:effectiveAnthropicEnv 叠第三方端点/模型 + MAX_THINKING_TOKENS)。
   const env = adapter.buildEnv(config, { RUYI_HOME: dataRoot() });
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key]; // Claude gets the capability only in its per-execution MCP definition.
   if (fakeClaude && interactive) env.WCW_FAKE_INTERACTIVE = '1';
@@ -712,10 +637,7 @@ async function runClaudeTurn({
   // 如意的 MCP 子进程,generateSessionMcpConfig 已经把这四项写进 --mcp-config 里那个 server 的 env 块(每会话一份)。
   // 从外层环境继承来的同名变量(例如如意自己被别的如意回合拉起)也一并删掉,理由相同。超时那一项不是凭据,
   // 且会话 MCP 配置里没有它,留在进程环境里给 MCP 子进程继承。
-  // Kimi 这一路(05b runKimiAcpTurnPrepared)暂不照做:Kimi 只从全局 ~/.kimi-code/mcp.json 读 MCP 声明、没有按回合的
-  // --mcp-config,回合级回环字段只能靠 Kimi 进程环境继承给 MCP 子进程(见 01 syncMcpServersToKimi 头注)。
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
-  if (adapter.beforeSpawn) await adapter.beforeSpawn(config, onEvent);
 
   const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} }
     : adapter.prepareSpawn(claude, args, { cwd: workingDir, env });
@@ -743,6 +665,8 @@ async function runClaudeTurn({
   // 环境说明、beforeSpawn、hooks……),同会话的两个回合可以都在那时看到「空闲」,各起一个子进程,后登记的
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
+  // Asked before the program starts: from then on until the message is written nothing may wait, or a word that the person puts in overtakes the message.
+  let tells = !slashCommand && (interactive || adapter.promptViaStdin), groupView = tells ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null, folderNews = tells ? await ThreadWorkspace.hear(session, workingDir) : null;
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
   let spawnFence = null, child; try {
   spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
@@ -768,7 +692,7 @@ async function runClaudeTurn({
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
-  const stopSideChannelWatch = adapter.watchSideChannel(session, reg.onEvent), liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent });
+  const liveRights = followClaudeTurn(reg, { config, session, interactive, onEvent, second });
 
   // Watchdog: if the child goes idle for too long (e.g. never emits `result`, or blocks on an
   // unanswered prompt), end the turn so the HTTP stream and process can't hang forever.
@@ -800,7 +724,7 @@ async function runClaudeTurn({
   const nativeClaudeAgents = new Map();
   const nativeClaudeAgentRecords = [];
   const nativeClaudeAgentIds = new Map(); // Claude task/agent id -> original Agent tool_use id
-  const nativeClaudeWaitTools = new Map(); // TaskOutput tool_use id -> original Agent tool_use id
+  const nativeClaudeWaitTools = new Map(), secondFolderWork = new Map(); // TaskOutput tool_use id -> original Agent tool_use id; tool_use id -> 02 cliWorksInSecond
   let nativeContinuationAttempts = 0;
   const nativeContinuationMax = 2;
   let nativeContinuationTextStart = -1;
@@ -921,11 +845,9 @@ async function runClaudeTurn({
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
   try {
-  const groupView = !slashCommand && (interactive || adapter.promptViaStdin)
-    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
-  const deliveredPrompt = groupView ? ThreadWorkspace.notice(groupView) + '\n\n' + fullPrompt : fullPrompt;
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
-  groupView?.assert();
+  const holds = view => { try { view?.assert(); return view; } catch { return null; } };   // somebody has left the group since, or the protection knows more: not said now
+  const deliveredPrompt = [(groupView = holds(groupView)) && ThreadWorkspace.notice(groupView), (folderNews = holds(folderNews))?.text, fullPrompt].filter(Boolean).join('\n\n');
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.
@@ -950,8 +872,8 @@ async function runClaudeTurn({
     onEvent({ type: 'stderr', text: redact(textChunk) });
   });
 
-  const handleNormalized = ev => {
-    reg.lastEventAt = Date.now();
+  const handleNormalized = (ev, by = '') => {
+    reg.lastEventAt = Date.now(); folderNews?.done();   // told when the program has answered something: one that could not start has read nothing
     if (ev.kind === 'init') {
       if (ev.sessionId) {
         // Follow the ID actually selected by this CLI process. Keeping the original ID after a
@@ -968,7 +890,7 @@ async function runClaudeTurn({
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
     } else if (ev.kind === 'tool_use') {
-      toolCalls.push({ id: ev.id, name: ev.name, input: ev.input });
+      toolCalls.push({ id: ev.id, name: ev.name, input: ev.input }); secondFolderWork.set(ev.id, cliWorksInSecond(session, config, ev, by));
       // Only the adapter's native agent tools (Claude Agent/Task) follow the sub-agent continuation protocol below.
       const isNativeAgent = adapter.isNativeAgentTool(ev.name);
       if (isNativeAgent) {
@@ -992,7 +914,7 @@ async function runClaudeTurn({
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
-      if (tc) tc.result = ev.content;
+      if (tc) tc.result = ev.content; secondFolderWork.get(ev.id)?.(ev);
       const nativeAgent = nativeClaudeAgents.get(ev.id);
       if (nativeAgent) {
         const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
@@ -1096,7 +1018,7 @@ async function runClaudeTurn({
     }
     reg.lastEventAt = Date.now(); if (liveRights.hear(evt)) return;
     if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
-    for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
+    for (const ev of adapter.parseEvent(evt)) handleNormalized(ev, String(evt.parent_tool_use_id || ''));
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
     if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; midText &&= Boolean(evt.parent_tool_use_id); }
@@ -1113,7 +1035,7 @@ async function runClaudeTurn({
   });
   clearInterval(watchdog);
   clearInterval(nativeAgentProgressTimer);
-  stopSideChannelWatch(); liveRights.close();
+  liveRights.close();
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
@@ -1170,11 +1092,6 @@ async function runClaudeTurn({
   // 第35波 P2: 进程根本没启动(spawn error 或 cmd 拒绝执行)→ prompt 未送达,原生 transcript 不含本轮注入的索引
   // → 清注入 hash,下轮(同内容也会)重注。abort/watchdog 杀不在此列:prompt 已写入 stdin,transcript 已含索引。
   if ((exit.code === -1 && exit.error) || cmdLineOverflow) session.injectedIndexHash = null;
-  // 回合后向 CLI 取权威用量(Kimi:stream-json 结果帧没有用量,见适配器),拿到就替换流内用量。
-  if (adapter.syncPostTurnUsage) {
-    const postTurnUsage = await adapter.syncPostTurnUsage(session, config, onEvent).catch(() => null);
-    if (postTurnUsage) usage = postTurnUsage;
-  }
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
@@ -1306,7 +1223,7 @@ function sanitizeProvider(raw) {
   const extraHeaders = {};
   if (raw.extraHeaders && typeof raw.extraHeaders === 'object') {
     for (const [k, v] of Object.entries(raw.extraHeaders)) {
-      if (typeof k === 'string' && typeof v === 'string') extraHeaders[k.slice(0, 80)] = configSecretValueOrCleared(v.slice(0, 2048));
+      if (typeof k === 'string' && typeof v === 'string') extraHeaders[k] = configSecretValueOrCleared(v);   // never cut: what is too long is refused when it is saved (providerConnectionProblems)
     }
   }
   let temperature = '';
@@ -1345,6 +1262,7 @@ function sanitizeProvider(raw) {
   // 凭空发明一道 provider 级 URL 准入(那是独立安全决定,两条出网面要收一起收,已记 107 未完成项)。
   // localCommand 本波【不加】—— 唯一消费方 114d 已后置 128+,持久字段不养闲人(35 号文 §2 退出门)。
   const audioBaseUrl = configUrlOrCleared(str(raw.audioBaseUrl, 400).trim());   // 107-S2
+  const connection = ProviderConnection.clean(raw.connection, { headers: extraHeaders, backups: extraBaseUrls, baseUrl: mainBase, realValue: configSecretValueOrCleared });
   // 107-A1(46 号文 §5 A1,45 号文 §9.6.3 实测):asrProtocol —— 这家 provider 的转写【协议】。
   //   'transcriptions'(缺省)= 今天的 OpenAI/Whisper 形 multipart POST {base}/audio/transcriptions;
   //   'chat-audio'        = MiMo/百炼官方文档形 POST {base}/chat/completions + input_audio data URI。
@@ -1367,7 +1285,7 @@ function sanitizeProvider(raw) {
     extraBaseUrls, // v1.0-S6 (B): failover 备用端点 (≤3, cleansed)
     ...(audioBaseUrl ? { audioBaseUrl } : {}), // 114a: 可选 ASR 端点(空不落字段,存量 config 零漂移)
     ...(asrProtocol ? { asrProtocol } : {}), // 107-A1: 可选 ASR 协议(空不落字段,同上)
-    apiKey: configSecretValueOrCleared(str(raw.apiKey, 400)),   // 107-S2 最后一道闸:掩码永不落盘
+    apiKey: configSecretValueOrCleared(typeof raw.apiKey === 'string' ? raw.apiKey : ''),   // 107-S2 最后一道闸:掩码永不落盘
     model: str(raw.model, 120).trim(),
     models,
     ...(hiddenModels.length ? { hiddenModels } : {}),
@@ -1400,6 +1318,7 @@ function sanitizeProvider(raw) {
     contextWindow, // v0.8-S5
     ...(pricing ? { pricing } : {}), // v1.4-OSS: optional cost pricing (omitted when unset -> no config churn)
     extraHeaders,
+    ...(connection ? { connection } : {}),   // 01w: address as it is, parameters, place of the key, marks; config.json holds it beside providers[]
   };
 }
 
@@ -1416,19 +1335,8 @@ function maskKey(key) {
   const k = typeof key === 'string' ? key : '';
   return k.length > 0 ? (KEY_MASK_PREFIX + k.slice(-4)) : '';
 }
-// 自定义请求头(providers[].extraHeaders)可能携带认证令牌(Authorization / X-API-Key / token / cookie …)。
-// 与 apiKey 同款掩码:下发给浏览器时把敏感头的值替换为 ••••<末4>,保存时若值未被改动(仍是掩码)则从磁盘配置还原。
-// 非敏感头(如 X-Organization)明文往返,方便用户在 UI 里看到并编辑。
-const SENSITIVE_HEADER_RE = /(authorization|api[-_]?key|token|secret|cookie|password|passwd|auth)/i;
-function isSensitiveHeaderName(name) { return typeof name === 'string' && SENSITIVE_HEADER_RE.test(name); }
-function maskExtraHeaders(headers) {
-  if (!headers || typeof headers !== 'object') return headers;
-  const out = {};
-  for (const [k, v] of Object.entries(headers)) {
-    out[k] = isSensitiveHeaderName(k) ? maskKey(typeof v === 'string' ? v : String(v)) : v;
-  }
-  return out;
-}
+// 自定义请求头与网址参数的值按密钥对待:下发时遮成 ••••<末4>,保存时仍是掩码就从磁盘配置还原。哪些值算密码只有一条规则
+// (01w ProviderConnection):用户没标「不是密码」的都算。
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 // 107-S2(46 号文 §5 ⑦b 的 M5 与 L3)—— 掩码回传的【启动向量闸】与 URL 里的凭据。
@@ -1457,23 +1365,15 @@ function maskExtraHeaders(headers) {
 //   · audioBaseUrl || baseUrl —— ASR 转写(05 的 `provider.audioBaseUrl || provider.baseUrl`,
 //     所以留空不是「少一个地址」而是【回落到 baseUrl】,那本来就在集合里);
 //   · extraBaseUrls —— streamWithFailover 逐个试的备用端点,每一个都带同一个 Authorization。
-function providerLaunchUrls(provider) {
-  const one = v => String(v == null ? '' : v).trim();
-  const p = (provider && typeof provider === 'object') ? provider : {};
-  const base = one(p.baseUrl);
-  const urls = [base, one(p.audioBaseUrl) || base, ...(Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls : []).map(one)];
-  return [...new Set(urls.filter(Boolean))].sort();
-}
+function providerLaunchUrls(provider) { return ProviderConnection.addresses(provider); }
 function providerLaunchVectorKey(provider) { return JSON.stringify(providerLaunchUrls(provider)); }
 // 闸的判据是【没有新增地址】(子集),不是「逐字节相等」。
 // 危险的从来只有一种形状:密钥被送到一个它【原本去不到】的地址。把地址删掉、或者把 audioBaseUrl
 // 清空让它回落到 baseUrl,都是【收窄】—— 剩下的每一个地址原本就在收这份密钥,收窄不可能泄漏。
 // 按「逐字节相等」判会把这类合法操作也拒掉(asr-transcribe 的 F1 就是这个形状:先设一个
 // audioBaseUrl、再把整份 providers 还原回去,还原那一下会被误拒)。
-function providerVectorNotWidened(next, prev) {
-  const before = new Set(providerLaunchUrls(prev));
-  return providerLaunchUrls(next).every(url => before.has(url));
-}
+// 3.4 起网址参数和密钥的放法也算在内:它们一变,已存的密钥同样要重填(01w notWidened)。
+function providerVectorNotWidened(next, prev) { return ProviderConnection.notWidened(next, prev); }
 
 // 「掩码 URL -> 真 URL」的对照表,按【整串显示形】索引而不是按 id。
 // 为什么不按 id:URL 自己的凭据只会回到它自己那个地址上去 —— 还原一个 URL 的凭据【不可能】把它送到
@@ -1514,6 +1414,7 @@ function restoreProviderDisplayUrls(provider, restores) {
   if (typeof out.baseUrl === 'string') out.baseUrl = restoreDisplayUrl(out.baseUrl, restores);
   if (typeof out.audioBaseUrl === 'string') out.audioBaseUrl = restoreDisplayUrl(out.audioBaseUrl, restores);
   if (Array.isArray(out.extraBaseUrls)) out.extraBaseUrls = out.extraBaseUrls.map(v => restoreDisplayUrl(v, restores));
+  if (Array.isArray(out.connection?.exactBackups)) out.connection = { ...out.connection, exactBackups: out.connection.exactBackups.map(v => restoreDisplayUrl(v, restores)) };
   return out;
 }
 // 还留着掩码前缀的 URL = 调用方把我们遮过的那一串【改了一部分】再交回来(`?api_key=••••cdef` 里的
@@ -1527,17 +1428,7 @@ function providerMaskedUrlFields(provider) {
   if ((Array.isArray(p.extraBaseUrls) ? p.extraBaseUrls : []).some(urlStillMasked)) hit.push('extraBaseUrls');
   return hit;
 }
-function providerMaskedSecretFields(provider) {
-  const p = (provider && typeof provider === 'object') ? provider : {};
-  const hit = [];
-  if (typeof p.apiKey === 'string' && p.apiKey.startsWith(KEY_MASK_PREFIX)) hit.push('apiKey');
-  if (p.extraHeaders && typeof p.extraHeaders === 'object') {
-    for (const [hk, hv] of Object.entries(p.extraHeaders)) {
-      if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) { hit.push('extraHeaders.' + hk); }
-    }
-  }
-  return hit;
-}
+function providerMaskedSecretFields(provider) { return ProviderConnection.maskedFields(provider); }
 // 落盘前的【唯一】判据:这份来件里有没有「我们还不清楚该怎么处理的掩码」。返回空数组 = 可以写。
 // 调用它的三个写口(POST /api/config、POST /api/provider/test、管家 steward_config_set 经 applyConfigPatch)
 // 在非空时【整份拒绝、零写入】,并把受影响的条目告诉用户 —— 见下面「为什么是拒绝不是清空」。
@@ -1569,10 +1460,17 @@ function maskedSecretConflicts(incoming, current) {
       if (!maskedSecrets.length) continue;
       const prev = byId.get(id);
       if (!prev) { out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'no_match' }); continue; }
-      if (!providerVectorNotWidened(p, prev)) {
+      // A masked header or parameter that has nothing to come back to: renamed, or called "no secret" while it is hidden. Another
+      // name of a parameter is another request as well: everything that is hidden is asked for at once.
+      const loose = ProviderConnection.loose(p, prev), names = (prev.connection?.query || []).map(row => 'query.' + row.name);
+      if (loose.length && loose.every(field => !field.startsWith('query.') || names.includes(field))) { out.push({ scope: 'provider', id, label, fields: loose, reason: 'no_match' }); continue; }
+      if (loose.length || !providerVectorNotWidened(ProviderConnection.restoreQuery(p, prev), prev)) {
         out.push({ scope: 'provider', id, label, fields: maskedSecrets, reason: 'endpoint_changed' });
       }
     }
+  }
+  if (typeof incoming.networkProxyUrl === 'string' && urlStillMasked(restoredProxyUrl(incoming.networkProxyUrl, cfg))) {
+    out.push({ scope: 'network', id: 'networkProxyUrl', label: '代理地址', fields: ['networkProxyUrl'], reason: 'masked_url' });
   }
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
     const sb = incoming.searchBackend;
@@ -1607,11 +1505,18 @@ function maskedSecretConflicts(incoming, current) {
   }
   return out;
 }
-// 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。
+// 拒绝时给用户看的那一句(中文,与 /api/provider/test 那几句人话同口径)。只报条目名与字段名,绝不带值。要重新填哪几样照 fields 说:
+// 改了一个请求头的名字时,重填密钥没有用。
 function maskedSecretConflictMessage(conflicts) {
-  const names = (Array.isArray(conflicts) ? conflicts : []).map(c => (c && (c.label || c.id)) || '?');
-  return `这次保存没有写入:${names.join('、')} 的地址变了(或是新条目),而密钥框里回传的还是遮起来的那一串 ——`
-    + '为防止把真密钥贴到新端点上,如意不会把旧密钥跟过去。请重新填一次密钥(或把密钥框清空后再保存),然后重试。';
+  const names = { ...ProviderConnectionCheck.FIELDS, modelsApiKey: '密钥', modelsApiBase: '地址', url: '地址' };
+  const named = field => { const at = field.indexOf('.'); return at < 0 ? names[field] || field : names[field.slice(0, at)] + ' ' + field.slice(at + 1); };
+  return '这次保存没有写入。' + (Array.isArray(conflicts) ? conflicts : []).filter(Boolean).map(({ id, label, fields, reason, scope }) => {
+    if (scope === 'network') return '代理地址改过了，里面的密码还是遮起来的那一串。请把整个地址连同密码重新填一次。';
+    const who = label || id || '?', what = (fields || []).map(named).join('、');
+    if (reason === 'masked_url') return `${who} 的${what}里还有遮起来的一段，请把它完整地重新填一次。`;
+    if (reason === 'no_match') return `${who} 的${what}：值是藏起来的，而已存的设置里没有同名的一项（改了名称、取消了“这是密码”，或者是新加的）。请把值重新填一次，再保存。`;
+    return `${who} 的地址、网址参数或密钥的放法变了。为防止把已存的值发到别处，请重新填一次（或清空），再保存：${what}。`;
+  }).join('');
 }
 // 107-S0b(46 号文 §5 S0 记录「发现但没修」第 1 条):外部 MCP 连接器的密钥面。
 // externalMcpServers[].env(stdio)与远程条目的 headers 里装的常是 GitHub PAT、Authorization、服务密钥;修前
@@ -1793,7 +1698,7 @@ function restoreExternalMcpServersSecrets(incomingList, currentList, urlRestores
 // 最后一道闸(sanitizeExternalMcpServer 每次读、写配置都过):仍是掩码的 env／headers 值、仍带脱敏标记的 arg
 // 都不是真值 —— 能还原的上面已经还原了,走到这里还剩下的一律清空。写 externalMcpServers 的每一个口子
 // (POST /api/config、steward_config_set、mcp_configure、import-folder、import-config/apply、Claude Code 自动导入)
-// 与 drop-in 运行时合并都经 sanitize,所以掩码到不了磁盘、.mcp.json、Claude／Kimi 同步产物和 MCP 子进程的 env。
+// 与 drop-in 运行时合并都经 sanitize,所以掩码到不了磁盘、.mcp.json、Claude 同步产物和 MCP 子进程的 env。
 function mcpSecretValueOrCleared(value) {
   return value.startsWith(KEY_MASK_PREFIX) ? '' : value;
 }
@@ -1806,6 +1711,18 @@ function configSecretValueOrCleared(value) {
 }
 function configUrlOrCleared(value) {
   return (typeof value === 'string' && value.includes(KEY_MASK_PREFIX)) ? '' : value;
+}
+// The address of a typed-in proxy as it is shown: the user name stays, what stands behind it is replaced whole (no last characters).
+function maskProxyUrl(value) {
+  return String(value || '').replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)(.*)@/i, (all, scheme, userinfo) => {
+    const colon = userinfo.indexOf(':');
+    return scheme + (colon < 0 ? '' : userinfo.slice(0, colon + 1)) + KEY_MASK_PREFIX + '@';
+  });
+}
+// The shown form that comes back unchanged means the stored one.
+function restoredProxyUrl(incoming, current) {
+  const stored = String((current && current.networkProxyUrl) || '');
+  return incoming === maskProxyUrl(stored) ? stored : incoming;
 }
 // v0.9-S9: single mask helper covering ALL config secrets that leave the process in an API response:
 // every providers[].apiKey AND searchBackend.apiKey. Returns a shallow-enough copy so mutating the mask
@@ -1826,7 +1743,7 @@ function maskSecrets(config) {
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
         ...(typeof p.audioBaseUrl === 'string' && p.audioBaseUrl ? { audioBaseUrl: safeUrlForDisplay(p.audioBaseUrl) } : {}),
         ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(v => (typeof v === 'string' ? safeUrlForDisplay(v) : v)) } : {}),
-        ...(p.extraHeaders ? { extraHeaders: maskExtraHeaders(p.extraHeaders) } : {}),
+        ...ProviderConnection.mask(p, safeUrlForDisplay),   // extraHeaders and connection
       };
     });
   }
@@ -1842,11 +1759,67 @@ function maskSecrets(config) {
   // POST /api/config 的回包把它明文下发。同一条 maskKey 规则;不加 has… 布尔 —— 设置页那个输入框与
   // providers[].apiKey 同一模具(掩码原样播种、原样回传,保存路径的 unmaskSecrets 还原),用不上它。
   if (typeof config.modelsApiKey === 'string') out.modelsApiKey = maskKey(config.modelsApiKey);
+  if (typeof config.networkProxyUrl === 'string') out.networkProxyUrl = maskProxyUrl(config.networkProxyUrl);
   if (typeof config.modelsApiBase === 'string' && config.modelsApiBase) out.modelsApiBase = safeUrlForDisplay(config.modelsApiBase);   // 107-S2(L3):Claude CLI 第三方端点地址同族
   // 107-S0b:外部 MCP 连接器 —— env／headers 的值全遮、args 显示脱敏(口径见上面 maskExternalMcpServerForDisplay)。
   // 107-S2:再加远程条目的 url。
   if (Array.isArray(config.externalMcpServers)) out.externalMcpServers = config.externalMcpServers.map(maskExternalMcpServerForDisplay);
   return out;
+}
+// One service back from the page: masked values become the saved ones, but only where they went before.
+// 启动向量闸(M5):同 id、且这次保存【没有把密钥送去任何新地方】(收窄可以,见 providerVectorNotWidened),回传的掩码才算
+// 「用户没动这个框」;否则一律清空 —— 请求头、网址参数与 apiKey 去的是同一批地址,共用这一道闸。
+function restoreProviderSecrets(given, byId, urlRestores) {
+  if (!given || typeof given !== 'object') return given;
+  const p = restoreProviderDisplayUrls(given, urlRestores), prev = byId.get(String(p.id || ''));
+  const masked = value => typeof value === 'string' && value.startsWith(KEY_MASK_PREFIX);
+  const whole = prev ? ProviderConnection.restoreQuery(p, prev) : p;
+  const from = prev && providerVectorNotWidened(whole, prev) ? prev : null;
+  const out = { ...(from ? whole : p) };
+  if (masked(out.apiKey)) out.apiKey = typeof from?.apiKey === 'string' ? from.apiKey : '';
+  if (out.extraHeaders && typeof out.extraHeaders === 'object') {
+    const lost = new Set(from ? ProviderConnection.withoutCounterpart(p, from) : []);
+    out.extraHeaders = Object.fromEntries(Object.entries(out.extraHeaders).map(([name, value]) => [name,
+      !masked(value) ? value : from && !lost.has('extraHeaders.' + name) ? from.extraHeaders[ProviderConnection.headerOf(from.extraHeaders, name)] : '']));
+  }
+  if (Array.isArray(out.connection?.query)) out.connection = { ...out.connection, query: out.connection.query.map(row => (masked(row?.value) ? { ...row, value: '' } : row)) };
+  return out;
+}
+// What the page, a script or the steward hands in, before it is compared with what is saved. A service without `connection` comes
+// from someone who does not know the field: the saved one stays, as long as no address is new. With a new address it may be another
+// service that took the id of a deleted one: nothing goes along, and the page (which knows the field) always says it. What was
+// typed behind the '?' of a new address becomes parameters; a backup or speech address that repeats them loses them.
+function providersAsGiven(incoming, current) {
+  const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p])), restores = collectDisplayUrlRestores(current);
+  return (Array.isArray(incoming) ? incoming : []).map(raw => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const p = restoreProviderDisplayUrls(raw, restores), prev = saved.get(String(p.id || ''));
+    const known = new Set(providerLaunchUrls(prev)), isNew = url => typeof url === 'string' && url.trim() && !known.has(url.trim());
+    const connection = p.connection && typeof p.connection === 'object' ? p.connection : prev && !providerLaunchUrls(p).some(isNew) && ProviderConnection.mask(prev, url => url).connection || {};
+    const taken = isNew(p.baseUrl) ? ProviderConnection.takeOver(p.baseUrl, connection.query, connection.exact === true) : { address: p.baseUrl, query: connection.query, exact: connection.exact };
+    const exactBackups = [...(connection.exactBackups || [])], values = new Map((taken.query || []).map(row => [row.name, row.value]));
+    const plain = url => {
+      if (!isNew(url)) return url;
+      const own = ProviderConnection.takeOver(url, [], exactBackups.includes(url));
+      if (!own.query.every(row => values.get(row.name) === row.value)) return url;
+      if (own.exact) exactBackups.push(own.address);
+      return own.address;
+    };
+    return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
+      ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
+      connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
+  });
+}
+// The first thing that cannot be sent as it was written, over all services of a save. null = nothing.
+function providerConnectionRefusal(providers, current) {
+  const saved = new Map((Array.isArray(current?.providers) ? current.providers : []).map(p => [String((p && p.id) || ''), p]));
+  for (const p of Array.isArray(providers) ? providers : []) {
+    const problems = p && typeof p === 'object' ? ProviderConnectionCheck.problems(p, saved.get(String(p.id || ''))) : [];
+    if (!problems.length) continue;
+    const id = String(p.id || ''), label = String(p.label || id);
+    return { code: 'provider.connection_invalid', params: { id, label, problems }, message: `这次保存没有写入。${label}：` + problems.slice(0, 5).map(ProviderConnectionCheck.sentence).join('') };
+  }
+  return null;
 }
 // F2: reverse of the mask on the SAVE path. The UI echoes the masked apiKey (`••••abcd`) straight back on
 // POST /api/config; restore the real key from the same-id provider (or the on-disk searchBackend) before
@@ -1864,37 +1837,9 @@ function unmaskSecrets(incoming, current) {
   const urlRestores = collectDisplayUrlRestores(current);
   if (Array.isArray(incoming.providers)) {
     const byId = new Map(currentProviders.map(p => [String(p && p.id || ''), p]));
-    out.providers = incoming.providers.map(p0 => {
-      if (!p0 || typeof p0 !== 'object') return p0;
-      const p = restoreProviderDisplayUrls(p0, urlRestores);
-      const prev = byId.get(String(p.id || ''));
-      // 启动向量闸(M5):同 id、且这次保存【没有把密钥送去任何新地址】(收窄可以,见
-      // providerVectorNotWidened),回传的掩码才算「用户没动这个框」;否则它就是一把
-      // 「看不见密钥也能把它贴到新端点上」的钥匙。
-      const sameVector = !!prev && providerVectorNotWidened(p, prev);
-      const from = sameVector ? prev : null;
-      let r = p;
-      const key = typeof p.apiKey === 'string' ? p.apiKey : '';
-      if (key.startsWith(KEY_MASK_PREFIX)) {
-        r = { ...r, apiKey: (from && typeof from.apiKey === 'string') ? from.apiKey : '' };
-      }
-      // 还原仍为掩码的敏感自定义头(用户没改它,原样回显 -> 取磁盘上的真实值);非掩码值(用户新填/改的)直通。
-      // 它们与 apiKey 去的是同一批地址,所以共用上面那道向量闸。
-      if (r.extraHeaders && typeof r.extraHeaders === 'object') {
-        const prevHeaders = (from && from.extraHeaders && typeof from.extraHeaders === 'object') ? from.extraHeaders : {};
-        const restored = {};
-        let changed = false;
-        for (const [hk, hv] of Object.entries(r.extraHeaders)) {
-          if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) {
-            restored[hk] = Object.prototype.hasOwnProperty.call(prevHeaders, hk) ? prevHeaders[hk] : '';
-            changed = true;
-          } else restored[hk] = hv;
-        }
-        if (changed) r = { ...r, extraHeaders: restored };
-      }
-      return r;
-    });
+    out.providers = incoming.providers.map(p => restoreProviderSecrets(p, byId, urlRestores));
   }
+  if (typeof incoming.networkProxyUrl === 'string') out.networkProxyUrl = restoredProxyUrl(incoming.networkProxyUrl, current);
   if (incoming.searchBackend && typeof incoming.searchBackend === 'object') {
     const sb = { ...incoming.searchBackend };
     if (typeof sb.baseUrl === 'string') sb.baseUrl = restoreDisplayUrl(sb.baseUrl, urlRestores);
@@ -1933,29 +1878,7 @@ function unmaskProviders(incoming, currentProviders) {
   const list = Array.isArray(currentProviders) ? currentProviders : [];
   const byId = new Map(list.map(p => [String(p && p.id || ''), p]));
   const urlRestores = collectDisplayUrlRestores({ providers: list });
-  return incoming.map(p0 => {
-    if (!p0 || typeof p0 !== 'object') return p0;
-    const p = restoreProviderDisplayUrls(p0, urlRestores);
-    const prevEntry = byId.get(String(p.id || ''));
-    const prev = (prevEntry && providerVectorNotWidened(p, prevEntry)) ? prevEntry : null;
-    let r = p;
-    const key = typeof p.apiKey === 'string' ? p.apiKey : '';
-    if (key.startsWith(KEY_MASK_PREFIX)) {
-      r = { ...r, apiKey: (prev && typeof prev.apiKey === 'string') ? prev.apiKey : '' };
-    }
-    if (r.extraHeaders && typeof r.extraHeaders === 'object') {
-      const prevHeaders = (prev && prev.extraHeaders && typeof prev.extraHeaders === 'object') ? prev.extraHeaders : {};
-      const restored = {}; let changed = false;
-      for (const [hk, hv] of Object.entries(r.extraHeaders)) {
-        if (isSensitiveHeaderName(hk) && typeof hv === 'string' && hv.startsWith(KEY_MASK_PREFIX)) {
-          restored[hk] = Object.prototype.hasOwnProperty.call(prevHeaders, hk) ? prevHeaders[hk] : '';
-          changed = true;
-        } else restored[hk] = hv;
-      }
-      if (changed) r = { ...r, extraHeaders: restored };
-    }
-    return r;
-  });
+  return incoming.map(p => restoreProviderSecrets(p, byId, urlRestores));
 }
 
 // v0.7d: sanitize one user-defined external MCP server entry. stdio: id + command required (a server
@@ -2261,7 +2184,7 @@ function asrFixSanity(input, output) {
 // 与回体取字(decodeCompletion)按协议问 04i 的登记表。
 async function providerFixCompletion(provider, model, messages, options) {
   const wire = providerWireProtocol(provider);
-  const url = wire.completionUrl(provider.baseUrl);
+  const url = wire.completionUrl(provider);
   if (!url || !model || typeof fetch !== 'function') {
     return { ok: false, error: !url ? 'provider base URL is not set' : (!model ? 'no model' : 'fetch unavailable') };
   }
@@ -2429,14 +2352,25 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 抄第二份迟早分叉(一边补了脱敏一边没补)。
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
+// Where recordings go: the speech address, else the ordinary one. The parameters of the service go along; "this address as it is"
+// is about the conversation only.
+function speechService(provider) { return provider.audioBaseUrl ? ProviderConnection.atBackup(provider, provider.audioBaseUrl) : provider; }
+// The other speech component of the toolbox, when it runs and has its model for whole clips: that one needs no graphics card and
+// takes a fraction of a second. It reads WAV only. The user chose another one to listen, so it has to say that nothing it is given
+// leaves this computer (03c), also while protection is off.
+function quickSpeech(config, contentType) {
+  if (!/^audio\/(?:x-)?wave?$/.test(contentType) || !ToolboxHooks.statusView?.(config)?.components?.some(c => c.id === 'asr-stream' && c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && c.rules?.sendsOut === false)) return null;
+  const provider = resolveProvider(config, 'toolbox-asr-stream'), model = provider?.models?.find(m => m?.caps?.includes('asr'));
+  return model ? { provider, asrModel: model.id } : null;
+}
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal, onProcessor }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
   // 语音识别指着的是 ruyi-toolbox 的本地组件、而它这会儿没在跑(崩了／上次没起来)→ 就地再起一次(04f)。
   // 非 toolbox 的服务商这一行立即返回;起来之后端口若变了,配置已被改写,所以重取一次 provider。
-  let rlink = false, shim = false;
+  let rlink = false, shim = false, quick = null;
   if (String(provider.id || '').startsWith('toolbox-')) {
     if (typeof ToolboxHooks.ensureForProvider === 'function') await ToolboxHooks.ensureForProvider(provider.id);
     const current = await readConfig();
@@ -2445,11 +2379,12 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     if (fresh && provider.id === 'toolbox-asr-shim') {
       const local = ToolboxHooks.statusView?.(current)?.components?.find(c =>
         c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
-      shim = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+      shim = local?.id === 'asr-shim' && providerServiceUrl(speechService(provider), '') === 'http://127.0.0.1:' + local.port + '/v1';
       rlink = shim && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0';
+      if (shim && !rlink && !onProcessor) quick = quickSpeech(current, contentType);   // 要留时间轴的不换人听:别的组件给不出那份记录
     }
   }
-  const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);
+  const speech = speechService(provider), base = providerServiceUrl(speech, '');
   if (!base) return { failure: { code: 'asr.not_configured', params: {}, message: '语音识别端点 baseUrl 为空', status: 409 } };
   const chatAudio = provider.asrProtocol === 'chat-audio';
   const dashscopeNative = asrUsesDashscopeNative(provider, asrModel);   // 2026-10:百炼 Fun-ASR 系(见 asrUsesDashscopeNative 头注)
@@ -2465,14 +2400,16 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return { failure };
   };
   const t0 = Date.now();
-  const headers = { ...(provider.extraHeaders || {}) };
-  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  const headers = ProviderConnection.headersKeyLast(provider);
   if (rlink) headers['X-Ruyi-HyperLink'] = '1';
+  // 显卡正忙:带了这个头,组件最多等 0.3 秒,不带要等 10 秒(ruyi-toolbox docs/11)。refuse = 别算,有更快的替它听;processor = 马上用处理器算。
+  // 只告诉上面核对过的那个组件,旧版本的它不认得、照旧。
+  if (shim && protocol === 'transcriptions') headers['X-Ruyi-No-Room'] = quick ? 'refuse' : 'processor';
   let target = '', payload = null;
   if (dashscopeNative) {
     // 同 chat-audio 一样用 input_audio data URI(mime 原样);提示词不带(原生口的这条路不认),语言给 language_hints。
     const mime = /^audio\/[-\w.+]{1,60}$/.test(String(contentType || '')) ? contentType : 'application/octet-stream';
-    target = asrDashscopeNativeUrl(base);
+    target = ProviderConnection.address({ ...speech, baseUrl: base }, asrDashscopeNativeUrl);
     headers['content-type'] = 'application/json';
     payload = JSON.stringify({
       model: asrModel,
@@ -2487,7 +2424,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     const parts = [];
     if (prompt) parts.push({ type: 'text', text: prompt });
     parts.push({ type: 'input_audio', input_audio: { data: 'data:' + mime + ';base64,' + audio.toString('base64') } });
-    target = base + '/chat/completions';
+    target = provider.audioBaseUrl ? providerServiceUrl(speech, '/chat/completions') : providerWireProtocol('chat').completionUrl(provider);   // the conversation endpoint itself
     headers['content-type'] = 'application/json';
     payload = JSON.stringify({
       model: asrModel,
@@ -2502,7 +2439,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     if (language) form.append('language', language);
     if (prompt) form.append('prompt', prompt);
     form.append('file', new Blob([audio], { type: contentType }), filename);
-    target = base + '/audio/transcriptions';
+    target = providerServiceUrl(speech, '/audio/transcriptions');
     payload = form;
   }
   let upstream = null, upstreamText = '';
@@ -2528,7 +2465,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(shim ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -2540,13 +2477,20 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
+  if (quick && upstream.status === 503 && safeJsonParse(upstreamText, null)?.error?.type === 'no_room') {
+    // 不是出错。快的那个听不成,再请原来的用处理器听一次,成不成都以那一次为准。
+    logEvent({ kind: 'asr_no_room', provider: provider.id, model: asrModel, durationMs });
+    const given = { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal };
+    const heard = await transcribeAudioViaProvider(quick.provider, quick.asrModel, given).catch(error => ({ failure: error }));
+    return heard.failure ? transcribeAudioViaProvider(provider, asrModel, { ...given, onProcessor: true }) : heard;
+  }
   if (!upstream.ok) {
     // 107-S1 ⑦(46 号文 §5 ⑦b L1a):上游错误体【先脱敏再裁】。这一段会进 API 失败信封
     // (13b:458-461,下发给浏览器)与 audio_transcribe 的工具结果(12:1284,交给模型并落盘)——
     // 会回显请求头的端点能把 `Authorization: Bearer <真 key>` 原样送回这两处。
     // redact 住在 04,05→04 是既有边(本文件多处在用),零新增依赖;顺序与 S0 的教训一致:
     // 先裁 1000 字会把密钥切成半截,正则一条都咬不到。控制字符仍在 redact 之前压掉(不改既有形状)。
-    const snippet = redact(upstreamText.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ')).slice(0, 1000);
+    const snippet = redact(providerScrubSecrets(upstreamText, provider).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]+/g, ' ')).slice(0, 1000);
     return failed({ code: 'asr.upstream', params: { status: upstream.status }, message: 'ASR 上游返回 ' + upstream.status + ': ' + snippet, status: 502 }, snippet);
   }
   const parsed = safeJsonParse(upstreamText, null);

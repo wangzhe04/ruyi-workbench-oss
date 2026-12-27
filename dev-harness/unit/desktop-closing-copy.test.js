@@ -36,7 +36,7 @@ test('13ag admitHelper and 13ax admit report the closing api code; other refusal
   const make = desktop => {
     const hooks = {};
     vm.runInNewContext(block, { WorkDataMaintenanceHooks: hooks, workDataMaintenance: { status: () => ({ phase: 'idle' }) }, ...(desktop ? { DesktopLifetimeHooks: desktop } : {}),
-      PrivacyLocalDriveProbe: { stopSync() {} }, ToolboxHooks: { stopAll: async () => {} }, stopKimiModelProbes() {}, stopKimiServer: async () => {}, killAllMcpClients() {}, killAllShellSessions() {} });
+      PrivacyLocalDriveProbe: { stopSync() {} }, ToolboxHooks: { stopAll: async () => {} }, killAllMcpClients() {}, killAllShellSessions() {} });
     return hooks;
   };
   assert.throws(() => make({ canAdmit: () => false, closing: () => true, closingCopy: () => true }).admitHelper(), error => error.code === 'work_data.maintenance_busy' && error.apiCode === 'desktop_lifetime.closing');

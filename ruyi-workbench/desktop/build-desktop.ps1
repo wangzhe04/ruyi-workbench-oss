@@ -27,13 +27,13 @@ if (-not (Test-Path -LiteralPath $loaderSrc)) {
 }
 
 Write-Host "[Ruyi] Compiling RuyiDesktop.cs ..."
-$iconArgs = @()
-if (Test-Path -LiteralPath $iconSrc) { $iconArgs += "/win32icon:$iconSrc" }
-else { Write-Host "[Ruyi] ruyi.ico not found, building without embedded icon (run desktop\build-icon.ps1 first)" }
+# ruyi.ico is written by dev-harness/brand-generate.js. It is the icon of the file, and the picture that the
+# window, its title line and the tray take at the size Windows asks for.
+if (-not (Test-Path -LiteralPath $iconSrc)) { throw "ruyi.ico missing: $iconSrc (run node dev-harness/brand-generate.js)" }
 & $csc @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
   '/r:System.dll','/r:System.Core.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
   '/r:System.Web.Extensions.dll',
-  "/win32manifest:$manifest","/out:$outExe") @iconArgs $src (Join-Path $desktopDir "DesktopLifetimeHost.cs")
+  "/win32icon:$iconSrc","/resource:$iconSrc,RuyiIcon","/win32manifest:$manifest","/out:$outExe") $src (Join-Path $desktopDir "DesktopLifetimeHost.cs")
 if ($LASTEXITCODE -ne 0) { throw "csc build failed (exit $LASTEXITCODE)" }
 
 Copy-Item -LiteralPath $loaderSrc -Destination $loaderDst -Force

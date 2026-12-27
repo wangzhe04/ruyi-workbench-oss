@@ -5,10 +5,15 @@ tools load but return a clear install hint instead of crashing server startup. "
 pixel-fallback": every located control also returns its center point so callers can click it.
 """
 
+import sys
+
 from ai_computer_control.server import mcp
+from ai_computer_control.utils import screens
+from ai_computer_control.utils.hands import HANDS, adopt
 
 try:
     import uiautomation as auto  # type: ignore
+    adopt(sys.modules.get("uiautomation.uiautomation"))   # its clicks and keys carry Ruyi's signature and obey the stop key
     _AVAILABLE = True
     _IMPORT_ERROR = ""
     try:
@@ -63,7 +68,7 @@ def _run_bounded(fn, timeout, *args, **kwargs):
             except Exception:
                 pass
             holder["r"] = fn(*args, **kwargs)
-        except Exception as e:  # noqa: BLE001
+        except BaseException as e:  # noqa: BLE001 — Stopped (the person pressed the stop key) is no Exception
             holder["e"] = e
         finally:
             if co_inited:
@@ -500,6 +505,15 @@ def _bounded_action(fn, what: str):
     return r, None
 
 
+def _click_center(rect, arrangement):
+    """A click with the mouse on the middle of a control that cannot be invoked. The half second after it is the time a program gets to react."""
+    from ai_computer_control.utils import pointer
+    sent = pointer.click((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2, arrangement=arrangement)
+    if sent["ok"]:
+        HANDS.sleep(0.5)
+    return sent
+
+
 def _perform(act: str, ctrl, text: str, info: dict) -> dict:
     """Carry out `act` on the resolved control. Every COM action is bounded (a hung window must not
     freeze the server); exceptions propagate to the caller's handler."""
@@ -522,16 +536,19 @@ def _perform(act: str, ctrl, text: str, info: dict) -> dict:
                     return {**rtmo, "control": info}
             except Exception:
                 r = None
-            empty = (r is None or (r.left == r.right and r.top == r.bottom)
-                     or r.right <= r.left or r.bottom <= r.top
-                     or r.right < 0 or r.bottom < 0)
+            # A control on a monitor left of or above the primary has negative coordinates and is as good a target as any.
+            here = screens.now()
+            empty = (r is None or r.right <= r.left or r.bottom <= r.top
+                     or here.screens and not here.holding((r.left, r.top, r.right - r.left, r.bottom - r.top)))
             if empty:
                 return {"error": "control has empty/offscreen BoundingRectangle; not clicked",
                         "control": info}
-            _, tmo = _bounded_action(lambda: ctrl.Click(), "Click()")
+            sent, tmo = _bounded_action(lambda: _click_center(r, here.number), "Click()")
             if tmo:
                 return {**tmo, "control": info}
-            return {"success": True, "action": act, "control": info,
+            if not sent["ok"]:
+                return {**sent, "control": info}
+            return {"success": True, "action": act, "control": info, **({"monitor": sent["monitor"]} if "monitor" in sent else {}),
                     "method": "mouse_click_fallback", "verified": False}
     if act == "set_value":
         method, tmo = _bounded_action(lambda: _write_value(ctrl, text), "set_value")

@@ -43,7 +43,7 @@ const PrivacySettings = (() => {
     return { privacyModeV1: body.mode, privacyTechnicalV1: body.technical, privacyRulesV1: structuredClone(body.rules),
       ...(Object.hasOwn(body, 'ruleOverrides') ? { privacyRuleOverridesV1: { ...body.ruleOverrides } } : {}) };
   };
-  async function apply(body) {
+  async function apply(body, by = 'you') {
     if (PrivacyCore.configHooks.isBusy()) fail('privacy.busy');
     const policy = draft(body);
     const conditional = Object.hasOwn(body, 'expectedRuleVersion') || Object.hasOwn(body, 'expectedEncryption');
@@ -66,7 +66,7 @@ const PrivacySettings = (() => {
       // The saved version includes switches this body kept (150 P17), exactly as GET reports it.
       savedVersion = PrivacyGateway.ruleVersion(current);
       return {};
-    }, { credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
+    }, { by, credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
     // A component that keeps plain text is not offered while protection is on. Its process ends with this change, too.
     void ToolboxHooks.reconcile?.().catch(() => {});
     return { ok: true, ruleVersion: savedVersion };
@@ -127,7 +127,7 @@ const PrivacySettings = (() => {
       else {
         if (typeof StewardHooks.preflightDecision !== 'function') throw Object.assign(new Error('work_data_store.not_initialised'), { code: 'work_data_store.not_initialised' });
         await StewardHooks.preflightDecision();
-        result = { ...await apply(item.body), saved: true, status: 'applied', mode: item.body.mode, technical: item.body.technical, ruleCount: item.body.rules.length };
+        result = { ...await apply(item.body, 'you:steward'), saved: true, status: 'applied', mode: item.body.mode, technical: item.body.technical, ruleCount: item.body.rules.length };
       }
     } catch (error) { result = { ok: false, saved: false, error: /^(?:privacy|credential_vault|work_data[a-z_]*)\.[a-z_]+$/.test(error.code || '') ? error.code : 'privacy.request_failed' }; }
     // Only metadata enters the decision log; no patterns, literal secrets or samples.
@@ -162,6 +162,38 @@ const PrivacyTextExports = (() => {
     return visit(value);
   }
 
+  // 3.5 出1:Markdown 与网页是拿去给别人看的读本;JSON 是记录,仍是全部。页面藏起来或换了说法的:后台任务回执
+  // (backgroundJobId,带最多 6000 字输出)、唤醒话(存成 user,页面只画一句短话)、委托书线程第一条里管家补的那一块
+  // (页面收进折叠块,playbook 正文根本不画)。判据与页面同口径:turn-narrative.js visibleSessionMessageEntries、
+  // chat-static-renderer.js 的 agent_wake、thread-transcript.js 的委托书。
+  // 两处与页面不同:命令行程序的 stderr 页面是画的,这里仍不写(排错用的原始输出,不该跟着读本给别人);
+  // 定时任务上管家的 note 页面连标签原样画,这里拆开另署名。
+  const EXPORT_WORDS = Object.freeze({
+    zh: { steward: '管家补充的交办要点（管家写的，不是用户的话）', wake: n => `后台任务已完成（${n} 个），工作台已自动唤醒本对话，把结果交给模型继续处理` },
+    en: { steward: 'What the steward added (written by the steward, not by the user)', wake: n => n === 1
+      ? '1 background task finished — the Workbench woke this conversation so the model can pick up the result'
+      : `${n} background tasks finished — the Workbench woke this conversation so the model can pick up the results` },
+  });
+  function readableExportSession(session, locale) {
+    const words = EXPORT_WORDS[/^en/i.test(String(locale || '')) ? 'en' : 'zh'];
+    const userText = String(session.brief?.userText || '').trim();
+    const messages = (session.messages || []).flatMap((m, index) => {
+      if (m.backgroundJobId || (m.role === 'system' && m.source === 'stderr')) return [];
+      if (m.role === 'user' && m.meta?.origin === 'agent_wake') return [{ role: 'system', content: words.wake(Math.max(1, m.meta.runIds?.length || 0)) }];
+      const content = String(m.content || '');
+      if (index === 0 && m.role === 'user' && userText && content.startsWith(userText) && content.includes(STEWARD_BRIEF_OPEN)) {
+        return [{ role: 'user', content: userText }, { role: 'steward', heading: words.steward, content: String(session.brief.supplement || '') }];
+      }
+      // A scheduled task with a note of the steward: the note is the last block of the row (stewardComposeRelay).
+      const at = m.role === 'user' && m.meta?.stewardNote === true ? content.lastIndexOf('\n\n' + STEWARD_BRIEF_OPEN + '\n') : -1;
+      if (at >= 0 && content.endsWith('\n' + STEWARD_BRIEF_CLOSE)) {
+        const note = content.slice(at + STEWARD_BRIEF_OPEN.length + 3, -(STEWARD_BRIEF_CLOSE.length + 1));
+        return [{ role: 'user', content: content.slice(0, at) }, { role: 'steward', heading: words.steward, content: note }];
+      }
+      return [{ role: m.role, content }];
+    });
+    return { title: session.title, messages };
+  }
   async function memorySource() {
     const store = await stewardReadMemoryStore();
     return { ok: true, schema: STEWARD_MEMORY_SCHEMA, entries: store.entries.filter(e => e.state === 'active') };
@@ -201,7 +233,7 @@ const PrivacyTextExports = (() => {
         session = plaintext ? local.value : local.value.session; sourceGuards.push(local.assert);
       }
       format = ['json', 'html', 'md'].includes(format) ? format : 'md';
-      value = { session, filename: `${session.title || 'session'}.${format}` };
+      value = { session: format === 'json' ? session : readableExportSession(session, body.locale || config.locale), filename: `${session.title || 'session'}.${format}` };
     } else if (body.kind === 'mermaid-document') {
       if (!['copy', 'svg', 'png'].includes(format) || typeof body.expectedDocumentHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedDocumentHash)) fail('privacy.export_invalid');
       const id = safeSessionId(body.sessionId);
@@ -391,9 +423,9 @@ const PrivacyTextExports = (() => {
       const s = value.session;
       if (format === 'json') { content = JSON.stringify(s, null, 2); mime = 'application/json'; }
       else if (format === 'html') {
-        const rows = (s.messages || []).map(m => `<div class="m ${escape(m.role)}"><b>${escape(m.role)}</b><pre>${escape(m.content || '')}</pre></div>`).join('\n');
+        const rows = (s.messages || []).map(m => `<div class="m ${escape(m.role)}"><b>${escape(m.heading || m.role)}</b><pre>${escape(m.content || '')}</pre></div>`).join('\n');
         content = `<!doctype html><meta charset="utf-8"><title>${escape(s.title || '')}</title><style>body{font-family:sans-serif;max-width:820px;margin:2rem auto}pre{white-space:pre-wrap;background:#f4f4f4;padding:8px;border-radius:6px}.m{margin:1rem 0}</style><h1>${escape(s.title || '')}</h1>${rows}`; mime = 'text/html';
-      } else { content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; }
+      } else { content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.heading || m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; }
     } else if (body.kind === 'mermaid-document') { content = value.document; mime = 'text/markdown'; }
     else if (body.kind === 'clipboard-local') { content = value.localText; mime = 'text/plain'; }
     else if (body.kind === 'clipboard-source') { content = value.logical.source == null ? '' : typeof value.logical.source === 'string' ? value.logical.source : JSON.stringify(value.logical.source, null, 2); mime = 'text/plain'; }
@@ -472,7 +504,7 @@ PrivacyCore.configHooks.handleApiRoutes = async (req, res, pathname) => {
         if (PrivacyCore.configHooks.isBusy()) throw Object.assign(new Error(), { code: 'privacy.busy' });
         encryption(current, body.enabled, body.confirmPlaintext);
         return {};
-      }, { credentialEncryptionDisable: body.enabled === false && body.confirmPlaintext === true }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone });
+      }, { by: 'you', credentialEncryptionDisable: body.enabled === false && body.confirmPlaintext === true }), { waitMs: PRIVACY_IDLE_WAIT_MS, signal: requestGone });
       reply({ ok: true, encryption: body.enabled });
     } else if (req.method === 'POST' && pathname === '/api/privacy/rules/test') {
       const policy = draft(body);

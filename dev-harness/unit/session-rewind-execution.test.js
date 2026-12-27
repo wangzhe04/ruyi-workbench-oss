@@ -25,7 +25,7 @@ function fixture(overrides = {}) {
     { role: 'assistant', content: 'removed' },
   ] };
   const ctx = vm.createContext({
-    SessionExecutionHooks: {
+    ActivityHooks: require('../lib/activity-silent'), SessionExecutionHooks: {
       snapshot: () => null,
       observation: () => ({ serverInstanceId: 'process-A', lastDriverRunId: null, evictionGeneration: 0 }),
       checkRewind: (_sid, expected) => ({ ok: true, execution: expected }),

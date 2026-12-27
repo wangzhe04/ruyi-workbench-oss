@@ -51,8 +51,8 @@ export const HEALTH_PREFIX_STATES = Object.freeze({
 //   · server-source 的 ok:false 只表示「以打包好的程序运行」,那是发布件的正常形态,不是故障 -> 恒 ok。
 //   · agent-cli 缺失不是死路:配一个 API 服务商同样能用 -> warn 而不是 error。
 const HEALTH_SEVERITY = Object.freeze({
-  'agent-cli': Object.freeze({ ok: 'ok', bad: 'warn' }),
-  'claude-cli': Object.freeze({ ok: 'ok', bad: 'warn' }),
+  'agent-cli': Object.freeze({ ok: 'ok', bad: 'warn', searching: 'warn' }),
+  'claude-cli': Object.freeze({ ok: 'ok', bad: 'warn', searching: 'warn' }),
   'data-writable': Object.freeze({ ok: 'ok', bad: 'error' }),
   'server-source': Object.freeze({ ok: 'ok', bad: 'ok' }),
   'mcp-target': Object.freeze({ ok: 'ok', bad: 'warn' }),
@@ -96,6 +96,8 @@ export function healthVariant(item) {
     const token = String(item.detail || '').split(':')[0].trim();
     return prefixed.states.includes(token) ? token : prefixed.fallback;
   }
+  // After a start the server is still looking for the command line program (computeHealth): neither there nor missing.
+  if ((item.id === 'agent-cli' || item.id === 'claude-cli') && !item.ok && /\(detecting…\)$/.test(String(item.detail || ''))) return 'searching';
   return item.ok ? 'ok' : 'bad';
 }
 
@@ -144,6 +146,7 @@ export function describeHealthItem(item, t) {
 // 装过、开着却连不上（unreachable）仍是 error，照常计。
 export const HEALTH_OPTIONAL_ABSENT = Object.freeze({
   'desktop-control': Object.freeze(['not-installed', 'disabled', 'python-missing']),
+  'agent-cli': Object.freeze(['searching']),   // still being looked for is nothing to do either
 });
 function optionalAbsent(item) {
   const variants = HEALTH_OPTIONAL_ABSENT[item && item.id];

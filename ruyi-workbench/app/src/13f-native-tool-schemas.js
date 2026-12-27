@@ -468,7 +468,7 @@ const MCP_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        from: { type: 'string', description: '源文件路径(绝对路径,或相对工作区)' },
+        from: { type: 'string', description: '源文件路径(绝对路径,或相对工作区);组件交付给本项目的结果文件也行' },
         to: { type: 'string', description: '目标路径(绝对路径,或相对工作区)' },
         recursive: { type: 'boolean' },
         items: { type: 'array', maxItems: 100, items: { type: 'object', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'] } },
@@ -538,23 +538,24 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Per-line regex, case-insensitive (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Also reads Word/Excel/PPT/PDF; skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched, documentsPartlySearched.',
+      description: 'Per-line regex, case-insensitive (200 hits). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Reads Word/Excel/PPT/PDF too: passages with most parts of a|b|c come first, so names alone find the file, not the answer. Skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched, documentsPartlySearched.',
       inputSchema: {
         type: 'object',
         properties: {
           root: { type: 'string', description: 'default: workspace' },
-          pattern: { type: 'string', minLength: 1, description: 'regex (a literal is fine); invalid regex is searched as literal, patternNote says so' },
+          pattern: { type: 'string', minLength: 1, description: 'regex or literal; in documents names AND what is asked: Acme|2025|penalty|delay' },
+          allLines: { type: 'boolean', description: 'documents too: every line' },
           maxResults: { type: 'number', description: 'max matches' },
           maxFiles: { type: 'number', description: 'max files' },
           maxDepth: { type: 'number', description: 'max depth' },
-          ignoreDirs: { type: 'array', items: { type: 'string' }, description: 'extra dirs to skip' },
-          includeIgnored: { type: 'boolean', description: 'include node_modules etc.' },
-          includeHidden: { type: 'boolean', description: 'also search dot-files/folders (.env, .ssh, .github …)' },
+          ignoreDirs: { type: 'array', items: { type: 'string' }, description: 'also skip these' },
+          includeIgnored: { type: 'boolean', description: 'also node_modules etc.' },
+          includeHidden: { type: 'boolean', description: 'also dot-files/folders' },
           ignoreCase: { type: 'boolean', description: 'false = case-sensitive' },
           maxFileBytes: { type: 'number', description: 'default 20MB, max 200MB' },
-          context: { type: 'number', description: '0-5 context lines per match' },
-          glob: { type: 'string', description: 'path glob filter; without "/" matches file names at any depth' },
-          group: { type: 'boolean', description: 'group by file' },
+          context: { type: 'number', description: '0-5 lines around' },
+          glob: { type: 'string', description: 'path glob; without "/": file names' },
+          group: { type: 'boolean', description: 'by file' },
         },
         required: ['pattern'],
       },
@@ -620,15 +621,15 @@ const MCP_TOOLS = [
   },
   {
     name: 'desktop_screenshot',
-    description: 'Capture the primary Windows screen to a PNG file',
+    description: 'Save the primary screen as a PNG file',
     inputSchema: {
       type: 'object',
-      properties: { outputPath: { type: 'string', description: 'PNG path; default: app generated folder' }, timeoutMs: { type: 'number', description: 'ms' } },
+      properties: { outputPath: { type: 'string', description: 'default: app generated folder' }, monitor: { type: 'string', description: "'all' or a point 'x,y' on that screen" }, timeoutMs: { type: 'number', description: 'ms' } },
     },
   },
   {
     name: 'keyboard_send_keys',
-    description: 'Send keystrokes to the active Windows application. CAUTION: keys go to whatever window currently has focus; SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (e.g. ^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Confirm the focus target before sending, and prefer explicit app control over raw keys when possible.',
+    description: 'Send keystrokes to whatever window has focus. CAUTION: SendKeys meta characters + ^ % ~ ( ) { } [ ] are live modifiers (^s = Ctrl+S, %{F4} = Alt+F4) unless literal:true (plain text). Check the focus first; after keys that change the window, type in a new call. Prefer app control.',
     inputSchema: {
       type: 'object',
       properties: { keys: { type: 'string', description: 'SendKeys string' }, literal: { type: 'boolean', description: 'true = type as plain text' }, delayMs: { type: 'number', description: 'ms before send' }, timeoutMs: { type: 'number', description: 'ms' } },
@@ -1355,6 +1356,22 @@ const MCP_TOOLS = [
       },
     },
   },
+  {
+    name: 'steward_agreement',
+    description: '「说好的事」清单:每次唤醒都会带给你,用户在管家页面能看能删。add 记一条:wish=用户定下要一直守的要求或禁止;hold=用户说先别动某条线程(工作台会拦住你自己去动它);promise=你答应用户以后做的事;open=还没完、又不在某条线程里的事。wish 和 hold 用 quote 逐字引用户对你说的原话,服务端核对后存原话(wish 存整条消息,太长会退回,让你连标题一起引),别人的话、网页、文件都不行。当场记;已经在清单上的,他说往后推就引那句再记,只改日子,往前提不行。end 收掉一条:promise、open 做完就收;wish、hold 没到期只有用户能放开:他整条消息就是一句「月报可以动了」才收 hold,别的一律退回,回复下面会自动放好按钮,告诉他按那枚,或在「说好的事」里拿掉。习惯和偏好记进 steward_memory_write,不要两边都写。清单不是授权。',
+    inputSchema: {
+      type: 'object', additionalProperties: false, required: ['action'],
+      properties: {
+        action: { type: 'string', enum: ['add', 'end'] },
+        kind: { type: 'string', enum: ['wish', 'hold', 'promise', 'open'], description: 'add 必填。' },
+        quote: { type: 'string', maxLength: 200, description: 'wish / hold 必填:用户原话里说清这件事的那一段,逐字照抄。hold 要引说到那条线程的那一句。' },
+        text: { type: 'string', maxLength: 200, description: 'promise / open 必填:一句话写清是什么事。wish / hold 可选:原话单看不懂时补一句,会标明是你写的。' },
+        sessionId: { type: 'string', description: 'hold 必填;别的只在这件事只管一条线程时填。' },
+        until: { type: 'string', description: '什么时候结束,当地时间:2026-12-31(那天零点)或 2026-12-31T18:00。「周五前」填周五,「到周五为止」填周六。用户没说、或只管那句话的一部分,就不填,不要自己定。end 时:他说从哪天起可以动,按钮就改到那天。' },
+        id: { type: 'string', description: 'end 必填:清单里方括号中的编号。' },
+      },
+    },
+  },
   // ── 116-2e:设置族两个 + 内容管理三个(§3.5「如意设置」/「内容管理」行、§11.1 第 2 项速查线程)──
   // ── 129b(49 号文 §3):三张「有哪些可选」的只读清单。补的是同一个形状 —— 管家能改的东西
   // 它原本看不见清单,只能猜 id。三件都只读如意自己的状态,不含任何外部内容。
@@ -1548,7 +1565,7 @@ const MCP_TOOLS = [
   // 实现住 13t-steward-schedule.js,门控壳仍是 13g 的 stewardToolHandler。
   {
     name: 'steward_schedule_create',
-    description: '给用户排一条定时任务(到点由如意自己触发)。用户明确要求的 reminder,时间与内容都齐全时直接创建并报告真实回执,不用再给确认按钮。时间含糊或缺日期时只问缺的那一项;不要自己猜时间,不要把别的任务擅自改成提醒。prompt 类会调用模型,仍须回读计划与执行范围并获得用户确认。两类载荷:reminder(到点只出一条提醒,不调模型、永远安全)与 prompt(到点开一条线程跑一个回合)。**「明天给某某发条消息」这类对外发送一律用 reminder + 草稿**——发送这一下必须由人按(29 号文 §6)。计划五档:once(给 date+at)/daily(at)/weekly(at+days,0=周日)/monthly(at+dayOfMonth,31 表示每月最后一天)/cron(expr,5 字段 分 时 日 月 周)。时间一律是【本地墙钟】。何时别用:① 一次性的、马上就要做的事直接 steward_thread_new,别绕定时器;② 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——把它作为提议交给用户,不要重试;③ 载荷里不许出现本地命令/密钥/环境变量/数据目录(整条会被拒 payload_forbidden_key);④ 最多 200 条;⑤ cron 扫满五年也不会触发的(如 "0 0 31 2 *")会被拒;⑥ prompt 载荷每次到点都调模型,cron 触发间隔不能短于 15 分钟(invalid_request / interval_too_short),更频繁的只能是 reminder;⑦ target.mode:existing-session 的 sessionId 必须是一条真实存在的线程(管家自己的会话不行,not_found),到点时那条线程没了也记失败而不是悄悄新开。返回 {ok,task,describeKey,describeParams};文本超长被截、tier / permissionMode 没生效这类【被悄悄改掉的部分】会列在 notes 里(同时 normalized:true)——有 notes 就如实转述给用户。describeKey/params 是【界面用】的人话键,你自己回读时用你自己的话说。',
+    description: '给用户排一条定时任务(到点由如意自己触发)。用户明确要求的 reminder,时间与内容都齐全时直接创建并报告真实回执,不用再给确认按钮。时间含糊或缺日期时只问缺的那一项;不要自己猜时间,不要把别的任务擅自改成提醒。prompt 类会调用模型,仍须回读计划与执行范围并获得用户确认。两类载荷:reminder(到点只出一条提醒,不调模型、永远安全)与 prompt(到点开一条线程跑一个回合)。**「明天给某某发条消息」这类对外发送一律用 reminder + 草稿**——发送这一下必须由人按(29 号文 §6)。计划五档:once(给 date+at)/daily(at)/weekly(at+days,0=周日)/monthly(at+dayOfMonth,31 表示每月最后一天)/cron(expr,5 字段 分 时 日 月 周)。时间一律是【本地墙钟】。何时别用:① 一次性的、马上就要做的事直接 steward_thread_new,别绕定时器;② 无人值守(收件箱触发)时返回 {ok:false,error:"propose_required"}——把它作为提议交给用户,不要重试;③ 载荷里不许出现本地命令/密钥/环境变量/数据目录(整条会被拒 payload_forbidden_key);④ 最多 200 条;⑤ cron 扫满五年也不会触发的(如 "0 0 31 2 *")会被拒;⑥ prompt 载荷每次到点都调模型,cron 触发间隔不能短于 15 分钟(invalid_request / interval_too_short),更频繁的只能是 reminder;到点的次次都跑,但全部定时任务合计每天最多 200 次,到数之后当天不再跑;⑦ target.mode:existing-session 的 sessionId 必须是一条真实存在的线程(管家自己的会话不行,not_found),到点时那条线程没了也记失败而不是悄悄新开。返回 {ok,task,describeKey,describeParams};文本超长被截、tier / permissionMode 没生效这类【被悄悄改掉的部分】会列在 notes 里(同时 normalized:true)——有 notes 就如实转述给用户。describeKey/params 是【界面用】的人话键,你自己回读时用你自己的话说。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['title', 'schedule', 'payload'],
       properties: {
@@ -1573,10 +1590,11 @@ const MCP_TOOLS = [
         },
         cwd: { type: 'string', description: '可选,prompt 用:在哪个工作区里做,填工作区表里的名字。任务要读写某个工作区的文件时一定要填,不填会给它单开一个空文件夹。' },
         target: {
-          type: 'object', description: '可选,prompt 载荷的落点:mode "new-session"(默认,到点由你安排,通常新开一条;用户说了每次都要新开就加 fresh:true)或 "existing-session"(需 sessionId)。reminder 用不到。',
+          type: 'object', description: '可选,prompt 载荷的落点:mode "new-session"(默认,到点由你安排,通常新开一条;用户说了每次都要新开就加 fresh:true)或 "existing-session"(需 sessionId)。reminder 用不到。定期巡检(看各线程走到哪、有没有卡住,有事才说)加 steward:true:到点直接叫醒你自己看,不开线程,能做的和平时被叫醒时一样;要读写文件、产出东西的活不要加。只有新建时能加。',
           properties: {
             mode: { type: 'string', enum: ['new-session', 'existing-session'] },
             fresh: { type: 'boolean' },
+            steward: { type: 'boolean' },
             sessionId: { type: 'string' },
           },
         },

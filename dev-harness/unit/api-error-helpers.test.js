@@ -21,7 +21,7 @@ const BARE_ERROR_CEILING = 115;   // 2026-12-25 3.3 的拒绝理由有了自己�
 const legacy = (code, message, status) => ({
   status,
   headers: { 'content-type': 'application/json; charset=utf-8' },
-  body: JSON.stringify({ ok: false, error: { code, params: {}, message } }, null, 2),
+  body: JSON.stringify({ ok: false, error: { code, params: {}, message } }),   // 3.5: answers are sent without indentation (00-boot json)
 });
 
 test('[E1] 两个会话失败 helper 与修前裸串逐字节相同', () => {

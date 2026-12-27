@@ -113,7 +113,7 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   assert.strictEqual(invalid.changed, true);
   console.log('PASS config: locale default and allowlist normalization');
 
-  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const html = require('./lib/drawn-index.js').drawnIndex(PUBLIC);
   const app = readFrontendSrc();
   const util = fs.readFileSync(path.join(PUBLIC, 'js', 'util.js'), 'utf8');
   const fileBrowser = fs.readFileSync(path.join(PUBLIC, 'js', 'file-browser.js'), 'utf8');
@@ -124,7 +124,7 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   assert.ok(html.includes('data-i18n="app.title"'), 'browser title must use the catalog');
   assert.ok(html.includes('data-i18n-attr="placeholder:session.search"'), 'static attribute translation must be wired');
   const englishCriticalUi = {
-    'settings.network': 'Web search',
+    'settings.network': 'Network',
     'settings.defaultWorkspace': 'Default workspace folder',
     'settings.uiMode': 'Interface mode',
     'settings.outputStyle': 'Response style',

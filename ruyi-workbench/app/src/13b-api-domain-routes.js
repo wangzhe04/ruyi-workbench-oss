@@ -97,7 +97,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       // 显式再导入覆盖撤销:把该 id 从 dismissedMcpIds 移除(与 import-config/apply 同语义)。
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
-    });
+    }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
@@ -160,7 +160,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       const reImported = new Set([...added, ...updated]);
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => !reImported.has(x));
       return { value: { added, updated, skipped } };
-    });
+    }, { by: 'you' });
     if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
@@ -212,14 +212,14 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const id = String((body && body.id) || '').trim();
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     if (body.oneAtATime !== undefined && body.enabled === undefined && [true, false, null].includes(body.oneAtATime)) {   // 一次只给一个代理用:是 / 否 / 自动
-      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime });
+      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime, by: 'you' });
       return send(res, r.ok ? json({ ok: true, id, oneAtATime: body.oneAtATime }) : json({ ok: false, error: r.error }, r.status));
     }
     if (typeof (body && body.enabled) !== 'boolean') return send(res, json({ ok: false, error: 'enabled 必须是布尔值(true=启用 / false=停用)' }, 400));
     const enabled = body.enabled;
     // 117n-M2:源守卫 / 改 list / 落盘 / invalidateMcpRuntime / 重生成 .mcp.json / drop-in 遮蔽警告 /
     // 审计,全部下沉进 mutateMcpConnector(04),与工具面 mcp_configure 共用同一条路径。这里只剩 HTTP 形状。
-    const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled });
+    const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled, by: 'you' });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
@@ -230,7 +230,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     // 117n-M2:同 toggle,整段下沉进 mutateMcpConnector(04)—— 含 dismissedMcpIds 记账与 drop-in
     // 遮蔽告知(55b 对抗审查那条:删除遮蔽同 id drop-in 的 config 条目后 drop-in 版本会静默接管)。
-    const r = await mutateMcpConnector({ op: 'remove', id });
+    const r = await mutateMcpConnector({ op: 'remove', id, by: 'you' });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
@@ -282,7 +282,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
     // /api/config 保存互相吞:一次并发就能让刚存的存储策略或刚存的 Provider 其中一份凭空消失)。
     const saved = (await mutateConfig(async (config) => {
       config.storagePolicy = { ...(config.storagePolicy || {}), ...src };
-    })).config;
+    }, { by: 'you' })).config;
     return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.storagePolicy) }));
   }
   if (req.method === 'POST' && pathname === '/api/storage/clean') {
@@ -337,6 +337,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});
+      ActivityHooks.record('you', 'files_back', { sessionId, files: rollback.reverted?.length, failed: rollback.failed?.length });
     }
     return send(res, json(rollback));
   }
@@ -375,7 +376,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
 // 修前它们全是遗留字符串（{ok:false, error:'当前没有进行中的回合'}）。00-boot 的
 // normalizeApiErrorPayload 对不在 LEGACY_API_ERROR_CODES 表里的字符串一律派兜底码
 // api.request_failed，真话只剩在 message 里；而前端组合根的 apiErrText 是【码优先】的，
-// 于是屏幕上只剩一句「请求失败。」—— 服务端明明说的是「当前 Kimi 回合正在收尾，请作为下一条
+// 于是屏幕上只剩一句「请求失败。」—— 服务端明明说的是「回合正在收尾，请作为下一条
 // 消息发送」，那句话把该怎么做都告诉用户了，却被抹掉。
 //
 // 有码之后两件事才立得住：① 前端能按码兜底（回合已经结束 → 当新回合发出去），而不是去匹配
@@ -384,7 +385,6 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
 // normalizeApiErrorPayload 原样放行（既有消费者读 error.message，逐字不变）。
 const STEER_REFUSAL = Object.freeze({
   noLiveTurn: { code: 'steer.no_live_turn', message: '当前没有进行中的回合' },
-  kimiSettling: { code: 'steer.kimi_settling', message: '当前 Kimi 回合正在收尾，请作为下一条消息发送' },
   queueFull: { code: 'steer.queue_full', message: '插话队列已满' },
   turnLimit: { code: 'steer.queue_full', message: '本回合插话已达上限（' + STEER_QUEUE_MAX + ' 条或累计 ' + (3 * STEER_TEXT_MAX) + ' 字符），请在下一回合继续' },
   answerPending: { code: 'steer.answer_pending', message: '请先回答当前提问,再插话(避免插话被误收为答案)' },
@@ -415,7 +415,7 @@ async function steerAttachments(raw) {
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
       ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
-      ...attachmentWords(item, 12000) });
+      ...attachmentWords(item, 12000), ...(image ? pictureWords(item) : {}) });
   }
   return out;
 }
@@ -437,17 +437,6 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
-  if (reg.kind === 'kimi-acp') {
-    // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
-    // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
-    // session continuity and is explicitly reported as queued (and therefore remains retractable).
-    if (reg.acceptingSteer === false) return steerRefusal('kimiSettling');
-    if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
-    if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-    reg.steerQueue.push(attachments.length ? { text, attachments } : text);
-    logEvent({ kind: 'intervention', source: 'steer', protocol: 'kimi-acp-followup', sessionId });
-    return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, immediate: false, protocol: 'kimi-acp-followup' } };
-  }
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -993,8 +982,8 @@ async function maybeTranscribeAudioAttachment(file) {
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
-//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即经
-//      桥接的 ai_computer_control__ocr_image 把图里的文字落 record.ocrText;进提示词由 03 buildAttachmentPrompt
+//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即由组件「扫描件识字」
+//      (没有它就经桥接的 ai_computer_control__ocr_image)把图里的文字落 record.ocrText,谁读的落 record.ocrBy;进提示词由 03 buildAttachmentPrompt
 //      打 <attachment kind="image-ocr" untrusted> 围栏,纯文本模型也能拿到图内文字。端点收图(vision=true)时
 //      不 OCR —— 像素随消息直达模型,OCR 是纯开销。
 //   ② maybeCompressImageAttachment —— 超限压缩。图片 >5MB 且端点收图时,用桥接的 ai_computer_control__image_resize
@@ -1011,32 +1000,104 @@ async function bridgedToolClient(config, toolName) {
   return client ? { client, toolName: bridge.toolName } : null;
 }
 
-async function maybeOcrImageAttachment(file) {
+let IMAGE_WORDS_WAIT_MS = 60000, IMAGE_WORDS_QUEUE_MS = 5000, IMAGE_WORDS_AGAIN_MS = 400, imageWordsBusyUntil = 0, imageWordsTurn = Promise.resolve();
+// 组件「扫描件识字」:画出来的测试页上数字对 99%,Windows 对六成。只用会「取完就删」的版本 —— 旧版会把每张贴进来的图里的字
+// 留在组件自己的文件夹里,线程删了它还在。回文字;'' = 图里没有字;null = 它读不了,换 Windows。
+// 它一次只做一件:正读着别的扫描件时不排队等,这一分钟里的图都直接换 Windows。一起贴进来的几张不算别的,在这里一张一张来。
+function readImageWithComponent(file, config) {
+  if (!/\.(?:png|jpe?g|webp|bmp)$/i.test(String(file.name || file.path))) return null;
+  const mine = imageWordsTurn.then(() => readImageNow(file, config));
+  imageWordsTurn = mine.catch(() => {});
+  return mine;
+}
+// 直接向这个组件要连接,不看工具目录:如意刚启动时目录里常常还没有它(只等它 3.5 秒),第一张图就会白白换成 Windows。
+async function scanTextClient(config) {
+  const own = { ...config, desktopMcp: null };   // 不带桌面组件:它的探测冷着时一问就卡住整个服务几秒
+  if (config.bridgeExternalToolsToProvider === false || !resolveExternalMcpServers(own).some(entry => entry.id === 'toolbox-scan-text')) return null;
+  return getBridgedClient('toolbox-scan-text', own).catch(() => null);
+}
+async function readImageNow(file, config) {
+  if (Date.now() < imageWordsBusyUntil) return null;
+  let client = await scanTextClient(config);
+  if (!client?.tools?.find(tool => tool.name === 'scan_read')?.inputSchema?.properties?.temporary) return null;
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  // 一时读不出来(杀毒、备份正占着文件)、连接刚好断了:等一下再问,作业在组件那边照样往下做。它说了「不行」的不再问。
+  // 所有的问合起来不超过一个期限:后面的图在等。
+  const begun = Date.now(), rest = () => begun + IMAGE_WORDS_WAIT_MS - Date.now();
+  const ask = async (tool, args) => {
+    const stop = tool === 'scan_cancel';
+    for (let left = stop ? 2 : 5; ; left--) {
+      const answer = await client.callTool(tool, args, stop ? 8000 : Math.max(1000, rest())).catch(() => null);
+      if (answer?.ok || /^scan\.(?!busy$)/.test(answer?.code || '') || left <= 1 || !stop && rest() <= 0) return answer;
+      await new Promise(resolve => setTimeout(resolve, IMAGE_WORDS_AGAIN_MS));
+      const now = await readConfig();
+      if (!stop && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(now);
+      const next = await scanTextClient(now);
+      if (!next && !stop) return null;   // 刚刚停用了,或者起不来
+      client = next || client;
+    }
+  };
+  let id = '';
+  try {
+    let job = await ask('scan_read', { paths: [file.path], temporary: true, idempotencyKey: crypto.randomBytes(16).toString('hex') });   // 有键,问两遍也只有一个作业
+    id = String(job?.ok && job.id || '');
+    while (job?.ok && ['queued', 'running'].includes(job.state)) {
+      const behind = job.state === 'queued' && job.queue?.ahead > 0;
+      if (behind && Date.now() - begun > IMAGE_WORDS_QUEUE_MS) { imageWordsBusyUntil = Date.now() + 60000; return null; }
+      if (rest() <= 0) return null;
+      job = await ask('scan_status', { id, waitSeconds: 3 });
+    }
+    if (!job?.ok || job.state !== 'done') return null;
+    let text = '', piece = {};
+    for (let i = 0; i < 100 && (!i || piece.next !== undefined); i++) {   // 超出上限的也取完:取到最后一段,组件才删
+      piece = await ask('scan_text', { id, ...(i ? { next: piece.next } : {}) });
+      if (!piece?.ok) return null;
+      text += (i ? '\n' : '') + String(piece.text || '');   // 全长要数得出来;带多少由 pictureWords 定
+    }
+    if (piece.next === undefined) id = '';
+    text = text.replace(/^== 第 1 页 ==\s*/, '').trim();
+    return text === '（没有找到文字）' ? '' : text;
+  } catch { return null; } finally {
+    if (rest() <= 0) imageWordsBusyUntil = Date.now() + 60000;   // 慢成这样,后面几张也先不找它
+    if (id) await ask('scan_cancel', { id }).catch(() => {});   // 没取完就不要了:叫它停下,读出来的也删掉
+  }
+}
+
+// 这张图是给哪条线程的,就按那条线程用的模型来;还没有线程时,按新线程会用的那个。
+async function pictureConfig(sessionId) {
+  const config = await readConfig(), id = sessionId ? safeSessionId(sessionId) : '';
+  if (id === STEWARD_SESSION_ID) return configForSessionEngineRoute(config, { engineRoute: {   // 管家:照设置里现在写的,它的会话头要到下一次醒来才跟上
+    engine: 'openai', providerId: config.stewardProviderId || config.activeProvider, model: config.stewardModel || '' } });
+  const head = id ? await readSessionRouteHead(id).catch(() => null) : null;
+  return configForSessionEngineRoute(config, head || { engineRoute: newSessionEngineRoute(config) });
+}
+
+async function maybeOcrImageAttachment(file, sessionId = '') {
   try {
     if (!file || file.kind !== 'image' || !file.path) return;
-    const config = await readConfig();
+    const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
     if (provider && provider.vision === true) return; // 收图端点:像素直达,不需要 OCR 文本
+    const keep = (text, by) => { if (text.trim()) Object.assign(file, pictureWords({ ocrText: text, ocrBy: by }, IMAGE_OCR_MAX_CHARS)); else if (provider) file.ocrBy = 'empty'; };
+    if (provider) file.ocrBy = 'nobody';   // 命令行引擎(没有 provider)自己会看图,不说它看不见
+    const words = provider ? await readImageWithComponent(file, config) : null;
+    if (words !== null) return keep(words, 'scan-text');
     const target = await bridgedToolClient(config, 'ai_computer_control__ocr_image');
     if (!target) return;
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
     const result = await target.client.callTool(target.toolName, { path: file.path, lang: 'zh' });
     if (!result || result.ok === false) return;
-    const text = typeof result.text === 'string' ? result.text
-      : (typeof result.content === 'string' ? result.content : '');
-    if (text.trim()) {
-      file.ocrText = attachmentHead(text, IMAGE_OCR_MAX_CHARS);
-      if (text.length > file.ocrText.length) file.ocrChars = text.length;
-    }
+    keep(typeof result.text === 'string' ? result.text
+      : (typeof result.content === 'string' ? result.content : ''), 'windows');
   } catch (error) { file.ocrError = error.code === 'privacy.media_not_supported' ? error.code : 'ocr.internal'; }
 }
 
-async function maybeCompressImageAttachment(file) {
+async function maybeCompressImageAttachment(file, sessionId = '') {
   try {
     if (!file || file.kind !== 'image' || !file.path) return;
     if (!(file.size > IMAGE_SEND_MAX_BYTES)) return;
-    const config = await readConfig();
+    const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
     if (!provider || provider.vision !== true) return; // 不发像素的路径压缩了也没人看

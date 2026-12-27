@@ -53,6 +53,13 @@ async function makeAttachmentRecord(input) {
   };
 }
 
+// 图里的字和它们是谁读的(13b maybeOcrImageAttachment 写下:组件「扫描件识字」、Windows、图里没有字、没有谁能读)。
+// 附件记录从页面或别的线程回来时只认这几种写法,别的一律不要。
+function pictureWords(item, most = 12000) {
+  const words = typeof item?.ocrText === 'string' && item.ocrText ? attachmentWords({ ocrText: item.ocrText, ocrChars: item.ocrChars }, most) : {};
+  return { ...words, ...(['scan-text', 'windows', 'empty', 'nobody'].includes(item?.ocrBy) ? { ocrBy: item.ocrBy } : {}) };
+}
+
 // --- Secret redaction (unconditional, CLI-independent). Redacts DISPLAY copy only, never the
 // executed string. Purpose-built patterns, not the quoted-only code_review_scan regex. ---
 const REDACT_PATTERNS = [
@@ -305,6 +312,14 @@ function logFileIdentity(file) {
     return [value.dev, value.ino, value.size, value.mtimeNs, value.ctimeNs].join(':');
   } catch { return ''; }
 }
+// Shown, and copied for whoever helps: the home folder, and with it the name of the user, becomes ~ in both. The title of a task and
+// the label of a button are not logged any more; a file that an older Ruyi began on the same day still has them.
+const LOG_FIELDS_NOT_HANDED_ON = new Map([['mission_container_created', 'title'], ['steward_act_dismissed', 'label']]);
+function logLineToHandOn(line) {
+  const row = /"(?:mission_container_created|steward_act_dismissed)"/.test(line) ? safeJsonParse(line, null) : null, field = LOG_FIELDS_NOT_HANDED_ON.get(row?.kind);
+  if (field) delete row[field];
+  return withoutHomePath(field ? JSON.stringify(row) : line);
+}
 async function readLogTailSnapshot(requested, { stable = false } = {}) {
   await flushWorkbenchLogs();
   const wanted = Number.isSafeInteger(requested) ? Math.min(Math.max(requested, 1), LOG_TAIL_MAX_LINES) : LOG_TAIL_DEFAULT_LINES;
@@ -319,7 +334,7 @@ async function readLogTailSnapshot(requested, { stable = false } = {}) {
   const { lines, more } = tailLinesFromBuffer(Buffer.from(snapshot.text, 'utf8'), snapshot.droppedHead, wanted);
   const check = async () => { if (snapshot.check) await snapshot.check(); assert(); };
   if (stable) assert();
-  return { file: path.basename(file), lines, count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
+  return { file: path.basename(file), lines: lines.map(logLineToHandOn), count: lines.length, requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more, assert, check };
 }
 
 // --- Active claude child registry keyed by session id, for stop/restart/interrupt + disconnect kill. ---
@@ -526,7 +541,7 @@ function registerSessionExecutionChild(sessionId, reg, owner) {
   if (owner) owner.phase = 'running';
   assertSessionExecutionOwner(sessionId, owner);
 }
-function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped') {
+function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'stopped', by = '') {
   const checked = sessionExecutionCheck(sessionId, expectedExecution);
   if (!checked.ok) return checked;
   const owner = checked.owner;
@@ -535,7 +550,7 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   const alreadyRequested = explicitStop ? owner.explicitStopRequested === true : owner.cancelRequested === true;
   if (explicitStop) owner.explicitStopRequested = true;
   // Mark first to close launch gates, then capture queue cancellation before AbortSignal listeners remove it.
-  owner.cancelRequested = true; owner.phase = 'stopping';
+  owner.cancelRequested = true; owner.phase = 'stopping'; owner.stoppedBy ||= by;
   const queuedStopped = typeof SessionExecutionHooks.cancelQueuedTurn === 'function'
     && SessionExecutionHooks.cancelQueuedTurn(sessionId, owner.driverRunId) === true;
   owner.cancel(reason);
@@ -547,7 +562,7 @@ function requestSessionExecutionStop(sessionId, expectedExecution, reason = 'sto
   }
   return { ok: true, stopped: true, queuedStopped, execution: sessionExecutionSnapshot(sessionId), alreadyRequested };
 }
-Object.assign(LiveRightsHooks, { readConfig: () => readConfig(), settingsNow: () => lastGoodConfig, emit: (name, payload) => RUYI_EVENTS.emit(name, payload) });   // 02d
+Object.assign(LiveRightsHooks, { readConfig: () => readConfig({ cliPaths: 'provisional' }), settingsNow: () => lastGoodConfig, emit: (name, payload) => RUYI_EVENTS.emit(name, payload) });   // 02d; rights need no CLI path, so a tool call right after a start does not wait for one
 RUYI_EVENTS.subscribe((name, payload) => { if (name === 'config.written') LiveRightsHooks.settingsWritten(payload); });
 SessionExecutionHooks.owns = (sessionId, owner) => Boolean(owner && turnSettlers.get(sessionId) === owner);
 SessionExecutionHooks.observation = sessionExecutionObservation;
@@ -564,8 +579,8 @@ const turnOutcomePending = new Map(); // sessionId -> publishing execution owner
 const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, timer, deadlineAt }
 
 // 128f-⑪(Brief §4.2 第 7 条前半;用户 2026-09-19 拍板 A「立刻通知你,请求挂 600 秒等你处理」):
-// 一条权限请求【等多久】的唯一判据。修前四处各算各的 —— provider 回合(09)与 Kimi 桥(05b)经 07 的
-// requestNativePermission 认定时任务那张表,Claude CLI 桥(13d)与两种 CLI 子进程的超时环境变量(05/05b)
+// 一条权限请求【等多久】的唯一判据。修前四处各算各的 —— provider 回合(09)经 07 的
+// requestNativePermission 认定时任务那张表,Claude CLI 桥(13d)与两种 CLI 子进程的超时环境变量(05)
 // 只认 config.permissionTimeoutMs(定时线程上的 CLI 引擎于是 120 s 就被子进程那一侧放弃,服务端却还在等 30 分钟)。
 // 现在四处都问这一个函数;两格【迟绑定】(本文件拼在 07 与 13x 之前,直引它们的符号是前向边):
 //   · scheduler —— 07 的 schedulerAskWaitOverrideMs(定时任务派出去的回合,默认 30 分钟);
@@ -867,6 +882,7 @@ function normalizeUserQuestions(raw) {
       otherLabel: String(q.otherLabel || '').trim().slice(0, 120),
       otherPlaceholder: String(q.otherPlaceholder || '').trim().slice(0, 300),
       options,
+      ...(q.input && typeof q.input === 'object' ? { input: q.input } : {}),   // a control of a form (04m), kept only for one that checks
     };
   }).filter(q => q.question);
 }
@@ -940,9 +956,15 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
   // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
   // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  // Only a form that judges what comes back may bring a control (04m `input`): a question of the model may not.
+  if (!origin.check) for (const question of normalized) delete question.input;
   if (origin.direct) for (const question of normalized) {
     const name = String(origin.direct.name || '').slice(0, 80);
-    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    // The names of a long list and the words above it are the service's own: they stand beside the text, like the rest. A number,
+    // a date or a switch carries limits and a default of that kind, no words.
+    const own = question.input?.kind === 'list' ? { input: question.input } : null;
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}), ...own };
+    if (own) delete question.input;
     question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
   }
   const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };
@@ -997,8 +1019,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   return id;
 }
 
-// A question that takes only its card: no typed sentence, no quick answer. Kimi Code's forms, and those of a connector.
-const questionNeedsCard = question => String(question?.id).startsWith('kimi_') || Boolean(question?.from);
+// A question that takes only its card: no typed sentence, no quick answer. A form of a connector.
+const questionNeedsCard = question => Boolean(question?.from);
 
 // Who answers a connector that asks something: the user, in the window, and only while a person is at hand - the turn was started
 // by a sentence written on the page. Not in the conversation of the steward, nor in a turn that it, a schedule, a finished helper
@@ -1073,7 +1095,7 @@ function hasPendingQuestionForSession(sessionId) {
   for (const [, q] of pendingQuestions) if (q.sessionId === sessionId) return true;
   return false;
 }
-// 128f-⑪:权限请求挂着时同样豁免回合的 idle 看门狗(三处:09 provider、05 Claude CLI、05b Kimi)。修前权限窗口 120 s
+// 128f-⑪:权限请求挂着时同样豁免回合的 idle 看门狗(两处:09 provider、05 Claude CLI)。修前权限窗口 120 s
 // 恒短于看门狗(默认 600 s),豁不豁免无所谓;定时线程的 30 分钟窗口早就被看门狗在 10 分钟处截断过(回合被当成「空闲」
 // 杀掉,而不是按拒绝收尾让模型接着说),管家盯着的线程 600 s 窗口则与看门狗同长、谁先到算谁。权限自己的计时器到点
 // 一定按拒绝落定,所以豁免不会让回合永远挂着。
@@ -1238,11 +1260,22 @@ function mcpUnlessStopped(work, signal) {
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
 }
+// How workbench and engine recognise each other. In every tools/list the workbench tells a component of the toolbox that it is a
+// HyperLink host; an engine that knows the word then also lists the tools that are only for the host and marks them. They stay
+// apart (client.hostTools), so nobody who reads client.tools sees them. An engine that does not know the word ignores _meta,
+// and every other service is asked as before. RUYI_MOTION_PREFLIGHT=workbench says nothing and leaves the engine as it was.
+// A component's marked tool stays out of client.tools even then: an engine that lists it unasked does not hand it to the model.
+const MCP_HOST_SAYS = 'ruyi.hyperlink/host', MCP_HOST_ONLY = 'ruyi.hyperlink/preflight';
 async function mcpListTools(client, timeoutMs) {
   let good = Infinity;
-  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, params, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
+  const host = client.toolbox && process.env.RUYI_HYPERLINK !== '0' && process.env.RUYI_MOTION_PREFLIGHT !== 'workbench';
+  const say = host ? { _meta: { [MCP_HOST_SAYS]: { preflight: [1] } } } : null;
+  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, { ...params, ...say }, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
   client._toolsUntil = Date.now() + good;
-  return tools;
+  client.hostTools = host ? tools.filter(t => t?._meta?.[MCP_HOST_ONLY]) : [];
+  const offered = client.toolbox ? tools.filter(t => !t?._meta?.[MCP_HOST_ONLY]) : tools;
+  if (client.keptAs) KeptToolLists.keep(client.id, client.keptAs, offered);
+  return offered;
 }
 // In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
 // behind the back of whoever asks: they get the list that is there, the next one gets the new one.
@@ -1307,9 +1340,10 @@ function mcpReadAnswer(client, res, { id, stateless }, done) {
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
 // options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+// options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
 async function mcpCallTool(client, name, args, limit, options) {
-  const first = { name, arguments: args || {} }, notes = new Set();
+  const first = { name, arguments: args || {}, ...(options.meta ? { _meta: options.meta } : {}) }, notes = new Set();
   const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
   const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
   let params = first, result;
@@ -1962,6 +1996,8 @@ function mcpSseMessageAddress(raw, own) {
   throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
+// Settings 「网络」: filled by 11h, which is loaded later and stays outside the dependency ring (apply, support, agentFor).
+const OutboundNetworkHooks = {};
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
@@ -2040,7 +2076,7 @@ class McpHttpClient {
       };
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
-        method,
+        method, agent: OutboundNetworkHooks.agentFor?.(u),
         headers: { ...this._baseHeaders(extraHeaders, own?.stateless), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
@@ -2237,7 +2273,7 @@ class McpHttpClient {
         reject(new Error('mcp sse: 等 endpoint 事件超时'));
         try { if (req) req.destroy(); } catch { /* ignore */ }
       }, mcpStartupRpcMs(this, 8000));
-      req = lib.request(u, { method: 'GET', headers: { ...this.headers, 'Accept': 'text/event-stream' } }, res => {
+      req = lib.request(u, { method: 'GET', agent: OutboundNetworkHooks.agentFor?.(u), headers: { ...this.headers, 'Accept': 'text/event-stream' } }, res => {
         if (res.statusCode >= 400) { clearTimeout(openTimer); reject(new Error('mcp sse: HTTP ' + res.statusCode)); res.resume(); return; }
         this._sseReq = req;
         res.setEncoding('utf8');
@@ -2517,6 +2553,7 @@ function sanitizeToolboxComponent(raw, fileId) {
     rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段;没声明外不外传的,下面看是不是我们认得的那两个版本
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
+    words: ComponentWords.read(raw),   // 叫它的词、短规则、只读申请,只有 03d 读这些字段
   };
   out.rules = PublishedComponents.vouched(out.rules, out);
   if (worker) return { component: { ...out, protocol: raw.protocol } };
@@ -2594,6 +2631,17 @@ const componentsWaiting = config => scanToolboxComponents().filter(c => componen
 function toolboxMcpEntry(c) {
   const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
   return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
+}
+const KeptToolLists = openComponentTools({ create: DurableJsonStore.create, folder: () => paths.data, mayWrite: () => !RUNTIME.isMcpChild });
+// '' = this entry is not what the registration says now.
+function keptToolsKey(entry) {
+  const component = entry._toolbox && scanToolboxComponents().find(c => c.id === entry._toolbox), now = component && toolboxMcpEntry(component);
+  return now && mcpEntryFingerprint(now) === mcpEntryFingerprint(entry) ? KeptToolLists.keyOf(component) : '';
+}
+// The list by which a tool of a component is judged (04k): its own, or the one it gave last time while it is not there.
+function componentToolList(serverId) {
+  const client = mcpClients.get(serverId), component = !client && scanToolboxComponents().find(c => 'toolbox-' + c.id === serverId);
+  return client?.tools || component && KeptToolLists.of(serverId, KeptToolLists.keyOf(component)) || undefined;
 }
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
@@ -2905,21 +2953,6 @@ function _tomlRows(text) {
   if (pending) rows.unsure = true;
   return rows;
 }
-// `[tools] disabled` of Kimi Code. null: it is there, but not as a list of names that can be read.
-function tomlToolsDisabled(text) {
-  let found = [];
-  const rows = _tomlRows(text);
-  if (rows.unsure) return null;
-  for (const { table, key, value } of rows) {
-    if (!key) continue;
-    const at = [...table, ...key].join('.');
-    if (at !== 'tools.disabled' && at !== 'tools') continue;
-    const list = at === 'tools' ? value && typeof value === 'object' && !Array.isArray(value) ? ('disabled' in value ? value.disabled : []) : null : value;
-    if (!Array.isArray(list) || !list.every(name => typeof name === 'string' && !name.includes('\\'))) return null;   // a backslash that is left: an escape that was not understood
-    found = list;
-  }
-  return found;
-}
 function _parseTomlMcpServers(text) {
   const byId = new Map();
   const serverFor = id => {
@@ -3108,7 +3141,7 @@ const MCP_DROPIN_SHADOW_WARNING = {
 // 不收 config 入参:护栏与改 list 必须发生在 mutateConfig 的锁内、基于锁内刚读到的那一份,
 // 拿调用方的快照判定等于把丢失更新换个地方留着。
 // 返回 { ok:false, status, error } 或 { ok:true, op, id, config, server, removed, warning? }。
-async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
+async function mutateMcpConnector({ op, id, enabled, server, oneAtATime, by }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
@@ -3153,7 +3186,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
     config.externalMcpServers = list;
     config.dismissedMcpIds = dismissed;
     return {};
-  });
+  }, { by });
   if (!r.ok) return r.value;
   const next = r.config;
   if (op === 'set-one-at-a-time') {   // 只影响如意怎么排队,正开着的连接不必断
@@ -3229,7 +3262,7 @@ async function configureMcpFromTool(args, currentConfig) {
       if (checked.error) return { abort: { ok: false, operation, error: checked.error } };
       config.browserAutomation = checked.browser;
       return {};
-    });
+    }, { by: 'assistant' });
     if (!r.ok) return r.value;
     invalidateMcpRuntime('ai-computer-control');
     return { ok: true, operation, browserAutomation: r.config.browserAutomation,
@@ -3251,7 +3284,7 @@ async function configureMcpFromTool(args, currentConfig) {
       else if (!Array.isArray(server.args) || server.args.some(a => typeof a !== 'string')) return { ok: false, operation, id, error: 'server.args 必须是字符串数组(或一个按空格切分的字符串)。' };
     }
   }
-  const r = await mutateMcpConnector({ op: operation, id, enabled: args && args.enabled, server });
+  const r = await mutateMcpConnector({ op: operation, id, enabled: args && args.enabled, server, by: 'assistant' });
   if (!r.ok) return { ok: false, operation, id, error: r.error };
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
@@ -3299,7 +3332,8 @@ async function getMcpClient(entry) {
     // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
-    if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);
+    // keptAs before the start: the list belongs to the program that is started now, whatever replaces it meanwhile.
+    if (entry._toolbox) Object.assign(client, { toolbox: true, hyperlink: RuyiHyperLink.speaks(entry.id), keptAs: keptToolsKey(entry) });
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();
@@ -3342,6 +3376,22 @@ async function getBridgedClient(serverId, config) {
   const entry = (list || []).find(s => s.id === serverId);
   if (!entry || (!entry.command && !entry.url)) return null; // 49c:远程条目无 command,认 url
   return getMcpClient(entry);
+}
+// A tool that was offered from the kept list (toolsMeanwhile). The call waits here for its component, before anybody judges it or
+// asks the user, so that everything after this goes by what the component says now. The wait ends with the start itself (each
+// question of a start has 8 s) or with Stop. null = go on. Otherwise the answer for the model: nothing was done.
+async function keptToolArrives(route, name, input, config, signal) {
+  const bridge = resolveBridge(route, unwrapToolInvokeCall({ name, input }).name);
+  if (!bridge?.kept) return null;
+  const component = scanToolboxComponents().find(c => 'toolbox-' + c.id === bridge.serverId);
+  const own = component?.name || bridge.serverId, en = component?.nameEn || own;
+  let client;
+  try { client = await mcpUnlessStopped(getBridgedClient(bridge.serverId, config).catch(() => null), signal); }
+  catch { return { ok: false, code: 'stopped', error: '已停止,没有执行。/ Stopped. Nothing was done.' }; }
+  if (!client) return { ok: false, code: 'component-not-started', error: `「${own}」没有启动成功,这次没有执行。/ ${en} did not start. Nothing was done. (${bridgedServerUnavailableMessage(bridge.serverId)})` };
+  if (client.tools.some(t => t?.name === bridge.toolName)) return null;
+  const now = client.tools.map(t => t?.name).filter(Boolean).slice(0, 40).join(', ') || '-';
+  return { ok: false, code: 'tool-gone', error: `「${own}」现在没有 ${bridge.toolName} 这个工具了,这次没有执行。现在有:${now}。/ ${en} no longer has the tool ${bridge.toolName}. Nothing was done. It has now: ${now}.` };
 }
 
 // Stable, reversible-ish server-id sanitizer for the bridged tool-name prefix. Non [A-Za-z0-9_] -> _.
@@ -3592,7 +3642,9 @@ async function collectBridgedToolsForTurn(config) {
     if (done) return done;
     rescan.catch(() => null);
     const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
-    return partial && partial.tools.length > cached.value.tools.length ? partial : cached.value;
+    // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
+    const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
+    return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
   }
   if (cached) {
     if (Date.now() >= cached.expiresAt) void collectBridgedTools(config, false, entries).catch(() => null);
@@ -3677,6 +3729,16 @@ function cachedMcpToolNames(entry) {
   return known && known.map(t => t.name);
 }
 
+// 登记的组件还没进这一次的目录时用什么:刚好起来了就用它自己的清单;还在起就用它上一次给的(KeptToolLists)。
+// 起不来的、没人在起的都没有。用户自己配的连接器不走这里。
+function toolsMeanwhile(entry) {
+  if (!entry?._toolbox) return null;
+  const live = cachedMcpTools(entry);
+  if (live) return { entry, list: live };
+  const list = mcpClientPending.has(entry.id) ? KeptToolLists.of(entry.id, keptToolsKey(entry)) : null;
+  return list && { entry, list, kept: true };
+}
+
 // 把各条目收集到的工具清单按条目顺序拼成 { tools, route }。完整扫描与回合入口的「已起来的部分」用同一个拼法。
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
@@ -3686,7 +3748,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
   for (let index = 0; index < collected.length; index++) {
-    const item = collected[index];
+    const item = collected[index] || toolsMeanwhile(entries[index]) || collected[index];
     if (item === undefined && partial && entries[index]) {
       const reserved = sanitizeServerId(entries[index].id);
       if (!prefixOwner.has(reserved)) prefixOwner.set(reserved, entries[index].id);
@@ -3708,7 +3770,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // Never overwrite an already-claimed name (defensive; prefixes make collisions unlikely).
       if (route[bridgedName]) continue;
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
-      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}) };
+      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
       const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
@@ -4048,6 +4110,7 @@ function stopSession(sessionId, reason = 'stopped') {
   clearPendingPlans(sessionId, `turn ${reason}`); // v0.9-S5: unblock a paused plan-mode turn on abort/stop (reject semantics)
   if (!entry) return false;
   entry.state = reason;
+  if (entry.executionOwner) entry.executionOwner.stopReason ||= reason;
   // Prefer the live ChildProcess handle; only fall back to taskkill by pid while the child is alive,
   // so we never force-kill a recycled PID.
   if (typeof entry.abort === 'function') {
@@ -4202,37 +4265,9 @@ function parseClaudeEvent(evt) {
   return [{ kind: 'unknown', raw: evt }];
 }
 
-// v2.8: normalize Kimi Code's OpenAI-shaped stream-json rows into the internal event vocabulary.
-// 架构还债批 3 A:这是 Kimi 那一份 CLI 适配器(05 AGENT_CLI_ADAPTERS.kimi.parseEvent)的解析器本体。
-function parseKimiStreamJsonEvent(evt) {
-  if (!evt || typeof evt !== 'object') return [{ kind: 'unknown', raw: evt }];
-  if (evt.role === 'meta') {
-    if (evt.type === 'session.resume_hint' && (evt.session_id || evt.sessionId)) {
-      return [{ kind: 'init', sessionId: evt.session_id || evt.sessionId, subtype: evt.type }];
-    }
-    if (evt.type === 'turn.step.retrying') {
-      return [{ kind: 'diagnostic', text: `Kimi 正在重试(${evt.next_attempt || '?'} / ${evt.max_attempts || '?'})：${evt.error_message || evt.error_name || ''}` }];
-    }
-    return [];
-  }
-  if (evt.role === 'assistant') {
-    const out = [];
-    if (typeof evt.content === 'string' && evt.content) out.push({ kind: 'text', text: evt.content, partial: false });
-    for (const call of (Array.isArray(evt.tool_calls) ? evt.tool_calls : [])) {
-      const fn = call && call.function || {};
-      let input = fn.arguments;
-      if (typeof input === 'string') input = safeJsonParse(input, input);
-      out.push({ kind: 'tool_use', id: call.id, name: fn.name || '', input });
-    }
-    return out;
-  }
-  if (evt.role === 'tool') return [{ kind: 'tool_result', id: evt.tool_call_id, content: evt.content, isError: false }];
-  return [{ kind: 'unknown', raw: evt }];
-}
 // 按驱动名分派的兼容出口(e2e 直测它):主回合不再经过这里,而是直接问 05 的 CLI 适配器(adapter.parseEvent)。
 function parseAgentCliEvent(evt, driver = 'claude') {
   if (driver === 'claude') return parseClaudeEvent(evt);
-  if (driver === 'kimi') return parseKimiStreamJsonEvent(evt);
   return [{ kind: 'unknown', raw: evt }];
 }
 
@@ -4414,7 +4449,8 @@ function claudeProviderTailSince(messages) {
   let lastClaudeIdx = -1;
   for (let i = arr.length - 1; i >= 0; i--) {
     const m = arr[i];
-    if (m && m.role === 'assistant' && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
+    // Answers of the retired program carry engine 'claude' too, and are not in Claude Code's own transcript.
+    if (m && m.role === 'assistant' && !agentCliRetired(m.agentCliType) && (m.engine === 'claude' || (!m.engine && m.source === 'claude-cli'))) { lastClaudeIdx = i; break; }
   }
   return lastClaudeIdx >= 0 ? arr.slice(lastClaudeIdx + 1) : arr;
 }

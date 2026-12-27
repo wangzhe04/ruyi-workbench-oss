@@ -82,8 +82,11 @@ function pending(root) {
   try {
     const root = data('active');
     const [portA, portB] = await getFreePorts(2);
-    const a = spawn(root, portA); const rtA = await ready(a, root);
+    const a = spawn(root, portA); let rtA = await ready(a, root);
     if (process.platform === 'win32') {
+      const { startedAt } = rtA;
+      rtA = await until(() => { const r = runtime(root); return r?.processStartFileTime ? r : null; }, 90000) || rtA;   // written once the server answers
+      ok(rtA.startedAt === startedAt && rtA.pid === a.pid && rtA.port === portA, 'the record with the creation identity is the same record, one field richer');
       ok(/^[1-9]\d{16,18}$/.test(rtA.processStartFileTime), 'serve publishes its Windows process creation identity');
       // A record with a creation identity comes from a version that holds the lock of its folder. Here the lock is free,
       // so the live process of that number, another Ruyi even, does not serve this folder.
@@ -150,6 +153,19 @@ function pending(root) {
     const second = await until(() => again.find(child => child.exitCode !== null), 15000), firstOne = again.find(child => child !== second);
     ok(Boolean(second) && second.exitCode === 1 && /DATA_ROOT_IN_USE|数据目录已有/.test(second.output), 'two starts on a used folder: the second is refused, it does not wait half a minute (' + (Date.now() - from) + ' ms)');
     ok(Boolean(await until(() => runtime(reopenRoot)?.pid === firstOne.pid)), 'and the first one serves'); await stop(firstOne); if (second) await stop(second);
+
+    // The PowerShell that tells when this process began does not answer, as on a computer under load or with it locked down.
+    // The server is there all the same, its record without that one field. Ended at that point, the next start goes through.
+    if (process.platform === 'win32') {
+      const muteRoot = data('mute-powershell'), muteShell = path.join(ROOT, 'mute-shell.js');
+      fs.writeFileSync(muteShell, "const cp=require('child_process'),real=cp.execFile;cp.execFile=function(file){return /powershell/i.test(String(file))?{}:real.apply(this,arguments);};");
+      const mute = spawn(muteRoot, await getFreePort(), 'serve', ['--require', muteShell]), muteRecord = await ready(mute, muteRoot);
+      ok(muteRecord.pid === mute.pid && Boolean(muteRecord.token) && !Object.hasOwn(muteRecord, 'processStartFileTime'), 'a PowerShell that never answers does not hold up the start');
+      await stop(mute);
+      const afterMute = spawn(muteRoot, await getFreePort()); await ready(afterMute, muteRoot);
+      ok(Boolean(await until(() => runtime(muteRoot)?.processStartFileTime, 90000)), 'ended before the field was written: the next start goes through, and completes its own record');
+      await stop(afterMute);
+    }
 
     // A power cut can leave runtime.json empty. The start goes on, and the lock alone keeps a second server out.
     const damagedRoot = data('damaged-record'); fs.writeFileSync(path.join(damagedRoot, 'runtime.json'), '');

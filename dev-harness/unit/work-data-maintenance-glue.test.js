@@ -6,10 +6,10 @@ test('the private commands of the old jobs are unknown and start nothing',async(
  for(const name of ['work-data-maintenance','work-data-successor','work-data-verify']){const f=sourceDoctorContext([name]),said=[];f.context.console.error=line=>said.push(line);await f.fn();assert.deepEqual([f.calls,f.lines,f.context.process.exitCode],[[],[],1]);assert.match(said.join(),/Unknown command/);}
 });
 test('an ordinary start listens, reads the settings, then starts the inbox of the steward; the window hears of it last',async()=>{
- const events=[];let release,entered;const enteredPromise=new Promise(resolve=>entered=resolve),barrier=new Promise(resolve=>release=resolve);
+ const events=[],stewardSeen={};let release,entered;const enteredPromise=new Promise(resolve=>entered=resolve),barrier=new Promise(resolve=>release=resolve);
  const fn=vm.runInNewContext(functionBlock(main,'startWorkbenchServe')+'\nstartWorkbenchServe;',{
-  startServer:async()=>{events.push('listen');return 'served';},readConfig:async()=>{events.push('read');return {};},startStewardInbox:async()=>{events.push('inbox');entered();await barrier;},DesktopLifetimeHooks:{serving:async()=>events.push('window')}
- });const pending=fn({});await enteredPromise;assert.deepEqual(events,['listen','read','inbox']);release();assert.equal(await pending,'served');assert.deepEqual(events,['listen','read','inbox','window']);
+  stewardSeen,startServer:async()=>{events.push('listen');return 'served';},readConfig:async()=>{events.push('read');return {};},startStewardInbox:async()=>{events.push('inbox');entered();await barrier;},DesktopLifetimeHooks:{serving:async()=>events.push('window')}
+ });const pending=fn({});await enteredPromise;assert.deepEqual(events,['listen','read','inbox']);const waits=stewardSeen.firstLook;assert.ok(waits,'a page that asks now waits for the first look');release();assert.equal(await pending,'served');await waits;assert.equal(stewardSeen.firstLook,null);assert.deepEqual(events,['listen','read','inbox','window']);
 });
 test('data that is not opened: a command takes the folder, looks, lets go and ends with the words of the page; nothing is bound or flushed',async()=>{
  const calls=[],owner={release:async()=>calls.push('release')},stop={stop:'encrypted'},refused=Object.assign(Error('words of the page'),{code:'data_signs.encrypted'}),error=code=>Object.assign(Error(code),{code});

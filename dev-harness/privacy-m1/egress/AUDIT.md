@@ -255,3 +255,7 @@ quiesce、wake与普通HTTP guard新增run候选逐一核到WorkDataMaintenanceH
 同日复核后：`13u` 撤回技能更新时多看一处本机文件夹（`.work-data/skill-backups/objects-v1` 里的普通旧版本），一条密文的迁移记录只少它自己，撤回之前先把断在半路的技能放回原处。只读写本机文件，没有新的外发点，更新了 `13u` 的源码指纹。
 
 `int/3.3`（`81f100638`）并入后重跑了 `--write`：新模块 `06h1`、`13ao` 只做词语拆分和本机向量的算术，`05a` 只把改过的权限告诉正在跑的命令行程序，都不联网；`--check` 剩 838 项，多出来的都是那边改过的文件，没有替它们更新指纹。
+
+## 2026-12-26 桌面组件：几块屏幕
+
+`utils/geometry.py` 不在了，它的事由 `utils/screens.py` 和 `utils/pointer.py` 做：向 Windows 问屏幕在哪、把指针移过去。只调用本机的 Windows 函数，没有新的外发点。`manifest.json` 去掉了那一个源，并重跑了 `--write`。`--check` 的其余条目都是先前各次改动留下的，没有替它们更新指纹。

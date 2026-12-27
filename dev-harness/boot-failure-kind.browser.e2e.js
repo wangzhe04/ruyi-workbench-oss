@@ -102,8 +102,10 @@ const CARD = `(() => {
     const reloadAndWaitCard = async () => {
       streamAfter = 0;
       localeWrites = 0;
+      // The card of the page before stands until the new page is there: it must not be taken for the new one.
+      await fx.evaluate('(window.__before = true)');
       await fx.cdp.send('Page.reload', { ignoreCache: true });
-      return fx.waitForEval(CARD, 400);
+      return fx.waitForEval(`window.__before ? null : ${CARD}`, 400);
     };
     // 「看得见」要等画面落定再判:config 一到视角会从工作台切到管家,切换走视图过渡,过渡期间命中测试落在根上。
     // 3 s 内看得见就算;一直看不见就把最后一次的命中对象报出来(是被谁盖住)。

@@ -21,6 +21,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      画一帧「勾着」(修 W1e 那一刀的副作用:被取代的那一发立刻回 false,setWatch 紧接着 render 旧行;负载复现第三轮 E4c 的形状)。
 //   T2 开机那一发「打开上次那条」是缺省:用户点 C 的那一发还在飞(wcw.lastSession 没写)时开机读到的是 B —— 它让路,页面仍是 C
 //      (负载复现里 A11 红的那一种;只有序号时它按「更新」赢)。
+//   K1 点下去当场换名字、线程头不收点击；切回刚看过的线程只带戳去问，服务端回「没有新的」；打完字马上刷新页面，草稿还在。
 // 判定行:`THREAD SWITCH RACE BROWSER E2E: ALL PASS`。
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 
@@ -105,6 +106,8 @@ const TITLES = { B: '后发先至那一条', C: '后来点的那一条' };
     ok(await clickRow(ids.B), 'T1a 点 B（它的 GET 被扣住）');
     for (let i = 0; i < 100 && !held.session.length; i++) await sleep(50);
     ok(held.session.length > 0, 'T1b B 的那一发 GET /api/sessions/:id 确实在飞');
+    const waitingB = await fx.evaluate(`({ title: document.getElementById('sessionTitle').textContent, inert: document.getElementById('threadHead').inert === true, had: Boolean(window.state.currentSession) })`);
+    ok(waitingB.title === TITLES.B && waitingB.inert === waitingB.had, `K1a 还没读回来，名字已经是 B，手上有上一条时线程头不收点击（实测 ${JSON.stringify(waitingB)}）`);
     ok(await clickRow(ids.C), 'T1c 紧接着点 C');
     const atC = await fx.waitForEval(`(() => (window.state && window.state.currentSession && window.state.currentSession.id === ${JSON.stringify(ids.C)}
       && (document.getElementById('sessionTitle') || {}).textContent === ${JSON.stringify(TITLES.C)}) ? 1 : null)()`);
@@ -236,6 +239,18 @@ const TITLES = { B: '后发先至那一条', C: '后来点的那一条' };
     await fx.evaluate('(window.__w2Obs && window.__w2Obs.disconnect(), true)');
     ok(Boolean(w2Final), `W2g 全部放行之后落在服务端的事实上：「${zh['threadHead.steward.seeing']}」、开关没勾`);
 
+    /* ── K1 切回刚看过的那条 ── */
+    await fx.evaluate('(performance.clearResourceTimings(), true)');
+    ok(await clickRow(ids.C), 'K1b 从 B 点回 C');
+    const back = await fx.waitForEval(`(() => window.state.currentSession?.id === ${JSON.stringify(ids.C)} && !window.state.openingThread
+      && document.getElementById('sessionTitle').textContent === ${JSON.stringify(TITLES.C)} && document.getElementById('threadHead').inert === false ? 1 : null)()`, 200);
+    const asked = await fx.evaluate(`performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes(${JSON.stringify(sessionUrlC)} + '?view=transcript'))`);
+    const marked = asked.length === 1 && asked[0].includes('fromIndex=') ? await fx.request('GET', new URL(asked[0]).pathname + new URL(asked[0]).search) : null;
+    ok(Boolean(back) && Number.isInteger(marked?.json?.messagesFrom), `K1c 带着戳去问，服务端认得它、只回后来的（实测 ${JSON.stringify(asked)}）`);
+    await fx.waitForEval(`document.getElementById('promptInput').value === '' ? 1 : null`, 40);
+    await fx.evaluate(`(() => { const box = document.getElementById('promptInput'); box.focus(); return true; })()`);
+    await fx.cdp.send('Input.insertText', { text: '刷新前最后几个字' });
+
     /* ── T2 开机「打开上次那条」是缺省：用户先点了别的，它让路 ──
        形状（负载复现里 A11 红的那一种）：openSession 要等 GET 回来才写 wcw.lastSession；用户点 C 的那一发还在飞时，
        开机那一段读到的「上次那条」仍是 B，于是它发出「打开 B」—— 按序号它比用户那一下更新，修前（只有序号）它赢。 */
@@ -245,6 +260,7 @@ const TITLES = { B: '后发先至那一条', C: '后来点的那一条' };
     await sleep(300);
     const railUp = await fx.waitForEval(`(() => document.readyState === 'complete' && document.querySelector('${rowSel(ids.C)}') ? 1 : null)()`);
     for (let i = 0; i < 100 && !held.list.length; i++) await sleep(50);
+    ok(await fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[${JSON.stringify(ids.C)}]`) === '刷新前最后几个字', 'K1d 打完字立刻刷新：草稿一个字不少');
     ok(Boolean(railUp) && held.list.length > 0, 'T2a 刷新页面；开机那一发会话列表被扣住（「打开上次那条」还没发），左栏已经点得了');
     const lensOk = await fx.evaluate(`document.documentElement.getAttribute('data-shell-mode')`);
     if (lensOk !== 'classic') await fx.setLens('classic');

@@ -57,7 +57,7 @@ before(async () => {
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'm' }] }],
   }), 'utf8');
   srv = require('../lib/server-internals').loadServerInternals(['StewardHooks', 'createSession', 'loadSession', 'saveSession', 'readConfig', 'runSessionTurn', 'runStewardTurn', 'stewardRunAct', 'ensureStewardSession',
-    'startStewardInbox', 'stopStewardInbox', 'stewardVisit', 'stewardVisitDigest']);
+    'startStewardInbox', 'stopStewardInbox', 'stewardVisit', 'stewardAwayReport']);
 });
 
 after(async () => {
@@ -208,19 +208,17 @@ test('[R6] start → stop → start 交错之后 stop:没有漏掉的轮询器',
   }
 });
 
-test('[R8] 到访摘要把 >200 行收件箱全部计入', async () => {
+test('[R8] 「你不在的时候」把 >200 行收件箱全部计入(170-9:同一条线程只占一行)', async () => {
   const before = await srv.StewardHooks.inboxRead({ limit: 1 });
   const base = Number(before.inboxSeq) || 0;
-  const at = new Date().toISOString();
+  const at = new Date().toISOString(), thread = await srv.createSession({ title: 'r8', cwd: root });
+  thread.messages.push({ role: 'user', content: 'r8', createdAt: at }); await srv.saveSession(thread);
   const lines = [];
-  for (let i = 1; i <= 250; i++) {
-    lines.push(JSON.stringify({ inboxSeq: base + i, kind: 'done', sessionId: 'sess_digest' + String(i).padStart(6, '0'), missionId: 'sess_digest' + String(i).padStart(6, '0'), runId: '', seq: 1, at, payload: { summary: 'x' }, count: 1 }));
-  }
+  for (let i = 1; i <= 250; i++) lines.push(JSON.stringify({ inboxSeq: base + i, kind: 'done', sessionId: thread.id, missionId: thread.id, runId: '', seq: i, at, payload: { source: 'session_turn', turnSeq: i, summary: 'x' }, count: 1 }));
   fs.mkdirSync(path.join(root, 'steward'), { recursive: true });
   fs.appendFileSync(path.join(root, 'steward', 'inbox-v1.ndjson'), lines.join('\n') + '\n', 'utf8');
-  const digest = await srv.stewardVisitDigest(base, 0);
-  assert.equal(digest.counts.done, 250, '250 行都数进去了(修前 200)');
-  assert.equal(digest.inboxSeq, base + 250, '水位推到最后一行');
+  const report = await srv.stewardAwayReport({ from: new Date(Date.now() - 3600000).toISOString(), to: at, seq: base, upTo: base + 250 }, await srv.readConfig());
+  assert.deepEqual(report.threads.filter(row => row.sessionId === thread.id).map(row => row.rounds), [250], '250 行都数进去了(修前只读第一页 200 行)');
 });
 
 test('[R10] 总览复用没变过的会话头,改过的照样读到新值', async () => {

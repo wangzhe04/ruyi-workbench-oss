@@ -24,7 +24,7 @@ beforeEach(async () => {
   localStorage.removeItem('wcw.drafts'); page.document.heard = [];
   Object.assign(page.state, { currentSession: null, attachments: [], streaming: false });
   const { createComposerDrafts } = await page.load('composer-drafts.js');
-  drafts = createComposerDrafts({ input: box, currentId: () => page.state.currentSession?.id || '', storage: localStorage, tabStorage: null, documentRef: page.document });
+  drafts = createComposerDrafts({ input: box, currentId: () => page.state.currentSession?.id || '', storage: localStorage, tabStorage: null, documentRef: page.document, pause: 0 });
   const { filesGone, filesBack } = (await page.load('attachment-tray.js')).createAttachmentTray({ onChange: () => { trays += 1; } });
   handBack = new Function('drafts', 'filesGone', 'filesBack', 'state', '$', `return ${JOIN};`)(drafts, filesGone, filesBack, page.state, () => box);
 });

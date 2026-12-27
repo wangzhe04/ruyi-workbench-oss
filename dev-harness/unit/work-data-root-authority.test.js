@@ -37,14 +37,14 @@ async function fixture(mode = 'encrypted', baseAlias = false) {
   return { root, real, base, active, retained, pointer, manifest, ...m, owner: { roots: [canonical] } };
 }
 function guards(f, hooks = f.context.WorkDataRootHooks) {
-  const text = source('03-bridge-guard.js'), kimi = source('05c-kimi-search-policy.js');
+  const text = source('03-bridge-guard.js');
   const context = { path, fs, fsp, process, dataRoot: () => f.base, dataRootAliases: () => [], _dataRootReal: f.real, paths: f.paths, WorkDataRootHooks: hooks };
   if (hooks === null) delete context.WorkDataRootHooks;
   const chunks = [functionBlock(text, 'pathWithinRoot'), functionBlock(text, 'isSensitiveDataPath'),
     constBlock(text, 'WRITE_PROTECTED_DATA_DIRS'), constBlock(text, 'WRITE_PROTECTED_DATA_FILES'), functionBlock(text, 'isWriteProtectedDataPath'),
     constBlock(text, 'SENSITIVE_HARDLINK_FILES'), functionBlock(text, 'sensitiveFileIdentities'), functionBlock(text, 'isSensitiveHardlinkStat'), functionBlock(text, 'isSensitiveHardlinkAlias'),
-    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg'), functionBlock(kimi, 'kimiAcpSearchPathEqual'), functionBlock(kimi, 'kimiAcpSearchWithin'), functionBlock(kimi, 'kimiAcpSearchControlPlaneInside')];
-  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchControlPlaneInside});', context);
+    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg')];
+  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg});', context);
 }
 
 test('no manifest, including a missing base, keeps legacy root strings and exact paths without creating anything; the folder is plain, whatever its settings say', async () => {
@@ -138,11 +138,8 @@ test('unknown identity census under a selected authority refuses aliases rather 
   const file = path.join(f.root, 'file'); await fsp.writeFile(file, 'x'); await fsp.link(file, path.join(f.root, 'link'));
   assert.equal(await g.isSensitiveHardlinkAlias(file), true);
 });
-test('native ripgrep rejects control/generation roots but allows active ordinary content directories', async () => {
-  const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f), info = { lexical: f.base, canonical: f.real };
-  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), path.join(f.real, '.work-data', 'stages', 'x'), f.active, f.retained, path.join(f.active, '.work-data', 'x')]) assert.equal(g.kimiAcpSearchControlPlaneInside(candidate, info), null, candidate);
-  assert.equal(g.kimiAcpSearchControlPlaneInside(path.join(f.active, 'uploads'), info).length, 0, 'nothing to leave out');
-  assert.ok(g.kimiAcpSearchControlPlaneInside(f.root, info).some(folder => folder.toLowerCase() === f.real.toLowerCase()), 'a search in the folder above leaves the data out');
+test('what ripgrep leaves out of the data folder covers the generations', async () => {
+  const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f);
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
 });
 test('each legacy OFF fallback in a managed writer is forced by an active manifest or rejects an unknown authority', async () => {
@@ -179,7 +176,7 @@ test('the synchronous exit-index raw fast path cannot persist plaintext under an
 });
 test('direct config persistence projects only the manifest-derived mirror without changing unrelated explicit fields', () => {
   const code = functionBlock(source('01-config.js'), 'persistableConfig');
-  const context = { WorkDataRootHooks: { guarded: () => true, mode: () => false }, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key] };
+  const context = { WorkDataRootHooks: { guarded: () => true, mode: () => false }, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key], ProviderConnection: { split: out => out } };
   const persist = vm.runInNewContext(code + '\npersistableConfig;', context);
   const saved = persist({ workDataEncryptionV1: true, useful: 7, configExplicitKeysV1: ['useful'] }, { workDataEncryptionV1: false });
   assert.equal(saved.workDataEncryptionV1, false); assert.equal(saved.useful, 7);
@@ -197,12 +194,19 @@ test('generation-specific MCP drop-in discovery follows active paths rather than
   const fn = vm.runInNewContext(functionBlock(source('04-permission-runtime.js'), 'mcpDropInDirs') + '\nmcpDropInDirs;', { path, paths: f.paths, dataRoot: () => f.base, externalRoot: () => '/synthetic-install' });
   assert.equal(fn()[1].root, path.join(f.paths.data, 'mcp'));
 });
-test('runtime record stays on the stable base after every managed data path is rebound', () => {
-  // 3.1 精简:原用例切片的读者 readOwnRuntimeRecord 随端口接管链(freeStalePort)一起删除,它已无调用点。
-  // 现钉生产写者:startServerInner 把 runtime.json 落在 dataRoot()(稳定基),不落在会被重绑的 paths.data。
-  const body = functionBlock(source('13-http-router.js'), 'startServerInner');
-  assert.match(body, /atomicWriteJson\(path\.join\(dataRoot\(\), 'runtime\.json'\)/);
-  assert.doesNotMatch(body, /path\.join\(paths\.data, 'runtime\.json'\)/);
+test('runtime record stays on the stable base after every managed data path is rebound', async () => {
+  // A real server on a folder whose manifest names another generation: the data paths move there, the record does not.
+  // dataBackupServer.serve answers only when runtime.json of this process stands in the base folder.
+  const { home, serve } = require('../lib/data-backup-server');
+  const place = home('ruyi-root-authority-unit-'); directories.push(place.dir);
+  const id = 'c'.repeat(48), generation = path.join(place.usual, '.work-data', 'generations', id);
+  await fsp.mkdir(generation, { recursive: true });
+  await fsp.writeFile(path.join(place.usual, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 3, id, mode: 'plain', activeRoot: 'generations/' + id }) + '\n');
+  const server = await serve(place, { root: place.usual });
+  try {
+    assert.equal(path.basename(server.data), id, 'the control: the data paths were rebound');
+    assert.equal(fs.existsSync(path.join(generation, 'runtime.json')), false);
+  } finally { await server.stop(); }
 });
 test('serve selects under the existing OS owner before inner startup; an invalid manifest never reaches its error writer: the folder is let go and the page is shown', async () => {
   for (const bad of [false, true]) {
@@ -310,7 +314,7 @@ test('reserved control without a manifest protects aliases, turns a switch that 
   assert.equal(f.factory.hasReserved(), true); assert.equal(f.factory.hardlinkGuarded(), true); assert.equal(f.factory.guarded(), false);
   assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false);
   const persist = vm.runInNewContext(functionBlock(source('01-config.js'), 'persistableConfig') + '\npersistableConfig;', {
-    WorkDataRootHooks: f.factory, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key],
+    WorkDataRootHooks: f.factory, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key], ProviderConnection: { split: out => out },
   });
   assert.equal(persist({ workDataEncryptionV1: true, configExplicitKeysV1: ['workDataEncryptionV1'] }, { workDataEncryptionV1: false }).workDataEncryptionV1, true);
   assert.equal(Object.hasOwn(persist({ workDataEncryptionV1: false, configExplicitKeysV1: [] }, { workDataEncryptionV1: false }), 'workDataEncryptionV1'), false);

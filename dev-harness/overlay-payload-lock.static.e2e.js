@@ -52,17 +52,11 @@ ok(desktop('build-desktop.ps1').includes('build-tower.ps1') && desktop('build-to
 const missingOnDisk = [...payload].filter(f => !DESKTOP_BUILD_OUTPUTS.includes(f) && !fs.existsSync(path.join(ROOT, f)));
 ok(missingOnDisk.length === 0, '② 载荷表每条在磁盘存在' + (missingOnDisk.length ? '(缺: ' + missingOnDisk.join(', ') + ')' : ''));
 
-// ACP 的 loader/register 是标准 npm 直连启动的运行时依赖；只要漏出 overlay，离线包就会静默退回
-// 未打补丁的 Kimi CLI。把这两个跨目录依赖单独锁住，避免只靠 PAYLOAD_FILES 正则重建时漏审。
-const kimiCompatResources = ['resources/kimi-acp-compat-register.mjs', 'resources/kimi-acp-compat-loader.mjs'];
-ok(kimiCompatResources.every(file => payload.has(file)), '② Kimi ACP loader/register 均登记进 overlay 载荷');
 const mediaOverlayFiles = ['resources/native-file-read.py', 'resources/native-video-read.py',
   'resources/media-runtime-dependencies.json',
   'tools/media-runtime-lock.cjs', 'tools/verify-media-artifacts.cjs'];
 ok(!payload.has('resources/media-runtime-sources.json'), 'overlay preserves the source lock matched to the installed Full archive');
 ok(mediaOverlayFiles.every(file => payload.has(file)), '② 文档和视频 worker、离线清册及校验器随 overlay 发放');
-const registerSource = fs.readFileSync(path.join(ROOT, 'resources', 'kimi-acp-compat-register.mjs'), 'utf8');
-ok(registerSource.includes("./kimi-acp-compat-loader.mjs"), '② Kimi ACP register 的 loader 依赖仍在资源包内');
 
 // ① index.html / app.js 显式引用 ∈ 载荷表。
 const html = fs.readFileSync(path.join(ROOT, 'app', 'public', 'index.html'), 'utf8');

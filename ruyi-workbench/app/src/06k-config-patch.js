@@ -20,6 +20,23 @@
 // 路由层(13 的 POST /api/config)只剩 body 解析与错误翻译、掩码回包;13l 的 steward_config_set 同样调它。
 // 架构还债批 2 B2:从 13-http-router.js 原样搬到这里(同名、同行为)。两个调用方都经 01 的 ConfigPatchHooks 调,
 // 不直接引用本模块的符号 —— 本模块因此零入边、挂在唯一大 SCC 之外(见文件头)。
+// Which model answers, as a save says it (plan 167): what has to be written besides the body. Claude Code is chosen by its name,
+// 'claude-cli'; a page of an earlier version, or a script, says it with an empty value. A retired program is never chosen anew: such a
+// save is refused as a whole. Values that a save only carries along, unchanged, say nothing.
+function chosenModelIn(body, current) {
+  const given = key => Object.hasOwn(body, key), changes = key => given(key) && body[key] !== current[key];
+  const byProgram = given('activeProvider') && ['', 'claude-cli'].includes(body.activeProvider);
+  const program = given('agentCliType') ? body.agentCliType : current.agentCliType;
+  if (!agentCliRetired(program)) return byProgram && (changes('activeProvider') || changes('agentCliType')) ? { activeProvider: 'claude-cli' } : {};
+  if (byProgram && body.activeProvider === 'claude-cli' && !given('agentCliType')) return { agentCliType: AGENT_CLI_DEFAULT_TYPE };
+  if (changes('agentCliType') || byProgram && changes('activeProvider')) throw agentCliRetiredError(program);
+  return {};
+}
+// Nobody has chosen an engine for new threads yet: nothing in the settings, and no thread so far.
+function firstProviderUntouched(current) {
+  return !current.activeProvider && current.lastUsedEngineRoute == null
+    && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key));
+}
 async function applyConfigPatch(rawBody, options = {}) {
   // 116-3 B1(会话/权限口径子审查):把全局默认权限切到「全自动」此前【没有服务端门】——
   // §8.6 那条二次确认只由界面出,任何别的调用方(脚本、117 壳、管家自己)一个 POST 就能把全局
@@ -30,6 +47,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   const confirmed = raw.confirm === true;
   const body = { ...raw };
   delete body.confirm;
+  delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
   // providerChange = { id, fields }:「只改这一家的这几个字段」(推理强度、默认模型、删模型行、加语音模型)。页面原来为此把手里的整张
@@ -58,13 +76,13 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 117n-M2:整段「读 current -> merge -> 落盘」搬进 mutateConfig 的临界区。外部契约与顺序不变
   // (确认门仍在读之前、三路同步仍在写之后),变的只是这段临界区不再能被并发的另一次配置改动
   //  穿插 —— 此前 /api/config 与 storage/policy、agent-roles、连接器启停彼此吞字段。
-  const patched = await mutateConfig(async (current) => {
+  const by = options.by, patched = await mutateConfig(async (current) => {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
@@ -85,6 +103,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 哪几条的密钥 —— 不静默把旧密钥贴到新端点上(那是 M5 的洞),也不静默清空(那是用户看不见的丢失)。
     // 判据在 05 的 maskedSecretConflicts;它与 unmaskSecrets 读的是【同一份 current】(都在这个临界区里),
     // 所以不存在「检查用的是旧快照、落盘用的是新快照」那一类竞态。
+    if (Array.isArray(body.providers)) body.providers = providersAsGiven(body.providers, current);   // 3.4: parameters out of a new address; no `connection` = the saved one
     const conflicts = maskedSecretConflicts(body, current);
     if (conflicts.length) {
       throw Object.assign(new Error(maskedSecretConflictMessage(conflicts)), {
@@ -95,13 +114,17 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 遮过,原样回传要对回真值;不写回的话一次保存就把它写成脱敏形(且 normalizeConfig 那道闸会清空它)。
     if ((body && Array.isArray(body.providers)) || (body && body.searchBackend && typeof body.searchBackend === 'object')
       || (body && typeof body.modelsApiKey === 'string') || (body && typeof body.modelsApiBase === 'string')
-      || (body && Array.isArray(body.externalMcpServers))) {
+      || (body && Array.isArray(body.externalMcpServers)) || (body && typeof body.networkProxyUrl === 'string')) {
       const restored = unmaskSecrets(body, current);
       if (Array.isArray(body.providers)) merged.providers = restored.providers;
+      // What cannot be sent as it was written is refused as a whole, with the line (01w ProviderConnectionCheck).
+      const refusal = Array.isArray(body.providers) ? providerConnectionRefusal(restored.providers, current) : null;
+      if (refusal) throw Object.assign(new Error(refusal.message), { code: refusal.code, statusCode: 400, params: refusal.params });
       if (body.searchBackend && typeof body.searchBackend === 'object') merged.searchBackend = restored.searchBackend;
       if (typeof body.modelsApiKey === 'string') merged.modelsApiKey = restored.modelsApiKey;
       if (typeof body.modelsApiBase === 'string') merged.modelsApiBase = restored.modelsApiBase;
       if (Array.isArray(body.externalMcpServers)) merged.externalMcpServers = restored.externalMcpServers;
+      if (typeof body.networkProxyUrl === 'string') merged.networkProxyUrl = restored.networkProxyUrl;
     }
     // 2026-09-21(用户真机,日志 config_providers_shrunk lost:['toolbox-asr-shim']):`toolbox-` 前缀的服务商归自动发现所有 ——
     // 04f syncToolboxProviders 增删它们,走 mutateConfig 不经这里。设置页整份保存上传的是一份【草稿快照】:页面加载时播种,
@@ -116,22 +139,22 @@ async function applyConfigPatch(rawBody, options = {}) {
       if (owned.length || foreign.length !== merged.providers.length) merged.providers = [...foreign, ...owned];
     }
     // Saving the first service in Settings is a main-engine default intent only
-    // while no earlier engine choice or usable chat service exists. Re-check the
+    // while no earlier engine choice (or only that of a retired program) or usable chat service exists. Re-check the
     // actual current state here, not the browser's potentially stale snapshot.
     if (options.selectFirstChatProvider === true && Array.isArray(body.providers)
       && !['activeProvider', 'agentCliType', 'model'].some(key => Object.hasOwn(body, key))
-      && !current.activeProvider && current.lastUsedEngineRoute == null
-      && !['activeProvider', 'agentCliType', 'model'].some(key => (current.configExplicitKeysV1 || []).includes(key))) {
+      && (sessionModelState(current, null) === 'none' || firstProviderUntouched(current))) {
       const usableChatProviders = providers => (Array.isArray(providers) ? providers : []).map(sanitizeProvider).filter(provider => {
         if (!stewardChatCapableProvider(provider)) return false;
         try { const target = new URL(provider.baseUrl); return target.protocol === 'http:' || target.protocol === 'https:'; } catch { return false; }
       });
       const previous = usableChatProviders(current.providers), candidates = usableChatProviders(merged.providers);
       if (previous.length === 0 && candidates.length === 1) {
-        merged.activeProvider = candidates[0].id;
+        // A default that was chosen by name stays (the last thread may have been one of the retired program): then only the threads follow.
+        if (modelChoiceOf(current) === '' || firstProviderUntouched(current)) merged.activeProvider = candidates[0].id;
         // One committed selection: avoid an after-write history update racing
         // a later explicit choice. Existing thread routes remain untouched.
-        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, providers: candidates }));
+        rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig({ ...merged, activeProvider: candidates[0].id, providers: candidates }));
       }
     }
     // Remember an explicitly-chosen model so it persists in the list even if the proxy later drops it.
@@ -165,7 +188,7 @@ async function applyConfigPatch(rawBody, options = {}) {
       rememberLastUsedEngineRouteInConfig(merged, sessionEngineRouteFromConfig(normalizeConfig(merged).config));
     }
     return { next: merged, value: current };
-  });
+  }, { by });
   const next = patched.config;
   const current = patched.value; // 落盘前那一份(锁内读到的),下面的三路同步判「改没改」要用它
   // 133(用户 2026-09-21「切走了大模型就立刻从显存里卸掉」):整段识别的选择换了(换模型／换服务商／关掉)→ 04f 去打
@@ -175,7 +198,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   // 的队列 —— 仲裁器每次唤醒都重读配置(不缓存),但唤醒本身只由「入队/释放/插队」触发,没有这一行
   // 的话调大上限要等下一条线程跑完才生效。队列为空(含管家关着)时是无操作。
   if (typeof StewardHooks.arbiterRefresh === 'function') { try { StewardHooks.arbiterRefresh(); } catch { /* best-effort */ } }
-  if (body && ['agentCliType', 'claudePath', 'kimiPath'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
+  if (body && ['agentCliType', 'claudePath'].some(k => Object.prototype.hasOwnProperty.call(body, k))) {
     invalidateAgentCliPathCaches();
   }
   // v1.4.3: keep ~/.claude/ in sync — settings.json + agent roles + MCP servers
@@ -203,12 +226,8 @@ async function applyConfigPatch(rawBody, options = {}) {
   } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
-    // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
+    // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)。不等它,同上。
     void connectorsToClis(next);
-  }
-  // 选中的 CLI 若从用户配置读 MCP(登记表 syncMcpManifest),推一次;从这样一家切走时把如意接管的条目清掉(见 01)。
-  if (body && (Object.prototype.hasOwnProperty.call(body, 'agentCliType') || Object.prototype.hasOwnProperty.call(body, 'includeWorkbenchMcp'))) {
-    await syncAgentCliMcpManifests(next, current);
   }
   return options.capture === true ? { config: next, previous: current } : next;
 }

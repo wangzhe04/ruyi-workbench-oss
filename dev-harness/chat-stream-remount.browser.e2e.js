@@ -162,8 +162,9 @@ true`;
 
     // R3:回合末 GET 在飞时切走
     const r3 = await fx.evaluate(`(async () => {
+      const rec3 = { late: 0 };
       await window.__mk({ deps: { api: async u => {
-        if (u === '/api/sessions/A') { await new Promise(r => window.__origTimers.st.call(window, r, 200)); return { session: { id: 'A', messages: [], title: 'A-title' } }; }
+        if (u === '/api/sessions/A?view=transcript') { rec3.late += 1; await new Promise(r => window.__origTimers.st.call(window, r, 200)); return { session: { id: 'A', messages: [], title: 'A-title' } }; }
         return { ok: true };
       } } });
       const h = window.__h;
@@ -172,8 +173,9 @@ true`;
       await h.sleep(60);
       h.state.currentSession = { id: 'B', messages: [], title: 'B-title' }; h.$('sessionTitle').textContent = 'B-title';
       await sp; await h.sleep(40);
-      return { id: h.state.currentSession.id, title: h.$('sessionTitle').textContent };
+      return { id: h.state.currentSession.id, title: h.$('sessionTitle').textContent, late: rec3.late };
     })()`);
+    ok(r3.late === 1, `R3 the late answer was really on its way (${r3.late})`);
     ok(r3.id === 'B', `R3a 晚到的回包不把当前会话写回 A(实为 ${r3.id})`);
     ok(r3.title === 'B-title', `R3b 标题仍是刚打开的那条(实为 ${r3.title})`);
 
@@ -340,10 +342,9 @@ true`;
       const a1 = { role: 'assistant', content: 'fresh answer', createdAt: '2026-01-01T00:01:01.000Z', turnSeq: 2, usage: { inputTokens: 9, outputTokens: 3 } };
       const BASE = { id: 'A', title: 'old title', turnSeq: 1, todos: [], messages: [u0, a0], providerHistory: [{ role: 'user', content: 'earlier' }] };
       const FULL = { ok: true, session: { id: 'A', title: 'new title', turnSeq: 2, todos: [{ content: 'step', status: 'in_progress' }], mission: { goal: 'g', changeSeq: 3 },
-        messages: [u0, a0, u1, a1], providerHistory: [{ role: 'user', content: 'earlier' }, { role: 'user', content: 'hello' }] },
+        messages: [u0, a0, u1, a1] },
         resumable: { dangling: false, kind: null }, displayTitle: 'new title' };
-      const { providerHistory: _ph, ...fullHead } = FULL.session;
-      const DELTA = { ok: true, session: { ...fullHead, messages: [u1, a1] }, resumable: FULL.resumable, displayTitle: FULL.displayTitle,
+      const DELTA = { ok: true, session: { ...FULL.session, messages: [u1, a1] }, resumable: FULL.resumable, displayTitle: FULL.displayTitle,
         messagesFrom: 2, messageCount: 4, messagesStamp: 'm1.4.' + 'b'.repeat(40) };
       const clone = v => JSON.parse(JSON.stringify(v));
       const out = {};
@@ -352,7 +353,7 @@ true`;
         await window.__mk({ deps: {
           api: async u => {
             rec.paths.push(u);
-            if (u === '/api/sessions/A') return clone(FULL);
+            if (u === '/api/sessions/A?view=transcript') return clone(FULL);
             if (u.startsWith('/api/sessions/A?')) return mode === 'server-full' ? clone(FULL) : (mode === 'bad-splice' ? { ...clone(DELTA), messageCount: 5 } : clone(DELTA));
             return { ok: true };
           },
@@ -385,14 +386,14 @@ true`;
     })()`);
     {
       const { out, expectState, expectRebound, expectAnswer } = r11;
-      ok(out.delta.paths.length === 1 && out.delta.paths[0] === `/api/sessions/A?fromIndex=2&prefixStamp=m1.2.${'a'.repeat(40)}`, `R11a 带戳的底子 → 只发一发增量(${out.delta.paths.join(' , ')})`);
-      ok(out.full.paths.length === 1 && out.full.paths[0] === '/api/sessions/A', `R11b 不带戳 → 与修前同一发无参全量(${out.full.paths.join(' , ')})`);
-      ok(out['server-full'].paths.length === 1 && out['bad-splice'].paths.length === 2 && out['bad-splice'].paths[1] === '/api/sessions/A',
+      ok(out.delta.paths.length === 1 && out.delta.paths[0] === `/api/sessions/A?fromIndex=2&prefixStamp=m1.2.${'a'.repeat(40)}&view=transcript`, `R11a 带戳的底子 → 只发一发增量(${out.delta.paths.join(' , ')})`);
+      ok(out.full.paths.length === 1 && out.full.paths[0] === '/api/sessions/A?view=transcript', `R11b 不带戳 → 与修前同一发无参全量(${out.full.paths.join(' , ')})`);
+      ok(out['server-full'].paths.length === 1 && out['bad-splice'].paths.length === 2 && out['bad-splice'].paths[1] === '/api/sessions/A?view=transcript',
         `R11c 服务端落回全量 → 原样收下(1 发);拼接自检不符 → 补一发无参全量(${out['bad-splice'].paths.join(' , ')})`);
       for (const mode of ['delta', 'full', 'server-full', 'bad-splice']) {
         ok(out[mode].state === expectState, `R11d[${mode}] 收尾后的 state.currentSession 与全量(去掉 providerHistory)一致`);
       }
-      ok(!out.delta.hasPH && out.full.hasPH, 'R11e 增量拼出来的会话不带 providerHistory(前端不读它);全量照旧带');
+      ok(['delta', 'full', 'server-full', 'bad-splice'].every(mode => !out[mode].hasPH), 'R11e 四条路收尾后都不带 providerHistory:读线程的地址不要它,底子里旧的那份也不留下');
       const fields = ['title', 'meta', 'todos', 'mission', 'usageInput', 'meter', 'resumable', 'rebound', 'answer'];
       const diff = fields.filter(key => ['full', 'server-full', 'bad-splice'].some(mode => out[mode][key] !== out.delta[key]));
       ok(diff.length === 0 && out.delta.title === 'new title', `R11f 标题/元信息/步骤条/事项条/电量表/续跑横幅的输入四遍一致${diff.length ? '(不同:' + diff.join(',') + ')' : ''}`);
@@ -410,7 +411,7 @@ true`;
       const u0 = { role: 'user', content: 'earlier', turnSeq: 1 }, a0 = { role: 'assistant', content: 'earlier answer', turnSeq: 1 };
       const u1 = { role: 'user', content: 'hello', turnSeq: 2 }, a1 = { role: 'assistant', content: 'fresh answer', turnSeq: 2 };
       const HEAD = { id: 'A', title: 'new title', turnSeq: 2, todos: [] };
-      const FULL = { ok: true, session: { ...HEAD, messages: [u0, a0, u1, a1], providerHistory: [{ role: 'user', content: 'x' }] }, resumable: { dangling: false, kind: null }, displayTitle: 'new title' };
+      const FULL = { ok: true, session: { ...HEAD, messages: [u0, a0, u1, a1] }, resumable: { dangling: false, kind: null }, displayTitle: 'new title' };
       const END_DELTA = { ok: true, session: { ...HEAD, messages: [a1] }, resumable: FULL.resumable, displayTitle: FULL.displayTitle, messagesFrom: 3, messageCount: 4, messagesStamp: 'm1.4.' + 'd'.repeat(40) };
       const STAMP2 = 'm1.2.' + 'a'.repeat(40);
       const out = {};
@@ -418,7 +419,7 @@ true`;
         const rec = { paths: [] };
         await window.__mk({ deps: { api: async u => {
           rec.paths.push(u);
-          if (u === '/api/sessions/A') return clone(FULL);
+          if (u === '/api/sessions/A?view=transcript') return clone(FULL);
           if (u.startsWith('/api/sessions/A?fromIndex=3&')) return clone(END_DELTA);
           if (u.startsWith('/api/sessions/A?')) return clone(FULL);
           return { ok: true };
@@ -444,10 +445,10 @@ true`;
       const d = out['start-delta'];
       ok(d.body && d.body.knownMessages && d.body.knownMessages.count === 2 && d.body.knownMessages.stamp === STAMP2, `R13a 底子带戳 → 发送体带 knownMessages {count:2, stamp}(${JSON.stringify(d.body && d.body.knownMessages)})`);
       ok(out['no-stamp'].body && !('knownMessages' in out['no-stamp'].body), 'R13b 底子没戳 → 发送体没有 knownMessages(修前形状)');
-      ok(d.afterStart.len === 3 && !d.afterStart.sameBase && d.afterStart.path === `/api/sessions/A?fromIndex=3&prefixStamp=m1.3.${'c'.repeat(40)}`,
+      ok(d.afterStart.len === 3 && !d.afterStart.sameBase && d.afterStart.path === `/api/sessions/A?fromIndex=3&prefixStamp=m1.3.${'c'.repeat(40)}&view=transcript`,
         `R13c 增量起点事件拼回前缀(3 条、新数组),并记上新戳(收尾路径 ${d.afterStart.path})`);
       ok(d.paths.length === 1 && d.paths[0].startsWith('/api/sessions/A?fromIndex=3&'), `R13d 收尾只发一发、从 3 接着增量(${d.paths.join(' , ')})`);
-      ok(out['bad-splice'].paths[0] === '/api/sessions/A', `R13e 起点增量拼不上 → 补一发无参全量(${out['bad-splice'].paths.join(' , ')})`);
+      ok(out['bad-splice'].paths[0] === '/api/sessions/A?view=transcript', `R13e 起点增量拼不上 → 补一发无参全量(${out['bad-splice'].paths.join(' , ')})`);
       for (const mode of ['start-delta', 'no-stamp', 'bad-splice']) ok(out[mode].state === expectState, `R13f[${mode}] 收尾后的会话与全量(去掉 providerHistory)一致`);
       ok(d.baseLen === 2, 'R13g 底子那份 messages 一条没多(不就地改)');
     }

@@ -2,7 +2,8 @@
 
 // EC-D：技能、命令、Playbook 与记忆库领域。
 import { state } from './state.js';
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
+import { apiErrorSentence } from './api-error-i18n.js';   // 起草时没有模型可用的那两句
 import { $, el, escapeHtml, autoGrow, toast } from './util.js';
 import { icon } from './icons.js';
 import { t, tCount } from './i18n.js';
@@ -35,6 +36,16 @@ export function memoryToolboxSearchText(m, labels = {}) {
 function dropMemoryCards(proposalId) {
   for (const card of document.querySelectorAll('.memory-proposal-card')) if (card.dataset.proposalId === String(proposalId)) { card.classList.add('settled'); setTimeout(() => card.remove(), 160); }
 }
+const memoryListUrl = cwd => '/api/memory?cwd=' + encodeURIComponent(cwd || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || '');
+// A change that was refused because the folder uses another project by now: the list behind is read again. For a new note (`at` says
+// which folder its window is for) the window then means that project, so the next "save" puts it there; the answer says so.
+async function memoryFolderMovedNow(error, at, shown, reload) {
+  if (apiErrorInfo(error).code !== 'memory.folder_moved') return '';
+  const now = at && await api('/api/memory/folder?' + new URLSearchParams(at)).catch(() => null);
+  if (now?.project?.key) shown.projectKey = now.project.key;
+  await reload();
+  return now?.project?.key ? t('memory.folder.movedSaveAgain', { name: now.project.label }) : '';
+}
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -46,7 +57,7 @@ export function createSkillsMemoryDomain({
   openPlaybookModal = () => {},
   renderMarkdown = text => String(text || ''),
   saveConfigPartial = async () => false,
-  iconTextBtn = () => {},
+  iconTextBtn = () => {}, folderPanel = () => {},   // the second: whose notes these are, above the library (memory-folder-line.js)
 } = {}) {
 let skillRegistry = [];
 let skillFiltered = [];
@@ -165,7 +176,7 @@ function skillDisplayDescription(entry) {
 function skillDisplaySource(entry) {
   // W2 迁移中心:其它 Agent CLI 的技能同样活读进来,来源标签要看得见(codex / kimi / Claude Code 插件)。
   const key = ({ project: 'skills.source.project', user: 'skills.source.user', builtin: 'skills.source.builtin', 'claude-code': 'skills.source.claude-code',
-    codex: 'skills.source.codex', kimi: 'skills.source.kimi', 'claude-plugin': 'skills.source.claude-plugin' })[entry?.source];
+    codex: 'skills.source.codex', kimi: 'skills.source.kimi', 'claude-plugin': 'skills.source.claude-plugin', 'second-folder': 'skills.source.second-folder' })[entry?.source];
   // W8:经迁移中心「复制到如意」的技能已归如意所有(source=user),只多一句「复制自 …」说明出处。
   const from = entry?.source === 'user' ? ({ 'claude-code': 'skills.source.claude-code', codex: 'skills.source.codex', kimi: 'skills.source.kimi',
     'claude-plugin': 'skills.source.claude-plugin' })[entry?.copiedFrom] : '';
@@ -265,7 +276,7 @@ function residentSkillIds() {
 }
 // 重拉 /api/skills 进注册表并返回它(失败照抛:技能库弹窗自己兜成空表,设置页「技能与模板」要把失败说出来)。
 async function refreshSkillRegistry() {
-  skillRegistry = (await api('/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || ''))).skills || [];
+  skillRegistry = (await api('/api/skills?cwd=' + encodeURIComponent(currentWorkspace() || '') + '&sessionId=' + encodeURIComponent(state.currentSession?.id || ''))).skills || [];
   return skillRegistry;
 }
 async function openSkillPanel() {
@@ -682,9 +693,8 @@ function insertSkill(cmd) {
 /* ---------------- workbench memory panel (v2 跨会话记忆) ---------------- */
 // 「工作台记忆」面板:global / 当前项目两组,启停 toggle(POST /api/session/memories,串行化仿 toggleSkill)、
 // 删除(confirm)、编辑、「迁移到当前项目」、手写新建、「从当前会话起草」(provider 才显示)。幽灵启用项可移除。
-let memoryRegistry = [];
-let memoryOtherProjects = [];
-let memoryCurrentProjectKey = '';
+let memoryRegistry = [], memoryOtherProjects = [];
+let memoryCurrentProjectKey = '', memoryProjectKeys = [''], memoryListAsked = '';   // the last: folder and thread the list is of; the second: all folder keys that mean this project (3.4, joined folders)
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
 let memoryToolboxFilter = 'all';
@@ -697,20 +707,23 @@ function enabledMemoryKeySet() {
     return new Set(arr.map(m => ((m && m.scope === 'global') ? 'global' : 'project') + ':' + (m && m.id)).filter(k => !k.endsWith(':')));
   }
   const excluded = new Set((Array.isArray(session && session.memoryExclusions) ? session.memoryExclusions : [])
-    .filter(m => m && m.id && (m.scope === 'global' || !m.projectKey || !memoryCurrentProjectKey || m.projectKey === memoryCurrentProjectKey))
+    .filter(m => m && m.id && (m.scope === 'global' || !m.projectKey || !memoryCurrentProjectKey || memoryProjectKeys.includes(m.projectKey)))
     .map(m => ((m.scope === 'global') ? 'global' : 'project') + ':' + m.id));
   return new Set((memoryRegistry || []).filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id)).map(e => e.scope + ':' + e.id));
 }
 async function loadMemoryData() {
   try {
-    const r = await api('/api/memory?cwd=' + encodeURIComponent(currentWorkspace() || ''));
-    memoryRegistry = (r && r.memories) || [];
-    memoryOtherProjects = (r && r.otherProjects) || [];
-    memoryCurrentProjectKey = (r && r.projectKey) || '';
+    const asked = memoryListUrl(currentWorkspace()), r = await api(asked);
+    if (memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
+    memoryRegistry = (r && r.memories) || []; memoryOtherProjects = (r && r.otherProjects) || [];
+    memoryCurrentProjectKey = (r && r.projectKey) || ''; memoryProjectKeys = r?.projectKeys || [memoryCurrentProjectKey];
     memoryCoreStats = (r && r.core) || null;
-    memoryLimits = (r && r.limits) || null;
-  } catch { memoryRegistry = []; memoryOtherProjects = []; memoryCurrentProjectKey = ''; memoryCoreStats = null; memoryLimits = null; }
+    memoryLimits = (r && r.limits) || null; memoryListAsked = asked;
+  } catch { memoryListAsked = ''; memoryRegistry = []; memoryOtherProjects = []; memoryCurrentProjectKey = ''; memoryCoreStats = null; memoryLimits = null; }
 }
+// Goes along with every change of a project note that is already there: the project whose list is on the screen (3.4). If the folder uses
+// another one by now the server refuses, for there the same id can be another note.
+const shownProject = scope => (scope !== 'global' && memoryCurrentProjectKey ? { projectKey: memoryCurrentProjectKey } : {});
 // 面板里出现的记忆数量上限一律读配置,不再各写一份旧常量(修前文案写死「每轮最多补充 3 条」「最多同时启用 12 条」、
 // 核心预算兜底 4200/24,而后端默认早已是 8 / 64 / 16000 / 200 且设置页都能调)。优先用后端随 /api/memory 回的值,
 // 其次前端已有的配置,最后才是与后端默认一致的兜底。
@@ -726,7 +739,7 @@ function renderMemoryViews() {
   renderMemoryToolbox();
 }
 async function refreshMemoryViews() {
-  await loadMemoryData();
+  void folderPanel(); await loadMemoryData();
   renderMemoryViews();
 }
 async function openMemoryPanel() {
@@ -901,10 +914,10 @@ function buildMemoryToolboxCard(m) {
 async function updateMemoryMetadata(memory, patch, button) {
   if (button) button.disabled = true;
   try {
-    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, cwd: currentWorkspace() || '' }) });
+    const result = await api('/api/memory/metadata', { method: 'POST', body: JSON.stringify({ id: memory.id, scope: memory.scope, patch, ...shownProject(memory.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!result || !result.ok) throw new Error(apiErrText(result && result.error) || t('common.unknownError'));
     await refreshMemoryViews();
-  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; }
+  } catch (error) { toast(t('memory.toolbox.updateFailed', { err: apiErrText(error) }), 'err'); if (button) button.disabled = false; await memoryFolderMovedNow(error, null, null, refreshMemoryViews); }
 }
 function buildMemoryRow(m, enabled) {
   const key = m.scope + ':' + m.id;
@@ -915,7 +928,7 @@ function buildMemoryRow(m, enabled) {
   if (on && m.scope === 'project' && memoryCurrentProjectKey) {
     const session = state.currentSession;
     const ent = (session && Array.isArray(session.memories) ? session.memories : []).find(x => x && x.id === m.id && x.scope !== 'global');
-    if (ent && ent.projectKey && ent.projectKey !== memoryCurrentProjectKey) stale = true;
+    if (ent && ent.projectKey && !memoryProjectKeys.includes(ent.projectKey)) stale = true;
   }
   // v3 (§2.12 r2):记忆卡同构 —— 名称主显 + 类型标 + 描述 + 元信息,底部 启用/编辑/删除。启用态 .on 触发青花描边。
   const it = el('div', `skill-item sk-card${on ? ' on' : ''}`);
@@ -1043,20 +1056,20 @@ async function removeGhostMemory(m) {
 async function deleteMemoryRow(m) {
   if (!confirm(t('memory.deleteConfirm', { name: m.name || m.id }))) return;
   try {
-    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, cwd: currentWorkspace() || '' }) });
+    const r = await api('/api/memory/' + encodeURIComponent(m.id), { method: 'POST', headers: { 'x-http-method': 'DELETE' }, body: JSON.stringify({ scope: m.scope, ...shownProject(m.scope), cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' }) });
     if (!r || !r.ok) { toast(t("toast.deleteFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     toast(t("toast.memoryDeleted"), 'ok');
-  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); return; }
+  } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
   await refreshMemoryViews();
 }
 async function migrateGroupToCurrent(p) {
   if (!(p.items || []).length) return;
   if (!confirm(t('memory.migrateConfirm', { label: p.label || p.projectKey, count: p.count }))) return;
   // P2-4: 逐条结果上浮,不静默——迁移 N 条、M 条冲突(目标已有同名 → 409）跳过、K 条其它失败。
-  let okCount = 0, conflictCount = 0, errCount = 0;
+  let okCount = 0, conflictCount = 0, errCount = 0; const at = { cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' };   // all of them to the folder asked for
   for (const item of p.items) {
     try {
-      const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, cwd: currentWorkspace() || '' }) });
+      const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, ...at }) });
       if (r && r.ok) okCount++; else errCount++;
     } catch (e) {
       // api() 对非 2xx 抛错,错误体(JSON)带 conflict 标记 → 归入「冲突跳过」,其它失败单列。
@@ -1080,8 +1093,8 @@ async function saveAsMemory(btn, sessionId = '') {
   if (btn) { btn.disabled = true; btn.textContent = t('common.drafting'); }
   try {
     const r = await api('/api/memory/draft', { method: 'POST', body: JSON.stringify({ sessionId: sid }) });
-    if (!r || !r.ok || !r.draft) { toast(t("toast.draftFail", { p1: r?.reason === 'thread_service_gone' ? t('draft.threadServiceGone') : apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
-    openMemoryEditModal({ ...r.draft, scope: 'project', _isDraft: true, _cwd: cwd });
+    if (!r || !r.ok || !r.draft) { toast(t("toast.draftFail", { p1: r?.reason === 'thread_service_gone' ? t('draft.threadServiceGone') : apiErrorSentence({ code: r?.reason, params: r?.params }, t) || apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
+    openMemoryEditModal({ ...r.draft, scope: 'project', _isDraft: true, _cwd: cwd, _sessionId: sid });
   } catch (e) { toast(t("toast.draftFail", { p1: apiErrText(e) }), 'err'); }
   finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }
 }
@@ -1359,10 +1372,10 @@ function buildMemoryBatchProposalCard(sessionId, result, place = {}) {
 }
 // 编辑/新建弹窗。编辑现有项时先拉全文回填正文(注册表不带 body)。
 async function openMemoryEditModal(m) {
-  let full = m;
+  let full = m; const at = { cwd: m?._cwd || currentWorkspace() || '', sessionId: m?._sessionId || state.currentSession?.id || '' }; const shown = m ? (m.id && !m._isDraft ? shownProject(m.scope) : {}) : memoryListAsked === memoryListUrl(at.cwd) ? shownProject('project') : {};   // folder, thread and project: as of opening it
   if (m && m.id && !m._isDraft && m.body == null) {
     try {
-      const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(currentWorkspace() || '')}`);
+      const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(at.cwd)}&sessionId=${encodeURIComponent(at.sessionId)}`);
       if (!r || !r.ok || !r.memory) throw r && r.error ? r : new Error(t('common.unknownError'));
       full = { ...m, ...r.memory };
     } catch (error) { toast(apiErrText(error), 'err'); return; }   // 读不到正文就不开编辑框:空着的正文一保存,原来那篇就没了
@@ -1447,7 +1460,7 @@ async function openMemoryEditModal(m) {
     save.disabled = true; save.textContent = t('common.saving');
     const restoreSave = () => { save.disabled = false; save.textContent = t('common.save'); };
     try {
-      const payload = { memory, cwd: full?._cwd || currentWorkspace() || '' };
+      const payload = { memory, ...shown, cwd: at.cwd, sessionId: (full?._proposalId && full.sourceSessionId) || at.sessionId };
       if (editing && scopeSel.value !== originalScope) payload.moveFromScope = originalScope;
       if (full && full._proposalId && full.sourceSessionId) { payload.proposalId = full._proposalId; payload.sourceSessionId = full.sourceSessionId; }
       const r = await api('/api/memory', { method: 'POST', body: JSON.stringify(payload) });
@@ -1459,7 +1472,7 @@ async function openMemoryEditModal(m) {
       editSettled = true;
       if (typeof full?._onProposalSaved === 'function') full._onProposalSaved();
       await refreshMemoryViews();
-    } catch (e) { toast(t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
+    } catch (e) { toast(await memoryFolderMovedNow(e, editing ? null : at, shown, refreshMemoryViews) || t("toast.saveFail", { p1: apiErrText(e) }), 'err'); restoreSave(); }
   };
 }
 
@@ -1522,7 +1535,7 @@ async function openMemoryEditModal(m) {
     playbookInputLabel,
     playbookStatusText,
     renderSkillList,
-    restoreMemoryProposalCard, renderMemoryProposalResult,
+    refreshMemoryViews, restoreMemoryProposalCard, renderMemoryProposalResult,
     saveAsMemory,
     updateSkillBadge,
     waitForSkillSelection: skillToggles.settled,

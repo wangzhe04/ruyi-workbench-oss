@@ -5,7 +5,7 @@
 //   [N1] 首发不带 If-None-Match;拿到 ETag 后第二发带上;304 → 回记住的那份(session 同一引用、notModified:true,缓存本体不被写脏);
 //   [N2] 200 换新 ETag 就换掉记住的那份;服务端不给 ETag → 不记(下一发不带头,与无条件 api() 行为一致);
 //   [N3] 非 2xx 抛错的形状与 api() 相同(status/path/正文),并丢掉这个 path 的记忆;
-//   [N4] 只记最近 2 个 path(一份大会话的解析结果动辄几十 MB,不许随浏览过的会话无界增长);
+//   [N4] 只记最近 8 个 path、正文合计 2400 万字(一份大会话的解析结果动辄几十 MB,不许随浏览过的会话无界增长);最近那一份再大也记;
 //   [N5] 不带 conditional 的普通 api() 永远不发 If-None-Match(其余 45+ 个调用点的行为不变)。
 'use strict';
 
@@ -97,23 +97,17 @@ describe('api.conditional(path)', () => {
     assert.strictEqual(inm(calls[2]), undefined, '出过错的 path 不再带旧标签');
   });
 
-  it('[N4] 只记最近 2 个 path', async () => {
-    script.push(
-      { etag: 'A1', body: { ok: true, p: 'a' } }, { etag: 'B1', body: { ok: true, p: 'b' } }, { etag: 'C1', body: { ok: true, p: 'c' } },
-      { etag: 'A2', body: { ok: true, p: 'a2' } }, { status: 304, etag: 'C1' }, { etag: 'B2', body: { ok: true, p: 'b2' } },
-    );
-    await net.api.conditional('/a');
-    await net.api.conditional('/b');
-    await net.api.conditional('/c');    // 挤掉最老的 /a
-    await net.api.conditional('/a');
-    assert.strictEqual(inm(calls[3]), undefined, '/a 被挤出去了 → 不带头');
-    // 现在记的是 /c 与 /a;/b 被 /a 挤掉
-    const c = await net.api.conditional('/c');
-    assert.strictEqual(inm(calls[4]), 'C1');
-    assert.strictEqual(c.notModified, true);
-    const b = await net.api.conditional('/b');
-    assert.strictEqual(inm(calls[5]), undefined, '/b 已被挤掉 → 不带头');
-    assert.strictEqual(b.p, 'b2');
+  it('[N4] 只记最近 8 个 path,按正文的字数封顶', async () => {
+    const paths = Array.from({ length: 9 }, (_, i) => '/p' + i);
+    script.push(...paths.map(p => ({ etag: p, body: { p } })), { status: 304, etag: '/p1' }, { etag: 'again', body: {} });
+    for (const p of paths) await net.api.conditional(p);
+    assert.strictEqual((await net.api.conditional('/p1')).notModified, true, '最近 8 个都还记着');
+    await net.api.conditional('/p0');
+    assert.strictEqual(inm(calls.at(-1)), undefined, '最老的 /p0 被挤出去了');
+    net.resetConditionalApiCache(); const long = 'x'.repeat(13_000_000), start = calls.length;
+    script.push({ etag: 'A1', body: { long } }, { etag: 'B1', body: { long } }, { status: 304, etag: 'B1' }, { etag: 'A2', body: { long: long + long } }, { status: 304, etag: 'A2' });
+    for (const p of ['/a', '/b', '/b', '/a', '/a']) await net.api.conditional(p);
+    assert.deepStrictEqual(calls.slice(start).map(inm), [undefined, undefined, 'B1', undefined, 'A2'], '两份放不下就只留新的;一份就超了的也记着');
   });
 
   it('[N5] 普通 api() 永远不发 If-None-Match', async () => {

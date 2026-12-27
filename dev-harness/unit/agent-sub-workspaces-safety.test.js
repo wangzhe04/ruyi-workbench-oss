@@ -12,6 +12,7 @@ after(cleanup);
 const win = process.platform === 'win32';
 let sqlite = null;
 try { sqlite = require('node:sqlite'); } catch { /* 这个 Node 没有自带 SQLite */ }
+const F = srv.SecondFolder;
 const database = (dir, file, work) => { const db = new sqlite.DatabaseSync(path.join(dir, file)); try { return work(db); } finally { db.close(); } };
 const missed = h => Object.fromEntries((h.iso.notMerged || []).map(row => [row.path, row.reason]));
 
@@ -338,4 +339,27 @@ test('the place of the copy does not stay behind in files its commands wrote', w
   assert.deepEqual(JSON.parse(read(dir, 'conf.json')), { root: dir, url: 'file:///' + dir.replace(/\\/g, '/') + '/x.js' }); assert.equal(read(dir, 'dist/manifest.txt'), 'out: ' + dir.replace(/\\/g, '/') + '/dist\r\n');
   assert.equal(fs.readFileSync(path.join(dir, 'wide.txt')).toString('utf16le').slice(1), 'home=' + dir); assert.ok(fs.readFileSync(path.join(dir, 'tool.bin')).includes(own), 'binary files are left as they are');
   assert.deepEqual([...h.iso.pathsFixed].sort(), ['conf.json', 'dist/manifest.txt', 'wide.txt']); assert.deepEqual(h.iso.pathsLeft, ['odd.txt']); assert.match(h.told(), /written the path of its copy into .*check them: odd\.txt/s);
+});
+
+test('merge allows files in the own folder inside a read-only second folder while refusing what lies beside it', async () => {
+  const dir = repo({ 'more/work/a.txt': 'one\n', 'more/side.txt': 'side\n' }), second = path.join(dir, 'more');
+  const h = helper(dir), own = path.join(second, 'work'); await F.add(h.session.id, second); await F.readOnly(h.session.id);
+  await h.command('npm test'); const at = h.place.dir;
+  write(at, 'more/work/a.txt', 'two\n'); write(at, 'more/side.txt', 'changed\n');
+  h.session.cwd = own;   // the thread works in a folder of the second one; a merge still guards with the repository root as fullSession
+  await h.done();
+  assert.equal(read(dir, 'more/work/a.txt'), 'two\n'); assert.equal(read(dir, 'more/side.txt'), 'side\n');
+  assert.deepEqual(missed(h), { 'more/side.txt': 'protected' });
+});
+
+test('a refused new name of a move keeps every same-content old file from being deleted alone', async () => {
+  const dir = repo({ 'move-a.txt': 'same body\n', 'move-b.txt': 'same body\n', 'other.txt': 'other body\n' });
+  const h = helper(dir), own = (await h.command('npm test')).dir;
+  for (const name of ['move-a.txt', 'move-b.txt', 'other.txt']) fs.rmSync(path.join(own, name));
+  write(own, '.github/workflows/moved.yml', 'same body\n'); write(own, 'landed.txt', 'ok\n');
+  await h.done();
+  assert.equal(has(dir, '.github/workflows/moved.yml'), false); assert.equal(missed(h)['.github/workflows/moved.yml'], 'protected');
+  assert.equal(read(dir, 'move-a.txt'), 'same body\n'); assert.equal(read(dir, 'move-b.txt'), 'same body\n');
+  assert.equal(missed(h)['move-a.txt'], 'together'); assert.equal(missed(h)['move-b.txt'], 'together');
+  assert.equal(has(dir, 'other.txt'), false, 'content of the refused new name matches only those two'); assert.equal(read(dir, 'landed.txt'), 'ok\n');
 });

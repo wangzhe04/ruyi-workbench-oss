@@ -70,14 +70,14 @@ describe('executable steward proposals', () => {
     const context = require('node:vm').createContext({
       stewardUnattendedByModel: () => false, stewardSaidByUser: async () => true, stewardResolveThreadCwd: async () => ({ ok: true, cwd: '/project' }),
       openThread: async ({ shape }) => { const session = { id: 'sess_existing', title: 'Check' }; await shape?.(session); return session; },
-      stewardLaunchTurn: () => ({ registration: Promise.resolve(null) }),
+      stewardLaunchTurn: () => Object.assign(Promise.resolve(null), { registration: Promise.resolve(null) }), isModelRefusal: () => false,
       stewardAppendDecision() {}, stewardThreadPermissionMode: () => 'default', stewardBasisOf: () => ({}),
       StewardHooks: { planResources: async () => null, applyThreadTier: () => ({ tier: 'fast' }) }, buildStewardBrief: srv.buildStewardBrief,
       stewardTurnQuotaTake: () => true, stewardTurnKeyOf: () => 'turn', nowIso: () => '', stewardCarryTaint: () => null,
       stewardSanitizeText: String, sessionTextPrefix: String, STEWARD_QUICK_KIND: 'quick_ask',
       STEWARD_TITLE_MAX: 24, STEWARD_QUICK_ASKS_PER_TURN: 2, STEWARD_QUICK_QUESTION_CHARS: 1000,
     });
-    const names = ['stewardImplThreadNew', 'stewardImplQuickAsk', 'stewardDelegationSteps', 'stewardThreadResources', 'stewardCreateThreadSession', 'stewardUnconfirmedLaunch'];
+    const names = ['stewardImplThreadNew', 'stewardImplQuickAsk', 'stewardDelegationSteps', 'stewardThreadResources', 'stewardCreateThreadSession', 'stewardUnconfirmedLaunch', 'stewardNoModel'];
     require('node:vm').runInContext([functionBlock(read('13j-steward-tool-base.js'), 'stewardFail'),
       functionBlock(read('13j-steward-tool-base.js'), 'stewardSelectedUploads'), functionBlock(read('13j-steward-tool-base.js'), 'stewardPickedRoute'),
       ...names.map(name => functionBlock(src, name))].join('\n'), context);

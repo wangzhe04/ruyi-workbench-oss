@@ -217,3 +217,11 @@ test('a refused key is told in the column as in the workbench, with "Change key"
   assert.match($('stewardDrawerActivityDoing').textContent, /settledSince/);
   world.said = [];
 });
+
+test('a turn that was never sent has its card after a reload too, with a next step', async () => {
+  const { createSessionExperienceDomain } = await load('session-experience.js'), { createChatStaticRenderer } = await load('chat-static-renderer.js'), { privacyFailure } = await load('privacy-failure.js');
+  const { errorCard } = createSessionExperienceDomain({}), { turnFailureCard } = createChatStaticRenderer({ privacyFailure, errorCard });
+  const card = turnFailureCard({ type: 'error', text: '[Fake 请求失败] role library locked', errorClass: 'launch_error' }, { providerId: 'p' });
+  assert.equal(card?.dataset.kind, 'launch'); assert.match(card.textContent, /role library locked/); assert.doesNotMatch(card.textContent, /请求失败/);
+  assert.equal(card.querySelectorAll('.error-card-actions button').length, 1);
+});

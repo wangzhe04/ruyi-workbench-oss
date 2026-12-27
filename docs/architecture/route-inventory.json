@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-25T08:30:01.464Z",
+  "generatedAt": "2026-12-26T14:40:45.494Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -12,19 +12,23 @@
       "ruyi-workbench/app/src/13e-pretender-index.js",
       "ruyi-workbench/app/src/13g-steward.js",
       "ruyi-workbench/app/src/13h-steward-runner.js",
+      "ruyi-workbench/app/src/13o1-steward-agreements.js",
       "ruyi-workbench/app/src/13r-event-stream.js",
       "ruyi-workbench/app/src/13s-scheduler.js",
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13be-media-image-host.js",
-      "ruyi-workbench/app/src/13bp-data-backup-host.js"
+      "ruyi-workbench/app/src/13bv-provider-check.js",
+      "ruyi-workbench/app/src/13by-desktop-hands.js",
+      "ruyi-workbench/app/src/13bp-data-backup-host.js",
+      "ruyi-workbench/app/src/13bu-memory-folders.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 178,
-    "decisionPoints": 192,
+    "routeAuthEntries": 187,
+    "decisionPoints": 200,
     "byKind": {
-      "exact": 167,
+      "exact": 175,
       "prefix": 13,
       "regex": 12
     },
@@ -37,7 +41,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 4,
+    "uncoveredPoints": 5,
     "problems": 0,
     "warnings": 0
   },
@@ -403,6 +407,18 @@
       "prefix": false
     },
     {
+      "m": "GET",
+      "p": "/api/session/second-folder",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/session/second-folder",
+      "auth": "token",
+      "prefix": false
+    },
+    {
       "m": "POST",
       "p": "/api/sessions/bulk-delete",
       "auth": "token",
@@ -445,6 +461,18 @@
       "prefix": false
     },
     {
+      "m": "GET",
+      "p": "/api/memory/folder",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/memory/folder",
+      "auth": "token",
+      "prefix": false
+    },
+    {
       "m": "POST",
       "p": "/api/memory",
       "auth": "token-browser",
@@ -470,6 +498,12 @@
     },
     {
       "m": "POST",
+      "p": "/api/desktop-hands/resume",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
       "p": "/api/provider/compact",
       "auth": "token-browser",
       "prefix": false
@@ -477,12 +511,6 @@
     {
       "m": "POST",
       "p": "/api/agent/compact",
-      "auth": "token-browser",
-      "prefix": false
-    },
-    {
-      "m": "GET",
-      "p": "/api/kimi/status",
       "auth": "token-browser",
       "prefix": false
     },
@@ -537,6 +565,12 @@
     {
       "m": "POST",
       "p": "/api/provider/test",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/provider/address",
       "auth": "token",
       "prefix": false
     },
@@ -985,6 +1019,18 @@
       "prefix": false
     },
     {
+      "m": "GET",
+      "p": "/api/steward/agreements",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/steward/agreements/remove",
+      "auth": "token",
+      "prefix": false
+    },
+    {
       "m": "POST",
       "p": "/api/steward/message",
       "auth": "token",
@@ -1017,6 +1063,18 @@
     {
       "m": "POST",
       "p": "/api/steward/arbiter/prioritize",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/steward/arbiter/together",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/steward/arbiter/elsewhere",
       "auth": "token",
       "prefix": false
     },
@@ -1151,10 +1209,10 @@
         "dev-harness\\facts.static.e2e.js",
         "dev-harness\\help-menu.e2e.js",
         "dev-harness\\help-viewer.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\net-token-replay.static.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\overlay-update-core.e2e.js",
         "dev-harness\\session-search-background.e2e.js",
@@ -1209,6 +1267,7 @@
         "dev-harness\\desktop-lifetime.e2e.js",
         "dev-harness\\desktop-probe-follow.browser.e2e.js",
         "dev-harness\\desktop-probe-status.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
         "dev-harness\\encrypted-data-stop.e2e.js",
         "dev-harness\\engine-env-runtime.e2e.js",
@@ -1222,11 +1281,14 @@
         "dev-harness\\mcp-config.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\perf-config-cache.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
         "dev-harness\\quiet-losses.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
@@ -1242,8 +1304,10 @@
         "dev-harness\\shell-mode-late-config.browser.e2e.js",
         "dev-harness\\simple-mode.browser.e2e.js",
         "dev-harness\\start-error-surface.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-continue-unfinished.e2e.js",
         "dev-harness\\steward-contract-guard.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -1261,15 +1325,20 @@
         "dev-harness\\unit\\agent-cli-registry.test.js",
         "dev-harness\\unit\\credential-config-upgrade.test.js",
         "dev-harness\\unit\\desktop-mcp-warm.test.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\fixture-home-per-test.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
+        "dev-harness\\unit\\page-boot.test.js",
         "dev-harness\\unit\\page-start-after-switch.test.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js",
+        "dev-harness\\unit\\provider-connection-page.test.js",
         "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\semantic-switch-merge.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
+        "dev-harness\\unit\\settings-forms.test.js",
+        "dev-harness\\unit\\settings-not-read-yet.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\usage-ledger.e2e.js",
         "dev-harness\\ux-walkthrough.browser.e2e.js",
@@ -1300,6 +1369,7 @@
         "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\capabilities.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\harness-friction.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\playbooks-nonblocking.e2e.js",
@@ -1478,7 +1548,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\onboarding-workspace.browser.e2e.js",
-        "dev-harness\\onboarding.static.e2e.js"
+        "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\unit\\this-computer.test.js"
       ]
     },
     {
@@ -1514,7 +1585,6 @@
         "dev-harness\\asr-config-ui.static.e2e.js",
         "dev-harness\\claude-models-cache.e2e.js",
         "dev-harness\\context-window.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\openai-engine.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
@@ -1537,6 +1607,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-sub-workspaces.e2e.js",
         "dev-harness\\agent-team-mode.e2e.js",
@@ -1548,6 +1619,7 @@
         "dev-harness\\budget-guard.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\claude-models-cache.e2e.js",
+        "dev-harness\\commands-together.e2e.js",
         "dev-harness\\composer-voice-stream.browser.e2e.js",
         "dev-harness\\composer-voice-warmup.browser.e2e.js",
         "dev-harness\\config-providers-guard.e2e.js",
@@ -1556,42 +1628,55 @@
         "dev-harness\\data-backup-locks.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dom-contract.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\encrypted-data-stop.e2e.js",
         "dev-harness\\failover.e2e.js",
         "dev-harness\\file-guard.e2e.js",
+        "dev-harness\\folder-news.e2e.js",
+        "dev-harness\\folder-store-past-command.e2e.js",
         "dev-harness\\frontend-wave3.browser.e2e.js",
         "dev-harness\\help-viewer.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interactive-question.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\locale-en-us.browser.e2e.js",
         "dev-harness\\mcp-config.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\onboarding-workspace.browser.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\prefix-stability.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
         "dev-harness\\privacy-gateway.e2e.js",
         "dev-harness\\privacy-preparation-stop.e2e.js",
+        "dev-harness\\provider-connection.browser.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\rail-session-search.browser.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\self-check.e2e.js",
         "dev-harness\\session-search.e2e.js",
         "dev-harness\\settings-ia.browser.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\shell-mode-late-config.browser.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-config-tools.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
@@ -1623,10 +1708,13 @@
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\mermaid-drawing-clean.test.js",
         "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-connection-page.test.js",
         "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\settings-catalog.test.js",
+        "dev-harness\\unit\\settings-forms.test.js",
+        "dev-harness\\unit\\settings-not-read-yet.test.js",
         "dev-harness\\ux-walkthrough.browser.e2e.js",
         "dev-harness\\voice-learn.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js",
@@ -1755,31 +1843,6 @@
     },
     {
       "kind": "exact",
-      "path": "/api/provider/test",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "core-inline",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\anthropic-gateway-setup.e2e.js",
-        "dev-harness\\anthropic-provider-setup.browser.e2e.js",
-        "dev-harness\\audit-w23.e2e.js",
-        "dev-harness\\config-providers-guard.e2e.js",
-        "dev-harness\\meta-guard.e2e.js",
-        "dev-harness\\onboarding.e2e.js",
-        "dev-harness\\onboarding.static.e2e.js",
-        "dev-harness\\provider-custom-headers.e2e.js",
-        "dev-harness\\unit\\onboarding-wizard-page.test.js",
-        "dev-harness\\unit\\provider-settings-page.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
       "path": "/api/skills",
       "file": "13-http-router.js",
       "handler": "handleApi",
@@ -1796,6 +1859,8 @@
         "dev-harness\\migration-center.browser.e2e.js",
         "dev-harness\\migration-center.e2e.js",
         "dev-harness\\playbooks.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\unit\\skill-registry-playbook-work-data.test.js"
@@ -1818,6 +1883,7 @@
         "dev-harness\\index-dedup.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
         "dev-harness\\prefix-stability.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\steward-content-tools.e2e.js",
@@ -1844,6 +1910,8 @@
         "dev-harness\\migration-center.browser.e2e.js",
         "dev-harness\\migration-center.e2e.js",
         "dev-harness\\playbooks.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\settings-skills.browser.e2e.js",
         "dev-harness\\skills-registry.e2e.js",
         "dev-harness\\unit\\skill-registry-playbook-work-data.test.js"
@@ -1866,6 +1934,7 @@
         "dev-harness\\memory-batch-card.browser.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\session-id-path-guard.e2e.js",
+        "dev-harness\\unit\\memory-projects-sealed.test.js",
         "dev-harness\\unit\\one-sealed-file.test.js",
         "dev-harness\\unit\\session-memory-cap.test.js",
         "dev-harness\\workbench-memory.e2e.js"
@@ -1891,6 +1960,7 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
@@ -1900,9 +1970,11 @@
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -1922,6 +1994,7 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -1998,6 +2071,7 @@
       "coveredBy": [
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2014,6 +2088,7 @@
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2056,6 +2131,7 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
@@ -2065,9 +2141,11 @@
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2173,13 +2251,16 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2196,13 +2277,13 @@
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-resource-wait-stop.e2e.js",
         "dev-harness\\agent-run-lifecycle.e2e.js",
         "dev-harness\\agent-wake.e2e.js",
         "dev-harness\\chat-stream-remount.browser.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
         "dev-harness\\privacy-preparation-stop.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -2263,23 +2344,6 @@
       "coveredBy": [
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\unit\\agent-cli-registry.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/kimi/status",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "GET"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "core-inline",
-      "auth": "token-browser",
-      "coveredBy": [
-        "dev-harness\\kimi-agent-cli.e2e.js",
-        "dev-harness\\store-walkthrough-w1.e2e.js"
       ]
     },
     {
@@ -2379,6 +2443,7 @@
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\tool-audit-r2-meta.e2e.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\internal-mcp-relay.test.js",
@@ -2422,6 +2487,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\autonomy-grant.e2e.js"
       ]
     },
@@ -2438,6 +2504,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\autonomy-grant.e2e.js"
       ]
     },
@@ -2454,6 +2521,7 @@
       "domain": "core-inline",
       "auth": "body-token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-deadlock-watchdog.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
         "dev-harness\\agent-node-limits.e2e.js",
@@ -2625,6 +2693,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-sub-workspaces.e2e.js",
         "dev-harness\\agent-workspace-changes.e2e.js",
         "dev-harness\\artifacts.e2e.js",
@@ -2634,6 +2703,8 @@
         "dev-harness\\checkpoint-reviewed-restore.browser.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
+        "dev-harness\\commands-together.e2e.js",
         "dev-harness\\external-code-diff.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
@@ -2802,6 +2873,7 @@
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\audit-desktop-records.e2e.js",
         "dev-harness\\audit-log-work-data.e2e.js",
         "dev-harness\\audit.e2e.js",
@@ -2926,6 +2998,7 @@
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
         "dev-harness\\action-model-view.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\adaptive-budget.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
@@ -2977,6 +3050,8 @@
         "dev-harness\\desktop-bridge-live.e2e.js",
         "dev-harness\\desktop-close.e2e.js",
         "dev-harness\\desktop-lifetime.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\document-reading.e2e.js",
         "dev-harness\\e1-parallel-noindex.e2e.js",
         "dev-harness\\e2-append-system-prompt.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
@@ -2991,6 +3066,7 @@
         "dev-harness\\failover.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
+        "dev-harness\\folder-news.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
         "dev-harness\\frontend-wave3.browser.e2e.js",
@@ -3004,7 +3080,6 @@
         "dev-harness\\interventions-persist.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
         "dev-harness\\keyboard-walkthrough.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\long-tool-liveness-steer.e2e.js",
@@ -3017,6 +3092,7 @@
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
         "dev-harness\\memory-card.browser.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -3051,6 +3127,7 @@
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-compact-recall.e2e.js",
         "dev-harness\\provider-compact.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-model-switch.browser.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\provider-pairing-repair.e2e.js",
@@ -3066,6 +3143,8 @@
         "dev-harness\\responses-websearch-fake.e2e.js",
         "dev-harness\\responses-websearch-inline.e2e.js",
         "dev-harness\\rewind.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\self-check.e2e.js",
         "dev-harness\\semantic-loop-guard.e2e.js",
@@ -3170,6 +3249,8 @@
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-drawer.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
@@ -3243,6 +3324,7 @@
         "dev-harness\\git.e2e.js",
         "dev-harness\\memory-active-scope.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\search-robust.e2e.js",
         "dev-harness\\shell-session.e2e.js",
@@ -3381,6 +3463,7 @@
         "dev-harness\\offline-upgrade-drill.e2e.js",
         "dev-harness\\onboard.e2e.js",
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\thread-workspace-group.browser.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
@@ -3431,6 +3514,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
     },
@@ -3448,6 +3532,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
     },
@@ -3465,6 +3550,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-gateway.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js"
       ]
     },
@@ -3481,6 +3567,7 @@
       "domain": "mcp-consumer",
       "auth": "mcp-consumer",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-consumer-relay.e2e.js",
         "dev-harness\\mcp-consumer-resources.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
@@ -3500,6 +3587,7 @@
       "domain": "mcp-consumer",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-consumer-relay.e2e.js",
         "dev-harness\\mcp-consumer-resources.e2e.js",
         "dev-harness\\mcp-consumer-restart.e2e.js",
@@ -3667,8 +3755,8 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\mcp-config.e2e.js",
-        "dev-harness\\unit\\claude-connector-handover.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
@@ -3704,7 +3792,6 @@
         "dev-harness\\action-feedback.static.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-import-origin.e2e.js",
-        "dev-harness\\unit\\claude-connector-handover.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
@@ -3721,10 +3808,12 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js"
       ]
@@ -3760,6 +3849,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
@@ -3779,10 +3869,12 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js"
       ]
@@ -3832,6 +3924,7 @@
       "domain": "checkpoint-storage",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\session-storage-v2.e2e.js",
@@ -3872,6 +3965,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-sub-workspaces.e2e.js",
         "dev-harness\\agent-workspace-changes.e2e.js",
         "dev-harness\\artifacts.e2e.js",
@@ -3879,6 +3973,8 @@
         "dev-harness\\checkpoint-reviewed-restore.browser.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\checkpoint.e2e.js",
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
+        "dev-harness\\commands-together.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
@@ -3900,6 +3996,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-wake.e2e.js",
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -3937,7 +4034,6 @@
         "dev-harness\\agent-steer-node.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\long-tool-liveness-steer.e2e.js",
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -3967,7 +4063,6 @@
         "dev-harness\\agent-steer-node.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\long-tool-liveness-steer.e2e.js",
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-turnloop-hardening.e2e.js",
@@ -4358,6 +4453,103 @@
     },
     {
       "kind": "exact",
+      "path": "/api/memory/folder",
+      "file": "13bu-memory-folders.js",
+      "handler": "changeMemoryFolder",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "memory-folders",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\memory-folders.browser.e2e.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/memory/folder",
+      "file": "13bu-memory-folders.js",
+      "handler": "changeMemoryFolder",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": true,
+      "domain": "memory-folders",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\memory-folders.browser.e2e.js",
+        "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/provider/test",
+      "file": "13bv-provider-check.js",
+      "handler": "ProviderCheck",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "provider-check",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\anthropic-gateway-setup.e2e.js",
+        "dev-harness\\anthropic-provider-setup.browser.e2e.js",
+        "dev-harness\\audit-w23.e2e.js",
+        "dev-harness\\config-providers-guard.e2e.js",
+        "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\network-outbound.e2e.js",
+        "dev-harness\\onboarding.e2e.js",
+        "dev-harness\\onboarding.static.e2e.js",
+        "dev-harness\\provider-custom-headers.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
+        "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-connection-page.test.js",
+        "dev-harness\\unit\\provider-settings-page.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/provider/address",
+      "file": "13bv-provider-check.js",
+      "handler": "ProviderCheck",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "provider-check",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\provider-gateway.e2e.js",
+        "dev-harness\\unit\\provider-connection-page.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/desktop-hands/resume",
+      "file": "13by-desktop-hands.js",
+      "handler": "DesktopHands",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "13by-desktop-hands.js",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\desktop-stop-key.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/overlay/precheck",
       "file": "13c-overlay-routes.js",
       "handler": "handleOverlayApiRoutes",
@@ -4443,6 +4635,7 @@
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\acceptance-provenance.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-deadlock-watchdog.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
@@ -4514,7 +4707,9 @@
         "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
+        "dev-harness\\document-reading.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\early-clicks.browser.e2e.js",
@@ -4530,6 +4725,7 @@
         "dev-harness\\first-screen-cls.browser.e2e.js",
         "dev-harness\\fixture-home.static.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
+        "dev-harness\\folder-store-past-command.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\former-bots.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
@@ -4553,7 +4749,6 @@
         "dev-harness\\interventions-snapshot.e2e.js",
         "dev-harness\\judge-json-repair.e2e.js",
         "dev-harness\\keyboard-walkthrough.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
@@ -4567,6 +4762,7 @@
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
         "dev-harness\\memory-card.browser.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -4579,6 +4775,7 @@
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\mission-threads.e2e.js",
         "dev-harness\\missions-readmodel.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\model-menu-no-shift.browser.e2e.js",
         "dev-harness\\monitor-incremental.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
@@ -4594,6 +4791,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\permission-survives-reload.browser.e2e.js",
@@ -4613,6 +4811,7 @@
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-compact-recall.e2e.js",
         "dev-harness\\provider-compact.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-model-switch.browser.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\provider-pairing-repair.e2e.js",
@@ -4631,6 +4830,9 @@
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler-ready-queue.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\semantic-loop-guard.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
@@ -4657,6 +4859,8 @@
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-board.e2e.js",
         "dev-harness\\steward-board.static.e2e.js",
@@ -4681,7 +4885,9 @@
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -4739,6 +4945,7 @@
         "dev-harness\\unit\\accepted-words.test.js",
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\encrypted-data-stop.test.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
@@ -4746,6 +4953,8 @@
         "dev-harness\\unit\\http-request-addresses.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
+        "dev-harness\\unit\\page-boot.test.js",
+        "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
@@ -4756,6 +4965,7 @@
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
+        "dev-harness\\unit\\typing-and-switching.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-ledger.e2e.js",
         "dev-harness\\usage-subagent-ledger.e2e.js",
@@ -4815,6 +5025,7 @@
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\acceptance-provenance.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-coordination.e2e.js",
         "dev-harness\\agent-deadlock-watchdog.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
@@ -4886,7 +5097,9 @@
         "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
+        "dev-harness\\document-reading.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\early-clicks.browser.e2e.js",
@@ -4902,6 +5115,7 @@
         "dev-harness\\first-screen-cls.browser.e2e.js",
         "dev-harness\\fixture-home.static.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
+        "dev-harness\\folder-store-past-command.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\former-bots.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
@@ -4925,7 +5139,6 @@
         "dev-harness\\interventions-snapshot.e2e.js",
         "dev-harness\\judge-json-repair.e2e.js",
         "dev-harness\\keyboard-walkthrough.browser.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
@@ -4939,6 +5152,7 @@
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
         "dev-harness\\memory-card.browser.e2e.js",
+        "dev-harness\\memory-folders.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -4951,6 +5165,7 @@
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\mission-threads.e2e.js",
         "dev-harness\\missions-readmodel.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\model-menu-no-shift.browser.e2e.js",
         "dev-harness\\monitor-incremental.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
@@ -4966,6 +5181,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\ordered-skills.browser.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\permission-survives-reload.browser.e2e.js",
@@ -4985,6 +5201,7 @@
         "dev-harness\\protocol-switch-matrix.e2e.js",
         "dev-harness\\provider-compact-recall.e2e.js",
         "dev-harness\\provider-compact.e2e.js",
+        "dev-harness\\provider-gateway.e2e.js",
         "dev-harness\\provider-model-switch.browser.e2e.js",
         "dev-harness\\provider-no-model-locale.e2e.js",
         "dev-harness\\provider-pairing-repair.e2e.js",
@@ -5003,6 +5220,9 @@
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler-ready-queue.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\security-gates-w2.e2e.js",
         "dev-harness\\semantic-loop-guard.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
@@ -5029,6 +5249,8 @@
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-board.e2e.js",
         "dev-harness\\steward-board.static.e2e.js",
@@ -5053,7 +5275,9 @@
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -5111,6 +5335,7 @@
         "dev-harness\\unit\\accepted-words.test.js",
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\encrypted-data-stop.test.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
@@ -5118,6 +5343,8 @@
         "dev-harness\\unit\\http-request-addresses.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
+        "dev-harness\\unit\\page-boot.test.js",
+        "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
@@ -5128,6 +5355,7 @@
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
+        "dev-harness\\unit\\typing-and-switching.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-ledger.e2e.js",
         "dev-harness\\usage-subagent-ledger.e2e.js",
@@ -5162,6 +5390,26 @@
     },
     {
       "kind": "exact",
+      "path": "/api/session/second-folder",
+      "file": "13d-core-domain-routes.js",
+      "handler": "handleSessionApiRoutes",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "session",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
+        "dev-harness\\second-folder-undo.browser.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/session/thread-batch",
       "file": "13d-core-domain-routes.js",
       "handler": "handleSessionApiRoutes",
@@ -5190,6 +5438,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\session-bulk-cleanup.e2e.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js"
@@ -5228,6 +5477,7 @@
       "coveredBy": [
         "dev-harness\\acc-capability-gates.e2e.js",
         "dev-harness\\action-feedback.browser.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
         "dev-harness\\agent-mode-v2.e2e.js",
         "dev-harness\\agent-parent-mailbox.e2e.js",
@@ -5252,11 +5502,14 @@
         "dev-harness\\checkpoint.e2e.js",
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\claude-context-continuity.e2e.js",
+        "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\claude-resume-recovery.e2e.js",
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\document-reading.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
@@ -5265,6 +5518,7 @@
         "dev-harness\\first-chat-provider-default.browser.e2e.js",
         "dev-harness\\fixture-home.static.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
+        "dev-harness\\folder-store-past-command.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\former-bots.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
@@ -5275,7 +5529,6 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\intervention-mission-gate.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\live-full-text.e2e.js",
         "dev-harness\\live-full-text.static.e2e.js",
@@ -5287,12 +5540,14 @@
         "dev-harness\\mission-result.e2e.js",
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\mission-threads.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
         "dev-harness\\observation-recall.e2e.js",
         "dev-harness\\one-workbench-frame.browser.e2e.js",
+        "dev-harness\\own-copy.browser.e2e.js",
         "dev-harness\\perf.e2e.js",
         "dev-harness\\perm-v2.e2e.js",
         "dev-harness\\plan-mode.e2e.js",
@@ -5319,6 +5574,8 @@
         "dev-harness\\run-health.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\second-folder.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\semantic-unavailable-fallback.e2e.js",
         "dev-harness\\session-atomic.e2e.js",
         "dev-harness\\session-bulk-cleanup.e2e.js",
@@ -5341,6 +5598,8 @@
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
         "dev-harness\\steward-board.e2e.js",
         "dev-harness\\steward-board.static.e2e.js",
@@ -5362,7 +5621,9 @@
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\steward-new-conversation.browser.e2e.js",
         "dev-harness\\steward-presence-gate.e2e.js",
+        "dev-harness\\steward-quiet-rounds.browser.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
+        "dev-harness\\steward-restart-replay.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-settings-scope.browser.e2e.js",
@@ -5402,17 +5663,20 @@
         "dev-harness\\ui-polish.browser.e2e.js",
         "dev-harness\\unit\\accepted-words.test.js",
         "dev-harness\\unit\\api-conditional.test.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
+        "dev-harness\\unit\\page-thread-reads.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
+        "dev-harness\\unit\\typing-and-switching.test.js",
         "dev-harness\\usage-ledger.e2e.js",
         "dev-harness\\vision-loop.e2e.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
@@ -5485,6 +5749,7 @@
         "dev-harness\\thread-brief.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
@@ -5559,6 +5824,7 @@
         "dev-harness\\thread-brief.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
+        "dev-harness\\unit\\first-sight.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
@@ -5917,7 +6183,9 @@
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\turn-drawn-once.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\motion-card-places.test.js",
         "dev-harness\\unit\\page-words.test.js",
+        "dev-harness\\unit\\rlink-step-card.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-quick-replies.test.js",
         "dev-harness\\voice-permission.browser.e2e.js",
@@ -5973,7 +6241,6 @@
         "dev-harness\\interventions-changeseq.e2e.js",
         "dev-harness\\interventions-persist.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\mission-index-gate.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\quiet-card.browser.e2e.js",
@@ -5987,8 +6254,7 @@
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\question-answered-elsewhere.test.js",
-        "dev-harness\\unit\\steward-column-kept.test.js",
-        "dev-harness\\unit\\thread-one-entry.test.js"
+        "dev-harness\\unit\\steward-column-kept.test.js"
       ]
     },
     {
@@ -6056,6 +6322,7 @@
       "auth": "token-browser",
       "coveredBy": [
         "dev-harness\\acc-capability-gates.e2e.js",
+        "dev-harness\\activity-record.e2e.js",
         "dev-harness\\agent-failed-node-retry.e2e.js",
         "dev-harness\\autonomy-pause.e2e.js",
         "dev-harness\\claude-binary-live.e2e.js",
@@ -6065,7 +6332,6 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\intervention-mission-gate.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
-        "dev-harness\\kimi-agent-cli.e2e.js",
         "dev-harness\\permission-plain.browser.e2e.js",
         "dev-harness\\preflight-relative-write.e2e.js",
         "dev-harness\\prompt-safety.browser.e2e.js",
@@ -6080,7 +6346,8 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-request-addresses.test.js",
-        "dev-harness\\unit\\release-audit-w4-gates.test.js"
+        "dev-harness\\unit\\release-audit-w4-gates.test.js",
+        "dev-harness\\unit\\rlink-step-card.test.js"
       ]
     },
     {
@@ -6165,6 +6432,7 @@
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6175,6 +6443,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\spawn-background-dag.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
@@ -6191,6 +6460,7 @@
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\unit\\workflow-editor-keeps-text.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-subagent-ledger.e2e.js",
@@ -6238,6 +6508,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6249,6 +6520,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
       ]
@@ -6292,6 +6564,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6303,6 +6576,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
       ]
@@ -6346,6 +6620,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6357,6 +6632,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
       ]
@@ -6400,6 +6676,7 @@
         "dev-harness\\orchestrate-model-select.e2e.js",
         "dev-harness\\orchestration-blindspots.e2e.js",
         "dev-harness\\run-health.browser.e2e.js",
+        "dev-harness\\second-folder.e2e.js",
         "dev-harness\\steering-claude.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-multistep.browser.e2e.js",
@@ -6411,6 +6688,7 @@
         "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\pool-decision-refusal.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
       ]
@@ -6473,6 +6751,7 @@
         "dev-harness\\early-clicks.browser.e2e.js",
         "dev-harness\\mission-index-late-materialize.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-deliverable.e2e.js",
         "dev-harness\\steward-events.static.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
@@ -6686,7 +6965,40 @@
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\unit\\aux-journals-work-data.test.js",
         "dev-harness\\unit\\steward-journals.test.js",
-        "dev-harness\\unit\\thread-list-actions.test.js"
+        "dev-harness\\unit\\thread-elsewhere.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/arbiter/together",
+      "file": "13h-steward-runner.js",
+      "handler": "handleStewardRunnerApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/arbiter/elsewhere",
+      "file": "13h-steward-runner.js",
+      "handler": "handleStewardRunnerApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\thread-elsewhere.test.js",
+        "dev-harness\\unit\\thread-own-copy.test.js"
       ]
     },
     {
@@ -6740,7 +7052,9 @@
       "domain": "steward",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\steward-new-conversation.browser.e2e.js"
+        "dev-harness\\steward-long-run.e2e.js",
+        "dev-harness\\steward-new-conversation.browser.e2e.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js"
       ]
     },
     {
@@ -6758,12 +7072,14 @@
       "coveredBy": [
         "dev-harness\\first-screen-cls.browser.e2e.js",
         "dev-harness\\hyperlink-works.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
         "dev-harness\\steward-conversation.static.e2e.js",
         "dev-harness\\steward-decisions.browser.e2e.js",
         "dev-harness\\steward-delivery.browser.e2e.js",
         "dev-harness\\steward-drawer.e2e.js",
         "dev-harness\\steward-handoff-recovery.browser.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\unit\\steward-talk-kept.test.js"
@@ -6794,8 +7110,10 @@
         "dev-harness\\session-stop-execution.e2e.js",
         "dev-harness\\session-stop-identity.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-answer.e2e.js",
         "dev-harness\\steward-attachments.browser.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
         "dev-harness\\steward-conversation.static.e2e.js",
         "dev-harness\\steward-decisions.browser.e2e.js",
@@ -6841,6 +7159,7 @@
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\session-scratchpad.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-contract-guard.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
         "dev-harness\\steward-conversation.static.e2e.js",
@@ -6848,6 +7167,7 @@
         "dev-harness\\steward-exempt-delegation.e2e.js",
         "dev-harness\\steward-exempt-no-swap.e2e.js",
         "dev-harness\\steward-guardrails.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-no-model.browser.e2e.js",
         "dev-harness\\steward-read-routing.e2e.js",
         "dev-harness\\steward-relay-channels.e2e.js",
@@ -6857,6 +7177,41 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\steward-say-stream.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/agreements",
+      "file": "13o1-steward-agreements.js",
+      "handler": "handleStewardAgreementRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
+        "dev-harness\\unit\\steward-agreements.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/agreements/remove",
+      "file": "13o1-steward-agreements.js",
+      "handler": "handleStewardAgreementRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": true,
+      "methodOverride": false,
+      "domain": "steward",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-agreements.browser.e2e.js",
+        "dev-harness\\unit\\steward-agreements.test.js"
       ]
     },
     {
@@ -6876,6 +7231,7 @@
         "dev-harness\\background-completion.e2e.js",
         "dev-harness\\boot-failure-kind.browser.e2e.js",
         "dev-harness\\data-backup.browser.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
         "dev-harness\\ec-d-performance.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-pageshow.browser.e2e.js",
@@ -6932,6 +7288,9 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
@@ -6945,7 +7304,10 @@
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
@@ -6954,6 +7316,7 @@
         "dev-harness\\unit\\scheduler-store.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\scheduler-times.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -6970,6 +7333,9 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\quiet-card-snooze.browser.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
@@ -6983,7 +7349,10 @@
         "dev-harness\\scheduler.e2e.js",
         "dev-harness\\settings-wave1.browser.e2e.js",
         "dev-harness\\steward-act-groups.browser.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
+        "dev-harness\\steward-away.browser.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
@@ -6992,6 +7361,7 @@
         "dev-harness\\unit\\scheduler-store.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\scheduler-times.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7009,6 +7379,9 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7016,13 +7389,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7040,6 +7417,9 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7047,13 +7427,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7071,6 +7455,9 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7078,13 +7465,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
@@ -7102,6 +7493,9 @@
       "domain": "scheduler",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\activity-record.e2e.js",
+        "dev-harness\\desktop-stop-key.e2e.js",
+        "dev-harness\\model-choice.browser.e2e.js",
         "dev-harness\\scheduled-playbooks-contract.static.e2e.js",
         "dev-harness\\scheduled-playbooks.browser.e2e.js",
         "dev-harness\\scheduled-playbooks.e2e.js",
@@ -7109,13 +7503,17 @@
         "dev-harness\\scheduler-crash.e2e.js",
         "dev-harness\\scheduler-steward.e2e.js",
         "dev-harness\\scheduler-tasks-work-data.e2e.js",
+        "dev-harness\\scheduler-ui.browser.e2e.js",
         "dev-harness\\scheduler.e2e.js",
+        "dev-harness\\steward-agreements.e2e.js",
         "dev-harness\\steward-exempt-delegation.e2e.js",
+        "dev-harness\\steward-long-run.e2e.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-own-look.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     }

@@ -147,9 +147,8 @@ function Write-AccReleaseManifest([string]$AccDestination, [string]$SourcePackag
   $files = New-Object System.Collections.Generic.List[object]
   foreach ($entry in @($base.files)) {
     $path = [string]$entry.path
-    $staleBytecode = $path.StartsWith($runtimePrefix, [StringComparison]::Ordinal) -and
-      ($path.Contains('/__pycache__/') -or $path.EndsWith('.pyc', [StringComparison]::OrdinalIgnoreCase))
-    if (-not $changed.ContainsKey($path) -and -not $staleBytecode) {
+    # The folder of the program was replaced as a whole: its old entries go, also those of files that it no longer has.
+    if (-not $changed.ContainsKey($path) -and -not $path.StartsWith($runtimePrefix, [StringComparison]::Ordinal)) {
       $files.Add([ordered]@{ path = [string]$entry.path; bytes = [int64]$entry.bytes; sha256 = [string]$entry.sha256 })
     }
   }
@@ -260,7 +259,8 @@ if (-not $SkipExeBuild) {
       & npm.cmd install
       if ($LASTEXITCODE -ne 0) { throw "Packaging dependencies failed to install (exit $LASTEXITCODE)." }
     }
-    & npx.cmd pkg . --targets node24-win-x64 --output (Join-Path $dist "Ruyi.exe")
+    # pkg, started from a copy of the Node program that already carries the icon of Ruyi (see the script).
+    & node (Join-Path $root "tools\build-ruyi-exe.cjs") --output (Join-Path $dist "Ruyi.exe")
     if ($LASTEXITCODE -ne 0) { throw "Ruyi.exe build failed (exit $LASTEXITCODE); refusing to package a previous executable." }
   } finally {
     Pop-Location
@@ -290,6 +290,12 @@ if (Test-Path $desktopBuilder) {
 foreach ($desktopFile in @("RuyiDesktop.exe", "RuyiTower.exe", "RuyiTower-Private.cmd", "WebView2Loader.dll")) {
   $desktopSrc = Join-Path $root $desktopFile
   if (Test-Path $desktopSrc) { Copy-Item $desktopSrc (Join-Path $stage $desktopFile) -Force }
+}
+# Every program of the package shows the icon of Ruyi: not the hexagon of Node.js, not the picture Windows gives to a program without one.
+$programs = @("Ruyi.exe", "RuyiDesktop.exe", "RuyiTower.exe" | ForEach-Object { Join-Path $stage $_ } | Where-Object { Test-Path -LiteralPath $_ })
+if ($programs.Count -gt 0) {
+  & node (Join-Path $root "tools\build-ruyi-exe.cjs") --check-icon @programs
+  if ($LASTEXITCODE -ne 0) { throw "A program of the package does not carry the icon of Ruyi." }
 }
 
 Copy-Item (Join-Path $root "app") (Join-Path $stage "app") -Recurse

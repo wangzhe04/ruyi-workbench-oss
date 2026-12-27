@@ -19,17 +19,18 @@ async function combined() {
   const writeRun = box.saveAgentRun;
   box.saveAgentRun = async run => { if (run.threadRelayExecution?.receipt?.status === 'running') order.push('relay-registered'); return writeRun(run); };
   Object.assign(box, { require, AbortController, turnOutcomePending: new Map(), sessionLastExecutions: new Map(), sessionExecutionEvictionGeneration: 0, OVERLAY_ID: 'combined-vm',
-    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ThreadHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
+    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ActivityHooks: require('./lib/activity-silent'), ThreadHooks: {}, DesktopHandsHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
     SchedulerHooks: { sessionTurnAdmission: async head => { order.push('schedule-admission:' + box.turnSettlers.get(head.id)?.source); return admission(head); } },
     sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', activeDriverRuns: new Map(), driverAutoSessions: new Set(),
     presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
-    configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }),
+    configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }), unroutedThreadRoute: () => undefined,
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
     maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},
     runClaudeTurn() { throw Error('no CLI capability'); }, runMissionDriver() { throw Error('no mission driver capability'); },
+    pauseMissionAfterBreak: async () => {},   // 06e: a task that drives itself is paused when its turn breaks off; none here has one
     updateSessionMeta: async (sid, patch, options) => {
       order.push('publish:' + (patch.stewardLastTurn?.scheduler?.state || 'ordinary'));
       const head = f.value(sid); box.applySessionMetaPatch(head, patch, options); publications.push({ sid, patch: clone(patch), options: clone(options || {}) }); return clone(head);
@@ -48,8 +49,8 @@ async function combined() {
   const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
   Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')
-    + '\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
-    + '\n' + ['workspaceBaselinePathKey','registerWorkspaceAttribution'].map(n=>functionBlock(store,n)).join('\n')
+    + '\nconst SecondFolderHooks = {};\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + constBlock(store,'isNetworkPlace') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
+    + '\n' + ['workspaceBaselinePathKey','workspaceRootsShared','registerWorkspaceAttribution','turnRows','secondRows','worksInFolders'].map(n=>functionBlock(store,n)).join('\n')
     + '\n' + ['recordSessionExecutionOwner', 'sessionExecutionSnapshot', 'assertSessionExecutionOwner', 'revalidateSessionExecutionPermission'].map(n => functionBlock(runtime, n)).join('\n')
     + '\n' + sliceBlock(runtime, 'SessionExecutionHooks.withDispatchOwner =', '// A logical driver owns')
     + '\n' + ['sessionTodosSignature', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch'].map(n => functionBlock(store, n)).join('\n')
@@ -192,7 +193,7 @@ async function actualRelayBoundaryControls() {
     writeHead() {}, flushHeaders() {}, on() {}, write(text) { events.push(JSON.parse(text)); }, end() { this.writableEnded = true; } };
   h.box.readJsonBody = async () => ({ sessionId: 'a', message: 'second source', cwd: h.f.value('a').cwd });
   h.box.PrivacyGateway.createDisplayStream = (sid, write) => ({ write: async event => write(event), flush: async () => {}, close() {} });
-  const shell = vm.runInNewContext(functionBlock(read('10-context-governance.js'), 'streamChat') + '\nstreamChat', h.box);
+  const shell = vm.runInNewContext(functionBlock(read('10-context-governance.js'), 'createTurnEventWriter') + '\n' + functionBlock(read('10-context-governance.js'), 'streamChat') + '\nstreamChat', h.box);
   const running = shell(req, res);
   await Promise.race([atWrite, running.then(() => { throw Error('HTTP shell ended before completion write: ' + JSON.stringify({ events, order: h.order })); })]);
   assert.ok(events.some(row => row.type === 'result')); assert.equal(res.writableEnded, false);

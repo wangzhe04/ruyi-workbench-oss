@@ -216,7 +216,7 @@ test('a sound does not go on where nobody can stop it: gone with its folder, sil
 });
 
 test('the activity record keeps the open entry, its focus and the place', async () => {
-  tab('audit'); views.record.openAuditTab(); await page.wait(10);
+  tab('audit'); node('auditSourceFilter').value = 'workbench'; views.record.openAuditTab(); await page.wait(10);
   const list = node('auditList'), row = list.querySelectorAll('.audit-row')[5];
   row.querySelector('.audit-head').click(); row.querySelector('.audit-head').focus();
   list.scrollTop = 120;

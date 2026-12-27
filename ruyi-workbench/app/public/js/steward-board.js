@@ -132,6 +132,7 @@ export const STEWARD_BOARD_ASKS_YOU_KEYS = Object.freeze({
   permission: 'stewardShell.board.asksYou.permission',
   plan: 'stewardShell.board.asksYou.plan',
   pool: 'stewardShell.board.asksYou.pool',
+  model: 'stewardShell.board.asksYou.model',   // it waits until a model is chosen (model-choice.js)
   // 软问句（没有正式待决、只是最后一句以问号收尾）沿用 117l 那一句，逐字不变。
   soft: 'stewardShell.board.asksYou',
 });
@@ -204,6 +205,11 @@ function limitNeedsSteward(input, state, t) {
   const hint = input.disabled ? 'settings.limits.stewardOnly' : 'stewardShell.board.maxParallelHint';
   input.setAttribute('data-i18n-attr', 'title:' + hint); input.title = t(hint);
   return input;
+}
+// What the list keeps of a thread it asked for or changed: never the messages, which can be tens of megabytes.
+function withoutThread(session) {
+  const { messages: _messages, providerHistory: _history, ...head } = session;
+  return head;
 }
 export function createStewardBoard({
   api = async () => null,
@@ -746,7 +752,7 @@ export function createStewardBoard({
   // 后者是组合根持有的 state.currentSession）。
   function railSelectedId() {
     if (isStewardMode()) return currentFocusId();
-    const current = (state && state.currentSession) || null;
+    const current = (state && (state.openingThread || state.currentSession)) || null;   // 点了、还没读出来的那条，当场就算选中
     return String((current && current.id) || '');
   }
 
@@ -903,14 +909,14 @@ export function createStewardBoard({
         hydrate: async id => {
           railChipHydrating += 1;   // 128f-⑫ 续：补读在飞 = 菜单在开的路上，左栏先别重画
           try {
-            const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
+            const response = await api(`/api/sessions/${encodeURIComponent(id)}?view=head`);   // name, permission, model: not the thread itself
             const session = (response && response.session) || null;
             if (session) sessionCache.set(id, session);
             return session;
           } catch { return null; }
           finally { railChipHydrating = Math.max(0, railChipHydrating - 1); }
         },
-        onChanged: session => { if (session && session.id) sessionCache.set(String(session.id), session); },
+        onChanged: session => { if (session && session.id) sessionCache.set(String(session.id), withoutThread(session)); },
         onMenuIdle: () => { flushDeferredRailRender(); },
       });
       chipsBySession.set(sessionId, control);
@@ -1889,7 +1895,7 @@ export function createStewardBoard({
     // 就地回答只给【真有人在问你】的那一行（判据仍然只读行上的 asksYou，与看板行那枚 pill 同源）。
     // 焦点那条本来就没有小行 —— 它是抽屉本体，回答框在抽屉里开着。
     if (asks) {
-      item.appendChild(boardButton('stewardShell.board.answerHere', () => answerHere(sessionId), { action: 'answer' }, 'send'));
+      item.appendChild(boardButton(asks.kind === 'model' ? 'modelChoice.choose' : 'stewardShell.board.answerHere', () => answerHere(sessionId), { action: 'answer' }, 'send'));
     }
     return item;
   }

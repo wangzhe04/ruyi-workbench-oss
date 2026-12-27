@@ -6,7 +6,7 @@ const CredentialVault = ((cryptoApi) => {
   const fail = (suffix, details) => { throw Object.assign(new Error('credential_vault.' + suffix), { code: 'credential_vault.' + suffix, apiCode: 'credential_vault.' + suffix, statusCode: 503, ...details }); };
   function collision(pointer, reason) {
     // Pointers from disk are untrusted. Include only recognized field names and bounded indices in diagnostics.
-    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
+    const safeField = /^\/(?:providers\/\d{1,2}\/(?:extraHeaders|extraBaseUrls|apiKey|baseUrl|audioBaseUrl)|modelsApiKey|modelsApiBase|networkProxyUrl|privacyRulesV1|searchBackend\/(?:apiKey|baseUrl)|externalMcpServers\/\d{1,2}\/(?:url|args|headers|env))$/.test(pointer) ? pointer : '';
     fail('reference_collision', { credentialField: safeField, collisionReason: reason });
   }
   const empty = () => ({ schema: 1, instanceId: '', protectedKey: '', records: [] });
@@ -61,10 +61,16 @@ const CredentialVault = ((cryptoApi) => {
       visit(['providers', i, 'extraHeaders'], provider.extraHeaders, binding, 'value');
       for (const name of ['baseUrl', 'audioBaseUrl']) visit(['providers', i, name], provider[name], binding, 'url');
       visit(['providers', i, 'extraBaseUrls'], provider.extraBaseUrls, binding, 'urls');
+      visit(['providers', i, 'connection'], provider.connection, binding, 'value');   // in memory only; config.json holds the rows below
+    }
+    // 01w: parameter values and long keys or headers beside providers[], by service id. The row names the addresses it is for.
+    for (const [service, row] of Object.entries(object(config.providerConnections) ? config.providerConnections : {})) {
+      if (object(row)) visit(['providerConnections', service, 'keep'], row.keep, ['provider-connection', service, row.at || []], 'value');
     }
     visit(['privacyRulesV1'], config.privacyRulesV1, ['privacy-rules-v1'], 'value');
     visit(['modelsApiKey'], config.modelsApiKey, ['claude', config.modelsApiBase || ''], 'value');
     visit(['modelsApiBase'], config.modelsApiBase, ['claude', config.modelsApiBase], 'url');
+    visit(['networkProxyUrl'], config.networkProxyUrl, ['network-proxy', config.networkProxyUrl], 'url');
     if (object(config.searchBackend)) {
       const binding = ['search', config.searchBackend.baseUrl || '', config.searchBackend.type || ''];
       visit(['searchBackend', 'apiKey'], config.searchBackend.apiKey, binding, 'value');
