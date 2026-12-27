@@ -141,6 +141,7 @@ const PAYLOAD_FILES = [
   'app/public/js/file-browser.js',
   'app/public/js/reference-player.js',
   'app/public/js/artifact-changes.js',
+  'app/public/js/line-diff.js',
   'app/public/js/operations-observability.js',
   'app/public/js/workbench.js',
   'app/public/js/usage-dashboard.js',

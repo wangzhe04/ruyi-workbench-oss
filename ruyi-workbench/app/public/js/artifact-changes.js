@@ -9,6 +9,7 @@ import { $, el, fileBasename, fmtBytes, toast, toastKeptCopies } from './util.js
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 import { confirmDanger } from './confirm-panel.js';
+import { lineDiff, ranges, wordDiff } from './line-diff.js';
 
 export const ARTIFACT_KIND_ICON = {
   img: '🖼',
@@ -138,29 +139,145 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
   return [...byTurn.entries()].sort((left, right) => right[0] - left[0]).map(([turnSeq, items]) => ({ turnSeq, items }));
 }
 
-export function crudeLineDiff(before, after) {
-  // 一个空文件是零行，不是一行空行：新建的文件没有删掉过什么，后面也没有「没变的那一行」。只有一边有字时，末尾那个换行不算一行。
-  const rows = (text, other) => (text === '' ? [] : (other === '' ? text.replace(/\n$/, '') : text).split('\n'));
-  const left = rows(String(before), String(after));
-  const right = rows(String(after), String(before));
-  let start = 0;
-  while (start < left.length && start < right.length && left[start] === right[start]) start++;
-  let leftEnd = left.length;
-  let rightEnd = right.length;
-  while (leftEnd > start && rightEnd > start && left[leftEnd - 1] === right[rightEnd - 1]) {
-    leftEnd--;
-    rightEnd--;
+function appendDiffText(node, text, parts) {
+  if (text.length > 4096) {
+    node.classList.add('cdiff-long');
+    node.tabIndex = 0;
   }
-  const context = 2;
-  const cap = 400;
-  return {   // removedTotal／addedTotal 是截断之前的行数
-    ctxBefore: left.slice(Math.max(0, start - context), start),
-    removed: left.slice(start, Math.min(leftEnd, start + cap)),
-    added: right.slice(start, Math.min(rightEnd, start + cap)),
-    removedTotal: leftEnd - start,
-    addedTotal: rightEnd - start,
-    ctxAfter: left.slice(leftEnd, Math.min(left.length, leftEnd + context)),
-  };
+  if (!parts) { node.textContent = text; return; }
+  const trailing = text.trimEnd().length;
+  let offset = 0;
+  for (const part of parts) {
+    if (!part.changed && !part.whitespace) node.append(part.text);
+    else {
+      const mark = el(part.changed ? 'mark' : 'span');
+      let from = 0;
+      for (let i = 0; i < part.text.length; i++) {
+        const char = part.text[i];
+        if (char !== '\t' && !(char === ' ' && offset+i >= trailing)) continue;
+        if (from < i) mark.append(part.text.slice(from,i));
+        const space = el('span', 'cdiff-space', char);
+        space.dataset.symbol = char === '\t' ? '→' : '·';
+        mark.append(space);
+        from = i+1;
+      }
+      if (from < part.text.length) mark.append(part.text.slice(from));
+      node.append(mark);
+    }
+    offset += part.text.length;
+  }
+}
+
+function paintLineDiff(box, before, after) {
+  const diff = lineDiff(before, after);
+  const notes = [];
+  if (diff.edits.length) notes.push(t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal }));
+  if (diff.timedOut) notes.push(t('changes.diffLimit'));
+  if (diff.eol) notes.push(t('changes.eol'));
+  if (diff.eof) notes.push(diff.eof > 0 ? t('changes.eofAdded') : t('changes.eofRemoved'));
+  const summary = el('div', 'cdiff-note muted', notes.join(' ') || t('common.noChange'));
+  summary.setAttribute('role', 'status');
+  box.append(summary);
+  if (!diff.edits.length && !diff.eof) return;
+
+  const body = el('div', 'cdiff-body');
+  body.tabIndex = 0;
+  body.setAttribute('role', 'region');
+  body.setAttribute('aria-label', t('changes.viewDiff'));
+  body.setAttribute('aria-live', 'off');
+  body.style.setProperty('--digits', String(Math.max(diff.left.length, diff.right.length)).length + 'ch');
+  const blocks = ranges(diff);
+  const pairs = new Map();
+  // Bound extra work for dense token edits separately from the line search.
+  let inlineMs, inlineNodes;
+  function resetInlineBudget() {
+    inlineMs = 20;
+    inlineNodes = 4000;
+  }
+  function focusFirst(node) {
+    if (node.tagName !== 'BUTTON') node.tabIndex = -1;
+    node.focus({ preventScroll:true });
+  }
+  function row(block, i) {
+    const { kind, a, b } = block;
+    const line = el('div', 'cdiff-line ' + kind);
+    const gutter = el('span', 'cdiff-gutter');
+    gutter.setAttribute('aria-hidden', 'true');
+    gutter.append(el('span'));
+    if (kind !== 'add') gutter.dataset.old = String(a+i+1);
+    if (kind !== 'del') gutter.dataset.new = String(b+i+1);
+    if (kind !== 'ctx') line.setAttribute('role', kind === 'add' ? 'insertion' : 'deletion');
+    const content = el('span', 'cdiff-text');
+    const added = kind === 'add';
+    let parts;
+    if (kind !== 'ctx' && i < block.pairs && !(diff.timedOut && a === diff.edits.at(-1).a)) {
+      if (!pairs.has(a+i)) {
+        const start = performance.now();
+        const pair = inlineMs > 0 && inlineNodes > 0 ? wordDiff(diff.left[a+i], diff.right[b+i]) : null;
+        inlineMs -= performance.now() - start;
+        if (pair) inlineNodes -= pair[0].length + pair[1].length;
+        pairs.set(a+i, pair);
+      }
+      parts = pairs.get(a+i)?.[added ? 1 : 0];
+      if (added) pairs.delete(a+i);
+    }
+    appendDiffText(content, added ? diff.right[b+i] : diff.left[a+i], parts);
+    line.append(gutter, content);
+    return line;
+  }
+
+  // Keep the first paint bounded both for a single rewrite and for many small changes.
+  function show(block, limit) {
+    const folded = block.kind === 'fold';
+    const button = el('button', folded ? 'cdiff-fold' : 'cdiff-more');
+    button.type = 'button';
+    let shown = 0;
+    const fill = count => {
+      const end = Math.min(block.count, shown+count);
+      let first;
+      for (; shown < end; shown++) {
+        const line = row(block, shown);
+        first ||= line;
+        button.before(line);
+      }
+      const left = block.count-shown;
+      if (!left) button.remove();
+      else button.textContent = folded ? tCount('changes.unchanged', left) : t('permission.plain.more', { count:left });
+      return first;
+    };
+    body.append(button);
+    if (folded) block.kind = 'ctx';
+    fill(folded ? 0 : limit);
+    button.onclick = () => {
+      resetInlineBudget();
+      focusFirst(fill(folded ? 1000 : 400));
+    };
+    return shown || 1;
+  }
+  function page(first) {
+    resetInlineBudget();
+    let remaining = 800;
+    if (first) remaining -= show(first, 400);
+    for (;;) {
+      const { value:block, done } = blocks.next();
+      if (done) return;
+      if (remaining <= 0) {
+        const more = el('button', 'cdiff-more', t('changes.moreBlocks'));
+        more.type = 'button';
+        more.onclick = () => {
+          more.remove();
+          const start = body.children.length;
+          page(block);
+          focusFirst(body.children[start]);
+        };
+        body.append(more);
+        return;
+      }
+      remaining -= show(block, Math.min(400,remaining));
+    }
+  }
+  page();
+  box.append(body);
 }
 
 // 目录实况:一层 file_list,每个目录一发(最多 10 个),读不出来记 null。
@@ -536,6 +653,8 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       const popupDocument = popup.document;
       const root = document.documentElement;
       popupDocument.documentElement.setAttribute('data-theme', root.getAttribute('data-theme') || 'dark');
+      if (root.getAttribute('data-look') === 'next') popupDocument.documentElement.setAttribute('data-look', 'next');
+      popupDocument.documentElement.lang = getLocale();
       popupDocument.documentElement.setAttribute('data-ui-mode', root.getAttribute('data-ui-mode') || 'pro');
       popupDocument.title = `${fileBasename(entry.path)} · ${t('changes.viewDiff')}`;
       const charset = popupDocument.createElement('meta');
@@ -630,29 +749,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       offerReview();
       return;
     }
-    const diff = crudeLineDiff(diffData.before || '', diffData.after || '');
-    box.append(el('div', 'cdiff-note muted', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
-    const body = el('div', 'cdiff-body');
-    const addLine = (className, gutter, text) => {
-      const line = el('div', 'cdiff-line ' + className);
-      line.append(el('span', 'cdiff-gutter', gutter));
-      line.append(el('span', 'cdiff-text', text));
-      body.append(line);
-    };
-    for (const line of diff.ctxBefore) addLine('ctx', ' ', line);
-    // 太长时只画前面一段：后面还有几行要说出来。
-    const addCut = count => { if (count > 0) addLine('ctx', ' ', t('permission.plain.more', { count })); };
-    for (const line of diff.removed) addLine('del', '−', line);
-    addCut(diff.removedTotal - diff.removed.length);
-    for (const line of diff.added) addLine('add', '+', line);
-    addCut(diff.addedTotal - diff.added.length);
-    for (const line of diff.ctxAfter) addLine('ctx', ' ', line);
-    if (!diff.removed.length && !diff.added.length) {
-      const unchanged = el('div', 'cdiff-line ctx');
-      unchanged.append(el('span', 'cdiff-text', t('common.noChange')));
-      body.append(unchanged);
-    }
-    box.append(body);
+    paintLineDiff(box, diffData.before || '', diffData.after || '');
     offerReview();
     function offerReview() {
     if (!diffData.reviewToken) return;

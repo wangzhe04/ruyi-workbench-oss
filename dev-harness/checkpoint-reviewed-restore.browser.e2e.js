@@ -109,6 +109,29 @@ async function main() {
     const reviewButton = panel+'.querySelector("[data-checkpoint-restore=review]")';
     const confirmButton = panel+'.querySelector("[data-checkpoint-restore=confirm]")';
     assert.ok(await fx.waitForEval('Boolean('+reviewButton+')'));
+    assert.ok(await fx.waitForEval('Boolean('+panel+'.querySelector(".cdiff-long")?.clientWidth)'));
+    assert.ok(await fx.evaluate('('+panel+').documentElement.getAttribute("data-look") === document.documentElement.getAttribute("data-look")'));
+    assert.ok(await fx.evaluate(`(() => { const doc = ${panel};
+      const body = doc.querySelector(".cdiff-body"), line = body.querySelector(".cdiff-line");
+      const range = doc.createRange(), selection = doc.getSelection();
+      range.selectNodeContents(line); selection.removeAllRanges(); selection.addRange(range);
+      const copied = selection.toString(); selection.removeAllRanges();
+      const root = doc.documentElement, look = root.getAttribute("data-look");
+      try {
+        body.style.width = "230px";
+        for (const next of [false, true]) {
+          if (next) root.setAttribute("data-look", "next"); else root.removeAttribute("data-look");
+          const gutter = line.querySelector(".cdiff-gutter");
+          if (body.scrollWidth > body.clientWidth + 1 || doc.defaultView.getComputedStyle(gutter).userSelect !== "none") return false;
+        }
+        const more = body.querySelector(".cdiff-more");
+        more.focus(); more.click();
+        return copied === "<before>" && body.tabIndex === 0 && doc.activeElement.classList.contains("cdiff-line");
+      } finally {
+        body.style.removeProperty("width");
+        if (look) root.setAttribute("data-look", look); else root.removeAttribute("data-look");
+      }
+    })()`));
     assert.equal(await fx.evaluate('Boolean('+confirmButton+')'),false);
     await fx.evaluate(reviewButton+'.click(); true');
     const preview = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.textContent)');
