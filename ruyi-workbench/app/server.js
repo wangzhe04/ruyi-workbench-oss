@@ -122581,8 +122581,8 @@ async function stewardArbiterBlocked(entry, config) {
   // ③ 全局预算。
   const budget = await stewardArbiterBudget(config);
   if (budget) return { budget };
-  // ④ 并发位。
-  if (stewardArbiter.running.size >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
+  // ④ 并发位。停着等人答话的不占(它的文件夹照旧是它的):修前五条线程夜里各有一问,别的线程就一条也动不了,页面也说不清为什么。
+  if ([...stewardArbiter.running.values()].filter(run => !stewardArbiterHolderAsks(run.sessionId)).length >= stewardArbiterMaxParallel(config)) return { slot: { ahead: stewardArbiterAhead(entry) } };
   return null;
 }
 
@@ -122999,7 +122999,7 @@ function stewardArbiterMove(entry, cwd) {
 // The holder begins or stops to wait for a person: whoever waits for it says so at once.
 RUYI_EVENTS.subscribe((name, payload) => {
   if ((name === 'thread.needs_you' || name === 'thread.state') && payload
-    && stewardArbiter.queue.some(entry => entry.wait?.lock?.sessionId === payload.sessionId)) stewardArbiterScheduleDrain();
+    && stewardArbiter.queue.some(entry => entry.wait?.slot || entry.wait?.lock?.sessionId === payload.sessionId)) stewardArbiterScheduleDrain();
 });
 
 // 配置写完之后立刻按新上限唤醒一次队列(§8.10「点开即改,改完立即生效,不需重启」)。不这么接的话,
