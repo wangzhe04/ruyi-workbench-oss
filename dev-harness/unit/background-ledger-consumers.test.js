@@ -101,7 +101,7 @@ test('wake rechecks Stop and compaction after async ledger read; load errors pre
 
 test('Claude prompt assembles delivered text after async drain rather than stringifying its Promise', async () => {
   const text = sliceBlock(source('05-claude-engine.js'), '  const currentUserEnvelope =', '  // cmd8191 防线②'); assert.ok(text.includes('const fullPrompt'));
-  const context = { slashCommand: false, basePrompt: 'user', memoryTurnCheck: '', recoveryHistory: '', indexInjection: '',
+  const context = { slashCommand: false, basePrompt: 'user', memoryTurnCheck: '', recoveryHistory: '', indexInjection: '', _agentDeliveries: null,
     EventStreamHooks: { drainAgentEnvelopesText: async () => { await turn(); return 'DELIVERED ENVELOPE'; } }, session: {} };
   const prompt = await vm.runInNewContext('(async () => {' + text + '\nreturn fullPrompt;})()', context);
   assert.ok(prompt.includes('DELIVERED ENVELOPE')); assert.equal(prompt.includes('[object Promise]'), false);

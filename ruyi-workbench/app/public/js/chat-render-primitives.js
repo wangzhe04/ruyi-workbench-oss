@@ -1,5 +1,6 @@
 'use strict';
 
+import { checkpointPath as pathKey, restoredFileCount } from './util.js';
 import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
 import { personAt } from './turn-folds.js';
@@ -403,28 +404,32 @@ export function rewoundAttachments(messages, msg, turnSeq) {
   return given.flatMap(sentAttachments);
 }
 
-// Count the turns (user messages) and revertible files at/after the cut point, for the confirm modal.
+// Count distinct turns and revertible files at/after the cut point, for the confirm modal.
 // changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
-function rewindImpact(msg, session) {
-  const msgs = (session && session.messages) || [];
-  const idx = msgs.indexOf(msg);
-  let turns = 0; const filePaths = new Set(), changed = new Map(), limited = new Set();
+function rewindImpact(msgs, msg, target) {
+  const matches = m => m?.role === 'user' && Number(m.turnSeq) === target;
+  const first = msgs.find(m => matches(m) && !m.meta?.imported) || msgs.find(matches) || msg;
+  const idx = msgs.indexOf(first);
+  const turns = new Set(), group = [], filePaths = new Set(), changed = new Map(), limited = new Map();
   if (idx >= 0) {
     for (let i = idx; i < msgs.length; i++) {
       const m = msgs[i];
       if (!m) continue;
-      if (m.role === 'user') turns++;
+      if (m.role === 'user') {
+        turns.add(m.turnSeq == null ? m : Number(m.turnSeq));
+        if (m === first || matches(m)) group.push(m);
+      }
       if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
         for (const f of m.turnSummary.filesChanged) {
           if (!f?.path || f.reverted || f.partlyReverted || f.unclear) continue;
-          if (f.revertible || f.editOnly) filePaths.add(f.path);
-          if (f.editOnly) limited.add(f.path);
+          if (f.revertible || f.editOnly) filePaths.add(pathKey(f.path));
+          if (f.editOnly) limited.set(pathKey(f.path), f.path);
         }
-        changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => f.path));
+        changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => pathKey(f.path)));
       }
     }
   }
-  return { turns, fileCount: filePaths.size, changed, limited };
+  return { turns: turns.size, group, fileCount: filePaths.size, changed, limited: limited.values() };
 }
 
 export function createChatRenderPrimitives(deps = {}) {
@@ -1750,16 +1755,16 @@ export function createChatRenderPrimitives(deps = {}) {
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
     const turnSeq = Number(state.currentSession.turnSeq) || 0, rewindGen = Number(state.currentSession.rewindGen) || 0;
     const observed = api('/api/sessions/' + encodeURIComponent(sid) + '?view=live').catch(() => null);
-    const { turns, fileCount, changed, limited } = rewindImpact(msg, state.currentSession), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
+    const { turns, group, fileCount, changed, limited } = rewindImpact(state.currentSession.messages, msg, targetTurnSeq), files = rewoundAttachments(group, group[0] || msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
-    const preview = el('div', 'rewind-preview'); preview.textContent = (msg.content || '').slice(0, 300);
+    const preview = el('div', 'rewind-preview'); preview.textContent = group.map(row => (row.content || '').slice(0, 300)).join('\n\n');
     body.append(preview);
     let fileBox = null;
     if (fileCount > 0) {
       const wrap = el('label', 'check');
       fileBox = document.createElement('input'); fileBox.type = 'checkbox'; fileBox.checked = true; // default-on when M>0
-      wrap.append(fileBox, document.createTextNode(t('chat.rewindFileCheck', { fileCount })));
+      wrap.append(fileBox, document.createTextNode(tCount('chat.rewindFileCheck', fileCount, { fileCount })));
       const note = el('p', 'muted'); note.hidden = true;
       body.append(wrap, note);
       for (const files of limited) body.append(el('p', 'muted', t('changes.revert.editOnly', { files })));
@@ -1796,12 +1801,15 @@ export function createChatRenderPrimitives(deps = {}) {
       handBack(sid, String(r.lastUserText || ''), files);
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
-      const reverted = new Set((r.filesReverted || []).map(row => row.path)).size;
-      const missed = [...new Set((r.filesFailed || []).map(row => row.path))], failed = missed.length;
-      const lost = (r.filesNotRestored || []).length;
-      let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
-      if (reverted) m += t('chat.rewindToastFiles', { reverted });
-      if (failed) m += t('chat.rewindToastFailed', { failed }) + ' ' + missed.filter(Boolean).slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
+      const reverted = restoredFileCount(r.filesReverted, [...(r.filesFailed || []), ...(r.filesNotRestored || [])]);
+      const failed = restoredFileCount(r.filesFailed);
+      const lost = restoredFileCount(r.filesNotRestored, r.filesFailed);
+      let m = tCount('chat.rewindToast', r.removedTurns || 0, { removed: r.removedTurns || 0 });
+      if (reverted) m += tCount('chat.rewindToastFiles', reverted, { reverted });
+      if (failed) {
+        const missed = new Map(r.filesFailed.filter(row => row.path).map(row => [pathKey(row.path), row.path]));
+        m += t('chat.rewindToastFailed', { failed }) + ' ' + [...missed.values()].slice(0, 3).map(file => file.split(/[\\/]/).pop()).join(', ');
+      }
       if (r.filesFailed?.some(row => row.reason === 'journal_write_error')) m += ' ' + t('changes.revert.reason.notSaved');
       if (lost) m += tCount('chat.rewindToastLost', lost);
       toast(m, failed || lost ? '' : 'ok'); toastKeptCopies(r.filesReverted, r.filesFailed);

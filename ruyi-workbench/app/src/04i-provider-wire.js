@@ -90,7 +90,7 @@ function toResponsesContent(content) {
   // 展平成 Responses 形 { type:'input_image', image_url:'data:…' }(OpenAI Responses 官方形状;DeepSeek
   // /responses 现也接受 input_image —— 2026-09 用户确认,旧注释「Responses 无图像输入」已过时)。
   // chat 形 {type:'image_url', image_url:{url}} 与 Responses 形都认;URI 实在取不出才降级为可见占位文本
-  // (绝不静默丢图)。图片是否随消息发由上游闸住:provider.vision !== true 时根本不建 image part(09-workflow)。
+  // (绝不静默丢图)。图片是否随消息发由上游闸住:这个模型看不了图(04ib)时根本不建 image part(09-workflow)。
   if (typeof content === 'string') return [{ type: 'input_text', text: content }];
   if (Array.isArray(content)) {
     const parts = [];
@@ -314,6 +314,10 @@ function leadingThinkSplitter() {
     return { think, said: '' };
   };
 }
+function chatReplyError(reply) {
+  const base = reply?.base_resp;
+  return reply?.error || (Number(base?.status_code) > 0 && !reply.choices?.length ? { code: base.status_code, message: base.status_msg } : null);
+}
 function decodeChatCompletion(j) {
   const ch = j && j.choices && j.choices[0];
   const msg = ch && ch.message;
@@ -330,7 +334,7 @@ function decodeChatCompletion(j) {
   // 200 回体里装着错误:顶层 {error}(网关额度用尽 / 上游出错常这样回,没有 choices)、choices[0].error、finish_reason:'error'(OpenRouter 等)。
   // 与流式解码器同一口径:没有任何正文 / 工具调用时,或 finish_reason 明说 error 时才算失败(有 choices 且有内容的回体里夹一个 error 字段不算)。
   const finishErr = String(ch && ch.finish_reason || '').toLowerCase() === 'error';
-  const errObj = (j && j.error) || (ch && ch.error) || (finishErr ? { type: 'error', message: 'finish_reason=error' } : null);
+  const errObj = chatReplyError(j) || (ch && ch.error) || (finishErr ? { type: 'error', message: 'finish_reason=error' } : null);
   const failureText = errObj && ((!outText.trim() && !toolCalls.length) || finishErr) ? providerWireStreamErrorText(errObj, false, 'Provider error') : '';
   return providerWireDecoded(j, { text: outText, reasoning, toolCalls, finishReason: failureText ? 'error' : refusal ? 'content_filter' : (ch && ch.finish_reason), incomplete: providerWireIncomplete(j, false), failureText, ...(split.think && !declared ? { reasoningInline: true } : {}),
     ...replayExtras(mergeReasoningDetails([], msg && msg.reasoning_details), msg && msg.extra_content) });
@@ -397,7 +401,8 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (evt.usage) lastUsage = evt.usage;
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
-      if (evt.error && !evt.choices?.length) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
+      const error = chatReplyError(evt);
+      if (error && !evt.choices?.length) { streamError = providerWireStreamErrorText(error, emitted); return true; }
       const ch = evt.choices && evt.choices[0];
       if (!ch) return false;
       if (ch.finish_reason) finishReason = ch.finish_reason;
@@ -1136,6 +1141,7 @@ function providerDroppedNotices(dropped, locale) {
     if (effort) lines.push(en ? `[This provider does not accept reasoning effort "${effort}" for this model. The model's default is used instead.]` : `[服务商不接受这个模型的思考强度「${effort}」,已改用模型默认值]`);
     else if (field === 'thinking' && value?.type === 'disabled') lines.push(en ? '[This provider does not accept turning thinking off for this model. The model\'s default is used instead.]' : '[服务商不接受给这个模型关闭思考,已改用模型默认值]');
     else if (field === 'thinking' && ['enabled', 'adaptive'].includes(value?.type)) lines.push(en ? '[This provider did not accept the thinking setting for this request. The model answered with its default.]' : '[服务商没有接受这次请求的思考设置,已改用模型默认值]');
+    else if (field === 'pictures') lines.push(value);   // 13cc: written where it is known who read the words
     else if (field === 'tool_count') lines.push(en ? `[This provider takes at most ${value} tools at a time. Some connector tools were left out.]` : `[服务商一次最多收 ${value} 件工具,少带了几件外接工具]`);
     else if (field === 'history_text') lines.push(en ? '[This provider did not accept the earlier tool records of this conversation. They were sent as plain text; nothing is missing.]' : '[服务商不接受这条对话里之前的工具记录格式,已改成文字带过去,内容没有少]');
     else if (field === 'connectors') lines.push(en ? '[This provider keeps rejecting connector tool definitions. This turn uses the built-in tools only.]' : '[服务商一直不接受外接工具的定义,这一回合只用内置工具]');

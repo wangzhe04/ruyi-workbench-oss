@@ -167,8 +167,8 @@ describe('[F5] 英文单复数', () => {
     assert.equal(i18n.tCount('storage.fileCount', 1), '1 file');
     assert.equal(i18n.tCount('storage.fileCount', 0), '0 files');
     assert.equal(i18n.tCount('storage.fileCount', 12), '12 files');
-    assert.equal(i18n.tCount('chat.rewindConfirm', 1, { turns: 1 }), 'Go back before this message? The 1 turn after will be deleted.');
-    assert.equal(i18n.tCount('chat.rewindConfirm', 3, { turns: 3 }), 'Go back before this message? The 3 turns after will be deleted.');
+    assert.equal(i18n.tCount('chat.rewindConfirm', 1, { turns: 1 }), 'Delete 1 turn, including the messages below?');
+    assert.equal(i18n.tCount('chat.rewindConfirm', 3, { turns: 3 }), 'Delete 3 turns starting with the messages below?');
     assert.equal(i18n.tCount('session.bulkCleanup.action', 1), 'Clean up 1 thread');
     assert.equal(i18n.tCount('session.bulkCleanup.action', 5), 'Clean up 5 threads');
     assert.equal(i18n.tCount('changes.roundCount', 1), '1 item');

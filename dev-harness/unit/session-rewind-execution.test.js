@@ -44,7 +44,7 @@ function fixture(overrides = {}) {
     journalRevertLogPrune: async () => {}, bumpMissionChangeSeq: async () => {},
     // Which added sentences count as unread again is tried with real turns in turn-end.test.js.
     turnOnlyLooked: () => false, wordsWereNotRead: () => {},
-    cancelModelRunsOfDiscardedTurns: () => {}, EventStreamHooks: {}, RUYI_EVENTS: { emit() {} },
+    cancelModelRunsOfDiscardedTurns: () => {}, EventStreamHooks: {}, MigrationHooks: {}, RUYI_EVENTS: { emit() {} },
     ...overrides,
   });
   const guarded = sliceBlock(store, '// A guarded rewind owns admission', 'async function rewindSessionContents');

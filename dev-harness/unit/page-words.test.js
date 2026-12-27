@@ -27,6 +27,14 @@ test('the memory panel names the limit that is really in force', async () => {
     await domain.openMemoryPanel();
     assert.match(said(), new RegExp(`最多 ${count} 条`));
   }
+  state.currentSession.memoriesExplicit = false;
+  for (const [coreItemMax, coreCharBudget, relevanceMax] of [[0, 100, 3], [2, 0, 0], [2, 100, 0]]) {
+    page.api = () => ({ ok: true, memories: [], limits: { coreItemMax, coreCharBudget, relevanceMax } });
+    await domain.openMemoryPanel();
+    assert.equal(said(), zh[coreItemMax && coreCharBudget ? 'memory.coreOn' : 'memory.coreOff']);
+    const list = document.getElementById('memoryList');
+    assert.ok(list.textContent.includes(relevanceMax ? '3 条相关记忆' : zh['memory.defaultPolicyHintNoRelated']));
+  }
 });
 
 // "Settings → Group → Page" and "the X page": both parts are read from the navigation of the settings, so a page that is

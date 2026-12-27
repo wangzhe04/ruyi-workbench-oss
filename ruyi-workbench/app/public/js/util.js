@@ -332,6 +332,13 @@ export function dropHiddenSearch() {
   if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
   return Boolean(box);
 }
+export const checkpointPath = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+export function restoredFileCount(rows, incomplete = []) {
+  const key = row => checkpointPath(typeof row === 'string' ? row : row?.path);
+  const paths = new Set((rows || []).map(row => key(row) || row));
+  for (const row of incomplete) paths.delete(key(row));
+  return paths.size;
+}
 // 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
 export function undoRecoveryMessage(failed) {
   const rows = Array.isArray(failed) ? failed : [], paths = rows.flatMap(row => [row?.recoveryPath, row?.stagedPath]).filter(Boolean);
@@ -561,7 +568,9 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
     if (!fresh) { if (!same(item, was)) out.push(clone(item)); continue; }
     const merged = {};
     for (const key of new Set([...Object.keys(was), ...Object.keys(item), ...Object.keys(fresh)])) {
-      const pick = same(item[key], was[key]) ? fresh[key] : item[key];
+      // A local picture choice and the snapshot checked on save belong together.
+      const edited = key === 'visionNow' ? item.vision !== was.vision : !same(item[key], was[key]);
+      const pick = edited ? item[key] : fresh[key];
       if (pick !== undefined) merged[key] = clone(pick);
     }
     out.push(merged);
