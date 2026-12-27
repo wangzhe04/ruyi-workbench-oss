@@ -33,7 +33,6 @@ import {
 } from './turn-narrative.js';
 import { carryOver } from './turn-folds.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
-import { focusInSight } from './turn-folds.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -143,11 +142,12 @@ function putRows(box, nodes, sessionId) {
   reconcileMessageChildren(box, nodes);
   settle();
 }
-// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），没有 id 的按「同类里的第几个」定位。
+// 展开态的身份：优先用元素自己的 id（工具卡有稳定锚点 id），思考看是哪一段，收起来的一行看里面的第一步；都没有的按「同类里的第几个」定位。
 // 两个函数用同一套键，配对使用。
 function openDetailsKey(node, seen) {
   if (node.id) return `#${node.id}`;
-  const cls = node.className || 'details';
+  const own = node.dataset.segment || (node.matches('.tool-group, .narrative-process-group') && node.querySelector('.tool-card[data-step]')?.dataset.step), cls = node.classList[0] || 'details';
+  if (own) return `${cls}:${own}`;
   const n = seen.get(cls) || 0;
   seen.set(cls, n + 1);
   return `${cls}#${n}`;
@@ -159,18 +159,15 @@ function captureOpenDetails(host) {
   for (const node of host.querySelectorAll('details')) {
     const key = openDetailsKey(node, seen);
     if (node.open) open.add(key);
-    if (node.contains(document.activeElement)) open.focus = key;   // the innermost comes last
   }
   return open;
 }
 function restoreOpenDetails(host, open) {
-  if (!host || !open || !open.size && !open.focus) return;
+  if (!host || !open || !open.size) return;
   const seen = new Map();
   for (const node of host.querySelectorAll('details')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
-  const again = new Map(), at = open.focus && Array.from(host.querySelectorAll('details')).find(node => openDetailsKey(node, again) === open.focus);
-  if (at) focusInSight(at);
 }
 
 function grantTierOf(tool) {
@@ -1654,11 +1651,13 @@ function paintLiveTurnNarrative(els, turn, segments) {
   const main = rendered && typeof rendered.querySelector === 'function' ? rendered.querySelector('.msg-main') : null;
   const nodes = main ? Array.from(main.children).filter(node => !node.classList.contains('msg-head')) : [];
   if (!nodes.length) return false;
+  const settle = carryOver([els.narrative], [main]);   // what he has opened stays in sight, the focus stays at its step
   // 3 秒一拍地整份换掉正文会把用户刚展开的工具卡/思考块又合上。换之前记下哪些开着，换完照原样开回去。
   const open = captureOpenDetails(els.narrative);
   els.narrative.replaceChildren(...nodes);
   restoreOpenDetails(els.narrative, open);
   els.narrativeSig = signature;
+  settle();
   return true;
 }
 // 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），

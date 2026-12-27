@@ -304,6 +304,19 @@ test('seen as snapshots, the focus stays at its step while the row is drawn anew
   $('.thinking summary').focus(); await seen(says('好')); assert.deepEqual(at(), ['thinking', true]); document.activeElement.blur(); await seen(says('。')); assert.equal(at()[1], false, 'nobody had it');
 });
 
+test('seen as snapshots, what the person has opened or has the focus in is found again by what it is, not by its place', async () => {
+  const cards = kind => document.querySelectorAll('#messages .live-turn ' + kind), inSight = node => { for (let up = node.parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS' && !up.open) return false; return true; }, focused = () => document.activeElement;
+  let { $, seen } = await asSnapshots('sess_opened', uses('a'), gets('a')); $('.tool-card').open = true; $('.tool-card summary').focus(); await seen(uses('b'), gets('b'));
+  assert.deepEqual([cards('.tool-group').length, $('.tool-card').open, inSight($('.tool-card')), focused() === $('.tool-card summary'), cards('.tool-card')[1].open], [1, true, true, true, false], 'a step that he has opened stays in sight when a fold comes around it');
+  cards('.tool-card')[0].querySelector('.tc-detail').append(Object.assign(document.createElement('button'), { className: 'mine' })); $('.mine').focus(); await seen(says('好')); assert.equal(focused(), $('.tool-card summary'), 'from a button in the step to the step');
+  ({ $, seen } = await asSnapshots('sess_folds', uses('x', 'x'), uses('y', 'y'), says('一'), uses('p'), gets('p'), uses('q'), gets('q'))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(gets('x'), gets('y'));
+  assert.deepEqual([[...cards('.tool-group')].map(node => node.open), focused() === cards('.tool-group')[1].querySelector('summary')], [[false, true], true], 'a fold that comes before it is another one');
+  ({ $, seen } = await asSnapshots('sess_helpers', helper('one'), helper('two'))); $('.subagent-card').open = true; $('.subagent-card summary').focus(); await seen({ type: 'subagent', id: 'one', state: 'end', ok: true, result: 'y' });
+  assert.deepEqual([[...cards('.subagent-card')].map(node => node.open), cards('.subagent-card')[1].contains(focused())], [[true, false], false], 'the first one is done, and what was at it is not at the second one');
+  ({ $, seen } = await asSnapshots('sess_thoughts', thinks('一'), says('x'.repeat(12000)), thinks('二'), says('y'.repeat(11000)))); assert.equal(cards('.thinking').length, 2); cards('.thinking')[0].open = true; cards('.thinking')[0].querySelector('summary').focus(); await seen(says('y'.repeat(2500)));
+  assert.deepEqual([...cards('.thinking')].map(node => [node.querySelector('.think-body').textContent, node.open, node.contains(focused())]), [['二', false, false]], 'the first thought is not sent any more: no other one takes its place');
+});
+
 test('at the end the rows get what belongs to the thread, whoever answered and however it ended', async () => {
   for (const [own, options] of [[true, {}], [false, {}], [true, { end: 'stop' }]]) {
     provider = own; for (const name of ['restoreMemoryProposalCard', 'renderStepBar']) delete told[name];

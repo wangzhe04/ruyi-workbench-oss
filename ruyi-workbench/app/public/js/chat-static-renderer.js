@@ -387,7 +387,7 @@ export function createChatStaticRenderer(deps = {}) {
       i += 1;
       if (segment.type === 'text') narrative.append(narrativeTextBubble(segment.text, sourceLocator && { ...sourceLocator, slot: 'segment-text', segmentIndex: msg.segments.indexOf(segment) }));
       else if (segment.type === 'steer') narrative.append(buildNarrativeSteerSegment(segment.text, segment.attachments || [])); // 刷新后插话与附件同源。
-      else if (segment.type === 'thinking') narrative.append(thinkingPanel(segment.text || '').d);
+      else if (segment.type === 'thinking') { const { d } = thinkingPanel(segment.text || ''); if (segment.id) d.dataset.segment = segment.id; narrative.append(d); }   // segment: see carryOver
       else if (segment.type === 'plan') {
         const isKimiSnapshot = segment.readOnly === true && segment.source === 'kimi-acp';
         const planId = String(segment.planId || '');
