@@ -81,8 +81,76 @@ def test_never_twice():
             pc.save.press = breaks_off(-2147220992)      # not enabled
             out, _ = timed("invoke", name="Save")
             check(out["ok"] is False and "Nothing was done" in out["error"] and len(clicked) == 1, "one that is switched off is not")
+            # The program's own code did its work and failed afterwards. These come back from a WPF program then (tried with a real one):
+            # InvalidOperationException, NotImplementedException, NotSupportedException.
+            for number in (-2146233079, -2147467263, -2146233067):
+                pc.count = 0
+                pc.save.press = lambda number=number: (pc.saved(), breaks_off(number)())
+                out, _ = timed("invoke", name="Save")
+                check(out["ok"] is False and pc.count == 1 and len(clicked) == 1 and "look before" in out["error"] and "mouse_click" not in str(out),
+                      f"{number:#x}, the work was done before the program failed: no click after it, and no advice to click")
+            ticks = pc.agree.pressed
+            pc.agree.press = lambda: (pc.tick(), breaks_off(-2146233079)())
+            out, _ = timed("toggle", name="I agree")
+            check(pc.agree.pressed == ticks + 1 and pc.agree.ticked == 1 and "mouse_click" not in str(out) and out.get("state") == "on" and "look before" in out["error"],
+                  f"a box that is ticked before the program fails: the answer has its state, and does not advise a click that would undo it ({out.get('error', '')[:50]})")
         finally:
             uia._click_center = click
+
+
+def mouse_on(pc, moving=0.0, arrives=True):
+    """The real way of a click with the mouse, up to the events, which stay in this process. Returns (the clicks, what puts everything back)."""
+    from ai_computer_control.utils import pointer
+    clicks, sends, went = [], HANDS.windows.mouse, pointer.go
+
+    def mouse(flags, *rest):
+        sends(flags, *rest)
+        if flags & 0x0004:
+            clicks.append(HANDS.windows.at)
+            pc.clicked()
+    HANDS.windows.mouse = mouse
+    pointer.go = lambda x, y, **_: (time.sleep(moving), {"actual_x": x if arrives else 0, "actual_y": y, "reached": arrives})[1]
+    pc.desk.at = pc.window
+    return clicks, lambda: setattr(pointer, "go", went)
+
+
+def test_clicks():
+    print("a control that can only be clicked with the mouse")
+    for delay in (0.0, 0.02, 0.05):
+        fresh()
+        with Program() as pc:
+            pc.root.kids.append(Control(pc, "Image", "Map"))
+            pc.clicked = lambda delay=delay: pc.later(delay, lambda: pc.others.update({pc.desk.add("Overwrite?", cls="#32770", owner=pc.window): "Overwrite?"}))
+            clicks, back = mouse_on(pc)
+            try:
+                out, _ = timed("invoke", name="Map")
+            finally:
+                back()
+        check(out["ok"] and len(clicks) == 1 and [w["title"] for w in out.get("opened", [])] == ["Overwrite?"] and "mouse_click" not in str(out.get("hint")),
+              f"it opens a dialog after {delay} s, before the pause after the click is over: that is told, and no second click is advised ({out.get('error', 'ok')[:70]})")
+    fresh()
+    with Program() as pc:
+        pc.root.kids.append(Control(pc, "Image", "Map"))
+        clicks, back = mouse_on(pc, moving=0.3, arrives=False)
+        pc.later(0.05, lambda: pc.others.update({pc.desk.add("New message", owner=pc.window): "New message"}))
+        try:
+            out, _ = timed("invoke", name="Map")
+        finally:
+            back()
+    check(out["ok"] is False and not clicks and "nothing was clicked" in out["error"], "a window that comes by itself while the pointer is still on its way does not pass for the effect of a click that was never made")
+    for what, more in (("a dialog that holds the window", {"cls": "#32770"}), ("a dialog that does not", {})):
+        fresh()
+        with Program() as pc:
+            pc.root.kids.append(Control(pc, "Image", "Map"))
+            pc.clicked = lambda: None
+            clicks, back = mouse_on(pc)
+            pc.desk.at = pc.desk.add("Find", owner=pc.window, **more)
+            pc.desk.rows[pc.window]["enabled"] = "cls" not in more
+            try:
+                out, _ = timed("invoke", name="Map")
+            finally:
+                back()
+        check(out["ok"] is False and not clicks and "nothing was clicked" in out["error"], f"{what} lies over it: it would get the click, so there is none")
 
 
 def test_restless():
@@ -102,6 +170,61 @@ def test_restless():
     check(out["ok"] and took < 0.9, f"it is not waited for ({took:.2f} s)")
 
 
+def test_clock():
+    print("a window with a clock")
+    for what, drawn, painted in (("plain", False, False), ("draws itself", True, False), ("a clock in the status line, which the program reports", False, True)):
+        fresh()
+        with Program(0.4, drawn) as pc:
+            pc.clock(painted=painted)
+            out, took = timed("invoke", name="Save")
+            check(out.get("changed") is True and pc.status.name == "saved 1" and 0.4 < took < 0.85 and out.get("what") == ["saved 1 (was: not saved)"],
+                  f"{what}: the clock is not taken for the effect, which comes after 0.4 s ({took:.2f} s, {out.get('what')})")
+            out, took = timed("invoke", name="Idle")
+            check(out.get("changed") is False and took > 1.4 and "by itself" in out.get("advice", "") and out.get("what", [""])[0].startswith("12:00:"),
+                  f"{what}: a button without effect: only the clock went on, and that is said ({took:.2f} s, {out.get('what')})")
+    fresh()
+    with Program(0.4, True) as pc:
+        class Speed(Control):      # another number at each look, also shortly before the act
+            @property
+            def Name(self):  # noqa: N802
+                self.pressed += 1
+                return f"{self.pressed} MB/s"
+            name = property(lambda self: self.Name, lambda self, value: None)
+        pc.root.kids.append(Speed(pc, "Text"))
+        out, took = timed("invoke", name="Save")
+        check(out.get("changed") is True and pc.status.name == "saved 1" and took > 0.4 and out["what"] == ["saved 1 (was: not saved)"], f"a number that was changing before the act ({took:.2f} s, {out.get('what')})")
+    fresh()
+    with Program(0) as pc:
+        pc.status.name = "at 9:15"
+        pc.save.press = lambda: setattr(pc.status, "name", "at 9:30")
+        out, took = timed("invoke", name="Save")
+        check(out.get("changed") is True and took < 0.3, "a time that jumps is a change")
+    fresh()
+    with Program(0) as pc:
+        pc.save.press = lambda: (setattr(pc.status, "name", "saving"), pc.later(0.04, lambda: setattr(pc.status, "name", "not saved")))
+        out, took = timed("invoke", name="Save")
+        check(out.get("changed") is True and "advice" not in out, "something that came and went again was seen, too")
+
+
+def test_what():
+    print("the answer says what changed")
+    fresh()
+    with Program() as pc:
+        def page():
+            secret = Control(pc, "Edit", "Password", value="hunter2")
+            secret.secret = True
+            pc.root.kids[:] = [Control(pc, "Text", "Step 2"), secret, Control(pc, "Button", "Back"), Control(pc, "Button", "Next"), pc.agree]
+            pc.agree.enabled = False
+        pc.save.press = page
+        out, _ = timed("invoke", name="Save")
+    check(out["changed"] and len(out["what"]) == 4 and "more" in out["what"][3] and len(str(out["what"])) < 200 and "hunter2" not in str(out), f"another page: three of them, and how many more {out.get('what')}")
+    fresh()
+    with Program() as pc:
+        pc.idle.press = lambda: setattr(pc.save, "enabled", False)
+        out, _ = timed("invoke", name="Idle")
+    check(out["what"] == ["Save: cannot be used now"], f"a button that is switched off {out.get('what')}")
+
+
 def test_dialogs():
     print("the act opens a dialog")
     fresh()
@@ -116,6 +239,22 @@ def test_dialogs():
         out, took = timed("invoke", name="Save")
         closed.set()
     check(out["ok"] and took < 1 and [row["title"] for row in out.get("opened", [])] == ["Really?"], f"a dialog that holds the call: the answer comes at once and names it ({took:.2f} s, it was a timeout)")
+    fresh()
+    with Program() as pc:      # the same with a box, and with a field that is checked while it is filled
+        closed = threading.Event()
+
+        def hold():
+            pc.others[pc.desk.add("Really?", cls="#32770")] = "Really?"
+            closed.wait(20)
+        pc.agree.press = lambda: (pc.tick(), hold())
+        out, took = timed("toggle", name="I agree")
+        check(out["ok"] and took < 1 and out.get("state") == "on" and out.get("opened"), f"a box that asks back: nobody waits for the answer ({took:.2f} s)")
+        write = pc.write
+        pc.write = lambda field, text: (write(field, text), hold())
+        pc.field.GetValuePattern = lambda: type("P", (), {"Value": property(lambda _: pc.field.value), "SetValue": lambda _, text, waitTime=0.5: pc.write(pc.field, text)})()
+        out, took = timed("set_value", name="Name", control_type="Edit", text="Ada")
+        check(out["ok"] and out.get("confirmed") is True and took < 1 and out.get("opened"), f"a field that asks back, too ({took:.2f} s)")
+        closed.set()
     fresh()
     with Program() as pc:
         pc.save.press = lambda: pc.desk.gone(pc.window)
@@ -169,6 +308,29 @@ def test_stop_key():
         finally:
             uia._find_controls = walk
         check(done["out"].get("stopped_by_person") is True and pc.save.pressed == 0, "while it looks for the control: it is not pressed any more")
+    fake = fresh()
+    HANDS.begin()
+    with Program() as pc:
+        late, other_way = no_way(pc.field), lambda: uia.ui_invoke("set_value", name="Name", control_type="Edit", text="Ada")
+        thread = threading.Thread(target=lambda: done.update(out=other_way(), at=time.perf_counter()))
+        thread.start()
+        time.sleep(0.3)
+        at = fake.press(*STOP)
+        thread.join(3)
+        time.sleep(0.9)
+        check(done["out"].get("stopped_by_person") is True and done["at"] - at < 0.3 and not late, f"while the first way to fill a field hangs: the next one is not tried any more ({len(late)} written after it)")
+
+
+def no_way(field):
+    """A field whose first way to be filled hangs for a moment and then fails. Returns when the second way was used."""
+    written = []
+
+    def slow(_, text, waitTime=0):  # noqa: N803
+        time.sleep(0.8)
+        raise RuntimeError("busy")
+    field.GetValuePattern = lambda: type("V", (), {"Value": "", "SetValue": slow})()
+    field.GetLegacyIAccessiblePattern = lambda: type("L", (), {"Value": "", "SetValue": lambda _, text, waitTime=0: written.append(time.perf_counter())})()
+    return written
 
 
 def test_ears():
@@ -200,4 +362,4 @@ def test_ears():
 
 
 if __name__ == "__main__":
-    run(test_slow_programs, test_nothing_happens, test_never_twice, test_restless, test_dialogs, test_values, test_stop_key, test_ears)
+    run(test_slow_programs, test_nothing_happens, test_never_twice, test_clicks, test_restless, test_clock, test_what, test_dialogs, test_values, test_stop_key, test_ears)

@@ -11,10 +11,14 @@ What it looks at, from cheap to dear
   The controls that are most likely to say what happened, one by one, with the accessibility interface: about a millisecond each.
   What Windows reports by itself (WinEvents). It only makes the next look come at once, and counts on its own only for controls that are no
   windows. WPF reports nothing at all, so nobody may rely on it.
+
+What says nothing about the act: a clock, how long a film has run, a number that was already changing shortly before. Such a change does not end the
+wait, and when there is no other one the answer says just that.
 """
 
 import contextvars
 import ctypes
+import re
 import sys
 import threading
 import time
@@ -30,10 +34,23 @@ QUIET_S = 0.03              # nothing more for so long: that was all of it
 SETTLE_S = 0.5              # something that never rests (a clock, a film) is not waited for longer than this
 EYES_S = 0.02               # of each round at most, for asking single controls
 BLIND_S = 0.5               # when there is nothing to look at: the time a program always had
+DRAWN_S = 0.1               # so close together, what a program reports about a part of a window and what is seen there are one thing
 
 _CREATE, _DESTROY, _SHOW, _HIDE, _REORDER, _STATE, _NAME, _VALUE = 0x8000, 0x8001, 0x8002, 0x8003, 0x8004, 0x800A, 0x800C, 0x800E
 _TELL = frozenset({_CREATE, _DESTROY, _SHOW, _HIDE, _REORDER, _STATE, _NAME, _VALUE})
 _HINTS = frozenset({"tooltips_class32", "IME", "MSCTFIME UI", "CicMarshalWndClass"})      # windows that come and go without meaning anything
+_TIME = re.compile(r"\d{1,2}(?::\d{2}){1,2}")
+
+
+def _goes_on(was, now):
+    """Two texts that differ only in a time, by no more than three steps: a clock, or the time of a film. 9:15 and 9:30 is a change."""
+    times = [[sum(int(part) * 60 ** at for at, part in enumerate(reversed(time.split(":")))) for time in _TIME.findall(text)] for text in (was, now)]
+    return bool(times[0]) and _TIME.sub("0", was) == _TIME.sub("0", now) and all(abs(one - other) <= 3 for one, other in zip(*times))
+
+
+def by_itself(was, now):
+    """Whether nothing but a clock has gone on between these two states of a control (Windows.frames, uia_rows.state)."""
+    return bool(was and now) and was != now and all(one == other or isinstance(one, str) and isinstance(other, str) and _goes_on(one, other) for one, other in zip(was, now))
 
 
 class Ears:
@@ -129,12 +146,15 @@ WINDOWS = Windows() if sys.platform == "win32" else None
 
 
 class Eye:
-    """One control that is looked at again and again. `read` gives its state, or raises when it is gone."""
-    __slots__ = ("read", "was", "now")
+    """One control that is looked at again and again. `read` gives its state, or raises when it is gone; `read.before` is its state at an earlier
+    look, not long ago: if it is another one now, this control changes all the time."""
+    __slots__ = ("read", "was", "now", "restless", "idle")
 
     def __init__(self, read):
         self.read = read
         self.was = self.now = self._look()
+        before = getattr(read, "before", None)
+        self.restless, self.idle = bool(before and self.was and before != self.was), False
 
     def _look(self):
         try:
@@ -143,21 +163,25 @@ class Eye:
             return None
 
     def differs(self):
-        """Whether it is different from the last look."""
+        """None: as at the last look. True: it is different. False: it is, but by itself."""
         state = self._look()
-        changed, self.now = state != self.now, state
-        return changed
+        before, self.now = self.now, state
+        if state == before:
+            return None
+        self.idle = bool(state) and (self.restless or by_itself(before, state))
+        return not self.idle
 
 
 class Watch:
     """Around one act, on one thread:  with Watch(window, eyes) as watch: watch.run(act).
 
     `eyes`: controls that are likely to change, as functions that read their state. `apart`: the handle of the control that is pressed: that it
-    looks pressed for a moment is no change. Afterwards: `changed` (True, False, or None when there was nothing to look at), `opened` and
-    `closed` (windows of the program), `before` and `after` (Windows.frames), `eyes`, `heard`, `filled` (the content of a field), `elsewhere`
-    (something that is no window for Windows), `returned` (False: the act has not come back)."""
+    looks pressed for a moment is no change. `earlier`: Windows.frames from a moment ago, to know what changes all the time. Afterwards: `changed`
+    (True, False, or None when there was nothing to look at), `different` (what), `opened` and `closed` (windows of the program), `before` and
+    `after` (Windows.frames), `eyes`, `heard`, `elsewhere` (something that is no window for Windows), `returned` (False: the act has not come
+    back)."""
 
-    def __init__(self, window=0, eyes=(), apart=0):
+    def __init__(self, window=0, eyes=(), apart=0, earlier=None):
         self.window, self.apart = window, apart
         self.pid = front.WINDOWS.process(window) if window else 0
         self.eyes, self._next = [], 0
@@ -170,7 +194,9 @@ class Watch:
                 break
         self.before = self.after = WINDOWS.frames(window) if window else {}
         self.tops = self.tops_after = WINDOWS.tops(window, self.pid) if window else []
-        self.heard, self.filled, self.elsewhere, self.returned, self.first, self.latest = [], False, False, False, None, 0.0
+        self.restless = {handle for handle, row in (earlier or {}).items() if self.before.get(handle, row) != row}
+        self.idle, self._idle_at = set(), float("-inf")      # the windows that changed, but by themselves, and when that was seen last
+        self.heard, self.moved, self.elsewhere, self.returned, self.first, self.latest = [], False, False, False, None, 0.0
 
     def __enter__(self):
         self.ears = WINDOWS.ears(self.pid).__enter__() if self.window else None
@@ -190,41 +216,63 @@ class Watch:
 
     @property
     def changed(self):
-        if not self.window and not self.eyes:
-            return None
-        return bool(self.filled or self.elsewhere or self.opened or self.before != self.after or [h for h in self.tops if h not in self.tops_after]
-                    or any(eye.was != eye.now for eye in self.eyes))
+        """Also when it was only there for a moment."""
+        return self.moved if self.window or self.eyes else None
+
+    @property
+    def different(self):
+        """[(whether it changes by itself, the state before, the state now)], each state as (words, can be used), None for not there."""
+        eye = lambda state: state and (state[0] + (f" = {state[1]}" if state[1] and state[1] != state[0] else ""), state[3])
+        frame = lambda row: row and row[0] and (row[2], row[1]) or None
+        rows = [(one.idle, eye(one.was), eye(one.now)) for one in self.eyes if one.now != one.was]
+        for handle in dict.fromkeys([*self.after, *self.before]):      # what is there now comes first
+            was, now = self.before.get(handle), self.after.get(handle)
+            if was != now and "edit" not in front.WINDOWS.class_name(handle).lower():      # what Windows has noted for a field may be its first content
+                rows.append((handle in self.idle, frame(was), frame(now)))
+        return [row for row in rows if row[1] != row[2]]
 
     def look(self, reports=()):
-        """One round. True when something is different from the round before."""
-        new = False
+        """One round. True when something is different from the round before, and not only by itself."""
+        new = drawn = idle = False
         for event, window, child in reports:
             self.heard.append((event, window, child))
             # For a control that is a window the comparison below says more, apart from the content of a field. Others are drawn by the program
             # itself, and only the report tells.
             if event in (_NAME, _VALUE, _SHOW, _HIDE) and window != self.apart and window in self.after:
-                self.elsewhere |= bool(child)
-                self.filled |= event == _VALUE
-                new |= bool(child) or event == _VALUE
+                drawn |= bool(child)
+                new |= event == _VALUE and not child
         if self.window:
             frames, tops = WINDOWS.frames(self.window), WINDOWS.tops(self.window, self.pid)
-            new |= frames != self.after or tops != self.tops_after
+            for handle in frames.keys() | self.after.keys() if frames != self.after else ():
+                was, now = self.after.get(handle), frames.get(handle)
+                if was != now:
+                    alone = bool(was and now) and was[:2] == now[:2] and (handle in self.restless or by_itself(was, now))
+                    (self.idle.add if alone else self.idle.discard)(handle)
+                    idle, new = idle or alone, new or not alone
+            new |= tops != self.tops_after
             self.after, self.tops_after = frames, tops
         end = time.perf_counter() + EYES_S
         for _ in self.eyes:
             self._next = (self._next + 1) % len(self.eyes)
-            new |= self.eyes[self._next].differs()
-            if time.perf_counter() > end:
+            how = self.eyes[self._next].differs()
+            idle, new = idle or how is False, new or bool(how)
+            if time.perf_counter() > end and not drawn:
                 break
+        now = time.perf_counter()
+        if idle:
+            self._idle_at = now
+        if drawn:
+            self.elsewhere = True
+            new |= now - self._idle_at > DRAWN_S
         if new:
-            self.latest = time.perf_counter()
+            self.moved, self.latest = True, now
         return new
 
-    def run(self, act, done=None, limit=LIMIT_S, hard=10.0, deeper=None, every=None):
+    def run(self, act, done=None, limit=LIMIT_S, hard=10.0, deeper=None, every=None, held=True):
         """Does it, and returns what it returned, or raises what it raised. `done`: this is what should become true; other changes do not end
         the wait. `deeper`: a dearer look, for what the others do not see; it is asked before the answer that nothing has changed, and every
-        `every` seconds until then. A call that does not come back while a new window of the program is there was held by that dialog: then
-        nobody waits for it."""
+        `every` seconds until then. A call that does not come back while a new window of the program is there is held by that dialog: then
+        nobody waits for it. `held` False: a call that no dialog can hold, and without its answer nobody knows whether it was done (the mouse)."""
         result, trouble, over = [], [], threading.Event()
         context = contextvars.copy_context()
 
@@ -240,7 +288,7 @@ class Watch:
         HANDS.sleep(0)      # nothing is done any more after the stop key, however long the look before it has taken
         start = asked = time.perf_counter()
         threading.Thread(target=work, name="ruyi-act", daemon=True).start()
-        last = back = None
+        last = back = free = None      # when the last change was seen, the call came back, and nobody has to wait for the call any more
         while True:
             reports = self.ears.wait(ROUND_S) if self.ears else time.sleep(ROUND_S)
             HANDS.sleep(0)      # the person may have pressed the stop key
@@ -248,24 +296,24 @@ class Watch:
                 raise trouble[0]
             new, now = self.look(reports or ()), time.perf_counter()
             back = back or over.is_set() and now
-            self.returned = bool(back)
+            self.returned, free = bool(back), free or back or held and self.opened and now
             if every and back and not new and not last and now - asked > every:
                 new, now = deeper(), time.perf_counter()
-                self.elsewhere, asked = self.elsewhere or new, now
+                self.elsewhere, self.moved, asked = self.elsewhere or new, self.moved or new, now
             if new:
                 self.first, last = self.first or now - start, now
             quiet = not last or now - last >= QUIET_S or now - start - self.first > SETTLE_S
             if done:
-                if back and done() and quiet:
+                if free and done() and quiet:
                     break
-            elif last and quiet and (back or self.opened):
+            elif last and quiet and free:
                 break
             elif self.changed is None and back:
                 HANDS.sleep(max(0.0, BLIND_S - (now - back)))
                 break
-            if back and now > max(start + limit, back + min(limit, AFTER_S)) or now > start + hard:
+            if free and now > max(start + limit, free + min(limit, AFTER_S)) or now > start + hard:
                 if back and deeper and self.changed is False and deeper():
-                    self.elsewhere, self.first = True, now - start
+                    self.elsewhere, self.moved, self.first = True, True, now - start
                 break
         return result[0] if result else None
 

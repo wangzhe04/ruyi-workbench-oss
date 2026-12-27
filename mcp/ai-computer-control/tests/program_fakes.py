@@ -21,13 +21,13 @@ class Control:
     """As the library uiautomation shows one."""
     ClassName, IsOffscreen, BoundingRectangle = "", False, BOX
 
-    def __init__(self, program, kind, name="", ident="", value="", ticked=None, press=None, children=()):
+    def __init__(self, program, kind, name="", ident="", value="", ticked=None, press=None, children=(), painted=False):
         self.program, self.kind, self.ControlTypeName, self.AutomationId = program, kind, kind + "Control", ident
         self.name, self.value, self.ticked, self.press, self.kids = name, value, ticked, press, list(children)
-        self.enabled, self.pressed, self.waits, self.secret, self.chosen = True, 0, [], False, False
+        self.enabled, self.pressed, self.waits, self.secret, self.chosen, self.painted = True, 0, [], False, False, painted
         program.handles += 1
         self.handle = program.handles
-        self.NativeWindowHandle = 0 if program.drawn else self.handle
+        self.NativeWindowHandle = 0 if program.drawn or painted else self.handle
 
     Name = property(lambda self: self.now() and self.name)
     IsEnabled = property(lambda self: self.now() and self.enabled)
@@ -182,7 +182,8 @@ class Program:
         self.catch_up()
         if window != self.window or not self.desk.exists(window):
             return {}
-        return {c.handle: (True, c.enabled, c.name) for c in ([self.root] if self.drawn else self.all())}
+        # The name of a field comes from the label beside it, and Windows itself knows none for it. What is only `painted` is no window for it.
+        return {c.handle: (True, c.enabled, "" if c.kind in ("Edit", "ComboBox") else c.name) for c in ([self.root] if self.drawn else self.all()) if not c.painted}
 
     def tops(self, window, pid):
         self.catch_up()
@@ -192,10 +193,26 @@ class Program:
         self.reports.clear()
         return Ears(self)
 
-    def report(self, event, control):
-        """What Windows tells about a control that is a window. A program that draws itself has nothing to tell."""
+    def report(self, event, control, child=0):
+        """What Windows tells about a control that is a window, or about a part of it. A program that draws itself has nothing to tell."""
         if not self.drawn:
-            self.reports.append((event, control.handle, 0))
+            self.reports.append((event, control.handle, child))
+
+    def clock(self, name="{}", every=0.25, painted=False):
+        """A clock in the window. `painted`: as a part of the status line, which is a window; the program reports for it."""
+        text = lambda n: name.format(f"12:{n // 60:02}:{n % 60:02}")
+        face, count, end = Control(self, "Text", text(0), painted=painted), [0], time.perf_counter() + 20
+
+        def tick():
+            count[0] += 1
+            face.name = text(count[0])
+            if painted:
+                self.report(0x800C, self.status, 3)
+            if time.perf_counter() < end:
+                self.later(every, tick)
+        self.root.kids.append(face)
+        self.later(0.02, tick)
+        return face
 
     # the accessibility interface (IUIAutomation)
     def ElementFromHandleBuildCache(self, handle, request):  # noqa: N802

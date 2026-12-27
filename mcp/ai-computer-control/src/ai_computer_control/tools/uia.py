@@ -294,13 +294,14 @@ def ui_inspect(window_title: str | None = None, max_depth: int = 4, max_nodes: i
 
 def _find_controls(root, name=None, control_type=None, automation_id=None, max_results=20,
                    max_depth=_DEFAULT_DEPTH, max_nodes=_MAX_NODES, visible_only=False,
-                   enabled_only=False) -> dict:
+                   enabled_only=False, before_act=False) -> dict:
     """ONE depth-first walk shared by ui_find and ui_invoke (so invoke never walks twice).
 
     Returns {controls: [live control objects], control_types, nodes_scanned, more, node_cap, depth_cut,
     skipped_offscreen, skipped_disabled, kinds, telling}. `more` = at least one further match exists beyond max_results;
     `node_cap`/`depth_cut` = the walk was cut short by the node/depth limit (results may be incomplete).
-    `kinds` counts the controls by type, `telling` holds those in which a program usually says what it has done.
+    `kinds` counts the controls by type, `telling` holds those in which a program usually says what it has done. `before_act`: with their state,
+    and with what Windows knows about the window (`told`, `frames`): what is different again when the act begins changes by itself.
     Must run inside _run_bounded by the caller (COM calls on an unresponsive window can hang).
     """
     name_l = name.lower() if name else None
@@ -312,6 +313,9 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
           "offscreen": 0, "disabled": 0}
     kinds: dict[str, int] = {}
     telling: list = []
+    told: list = []
+    window = before_act and _read(lambda: root.NativeWindowHandle) or 0
+    frames = changes.WINDOWS.frames(window) if window and changes.WINDOWS else {}
 
     def stop() -> bool:
         return st["more"] or st["node_cap"]
@@ -331,6 +335,7 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
                 # One that is a window for Windows itself need not be asked: utils/changes.py sees what happens to it.
                 if len(telling) < _EYES and tp.removesuffix("Control") in uia_rows.TELLING and inside not in _WORDED and not getattr(ctrl, "NativeWindowHandle", 0):
                     telling.append(ctrl)
+                    told.append(_read(lambda: uia_rows.state(ctrl.Element)) if before_act else None)
             ok = have_selector
             if ok and type_l is not None:
                 ok = type_l in tp.lower()
@@ -368,7 +373,8 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
     walk(root, 0)
     return {"controls": controls, "took": time.perf_counter() - began, "control_types": control_types, "nodes_scanned": st["nodes"],
             "more": st["more"], "node_cap": st["node_cap"], "depth_cut": st["depth_cut"],
-            "skipped_offscreen": st["offscreen"], "skipped_disabled": st["disabled"], "kinds": kinds, "telling": telling}
+            "skipped_offscreen": st["offscreen"], "skipped_disabled": st["disabled"], "kinds": kinds, "telling": telling,
+            "told": told, "frames": frames}
 
 
 def _walk_report(found: dict) -> dict:
@@ -508,6 +514,7 @@ def _write_value(ctrl, text: str) -> str:
         return "value_pattern"
     except Exception:
         pass
+    HANDS.sleep(0)      # the first way can take long before it fails: the person may have pressed the stop key meanwhile
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
     try:
@@ -515,6 +522,7 @@ def _write_value(ctrl, text: str) -> str:
         return "legacy_accessible"
     except Exception:
         pass
+    HANDS.sleep(0)
     # SendKeys fallback: escape braces in the VALUE only, NOT the select-all literal.
     safe = text.replace("{", "{{}").replace("}", "{}}")
     ctrl.SetFocus()
@@ -560,7 +568,13 @@ class Look:
         self.controls = [*([] if self.apart and self.window else [self.control]), *self.found.get("telling", ())]
 
     def eyes(self):
-        return [lambda control=control: uia_rows.state(control.Element) for control in self.controls]
+        def reader(control, before=None):
+            def read():
+                return uia_rows.state(control.Element)
+            read.before = before
+            return read
+        told = self.found.get("told", ())
+        return [*map(reader, self.controls[:len(self.controls) - len(told)]), *map(reader, self.found.get("telling", ()), told)]
 
     def deeper(self) -> bool:
         """In a program that draws its controls itself: are there other controls than before? WPF reports nothing when a line is added to a list."""
@@ -569,15 +583,16 @@ class Look:
         return _find_controls(self.root)["kinds"] != self.found["kinds"]
 
 
-def _act_and_look(act, what: str, look, done=None, limit=None):
+def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
     """Do it once and come back as soon as something has changed (utils/changes.py). The library's own fixed half second is switched off with
-    waitTime=0 at each call. Returns (result, timeout_error_dict|None); what was seen is in look.watch."""
+    waitTime=0 at each call. Returns (result, timeout_error_dict|None); what was seen is in look.watch. The result of a call that a dialog holds
+    is None; `held` False: wait for it all the same."""
     both = [f for f in (done, look.done) if f]
 
     def work():
         look.begin()
-        with changes.Watch(look.window, look.eyes(), look.apart) as look.watch:
-            return look.watch.run(act, both and (lambda: all([f() for f in both])), limit or look.limit, _ACTION_TIMEOUT_S, look.deeper, look.every)
+        with changes.Watch(look.window, look.eyes(), look.apart, look.found.get("frames")) as look.watch:
+            return look.watch.run(act, both and (lambda: all([f() for f in both])), limit or look.limit, _ACTION_TIMEOUT_S, look.deeper, look.every, held)
     # The watch ends by itself; the bound is for a window that does not even answer when it is looked at.
     result = _run_bounded(work, _ACTION_TIMEOUT_S + min(2, _ACTION_TIMEOUT_S))
     watch = look.watch
@@ -588,15 +603,29 @@ def _act_and_look(act, what: str, look, done=None, limit=None):
 
 _NOT_SEEN = (f"No change was seen in the window within {changes.LIMIT_S:g} s. It was done once: the program may need longer, or it had no effect. "
              "Look before you do it again.")
+ONLY_IDLE = (f"Within {changes.LIMIT_S:g} s only something changed that also changes by itself, such as a clock. It was done once: the program may need "
+             "longer, or it had no effect. Look before you do it again.")
+
+
+def _in_words(was, now) -> str:
+    """One control that is different: saved 1 (was: not saved)."""
+    (old, usable), (new, usable_now) = was or ("", True), now or ("", True)
+    old, new = uia_rows.short(old, 40), uia_rows.short(new, 60)
+    if not now or not was:
+        return f"{'new' if now else 'gone'}: {new or old}" if new or old else ""
+    return f"{new or 'nothing'} (was: {old or 'nothing'})" if old != new else f"{new}: {'can' if usable_now else 'cannot'} be used now" if usable != usable_now and new else ""
 
 
 def _told(watch) -> dict:
     """What the answer of an act says about its effect. Nothing when there was nothing to look at."""
     if watch is None or watch.changed is None:
         return {}
-    out = {"changed": watch.changed}
+    out, rows = {"changed": watch.changed}, [] if watch.closed else watch.different
+    rows = [words for words in (_in_words(was, now) for idle, was, now in rows if idle != watch.changed) if words]
+    if rows:
+        out["what"] = rows[:3] + ([f"and {len(rows) - 3} more"] if len(rows) > 3 else [])
     if not watch.changed:
-        out["advice"] = _NOT_SEEN
+        out["advice"] = ONLY_IDLE if rows else _NOT_SEEN
     if watch.opened:
         out["opened"] = [front.names(handle) for handle in watch.opened[:3]]
     if watch.closed:
@@ -608,8 +637,11 @@ def _click_center(rect, arrangement, window=0):
     """A click with the mouse on the middle of a control that cannot be invoked. Not through another window that lies over it."""
     from ai_computer_control.utils import pointer
     x, y = (rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2
+    if window and not front.WINDOWS.enabled(window):
+        return {"ok": False, "error": "a dialog holds this window: it would not take the click; nothing was clicked"}
     there = front.WINDOWS.under(x, y) if window else 0
-    if there and front.WINDOWS.root(there) != front.WINDOWS.root(window):
+    # A list that has dropped down belongs to the window; a dialog of the same program would get the click like any other window.
+    if there and there != window and (front.WINDOWS.root(there) != front.WINDOWS.root(window) or front.framed(there)):
         return {"ok": False, "error": "another window lies over this control and would get the click; nothing was clicked", "in_front": front.names(there),
                 "hint": f"focus_window(handle={window}) brings its window to the front; then do it again"}
     return pointer.click(x, y, arrangement=arrangement)
@@ -636,7 +668,11 @@ def _switch(act: str, pattern, how, state, wanted, info: dict, look) -> dict:
     """toggle, expand and select: what they change is read from the control itself."""
     before = _read(lambda: state(pattern))
     done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
-    _, tmo = _act_and_look(lambda: how(pattern), f"{act.capitalize()}()", look, done)
+    try:
+        _, tmo = _act_and_look(lambda: how(pattern), f"{act.capitalize()}()", look, done)
+    except Exception as e:  # noqa: BLE001
+        now = _read(lambda: state(pattern))
+        return {**_broken_off(e, info), **({"state": now} if now else {})}
     if tmo:
         return {**tmo, "control": info}
     out = {"success": True, "action": act, "control": info, **_told(look.watch)}
@@ -648,6 +684,15 @@ def _switch(act: str, pattern, how, state, wanted, info: dict, look) -> dict:
         elif not out["changed"]:
             out.setdefault("advice", _NOT_SEEN)
     return out
+
+
+def _broken_off(e, info: dict) -> dict:
+    """The control answered with an error to what was done to it. That is no proof that nothing happened: a program's own code can do its work and
+    fail afterwards. So nothing is done a second time in another way, and nobody is advised to."""
+    if getattr(e, "hresult", None) == _OFF:
+        return {"error": "the control cannot be used now: it is switched off, or a dialog holds its window. Nothing was done.", "control": info}
+    return {"error": f"the control broke off the press ({type(e).__name__}: {e}). It may have arrived all the same: look before you press it again.",
+            "control": info}
 
 
 def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
@@ -664,12 +709,9 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
                 raise NotImplementedError
             _, tmo = _act_and_look(lambda: pattern.Invoke(waitTime=0), "Invoke()", look)
         except Exception as e:  # noqa: BLE001
-            if pattern is None or getattr(e, "hresult", None) in _CANNOT:
+            if pattern is None or getattr(e, "hresult", None) == _CANNOT:
                 return _click(act, ctrl, info, look)
-            if getattr(e, "hresult", None) == _OFF:
-                return {"error": "the control cannot be used now: it is switched off, or a dialog holds its window. Nothing was done.", "control": info}
-            return {"error": f"the control broke off the press ({type(e).__name__}: {e}). It may have arrived all the same: look before you press it again.",
-                    "control": info}
+            return _broken_off(e, info)
         if tmo:
             # Deliberately NOT falling back to a click here: the invoke may have gone through.
             return {**tmo, "control": info}
@@ -693,8 +735,9 @@ def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
     return {"error": f"unknown action: {act}", "target": info}
 
 
-# What a control answers that has not been pressed because it does not know how: E_NOTIMPL, not supported, not possible for it.
-_CANNOT = frozenset({-2147467263, -2147220988, -2146233079})
+# The accessibility interface itself says that the control does not know how: then it has not been pressed. E_NOTIMPL and "invalid operation" say
+# nothing of the kind: they are what .NET makes of NotImplementedException and InvalidOperationException in the program's own code.
+_CANNOT = -2147220988       # not supported
 _OFF = -2147220992          # element not enabled
 
 
@@ -714,9 +757,12 @@ def _click(act: str, ctrl, info: dict, look) -> dict:
     if empty:
         return {"error": "control has empty/offscreen BoundingRectangle; not clicked",
                 "control": info}
-    sent, tmo = _act_and_look(lambda: _click_center(r, here.number, look.window), "Click()", look)
-    if tmo:
-        return {**tmo, "control": info}
+    try:
+        sent, tmo = _act_and_look(lambda: _click_center(r, here.number, look.window), "Click()", look, held=False)
+    except Exception as e:  # noqa: BLE001
+        return _broken_off(e, info)
+    if tmo or not sent:
+        return {**(tmo or {"error": _timeout_note("Click()")}), "control": info}
     if not sent["ok"]:
         return {**sent, "control": info}
     return {"success": True, "action": act, "control": info, **({"monitor": sent["monitor"]} if "monitor" in sent else {}),
@@ -751,7 +797,7 @@ def _fill(ctrl, text: str, info: dict, look) -> dict:
     for key in ("note", "read_back_via"):
         if conf.get(key):
             out[key] = conf[key]
-    return out
+    return {**out, **{key: what for key, what in _told(look.watch).items() if key in ("opened", "closed")}}      # it may have asked back
 
 
 @mcp.tool(audit=True)
@@ -760,8 +806,8 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
               nth: int = 0) -> dict:
     """Act on a control matching the given selectors (the first ACTIONABLE match unless `nth` is given).
 
-    Enabled, on-screen matches are preferred. With several matches the answer lists them ('candidates'): choose
-    with `nth` or tighter selectors.
+    Enabled, on-screen matches are preferred. Several matches are listed ('candidates'): choose with `nth` or
+    tighter selectors.
 
     Args:
         action: invoke | click | set_value | focus | toggle | expand.
@@ -769,9 +815,9 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         text: value for action="set_value".
         nth: 0-based index into the ordered matches (actionable first).
 
-    Returns dict with 'success' and the acted-on control, or an error (with its center for a pixel fallback), as soon as
-    something changed in the window. 'changed' false (nothing seen within 1.5 s), or an error that says it may already
-    have been delivered: look before you repeat it. set_value adds 'confirmed' (null = no readable value).
+    Returns 'success' and the control, or an error (with its center for a pixel fallback), as soon as something
+    changed in the window ('what'). 'changed' false (nothing seen within 1.5 s), or an error that says it may already
+    have arrived: look before you repeat it. set_value adds 'confirmed' (null = no readable value).
     """
     if not _AVAILABLE:
         return _unavailable()
@@ -783,7 +829,7 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         return {"error": "window not found", "searched": window_title,
                 "hint": "use wait_for_window(title) if the app was just launched"}
     found, err = _locate(root, name=name, control_type=control_type,
-                         automation_id=automation_id, max_results=_CANDIDATE_CAP)  # the ONLY tree walk
+                         automation_id=automation_id, max_results=_CANDIDATE_CAP, before_act=True)  # the ONLY tree walk
     if err:
         return err
     report = _walk_report(found)

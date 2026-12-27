@@ -35,6 +35,10 @@ _FAILURES = []
 _WPF = """
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 Add-Type 'using System; using System.Runtime.InteropServices; public static class N { [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int g, uint f); }'
+Add-Type -ReferencedAssemblies PresentationFramework, PresentationCore, WindowsBase, System.Xaml 'using System; using System.Windows; using System.Windows.Controls; using System.Windows.Controls.Primitives; using System.Windows.Documents;
+public static class H { public static int Count; public static TextBlock Status;
+  static RoutedEventHandler Work(Exception e) { return (s, a) => { Status.Text = "done " + ++Count; throw e; }; }
+  public static void On(Hyperlink one, Hyperlink two, ToggleButton box) { one.Click += Work(new InvalidOperationException()); two.Click += Work(new NotImplementedException()); box.Checked += Work(new InvalidOperationException()); } }'
 $w = New-Object Windows.Window; $w.Title = 'TITLE'; $w.Width = 900; $w.Height = 400; $w.ShowActivated = $false; $w.ShowInTaskbar = $false
 $panel = New-Object Windows.Controls.WrapPanel
 $name = New-Object Windows.Controls.TextBox; $name.Width = 180; [Windows.Automation.AutomationProperties]::SetName($name, 'Name'); [void]$panel.Children.Add($name)
@@ -43,6 +47,9 @@ $script:t = New-Object Windows.Threading.DispatcherTimer; $t.Interval = [TimeSpa
 $save = New-Object Windows.Controls.Button; $save.Content = 'Save'; $save.Add_Click({ $script:t.Start() }); [void]$panel.Children.Add($save)
 $add = New-Object Windows.Controls.Button; $add.Content = 'Add'; $add.Add_Click({ $b = New-Object Windows.Controls.Button; $b.Content = 'Fresh'; [void]$panel.Children.Add($b) }); [void]$panel.Children.Add($add)
 [void]$panel.Children.Add($status)
+$links = foreach ($words in 'Send now', 'Order now') { $t0 = New-Object Windows.Controls.TextBlock; $l = New-Object Windows.Documents.Hyperlink; $l.Inlines.Add($words); $t0.Inlines.Add($l); [void]$panel.Children.Add($t0); $l }
+$box = New-Object Windows.Controls.CheckBox; $box.Content = 'Agree'; [void]$panel.Children.Add($box); [H]::Status = New-Object Windows.Controls.TextBlock; [H]::Status.Text = 'done 0'; [void]$panel.Children.Add([H]::Status)
+[H]::On($links[0], $links[1], $box)
 foreach ($i in 1..60) { $b = New-Object Windows.Controls.Button; $b.Content = "Item $i"; $b.Width = 100; [void]$panel.Children.Add($b) }
 $w.Content = $panel
 $w.Add_SourceInitialized({ $h = (New-Object Windows.Interop.WindowInteropHelper $w).Handle; [void][N]::SetWindowLong($h, -20, ([N]::GetWindowLong($h, -20) -bor 0x08000000))
@@ -145,6 +152,23 @@ def test_drawn():
         check(out["ok"] and out.get("changed") is True, "ui_invoke sees it as well")
 
 
+def test_failing():
+    print("a program (WPF) whose own code does its work and fails afterwards")
+    from ai_computer_control.utils import pointer
+    clicks, click, under = [], pointer.click, front.WINDOWS.under
+    with Window(wpf=True) as w:
+        pointer.click, front.WINDOWS.under = lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1], lambda x, y: w.handle      # a click would be noted, not sent
+        try:
+            done = lambda: [m["name"] for m in uia.ui_find(name="done ", window_title=w.title)["matches"]]
+            for number, (tool, name) in enumerate((("ui_invoke", "Send now"), ("ui_step", "Order now")), 1):
+                out = step(w, name, control_type="Hyperlink") if tool == "ui_step" else uia.ui_invoke("invoke", name=name, control_type="Hyperlink", window_title=w.title)
+                check(out["ok"] is False and "look before" in out["error"] and "mouse_click" not in str(out) and not clicks and done() == [f"done {number}"], f"{tool}: done once, no click after it {done()} {out['error'][:80]}")
+            out = uia.ui_invoke("toggle", name="Agree", control_type="CheckBox", window_title=w.title)
+            check(out["ok"] is False and out.get("state") == "on" and "mouse_click" not in str(out) and not clicks and done() == ["done 3"], f"a box: it is ticked, and that is said {out.get('state')} {done()}")
+        finally:
+            pointer.click, front.WINDOWS.under = click, under
+
+
 def test_slow():
     print("programs that answer after 0.8 seconds")
     for wpf in (False, True):
@@ -156,7 +180,7 @@ def test_slow():
 
 
 if __name__ == "__main__":
-    tests = {test.__name__: test for test in (test_plain, test_drawn, test_slow)}
+    tests = {test.__name__: test for test in (test_plain, test_drawn, test_failing, test_slow)}
     for name in sys.argv[1:] or tests:
         tests[name]()
     print("\nOK" if not _FAILURES else f"\nFAILED: {len(_FAILURES)} assertion(s)\n" + "\n".join("  - " + m for m in _FAILURES))
