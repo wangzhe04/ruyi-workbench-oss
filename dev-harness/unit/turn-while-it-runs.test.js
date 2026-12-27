@@ -12,7 +12,7 @@ let two, t, tCount, provider = true;
 const actions = message => { const bar = document.createElement('div'); bar.className = 'msg-actions'; bar.dataset.turn = String(message.turnSeq ?? 'none'); return bar; };
 before(async () => {
   two = await openTwoDrawings({ openThreadBatch: tell('openThreadBatch'), renderMarkdown: text => { told.parsed?.push(text); return String(text); }, given: { msgActions: actions }, isProviderMode: () => provider,
-    ...Object.fromEntries(['renderContextMeter', 'maybeScrollToBottom', 'scrollMessagesToBottom', 'showAskUserModal', 'refreshToolPane', 'renderStepBar', 'wbNativeClaudeOnSubagent', 'setComposerHint'].map(name => [name, tell(name)])),
+    ...Object.fromEntries(['showBackgroundShell', 'renderContextMeter', 'maybeScrollToBottom', 'scrollMessagesToBottom', 'showAskUserModal', 'refreshToolPane', 'renderStepBar', 'wbNativeClaudeOnSubagent', 'setComposerHint'].map(name => [name, tell(name)])),
     restoreMemoryProposalCard: tell('restoreMemoryProposalCard', Promise.resolve()),
     errorCard: (...args) => { tell('errorCard')(...args); return document.createElement('aside'); } });
   t = two.t; ({ tCount } = await two.page.load('i18n.js'));
@@ -446,4 +446,25 @@ test('at the end the rows get what belongs to the thread, whoever answered and h
     if (options.end) assert.deepEqual(told.renderStepBar, [[todos], [todos]], 'the steps are drawn again when the turn is over: nobody works on them any more');
   }
   provider = true;
+});
+
+test('a shell wait can time out while the command keeps running', async () => {
+  const run = await two.begin(uses('wait', 'wait', { name: 'shell_poll', input: { shellId: 'a' } }));
+  await run.hear({ type: 'tool_progress', id: 'wait', state: 'budget_hard', deadlineMs: 5000 });
+  assert.equal(one(run, '.tc-status').textContent, t('turnActivity.tool.waitEnded'));
+  await run.hear(gets('wait', { running: true }));
+  assert.equal(one(run, '.tc-status').textContent, t('turnActivity.tool.stillRunning'));
+  assert.deepEqual(told.showBackgroundShell, [['sess_runs', 'a']]);
+  await run.end();
+});
+
+test('W12 the live and stored turn both show the estimate even without an answer', async () => {
+  const budgetGuard = { state: 'tripped', spent: 0, reserveEstimate: 1100, budget: 1000 };
+  const run = await two.begin({ type: 'budget_guard', ...budgetGuard });
+  const note = t('turnActivity.notice.budgetTripped', { p1: 0, p2: 1000, p3: 1100 });
+  assert.ok(run.row.textContent.includes(note), run.row.textContent);
+  await run.end();
+  const stored = two.rowOf({ role: 'assistant', content: '', budgetGuard });
+  assert.ok(stored.textContent.includes(note));
+  assert.ok(!stored.textContent.includes(t('chat.noTextOutput')));
 });

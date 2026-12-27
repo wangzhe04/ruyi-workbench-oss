@@ -786,6 +786,7 @@
         "sweepStaleSessionMcpConfigs",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
+        "syncClaudeCliSettingsNow",
         "syncMcpServersToClaude",
         "syncMcpServersToClaudeNow",
         "tokenMatches",
@@ -4427,6 +4428,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "InternalMcpHooks",
           "kinds": [
             "read"
           ]
@@ -13087,6 +13095,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "bridgedToolFunctionName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "clearPendingPlans",
           "kinds": [
             "call"
           ]
@@ -39846,7 +39861,21 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
           "kinds": [
             "call"
           ]
@@ -40879,6 +40908,7 @@
         "schedulerFireJournal",
         "schedulerFireOnce",
         "schedulerFirePreflight",
+        "schedulerFireReminder",
         "schedulerFireRowValid",
         "schedulerFiresChain",
         "schedulerFiresPath",

@@ -441,9 +441,9 @@ try {
     return snapshot.confirmHidden === false ? snapshot : null;
   })()`);
   ok(Boolean(confirming), 'D1 切「全自动」先出二次确认，不直接落盘');
-  ok(confirming && confirming.confirmLines.length === 5
-    && confirming.confirmLines[0] === zh['stewardShell.permission.confirm1']
-    && confirming.confirmLines[4] === zh['stewardShell.permission.confirm5'],
+  const autoLines = [1, 2, 3, 4, 5].map(n => zh[`stewardShell.permission.confirm${n}`]);
+  if (confirming?.confirmLines[3] === zh['look.rights.everywhere.self']) autoLines.splice(3, 0, zh['look.rights.everywhere.self']);
+  ok(confirming && JSON.stringify(confirming.confirmLines) === JSON.stringify(autoLines),
     `D2 确认弹窗逐条写明 §8.6 的五件事（与线程 chip 同一份文案；实测 ${confirming && confirming.confirmLines.length} 条）`);
   await cdp.evaluate(`(document.getElementById('cfgStewardPermissionCancel').click(), true)`);
   await sleep(300);

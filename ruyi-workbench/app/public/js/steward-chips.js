@@ -43,7 +43,6 @@ import { chatProviders, announceConfigChanged, elementById } from './util.js';  
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { agentCliMeta, agentCliRetired, agentCliShown, agentCliState, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, threadRouteOf, unroutedRoute } from './model-choice.js';
-import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
@@ -197,7 +196,7 @@ export const answers = (session, config) => config?.stewardEnabledV1 === true &&
 // Keep the exception in both layouts when existing threads use Claude Code.
 export function questionSays(spec, mode, config, state) {
   const keys = confirmSays(spec, answers(null, config));
-  const other = (isNextLook() || hasCliThread(state)) && otherKindSays(mode, config, state);
+  const other = otherKindSays(mode, config, state);
   return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys;
 }
 // "Do not ask again" in any thread, for one kind of tool: such a call is not asked about (09). It holds for a service of one's own; Claude Code asks all the same (13ae). route: of the thread; without one, of any.
@@ -210,11 +209,10 @@ function learnDefault(state, patch, error) {
   state.config.permissionMode = now; rerenderAllQuickSwitchChips(); announceConfigChanged('push');
 }
 
-// New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
-// and the name, the line below it and the question say so. The page of today, everybody without a route and a thread of a retired program, which
-// nobody answers until a model is chosen, get the texts of today.
+// At this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
+// and the name, the line below it and the question say so. Without a route only the general level is known.
 export const activeCliRoute = route => route?.engine === 'agent' && !agentCliRetired(route.agentCliType);
-export const judgesItself = (mode, route) => mode === 'auto' && activeCliRoute(route) && isNextLook();
+export const judgesItself = (mode, route) => mode === 'auto' && activeCliRoute(route);
 export function permissionLabelKey(mode, route = null) {
   if (judgesItself(mode, route)) return 'look.rights.auto.self';
   return STEWARD_PERMISSION_MODES.includes(mode) ? `stewardShell.permission.${mode}.label` : '';

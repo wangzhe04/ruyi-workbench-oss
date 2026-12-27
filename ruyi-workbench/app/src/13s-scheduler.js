@@ -1009,6 +1009,22 @@ async function schedulerRunLook(task, live, fireBase) {
   return { outcome, error, costTokens, refundDailyCounts: outcome === 'skipped' };   // 没跑的不占今天的次数
 }
 
+// reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
+async function schedulerFireReminder(task, fireBase, { schedMode, occKey, dueAt, startedMs }) {
+  await schedulerTaskAdmission(async () => {
+    await schedulerFirePreflight();
+    await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
+    schedulerEmitChanged(task.id, 'dispatched', '');
+    schedulerMaybeCrash('after-dispatch');
+    schedulerMaybeCrash('mid-run');
+    await schedulerNotify('onReminderDue', {
+      taskId: task.id, title: task.title, text: task.payload.text,
+      occurrenceKey: occKey, dueAt, firedAt: new Date(startedMs).toISOString(), mode: schedMode,
+      ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
+    });
+  });
+}
+
 // receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
 // (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
 async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
@@ -1089,18 +1105,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
 
     if (task.payload.kind === 'reminder') {
       // reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
-      await schedulerTaskAdmission(async () => {
-        await schedulerFirePreflight();
-        await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
-        schedulerEmitChanged(task.id, 'dispatched', '');
-        schedulerMaybeCrash('after-dispatch');
-        schedulerMaybeCrash('mid-run');
-        await schedulerNotify('onReminderDue', {
-          taskId: task.id, title: task.title, text: task.payload.text,
-          occurrenceKey: occKey, dueAt, firedAt: new Date(startedMs).toISOString(), mode: schedMode,
-          ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
-        });
-      });
+      await schedulerFireReminder(task, fireBase, { schedMode, occKey, dueAt, startedMs });
     } else if (task.target.steward === true) {
       ({ outcome, error, costTokens, refundDailyCounts } = await schedulerRunLook(task, schedTask, fireBase));
     } else {

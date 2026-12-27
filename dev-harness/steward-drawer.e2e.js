@@ -837,7 +837,7 @@ try {
   })()`);
   ok(Boolean(confirming), 'D1 切「全自动」先出二次确认，不直接 PATCH');
   ok(confirming && confirming.confirmLines.length === 5, `D1b 确认里逐条写明 §8.6 那五件事（实测 ${confirming && confirming.confirmLines.length} 条）`);
-  ok(confirming && confirming.confirmLines.join('') .includes('永久豁免'), 'D1c 其中一条写明「永久豁免仍不做」');
+  ok(confirming && confirming.confirmLines[2] === zh['stewardShell.permission.confirm3'] && confirming.confirmLines[2].includes('要你确认'), 'D1c 写明须本人确认与管家可代批的范围');
   await cdp.evaluate(`document.querySelector('#stewardDrawerChips [data-confirm="cancel"]').click(), true`);
   await sleep(300);
   const afterCancel = await request(appPort, 'GET', `/api/sessions/${idA}`, null, token);

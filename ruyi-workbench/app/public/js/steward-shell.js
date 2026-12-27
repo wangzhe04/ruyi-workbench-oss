@@ -86,7 +86,7 @@ export function createStewardShellDomain({
   // 117c 起的管家对话（取数、切壳后关设置、消息时间戳）直接接在这三个上，不必再动组合根。
   api = async () => null,
   state = null,
-  t = key => key,
+  t = key => key, tCount,
   applyShellMode = null,
   closeSettings = () => {},
   now = () => new Date(),
@@ -449,7 +449,7 @@ export function createStewardShellDomain({
   // 计时器分工(与 C2a「本文件恰好一处 setInterval」互不干扰)：撤回倒计时住 steward-conversation.js，
   const presenceApi = Object.freeze({ derive: derivePresence, set: setPresenceInputs, current: () => presenceState });
   const conversation = createStewardConversation({
-    api, state, t, presence: presenceApi, isStewardMode,
+    api, state, t, tCount, presence: presenceApi, isStewardMode,
     // 117e：头像菜单的「设置／记忆／行动流水」三项（117c 那里只有「细节」）。菜单只负责调用，
     // 页签切换、滚动与取数全在 steward-settings.js 里。
     openStewardPanel: (section, providerId) => settings.openPanel(section, providerId),
@@ -480,7 +480,7 @@ export function createStewardShellDomain({
   // syncStewardShellAvailability（fail-closed 回退那一支也在它里面），设置域只负责在写完配置之后
   // 踢它一脚 —— 不给它第二份「能不能进管家壳」的判据。
   const settings = createStewardSettingsDomain({
-    api, state, t, saveConfigPartial, openSettingsTab, presence: presenceApi,
+    api, state, t, saveConfigPartial, openSettingsTab, presence: presenceApi, tCount,
     syncShellAvailability: () => syncStewardShellAvailability(),
   });
   // 123-M2（37 号文 §3.6）：定时任务展开的最近几次里，点产出线程在【如意内】打开它（不给路径）。
