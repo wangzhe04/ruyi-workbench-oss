@@ -2136,7 +2136,7 @@ const FILE_TOOL_HANDLERS = {
         } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
         const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         // A receipt lets the result be compared, chosen and laid on a timeline. It never decides whether the file was made.
-        const rlink = await RuyiHyperLink.generated(dest, ctx, config);
+        const rlink = await RuyiHyperLink.generated(dest, ctx, config, args);
         return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(rlink ? { rlink } : {}), ...(warn ? { checkpointWarn: warn } : {}) };
       });
     };
