@@ -24,3 +24,11 @@ test('93: "resume" on a crew that was cut off while it wrote: the press of the p
   const alone = await resume({ trigger: 'user' }); assert.equal(alone.error, 'propose_required', 'the model may only propose it'); assert.equal(alone.reason, 'resume_tier'); assert.equal(sent.length, 0);
   const byHand = await resume(pressed); assert.equal(byHand.ok, true, JSON.stringify(byHand)); assert.equal(sent.length, 1);
 });
+
+test('86: the small card has answers to press only where one press is the whole answer', () => {
+  const options = n => Array.from({ length: n }, (_, i) => ({ id: 'o' + i, label: 'folder ' + i }));
+  const card = question => app.stewardNormalizePendingIntervention('sess_0123456789abcdef', '', { id: 'q1', type: 'question', status: 'pending', questions: [{ id: 'a', question: 'Which folders shall I keep?', ...question }] }).payload;
+  assert.equal(card({ answerMode: 'single', options: options(4) }).options.length, 4);
+  assert.equal(card({ answerMode: 'multiple', multiSelect: true, options: options(3) }).options, undefined, 'several answers allowed: only "take a look"');
+  const many = card({ answerMode: 'single', options: options(5) }); assert.equal(many.options, undefined, 'the card has room for four and would hide the fifth'); assert.match(many.ask, /Which folders/);
+});

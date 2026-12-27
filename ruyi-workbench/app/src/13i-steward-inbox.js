@@ -350,10 +350,10 @@ function stewardNormalizePendingIntervention(sessionId, missionId, iv) {
   if (type === 'question' && Array.isArray(v.questions) && v.questions.length === 1 && !v.questions[0]?.from) {   // from:只有写明交给谁的那扇窗口能答(04),快答按钮按下去只会被退回
     const q0 = v.questions[0] && typeof v.questions[0] === 'object' ? v.questions[0] : null;
     const opts = q0 && Array.isArray(q0.options) ? q0.options : [];
-    if (q0 && opts.length) {
-      payload.ask = stewardClipSummary(String(q0.question || v.questionSummary || ''));
+    if (q0 && opts.length) payload.ask = stewardClipSummary(String(q0.question || v.questionSummary || ''));
+    if (q0 && opts.length && opts.length <= 4 && q0.multiSelect !== true && q0.answerMode !== 'multiple') {   // 按一下就是全部的回答:可以选几个的、卡上放不下的,只给「去看」
       payload.answerQuestionId = String(q0.id || '');
-      payload.options = opts.slice(0, 6).map(o => ({
+      payload.options = opts.map(o => ({
         id: String((o && o.id) || ''),
         label: stewardClipSummary(String((o && o.label) || '')),
       })).filter(o => o.id && o.label);
