@@ -2766,51 +2766,12 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
 function agentRunDir(sessionId) { return path.join(paths.agentRuns, safeSessionId(sessionId)); }
 function agentRunFile(sessionId, runId) { return path.join(agentRunDir(sessionId), `${safeSessionId(runId)}.json`); }
 // Snapshot identity is anchored to the containing session and filename, never to untrusted JSON.
-// A per-operation owned lease binds digest-cache authentication to the credentials used by its read.
-async function agentRunSnapshotCredential() {
-  const credential = await WorkDataStore.acquireSnapshot();
-  try {
-    const stamp = String(credential.instanceId) + ':' + crypto.createHash('sha256').update(credential.key).digest('hex');
-    return { ...credential, stamp };
-  } catch (error) { await credential.release(); throw error; }
+function agentRunSnapshotStore(sessionId, runId) {
+  return WorkDataStore.createText({ file: () => agentRunFile(sessionId, runId), passReadError: true, writeJson: atomicWriteJson });
 }
-async function agentRunSnapshotStamp() {
-  const credential = await agentRunSnapshotCredential();
-  try { return credential.stamp; }
-  finally { await credential.release(); }
-}
-function agentRunSnapshotStore(sessionId, runId, metadata = {}) {
-  const sid = safeSessionId(sessionId), rid = safeSessionId(runId);
-  const operate = async (method, input) => {
-    let credential;
-    const resolveCredential = () => credential || (credential = agentRunSnapshotCredential().then(value => {
-      metadata.authStamp = value.stamp;
-      return value;
-    }));
-    const store = WorkDataStore.createText({
-      file: () => agentRunFile(sid, rid), purpose: 'task', schema: 1,
-      scopeId: sid, recordId: 'agent-run:' + rid,
-      chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-      keys: { snapshot: async () => {
-        const value = await resolveCredential();
-        return { key: value.key, instanceId: value.instanceId, release: () => {} }; // borrowed from this outer operation
-      }, unlock: async () => (await resolveCredential()).key, instance: async () => (await resolveCredential()).instanceId },
-      enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-      writeJson: atomicWriteJson,
-      validateSealedText: snapshotText => {
-        const run = safeJsonParse(snapshotText, null);
-        return !!run && typeof run === 'object' && !Array.isArray(run)
-          && run.id === rid && run.sessionId === sid && Array.isArray(run.nodes);
-      },
-    });
-    try { return await store[method](input); }
-    finally { if (credential) await credential.then(value => value.release(), () => {}); }
-  };
-  return Object.freeze({ read: () => operate('read'), write: snapshotText => operate('write', snapshotText), filePath: () => agentRunFile(sid, rid) });
-}
-async function readAgentRunSnapshot(sessionId, runId, metadata = {}) {
-  const run = safeJsonParse(await agentRunSnapshotStore(sessionId, runId, metadata).read(), null);
-  if (metadata.strict && (!run || run.id !== runId || run.sessionId !== sessionId || !Array.isArray(run.nodes))) {
+async function readAgentRunSnapshot(sessionId, runId, { strict } = {}) {
+  const run = safeJsonParse(await agentRunSnapshotStore(sessionId, runId).read(), null);
+  if (strict && (!run || run.id !== runId || run.sessionId !== sessionId || !Array.isArray(run.nodes))) {
     throw Object.assign(new Error('agent run snapshot unavailable'), { code: 'agent_run.snapshot_invalid' });
   }
   return run;

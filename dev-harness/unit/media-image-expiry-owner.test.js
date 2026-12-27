@@ -14,7 +14,7 @@ const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const pause = () => new Promise(resolve => setImmediate(resolve));
 async function settled(predicate) { for (let index = 0; index < 200; index++) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 5)); } assert.fail('cleanup did not settle'); }
 
-async function fixture(t, { encrypted = false, removeFails = false } = {}) {
+async function fixture(t, { removeFails = false } = {}) {
   const temp = await fsp.realpath(os.tmpdir()), root = await fsp.mkdtemp(path.join(temp, 'ruyi-media-expiry-owner-'));
   const derived = path.join(root, 'derived'); await fsp.mkdir(derived);
   let time = Date.now(), serial = 0, sourceSerial = 0, allowed = true, failUnlink = removeFails;
@@ -49,8 +49,7 @@ async function fixture(t, { encrypted = false, removeFails = false } = {}) {
   const service = api.MediaImageService.create({ now: () => time, context: () => ({ scopeId: sessionId }),
     async expireCleanup(work) { try { return await expireCleanup(work); } catch (error) { expiryErrors.push(error); throw error; } },
     storeFor: async ({ authority }) => {
-      const store = api.MediaDerivedStore.create({ root: derived, scopeId, authority, now: () => time, enabled: async () => encrypted,
-        keys: { snapshot: async () => ({ key: Buffer.alloc(32, 3), instanceId: 'media-expiry-unit', release() {} }) }, writeJson: shared.atomicWriteJson });
+      const store = api.MediaDerivedStore.create({ root: derived, scopeId, authority, now: () => time, writeJson: shared.atomicWriteJson });
       return { put: store.put, read: store.read, async remove(id) {
         try { return await maintenance.run('media-image', () => store.remove(id)); }
         catch (error) { cleanupErrors.push(error); throw error; }
@@ -81,8 +80,8 @@ async function fixture(t, { encrypted = false, removeFails = false } = {}) {
     } };
 }
 
-for (const encrypted of [false, true]) test(`detached expiry owns real ${encrypted ? 'encrypted' : 'plain'} store deletion through source close`, async t => {
-  const f = await fixture(t, { encrypted }), owned = await f.lease({ holdClose: true }), issued = await f.prepare(owned); owned.holdClose();
+test('detached expiry owns real store deletion through source close', async t => {
+  const f = await fixture(t), owned = await f.lease({ holdClose: true }), issued = await f.prepare(owned); owned.holdClose();
   assert.equal((await f.files()).length, 1); assert.equal(f.maintenance.status().admitted, 0);
   await f.expire(); await owned.entered;
   try {
