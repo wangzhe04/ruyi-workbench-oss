@@ -120232,6 +120232,14 @@ function stewardTextGroundedInQuote(text, quote) {
 }
 
 // 15) steward_memory_write
+// 生效条满了没有。满了而里面有过期的,先丢掉过期最久的那一条:修前过期的也算数,用上几个月就再也记不进新的。
+function stewardMemoryFull(store) {
+  const active = store.entries.filter(e => e.state === 'active');
+  if (active.length < STEWARD_MEMORY_LIMITS.maxEntries) return false;
+  const [oldest] = active.filter(e => memoryIsExpired(e)).sort((a, b) => Date.parse(a.expiresAt) - Date.parse(b.expiresAt));
+  if (oldest) store.entries.splice(store.entries.indexOf(oldest), 1);
+  return !oldest;
+}
 async function stewardImplMemoryWrite(args, ctx, config) {
   if (args.basis != null && !['user', 'activity'].includes(args.basis)) return stewardFail('invalid_request', 'basis must be user or activity');
   const activity = args.basis === 'activity';
@@ -120308,7 +120316,7 @@ async function stewardImplMemoryWrite(args, ctx, config) {
     // 128h-J12:复活会让生效条数 +1,所以它和「新写一条」一样要过容量闸(合并不加条数,不过)。
     // 漏这一条的话,库满之后复活就成了绕过上限的后门。
     // 2026-10 起这一支真的够得到:读库改成生效条与被否决条各自封顶(13j),200 条生效之外的否决条不再挤掉生效条。
-    if (revive && store.entries.filter(e => e.state === 'active').length >= STEWARD_MEMORY_LIMITS.maxEntries) {
+    if (revive && stewardMemoryFull(store)) {
       return { persist: false, result: stewardFail('capacity_exceeded', `steward memory is full (${STEWARD_MEMORY_LIMITS.maxEntries} active entries); veto something before writing more`) };
     }
     const at = nowIso();
@@ -120352,8 +120360,7 @@ async function stewardImplMemoryWrite(args, ctx, config) {
       stewardAppendDecision({ tool: 'steward_memory_write', pressed: ctx?.userPressed, args: { kind, chars: text.length, merged: true, ...(revived ? { supersedesVetoed: existing.id } : {}) }, targetSessionId: String(sourceRef.sessionId || ''), permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [existing.id] } });
       return { persist: true, result: { ok: true, id: existing.id, merged: true, ...(revived ? { revived: true } : {}), undoRef } };
     }
-    const activeCount = store.entries.filter(e => e.state === 'active').length;
-    if (activeCount >= STEWARD_MEMORY_LIMITS.maxEntries) {
+    if (stewardMemoryFull(store)) {
       return { persist: false, result: stewardFail('capacity_exceeded', `steward memory is full (${STEWARD_MEMORY_LIMITS.maxEntries} active entries); veto something before writing more`) };
     }
     const entry = {

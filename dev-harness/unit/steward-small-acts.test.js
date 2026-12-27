@@ -43,3 +43,15 @@ test('147: two helps that worked do not use up the help for the third time', asy
   await app.updateSessionMeta(session.id, { stewardLastTurn: { seq: 0, ok: true, aborted: false, errorClass: '', at: new Date(ago(100)).toISOString() } });
   const third = await gate(); assert.equal(third.allowed, true, JSON.stringify(third)); assert.equal(entry.attempts, 0);
 });
+
+test('149: notes that have expired make room for a new one, the oldest first; without any the memory is full', async () => {
+  const file = path.join(root, 'steward', 'memory-v1.json'), config = await app.readConfig(), max = app.STEWARD_MEMORY_LIMITS.maxEntries, say = '周报都用三列的表格来写';
+  const session = await app.createSession({ title: 'talk', cwd: one }); session.messages.push({ role: 'user', content: say, turnSeq: 1 }); session.turnSeq = 1; await app.saveSession(session);
+  const note = (i, more) => ({ id: 'smem_' + String(i).padStart(4, '0'), kind: 'preference', text: 'note number ' + i, confidence: 0.6, state: 'active', sourceSessionId: session.id, sourceSeq: 1, sourceQuote: 'x', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', ...more });
+  const fill = expired => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ schema: 1, entries: Array.from({ length: max }, (_, i) => note(i, expired[i] ? { expiresAt: expired[i] } : {})) })); };
+  const write = () => app.stewardImplMemoryWrite({ kind: 'preference', text: say, sourceRef: { sessionId: session.id, turnSeq: 1, quote: say } }, pressed, config);
+  fill({ 7: '2026-03-01T00:00:00.000Z', 9: '2026-02-01T00:00:00.000Z' });
+  const done = await write(); assert.equal(done.ok, true, JSON.stringify(done));
+  const kept = (await app.stewardReadMemoryStore()).entries; assert.equal(kept.length, max); assert.ok(kept.some(e => e.text === say) && !kept.some(e => e.text === 'note number 9') && kept.some(e => e.text === 'note number 7'));
+  fill({}); assert.equal((await write()).error, 'capacity_exceeded');
+});
