@@ -1990,10 +1990,12 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
-async function prepareTurnFolder(session, cwd, config, signal) {
+async function prepareTurnFolder(session, cwd, config, owner) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
-  if (!await folderAnswers(workingDir, signal)) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
+  const answers = await folderAnswers(workingDir, owner?.signal);
+  assertSessionExecutionOwner(session.id, owner);   // it may have been stopped meanwhile
+  if (!answers) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
   // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
   const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
@@ -2030,7 +2032,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner?.signal);
+  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);

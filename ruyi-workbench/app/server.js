@@ -55664,7 +55664,7 @@ async function inTime(name, limit, work, slow) {
 // so it is never small; FAT and exFAT make theirs up) and never over the network. gone: nothing is at this address any more.
 // slow: no answer yet, so nothing is known.
 function lookAtFolder(folder) {
-  if (host.folderSilent?.(path.resolve(folder))) return Promise.resolve({ gone: false, slow: true });   // the turn has just asked it
+  if (host.folderHangs?.(path.resolve(folder))) return Promise.resolve({ gone: false, slow: true });   // a turn has asked it and has no answer yet
   return inTime('look ' + path.resolve(folder), MEMORY_FOLDER_LOOK_MS, async () => {
     try {
       const [stat, real] = await Promise.all([fsp.stat(folder, { bigint: true }), fsp.realpath(folder)]);
@@ -60861,7 +60861,7 @@ const StewardHooks = {};
 // 与 <project-memory>(CLAUDE.md,作者=仓库)分工(C0):本库作者=用户+AI 经确认,随工作台走。注入标签
 // <workbench-memory>、UI 一律称「工作台记忆」。存储:dataRoot()/memory/{global,project/<projectKey>}/<id>.md。
 // ============================================================================
-Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderSilent });   // what 06da needs, given from here so that it stays outside the dependency ring
+Object.assign(MemoryFolderHooks.host, { paths, SKILL_ID_RE, DurableJsonStore, keepDamagedCopy, safeJsonParse, runKeyedChain, logEvent, folderHangs: at => !!foldersAsked.get(at)?.open && folderSilent(at) });   // what 06da needs, given from here so that it stays outside the dependency ring
 const MEMORY_TYPES = new Set(['preference', 'convention', 'lesson', 'reference']);
 // 2026-09-04(用户拍板「上限才 24…拓展到尽可能大」):下面的 MEMORY_RELEVANCE_MAX（另三个常量已随 3.1 精简删除）不再是硬上限,而是
 // 【调用方没传 config 时的兜底】。真正生效的是 01c 里的五个判定函数(读配置 + 钳位)。
@@ -66046,15 +66046,15 @@ async function answerInTime(asked, unknown, ms = 2000) {
 }
 // Does the folder of a turn answer? Without it the model works without the rules of the project, and a disk that sleeps, here or in a NAS, needs 5 to 10
 // seconds: so the first question waits longer than that. A folder that was silent the last time gets two seconds. While that question is still open nobody
-// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 21 seconds,
-// so an error that comes late is no answer. signal: whoever stops the turn does not wait either.
+// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 20 to 50
+// seconds, and for a while afterwards sooner, with UNKNOWN: neither is an answer. signal: whoever stops the turn does not wait either.
 const FOLDER_WAIT_MS = { first: 12000, again: 2000 };
 async function folderAnswers(dir, signal) {
   let asked = foldersAsked.get(dir);
   if (signal?.aborted || asked?.open && asked.late) return false;
   if (!asked?.open) {
     const began = Date.now(), now = { open: true, late: false, silent: !!asked };
-    now.answer = fsp.realpath(dir).then(() => true, () => Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+    now.answer = fsp.realpath(dir).then(() => true, error => error?.code !== 'UNKNOWN' && Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
       Object.assign(now, { open: false, silent: !ok });
       if (ok) foldersAsked.delete(dir);
       return ok;
@@ -78774,10 +78774,12 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
 // The folder of a turn. projectDir is '' while it does not answer (06g folderAnswers): then nothing of the project is read (its notes, skills, roles, workflows),
 // and silent says that the person and the model have to know. Tools and permissions go by workingDir as always. Asked again here, not only on admission: a turn
 // can have waited for its place, was sent to another folder meanwhile, or is a later round of a long task.
-async function prepareTurnFolder(session, cwd, config, signal) {
+async function prepareTurnFolder(session, cwd, config, owner) {
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
-  if (!await folderAnswers(workingDir, signal)) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
+  const answers = await folderAnswers(workingDir, owner?.signal);
+  assertSessionExecutionOwner(session.id, owner);   // it may have been stopped meanwhile
+  if (!answers) return { workingDir, workspaceScope, projectDir: '', silent: session.kind !== 'steward', inGit: true, workspaceMember: null };
   // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
   // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
   const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
@@ -78814,7 +78816,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner?.signal);
+  const { workingDir, projectDir, silent, inGit, workspaceMember, workspaceScope } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);

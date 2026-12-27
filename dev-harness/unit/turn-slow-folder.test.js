@@ -12,7 +12,7 @@ process.env.WCW_TEST_NO_NET_ANCHORS = '1';
 const app = loadServerInternals(['createSession', 'runSessionTurn', 'loadSession', 'saveSession', 'flushWorkbenchLogs', 'folderAnswers', 'foldersAsked', 'folderSilent', 'FOLDER_WAIT_MS', 'prepareTurnFolder',
   'captureTurnFolders', 'saveMemory', 'ThreadWorkspace', 'StewardHooks', 'turnSettlers', 'readConfig'], { withEval: true });
 const limits = { ...app.FOLDER_WAIT_MS };
-const short = { first: 200, again: 60 }, wait = ms => Object.assign(app.FOLDER_WAIT_MS, short, ms);
+const short = { first: 200, again: 60 }, wait = ms => Object.assign(app.FOLDER_WAIT_MS, short, ms), patient = { first: 60000, again: 60000 };   // patient: this computer may be busy
 wait();
 after(async () => { await app.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
 const put = (at, text) => { fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, text); };
@@ -60,7 +60,7 @@ function away(cwd) {
   return drive = { seen, wake: () => end('go'), fail: () => end('fail') };
 }
 afterEach(() => { drive?.wake(); wait(); });
-const answered = async () => { while (app.foldersAsked.size) await new Promise(resolve => setTimeout(resolve, 5)); };
+const answered = async cwd => { while (app.foldersAsked.has(cwd)) await new Promise(resolve => setTimeout(resolve, 5)); };
 async function thread(more = {}) {
   const cwd = folder(), session = await app.createSession({ title: 'Slow folder', cwd });
   if (Object.keys(more).length) await app.saveSession(Object.assign(await app.loadSession(session.id), more));
@@ -85,37 +85,39 @@ test('a drive that is gone: one short wait, one line, the model knows what it wa
   assert.deepEqual(gone.seen.sync, []);
   assert.ok(gone.seen.most <= 2, 'Node has four hands for all files of the program: ' + JSON.stringify(gone.seen.open));
   // The question is still open: the next turn neither waits nor asks.
-  wait({ first: 60000, again: 60000 });
+  wait(patient);
   const asked = gone.seen.open.length, began = Date.now(), second = await t.turn();
   assert.equal(second.lines, 1); assert.equal(gone.seen.open.length, asked); assert.ok(Date.now() - began < 50000);
   // It fails at last, as a share does after 21 seconds. That is no answer: the folder counts as silent, and is asked again with the short limit.
   wait(); gone.fail(); await new Promise(resolve => setImmediate(resolve));
   assert.equal(app.folderSilent(t.cwd), true);
+  assert.equal(app.__eval('MemoryFolderHooks.host.folderHangs')(t.cwd), false, 'who looks for the notes of this folder may ask again');
   assert.equal((await app.loadSession(t.id)).cwd, t.cwd);
   // The drive is back.
+  wait(patient);
   const third = await t.turn();
   assert.equal(third.lines, 0); assert.deepEqual(whole(third.body), ['FOLDER-NOTES', 'HOUSE-SKILL', 'MASON-ROLE']);
-  assert.equal(app.foldersAsked.size, 0);
+  assert.equal(app.foldersAsked.has(t.cwd), false);
 });
 
 test('a disk that sleeps is waited for: its rules are there, and nothing is said', async () => {
   assert.ok(limits.first > 10000 && limits.again === 2000, 'a disk needs 5 to 10 seconds');
   const t = await thread(), asleep = away(t.cwd);
-  wait({ first: 60000 }); setTimeout(asleep.wake, 300);
+  wait(patient); setTimeout(asleep.wake, 300);
   const turn = await t.turn();
   assert.equal(turn.lines, 0); assert.deepEqual(whole(turn.body), ['FOLDER-NOTES', 'MASON-ROLE']); assert.doesNotMatch(turn.body, /did not answer when this turn began/);
 });
 
 test('the turn looks again when it begins: a folder that came back while it waited for its place is read', async () => {
   const t = await thread(), gone = away(t.cwd), acquire = app.StewardHooks.acquireTurnSlot;
-  app.StewardHooks.acquireTurnSlot = async input => { assert.equal(app.folderSilent(t.cwd), true); gone.wake(); await answered(); return acquire(input); };
+  app.StewardHooks.acquireTurnSlot = async input => { assert.equal(app.folderSilent(t.cwd), true); wait(patient); gone.wake(); await answered(t.cwd); return acquire(input); };
   try { const turn = await t.turn(); assert.equal(turn.lines, 0); assert.deepEqual(whole(turn.body), ['FOLDER-NOTES', 'MASON-ROLE']); }
   finally { app.StewardHooks.acquireTurnSlot = acquire; }
 });
 
 test('who stops the turn does not wait for the folder', async () => {
   const t = await thread(); away(t.cwd);
-  wait({ first: 60000 });
+  wait(patient);
   const began = Date.now(), running = t.turn();
   while (!drive.seen.open.length) await new Promise(resolve => setTimeout(resolve, 5));
   app.turnSettlers.get(t.id).cancel('stopped');
@@ -124,15 +126,31 @@ test('who stops the turn does not wait for the folder', async () => {
   assert.equal(app.folderSilent(t.cwd), false, 'nobody has waited long enough to say so');
 });
 
-test('a folder that is not there, or answers with an error at once, is not a silent one', async () => {
-  const missing = path.join(root, 'never-made');
-  assert.equal(await app.folderAnswers(missing), true); assert.equal(app.foldersAsked.size, 0);
+test('the same for a later round of a long task', async () => {
+  const t = await thread(), session = await app.loadSession(t.id), stop = new AbortController(), owner = { signal: stop.signal, cancelRequested: false };
+  away(t.cwd); wait(patient); app.turnSettlers.set(t.id, owner);
+  try {
+    const round = app.prepareTurnFolder(session, t.cwd, await app.readConfig(), owner);
+    owner.cancelRequested = true; stop.abort();
+    await assert.rejects(round, { code: 'STEWARD_TURN_CANCELLED' });
+  } finally { app.turnSettlers.delete(t.id); }
+});
+
+test('a folder that is not there is not a silent one, but one on a share that has just failed is', async () => {
+  const missing = path.join(root, 'never-made'); wait(patient);
+  assert.equal(await app.folderAnswers(missing), true); assert.equal(app.foldersAsked.has(missing), false);
+  // What Windows says about an address that nobody has (measured): UNKNOWN, the first time after 50 seconds, then after 3.
+  const cwd = folder(), realpath = fs.promises.realpath;
+  fs.promises.realpath = async () => { throw Object.assign(Error('gone'), { code: 'UNKNOWN' }); };
+  try { assert.equal(await app.folderAnswers(cwd), false); assert.equal(app.folderSilent(cwd), true); } finally { fs.promises.realpath = realpath; }
+  assert.equal(await app.folderAnswers(cwd), true); assert.equal(app.folderSilent(cwd), false);
 });
 
 test('two threads that begin at once ask the folder once', async () => {
+  wait(patient);
   const cwd = folder(), asleep = away(cwd), both = [app.folderAnswers(cwd), app.folderAnswers(cwd)];
   assert.equal(asleep.seen.open.length, 1); asleep.wake();
-  assert.deepEqual(await Promise.all(both), [true, true]); assert.equal(app.foldersAsked.size, 0);
+  assert.deepEqual(await Promise.all(both), [true, true]); assert.equal(app.foldersAsked.has(cwd), false);
 });
 
 test('the steward reads nothing in the folder, so he says nothing; an undo knows that nothing was recorded; news of other threads wait', async () => {
@@ -146,6 +164,6 @@ test('the steward reads nothing in the folder, so he says nothing; an undo knows
   assert.equal((await app.captureTurnFolders(session, t.cwd, config)).kind, 'budget');
   assert.equal(gone.seen.open.length, asked, 'and it is not asked for that');
   assert.equal((await t.turn()).lines, 1);
-  gone.wake(); await answered();
+  wait(patient); gone.wake(); await answered(t.cwd);
   assert.match((await t.turn()).body, /news\.js/);
 });

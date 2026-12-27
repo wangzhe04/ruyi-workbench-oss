@@ -616,15 +616,15 @@ async function answerInTime(asked, unknown, ms = 2000) {
 }
 // Does the folder of a turn answer? Without it the model works without the rules of the project, and a disk that sleeps, here or in a NAS, needs 5 to 10
 // seconds: so the first question waits longer than that. A folder that was silent the last time gets two seconds. While that question is still open nobody
-// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 21 seconds,
-// so an error that comes late is no answer. signal: whoever stops the turn does not wait either.
+// waits for it again and nobody asks a second one: a few that hang would block every other file of the program. A share that is gone fails after 20 to 50
+// seconds, and for a while afterwards sooner, with UNKNOWN: neither is an answer. signal: whoever stops the turn does not wait either.
 const FOLDER_WAIT_MS = { first: 12000, again: 2000 };
 async function folderAnswers(dir, signal) {
   let asked = foldersAsked.get(dir);
   if (signal?.aborted || asked?.open && asked.late) return false;
   if (!asked?.open) {
     const began = Date.now(), now = { open: true, late: false, silent: !!asked };
-    now.answer = fsp.realpath(dir).then(() => true, () => Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
+    now.answer = fsp.realpath(dir).then(() => true, error => error?.code !== 'UNKNOWN' && Date.now() - began < FOLDER_WAIT_MS.again).then(ok => {
       Object.assign(now, { open: false, silent: !ok });
       if (ok) foldersAsked.delete(dir);
       return ok;
