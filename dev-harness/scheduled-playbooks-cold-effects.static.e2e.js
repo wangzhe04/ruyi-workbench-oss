@@ -41,7 +41,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
     const now = Date.parse('2026-10-30T09:05:00Z'); let api;
     const context = vm.createContext({ require, Buffer, crypto, fs, fsp: io, path, process: { env: {} },
       WorkDataStore: fx.store, WorkDataJournals: fx.WorkDataJournals, atomicWriteJson: fx.atomicWriteJson,
-      paths: { data: directory, sessions }, sessionPath: id => path.join(sessions, id + '.json'), assertSessionIdForPath: id => id,
+      retireBodyBackup: async () => {}, paths: { data: directory, sessions }, sessionPath: id => path.join(sessions, id + '.json'), assertSessionIdForPath: id => id,
       readConfig: async () => ({ workDataEncryptionV1: false, schedulerEnabledV1: true, permissionMode: 'auto' }), nowIso: () => new Date(now).toISOString(),
       ensureDirs: () => fsp.mkdir(sessions, { recursive: true }), sessionOmittedProviderHistory: () => false,
       sessionEngineRouteOverrides: new Map(), sessionEngineRouteScopeOverrides: new Map(), missionChangeSeqHighWater: new Map(),
