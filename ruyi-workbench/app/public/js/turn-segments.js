@@ -336,15 +336,22 @@ export function isAgentReceipt(text) {
   const said = String(text || ''), agent = said.search(/^[ \t]*(?:agentId|agent_id|taskId|task_id)[ \t]*:/im), file = said.search(/^[ \t]*(?:output_file|outputFile)[ \t]*:/im);
   return /^\s*(?:async|background|remote) (?:agent|task) (?:launched|started)(?: successfully)?[.!]?[ \t]*(?:\([^\n]*\))?[ \t]*(?:\r?\n|$)/i.test(said) || agent >= 0 && file > agent;
 }
+export function crewCounts(nodes) {
+  const counts = { succeeded: 0, failed: 0, rejected: 0, skipped: 0 };
+  for (const node of nodes) {
+    if (node && Object.hasOwn(counts, node.status)) counts[node.status]++;
+    else if (['blocked', 'interrupted', 'cancelled'].includes(node?.status)) counts.failed++;
+  }
+  return counts;
+}
 export function noteCrewEvent(segment, evt) {
   if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
   segment.eventCount += 1;
-  segment.state = String(evt.state || segment.state || 'running');
+  if (segment.state !== 'run_paused' || ['run_resumed', 'end', 'start'].includes(evt.state)) segment.state = String(evt.state || segment.state || 'running');
   if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
   if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
-  if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
-  if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
-  else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
+  for (const key of ['succeeded', 'failed', 'rejected', 'skipped']) if (Number.isFinite(Number(evt[key]))) segment[key] = Number(evt[key]);
+  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : ['completed', 'succeeded'].includes(evt.status) || Number(evt.failed) === 0 ? 'done' : 'error';
+  else if (segment.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
   else segment.status = 'running';
 }

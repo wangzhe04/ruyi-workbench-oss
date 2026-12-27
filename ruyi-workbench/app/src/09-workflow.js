@@ -481,7 +481,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const runtime = {
     run, admitPoolNode, poolDecisionBudget, registeredAgentTools: new Map(), permissionWaits: new Map(), ctrl: localCtrl, paused: false, stopRequested: false, resumeWaiters: [],
     steerQueues: new Map(), autoSteerQueues: new Map(), mailQueues: new Map(), nodeControls: new Map(),
-    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false,
+    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false, onEvent,
   };
   // 暂停等待的唯一入口。判定与入队在同一个同步段里:resume / stop 若落在调用方 await saveAgentRun 的窗口里,
   // 它们已经把 paused 清掉、把(当时还空的)等待队列清空了 —— 这里再入队就永远没人叫醒(丢唤醒)。
@@ -1479,7 +1479,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   appendAgentRunEvent(run, { type: 'run_end', data: { status: run.status, failed: failed.length } }); // 25.3(先增 seq 再终稿落盘)
   await flushAgentRunEvents(run.id);   // run_end 先落,终稿后落:看到终态的读者一定也看得到 run_end
   await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 终稿写失败时结果仍应回给调用方(onComplete/回合),磁盘状态由降级横幅兜底
-  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, succeeded: nodes.length - failed.length, failed: failed.length });
+  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, ...crewCounts(nodes) });
   if (typeof onComplete === 'function') await onComplete(run).catch(() => {});
   } finally { agentWorkspace.release(); clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {

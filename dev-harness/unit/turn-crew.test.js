@@ -5,8 +5,8 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { openTwoDrawings } = require('../lib/two-drawings');
 
-let two, t;
-before(async () => { two = await openTwoDrawings(); t = two.t; });
+let two, t, anchors = 0;
+before(async () => { two = await openTwoDrawings({ keepPlace: () => anchors++ }); t = two.t; });
 after(() => two?.close());
 
 const says = text => ({ type: 'assistant_delta', text }), thinks = text => ({ type: 'thinking_delta', text }), uses = (id, more = {}) => ({ type: 'tool_use', id, name: 'file_read', input: { path: id }, ...more }), gets = (id, more = {}) => ({ type: 'tool_result', id, content: 'ok', ...more });
@@ -14,6 +14,26 @@ const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', task:
 const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', ...(state === 'start' ? { nodeCount: 2, concurrency: 2 } : {}), ...more }), over = { type: 'result', ok: true };
 const team = row => row.querySelector('.crew-card'), inside = host => host.querySelector('.subagent-body').children.filter(node => node.matches('.subagent-card')), status = card => card.querySelector('.sa-status').textContent, title = card => card.querySelector('summary').children[1].textContent;
 const click = node => node.querySelector('summary').click();
+
+test('review pauses both the live team and its snapshot until resume', async () => {
+  const run = await two.begin(crew('start')), builder = two.app.createTurnSegmentBuilder();
+  builder.consume(crew('start'));
+  const states = [];
+  for (const event of [crew('run_paused', { reason: 'degraded_review' }), crew('node_end', { nodeId: 'a', status: 'succeeded' }), crew('heartbeat', { completedNodes: 1 }), crew('run_resumed')]) {
+    await run.hear(event); builder.consume(event);
+    states.push([status(team(run.row)), builder.liveSnapshot().segments[0].status]);
+  }
+  await run.end();
+  assert.deepEqual(states, [...Array(3).fill([t('narrative.status.paused'), 'paused']), [t('workflow.run.running', { count: 2 }), 'running']]);
+});
+
+test('helper progress saves the reading position before changing its line', async () => {
+  const run = await two.begin(helper('a', { background: true }));
+  const before = anchors;
+  await run.hear({ type: 'subagent_progress', subagentId: 'a', note: '写着' });
+  assert.ok(anchors > before);
+  await run.end();
+});
 
 test('the helpers of a team lie in its card. It is open and stays as the person leaves it; one that failed opens by itself', async () => {
   const run = await two.begin(crew('start'), helper('a'), helper('b')), card = team(run.row);
@@ -38,6 +58,21 @@ test('a helper that he has shut stays shut when it fails, and a result that he r
 // A team judges what a helper brings back: steps that were asked for, a form, a gate. The helper ends well, and only the team says that it was not taken, and why.
 const envelope = (nodes, more = {}) => ({ ok: false, kind: 'agent_envelope', runId: 'run', status: 'partial', nodes, ...more }), hands = { name: 'orchestrate_agents', input: { nodes: [{ id: 'a', task: '查a' }, { id: 'b', task: '查b', dependsOn: ['c', 'a'] }, { id: 'c', task: '查c' }] } };
 const both = async (script, options) => { const { row, message } = await two.turn(script, options); return [team(row), team(two.rowOf(message))]; };
+
+test('team counts use final outcomes even when policy allowed every failure', async () => {
+  const nodes = ['rejected', 'skipped', 'failed'].map((status, i) => ({ nodeId: 'abc'[i], status }));
+  const old = crew('end', { status: 'succeeded', succeeded: 3, failed: 0 });
+  const result = gets('o', { content: envelope(nodes, { status: 'succeeded', ok: true }) });
+  for (const one of await both([uses('o', hands), crew('start', { nodeCount: 3 }), old, result])) {
+    assert.match(status(one), /成功 0 .*失败 1 .*未通过 1 .*跳过 1/);
+  }
+  const cut = gets('o', { content: envelope(nodes.slice(0, 1), { status: 'succeeded', ok: true }) });
+  for (const one of await both([uses('o', hands), crew('start', { nodeCount: 3 }), { ...old, succeeded: 2, failed: 1 }, cut])) assert.match(status(one), /成功 2 .*失败 1$/, 'a list that was shortened to be stored counts nobody');
+  const { crewCounts } = await two.page.load('turn-segments.js');
+  const counts = crewCounts(nodes);
+  assert.deepEqual(counts, { succeeded: 0, failed: 1, rejected: 1, skipped: 1 });
+  for (const one of await both([crew('start'), { ...old, ...counts }])) assert.match(status(one), /成功 0 .*失败 1 .*未通过 1 .*跳过 1/);
+});
 const card = node => ({ says: status(node).split(' · ')[0], open: node.open, words: node.querySelector('.sa-result-text')?.textContent, label: node.querySelector('.sa-result-label')?.textContent, why: node.querySelector('.msg-error')?.textContent });
 
 test('a helper that ended well and was not taken by the team: red and open, with what he brought and the reason. The next one says whom it waited for', async () => {
@@ -97,6 +132,7 @@ test('the turn is over: who worked for it was interrupted; one that works in the
   const away = { background: true }, later = await two.begin(crew('start', away), helper('a', away), helper('b', away), helper('c', away), helped('c', away)); card = team(later.row);
   assert.equal(status(card), t('workflow.run.background', { count: 2 })); assert.deepEqual(inside(card).slice(0, 2).map(status), Array(2).fill(t('chat.agentBackground')));
   inside(card)[1].open = true; await later.hear(over); assert.deepEqual([status(card), inside(card).map(title), card.classList.contains('sa-background'), card.querySelector('.workflow-note')], [t('workflow.run.wentOn'), ['查b', '查c'], false, null], 'he looks at b, so it stays. Nothing in the card says that somebody works for it now');
+  assert.deepEqual([status(inside(card)[0]), inside(card)[0].classList.contains('sa-background'), inside(card)[0].open], [t('chat.helperWentOn'), false, true]);
   await later.end();
 });
 

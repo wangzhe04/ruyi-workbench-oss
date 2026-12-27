@@ -4408,6 +4408,8 @@
   "workflow.run.wrapUpForcedCap": "Node {{nodeId}} reached its total-runtime hard cap (about twice the auto wrap-up time); only that node was stopped. Raise \"Auto wrap-up per node\" in Settings to allow more",
   "workflow.run.wrapUpForcedQuiet": "Node {{nodeId}} ran past the auto wrap-up time and made no progress during the grace period; only that node was stopped. Raise \"Auto wrap-up per node\" in Settings to allow more",
   "workflow.run.ended": "{{status}} · {{succeeded}} succeeded / {{failed}} failed",
+  "workflow.run.rejected": "{{count}} rejected",
+  "workflow.run.skipped": "{{count}} skipped",
   "workflow.run.endedDefault": "Ended",
   "workflow.run.loop": "{{nodeId}} loop {{iteration}}/{{maxIterations}} · no progress {{count}}",
   "workflow.run.progress": "{{done}}/{{total}} complete · {{nodeId}} {{status}}",

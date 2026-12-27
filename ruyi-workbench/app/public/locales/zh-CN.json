@@ -4408,6 +4408,8 @@
   "workflow.run.wrapUpForcedCap": "节点 {{nodeId}} 总时长已达硬上限（约为自动收尾时限的 2 倍），已仅中止该节点；可在设置里调大「节点自动收尾」",
   "workflow.run.wrapUpForcedQuiet": "节点 {{nodeId}} 超过自动收尾时限，且在宽限期内没有任何进展，已仅中止该节点；可在设置里调大「节点自动收尾」",
   "workflow.run.ended": "{{status}} · 成功 {{succeeded}} / 失败 {{failed}}",
+  "workflow.run.rejected": "未通过 {{count}}",
+  "workflow.run.skipped": "跳过 {{count}}",
   "workflow.run.endedDefault": "已结束",
   "workflow.run.loop": "{{nodeId}} 循环 {{iteration}}/{{maxIterations}} · 无进展 {{count}}",
   "workflow.run.progress": "{{done}}/{{total}} 完成 · {{nodeId}} {{status}}",
