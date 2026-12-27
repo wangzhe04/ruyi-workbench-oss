@@ -5973,6 +5973,29 @@
       ]
     },
     {
+      "file": "04jbn-hyperlink-names.js",
+      "layer": "unclassified",
+      "provides": [
+        "HyperLinkNames"
+      ],
+      "requires": [
+        {
+          "provider": "04ja-hyperlink-modules.js",
+          "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04jc-hyperlink-receipts.js",
       "layer": "unclassified",
       "provides": [
@@ -6127,15 +6150,15 @@
           ]
         },
         {
-          "provider": "04jc-hyperlink-receipts.js",
-          "symbol": "HyperLinkReceipts",
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
         },
         {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
+          "provider": "04jc-hyperlink-receipts.js",
+          "symbol": "HyperLinkReceipts",
           "kinds": [
             "read"
           ]
@@ -6307,6 +6330,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6323,36 +6353,6 @@
         {
           "provider": "04jh-hyperlink-threads.js",
           "symbol": "HyperLinkThreads",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "04jua-hyperlink-names.js",
-      "layer": "unclassified",
-      "provides": [
-        "HyperLinkNames"
-      ],
-      "requires": [
-        {
-          "provider": "04ja-hyperlink-modules.js",
-          "symbol": "RuyiHyperLinkModules",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jbf-hyperlink-findings.js",
-          "symbol": "HyperLinkFindings",
           "kinds": [
             "read"
           ]
@@ -6388,6 +6388,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6397,13 +6404,6 @@
         {
           "provider": "04jh-hyperlink-threads.js",
           "symbol": "HyperLinkThreads",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -7088,6 +7088,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -7134,13 +7141,6 @@
           "symbol": "createHyperLinkCatalog",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -7209,6 +7209,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -7218,13 +7225,6 @@
         {
           "provider": "04jf-hyperlink-timeline.js",
           "symbol": "HyperLinkTimeline",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -7431,6 +7431,13 @@
         {
           "provider": "04jbf-hyperlink-findings.js",
           "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -22544,13 +22551,6 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
-          "kinds": [
-            "read"
           ]
         },
         {

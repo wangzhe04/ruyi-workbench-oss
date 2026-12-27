@@ -157,11 +157,11 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     ok((await library()).away === undefined && (await library()).total === total, 'E8 it is back, and everything is as before');
 
     /* ── F: sounds and pictures ── */
-    const make = async (file, bytes, work) => { const at = path.join(cwd, file); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, bytes); const live = await app.loadSession(mine); return app.RuyiHyperLink.generated(at, { session: live, workingDir: cwd }, config, work); };
-    const voice = await make('配音/快跟我来.mp3', Buffer.concat([audio, Buffer.from('1')]), { name: '快跟我来' }), village = await make('背景/村口.png', image), third = await make('背景/image_1.png', Buffer.concat([image, Buffer.from('2')]));
+    const make = async (file, bytes, asked) => { const at = path.join(cwd, file); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, bytes); const live = await app.loadSession(mine); return app.RuyiHyperLink.generated(at, { session: live, workingDir: cwd }, config, asked); };
+    const voice = await make('配音/快跟我来.mp3', Buffer.concat([audio, Buffer.from('1')]), { kind: 'speech', prompt: '快跟我来！别走丢了' }), village = await make('背景/村口.png', image), third = await make('背景/image_1.png', Buffer.concat([image, Buffer.from('2')]), { kind: 'image', prompt: 'x', work: { name: '草图', change: '更亮' } });
     const media = (await ask(mine, { action: 'library', profile: 'generated' })).items, of = run => media.find(m => m.run === run);
     ok(of(voice.run).work.name === '快跟我来' && of(voice.run).name === '快跟我来.mp3' && of(village.run).work.name === '村口' && of(village.run).work.by === 'file', `F1 a file goes by its label or its own name (got ${JSON.stringify(media.map(m => m.work?.name))})`);
-    ok(of(third.run).work?.name !== 'image_1' && receipts().find(r => r.run === village.run).artifacts[0].name === '村口.png' && !JSON.stringify(receipts()).includes('背景/'), 'F2 "image_1" is no name, and the record holds the name of the file without its folder');
+    ok(of(third.run).work.name === '草图' && of(third.run).work.change === '更亮' && receipts().find(r => r.run === village.run).artifacts[0].name === '村口.png' && !JSON.stringify(receipts()).includes('背景/'), 'F2 the call can name it, and the record holds the name of the file without its folder');
     ok((await ask(mine, { action: 'library', profile: 'generated', query: '村口' })).total === 1 && (await ask(mine, { action: 'library', profile: 'generated', query: '图片', titles: { image: '图片', audio: '声音' } })).total === 2, 'F3 the search finds the file and what the page calls its kind');
   } catch (e) { suite.fail(e.stack || e.message); }
   finally {

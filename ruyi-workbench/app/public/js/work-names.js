@@ -1,5 +1,5 @@
 // What a work is called on the page, the line under its name, and what a saved file is called. The server says the name
-// (src/04jua): it comes from the call that made the work, from the person, or out of what the person said.
+// (src/04jbn): it comes from the call that made the work, from the person, or out of what the person said.
 // The home page needs this file, so it brings nothing along.
 
 // One line of a component or a model: no control characters, no direction marks, never longer than `size`.

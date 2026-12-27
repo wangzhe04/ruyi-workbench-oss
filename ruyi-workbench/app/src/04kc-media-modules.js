@@ -191,11 +191,13 @@
     // The name of the file, without its folder. The person knows the picture by it.
     artifact(row,a) { const name=HyperLinkFindings.sentence(a.name,80); general.artifact.call(this,row,a); if (name) row.name=name; return row; },
     receipt(item,link) { item.operation=link.operation; },
-    async record(file,ctx,config,work) {
+    // `asked`: what media_generate was called with. A sound is called by what it says, unless the call has a name for it.
+    async record(file,ctx,config,asked) {
       const type={video:'video',image:'image',audio:'audio'}[files.mimeOf(file).split('/')[0]];
       if (!type) return undefined;
       const real=await fsp.realpath(file), {bytes,sha256,steady}=await files.digest(real,ctx?.signal);
       if (!steady) return undefined;
+      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(asked?.work)};
       const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256,name:path.basename(real)}],
         checks:[{name:'content_hash',status:'passed'}]},ctx,config,real,work);
       if (!done?.run) return undefined;
@@ -208,5 +210,5 @@
   RuyiHyperLinkModules.add('generated',generated);
   const record=(id,...args)=>RuyiHyperLinkModules.builtin(id).record(...args);
   Object.assign(RuyiHyperLink,{asset:(file,ctx,config)=>record('asset',file,ctx,config),
-    generated:(file,ctx,config,work)=>record('generated',file,ctx,config,work).catch(()=>undefined)});
+    generated:(file,ctx,config,asked)=>record('generated',file,ctx,config,asked).catch(()=>undefined)});
 })();

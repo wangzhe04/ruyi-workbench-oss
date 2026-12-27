@@ -243,6 +243,10 @@
       "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module"
     },
     {
+      "file": "04jbn-hyperlink-names.js",
+      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names"
+    },
+    {
       "file": "04jc-hyperlink-receipts.js",
       "note": "HyperLink core: the ledger of one project, the shape of a receipt and what every module does by default"
     },
@@ -285,10 +289,6 @@
     {
       "file": "04ju-hyperlink-catalog.js",
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks"
-    },
-    {
-      "file": "04jua-hyperlink-names.js",
-      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names"
     },
     {
       "file": "04jub-hyperlink-shelf.js",

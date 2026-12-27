@@ -7,7 +7,7 @@
     "providedSymbols": 6123,
     "requiredSymbols": 6174,
     "edges": 1388,
-    "forwardEdges": 68,
+    "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
   },
@@ -6103,8 +6103,33 @@
       ]
     },
     {
-      "file": "04jc-hyperlink-receipts.js",
+      "file": "04jbn-hyperlink-names.js",
       "order": 60,
+      "layer": "unclassified",
+      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names",
+      "provides": [
+        "HyperLinkNames"
+      ],
+      "requires": [
+        {
+          "provider": "04ja-hyperlink-modules.js",
+          "symbol": "RuyiHyperLinkModules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04jc-hyperlink-receipts.js",
+      "order": 61,
       "layer": "unclassified",
       "note": "HyperLink core: the ledger of one project, the shape of a receipt and what every module does by default",
       "provides": [
@@ -6179,7 +6204,7 @@
     },
     {
       "file": "04jd-hyperlink-tasks.js",
-      "order": 61,
+      "order": 62,
       "layer": "unclassified",
       "note": "HyperLink core: task words, queue field, submission slots, the shared graphics card and waiting that can be stopped",
       "provides": [
@@ -6204,7 +6229,7 @@
     },
     {
       "file": "04je-hyperlink-files.js",
-      "order": 62,
+      "order": 63,
       "layer": "unclassified",
       "note": "HyperLink core: from a reference back to a checked local file, in a studio or by digest in the project",
       "provides": [
@@ -6243,7 +6268,7 @@
     },
     {
       "file": "04jf-hyperlink-timeline.js",
-      "order": 63,
+      "order": 64,
       "layer": "unclassified",
       "note": "HyperLink core: references, one project clock, the dependency graph and the general shelf",
       "provides": [
@@ -6265,15 +6290,15 @@
           ]
         },
         {
-          "provider": "04jc-hyperlink-receipts.js",
-          "symbol": "HyperLinkReceipts",
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
         },
         {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
+          "provider": "04jc-hyperlink-receipts.js",
+          "symbol": "HyperLinkReceipts",
           "kinds": [
             "read"
           ]
@@ -6282,7 +6307,7 @@
     },
     {
       "file": "04jg-hyperlink-tickets.js",
-      "order": 64,
+      "order": 65,
       "layer": "unclassified",
       "note": "HyperLink core: plans in bounded steps. Budget counters, one-time tickets and an immutable journal per plan",
       "provides": [
@@ -6321,7 +6346,7 @@
     },
     {
       "file": "04jh-hyperlink-threads.js",
-      "order": 65,
+      "order": 66,
       "layer": "unclassified",
       "note": "HyperLink core: which thread waits for which job and what it got since its last turn. Memory of this process only",
       "provides": [
@@ -6331,7 +6356,7 @@
     },
     {
       "file": "04js-motion-policy.js",
-      "order": 66,
+      "order": 67,
       "layer": "unclassified",
       "note": "Typed bounds for Motion 2 audition, biomechanics, object and space requests",
       "provides": [
@@ -6341,7 +6366,7 @@
     },
     {
       "file": "04jsa-motion-timing.js",
-      "order": 67,
+      "order": 68,
       "layer": "unclassified",
       "note": "Validate bounded source timing and separate read-only advice from committed edits",
       "provides": [
@@ -6359,7 +6384,7 @@
     },
     {
       "file": "04jss-motion-phases.js",
-      "order": 68,
+      "order": 69,
       "layer": "unclassified",
       "note": "Verify absolute phase windows, contact events, measurements and source-specific constraints",
       "provides": [
@@ -6384,7 +6409,7 @@
     },
     {
       "file": "04jt-motion-assessment.js",
-      "order": 69,
+      "order": 70,
       "layer": "unclassified",
       "note": "Reconcile Motion 2 human pose, swept volumes, and CPU audition evidence",
       "provides": [
@@ -6416,7 +6441,7 @@
     },
     {
       "file": "04ju-hyperlink-catalog.js",
-      "order": 70,
+      "order": 71,
       "layer": "unclassified",
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks",
       "provides": [
@@ -6459,6 +6484,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6475,38 +6507,6 @@
         {
           "provider": "04jh-hyperlink-threads.js",
           "symbol": "HyperLinkThreads",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "04jua-hyperlink-names.js",
-      "order": 71,
-      "layer": "unclassified",
-      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names",
-      "provides": [
-        "HyperLinkNames"
-      ],
-      "requires": [
-        {
-          "provider": "04ja-hyperlink-modules.js",
-          "symbol": "RuyiHyperLinkModules",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jbf-hyperlink-findings.js",
-          "symbol": "HyperLinkFindings",
           "kinds": [
             "read"
           ]
@@ -6544,6 +6544,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -6553,13 +6560,6 @@
         {
           "provider": "04jh-hyperlink-threads.js",
           "symbol": "HyperLinkThreads",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -7272,6 +7272,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -7318,13 +7325,6 @@
           "symbol": "createHyperLinkCatalog",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -7395,6 +7395,13 @@
           ]
         },
         {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jc-hyperlink-receipts.js",
           "symbol": "HyperLinkReceipts",
           "kinds": [
@@ -7404,13 +7411,6 @@
         {
           "provider": "04jf-hyperlink-timeline.js",
           "symbol": "HyperLinkTimeline",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -7621,6 +7621,13 @@
         {
           "provider": "04jbf-hyperlink-findings.js",
           "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jbn-hyperlink-names.js",
+          "symbol": "HyperLinkNames",
           "kinds": [
             "read"
           ]
@@ -22820,13 +22827,6 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04jua-hyperlink-names.js",
-          "symbol": "HyperLinkNames",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -52832,6 +52832,22 @@
       "direction": "backward"
     },
     {
+      "from": "04jbn-hyperlink-names.js",
+      "to": "04ja-hyperlink-modules.js",
+      "symbols": [
+        "RuyiHyperLinkModules"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jbn-hyperlink-names.js",
+      "to": "04jbf-hyperlink-findings.js",
+      "symbols": [
+        "HyperLinkFindings"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "04jc-hyperlink-receipts.js",
       "to": "00-boot.js",
       "symbols": [
@@ -52927,19 +52943,19 @@
     },
     {
       "from": "04jf-hyperlink-timeline.js",
-      "to": "04jc-hyperlink-receipts.js",
+      "to": "04jbn-hyperlink-names.js",
       "symbols": [
-        "HyperLinkReceipts"
+        "HyperLinkNames"
       ],
       "direction": "backward"
     },
     {
       "from": "04jf-hyperlink-timeline.js",
-      "to": "04jua-hyperlink-names.js",
+      "to": "04jc-hyperlink-receipts.js",
       "symbols": [
-        "HyperLinkNames"
+        "HyperLinkReceipts"
       ],
-      "direction": "forward"
+      "direction": "backward"
     },
     {
       "from": "04jg-hyperlink-tickets.js",
@@ -53028,6 +53044,14 @@
     },
     {
       "from": "04ju-hyperlink-catalog.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ju-hyperlink-catalog.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53051,30 +53075,6 @@
       "direction": "backward"
     },
     {
-      "from": "04ju-hyperlink-catalog.js",
-      "to": "04jua-hyperlink-names.js",
-      "symbols": [
-        "HyperLinkNames"
-      ],
-      "direction": "forward"
-    },
-    {
-      "from": "04jua-hyperlink-names.js",
-      "to": "04ja-hyperlink-modules.js",
-      "symbols": [
-        "RuyiHyperLinkModules"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "04jua-hyperlink-names.js",
-      "to": "04jbf-hyperlink-findings.js",
-      "symbols": [
-        "HyperLinkFindings"
-      ],
-      "direction": "backward"
-    },
-    {
       "from": "04jub-hyperlink-shelf.js",
       "to": "00-boot.js",
       "symbols": [
@@ -53093,6 +53093,14 @@
     },
     {
       "from": "04jub-hyperlink-shelf.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04jub-hyperlink-shelf.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53104,14 +53112,6 @@
       "to": "04jh-hyperlink-threads.js",
       "symbols": [
         "HyperLinkThreads"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "04jub-hyperlink-shelf.js",
-      "to": "04jua-hyperlink-names.js",
-      "symbols": [
-        "HyperLinkNames"
       ],
       "direction": "backward"
     },
@@ -53546,6 +53546,14 @@
     },
     {
       "from": "04k-hyperlink.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04k-hyperlink.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53602,14 +53610,6 @@
     },
     {
       "from": "04k-hyperlink.js",
-      "to": "04jua-hyperlink-names.js",
-      "symbols": [
-        "HyperLinkNames"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "04k-hyperlink.js",
       "to": "04jub-hyperlink-shelf.js",
       "symbols": [
         "HyperLinkShelf"
@@ -53660,6 +53660,14 @@
     },
     {
       "from": "04ka-motion-library.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ka-motion-library.js",
       "to": "04jc-hyperlink-receipts.js",
       "symbols": [
         "HyperLinkReceipts"
@@ -53671,14 +53679,6 @@
       "to": "04jf-hyperlink-timeline.js",
       "symbols": [
         "HyperLinkTimeline"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "04ka-motion-library.js",
-      "to": "04jua-hyperlink-names.js",
-      "symbols": [
-        "HyperLinkNames"
       ],
       "direction": "backward"
     },
@@ -53846,6 +53846,14 @@
       "to": "04jbf-hyperlink-findings.js",
       "symbols": [
         "HyperLinkFindings"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04kc-media-modules.js",
+      "to": "04jbn-hyperlink-names.js",
+      "symbols": [
+        "HyperLinkNames"
       ],
       "direction": "backward"
     },
@@ -57946,14 +57954,6 @@
       "to": "04i-provider-wire.js",
       "symbols": [
         "providerWireProtocol"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "12-tool-dispatch.js",
-      "to": "04jua-hyperlink-names.js",
-      "symbols": [
-        "HyperLinkNames"
       ],
       "direction": "backward"
     },
@@ -67265,9 +67265,6 @@
       "03-bridge-guard.js",
       "04-desktop-shell.js",
       "04-permission-runtime.js",
-      "04ja-hyperlink-modules.js",
-      "04jbf-hyperlink-findings.js",
-      "04jua-hyperlink-names.js",
       "05-claude-engine.js",
       "05b-cli-turn-prep.js",
       "06-provider-engine.js",
@@ -67335,10 +67332,6 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
-    "04ja-hyperlink-modules.js->00-boot.js",
-    "04jbf-hyperlink-findings.js->00-boot.js",
-    "04jua-hyperlink-names.js->04ja-hyperlink-modules.js",
-    "04jua-hyperlink-names.js->04jbf-hyperlink-findings.js",
     "05-claude-engine.js->00-boot.js",
     "05-claude-engine.js->01-config.js",
     "05-claude-engine.js->02-session-store.js",
@@ -67471,7 +67464,6 @@
     "12-tool-dispatch.js->03-bridge-guard.js",
     "12-tool-dispatch.js->04-desktop-shell.js",
     "12-tool-dispatch.js->04-permission-runtime.js",
-    "12-tool-dispatch.js->04jua-hyperlink-names.js",
     "12-tool-dispatch.js->05-claude-engine.js",
     "12-tool-dispatch.js->06-provider-engine.js",
     "12-tool-dispatch.js->06d-memory-domain.js",
@@ -67566,8 +67558,6 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
-    "04jf-hyperlink-timeline.js->04jua-hyperlink-names.js",
-    "04ju-hyperlink-catalog.js->04jua-hyperlink-names.js",
     "05-claude-engine.js->06-provider-engine.js",
     "05-claude-engine.js->06b-prompt-registry.js",
     "05-claude-engine.js->06c-agent-loop-hooks.js",

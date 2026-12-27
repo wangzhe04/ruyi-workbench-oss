@@ -2136,8 +2136,7 @@ const FILE_TOOL_HANDLERS = {
         } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
         const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         // A receipt lets the result be compared, chosen and laid on a timeline. It never decides whether the file was made.
-        const spoken = args.kind === 'speech' && HyperLinkNames.spoken(args.prompt), work = { ...(spoken ? { name: spoken } : {}), ...HyperLinkNames.given(args.work) };   // a sound is called by what it says
-        const rlink = await RuyiHyperLink.generated(dest, ctx, config, work);
+        const rlink = await RuyiHyperLink.generated(dest, ctx, config, args);
         return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(rlink ? { rlink } : {}), ...(warn ? { checkpointWarn: warn } : {}) };
       });
     };

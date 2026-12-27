@@ -1,7 +1,7 @@
 // Versioned, user-authored labels are separate from producer evidence. A
 // successful master-only verification may refer to the same bytes as a full
 // delivery. Two candidates with identical bytes but different paths stay distinct.
-// The name of a work and the line about what is different (04jua) stand beside the labels, as `work`. What a call said when
+// The name of a work and the line about what is different (04jbn) stand beside the labels, as `work`. What a call said when
 // it made the work belongs to the job, so that a work in progress has it too, and what a person writes belongs to the file.
 function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   const {schema,sha,bounded,problem,damaged}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;

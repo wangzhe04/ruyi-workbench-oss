@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 200 | 6123 | 6174 | 1388 | 68 | 0 | 1 |
+| 200 | 6123 | 6174 | 1388 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -75,18 +75,18 @@
 | 57 | `04ja-hyperlink-modules.js` | unclassified | 2 | 4 | 1 |
 | 58 | `04jb-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
 | 59 | `04jbf-hyperlink-findings.js` | unclassified | 1 | 1 | 1 |
-| 60 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
-| 61 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
-| 62 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
-| 63 | `04jf-hyperlink-timeline.js` | unclassified | 1 | 4 | 4 |
-| 64 | `04jg-hyperlink-tickets.js` | unclassified | 1 | 4 | 2 |
-| 65 | `04jh-hyperlink-threads.js` | unclassified | 1 | 0 | 0 |
-| 66 | `04js-motion-policy.js` | unclassified | 1 | 0 | 0 |
-| 67 | `04jsa-motion-timing.js` | unclassified | 1 | 1 | 1 |
-| 68 | `04jss-motion-phases.js` | unclassified | 1 | 2 | 2 |
-| 69 | `04jt-motion-assessment.js` | unclassified | 1 | 3 | 3 |
-| 70 | `04ju-hyperlink-catalog.js` | unclassified | 1 | 9 | 6 |
-| 71 | `04jua-hyperlink-names.js` | unclassified | 1 | 2 | 2 |
+| 60 | `04jbn-hyperlink-names.js` | unclassified | 1 | 2 | 2 |
+| 61 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
+| 62 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
+| 63 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
+| 64 | `04jf-hyperlink-timeline.js` | unclassified | 1 | 4 | 4 |
+| 65 | `04jg-hyperlink-tickets.js` | unclassified | 1 | 4 | 2 |
+| 66 | `04jh-hyperlink-threads.js` | unclassified | 1 | 0 | 0 |
+| 67 | `04js-motion-policy.js` | unclassified | 1 | 0 | 0 |
+| 68 | `04jsa-motion-timing.js` | unclassified | 1 | 1 | 1 |
+| 69 | `04jss-motion-phases.js` | unclassified | 1 | 2 | 2 |
+| 70 | `04jt-motion-assessment.js` | unclassified | 1 | 3 | 3 |
+| 71 | `04ju-hyperlink-catalog.js` | unclassified | 1 | 9 | 6 |
 | 72 | `04jub-hyperlink-shelf.js` | unclassified | 1 | 6 | 5 |
 | 73 | `04jw-hyperlink-transfer.js` | unclassified | 1 | 2 | 2 |
 | 74 | `04jx-hyperlink-sync.js` | unclassified | 2 | 2 | 2 |
@@ -104,7 +104,7 @@
 | 86 | `04k-hyperlink.js` | foundation | 0 | 47 | 19 |
 | 87 | `04ka-motion-library.js` | unclassified | 1 | 8 | 7 |
 | 88 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
-| 89 | `04kc-media-modules.js` | unclassified | 0 | 7 | 5 |
+| 89 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
 | 90 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
 | 91 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
 | 92 | `05-claude-engine.js` | engine | 94 | 158 | 30 |
@@ -147,7 +147,7 @@
 | 129 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 130 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 131 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 132 | `12-tool-dispatch.js` | tools | 210 | 309 | 36 |
+| 132 | `12-tool-dispatch.js` | tools | 210 | 308 | 35 |
 | 133 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 134 | `12c-turn-prompt.js` | tools | 3 | 60 | 21 |
 | 135 | `12d-turn-send.js` | tools | 3 | 17 | 8 |
@@ -356,6 +356,8 @@
 | `04ja-hyperlink-modules.js` | `00-boot.js` | backward | `fs`, `os`, `path`, `paths` |
 | `04jb-hyperlink-index.js` | `00-boot.js` | backward | `fsp`, `path` |
 | `04jbf-hyperlink-findings.js` | `00-boot.js` | backward | `text` |
+| `04jbn-hyperlink-names.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
+| `04jbn-hyperlink-names.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
 | `04jc-hyperlink-receipts.js` | `00-boot.js` | backward | `crypto`, `fsp`, `path`, `paths`, `runKeyedChain` |
 | `04jc-hyperlink-receipts.js` | `01-config.js` | backward | `atomicWriteJson` |
 | `04jc-hyperlink-receipts.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
@@ -367,8 +369,8 @@
 | `04je-hyperlink-files.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04jf-hyperlink-timeline.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04jf-hyperlink-timeline.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
+| `04jf-hyperlink-timeline.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04jf-hyperlink-timeline.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
-| `04jf-hyperlink-timeline.js` | `04jua-hyperlink-names.js` | forward | `HyperLinkNames` |
 | `04jg-hyperlink-tickets.js` | `00-boot.js` | backward | `fsp`, `path`, `runKeyedChain` |
 | `04jg-hyperlink-tickets.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04jsa-motion-timing.js` | `04js-motion-policy.js` | backward | `RuyiMotionPolicy` |
@@ -379,17 +381,15 @@
 | `04jt-motion-assessment.js` | `04jss-motion-phases.js` | backward | `RuyiMotionPhases` |
 | `04ju-hyperlink-catalog.js` | `00-boot.js` | backward | `fs`, `fsp`, `path`, `runKeyedChain` |
 | `04ju-hyperlink-catalog.js` | `01-config.js` | backward | `atomicWriteJson` |
+| `04ju-hyperlink-catalog.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04ju-hyperlink-catalog.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04ju-hyperlink-catalog.js` | `04jf-hyperlink-timeline.js` | backward | `HyperLinkTimeline` |
 | `04ju-hyperlink-catalog.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
-| `04ju-hyperlink-catalog.js` | `04jua-hyperlink-names.js` | forward | `HyperLinkNames` |
-| `04jua-hyperlink-names.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
-| `04jua-hyperlink-names.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
 | `04jub-hyperlink-shelf.js` | `00-boot.js` | backward | `fsp`, `path` |
 | `04jub-hyperlink-shelf.js` | `01-config.js` | backward | `atomicWriteJson` |
+| `04jub-hyperlink-shelf.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04jub-hyperlink-shelf.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04jub-hyperlink-shelf.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
-| `04jub-hyperlink-shelf.js` | `04jua-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04jw-hyperlink-transfer.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04jw-hyperlink-transfer.js` | `04jf-hyperlink-timeline.js` | backward | `HyperLinkTimeline` |
 | `04jx-hyperlink-sync.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
@@ -440,6 +440,7 @@
 | `04k-hyperlink.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04k-hyperlink.js` | `04jb-hyperlink-index.js` | backward | `HyperLinkIndex` |
 | `04k-hyperlink.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
+| `04k-hyperlink.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04k-hyperlink.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04k-hyperlink.js` | `04jd-hyperlink-tasks.js` | backward | `HyperLinkTasks` |
 | `04k-hyperlink.js` | `04je-hyperlink-files.js` | backward | `HyperLinkFiles` |
@@ -447,16 +448,15 @@
 | `04k-hyperlink.js` | `04jg-hyperlink-tickets.js` | backward | `HyperLinkTickets` |
 | `04k-hyperlink.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
 | `04k-hyperlink.js` | `04ju-hyperlink-catalog.js` | backward | `createHyperLinkCatalog` |
-| `04k-hyperlink.js` | `04jua-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04k-hyperlink.js` | `04jub-hyperlink-shelf.js` | backward | `HyperLinkShelf` |
 | `04k-hyperlink.js` | `04jw-hyperlink-transfer.js` | backward | `createHyperLinkTransfer` |
 | `04k-hyperlink.js` | `04jx-hyperlink-sync.js` | backward | `hyperlinkAlignment`, `hyperlinkCuePlan` |
 | `04k-hyperlink.js` | `04jz-hyperlink-plans.js` | backward | `createHyperLinkPlanner` |
 | `04ka-motion-library.js` | `00-boot.js` | backward | `fsp`, `path` |
 | `04ka-motion-library.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
+| `04ka-motion-library.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04ka-motion-library.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04ka-motion-library.js` | `04jf-hyperlink-timeline.js` | backward | `HyperLinkTimeline` |
-| `04ka-motion-library.js` | `04jua-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04ka-motion-library.js` | `04jy-motion-evidence.js` | backward | `RuyiMotionEvidence` |
 | `04ka-motion-library.js` | `04jz-hyperlink-plans.js` | backward | `hyperlinkAffectedBranches` |
 | `04kb-motion-module.js` | `00-boot.js` | backward | `RuyiHyperLink`, `crypto`, `fs`, `fsp`, `path` |
@@ -477,6 +477,7 @@
 | `04kc-media-modules.js` | `01-config.js` | backward | `readConfig` |
 | `04kc-media-modules.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04kc-media-modules.js` | `04jbf-hyperlink-findings.js` | backward | `HyperLinkFindings` |
+| `04kc-media-modules.js` | `04jbn-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `04kc-media-modules.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `05-claude-engine.js` | `00-boot.js` | backward | `EventStreamHooks`, `InternalMcpHooks`, `ObservationRecoveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SemanticFailurePolicy`, `SessionExecutionHooks`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `appendUsageLedger`, `claudeCostFields`, `computeProviderCost`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `fsp`, `makeId`, `normalizePricing`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse` |
 | `05-claude-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
@@ -812,7 +813,6 @@
 | `12-tool-dispatch.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `12-tool-dispatch.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerServiceUrl` |
 | `12-tool-dispatch.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
-| `12-tool-dispatch.js` | `04jua-hyperlink-names.js` | backward | `HyperLinkNames` |
 | `12-tool-dispatch.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `resolveAsrProvider`, `resolveProvider`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor` |
 | `12-tool-dispatch.js` | `06-provider-engine.js` | backward | `PLAYBOOK_REQUIRES`, `buildRuntimeIdentityFacts`, `evalPlaybookAvailability`, `getCapabilities`, `listPlaybooksWithAvailability`, `loadAllPlaybooks`, `markNetworkOnline`, `neutralizeAuthoredText`, `peekCapabilities`, `secondFolderOf`, `updateAutomaticThreadTitle` |
 | `12-tool-dispatch.js` | `06d-memory-domain.js` | backward | `listWorkbenchMemories`, `proposeMemoryRelationRevoke`, `proposeMemoryRelationTool`, `proposeMemoryRevision`, `proposeWorkbenchMemory`, `readWorkbenchMemory` |
@@ -1611,7 +1611,7 @@
 
 ## 强连通分量
 
-1. `00-boot.js` ↔ `01-config.js` ↔ `02-session-store.js` ↔ `03-bridge-guard.js` ↔ `04-desktop-shell.js` ↔ `04-permission-runtime.js` ↔ `04ja-hyperlink-modules.js` ↔ `04jbf-hyperlink-findings.js` ↔ `04jua-hyperlink-names.js` ↔ `05-claude-engine.js` ↔ `05b-cli-turn-prep.js` ↔ `06-provider-engine.js` ↔ `06b-prompt-registry.js` ↔ `06c-agent-loop-hooks.js` ↔ `06d-memory-domain.js` ↔ `06e-mission-domain.js` ↔ `06f-autonomy-grants.js` ↔ `06g-resource-leases.js` ↔ `07-autonomy.js` ↔ `08-agent-runs.js` ↔ `09-workflow.js` ↔ `09b-replan-ledger.js` ↔ `09d-token-estimation.js` ↔ `10-context-governance.js` ↔ `11-native-tools.js` ↔ `11c-file-visual-io.js` ↔ `11d-media-inspection.js` ↔ `11e-media-generation.js` ↔ `12-tool-dispatch.js` ↔ `13-http-router.js` ↔ `13b-api-domain-routes.js` ↔ `13c-overlay-routes.js` ↔ `13d-core-domain-routes.js` ↔ `13e-pretender-index.js` ↔ `13f-native-tool-schemas.js` ↔ `13s-scheduler.js`
+1. `00-boot.js` ↔ `01-config.js` ↔ `02-session-store.js` ↔ `03-bridge-guard.js` ↔ `04-desktop-shell.js` ↔ `04-permission-runtime.js` ↔ `05-claude-engine.js` ↔ `05b-cli-turn-prep.js` ↔ `06-provider-engine.js` ↔ `06b-prompt-registry.js` ↔ `06c-agent-loop-hooks.js` ↔ `06d-memory-domain.js` ↔ `06e-mission-domain.js` ↔ `06f-autonomy-grants.js` ↔ `06g-resource-leases.js` ↔ `07-autonomy.js` ↔ `08-agent-runs.js` ↔ `09-workflow.js` ↔ `09b-replan-ledger.js` ↔ `09d-token-estimation.js` ↔ `10-context-governance.js` ↔ `11-native-tools.js` ↔ `11c-file-visual-io.js` ↔ `11d-media-inspection.js` ↔ `11e-media-generation.js` ↔ `12-tool-dispatch.js` ↔ `13-http-router.js` ↔ `13b-api-domain-routes.js` ↔ `13c-overlay-routes.js` ↔ `13d-core-domain-routes.js` ↔ `13e-pretender-index.js` ↔ `13f-native-tool-schemas.js` ↔ `13s-scheduler.js`
 
 ## 维护规则
 
