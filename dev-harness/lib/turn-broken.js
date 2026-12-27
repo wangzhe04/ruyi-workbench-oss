@@ -1,5 +1,5 @@
 'use strict';
-// Eleven ways to break the turn (runOpenAiTurn) that a move of code makes easily and that nobody sees. ../turn-differential.js --prove has to
+// Ways to break the turn (runOpenAiTurn) that a move of code makes easily and that nobody sees. ../turn-differential.js --prove has to
 // find each of them. `edits` change the text of the baseline; each has to match, or the program says so: then the place has moved, and
 // the edit has to follow it. While the turn is being cut, a place may have two names here, and `moved` holds the edits for a place that has another shape
 // afterwards: the versions before and after are both proved. `themes`: the scripts (turn-scripts.js) where it shows, so that few cases are enough.
@@ -30,6 +30,23 @@ const BROKEN = [
     edits: [[/(await saveSession\(session, turnSaveOpts\));(\s+touch\(\); \/\/ feed the idle watchdog at the pause boundary)/, '$1.catch(() => {});$2']] },
   { id: 'refusal-in-a-pause', what: 'nobody catches the refused save of a paused thread', themes: ['refused in a pause'],
     edits: [[/( saveSession\(session, saveOpts\))\.catch\(\(\) => \{\}\);( \},\s+\} : null;)/, '$1;$2']] },
+  // What changes while the turn runs and must be asked at that moment, not taken along when a part is made.
+  { id: 'mode-of-the-start', what: 'a call is judged by the permission mode that the turn began with', themes: ['mode changes', 'stricter while a call waits'],
+    edits: [['const effectivePermissionModeNow = () => permissionModeNow(session.id, config, permissionBasis);', 'const effectivePermissionModeNow = () => config.permissionMode;']] },
+  { id: 'approval-not-heard', what: 'an approved plan does not reach the calls that it was made for', themes: ['plan'],
+    edits: [[/(isProviderPlanMode && )planApproved(?:\(\))?(\) gate = 'allow';)/, '$1false$2']] },
+  { id: 'approval-not-heard-by-helpers', what: 'an approved plan does not reach the helpers', themes: ['helpers after a plan'],
+    edits: [['planApproved: () => planApproved, effectivePermissionModeNow', 'planApproved: () => false, effectivePermissionModeNow']] },
+  { id: 'results-not-heard', what: 'nobody notices that the results of an earlier helper have come', themes: ['results of an earlier helper'],
+    edits: [['resultsArrived: () => { agentResultsDelivered = true; }', 'resultsArrived: () => {}']] },
+  { id: 'words-of-the-model-shown', what: 'the card shows what the model asked for, not what the user has changed and what then ran', themes: ['permissions'],
+    edits: [["await settleToolCall(batch, tc, args, resultObj, iter, 'executed'", "await settleToolCall(batch, tc, JSON.parse(tc.rawArgs || '{}'), resultObj, iter, 'executed'"]] },
+  { id: 'lease-copied', what: 'a call gives back the folder that it had at the start, not the one it took again after a question', themes: ['a connector asks'],
+    edits: [[/( waits\.run\(\s+tc, hold),/g, '$1.token,']] },
+  { id: 'too-long-again', what: 'a line that breaks close to the limit is tried again with the same large request', themes: ['broken when nearly full'],
+    edits: [[/if \(c\.disconnected && (?:contextRecoveryReason\(c, route\.provider, [^\n]*|tooLong\(c)\)\) return 'done';/, '']] },
+  { id: 'half-an-answer-lost', what: 'what the user has read of an answer is gone when the line breaks', themes: ['broken after the first word'],
+    edits: [['const step = said.step = {', 'const step = {']] },
 ];
 function broken(source, one) {
   // `moved` first: the old text may still stand somewhere in a version where it would break something else.

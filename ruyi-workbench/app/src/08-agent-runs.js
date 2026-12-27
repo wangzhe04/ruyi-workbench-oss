@@ -1331,7 +1331,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 架构还债批 2·A:骨架与瞬时判据走 04h(withTransientRetry + providerCallIsTransient,与 07 的 CLI 子代理同一份骨架)。
       // 口径原样:每次发出前查中止;工具被拒 → 去掉工具立即再打一次(不计数、不睡);瞬时失败至多重试 3 次,
       // 第 n 次重试前睡 min(2000, 250·n)(可被中止截断),服务商回了 Retry-After(07 带出 retryAfterMs,封顶 30 s)就至少睡这么久
-      // —— 与主回合(09)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
+      // —— 与主回合(12d)同口径;修前限流窗口还没过就把 3 次重试用光,子代理整个失败。其余结果原样交给下面的分类。
       stopInitBeat(); // A3-fix: 首个模型调用即将发出,initBeat 让位给 openAiStreamOnce 的流式 touch / 工具心跳
       const mediaEndpoint = preparedToolMedia.endpoint();
       const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
@@ -2494,7 +2494,7 @@ async function readProjectAgentWorkflows(cwd) {
 // 有没有可删的副本，被同 id 项目副本遮住的个人副本在合并库里看不见，只能靠这份清单（删除路由本来就按范围删）。
 async function getAgentWorkflowLayers(cwd) {
   const personal = await readPersonalAgentWorkflows();
-  const project = await readProjectAgentWorkflows(cwd);
+  const project = cwd ? await readProjectAgentWorkflows(cwd) : [];
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
   for (const file of personal.sealed || []) merged.delete(file.slice(0, -5));   // 用户那份是密文:不拿同名的内置模板顶替(同 06 loadAllPlaybooks)
   for (const wf of personal) merged.set(wf.id, wf);

@@ -83,6 +83,16 @@ const fullMission = srv.buildProviderSystemPrompt(provider, model, cwd, tools, c
 ok(/完成 X/.test(fullMission) && /任务账本/.test(fullMission), 'B5 mission 注入(任务账本层:goal 文本 + 账本标识出现)');
 ok(fullMission.length > baseNoMis.length, 'B5b mission 使提示长度增长(同配置无 mission 基线对比)');
 
+const smallMemory = { locale: 'en-US', memoryIndexCharCapV1: 500, includeWorkbenchMcp: false };
+const oversized = { scope: 'project', id: 'large', name: 'A'.repeat(120), description: 'B'.repeat(160), file: 'C:/project/large.md' };
+const compactIndex = srv.buildMemoryPromptSection([oversized, { scope: 'global', id: 'lint', name: 'Lint', description: 'Run lint', file: 'C:/global/lint.md' }], 'openai', smallMemory);
+ok(compactIndex.length <= 500 && compactIndex.includes('[lint](global):Run lint') && compactIndex.includes('index truncated') && !compactIndex.includes('[large]'), 'B6 小索引跳过放不下的首项，保留完整条目和省略提示');
+const emptyIndex = srv.buildMemoryPromptSection([oversized], 'claude', smallMemory);
+ok(emptyIndex.includes('None of the relevant entries') && !emptyIndex.includes('workbench_memory_list'), 'B7 未启用工作台 MCP 时不建议调用记忆列表工具');
+const noToolIndex = srv.buildVolatileParts(provider, [], caps, smallMemory, '', [], [oversized], null, null,
+  { checked: true, candidateCount: 1, matchCount: 1, projectMatches: 1 });
+ok(noToolIndex.includes('None of the relevant entries') && !/entries are listed below|workbench_memory_list/.test(noToolIndex), 'B8 无工具且条目放不下时，回执和索引都不指向不可用的内容');
+
 console.log('── $ 段: 预算断言(总长闸 + 不可信围栏闭合) ──');
 ok(full.length > 800 && full.length < 12000, '$1 总长闸:800 < len(' + full.length + ') < 12000(最小配置基线,提示词膨胀即红)');
 // 不可信带围栏闭合(skill-index)防伪造:开标签数 == 闭标签数。
@@ -142,8 +152,8 @@ ok(budgetRows[0].budgetPrompt === stable + '\n\n' + legacyBudget + '\n\nTURN POL
   && budgetRows[1].budgetPrompt.includes('TURN POLICY') && budgetRows[1].budgetPrompt.includes('desc'),
   'D9 可失效更新的上下文预算提示包含 stable+volatile，分层路径也包含全部规则与引用');
 // 走查 #9:随每条消息变化的记忆回执 + 相关索引改投末条 user 尾部,不再在 turnVolatile 里;它们仍要计预算,所以上下文治理的几处调用
-// 改用 budgetPromptFull(= budgetPrompt + 记忆回合尾部)。D10 的意图(自动压缩与 fallback 估算都用「完整」预算提示)不变,只是完整的含义多了这一段。
-ok(/maybeAutoCompact\(session, route\.provider, prompt\.budget\(\),/.test(src) && /const budgetHistory = \[\{ role: 'system', content: String\(prompt\.budget\(\) \|\| ''\) \}, \.\.\.session\.providerHistory\];/.test(src)
+// 改用 budgetPromptFull(= budgetPrompt + 记忆回合尾部)。D10 的意图(自动压缩与 fallback 估算都用「完整」预算提示)不变,只是完整的含义多了这一段。3.5 起再经 request.budget() 加上贴在消息旁的回捞索引、会话笔记、草稿本(unit/context-continuity 量过大小)。
+ok(/maybeAutoCompact\(session, route\.provider, request\.budget\(\),.*budgetRows:request\.budgetRows/.test(src) && /const budgetHistory = \[\{ role: 'system', content: String\(request\.budget\(\) \|\| ''\) \}, \.\.\.request\.budgetRows\(\)\];/.test(src)
   && /usage\.begin\(\(\) => calibratedEstimate\(route\.provider, model, budgetHistory,/.test(src), 'D10 自动压缩与没有用量帧时的逐发估算均使用完整预算提示(含记忆回合尾部)');
 ok(budgetRows.every(row => row.budgetPromptFull === row.budgetPrompt + '\n\nMEMORY BUDGET MARKER'), 'D10b 可失效更新的完整预算提示 = stable + volatile + 记忆回合尾部');
 // 108a 运行时身份层:产品名/版本/启动模式进 stable(自我认知),且必须逐字节稳定、identityOnly 不注入。

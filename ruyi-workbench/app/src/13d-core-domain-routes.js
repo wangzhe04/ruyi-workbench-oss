@@ -49,6 +49,7 @@ function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcrip
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
+    withLiveChoices({ id }),
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
@@ -158,6 +159,15 @@ async function importedSessionCwdAllowed(cwd, config) {
   return false;
 }
 
+// Taking a thread's own level away (the ② below). Judged when it is done, on the thread and the default as they are then: 02 calls it while it holds the thread, and nothing comes between this and the change.
+function followNeedsYes(body) {
+  if (!body || !Object.hasOwn(body, 'permissionMode') || String(body.permissionMode ?? '')) return undefined;   // the same reading as in the route and in 02
+  return thread => {
+    const goes = settingsPermissionMode() || 'default';
+    if (!PERMISSION_MODES_REQUIRING_CONFIRM.includes(goes) || !permissionModeStricter(resolvePermissionMode({ session: thread, config: goes }), goes) || body.confirm === true && [undefined, goes].includes(body.follows)) return;
+    throw Object.assign(new Error(`following the default means '${goes}' now, which asks less than this thread does; it requires an explicit confirm:true`), { code: 'permission.confirm_required', permissionMode: goes });
+  };
+}
 async function handleSessionApiRoutes(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/sessions') {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
@@ -351,7 +361,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         let session = await readSessionRouteHead(id);
         if (session && !inferSessionEngineRoute(session)) session = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
         if (!session) return send(res, apiSessionNotFound());
-        applySessionPermissionModeOverride(session);
+        applySessionPermissionModeOverride(withLiveChoices(session));
         const engineRoute = inferSessionEngineRoute(session);
         return displayReply({ ok: true, view: 'head', session: { ...sessionMeta(session), ...(engineRoute ? { engineRoute } : {}) }, displayTitle: sessionDisplayTitle(session) }, { 'cache-control': 'no-store' });
       }
@@ -369,6 +379,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
       let session = await loadSession(id, 0, 0, deltaKey || transcriptView ? SESSION_LOAD_OMIT_PROVIDER : null);
       if (!session) return notFound();
+      withLiveChoices(session);   // the model and the steward's switch, changed while a turn runs: the file has them when it is over
       let delta = null;
       if (deltaKey) {
         const omitted = sessionOmittedProviderHistory(session);
@@ -376,6 +387,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (!delta && omitted && !transcriptView) {
           session = await loadSession(id);
           if (!session) return notFound();
+          withLiveChoices(session);
         }
       }
       MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);
@@ -455,7 +467,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       //      是第 78 波注释里点名的那类事故);null/'' 是【合法】的,意思是「清除会话级设置,回落全局」。
       //   ② 二次确认 —— 切到全自动必须显式 confirm:true,否则 409。这是 §8.6 那条弹窗要求的服务端一半:
       //      服务端不能只信 UI 弹过窗,任何调用方(脚本/117 壳/未来的管家 UI)都得过这道门。
-      //      收紧与清除不需要确认。
+      //      收紧不需要确认。清除也是换档(3.5):全局此刻是这两档之一、又比这条线程宽,就同样要 confirm;界面另带 follows(它给人看的是哪一档),
+      //      对不上就不算点过头 —— 别的窗口刚把全局改宽,停在旧画面上的人并没有同意它。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
         const requested = body.permissionMode == null ? '' : String(body.permissionMode);
         if (requested !== '' && !PERMISSION_MODES.includes(requested)) {
@@ -466,6 +479,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return send(res, apiFailure('permission.confirm_required', { permissionMode: requested },
             'switching a thread to full-auto requires an explicit confirm:true (it can change files and run commands while you are away)', 409));
         }
+        if (!requested) await readConfig();   // followNeedsYes asks what the process has at hand
       }
       // 117z-E2b 提交②(27 号文 §11.21.7 债 ②):给线程开桌面工具是与「切全自动」同一道门的另一种口径 ——
       // 修前只有 permissionMode 要 confirm:true,`desktopTools:true` 直接过。严格只看 === true:false / null /
@@ -475,7 +489,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
       const movedFrom = body && typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
-      const session = await updateSessionMeta(id, body, { external: true });
+      const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
+      if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
@@ -500,7 +515,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
       // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
       const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
-      return send(res, json({ ok: true, session, sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
+      return send(res, json({ ok: true, session, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,

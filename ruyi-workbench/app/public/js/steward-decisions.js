@@ -7,6 +7,8 @@ import { modelCardBody, modelCardSays } from './model-choice.js';
 import { apiErrorInfo } from './net.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 import { EVENT_STREAM_ROW_EVENTS } from './event-stream.js';
+import { isNextLook } from './look.js';
+import { requestWords } from './ask-words.js';
 
 const CACHE_KEY = 'ruyi.steward.decisions.v1';
 const MAX_ROWS = 500;
@@ -45,6 +47,21 @@ function appendDetails(tech, iv) {
   if (details) tech.append(el('pre', 'steward-decision-context', details));
 }
 
+function viewingChanged() { document.dispatchEvent(new CustomEvent('steward:decisions-view')); }
+const onCard = iv => isNextLook() && !iv.choose && ['permission', 'question'].includes(iv.type);
+async function history(api, iv) {
+  let cursor = '';
+  for (let page = 0; page < 10; page++) {
+    const data = await api('/api/interventions/' + encodeURIComponent(iv.sessionId) + '?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+    if (data?.ok !== true || !Array.isArray(data.interventions) || data.integrity?.degraded === true) throw new Error('invalid history');
+    const found = data.interventions.find(row => row.id === iv.id && row.sessionId === iv.sessionId);
+    if (found) return found;
+    cursor = data.nextCursor;
+    if (!cursor) return null;
+  }
+  return null;
+}
+
 export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread } = {}) {
   const records = new Map();
   let modal = null, list = null, notice = null, counter = null, refreshButton = null;
@@ -76,7 +93,6 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     } catch { /* 缓存损坏不变成决定 */ }
   }
   restoreReceipts();
-  function viewingChanged() { document.dispatchEvent(new CustomEvent('steward:decisions-view')); }
   function close() {
     readSeq++; modal?.close(); modal = null;
     viewingChanged();
@@ -96,23 +112,11 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     r.check.hidden = !['unknown', 'changed', 'missing'].includes(r.phase);
     r.check.disabled = r.checking === true;
   }
-  async function history(iv) {
-    let cursor = '';
-    for (let page = 0; page < 10; page++) {
-      const data = await api('/api/interventions/' + encodeURIComponent(iv.sessionId) + '?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      if (data?.ok !== true || !Array.isArray(data.interventions) || data.integrity?.degraded === true) throw new Error('invalid history');
-      const found = data.interventions.find(row => row.id === iv.id && row.sessionId === iv.sessionId);
-      if (found) return found;
-      cursor = data.nextCursor;
-      if (!cursor) return null;
-    }
-    return null;
-  }
   async function checkReceipt(r) {
     if (r.checking || r.phase === 'sending') return;
     r.checking = true; update(r);
     try {
-      const found = await history(r.iv);
+      const found = await history(api, r.iv);
       if (found && terminal(found.status)) {
         r.phase = 'settled'; r.status = found.status;
         // 显示权威状态，不把他处的批准或拒绝说成本按钮的成功。
@@ -182,6 +186,13 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       source.textContent = current.title || t('session.untitled');
       headline.textContent = modelCardSays(current, t) || clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
       if (current.type !== 'permission' || !current.toolName) return;
+      if (onCard(current)) {
+        const opts = { t, humanizeToolName, threadFolder: current.cwd };
+        const words = requestWords(current, { ...opts, view: describePermission(current, opts) });
+        headline.textContent = words.title;
+        risk.replaceChildren(...(words.lost ? [el('div', 'perm-revert no', words.lost)] : []), ...words.notes.map(note => el('p', 'perm-plain', note)));
+        return;
+      }
       if (paintJobDecision(headline, risk, current, { t, humanizeToolName })) return;
       const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true };
       const display = current.displayTarget || { name: current.toolName, input: current.input };
@@ -208,7 +219,11 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     if (!['permission', 'question'].includes(iv.type)) body.append(copy('p', 'steward-decision-effect', 'decisions.effect.' + iv.type));
     const open = button('decisions.openSource', () => { close(); openThread(iv.sessionId); }, 'mini steward-decision-source-link');
     r.controls = []; r.receipt = el('p', 'steward-decision-receipt'); r.receipt.setAttribute('role', 'status');
-    if (iv.choose === 'model') body.append(modelCardBody(iv, { t, openThread: open.onclick, dismiss: () => { void decide(r, 'dismiss'); } })); else if (iv.type === 'question') {
+    r.onCard = onCard(iv);
+    if (r.onCard) {
+      const review = button('promptQueue.row.details', () => document.dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: iv.id } })));
+      r.controls.push(review); body.append(review);
+    } else if (iv.choose === 'model') body.append(modelCardBody(iv, { t, openThread: open.onclick, dismiss: () => { void decide(r, 'dismiss'); } })); else if (iv.type === 'question') {
       if (iv.context) body.append(el('pre', 'steward-decision-context', iv.context));
       questionForm(r, body);
     } else {
@@ -253,7 +268,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       const peers = groups.filter(other => (other.title || t('session.untitled')) === title);
       section.append(el('h4', '', peers.length > 1 ? title + ' (' + (peers.indexOf(group) + 1) + ')' : title));
       for (const iv of group.items) {
-        const r = records.get(keyOf(iv)); section.append(r.node || buildRow(r)); update(r);
+        const r = records.get(keyOf(iv)); section.append(r.node && r.onCard === onCard(iv) ? r.node : buildRow(r)); update(r);
         r.node.querySelector(':scope > summary > .steward-decision-source').hidden = (iv.title || t('session.untitled')) === title;   // 组头已经写着同一个名字
       }
       sections.push(section);

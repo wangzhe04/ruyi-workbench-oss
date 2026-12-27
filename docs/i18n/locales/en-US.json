@@ -3289,8 +3289,8 @@
   "hl.alignCueAt": "Align motion with the {{start}}–{{end}} ms cue",
   "hl.clear": "Clear filters",
   "hl.jobClips": "Job {{run}}",
-  "hl.searchHint": "Search categories, tags, seeds or numbers",
-  "hl.searchLibrary": "Find by name, tag or number",
+  "hl.searchHint": "Tags, seeds and numbers can be searched, too",
+  "hl.searchLibrary": "Find a name, or what you said",
   "hl.search": "Search",
   "hl.filter": "Filters",
   "hl.framesMin": "Min frames",
@@ -3706,11 +3706,32 @@
   "works.state.running": "Still being made",
   "works.state.then": "Still being made when this turn ended",
   "works.state.failed": "Not made",
-  "works.state.invalid": "A file changed, no longer valid",
+  "works.state.invalid": "Could not verify the result",
   "works.state.cancelled": "Cancelled",
   "works.state.unknown": "No result could be learned",
   "works.verdict.pass": "Checks passed",
   "works.verdict.fail": "A check failed",
+  "works.cause.gpu_memory": "Not enough graphics memory. Close other programs and try again",
+  "works.cause.gpu_memory_of": "Not enough graphics memory: {{free}} free, {{need}} needed. Close other programs and try again",
+  "works.cause.gpu_memory_unknown": "The free graphics memory could not be read, so it did not start",
+  "works.cause.gpu_out_of_memory": "The graphics memory ran out halfway. Close other programs and try again",
+  "works.cause.gpu_busy": "The graphics card was busy all the time. Try again a little later",
+  "works.cause.gpu_queue_full": "Too many jobs were waiting. Try again a little later",
+  "works.cause.gpu_queue_busy": "The waiting list was in use at that moment. Try again",
+  "works.cause.cuda_unavailable": "This computer does not have the graphics card it needs",
+  "works.cause.disk_full": "The disk is full. Make room and try again",
+  "works.cause.quality_rejected": "Nothing it made passed the checks",
+  "works.cause.quality_rejected_of": "It tried {{n}} times, and nothing passed the checks",
+  "works.cause.worker_not_started": "The motion engine did not start",
+  "works.cause.worker_never_started": "It stopped before it began",
+  "works.cause.worker_stopped": "It stopped halfway, for example because the computer was restarted",
+  "works.cause.prompt_batch_failed": "The batch did not work",
+  "works.cause.prompt_batch_timeout": "There was too much in one go, and the time ran out",
+  "works.cause.artifact_changed": "A file it needs from an earlier job was changed or is gone",
+  "works.cause.job_failed": "The reason is not known here",
+  "works.cause.none": "The reason is not known here",
+  "works.cause.lost": "No result could be learned",
+  "works.cause.changed": "A file was changed or is gone",
   "hl.look.how": "How to watch",
   "hl.look.stage": "3D",
   "hl.look.film": "Film",
@@ -3737,7 +3758,6 @@
   "hl.run.stage.exporting": "exporting",
   "hl.run.stage.checking": "checking the files",
   "hl.run.leave": "You can close this window. The job goes on.",
-  "hl.run.noReason": "The component gave no reason.",
   "hl.run.askContinue": "Ask AI to wait for it",
   "hl.run.askWhy": "Ask AI what went wrong",
   "hl.run.askContinueDraft": "Follow job {{job}} with {{tool}} and tell me the result when it is done. Do not submit it again.",
@@ -3763,7 +3783,7 @@
   "hl.file.openShelf": "Open in the library",
   "hl.file.others": "Other files",
   "hl.file.show": "Open",
-  "hl.file.search": "Find by name or number",
+  "hl.file.search": "Find a name, or what you said",
   "hl.file.flagged": "A check failed",
   "hl.findings.failed": "{{n}} not met",
   "hl.findings.open": "{{n}} undecided",
@@ -3788,6 +3808,337 @@
   "hl.findings.more": "Show {{n}} more",
   "hl.findings.left": "{{n}} more are not listed",
   "hl.findings.numbers": "All measurements",
+  "hl.says.clipping": "A part of the body is inside something",
+  "hl.says.close_shave": "Something passes very close",
+  "hl.says.self_clipping": "The body goes into itself",
+  "hl.says.hand_through": "The hand goes through what it holds",
+  "hl.says.grip_beside": "The hand is beside what it should hold",
+  "hl.says.grip_faces_away": "The palm faces away from what it holds",
+  "hl.says.grip_along": "The hand lies along it, not around it",
+  "hl.says.grip_open": "The hand is open where it should hold",
+  "hl.says.unknown_handle": "It is not clear where to hold it",
+  "hl.says.open_hand_pulls": "An open hand pulls",
+  "hl.says.palm_off_surface": "The palm does not face the surface",
+  "hl.says.palm_beside_surface": "The hand is beside the surface",
+  "hl.says.arrives_closed": "The hand closes before it arrives",
+  "hl.says.leaves_closed": "The hand leaves without opening",
+  "hl.says.grip_slides": "The hand slides along what it holds",
+  "hl.says.no_grip_first": "It moves before the hand holds it",
+  "hl.says.hand_left_behind": "The hand is left behind",
+  "hl.says.part_jumps": "The thing jumps",
+  "hl.says.moves_alone": "The thing moves by itself",
+  "hl.says.brakes_alone": "The thing brakes by itself",
+  "hl.says.stops_dead": "The thing stops dead",
+  "hl.says.part_too_fast": "It opens or closes too fast",
+  "hl.says.hand_flies": "The hand moves too fast with it",
+  "hl.says.mechanism": "What was measured on the moving thing",
+  "hl.says.too_heavy": "It would take too much force",
+  "hl.says.arm_alone": "The arm works alone",
+  "hl.says.no_brace": "The feet do not brace",
+  "hl.says.rises_without_feet": "It stands up without using the feet",
+  "hl.says.rises_behind_feet": "It rises with the weight behind the feet",
+  "hl.says.drops_on_seat": "It drops onto the seat",
+  "hl.says.unknown_support": "It is not clear what carries the body",
+  "hl.says.floats": "The body floats",
+  "hl.says.off_balance": "The body is off balance",
+  "hl.says.foot_slide": "A foot slides while it is down",
+  "hl.says.foot_skate": "A foot skates over the floor",
+  "hl.says.pose_jump": "The body jumps from one frame to the next",
+  "hl.says.single_frame_pop": "One frame pops",
+  "hl.says.bone_spins": "A bone spins",
+  "hl.says.frozen_part": "A part stays frozen",
+  "hl.says.arm_behind": "An arm trails behind",
+  "hl.says.all_at_once": "Everything starts at once",
+  "hl.says.limb_snap": "A limb snaps",
+  "hl.says.moves_in_lockstep": "Parts move in lockstep",
+  "hl.says.mirrored_arms": "Both arms mirror each other",
+  "hl.says.dead_hold": "It holds dead still",
+  "hl.says.stop_and_go": "It stops and goes",
+  "hl.says.constant_speed_move": "It moves at one constant speed",
+  "hl.says.ruler_straight_path": "The path is as straight as a ruler",
+  "hl.says.never_looks": "It never looks at what it does",
+  "hl.says.looks_late": "It looks too late",
+  "hl.says.effector_targets": "A hand or foot misses its place",
+  "hl.says.limb_reach": "An arm or a leg is too short for its place",
+  "hl.says.contacts_kept": "What stood still moves now",
+  "hl.says.body_clearance": "The body is inside something else",
+  "hl.says.biomechanics_limits": "A joint goes beyond the asked limit",
+  "hl.says.scene_constraints": "The motion breaks a rule of the scene",
+  "hl.says.space_constraints": "The motion breaks a rule about places",
+  "hl.says.numerical_quality": "Not all takes met the limits",
+  "hl.says.analysis_limits": "A measured value is beyond the asked limit",
+  "hl.says.seam_sliding": "A foot slides at a join",
+  "hl.says.seam_slide": "A foot slides at a join",
+  "hl.says.time_map_guard": "The new timing was not used",
+  "hl.says.audition_constraints": "No take passed everything",
+  "hl.says.fit_takes": "Not every take passed",
+  "hl.says.follow_review": "Nobody has compared it with the film yet",
+  "hl.says.craft_review": "Nobody has watched it yet",
+  "hl.says.retarget_review": "Nobody has compared it with its source yet",
+  "hl.says.ue_asset_reload": "Nobody has opened it in Unreal yet",
+  "hl.says.preview_unavailable": "The preview could not be made",
+  "hl.says.auxiliary_integrity": "The files beside the motion were not checked",
+  "hl.says.target_missed": "It misses its place",
+  "hl.says.out_of_reach": "Out of reach",
+  "hl.says.contact_drifts": "It drifts from what it holds on to",
+  "hl.says.take_failed": "This take did not pass",
+  "hl.says.kit_not_made": "One kit was not made",
+  "hl.says.touch_missed": "A touch is missed",
+  "hl.says.touch_note": "A touch is worth a look",
+  "hl.says.bodies_overlap": "Two bodies overlap",
+  "hl.says.performer_failed": "One person did not pass",
+  "hl.says.nothing_recommended": "No take is recommended",
+  "hl.says.no_time_map": "No new timing was proposed",
+  "hl.says.other_way": "There is another way",
+  "hl.says.reference_not_compared": "It could not be compared with the reference",
+  "hl.says.craft_unavailable": "How it moves could not be measured",
+  "hl.says.craft_not_covered": "There is no measure for this kind of motion",
+  "hl.says.intent_conflict": "It does not look like what was asked",
+  "hl.says.intent_weak": "It hardly looks like what was asked",
+  "hl.says.intent_inconclusive": "It is not clear whether it is what was asked",
+  "hl.says.gesture_conflict": "The gesture does not look right",
+  "hl.says.gesture_weak": "The gesture hardly looks right",
+  "hl.says.gesture_inconclusive": "The gesture is not clear",
+  "hl.says.biomechanics_unmeasured": "The joints could not be measured",
+  "hl.says.shots_not_fitted": "The shots were not fitted",
+  "hl.says.notes_not_used": "Some notes were not used",
+  "hl.says.notes_no_longer_given": "Earlier notes were not given again",
+  "hl.says.problem": "Worth a look here",
+  "hl.says.out_of_reach_note": "Out of reach",
+  "hl.says.position_missed": "It misses its position",
+  "hl.says.wrist_off": "The wrist is at another angle",
+  "hl.says.palm_off": "The palm faces another way",
+  "hl.says.held_tip_off": "What the hand holds points the wrong way",
+  "hl.says.direction_missed": "The direction of the hand is off",
+  "hl.says.contact_drift": "It drifts from where it should stay",
+  "hl.says.foot_slips": "The supporting foot slips",
+  "hl.says.foot_pivot_off": "The turning foot leaves its place",
+  "hl.says.long_step": "One step is very long",
+  "hl.says.knee_turns_back": "The knee turns back",
+  "hl.says.head_short_of_look": "The head stops short of where it looks",
+  "hl.says.long_way_round": "It swings the long way round",
+  "hl.says.pelvis_off_in_flight": "The body is off its place in the air",
+  "hl.says.pelvis_slides": "The hips slide on their support",
+  "hl.says.pelvis_lowered": "The body was lowered",
+  "hl.says.pelvis_sinks": "The body sinks with a wide step",
+  "hl.says.toes_below_floor": "The toes go below the floor",
+  "hl.says.foot_below_floor": "A foot goes below the floor",
+  "hl.says.below_floor": "A part of the body is below the floor",
+  "hl.says.slides_on_floor": "The body slides over the floor",
+  "hl.says.thing_through": "It goes right through something",
+  "hl.says.thing_inside": "It is inside something",
+  "hl.says.legs_through": "The legs go through each other",
+  "hl.says.hand_in_torso": "The hand is inside the body",
+  "hl.says.limbs_through": "Limbs go through each other",
+  "hl.says.held_through_body": "What the hand holds goes through the body",
+  "hl.says.people_move_apart": "Two people stand too close",
+  "hl.says.people_in_each_other": "Two people stand in each other",
+  "hl.says.people_pass_through": "A limb passes through another person",
+  "hl.says.people_overlap": "One person is inside another",
+  "hl.says.snap_pulls": "The thing is pulled into the hand",
+  "hl.says.taken_from_afar": "It is taken from a distance",
+  "hl.says.askew_in_hand": "It lies askew in the hand",
+  "hl.says.other_way_round": "It lies the other way round in the hand",
+  "hl.says.jumps_when_let_go": "It jumps when it is let go",
+  "hl.says.let_go_moving": "It is let go while the hand still moves",
+  "hl.says.put_down_beside": "It is put down beside its place",
+  "hl.says.thing_ends_below_floor": "It ends below the floor",
+  "hl.says.thing_flies_off": "It flies off another way than the hand",
+  "hl.says.blow_spent": "The blow is spent when it lands",
+  "hl.says.blow_stops_short": "The blow stops short",
+  "hl.says.blow_is_a_touch": "The blow is only a touch",
+  "hl.says.swing_loses_speed": "The swing loses its speed",
+  "hl.says.accents_run_on": "The accents do not stop",
+  "hl.says.accent_weak": "An accent is too weak to see",
+  "hl.says.accent_off_beat": "An accent is off the beat",
+  "hl.says.rhythm_even": "The rhythm is too even",
+  "hl.says.foot_shoots": "A foot shoots out",
+  "hl.says.walks_sideways": "The body walks sideways",
+  "hl.says.arms_hang_still": "The arms hang still while walking",
+  "hl.says.never_stands_up": "The person never stands up",
+  "hl.says.walk_crouched": "The walk is on bent knees",
+  "hl.says.steps_by_hand": "The steps were placed by hand",
+  "hl.says.jump_stiff": "The jump looks stiff",
+  "hl.says.flight_high": "The jump is higher than people can",
+  "hl.says.flight_turn_uneven": "The turn in the air is uneven",
+  "hl.says.flight_turn_short_way": "The turn in the air goes the short way",
+  "hl.says.teleport": "The figure teleports",
+  "hl.says.join_turn": "A joint turns too fast at a join",
+  "hl.says.joins_rough": "The joins are rough",
+  "hl.says.time_map_reverted": "The new timing was taken back",
+  "hl.says.expected_frames_old": "The length is the old one",
+  "hl.says.walk_and_spot_joined": "Walking on the spot is joined to walking on",
+  "hl.says.clip_short": "One clip is very short",
+  "hl.says.loop_played_again": "The loop is played again",
+  "hl.says.clip_turned": "One clip was turned to fit",
+  "hl.says.root_dropped": "The separate root track was dropped",
+  "hl.says.loop_sways": "The loop sways in the middle",
+  "hl.says.frames_left_out": "Frames at the end are left out",
+  "hl.says.loop_end_apart": "A thing ends away from where it began",
+  "hl.says.draft": "This is a draft",
+  "hl.says.warnings_left_out": "More warnings are left out",
+  "hl.says.touch_off": "The hand is off its place",
+  "hl.says.touch_short": "The touch falls short",
+  "hl.says.touch_weak": "The touch is weak",
+  "hl.says.touch_hand_off": "A hand is not in place",
+  "hl.says.thing_handover_jerks": "The hand-over jerks",
+  "hl.says.scene_moved": "The scene was moved to fit",
+  "hl.says.performer_glides": "Someone glides to the next place",
+  "hl.says.foot_slides_at_join": "A foot slides at the join",
+  "hl.says.travel_uneven": "Someone travels more or less than the others",
+  "hl.says.scene_things_lost": "Things of the scene were left out",
+  "hl.says.scene_too_long": "The scene is too long",
+  "hl.says.no_room_for_life": "There is no room for small movements",
+  "hl.says.frames_of_take_left_out": "What lies outside was left out",
+  "hl.says.no_hit_found": "No hit was found",
+  "hl.says.feet_off_floor": "The feet never touch the floor",
+  "hl.says.limb_out_of_reach_styled": "A limb is out of reach with this style",
+  "hl.says.hits_without_beat": "Some hits have no beat",
+  "hl.says.held_left_out": "What the hands hold was left out",
+  "hl.says.held_things_left_out": "Things held in a hand were left out",
+  "hl.says.things_rest_outside": "Things rest outside of their part",
+  "hl.says.thing_turns_at_join": "A thing turns at the join",
+  "hl.says.thing_shifts_at_join": "A thing shifts in the hand at the join",
+  "hl.says.thing_jumps_at_join": "A thing jumps at the join",
+  "hl.says.things_in_world": "Things are placed in the world, not in the hand",
+  "hl.says.performer_things_stay": "Things of the others were not taken along",
+  "hl.says.things_scale_differs": "Things were left out: another scale",
+  "hl.says.things_apart": "A thing stands elsewhere in another clip",
+  "hl.says.things_world_lost": "Things of the world were left out",
+  "hl.says.things_damaged": "Things were left out: their file is damaged",
+  "hl.says.thing_in_world": "A thing stays in the world",
+  "hl.says.loose_parts_kept_first": "Only the first loose parts were kept",
+  "hl.says.face_and_loose_left_out": "Face and loose parts were left out",
+  "hl.says.loose_scale_differs": "Loose parts were left out: another scale",
+  "hl.says.face_damaged": "The face was left out: its file is damaged",
+  "hl.says.loose_origin_unknown": "Loose parts of unknown origin were left out",
+  "hl.says.loose_made_differently": "Loose parts are made differently in another clip",
+  "hl.says.hair_cloth_left_out": "Hair and cloth were left out",
+  "hl.says.set_has_character_only": "A set has the character alone",
+  "hl.says.file_not_made": "One file could not be made",
+  "hl.says.notes_left_out": "More notes are left out",
+  "hl.says.not_everything": "There is more that is not listed here",
+  "hl.says.max_root_step_metres": "The body moves too far in one frame",
+  "hl.says.peak_rotation_degrees": "A joint turns too much in one frame",
+  "hl.says.max_contact_step_metres": "A planted foot moves",
+  "hl.says.max_contact_drift_metres": "A planted foot drifts",
+  "hl.says.max_contact_path_metres": "A planted foot scrapes about",
+  "hl.says.max_penetration_metres": "A foot goes below the floor",
+  "hl.says.max_root_acceleration": "The body starts or stops too hard",
+  "hl.says.peak_angular_speed_degrees": "A joint turns too fast",
+  "hl.says.root_leap_metres": "The body leaps",
+  "hl.says.frames_min": "It is too short",
+  "hl.says.frames_max": "It is too long",
+  "hl.says.speed_min": "It moves too slowly",
+  "hl.says.speed_max": "It moves too fast",
+  "hl.says.turn_min_degrees": "It does not turn enough",
+  "hl.says.turn_max_degrees": "It turns too much",
+  "hl.says.abs_turn_min_degrees": "It does not turn enough",
+  "hl.says.path_min_metres": "It does not travel far enough",
+  "hl.says.path_max_metres": "It travels too far",
+  "hl.says.displacement_min_metres": "It does not get far enough from its start",
+  "hl.says.displacement_max_metres": "It gets too far from its start",
+  "hl.says.rise_min_metres": "It does not rise enough",
+  "hl.says.rise_max_metres": "It rises too much",
+  "hl.says.steps_min": "There are too few steps",
+  "hl.says.steps_max": "There are too many steps",
+  "hl.says.forward_min_fraction": "It does not go forward enough",
+  "hl.says.forward_max_fraction": "It goes forward too much",
+  "hl.says.sideways_min_fraction": "It does not go sideways enough",
+  "hl.says.braking_min_fraction": "It does not slow down enough",
+  "hl.says.start_speed_min": "It is too slow at the start",
+  "hl.says.end_speed_max": "It is still too fast at the end",
+  "hl.says.apex_min_metres": "The jump is not high enough",
+  "hl.says.endpoint_max_metres": "It ends off its place",
+  "hl.says.joint": "A joint bends too far",
+  "hl.says.scene": "It breaks a rule of the scene",
+  "hl.says.space": "It breaks a rule about places",
+  "hl.says.look": "It differs from the film here",
+  "hl.says.group.reach": "A hand or foot is off its place",
+  "hl.says.group.clearance": "Something touches or goes through",
+  "hl.says.group.selfClipping": "The body goes into itself",
+  "hl.says.group.grip": "The grip is off",
+  "hl.says.group.joints": "A joint looks unnatural",
+  "hl.says.group.weight": "The weight looks wrong",
+  "hl.says.group.balance": "The balance is off",
+  "hl.says.group.flow": "The movement looks unnatural",
+  "hl.says.group.eyes": "The eyes look elsewhere",
+  "hl.says.group.space": "A place is not as asked",
+  "hl.says.group.numbers": "A value is beyond its limit",
+  "hl.says.group.joins": "A join is rough",
+  "hl.says.group.timing": "The timing is off",
+  "hl.says.group.takes": "Something did not pass",
+  "hl.says.group.review": "Nobody has watched it yet",
+  "hl.says.group.files": "A file is missing",
+  "hl.says.group.advice": "The engine has a remark",
+  "hl.says.group.other": "Something is worth a look",
+  "hl.part.left": "left",
+  "hl.part.right": "right",
+  "hl.part.hand": "hand",
+  "hl.part.foot": "foot",
+  "hl.part.knee": "knee",
+  "hl.part.arm": "arm",
+  "hl.part.leg": "leg",
+  "hl.part.thigh": "thigh",
+  "hl.part.shin": "shin",
+  "hl.part.wrist": "wrist",
+  "hl.part.forearm": "forearm",
+  "hl.part.elbow": "elbow",
+  "hl.part.shoulder": "shoulder",
+  "hl.part.hip": "hip",
+  "hl.part.ankle": "ankle",
+  "hl.part.toes": "toes",
+  "hl.part.fingers": "fingers",
+  "hl.part.palm": "palm",
+  "hl.part.head": "head",
+  "hl.part.neck": "neck",
+  "hl.part.chest": "chest",
+  "hl.part.torso": "body",
+  "hl.part.pelvis": "hips",
+  "hl.part.body": "body",
+  "hl.part.sided": "{{side}} {{part}}",
+  "hl.much.cm": "{{n}} cm",
+  "hl.much.m": "{{n}} m",
+  "hl.much.degrees": "{{n}}°",
+  "hl.much.ms": "{{n}} m/s",
+  "hl.much.frames": "{{n}} frames",
+  "hl.much.s": "{{n}} s",
+  "hl.much.of": "{{n}}, at most {{limit}}",
+  "hl.when.at": "at {{at}} s",
+  "hl.when.span": "{{start}} to {{end}} s",
+  "hl.making.title": "Being made",
+  "hl.making.working": "Being made",
+  "hl.making.working_of": "{{part}} done",
+  "hl.making.waiting": "Finished, being checked",
+  "hl.making.unasked": "Nobody can tell whether it is done",
+  "hl.making.ready": "Done",
+  "hl.making.look": "Show it",
+  "hl.making.record": "Open the record",
+  "hl.making.again": "Try again",
+  "hl.making.again_named": "Try again: {{name}}",
+  "hl.making.why": "Ask why",
+  "hl.making.why_named": "Ask why: {{name}}",
+  "hl.making.seen": "Seen, put away: {{name}}",
+  "hl.making.againDraft": "Please try again to make “{{name}}”, which did not work. {{said}} (Last job: {{job}})",
+  "hl.making.againSaid": "What I said then: {{said}}",
+  "hl.making.whyDraft": "“{{name}}” did not work (job {{job}}). Find out why and tell me what to do. Do not make it again yet.",
+  "hl.making.failed.one": "{{count}} did not work",
+  "hl.making.failed.other": "{{count}} did not work",
+  "hl.making.failedMore.one": "{{count}} more in the records",
+  "hl.making.failedMore.other": "{{count}} more in the records",
+  "hl.name.press": "Press to change the name",
+  "hl.name.edit": "Change the name",
+  "hl.name.field": "What this work is called",
+  "hl.name.saved": "Saved. It is now called “{{name}}”",
+  "hl.name.conflict": "This work just changed. Check the name and try again.",
+  "hl.name.failed": "The name could not be saved. Try again",
+  "hl.name.said": "You said “{{said}}”",
+  "hl.name.from": "Made from “{{name}}”",
+  "hl.name.elsewhere": "Made in “{{title}}”",
+  "hl.away.bar": "The motion engine is unavailable. You can still see names, saved previews and records.",
+  "hl.away.draft": "The motion engine is gone, so nothing can be changed now. Install it first.",
+  "hl.away.picture": "Only this small picture is left. With the motion engine back it can be played again.",
+  "hl.away.noPicture": "No small picture was kept. With the motion engine back it can be seen again.",
   "hl.place": "Put on the timeline",
   "hl.place.where": "Where to put it",
   "hl.place.new": "A new timeline",
@@ -8007,6 +8358,10 @@
   ,"error.code.threadCopyNoCommit": "This repository has no commit yet, so it cannot be copied."
   ,"error.code.threadCopyFailed": "No copy of this repository could be made."
   ,"error.code.threadFolderFailed": "No new folder could be made. Check in Settings that the root folder can be written to."
+  ,"error.code.cliFolderUnavailable": "The working folder is busy or could not be verified. Check that you can open it and try again when the other thread has finished."
+  ,"turn.folderBusy": "The working folder is in use by another thread. This turn skipped the project notes, skills and roles."
+  ,"turn.folderGroupChanged": "Workspace collaboration group membership changed. This turn skipped the project notes, skills and roles."
+  ,"turn.folderUnverified": "The working folder could not be verified. This turn skipped the project notes, skills and roles."
   ,"error.code.threadFolderLimited": "Reading, writing or commands are switched off for this folder. A new folder would not have that limit, so nothing was moved."
   ,"error.code.threadFolderLimitedInside": "In this repository reading, writing or commands are switched off for {{folder}}. A copy would not have that limit, so none was made."
   ,"error.code.threadCannotMove": "This turn was not started by your own words, so it cannot go to another folder."
@@ -8405,10 +8760,19 @@
   ,"look.rights.follows": "Same as new tasks; a change is for this thread only"
   ,"look.rights.everywhere": "New tasks, too…"
   ,"look.rights.everywhere.also": "Threads without a choice of their own change with it, running ones from their next step."
-  ,"look.rights.follow": "Follow new tasks"
-  ,"look.rights.everywhereDone": "New tasks do this now, and so do threads without a choice of their own. Settings can change it back"
+  ,"look.rights.everywhere.cli": "Except a turn Claude Code is in the middle of: it may go on as before to its end, or refuse what it should ask you about."
+  ,"look.rights.everywhere.self": "Threads on Claude Code do not ask you: it decides by itself. Only generating that costs money still waits for you."
+  ,"look.rights.everywhere.api": "Threads on other models stop first at commands they recognise as risky."
+  ,"look.rights.running.cli": "The turn that is running may go on as before to its end, or refuse what it should ask you about."
+  ,"look.rights.running.other": "You have chosen another model: what stands above holds from the next turn."
+  ,"look.rights.waived": "What you said need not be asked again is still not asked."
+  ,"look.rights.next": "{{level}}, from the next turn"
+  ,"look.rights.telling": "{{level}}, telling Claude Code"
+  ,"look.rights.follow": "Follow new tasks: {{level}}"
+  ,"look.rights.everywhereDone": "New tasks are set to this now, and so are threads without a choice of their own. Settings can change it back"
   ,"look.rights.ask": "Change to “{{level}}”?"
   ,"look.rights.askAll": "New tasks, too: “{{level}}”?"
+  ,"look.rights.askFollow": "Follow new tasks? They are at “{{level}}” now"
   ,"look.rights.answers": "While you are away the steward may answer its questions for you."
   ,"look.rights.auto.undo": "Commands that have run and things that were sent cannot be taken back."
   ,"look.rights.bypass.ask": "It will change files, run commands, pay, shut down and send e-mail without asking, and nobody checks. Files changed by Ruyi’s own tools can usually be undone; what commands or Claude Code change mostly cannot; payments and things sent never can."
@@ -8421,6 +8785,7 @@
   ,"look.rights.auto.self.title": "Let Claude Code decide?"
   ,"look.rights.auto.stops": "What it recognises stops: shutting down, the registry, scheduled tasks and generating that costs money wait for you; deleting, closing programs by name, installing and sending may be allowed by the steward under its rules, but no sending after the thread has read web content. It goes by how a command is written: written another way it is missed, and clicks on pages and in windows are not asked about."
   ,"look.rights.auto.logged": "Every action is recorded. Files changed by Ruyi’s own tools can usually be undone; what commands or Claude Code change mostly cannot; things sent and done on the desktop never can."
+  ,"look.rights.bypass.does": "It changes files, runs commands and sends things out without asking you once."
   ,"look.rights.bypass.floor": "Payments, shutting down or formatting, system settings and e-mail do not wait for you either."
   ,"look.rights.bypass.undo": "Nobody checks beforehand; it is only recorded afterwards. Files changed by Ruyi’s own tools can usually be undone; what commands or Claude Code change mostly cannot; payments and things sent never can."
   ,"look.rights.nodsHint": "Only for threads at “Asks before risky steps”, except one you are looking at and those you told the steward to leave alone; a thread of Claude Code does not ask, so there is nothing to allow. Payments, shutting down or formatting, registry changes and e-mail the steward never allows for you; after a thread has read web content it does not push or send out for you; at most 20 an hour, each with a stated reason, a receipt and a line in the action log. The steward cannot change this setting itself."
@@ -8433,4 +8798,115 @@
   ,"look.level.firstSure": "Use “Asks before risky steps”?"
   ,"look.level.firstYes": "Yes, use it"
   ,"look.level.group": "This list only applies to threads at “Changes files freely” or above. Threads that ask every step only ever get a suggestion."
+  ,"look.ask.nth": "question {{n}} of {{all}}"
+  ,"look.ask.one": "Choose one to send your answer."
+  ,"look.ask.oneNext": "Press one, then comes the next question."
+  ,"look.ask.onePicture": "Choose a picture to send your answer."
+  ,"look.ask.several": "Choose one or more, then confirm."
+  ,"look.ask.below": "Write in the box below. What you send is the answer."
+  ,"look.ask.done": "Confirm choices"
+  ,"look.ask.back": "Change the last answer"
+  ,"look.ask.larger": "See these {{n}} larger"
+  ,"look.ask.take": "Choose this"
+  ,"look.ask.noPicture": "This picture cannot be opened"
+  ,"look.ask.own": "Or write your own answer"
+  ,"look.ask.ownOnly": "Your answer"
+  ,"look.ask.pick": "Choose above"
+  ,"look.ask.above": "Fill in above first"
+  ,"look.ask.send": "Send"
+  ,"look.ask.textOnly": "Nothing sent. Remove attachments to reply, or use the card first."
+  ,"look.ask.delete.one": "Delete “{{file}}”"
+  ,"look.ask.delete.whole": "Delete “{{file}}” with all that is in it"
+  ,"look.ask.delete.in": "Delete {{n}} files in “{{folder}}”"
+  ,"look.ask.delete.many": "Delete {{n}} files"
+  ,"look.ask.delete.deep": "Delete these {{n}}, folders with all that is in them"
+  ,"look.ask.write": "Write {{lines}} lines to “{{file}}”"
+  ,"look.ask.edit": "Edit “{{file}}”"
+  ,"look.ask.move.one": "Move “{{file}}” to {{to}}"
+  ,"look.ask.move.many": "Move {{n}} items"
+  ,"look.ask.copy.one": "Copy “{{file}}” to {{to}}"
+  ,"look.ask.copy.many": "Copy {{n}} items"
+  ,"look.ask.overwrite": "Files with the same name at the destination may be replaced."
+  ,"look.ask.read": "Read “{{file}}”"
+  ,"look.ask.run": "Run a command"
+  ,"look.ask.script": "Run a script"
+  ,"look.ask.shell": "Open a terminal and run this in the background"
+  ,"look.ask.type": "Type this into terminal {{shell}}"
+  ,"look.ask.job": "Motion job: {{what}}"
+  ,"look.ask.other": "One step: {{what}}"
+  ,"look.ask.lost.deleted": "This skips the Recycle Bin. Ruyi may be unable to restore the files."
+  ,"look.ask.lost.removed": "Deleted data may be unrecoverable."
+  ,"look.ask.lost.changed": "Ruyi may be unable to undo this change."
+  ,"look.ask.lost.sent": "The address or search may contain data. You can’t recall it once sent."
+  ,"look.ask.lost.run": "Ruyi can’t undo the effects of a command or script."
+  ,"look.ask.lost.done": "Ruyi can’t undo this step automatically."
+  ,"look.ask.short.deleted": "may be unrecoverable"
+  ,"look.ask.short.done": "may be irreversible"
+  ,"look.ask.shortLost": "{{what}}, {{lost}}"
+  ,"look.ask.kept": "Based on the files now, Ruyi expects to be able to undo this change."
+  ,"look.ask.looks": "It only looks, nothing is changed."
+  ,"look.ask.blind": "Nobody can say beforehand which files it touches."
+  ,"look.ask.about": "What Ruyi recognises in it: {{what}}."
+  ,"look.ask.all": "See all {{n}}"
+  ,"look.ask.fewer": "Show fewer"
+  ,"look.ask.allNames": "The whole list"
+  ,"look.ask.raw": "Show request details"
+  ,"look.ask.rawShut": "Hide request details"
+  ,"look.ask.peers": "Allow these {{n}} identical requests"
+  ,"look.ask.no.delete": "Do not delete"
+  ,"look.ask.yes.delete": "Delete"
+  ,"look.ask.yes.deleteMany": "Delete these {{n}}"
+  ,"look.ask.no.write": "Do not write"
+  ,"look.ask.yes.write": "Write it"
+  ,"look.ask.no.edit": "Do not change"
+  ,"look.ask.yes.edit": "Change it"
+  ,"look.ask.no.move": "Do not move"
+  ,"look.ask.yes.move": "Move"
+  ,"look.ask.no.copy": "Do not copy"
+  ,"look.ask.yes.copy": "Copy"
+  ,"look.ask.no.read": "No"
+  ,"look.ask.yes.read": "Yes"
+  ,"look.ask.no.run": "Do not run"
+  ,"look.ask.yes.run": "Run it once"
+  ,"look.ask.no.send": "Do not send"
+  ,"look.ask.yes.send": "Send it"
+  ,"look.ask.no.other": "Do not do it"
+  ,"look.ask.yes.other": "Go ahead"
+  ,"look.ask.hold.delete": "Deletion requires approval."
+  ,"look.ask.hold.deleteMany": "Deleting these files requires approval."
+  ,"look.ask.hold.other": "This step requires approval."
+  ,"look.ask.hold.steward": "The steward may also decide."
+  ,"look.ask.until": "{{time}} left. A pause may extend the limit. Timeout means denial."
+  ,"look.ask.untilQuestion": "{{time}} left. You may get more time while answering."
+  ,"look.ask.seconds": "{{n}} s"
+  ,"look.ask.minutes": "{{n}} min"
+  ,"look.ask.notEnter": "Enter does not allow it. Click, or press the space bar."
+  ,"look.ask.thread": "On this page, auto-allow other eligible “{{tool}}” requests in this thread, including changes to other files and changes that cannot be undone. Ends on reload, Stop or stricter permissions."
+  ,"look.ask.always": "Save an allow rule for “{{tool}}” across all threads"
+  ,"look.ask.insteadBox": "Or say what to do instead"
+  ,"look.ask.insteadFiles": "Or say what to do instead, like: move them to a folder"
+  ,"look.ask.insteadFirst": "Send again to choose “{{no}}” and give this message as the reason. To allow the step, click “{{yes}}”."
+  ,"look.ask.instead": "This step was declined. {{words}}"
+  ,"look.ask.told": "{{name}} received “{{answer}}”"
+  ,"look.ask.toldYes": "{{name}} received your reply"
+  ,"look.ask.toldNo": "You declined this step in {{name}}"
+  ,"look.ask.toldInstead": "You declined this step and sent your reason."
+  ,"look.knock.answer": "Answer"
+  ,"look.knock.go": "Open"
+  ,"look.knock.waits": "waits for you"
+  ,"look.knock.isDone": "done"
+  ,"look.knock.failed": "failed"
+  ,"look.knock.comma": ", "
+  ,"look.knock.more": "{{n}} more"
+  ,"look.knock.done": "{{n}} done"
+  ,"look.knock.others": "{{n}} others"
+  ,"look.knock.left": "{{time}} left"
+  ,"look.knock.waited": "waited {{time}}"
+  ,"look.knock.hours": "{{n}} h"
+  ,"look.knock.shutHint": "You can still open this thread from the sidebar"
+  ,"look.ask.toldLeft": "You declined to answer in {{name}}"
+  ,"look.ask.notTold": "Delivery could not be confirmed. Your message is still in the box."
+  ,"look.knock.reminder": "Reminder"
+  ,"look.ask.ownShort": "Or your answer"
+  ,"look.ask.insteadShort": "What instead?"
 }

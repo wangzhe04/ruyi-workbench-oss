@@ -36,7 +36,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Start motion with brief {activity,seconds}. capabilities query=summary for a short profile. Inspect by run or ref. Recheck via kimodo_status. Other components: library profile. file ref: local path.',
+    description: 'Start motion with brief {activity,seconds}. capabilities query=summary is short. Inspect by run or ref. Recheck via kimodo_status. library: query=work name, profile=component. file ref: local path.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief','file'] },
       brief:{type:'object'},
@@ -102,6 +102,7 @@ const MCP_TOOLS = [
       duration: { type: 'integer', minimum: 2, maximum: 15, description: 'Omit to use model default. Veo accepts 4, 6 or 8 (default 4), OpenAI /videos (Sora) 4, 8 or 12 (default 4), MiniMax v2.3 6 or 10, most others default to 5' },
       portrait: { type: 'boolean', description: 'Vertical video, default false' },
       voice: { type: 'string', description: 'Speech voice ID, default alloy' },
+      work: { type: 'object', description: '{name}: 2-8 characters in the words of the user' },
     } },
   },
   {
@@ -858,18 +859,19 @@ const MCP_TOOLS = [
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Stable identifier within this request; generated when omitted' },
+              id: { type: 'string', description: 'Generated when omitted' },
               header: { type: 'string', description: 'Short label for the question' },
-              question: { type: 'string', description: 'The question shown to the user' },
+              question: { type: 'string' },
               answerMode: { type: 'string', enum: ['single', 'multiple', 'text'], description: 'single | multiple | text (text only when no finite option set works). Inferred from options/multiSelect when omitted.' },
               options: {
                 type: 'array', description: 'Concrete choices; omit only for open-ended text answers.',
                 items: {
                   type: 'object',
                   properties: {
-                    id: { type: 'string', description: 'Stable option identifier; generated when omitted' },
+                    id: { type: 'string', description: 'Generated when omitted' },
                     label: { type: 'string' },
                     description: { type: 'string' },
+                    image: { type: 'string', description: 'Picture file that shows this choice, when the user chooses by looks: every option or none' },
                   },
                   required: ['label'],
                 },
@@ -877,7 +879,7 @@ const MCP_TOOLS = [
               multiSelect: { type: 'boolean', description: 'Legacy alias for answerMode=multiple' },
               allowOther: { type: 'boolean', default: true, description: 'Custom typed fallback for choice questions (default true).' },
               otherLabel: { type: 'string', description: 'Label for the custom-answer choice' },
-              otherPlaceholder: { type: 'string', description: 'Placeholder for the custom-answer input' },
+              otherPlaceholder: { type: 'string', description: 'Its placeholder' },
             },
             required: ['question'],
           },

@@ -1328,28 +1328,31 @@ function playbookDesktopStarting(caps) {
   if (dm && typeof dm === 'object') return dm.present !== true && dm.pending === true;
   return caps.provisional === true;
 }
+// What the two tools say about playbooks (12), in the person's language.
+const playbookToolWords = config => getPromptPack(config?.locale).playbookTool;
 function evalPlaybookAvailability(pb, caps) {
   const req = Array.isArray(pb.requires) ? pb.requires : [];
   const missingCaps = [];
-  let reason = '';
   let rank = 0;
   const fact = (value, onFalse) => { rank = Math.max(rank, value === true ? 0 : PLAYBOOK_STATUS_RANK.indexOf(value === false ? onFalse : 'unknown')); };
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
       if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
-      if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
+      if (caps && caps.network && caps.network.online === false) missingCaps.push('network');
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
       if (playbookDesktopStarting(caps)) { fact(null); continue; }   // 还在起:unknown,不灰(见头注 3.1 例外)
-      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '未检测到桌面控制（Ruyi Computer Control）'; }
+      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) missingCaps.push('desktopMcp');
       fact(caps && caps.desktopMcp ? caps.desktopMcp.present : undefined, 'needs_config');
     } else if (r === 'vision') {
-      if (!caps || !caps.provider || caps.provider.vision !== true) { missingCaps.push('vision'); if (!reason) reason = '需要视觉模型(当前引擎未开启视觉)'; }
+      if (!caps || !caps.provider || caps.provider.vision !== true) missingCaps.push('vision');
       const p = caps ? caps.provider : undefined;
       fact(p === null ? false : (p && typeof p === 'object' ? p.vision : undefined), 'needs_config');
     }
   }
+  const reason = missingCaps[0] === 'desktopMcp' ? '未检测到桌面控制（Ruyi Computer Control）'
+    : PROMPT_ZH.playbookTool.reason[missingCaps[0]] || '';   // always these words: the page finds its own text by them. The tools say it in the person's language
   return { available: !reason, unavailableReason: reason, missingCaps, status: PLAYBOOK_STATUS_RANK[rank] };
 }
 
@@ -2272,7 +2275,7 @@ async function readProjectGuide(dir, cap, added = false) {
       const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
-      if (added && !text.trim()) continue;
+      if (!text.trim()) continue;   // an empty CLAUDE.md does not hide an AGENTS.md
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
@@ -2601,14 +2604,12 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [记忆层]
   const memoryTurnTail = !!(options && options.memoryTurnTail === true);
+  const index = renderMemoryIndex(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
   if (memoryCheck && !memoryTurnTail) {
-    const checkSec = buildMemoryCheckPrompt(memoryCheck, config);
+    const checkSec = buildMemoryCheckPrompt(memoryCheck, config, index.omitted);
     if (checkSec) add('turn', checkSec);
   }
-  if (Array.isArray(memoryEntries) && memoryEntries.length) {
-    const memSec = buildMemoryPromptSection(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
-    if (memSec) add('turn', memSec);
-  }
+  if (index.text) add('turn', index.text);
   // [工作台记忆核心能力] — 内置工具是唯一入口；写入永远经过候选卡片与用户确认。
   if (Array.isArray(tools) && tools.some(t => t && t.function && t.function.name === 'workbench_memory_propose')) {
     add('rules', getPromptPack(config && config.locale).memoryCoreGuide({
