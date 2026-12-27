@@ -31,14 +31,22 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
-  const tell = state => onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state });
-  return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+  // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
+  // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
+  const cli = mode => CLAUDE_PERMISSION_MODE_MAP[mode] || mode, wants = () => cli(permissionModeNow(session.id, config)), behind = () => wants() !== cli(reg.permissionModeTaken || began);
+  let told = '', want = cli(began); const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state === 'follows' ? '' : state; };
+  // settled: it goes by the thread's level. Started without the tool to ask with, it still cannot ask there, however often the level went to and fro.
+  const settled = () => { const state = !canAsk && asks(wants()) ? 'refuses' : 'follows'; if (told !== state && (told || state === 'refuses')) tell(state, true); };
+  const asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else settled(); };
+  const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
+  const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
-    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (!canAsk && asks(next.mode) && next.mode !== before.mode) tell('refuses'); },
-    onMissed: (next, missed) => { if (missed.off || !(canAsk && next.mode === 'bypassPermissions')) tell('kept'); },   // 改成全自动它不认,但它来问时如意当场放行
+    onTaken: next => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else settled(); },
+    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) settled(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
+  return { hear: live.hear, close: () => { leave(); live.close(); } };
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({
@@ -349,9 +357,8 @@ async function runClaudeTurn({
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
     { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
   ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
-  // 本条消息的记忆检索结果:回执,稍后(记忆段)再把相关记忆索引接在它后面 —— 都随每条消息变化,所以走每回合信封(turnMemoryEnvelope),
-  // 不进按 hash 去重的稳定索引(#10)。这个名字沿用。
-  let memoryTurnCheck = buildMemoryCheckPrompt(memoryPreflight.status, config);
+  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。
+  let memoryTurnCheck;
   // cmd8191 防线: 先把与 append/agents 无关的尾部参数(tailArgs)全部定下来,才能精确核算整行剩余预算。
   // (就是原来跟在 append 块后面的 --resume / --add-dir / extraClaudeArgs,内容不变,仅提前收集、最后统一 push。)
   const tailArgs = [];
@@ -509,8 +516,7 @@ async function runClaudeTurn({
       // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
       const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
       if (memSec) indexSecs.push(memSec);
-      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related' });
-      if (relatedSec) memoryTurnCheck = memoryTurnCheck ? memoryTurnCheck + '\n' + relatedSec : relatedSec;
+      memoryTurnCheck = buildMemoryTurnSection(memEntries, 'claude', config, memoryConflicts, memoryPreflight.status);
     } catch { /* 记忆注入绝不可阻断回合 */ }
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
     // 让 Claude 引擎在长任务里同样知道整体目标与进度。fits-or-drop(同记忆契约,免破坏闭合围栏);% ! 全角中和;
@@ -568,6 +574,7 @@ async function runClaudeTurn({
       session.injectedIndexHash = indexPayloadHash;
     }
   }
+  memoryTurnCheck ??= buildMemoryCheckPrompt(memoryPreflight.status, config, true);
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
   // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
@@ -1348,7 +1355,7 @@ function maskKey(key) {
 // 一条 provider 的启动向量 = 这份密钥实际会被送到哪几个地址:
 //   · baseUrl —— 每回合的对话请求(Authorization: Bearer <apiKey>);
 //   · audioBaseUrl —— 114a 的 ASR 转写端点,同一份 apiKey(05:1642 `provider.audioBaseUrl || provider.baseUrl`);
-//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。09:1268 的 streamWithFailover 逐个试
+//   · extraBaseUrls —— v1.0-S6 的 failover 备用端点。12d 的 streamWithFailover 逐个试
 //     `[baseUrl, ...extraBaseUrls]`,**每一个都带同一个 Authorization**。所以它【算】启动向量:
 //     只往列表里加一条,首字节前一次失败就足以把真 key 送去新加的那个地址。
 // extraHeaders 里那些被掩码的敏感头(可能就是另一份凭据)跟 apiKey 同一道闸 —— 它们和 apiKey 去的是

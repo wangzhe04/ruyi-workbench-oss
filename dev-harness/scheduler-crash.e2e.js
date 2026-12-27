@@ -203,6 +203,7 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       clock = dueMs + 2 * HOUR;      // 下一轮从这里起算,别让上一轮的 due 再来一次
     }
 
+    let completedOnce;
     /* ═════════ J10a 错过且在 grace 内 -> 补一次 mode:'late' ═════════ */
     {
       setClock(clock);
@@ -235,6 +236,12 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       ok(reconciledOf(firesRows(), task.id).length === 1,
         `J10a 【只补一次】,永不追赶(实测 ${reconciledOf(firesRows(), task.id).length} 次)`);
       await request(PORT_B, 'DELETE', '/api/scheduler/tasks/' + task.id, null, token2);
+      const onceAt = new Date(dueMs + 3 * HOUR).toISOString();
+      const once = { kind: 'once', date: onceAt.slice(0, 10), at: onceAt.slice(11, 16), tz: 'UTC' };
+      completedOnce = (await request(PORT_B, 'POST', '/api/scheduler/tasks', { ...DAILY_BODY('一次提醒'), schedule: once }, token2)).json.task.id;
+      setClock(Date.parse(onceAt));
+      const done = await waitFires(r => reconciledOf(r, completedOnce).length > 0);
+      ok(reconciledOf(done, completedOnce)[0]?.outcome === 'succeeded', 'J10a 一次提醒已完成');
       kill(back);
       await waitExit(back, 8000);
       clock = dueMs + 2 * HOUR;
@@ -247,6 +254,8 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       children.push(up);
       ok(await waitHealth(PORT_A), 'J10b 服务起来了');
       const token = await waitToken(up);
+      const reloaded = (await request(PORT_A, 'GET', '/api/scheduler/tasks', null, token)).json.tasks.find(t => t.id === completedOnce);
+      ok(reloaded?.nextRunAt === '', 'J10b 回拨一小时再启动，已完成的一次提醒没有下一次');
       const created = await request(PORT_A, 'POST', '/api/scheduler/tasks',
         { ...DAILY_BODY('错过就算了'), policy: { graceMinutes: 5 } }, token);
       ok(created.status === 200 && created.json.task.policy.graceMinutes === 5, 'J10b 建一条 graceMinutes:5 的 daily');

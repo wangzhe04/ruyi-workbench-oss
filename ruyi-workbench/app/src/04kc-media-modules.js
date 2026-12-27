@@ -1,6 +1,6 @@
 // Media: transcripts, files registered from the project and generated files as HyperLink modules.
 // None of them has a job of its own here. They bring sound, pictures and timed text into the same ledger and onto the
-// same timeline. Receipts hold digests and times, never a file name, a subtitle or a transcript.
+// same timeline. Receipts hold digests and times, never a subtitle or a transcript, and of a generated file its bare name.
 (()=>{
   const {schema,bounded,problem,maxMs}=HyperLinkReceipts;
   const audio=['wav','mp3','m4a','flac','ogg','aac','opus','webm','mp4'];
@@ -182,20 +182,24 @@
 
   // The result of media_generate. It is recorded when the file is in its place, so it can be compared, chosen and laid
   // on a timeline like the work of a local component. A paid submission is never repeated from here.
-  const generated=({short,capture,files})=>({
+  const generated=({short,capture,files,general})=>({
     // Not worth a word in the guide while no generation is set up. Earlier results stay visible.
     name:'Generated media',quiet:config=>!Object.keys(config.mediaGeneration||{}).length,halves:['files'],clock:{unit:'ms'},input:true,identity:short('generated-media-v1'),
     tools:{media_generate:{role:'submit',paid:true,network:true,native:true}},
     roles:['video','image','audio'].map(type=>({role:'master',type})),files:{roots:[],master:['video','image','audio'],preview:[]},
-    path:()=>false,
+    path:()=>false,works:true,
+    // The name of the file, without its folder. The person knows the picture by it.
+    artifact(row,a) { const name=HyperLinkFindings.sentence(a.name,80); general.artifact.call(this,row,a); if (name) row.name=name; return row; },
     receipt(item,link) { item.operation=link.operation; },
-    async record(file,ctx,config) {
+    // `asked`: what media_generate was called with. A sound is called by what it says, unless the call has a name for it.
+    async record(file,ctx,config,asked) {
       const type={video:'video',image:'image',audio:'audio'}[files.mimeOf(file).split('/')[0]];
       if (!type) return undefined;
       const real=await fsp.realpath(file), {bytes,sha256,steady}=await files.digest(real,ctx?.signal);
       if (!steady) return undefined;
-      const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256}],
-        checks:[{name:'content_hash',status:'passed'}]},ctx,config,real);
+      const spoken=asked?.kind==='speech' && HyperLinkNames.spoken(asked.prompt), work={...(spoken?{name:spoken}:{}),...HyperLinkNames.given(HyperLinkNames.loose(asked?.work))};
+      const done=await capture({schema,profile:'generated',operation:'media_generate',artifacts:[{type,role:'master',bytes,sha256,name:path.basename(real)}],
+        checks:[{name:'content_hash',status:'passed'}]},ctx,config,real,work);
       if (!done?.run) return undefined;
       const {run,digest,state,artifacts}=done;
       return {schema,profile:'generated',run,digest,state,artifacts};
@@ -206,5 +210,5 @@
   RuyiHyperLinkModules.add('generated',generated);
   const record=(id,...args)=>RuyiHyperLinkModules.builtin(id).record(...args);
   Object.assign(RuyiHyperLink,{asset:(file,ctx,config)=>record('asset',file,ctx,config),
-    generated:(file,ctx,config)=>record('generated',file,ctx,config).catch(()=>undefined)});
+    generated:(file,ctx,config,asked)=>record('generated',file,ctx,config,asked).catch(()=>undefined)});
 })();

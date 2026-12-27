@@ -546,7 +546,7 @@ const {
     get: sessionId => activeTurns.get(sessionId),
     has: sessionId => activeTurns.has(sessionId),
   },
-  saveConfigPartial: patch => saveConfigPartial(patch),
+  saveConfigPartial: patch => saveConfigPartial(patch), openThread: id => openInWorkbench(id),
 });
 
 const {
@@ -861,7 +861,7 @@ const {
   toggleStepBar,
   turnSummaryCard,
 } = createSessionExperienceDomain({
-  openChangeDiff, rememberMessagesStamp, wordsSeen: drafts.seen, follow: { look: (id, live) => threadFollow.look(id, live), leave: () => threadFollow.leave(), pending: id => threadFollow.pending(id) },
+  openChangeDiff, rememberMessagesStamp, wordsSeen: drafts.seen, headSeen: () => renderThreadHead(), follow: { look: (id, live) => threadFollow.look(id, live), leave: () => threadFollow.leave(), pending: id => threadFollow.pending(id) },
   resetThreadChanges: () => renderChanges([]),
   privacyFailure,
   openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },

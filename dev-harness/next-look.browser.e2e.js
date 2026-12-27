@@ -45,6 +45,7 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     await fx.setLens('classic'); await sleep(1200);
     ok(await look() === null && !await fx.evaluate(`document.querySelector('.look-foot, .look-views, .rail-mark, #railSeekBtn')`), 'A1 nobody has chosen anything: the page of today, without mark and without a piece of the new one');
     await fx.evaluate(`dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: 'zh-CN', changed: false } })), true`); await sleep(300);   // as after every change of the look: who writes texts writes them again
+    await fx.waitForEval(`!document.getElementById('messages').innerText.includes(${JSON.stringify(zh['skills.status.checking'])}) || null`, 500);   // on a busy computer it still looks what it can do, and the text goes between the two pictures
     await shot(); const oldFrame = await fx.evaluate(FRAME), oldPicture = await shot();
     const on = await choose(true);
     ok(on.found && on.said.includes(zh['settings.catalog.newLook']) && on.said.includes(zh['settings.catalog.newLook.hint']) && on.done, 'B1 「试用新界面」 stands in Settings with the sentence how to go back, and it works at once');
@@ -94,11 +95,10 @@ const FRAME = `(() => { const copy = document.getElementById('appFrame').cloneNo
     const looked = await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['翻译']}' && !one.bold) || null`, 100) && await line('翻译'); await sleep(600);
     const head = await fx.evaluate(`document.querySelector('.thread-head').innerText`);
     ok(review && review.bold && looked && looked.kind === 'review' && looked.word === zh['mission.state.review'] && !head.includes(looked.word), `C7c finished, but not all of it is accepted: the line says so with the word of the page, also after one has looked, and the name above the talk does not say it again (${JSON.stringify([review?.word, looked?.word])})`);
-    const pending = (await fx.request('GET', '/api/interventions'))?.json, ask = (pending?.interventions || pending?.items || []).find(one => one.sessionId === ids['首页'] || one.missionId === ids['首页']);
     await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`);
-    const answered = await fx.waitForEval(`(() => { const shown = [...document.querySelectorAll('.modal-backdrop:not(.hidden) label, .modal-backdrop:not(.hidden) .ask-option, .modal-backdrop:not(.hidden) input[type=radio]')]; const one = shown.find(node => /甲/.test(node.textContent || node.closest('label')?.textContent || '')); if (!one) return null; one.click(); const send = [...document.querySelectorAll('.modal-backdrop:not(.hidden) button')].find(button => button.textContent.trim() === ${JSON.stringify(zh['question.submit'] || '提交回答')}); if (!send || send.disabled) return null; send.click(); return 1; })()`, 200);
-    ok(Boolean(answered) || Boolean(ask), 'C8 the question can be answered from the page');
-    if (answered) ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && places(await lines()) === before, 'C9 answered: the line stays where it is');
+    const stands = await fx.waitForEval(`document.querySelector('.look-asking .look-choice') || null`, 200); await sleep(750); await fx.evaluate(`document.querySelector('.look-asking .look-choice').click(), true`);   // js/ask-seats.js; next-look-asks.browser.e2e.js holds the rest
+    ok(Boolean(stands) && await fx.waitForEval(`document.querySelector('.look-asking .look-choice') ? null : true`, 200), 'C8 the question can be answered from the page');
+    ok(await fx.waitForEval(`(${LINES}).some(one => one.id === '${ids['首页']}' && one.kind !== 'wait') || null`, 300) && places(await lines()) === before, 'C9 answered: the line stays where it is');
 
     /* ═════ D keyboard ═════ */
     await fx.evaluate(`document.getElementById('appGearBtn').focus(), true`); await fx.enter();

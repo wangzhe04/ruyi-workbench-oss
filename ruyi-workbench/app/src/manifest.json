@@ -243,6 +243,14 @@
       "note": "HyperLink core: the list of conclusions of a finished job. Reads, bounds, shortens and places it. Pure functions, needs no other module"
     },
     {
+      "file": "04jbm-page-sentences.js",
+      "note": "Which part of a message is the person's own, for the names of works: knows the sentences that the page of works writes into the message box, in both languages. Pure, needs no other module"
+    },
+    {
+      "file": "04jbn-hyperlink-names.js",
+      "note": "What a work is called: the label a call brings along, the name out of what the person said, numbers for equal names"
+    },
+    {
       "file": "04jc-hyperlink-receipts.js",
       "note": "HyperLink core: the ledger of one project, the shape of a receipt and what every module does by default"
     },
@@ -287,6 +295,10 @@
       "note": "Candidate-specific project catalog independent of producer receipts and editorial tracks"
     },
     {
+      "file": "04jub-hyperlink-shelf.js",
+      "note": "What the page of works shows beside finished files: work in progress, what failed, and the small pictures it has drawn"
+    },
+    {
       "file": "04jw-hyperlink-transfer.js",
       "note": "Portable selection manifests and content-based rebinding in the receiving project"
     },
@@ -325,6 +337,10 @@
     {
       "file": "04jyg-motion-card.js",
       "note": "Motion: what a job will make, in numbers and names, for the card that asks before it starts"
+    },
+    {
+      "file": "04jyh-motion-causes.js",
+      "note": "Why a motion job failed, as a code"
     },
     {
       "file": "04jyz-motion-brief.js",
@@ -531,11 +547,15 @@
     },
     {
       "file": "12d-turn-send.js",
-      "note": "3.5 回2: the parts of a provider turn around a call of the model: what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+      "note": "3.5 回2, 回5: the parts of a provider turn around a call of the model: sending it (createTurnSender), what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
     },
     {
       "file": "12e-turn-tools.js",
-      "note": "3.5 回3: the parts of a provider turn around its tools: waiting for them (createToolWaits) and the helpers that it sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+      "note": "3.5 回3, 回5: the parts of a provider turn around its tools: whether a call may run (createToolGate), running it (createGatedCall), waiting for it (createToolWaits) and the helpers that the turn sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules"
+    },
+    {
+      "file": "12f-turn-setup.js",
+      "note": "Provider turn preparation and limits, bound to TurnParts in 09"
     },
     {
       "file": "13f-native-tool-schemas.js",

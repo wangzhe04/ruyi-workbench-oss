@@ -108,11 +108,15 @@ function foldEvent(live, evt, at) {
   if (evt.type === 'result') fold.finalizeAll('', at);
 }
 
+// The running turn does not go by the thread's level yet (05 followClaudeTurn): the sentence below the box says from when on it holds (thread-head.js). snapshot null: no turn, nothing to add.
+export function sayRights(bar, snapshot) {
+  const late = String(snapshot?.rightsLate || ''); bar.dataset.engine = String(snapshot?.engine || ''); if ((bar.dataset.rights || '') === late) return;
+  bar.dataset.rights = late; document.dispatchEvent(new CustomEvent('ruyi:turn-rights'));
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
-    $,
-    api,
-    apiErrText,
+    $, api, apiErrText,
     privacyFailure = () => null,
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
@@ -582,12 +586,12 @@ export function createChatStreamRuntime(deps = {}) {
     if (!visible) {
       // 收起时把文本清掉:留着上一回合的「正在调用 powershell_run」既没意义,也可能被读屏器读到。
       bar.querySelector('.ta-text').textContent = '';
-      bar.querySelector('.ta-parts').replaceChildren();
+      bar.querySelector('.ta-parts').replaceChildren(); sayRights(bar, null);
       activityClock(false);
       return;
     }
     bar.dataset.phase = snapshot.phase;
-    bar.dataset.severity = view.severity;
+    bar.dataset.severity = view.severity; sayRights(bar, snapshot);
     const textEl = bar.querySelector('.ta-text');
     if (textEl && textEl.textContent !== view.head) textEl.textContent = view.head; folderWait(bar, view.folder);
     const partsEl = bar.querySelector('.ta-parts');
@@ -1056,7 +1060,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
   function showSaid(r, text, sentAttachments, queued) {
-      if (r.channel === 'answer') { toast(t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
+      if (r.channel === 'answer') { if (r.said !== '') toast(r.said || t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
       steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) });
       if (steeredSeen.length > 50) steeredSeen.splice(0, steeredSeen.length - 50); // 50-fix:cap 防无限积
       renderSteeredMessage(text, false, sentAttachments);
