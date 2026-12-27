@@ -115426,17 +115426,18 @@ async function stewardReadTurnHead(sessionId) {
 const STEWARD_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped', 'cancelled', 'skipped']);
 function stewardThreadBackgroundBusy(sid) {
   try { if (EventStreamHooks.agentWakePending?.(sid)) return true; } catch { /* 同下 */ }
-  try {
-    const shells = EventStreamHooks.backgroundShells;
-    if (shells && typeof shells.rows === 'function' && shells.rows(sid).length) return true;
-  } catch { /* 读不到按没有:这道门管的是打扰纪律,fail-open 回到修前行为 */ }
   try { if (RuyiHyperLink.openJobs(sid).length) return true; } catch { /* 同上 */ }   // 交给组件的作业还没做完(11g 做完会叫醒它)
   for (const [, live] of activeAgentRuns) {
     const run = live && live.run;
     if (run && run.sessionId === sid && !STEWARD_RUN_TERMINAL.has(String(run.status || ''))) return true;
   }
+  try {
+    const shells = EventStreamHooks.backgroundShells;
+    if (shells && typeof shells.rows === 'function' && shells.rows(sid).length) return 'commands';   // 只剩命令:也许是一直开着的预览服务
+  } catch { /* 读不到按没有:这道门管的是打扰纪律,fail-open 回到修前行为 */ }
   return false;
 }
+const STEWARD_COMMANDS_HOLD_MS = 5 * 60000;   // 只剩命令在跑:等这么久还没完就照报,并说一声还有命令在跑。修前一个预览服务能让报告晚上一天
 // 本轮回合还在跑的线程,和因「后台活儿没完」按住回合报告的【被看管】线程。它们的班组 done 由那条迟到的回合报告一并交代,
 // 不再单独叫醒管家(failed / 预算触顶照报 —— 那是「有事要你知道」)。每轮 stewardCollectEvents 开头清空。
 const stewardHeldTurnSessions = new Set();
@@ -115475,7 +115476,9 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     return null;
   }
   const watched = stewardWatchedThread(head, sid, missionId);
-  if (turnSeq > 0 && stewardThreadBackgroundBusy(sid)) {
+  const busy = turnSeq > 0 && stewardThreadBackgroundBusy(sid), ended = busy && stewardCoveringLastTurn(head.stewardLastTurn, turnSeq);
+  const told = ended && ended.ok === false && ended.aborted !== true || busy === 'commands' && now - Date.parse((ended && ended.at) || head.updatedAt) > STEWARD_COMMANDS_HOLD_MS;   // 没做成的当场就报
+  if (busy && !told) {
     // 同上一支:基线停在已报过的那一回合(首见退到上一回合;冷启动只建基线,不把老回合倒灌进箱),
     // stamp 置空保证下一轮一定重读这个头。后台活儿跑完的那一轮 turnSeq > 基线,照常报一次。
     const heldBaseline = known ? known.turnSeq : (stewardRuntime.cold ? turnSeq : Math.max(0, turnSeq - 1));
@@ -115516,6 +115519,7 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
   stewardRuntime.cursor.sessionTurns[sid] = { turnSeq, stamp };
   if (!watched || turnSeq <= baseline) return null;
   const evt = stewardNormalizeSessionTurn(sid, missionId, head, turnSeq);
+  if (evt && busy) evt.payload.summary = stewardClipSummary(evt.payload.summary + (busy === 'commands' ? ',还有命令在后台跑' : ',后台还有活没做完'));
   if (evt) stewardRuntime.sourcesSeen.sessionTurns += 1;
   return evt;
 }
