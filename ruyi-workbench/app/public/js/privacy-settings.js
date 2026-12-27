@@ -282,7 +282,7 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
     if (detached) withheldNotice.textContent = t('privacy.detachedMcp', { count: detached }) +
       (detached < withheld.length ? ' ' + t('privacy.credentialWithheldUnknown', { count: withheld.length - detached }) : '');
     renderSummary(); coverage.replaceChildren();
-    for (const channel of state.channels || []) { const row = node('li'); row.textContent = t('privacy.channel.' + channel.id) + ' · ' + t(channel.supported ? 'privacy.supportedText' : 'privacy.blocked'); coverage.append(row); }
+    for (const channel of state.channels || []) { const row = node('li'); if (channel.id === 'cli') row.dataset.claudeOnly = ''; row.textContent = t('privacy.channel.' + channel.id) + ' · ' + t(channel.supported ? 'privacy.supportedText' : 'privacy.blocked'); coverage.append(row); }
     loaded = true; render();
   }
   async function committed(message) {

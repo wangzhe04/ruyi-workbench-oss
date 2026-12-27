@@ -49,6 +49,7 @@ const DYNAMIC_ID_ALLOW = new Set([
   'wbSteerInput',      // app.js:renderSteerBar 里 el('input',...) 后 input.id='wbSteerInput' 动态建;keepSteer/focus 守护(既有遗漏,第27波回归补登)
   'steerDeliveryMode', // chat-stream-runtime.js:syncSendButton 里 el('select','steer-delivery-mode') 后 delivery.id='steerDeliveryMode' 动态建,插在发送按钮前(与 turnActivityBar 同模式)
   'setcatToolGates',   // settings-catalog.js:设置目录按 SETTINGS_CATALOG 建出每一节,这是「工具闸门」那一节自己的 id(页面还没建出来时那一行就不出)
+  'setcat_useClaudeCode', 'setcat_useClaudeCode_status', 'claudeLeftBehind',   // settings-catalog.js:目录里「这台电脑上的程序」那一行的开关和状态句(catalogFieldId);claude-code-use.js 在它下面加的那一行
   'componentEntryGap', // settings-catalog.js:showComponentEntryGap 里 make(doc,'div','setcat-row') 后 row.id='componentEntryGap',只在 Claude Code 里的条目缺工具时才有
 ]);
 const referencedIds = new Set();

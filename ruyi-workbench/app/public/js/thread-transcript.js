@@ -116,6 +116,7 @@ export function createTranscriptRows(box, session, render, options = {}) {
   const snapshot = !options.running && leaving.find(row => !row.answers);
   const last = snapshot && session.messages?.findLast(message => message?.role === 'assistant' && message.turnSeq === snapshot.turnSeq);
   function liveRow(message) {
+    if (!message) return;
     if (message.role === 'assistant') return message === last ? snapshot : leaving.find(row => row.answers?.has(message.traceId));
     if (message.role === 'user' && !message.steered && !message.overtaken) return said.find(row => row.drawn?.message.content === message.content && row.turnSeq === message.turnSeq);
   }

@@ -135,7 +135,7 @@ function isSpeechOnlyProvider(provider) {
 export function onboardingStepsFor(config) {
   const c = asObject(config);
   const providers = asArray(c.providers).filter(p => p && !isSpeechOnlyProvider(p));   // 自动接入的本地语音识别不是对话引擎:不能让它把「配置引擎」这一步标成已完成
-  const engineReady = providers.length > 0 || Boolean(c.claudePath);
+  const engineReady = providers.length > 0 || c.useClaudeCode !== false && Boolean(c.claudePath);   // false: it lies on this computer, and this person does not use it
   // 走查 #10：defaultWorkspace 永远有值（缺省＝整个用户目录）、permissionMode 永远有出厂值 —— 拿它们判「做过了」
   // 等于新装第一秒就把「文件夹」「安全档」画成绿的。改成要有真凭据：选过文件夹（recentWorkspaces）、选过档位（显式键）或整套向导走完过。
   const completed = Boolean(asObject(c.onboarding).completedAt);
@@ -794,12 +794,9 @@ export function createOnboardingWizardDomain({
         description: t('onboarding.wizard.engine.local.description'),
         onSelect: () => pick('local'),
       }));
-      cards.append(choiceCard({
-        selected: wiz.engineChoice === 'cli',
-        title: t('onboarding.wizard.engine.cli.title'),
-        description: t('onboarding.wizard.engine.cli.description'),
-        onSelect: () => pick('cli'),
-      }));
+      // Who has not used Claude Code here finds it in the small line below only: "no key, but a Claude subscription?"
+      const shown = asObject(state.config).useClaudeCode !== false;
+      if (shown) cards.append(choiceCard({ selected: wiz.engineChoice === 'cli', title: t('onboarding.wizard.engine.cli.title'), description: t('onboarding.wizard.engine.cli.description'), onSelect: () => pick('cli') }));
       wrap.append(cards);
       // The CLI path is folded away: it points at the existing settings tab instead of duplicating it.
       const details = el('details', 'onboard-wiz-details');
@@ -809,7 +806,8 @@ export function createOnboardingWizardDomain({
       const cliBtn = el('button', 'file-label', t('onboarding.wizard.engine.cli.action'));
       cliBtn.type = 'button';
       // The settings are a fixed part of the page and lie under the guide. So the guide steps aside, and is there again when they close.
-      cliBtn.onclick = () => {
+      cliBtn.onclick = async () => {
+        if (!shown) { if (await persist({ useClaudeCode: true })) pick('cli'); return; }
         openSettings('claude');
         const settings = doc && doc.getElementById('settingsModal');
         if (!settings) return;
