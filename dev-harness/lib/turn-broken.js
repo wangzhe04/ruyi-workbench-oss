@@ -27,7 +27,7 @@ const BROKEN = [
   { id: 'refusal-after-compaction', what: 'a refused save after a forced compaction ends the turn', themes: ['refused after a summary', 'refused after a small compaction'],
     edits: [[/(await saveSession\(session, turnSaveOpts\))\.catch\(\(\) => \{\}\);/g, '$1;']] },
   { id: 'refusal-of-a-plan-ignored', what: 'the user is asked about a plan that is not saved', themes: ['refused around a plan'],
-    edits: [[/(await saveSession\(session, turnSaveOpts\));(\s+touch\(\); \/\/ feed the idle watchdog at the pause boundary)/, '$1.catch(() => {});$2']] },
+    edits: [[/(await saveSession\(session, turnSaveOpts\));(\s+if \(reg\.state !== 'running' \|\| ctrl\?\.signal\.aborted\))/, '$1.catch(() => {});$2']] },
   { id: 'refusal-in-a-pause', what: 'nobody catches the refused save of a paused thread', themes: ['refused in a pause'],
     edits: [[/( saveSession\(session, saveOpts\))\.catch\(\(\) => \{\}\);( \},\s+\} : null;)/, '$1;$2']] },
   // What changes while the turn runs and must be asked at that moment, not taken along when a part is made.
