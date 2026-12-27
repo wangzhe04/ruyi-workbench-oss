@@ -92546,23 +92546,23 @@ const FileTextIo = (() => {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
     try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data, { flag: file === target ? 'w' : 'wx' }));
-    const inPlace = async () => io(target, true, async () => { await opts.check?.(); return fill(target); });
-    // 链接只能写穿。要求独占创建时，悬空链接也算已有的目录项。
-    // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
-    // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
-    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
-    if (opts.exclusive && !opts.replace && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
-    if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
-      const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
-      const old = await seen();
-      try { await inPlace(); } catch (e) {
+    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data, { flag: file === target && st ? 'w' : 'wx' }));
+    // 原地写。写到一半失败、内容已经动了的,错误上带 targetTouched:调用方留着检查点,照实说。
+    const inPlace = async reason => {
+      const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => ''), old = await seen();
+      try { await io(target, true, async () => { await opts.check?.(); return fill(target); }); return { atomic: false, reason }; }
+      catch (e) {
         if (await seen() !== old) e.targetTouched = true;
         else if (opts.check && e.code !== 'workspace_file_changed') await opts.check().catch(() => { e.targetTouched = true; });
         throw e;
       }
-      return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' };
-    }
+    };
+    // 链接只能写穿。要求独占创建时，悬空链接也算已有的目录项。
+    // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
+    // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
+    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links';
+    if (opts.exclusive && !opts.replace && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
+    if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) return inPlace(st.isSymbolicLink() ? 'symlink' : 'hardlink');
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
@@ -92578,8 +92578,8 @@ const FileTextIo = (() => {
       // 只有原地写也失败才报原错误。ENOSPC 不退(原地写会先截断目标,写不满就丢数据)。
       const c = e && e.code;
       if (!replaceOnly && (c === 'EACCES' || c === 'EPERM' || c === 'EROFS' || c === 'ENAMETOOLONG' || c === 'ENOENT')) {
-        try { await inPlace(); return { atomic: false, reason: 'tmp_create_failed:' + c }; }
-        catch (fallback) { if (String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw e; }
+        try { const done = await inPlace('tmp_create_failed:' + c); await opts.wrote?.(); return done; }
+        catch (fallback) { if (fallback.targetTouched || String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw e; }
       }
       throw e;
     }
@@ -92607,9 +92607,11 @@ const FileTextIo = (() => {
     }
     await cleanTemp();
     // 目录/权限类错误不必再试原地写(同样会失败且会掩盖真因);锁类错误给原地写一次机会。
-    if (lastErr && (replaceOnly || lastErr.code === 'EISDIR' || lastErr.code === 'ENOTDIR' || lastErr.code === 'ENOSPC' || lastErr.code === 'EROFS')) throw lastErr;
-    try { await inPlace(); return { atomic: false, reason: 'rename_failed:' + (lastErr && lastErr.code) }; }
-    catch (fallback) { if (String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw lastErr; }
+    // What the caller itself refused (somebody changed the file, a file has arrived) stays refused.
+    const refused = lastErr.targetTouched || (opts.check || opts.exclusive) && !['EPERM', 'EBUSY', 'EACCES'].includes(lastErr.code);
+    if (lastErr && (replaceOnly || refused || lastErr.code === 'EISDIR' || lastErr.code === 'ENOTDIR' || lastErr.code === 'ENOSPC' || lastErr.code === 'EROFS')) throw lastErr;
+    try { const done = await inPlace('rename_failed:' + (lastErr && lastErr.code)); await opts.wrote?.(); return done; }
+    catch (fallback) { if (fallback.targetTouched || String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw lastErr; }
   }
 
   // ── 文件系统错误 -> 结构化失败 ─────────────────────────────────────────────────────────────────
@@ -96321,6 +96323,11 @@ async function removeFileOriginal(file, stat, bytes, saved, publish) {
 function filePutOptions(file, stat, bytes, saved) {
   return { ...FILE_PUT_WHOLE, io: privacyLocalIo, cleanup: privacyLocalCleanup,
     replace: !!stat, check: tmp => tmp ? undefined : checkFileOriginal(file, stat, bytes),
+    // Written in place: undo knows the file by its version once it holds what was meant.
+    wrote: async () => {
+      const version = journalFileVersion(await fsp.lstat(file, { bigint: true }));
+      if (saved?.receipt && journalImagesMatch(await journalCurrentFileImage(file, version), saved.afterImage)) saved.receipt.version = version;
+    },
     exclusive: async tmp => {
       const receipt = saved?.receipt || {};
       receipt.version = journalFileVersion(await fsp.lstat(tmp, { bigint: true }));
@@ -96329,7 +96336,10 @@ function filePutOptions(file, stat, bytes, saved) {
         if (how === 'copy' && !journalImagesMatch(await journalCurrentFileImage(file, receipt.version), saved?.afterImage || await journalCurrentFileImage(tmp)))
           throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed', targetTouched: true });
       };
-      return stat ? removeFileOriginal(file, stat, bytes, saved, publish) : publish();
+      if (!stat) return publish();
+      // Without a record nothing says where a file put aside would be after a crash: then the new one takes its place in one step, and the answer warns.
+      if (!saved?.receipt?.recovery && !inAgentWorkspace(file)) { await checkFileOriginal(file, stat, bytes); return fsp.rename(tmp, file); }
+      return removeFileOriginal(file, stat, bytes, saved, publish);
     } };
 }
 // 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
@@ -97268,9 +97278,10 @@ const FILE_TOOL_HANDLERS = {
         // F11:原子写(同目录临时文件 + rename,瞬时锁退避重试);写失败撤掉刚记的检查点,并把 EBUSY/ENOSPC 等变成带 hint 的信封。
         try {
           if (args.createDirs !== false) await privacyLocalIo(path.dirname(p), true, () => fsp.mkdir(path.dirname(p), { recursive: true }), 'mkdir');
-          await FileTextIo.writeFileAtomic(p, payload, filePutOptions(p, st, before, jr));
+          await FileTextIo.writeFileAtomic(p, payload, { ...filePutOptions(p, st, before, jr), inPlace: undefined });
         } catch (e) {
           const undo = await fileToolPutFailed(jctx, 'file_write', p, jr, e);
+          if (String(e?.code || '').startsWith('privacy.')) throw e;
           return fileToolFsFailure(e, p, undo) || { ok: false, code: e.code, error: e.message, path: p, ...undo };
         }
         // b2-P1: 检查点失败/超限时警告式披露(写操作可重放,不中止,但模型应向用户说明不可一键撤销)。
@@ -97402,9 +97413,10 @@ const FILE_TOOL_HANDLERS = {
         const image = journalBytesImage(payload);
         const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, image);
         intended?.(image, jr);
-        try { await FileTextIo.writeFileAtomic(p, payload, filePutOptions(p, stBefore, rawBytes, jr)); }
+        try { await FileTextIo.writeFileAtomic(p, payload, { ...filePutOptions(p, stBefore, rawBytes, jr), inPlace: undefined }); }
         catch (e) {
           const undo = await fileToolPutFailed(jctx, 'file_edit', p, jr, e);
+          if (String(e?.code || '').startsWith('privacy.')) throw e;
           return fileToolFsFailure(e, p, undo) || { ok: false, code: e.code, error: e.message, path: p, ...undo };
         }
         const afterWarning = await confirmFileCheckpoints([jr]);
@@ -97544,10 +97556,7 @@ const FILE_TOOL_HANDLERS = {
           await privacyLocalIo([from, to], true, async () => {
             version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
             await checkFileOriginal(from, fromSt, fromBefore);
-            if (caseOnly) {
-              if (jrTo?.receipt) jrTo.receipt.version = version;
-              return fsp.rename(from, to);
-            }
+            if (caseOnly) return;
             await fsp.rename(from, from);   // a file that another program holds cannot leave: said before anything appears at the new place
             // A second name keeps open writers attached to the file and is refused when somebody has put a file there meanwhile.
             // A disk without second names (exFAT) renames, as ever: nobody waits for a copy of a large file on the same disk.
@@ -97565,16 +97574,29 @@ const FILE_TOOL_HANDLERS = {
             }, { ...filePutOptions(to, toSt, toBefore, target), inPlace: false, keepSourceMode: true });
             linked = linked && target.receipt.version === version;
           });
-          const twoNames = async other => journalSameFile(version, journalFileVersion(await fsp.lstat(other, { bigint: true })));
+          if (caseOnly) {
+            // 大小写不敏感文件系统上的纯改大小写:经一个临时名中转两步改(直接 rename 在个别驱动 / 同步盘上不会真的改大小写)。
+            const tmp = path.join(path.dirname(from), `.${path.win32.basename(from)}.${process.pid}.${Date.now().toString(36)}.rn`);
+            await privacyLocalIo([from, { path: tmp, temporaryFor: from }], true, () => fsp.rename(from, tmp));
+            try { await privacyLocalIo([{ path: tmp, temporaryFor: from }, to], true, () => fsp.rename(tmp, to)); }
+            catch (e2) {
+              try { await privacyLocalCleanup([tmp, from], () => fsp.rename(tmp, from)); }
+              catch { return { ok: false, code: e2.code || 'move_interrupted', error: '移动中断，原文件保留在中间路径；检查点已保留。 Move interrupted; the intermediate file and checkpoints were retained.', from, to, intermediatePath: tmp, partial: true, checkpointRetained: true }; }
+              throw e2;
+            }
+            if (jrTo?.receipt) jrTo.receipt.version = version;
+          }
+          const versionOf = async file => journalFileVersion(await fsp.lstat(file, { bigint: true }));
           if (!caseOnly && !renamed) try {
             // What somebody saves meanwhile goes along where both names are one file. A copy lets the original go only while both are what was read.
             await privacyLocalIo([from, to], true, () => journalRemoveVerified(from, version, linked ? null : source, async () => {
-              if (!(linked ? await twoNames(to) : journalImagesMatch(await journalCurrentFileImage(to, target.receipt.version), source))) fileToolChanged();
+              if (!(linked ? journalSameFile(version, await versionOf(to)) : journalImagesMatch(await journalCurrentFileImage(to, target.receipt.version), source))) fileToolChanged();
             }, jrFrom?.receipt?.mutationId));
           } catch (e) {
             // A locked source must not leave two names that silently write through to one another.
             if (linked) await privacyLocalIo([from, to], true, async () => {
-              if (await twoNames(from)) await journalRemoveVerified(to, version, null, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
+              const now = await versionOf(from);   // perhaps a newer file by now, and that one has the second name
+              if (journalSameFile(now, await versionOf(to))) await journalRemoveVerified(to, now, null, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
             }).catch(error => { if (error.recoveryPath) e.recoveryPath = error.recoveryPath; });
             return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           }

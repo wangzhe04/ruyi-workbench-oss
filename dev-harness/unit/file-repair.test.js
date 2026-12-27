@@ -102,15 +102,20 @@ for (const arrival of [false, true]) test('interrupted oversized edit recovers t
 test('a failed checkpoint cannot detach an oversized edit', async t => {
   const { a, call, id } = setup('old' + 'x'.repeat(6 * 1024 * 1024));
   duringCheckpoint(t, id, () => fail('ENOSPC'));
-  assert.equal((await call('file_edit')).ok, false);
-  assert.equal(read(a).slice(0, 3), 'old');
-});
-test('F2 a locked rename cannot fall back to truncation', async t => {
-  const { a, call } = setup(), rename = fsp.rename;
-  t.mock.method(fsp, 'rename', async (from, to) => from === a ? fail('EBUSY') : rename(from, to));
+  const aside = [], rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => { if (from === a) aside.push(to); return rename(from, to); });
   const answer = await call('file_edit');
-  assert.equal(read(a), 'old');
-  assert.equal(answer.code, 'locked');
+  assert.ok(answer.ok && answer.checkpointWarn, JSON.stringify(answer).slice(0, 200));
+  assert.deepEqual([read(a).slice(0, 3), aside], ['new', []]);
+});
+for (const tool of ['file_write', 'file_edit']) test('F2 ' + tool + ' into a held file that breaks off halfway keeps the checkpoint and says so', async t => {
+  const { a, call, index } = setup(), rename = fsp.rename, writeFile = fsp.writeFile;
+  t.mock.method(fsp, 'rename', async (from, to) => [from, to].includes(a) ? fail('EBUSY') : rename(from, to));
+  t.mock.method(fsp, 'writeFile', async (file, ...rest) => { if (file === a) { fs.writeFileSync(a, 'ne'); fail('ENOSPC'); } return writeFile(file, ...rest); });
+  const answer = await call(tool);
+  t.mock.restoreAll();
+  assert.deepEqual([answer.ok, answer.partial, answer.checkpointRetained, (await index()).length], [false, true, true, 1], JSON.stringify(answer));
+  assert.doesNotMatch(JSON.stringify(answer), /未被改动|unchanged/);
 });
 for (const tool of ['file_copy', 'file_move']) test('F3 ' + tool + ' cannot replace a new arrival', async t => {
   const { a, b, id, call, index } = setup();
@@ -390,6 +395,23 @@ test('move preserves a replacement that takes the old name on the same disk', as
   t.mock.restoreAll();
   assert.equal(answer.ok, false);
   assert.deepEqual([read(a), read(b), fs.statSync(a).nlink, fs.statSync(b).nlink], ['replacement', 'old', 1, 1]);
+});
+test('a file saved anew just before the move does not keep a second name', async t => {
+  const { a, b, call } = setup(), link = fsp.link;
+  t.mock.method(fsp, 'link', async (from, to) => { if (from === a) { fs.writeFileSync(a + '.new', 'newer'); fs.renameSync(a + '.new', a); } return link(from, to); });
+  const answer = await call('file_move');
+  t.mock.restoreAll();
+  assert.equal(answer.ok, false);
+  assert.deepEqual([read(a), fs.statSync(a).nlink, fs.statSync(b).nlink], ['newer', 1, 1]);
+});
+for (const tool of ['file_write', 'file_edit']) test(tool + ' reaches a file whose place another program holds, and undo brings the old text back', async t => {
+  const { id, a, call } = setup(), rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => [from, to].includes(a) ? fail('EBUSY') : rename(from, to));
+  const result = await call(tool);
+  t.mock.restoreAll();
+  assert.deepEqual([result.ok, read(a)], [true, 'new'], JSON.stringify(result));
+  await S.journalRollback(id, 1);
+  assert.equal(read(a), 'old');
 });
 test('move to another disk preserves a replacement at source verification close', async t => {
   const { a, b, call } = setup();

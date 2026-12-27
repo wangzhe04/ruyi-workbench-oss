@@ -404,23 +404,23 @@ const FileTextIo = (() => {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
     try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data, { flag: file === target ? 'w' : 'wx' }));
-    const inPlace = async () => io(target, true, async () => { await opts.check?.(); return fill(target); });
-    // 链接只能写穿。要求独占创建时，悬空链接也算已有的目录项。
-    // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
-    // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
-    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
-    if (opts.exclusive && !opts.replace && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
-    if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
-      const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
-      const old = await seen();
-      try { await inPlace(); } catch (e) {
+    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data, { flag: file === target && st ? 'w' : 'wx' }));
+    // 原地写。写到一半失败、内容已经动了的,错误上带 targetTouched:调用方留着检查点,照实说。
+    const inPlace = async reason => {
+      const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => ''), old = await seen();
+      try { await io(target, true, async () => { await opts.check?.(); return fill(target); }); return { atomic: false, reason }; }
+      catch (e) {
         if (await seen() !== old) e.targetTouched = true;
         else if (opts.check && e.code !== 'workspace_file_changed') await opts.check().catch(() => { e.targetTouched = true; });
         throw e;
       }
-      return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' };
-    }
+    };
+    // 链接只能写穿。要求独占创建时，悬空链接也算已有的目录项。
+    // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
+    // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
+    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links';
+    if (opts.exclusive && !opts.replace && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
+    if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) return inPlace(st.isSymbolicLink() ? 'symlink' : 'hardlink');
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
@@ -436,8 +436,8 @@ const FileTextIo = (() => {
       // 只有原地写也失败才报原错误。ENOSPC 不退(原地写会先截断目标,写不满就丢数据)。
       const c = e && e.code;
       if (!replaceOnly && (c === 'EACCES' || c === 'EPERM' || c === 'EROFS' || c === 'ENAMETOOLONG' || c === 'ENOENT')) {
-        try { await inPlace(); return { atomic: false, reason: 'tmp_create_failed:' + c }; }
-        catch (fallback) { if (String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw e; }
+        try { const done = await inPlace('tmp_create_failed:' + c); await opts.wrote?.(); return done; }
+        catch (fallback) { if (fallback.targetTouched || String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw e; }
       }
       throw e;
     }
@@ -465,9 +465,11 @@ const FileTextIo = (() => {
     }
     await cleanTemp();
     // 目录/权限类错误不必再试原地写(同样会失败且会掩盖真因);锁类错误给原地写一次机会。
-    if (lastErr && (replaceOnly || lastErr.code === 'EISDIR' || lastErr.code === 'ENOTDIR' || lastErr.code === 'ENOSPC' || lastErr.code === 'EROFS')) throw lastErr;
-    try { await inPlace(); return { atomic: false, reason: 'rename_failed:' + (lastErr && lastErr.code) }; }
-    catch (fallback) { if (String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw lastErr; }
+    // What the caller itself refused (somebody changed the file, a file has arrived) stays refused.
+    const refused = lastErr.targetTouched || (opts.check || opts.exclusive) && !['EPERM', 'EBUSY', 'EACCES'].includes(lastErr.code);
+    if (lastErr && (replaceOnly || refused || lastErr.code === 'EISDIR' || lastErr.code === 'ENOTDIR' || lastErr.code === 'ENOSPC' || lastErr.code === 'EROFS')) throw lastErr;
+    try { const done = await inPlace('rename_failed:' + (lastErr && lastErr.code)); await opts.wrote?.(); return done; }
+    catch (fallback) { if (fallback.targetTouched || String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw lastErr; }
   }
 
   // ── 文件系统错误 -> 结构化失败 ─────────────────────────────────────────────────────────────────

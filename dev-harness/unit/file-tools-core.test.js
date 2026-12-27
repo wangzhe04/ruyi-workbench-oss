@@ -456,7 +456,7 @@ describe('[R] native-files 复核回归', () => {
     assert.equal(r.path, path.join(ws, 'clip.wav'), JSON.stringify(r).slice(0, 300));
   });
 
-  it('R5 file_write and file_edit preserve the original when the temporary file cannot be created', async () => {
+  it('R5 临时文件建不了(EACCES)但目标可写:file_write / file_edit 退回原地写', async () => {
     const ws = freshWs();
     const f = path.join(ws, 'f.txt');
     fs.writeFileSync(f, 'alpha beta');
@@ -467,9 +467,9 @@ describe('[R] native-files 复核回归', () => {
       r2 = await tc('file_write', { path: f, content: 'whole new' }, ws, 'sess_core_r5b');
     } finally { h.restore(); }
     assert.ok(h.hits >= 2, '卡子必须命中过');
-    assert.equal(r1.code, 'permission_or_locked', JSON.stringify(r1));
-    assert.equal(r2.code, 'permission_or_locked', JSON.stringify(r2));
-    assert.equal(fs.readFileSync(f, 'utf8'), 'alpha beta');
+    assert.equal(r1.ok, true, JSON.stringify(r1));
+    assert.equal(r2.ok, true, JSON.stringify(r2));
+    assert.equal(fs.readFileSync(f, 'utf8'), 'whole new');
     assert.deepEqual(fs.readdirSync(ws).filter(n => n.endsWith('.tmp')), []);
   });
 
