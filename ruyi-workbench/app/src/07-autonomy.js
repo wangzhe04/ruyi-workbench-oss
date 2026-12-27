@@ -2746,8 +2746,8 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
-    const t = String((typeof text === 'string' ? text : text.text) || '');
-    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content;
+    const t = String((typeof text === 'string' ? text : text.text) || ''), queueId = text.queueId;
+    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content, failedAttachmentIds;
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
@@ -2759,14 +2759,14 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
     reg.pendingPictures?.add(session.providerHistory.at(-1));
-    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);

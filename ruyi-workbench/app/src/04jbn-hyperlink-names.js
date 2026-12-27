@@ -125,7 +125,9 @@ const HyperLinkNames=(()=>{
       if (n>1) { label.n=n; if (shown?.name) shown.n=n; }
     }
     for (const {from} of out.values()) { const {name,by,origin,n}=from && named.get(from.ref)||{}; if (name && !hidden(by,origin)) Object.assign(from,{name},n?{n}:{}); }
-    return (row,a)=>out.get(keyOf(row,a));
+    const get=(row,a)=>out.get(keyOf(row,a));
+    get.series=()=>all;
+    return get;
   }
   // The name as the page writes it, and what a model is told of a work.
   const title=work=>work?.name?work.name+(work.n>1?' '+work.n:''):'';

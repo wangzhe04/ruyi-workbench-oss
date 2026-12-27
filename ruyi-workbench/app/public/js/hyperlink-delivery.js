@@ -28,6 +28,7 @@ export function mountDelivery(host,item,ctx) {
       const blob=await masterBlob(ctx.sessionId,item,ctx.signal), filename=called('npz',item.candidate || 'clip');
       if (!active()) return;
       saveBlob(blob,filename);
+      ctx.taken?.(filename);
       status.replaceChildren(note(text('masterRequested',{filename})));
     } catch(e) {
       if (!active()) return;
@@ -59,6 +60,7 @@ export function mountDelivery(host,item,ctx) {
         const blob=await masterBlob(ctx.sessionId,glb,ctx.signal), name=called('glb',cast?'scene':item.candidate || 'clip');
         if (!active()) return;
         saveBlob(blob,name);
+        ctx.taken?.(name);
         status.replaceChildren(note(text('masterRequested',{filename:name})));
       } catch (e) {
         if (!active()) return;

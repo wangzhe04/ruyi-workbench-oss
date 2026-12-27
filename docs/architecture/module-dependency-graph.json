@@ -5,8 +5,8 @@
   "summary": {
     "modules": 201,
     "providedSymbols": 6174,
-    "requiredSymbols": 6275,
-    "edges": 1425,
+    "requiredSymbols": 6276,
+    "edges": 1426,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -6410,6 +6410,13 @@
           "symbol": "atomicWriteJson",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -53762,6 +53769,14 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04ju-hyperlink-catalog.js",
+      "to": "04jbf-hyperlink-findings.js",
+      "symbols": [
+        "HyperLinkFindings"
       ],
       "direction": "backward"
     },

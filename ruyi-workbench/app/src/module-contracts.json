@@ -6261,6 +6261,13 @@
           ]
         },
         {
+          "provider": "04jbf-hyperlink-findings.js",
+          "symbol": "HyperLinkFindings",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04jbn-hyperlink-names.js",
           "symbol": "HyperLinkNames",
           "kinds": [
