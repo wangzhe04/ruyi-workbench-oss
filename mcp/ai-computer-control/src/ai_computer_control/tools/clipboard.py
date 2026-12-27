@@ -38,8 +38,13 @@ def get_clipboard() -> dict:
             files = [str(p) for p in data]
         elif data is not None:
             has_image = True
-    except Exception:
-        pass
+    except Exception as e:
+        if not text and text_err is None:
+            text_err = str(e)
+
+    if text_err is not None and not has_image and not has_files:   # 没读出来不等于空的
+        return {"ok": False, "text": "", "text_error": text_err, "retryable": True,
+                "error": "剪贴板读取失败，请稍后重试。 Could not read the clipboard. Try again shortly."}
 
     out = {"ok": True, "text": text or ""}
     if has_image:
@@ -51,8 +56,6 @@ def get_clipboard() -> dict:
         out["note"] = "剪贴板里是文件路径列表 (见 files)。"
     if not text and not has_image and not has_files:
         out["empty"] = True
-        if text_err:
-            out["text_error"] = text_err
     return out
 
 

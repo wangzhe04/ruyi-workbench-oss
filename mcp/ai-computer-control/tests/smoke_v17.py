@@ -32,7 +32,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SRC = os.path.join(_ROOT, "src")
 sys.path.insert(0, _SRC)
 
-_DATA = os.path.join(tempfile.gettempdir(), "acc_smoke_v17_data")
+_DATA = tempfile.mkdtemp(prefix="acc_smoke_v17_")   # fresh each run: the writers refuse existing files
 os.makedirs(_DATA, exist_ok=True)
 os.environ["WCW_DATA_DIR"] = _DATA
 

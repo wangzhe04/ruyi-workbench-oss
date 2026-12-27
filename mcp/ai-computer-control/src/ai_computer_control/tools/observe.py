@@ -263,10 +263,9 @@ async def observe(max_width: int = 1280, window_title: str | None = None,
 
     Returns:
         dict with ok, screenshot:{image,width,height,scale,format,origin}, focused_window:{...},
-        uia_elements:[{name,type,rect,center}] (+ uia_truncated / uia_timed_out / uia_visited when the walk hit
-        its cap or deadline; a timeout still returns the partial list), ocr_words:[{text,rect,center}] with
-        ocr_scope:{kind:'screen'|'window',origin,rect?}, ocr_truncated + ocr_total when >200 words, and 'degraded'
-        listing requested backends that were unavailable or timed out.
+        uia_elements:[{name,type,rect,center}] (+ uia_truncated / uia_timed_out / uia_visited; a timeout still
+        returns the partial list), ocr_words:[{text,rect,center}] with
+        ocr_scope:{kind:'screen'|'window',origin,rect?}, ocr_truncated + ocr_total when >200 words, and 'degraded'.
         NOTE: uia/ocr rects & centers are UNSCALED physical screen coords (clickable); 'scale' affects only the
         screenshot bytes.
     """

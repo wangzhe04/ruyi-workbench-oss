@@ -40,7 +40,7 @@ PYTHON = _VENV_PY if os.path.exists(_VENV_PY) else sys.executable
 CI_SUBSET = ("smoke_registry", "smoke_stdio", "smoke_async_contracts", "smoke_toolsets", "smoke_descriptions",
              "smoke_envelope", "smoke_action_tools", "smoke_fetch_transport", "smoke_office_read_v2",
              "smoke_desktop_edges", "smoke_fetch_pinning", "smoke_stop_key", "smoke_stop_key_together", "smoke_screens",
-             "smoke_screens_tools", "smoke_front", "smoke_changes", "smoke_ui_step", "smoke_right_target")
+             "smoke_screens_tools", "smoke_front", "smoke_changes", "smoke_ui_step", "smoke_right_target", "regressions")
 
 TIMEOUT_S = 300
 
@@ -48,7 +48,7 @@ TIMEOUT_S = 300
 def discover():
     names = []
     for f in sorted(os.listdir(_HERE)):
-        if f.startswith("smoke_") and f.endswith(".py"):
+        if f == "regressions.py" or (f.startswith("smoke_") and f.endswith(".py")):
             names.append(f[:-3])
     return names
 
