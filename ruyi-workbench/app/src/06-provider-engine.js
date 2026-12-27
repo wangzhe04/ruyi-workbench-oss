@@ -1341,7 +1341,7 @@ function evalPlaybookAvailability(pb, caps) {
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
       if (playbookDesktopStarting(caps)) { fact(null); continue; }   // 还在起:unknown,不灰(见头注 3.1 例外)
-      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '需要桌面控制(未检测到 ai-computer-control)'; }
+      if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '未检测到桌面控制（Ruyi Computer Control）'; }
       fact(caps && caps.desktopMcp ? caps.desktopMcp.present : undefined, 'needs_config');
     } else if (r === 'vision') {
       if (!caps || !caps.provider || caps.provider.vision !== true) { missingCaps.push('vision'); if (!reason) reason = '需要视觉模型(当前引擎未开启视觉)'; }

@@ -1,1 +1,1 @@
-"""Tool modules for AI Computer Control."""
+"""Tool modules for Ruyi Computer Control."""

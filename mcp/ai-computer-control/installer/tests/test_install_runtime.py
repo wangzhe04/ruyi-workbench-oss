@@ -334,6 +334,16 @@ class InstallerRuntimeTests(unittest.TestCase):
         install(self.success(), self.success())
         self.assertEqual(self.snapshot(runtime.parent), {"python/" + name: data for name, data in self.snapshot(self.source).items()})
 
+    def test_runtime_of_an_earlier_package_is_not_ready(self):
+        # An installed 1.9.1 is told from 1.10.0 by the package manifest, never by comparing version texts.
+        m = self.module
+        Path(m.INSTALL_DIR).mkdir(parents=True)
+        Path(m.MANIFEST_FILE).write_text('{"version":"1.9.1"}', encoding="utf-8")
+        m.write_install_state(str(Path(m.RUNTIME_DIR) / "python.exe"))
+        Path(m.MANIFEST_FILE).write_text('{"version":"1.10.0"}', encoding="utf-8")
+        with mock.patch.object(m.subprocess, "run", return_value=self.success()):
+            self.assertIsNone(m.installed_runtime_ready())
+
     def test_final_spawn_failure_restores_old_runtime(self):
         self.final_failure(FileNotFoundError(2, SECRET), "spawn")
 

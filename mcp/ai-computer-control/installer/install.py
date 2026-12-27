@@ -1,4 +1,4 @@
-"""One-click, network-free installer for AI Computer Control.
+"""One-click, network-free installer for Ruyi Computer Control.
 
 New packages carry a pre-hydrated embedded runtime.  The installer copies that
 runtime atomically and verifies imports; it never asks the target machine to
@@ -93,9 +93,9 @@ class _RuntimeProbeFailure(RuntimeError):
     """Fixed metadata only; never echo import stderr, command text or environment."""
 
     _LABELS = {
-        "verified-source": "verified package runtime failed its ACC/winsdk OCR import check",
-        "copied-staging": "bundled runtime failed its ACC/winsdk OCR import check after copying",
-        "first-activation": "installed runtime failed its ACC/winsdk OCR import check",
+        "verified-source": "verified package runtime failed its RCC/winsdk OCR import check",
+        "copied-staging": "bundled runtime failed its RCC/winsdk OCR import check after copying",
+        "first-activation": "installed runtime failed its RCC/winsdk OCR import check",
     }
 
     def __init__(self, phase, outcome, *, attempts=1, elapsed_seconds=0):
@@ -396,7 +396,7 @@ def install_from_wheel_cache(venv_python):
     ])
     _run([venv_python, "-m", "pip", "check"])
     if not _python_ok(venv_python, require_acc=True):
-        raise RuntimeError("ACC/winsdk OCR import check failed after wheel installation")
+        raise RuntimeError("RCC/winsdk OCR import check failed after wheel installation")
     print("  -> Wheel-only installation verified")
 
 
@@ -428,7 +428,7 @@ def _replace_text(path, text):
 
 
 def register_claude_desktop(server, explicit):
-    """Enter ACC in Claude Desktop's settings, and write only what changes.
+    """Enter RCC in Claude Desktop's settings, and write only what changes.
 
     An entry that is there is kept up to date. A missing one is added by an explicit installation, or by --ensure when this
     path was never entered before; after that it is missing because the user removed it, and it stays away.
@@ -505,7 +505,7 @@ def configure_mcp(python_exe):
 
 def main():
     print("=" * 60)
-    print("AI Computer Control - Verified Offline Installer")
+    print("Ruyi Computer Control (formerly ai-computer-control) - Verified Offline Installer")
     print("=" * 60)
     print(f"Install directory: {INSTALL_DIR}\n")
     os.makedirs(INSTALL_DIR, exist_ok=True)
@@ -513,9 +513,9 @@ def main():
     if "--ensure" in sys.argv[1:]:
         ready_python = installed_runtime_ready()
         if ready_python:
-            print("  -> Matching ACC runtime is already installed; refreshing MCP registration")
+            print("  -> Matching RCC runtime is already installed; refreshing MCP registration")
             configure_mcp(ready_python)
-            print("ACC is ready.")
+            print("RCC is ready.")
             return
 
     verified_manifest = verify_offline_payload()
@@ -539,10 +539,10 @@ def main():
     configure_mcp(python_exe)
     write_install_state(python_exe)
     print("\n" + "=" * 60)
-    print("Installation complete; ACC and winsdk Windows.Media.Ocr imports verified.")
+    print("Installation complete; RCC and winsdk Windows.Media.Ocr imports verified.")
     print("=" * 60)
     print(f"Runtime: {python_exe}")
-    print("Restart Ruyi/Claude Desktop to reconnect ACC.")
+    print("Restart Ruyi/Claude Desktop to reconnect RCC.")
 
 
 if __name__ == "__main__":
@@ -552,7 +552,7 @@ if __name__ == "__main__":
         try:
             os.makedirs(os.path.dirname(ERROR_LOG), exist_ok=True)
             with open(ERROR_LOG, "w", encoding="utf-8", newline="\n") as log:
-                log.write("AI Computer Control installation failed\n")
+                log.write("Ruyi Computer Control installation failed\n")
                 log.write(f"Package root: {SCRIPT_DIR}\n")
                 log.write(f"Install directory: {INSTALL_DIR}\n\n")
                 log.write(traceback.format_exc())
@@ -564,7 +564,7 @@ if __name__ == "__main__":
         if isinstance(exc, OSError) and getattr(exc, "winerror", None) in {3, 5, 206}:
             print(
                 "Recovery: fully extract the ZIP to %USERPROFILE%\\RuyiApp and retry. "
-                "If access is denied, close old Ruyi/ACC processes first.",
+                "If access is denied, close old Ruyi/RCC processes first.",
                 file=sys.stderr,
                 flush=True,
             )

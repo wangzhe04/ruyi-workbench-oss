@@ -27,7 +27,7 @@ This is the English companion to [架构说明](ARCHITECTURE_CN.md).
 > Workbench lens and a Steward lens over the same workbench, switched by a segmented control in the top bar,
 > sharing one thread rail and reading the same data. The retired dispatch desk is gone. The v2.5.0 set (WinForms +
 > WebView2 native shell, the task-facing right-hand toolbox, long-tool interjection, background sub-agent DAGs)
-> still holds. ACC is **108** tools (v1.9.1).
+> still holds. Ruyi Computer Control (RCC) v1.10.0 provides **109** tools.
 >
 > **This combines a current baseline with implementation history**: counts and entry points were checked on the date above. Version- and wave-labelled passages retain their original scope; current tools and permissions are defined by the source registries and generated inventories. Per-release changes belong in `CHANGELOG.md`. The [Steward 3.x plan](../../docs/optimization-plan/62-steward-3x-iterations.md) describes pending work, not delivered capabilities.
 
