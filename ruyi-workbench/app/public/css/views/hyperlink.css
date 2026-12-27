@@ -519,8 +519,8 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .hl-versions > :not(summary) { margin-top: var(--sp-2); }
 .hl-timeline .hl-track { border-bottom: 0; padding-bottom: 0; }
 @media (max-width: 710px) {
-  .hl-dialog .hl-pictured { grid-template-columns: 44px minmax(0, 1fr); gap: var(--sp-2); padding: 6px; align-items: start; }
-  .hl-pictured .hl-thumb { width: 44px; height: 40px; }
+  .hl-dialog .hl-pictured { grid-template-columns: 48px minmax(0, 1fr); gap: var(--sp-2); padding: 6px; align-items: start; }
+  .hl-pictured .hl-thumb { width: 48px; height: 36px; }
   .hl-pictured .hl-id, .hl-pictured .hl-labels { display: none; }
   .hl-pictured .hl-sub { font-size: var(--fs-xs); max-height: 1.5em; overflow: hidden; }
   .hl-above { padding: 6px var(--sp-3); gap: 6px; }

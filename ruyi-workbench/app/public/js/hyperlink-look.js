@@ -206,12 +206,13 @@ async function draw(scene) {
 }
 // One picture of a take, or null when it cannot be drawn cheaply.
 export async function takePicture(item,sessionId,signal) {
-  const key=keyOf(item);
-  if (pictures.has(key)) return pictures.get(key);
+  // A picture is drawn for the theme of the page, so each theme has its own.
+  const key=keyOf(item), kept=key+'/'+(document.documentElement.dataset.theme==='light'?'light':'dark');
+  if (pictures.has(kept)) return pictures.get(kept);
   const size=viewerOf(item)?.bytes || item.bytes;
   if (!(size>20000 && size<6e6)) return null;
   // A take that is open anyway is drawn from what was read. The others do not push it out.
   const picture=await draw(await (opened.has(key)?sceneOf(item,sessionId,signal):readScene(item,sessionId,signal)));
-  if (picture) { pictures.set(key,picture); if (pictures.size>200) pictures.delete(pictures.keys().next().value); }
+  if (picture) { pictures.set(kept,picture); if (pictures.size>200) pictures.delete(pictures.keys().next().value); }
   return picture;
 }
