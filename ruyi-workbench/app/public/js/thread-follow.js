@@ -98,8 +98,9 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);
       // What this page has added since the first line is not in its list.
-      for (const said of draw.takeOwnSaid(begunAt)) if (!waiting.some(other => other.text === said.text)) waiting.push(said);
-      const left = waiting.filter(said => { const at = heard.indexOf(said.text); if (at >= 0) heard.splice(at, 1); return at < 0; });
+      const same = said => other => said.queueId || other.queueId ? said.queueId === other.queueId : said.text === other.text;
+      for (const said of draw.takeOwnSaid(begunAt)) if (!waiting.some(same(said))) waiting.push(said);
+      const left = waiting.filter(said => { const at = heard.findIndex(same(said)); if (at >= 0) heard.splice(at, 1); return at < 0; });
       render(); mount(id); if (dropped && !turn.redraw) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }
@@ -119,7 +120,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       line(line, live) {
         draw.rememberTurnLine(turn, line, id);
         if (!live) { const at = timeOf(line); if (at && turn.eventTimes.length) turn.eventTimes[turn.eventTimes.length - 1] = at; }   // when it happened, not when it was read
-        if (live && !its() && line.startsWith('{"type":"steered"')) heard.push(JSON.parse(line).text);   // read by the engine before it could be drawn as waiting
+        if (live && !its() && line.startsWith('{"type":"steered"')) heard.push(JSON.parse(line));   // read by the engine before it could be drawn as waiting
         if (!its() || !shown()) return;
         draw.handleStreamLine(line, turn.live, turn.main, id);
         if (!stored && AFTER_STORED_RE.test(line)) { stored = true; void adopt(); }

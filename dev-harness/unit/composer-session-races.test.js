@@ -663,6 +663,34 @@ test('a withdrawn addition leaves the conversation and goes back into the box; w
   gone = fx.win.cancelSteer('', true); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone; same([fx.steers(), fx.runtime.steerPendingList.length, fx.runtime.steeredSeen.length], [[], 0, 0]);
 });
 
+test('identical queued files disappear separately after following the thread again', async () => {
+  const fx = page(), text = 'see the plan', files = [{ id: 'f1', name: 'plan.pdf' }];
+  await fx.begin('make the report');
+  for (const queueId of ['one', 'two']) {
+    fx.state.attachments = files.slice();
+    await fx.add(text, { ok: true, channel: 'steer', queued: 1, queueId });
+  }
+  const own = fx.runtime.followed.takeOwnSaid(0);
+  same(own.map(item => item.queueId), ['one', 'two']);
+  fx.away(); fx.choose('A'); fx.state.streaming = true;
+  const show = rows => fx.runtime.followed.showWaiting(rows.map(queueId => ({ text, files, queueId })));
+  const ids = () => fx.runtime.steerPendingList.map(item => item.queueId);
+  show(['two', 'other', 'one']);
+  same(ids(), ['two', 'other', 'one']);
+  same(fx.runtime.steerPendingList.map(item => item.files.length), [1, 0, 1]);
+  fx.away(); fx.choose('A'); fx.state.streaming = true;
+  show([undefined, undefined]);
+  same(fx.runtime.steerPendingList.map(item => item.files.length), [0, 0]);
+  await fx.say({ type: 'steered', text, attachments: files, queueId: 'one' });
+  await fx.say({ type: 'steered', text, attachments: files, queueId: 'two' });
+  same(ids(), []);
+  show(['other', 'last']);
+  same(ids(), ['other', 'last']);
+  await fx.say({ type: 'steered', text, attachments: files, queueId: 'last' });
+  same(ids(), ['other']);
+  await fx.end();
+});
+
 test('an addition that is drawn again from the list of the server gives its words back too, and its files only where they are whole', async () => {
   const back = async (fx, at) => { const item = fx.runtime.steerPendingList[at], gone = fx.win.cancelSteer(encodeURIComponent(item.text), false, item.attachmentKey); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone; };
   // After a reload and in a second window: the server names the files. That is enough for the row, not for a new message.

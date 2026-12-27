@@ -100,7 +100,9 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
         if (i === 1) queueId = steered.json?.queueId;
         ok(q(note('busy ' + door, shape(steered))) === q([200, 'steer']) && steered.json.queued === i + 1, `S2 ${who} 在跑时写 ${door}:插进这一回合(got ${q(steered.json)})`);
       }
-      let more = 3, full;
+      const duplicate = await say(id, '插一句1', 'tell', { attachments: [file] });
+      const follow = await fetch(base + '/api/chat/follow?sessionId=' + id, { headers: { 'x-wcw-token': token } });
+      let more = 4, full;
       do full = await say(id, '再插' + more, 'run'); while (full.status === 200 && ++more < 60);
       const refusedText = '再插' + more;
       ok(q(note('busy full', shape(full))) === q([409, 'steer.queue_full']), `S2 ${who} 插不进去时是引擎给的那个码(got ${q(shape(full))})`);
@@ -108,6 +110,8 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       const long = await say(id, '长'.repeat(33000), 'run'), many = await say(id, '看这些', 'run', { attachments: Array.from({ length: 13 }, () => file) });
       ok(q(note('busy long', shape(long))) === q([400, 'thread.words_too_long']) && long.json.error.params.maxChars === 32000 && q(note('busy many', shape(many))) === q([400, 'thread.files_unusable']), `S2 ${who} 太长、附件太多:各有各的话(got ${q([long.json, many.json])})`);
       held.get(slow)(); const drained = await running;
+      const waiting = JSON.parse((await follow.text()).split('\n')[0]).waiting.filter(row => row.text === '插一句1');
+      ok(duplicate.json?.queueId && duplicate.json.queueId !== queueId && q(waiting.map(row => row.queueId)) === q([queueId, duplicate.json.queueId]), 'S2 重回线程时，两句相同的带附件插话各自保留排队编号');
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
       ok(queueId && drained.events.some(e => e.type === 'steered' && e.text === '插一句1' && e.queueId === queueId) &&
         steeredRows.some(m => m.content === '插一句1' && m.queueId === queueId), `S2 ${who} 带附件的排队回执、注入事件和线程记录可按编号核对`);

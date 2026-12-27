@@ -18,10 +18,30 @@
 import { createWordsInFlight } from './words-in-flight.js';
 
 const KEY = 'wcw.drafts';
+const SENT = 'wcw.draftSent';
 const MAX_THREADS = 40;
 const MAX_CHARS = 100000;   // 分线程的副本有上限，正在写的那一份尽量存全
 const prefix = text => text.slice(0, MAX_CHARS).replace(/[\uD800-\uDBFF]$/, '');
 const NEW_DRAFT = 'wcw.newDraft';
+
+function readDrafts(raw) {
+  const drafts = {};
+  try {
+    const saved = JSON.parse(raw || '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
+    }
+  } catch { /* 本机存储不可用 */ }
+  return drafts;
+}
+
+// 整份存储覆盖或淘汰旧草稿也会少一条。没收到这句的发送通知就留着字，等打开后再确认发送。
+function reconcileOpening(opening, next) {
+  if (next?.startsWith(opening.savedAhead)) { opening.shared = opening.published; return; }
+  if (!next && !opening.sent) opening.uncertain = true;
+  opening.shared = next ? '' : opening.sent;
+  opening.savedAhead = null;
+}
 
 // 打开途中，wcw.draft 还属于原线程。另存这一页正在写的长草稿，分线程的副本仍只存开头。
 function openingDraft(storage, drafts) {
@@ -70,16 +90,7 @@ export function createComposerDrafts({
   const flight = createWordsInFlight({ storage, tabStorage });
   let flownAt = 0, left = '';
   const watchers = new Set();
-  function load(raw) {
-    drafts = {};
-    try {
-      const saved = JSON.parse(raw || '{}');
-      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-        for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
-      }
-    } catch { drafts = {}; }
-  }
-  try { load(storage?.getItem(KEY)); } catch { /* 本机存储不可用：只在这一页里记着 */ }
+  try { drafts = readDrafts(storage?.getItem(KEY)); } catch { /* 本机存储不可用：只在这一页里记着 */ }
   const saveOpening = openingDraft(tabStorage, drafts);
   let owner = '', echo = false;
   let boot = ''; try { boot = storage?.getItem('wcw.draft') || ''; } catch { /* 同上 */ }   // 上次关掉时框里的字，整扇窗只有这一份
@@ -107,17 +118,16 @@ export function createComposerDrafts({
   // 只在人不在这一页的时候换，也不再存一遍：晚到的回声会把那一页正打着的字盖掉。
   try {
     globalThis.addEventListener?.('storage', event => {
-      if (event.key !== KEY) return;
-      const before = drafts; load(event.newValue);
       const to = creating?.to;
+      if (event.key === SENT && to && creating.savedAhead && event.newValue) {
+        creating.sent = event.newValue === JSON.stringify([to, creating.savedAhead.trim()]) ? creating.published : '';
+      }
+      if (event.key !== KEY) return;
+      const before = drafts; drafts = readDrafts(event.newValue);
       const echoAhead = to && creating.savedAhead && drafts[to] === creating.savedAhead;
       for (const id of echoAhead ? [...unsaved, to] : unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];
-      if (to && creating.savedAhead && !echoAhead) {
-        // 另一页接着写了，或已经发送并清空了。交接时只补上本页后来又写的部分。
-        const shared = !drafts[to] || drafts[to].startsWith(creating.savedAhead);
-        creating.shared = shared ? creating.published : '';
-        if (!shared || !drafts[to]) creating.savedAhead = null;
-      }
+      if (to && creating.savedAhead && !echoAhead) reconcileOpening(creating, drafts[to]);
+      if (to) creating.sent = '';
       for (const [id, text] of Object.entries(before)) if (text.length > MAX_CHARS && drafts[id] === prefix(text)) drafts[id] = text;
       const now = String(drafts[owner] || '');
       if (documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000)) return;   // 框空着、也不是刚发出去：没人收下的那句由另一扇窗放回来，这边要看得见
@@ -210,6 +220,10 @@ export function createComposerDrafts({
   function wordsAhead() {
     const box = String(input.value || ''), first = creating?.to ? (creating.replaced ? '' : creating.first) : null;
     return first !== null && box.startsWith(first) ? box.slice(first.length).trimStart() : '';
+  }
+  function checkAhead() {
+    const opening = creating;
+    return () => !opening?.uncertain;
   }
   function joinTo(id, words, shared) {
     const own = String(drafts[id] || '');
@@ -338,7 +352,9 @@ export function createComposerDrafts({
   const gone = settled((id, text) => {
     const sent = String(text || '').trim(), rest = draftOf(id).trimStart(), whole = !flying.has(id) || flying.get(id) === sent;
     flying.delete(id);
-    if (!id || !sent || !rest || !whole) return;
+    if (!id || !sent || !whole) return;
+    // 先通知正在打开这条线程的窗口，通知不留在本机。
+    try { storage?.setItem(SENT, JSON.stringify([id, sent])); storage?.removeItem(SENT); } catch { /* 留给另一页确认 */ }
     if (rest.startsWith(sent)) write(id, rest.slice(sent.length).trimStart());
   });
   const inFront = settled((id, text) => {
@@ -394,7 +410,7 @@ export function createComposerDrafts({
   // 哪几条线程存着的草稿以这段字收尾。
   const keepers = text => Object.entries(drafts).filter(([, kept]) => kept.endsWith(text) || text.length > MAX_CHARS && kept === prefix(text)).map(([id]) => id);
   const takeBox = () => { held = false; save(); };
-  const own = Object.freeze({ keepers, takeBox, show, write, save, wordsAhead, sending, fly, landed, loose, queued, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const own = Object.freeze({ keepers, takeBox, show, write, save, wordsAhead, checkAhead, sending, fly, landed, loose, queued, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   byBox.set(input, own);
   return own;
 }

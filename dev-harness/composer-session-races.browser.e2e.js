@@ -246,11 +246,16 @@ const { ok } = runner;
 
     await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
     await focus(); await type('run'); await enter();
-    const published = await fx.evaluate(`(() => { document.getElementById('promptInput').blur();
+    const removeDraft = sentElsewhere => fx.evaluate(`(() => { document.getElementById('promptInput').blur();
       const key = 'wcw.drafts', all = JSON.parse(localStorage.getItem(key)), sent = all['${ids.B}']; delete all['${ids.B}'];
+      if (${sentElsewhere}) window.dispatchEvent(new StorageEvent('storage', { key: 'wcw.draftSent', newValue: JSON.stringify(['${ids.B}', sent]) }));
       const newValue = JSON.stringify(all); localStorage.setItem(key, newValue); window.dispatchEvent(new StorageEvent('storage', { key, newValue })); return sent; })()`);
+    const published = await removeDraft(true);
     await open('B');
     ok(published === 'run' && streams.length === sentBefore && (await snapshot()).draft === '' && await kept() === 'own ', 'E12 另一扇窗已发送的草稿不会再出现或再发送');
+    await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await focus(); await type('unsent'); await enter(); const missing = await removeDraft(false); await open('B');
+    ok(missing === 'unsent' && streams.length === sentBefore && (await snapshot()).draft === 'unsent' && await kept() === 'own ' && await told(), 'E14 存储中少了这份草稿，无法确认已发送，保留原文并提示重新确认');
     await draft(''); await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
     await fx.evaluate(`(() => { const key = 'wcw.drafts', all = JSON.parse(localStorage.getItem(key) || '{}'); all['${ids.B}'] = 'other window';
       const newValue = JSON.stringify(all); localStorage.setItem(key, newValue); window.dispatchEvent(new StorageEvent('storage', { key, newValue })); return true; })()`);

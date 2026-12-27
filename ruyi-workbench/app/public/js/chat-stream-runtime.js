@@ -76,11 +76,11 @@ function unsentWords({ t, toast, words, threadId, title, message, files, sentAtt
 // 线程还在建、还在打开时按的回车：这句话是那一刻的字（said），带的是那一刻看得见的文件。它来了，字没变、托盘里也没有多出别的文件，才发；
 // 不然都留着，说一声 —— 之后写的、之后才露面的，人没有按过发送。等的时候又按了一次，就以后一次为准。
 let lastPress = 0;
-async function sendOnceThere({ $, state, t, toast }, coming, said, send) {
+async function sendOnceThere({ $, state, t, toast }, coming, said, send, confirmed = () => true) {
   if (!said.trim() && !state.attachments.length && !state.uploading) return undefined;
   const press = ++lastPress, seen = new Set(state.attachments), there = await coming, now = $('promptInput').value;
   if (press !== lastPress) return undefined;
-  if (there && now === said && state.attachments.every(file => seen.has(file))) return send();
+  if (there && confirmed() && now === said && state.attachments.every(file => seen.has(file))) return send();
   if (there && (now.trim() || state.attachments.length)) toast(t('ownCopy.notSent'));
   return undefined;
 }
@@ -105,6 +105,7 @@ function steerAttachmentKey(attachments) {
   return attachments.length ? JSON.stringify(attachments.map(a => [a.id || '', a.name || ''])) : '';
 }
 
+const sameSteer = (item, text, key) => item.text === text && (item.attachmentKey || '') === key;
 function matchesInjection(item, evt) {
   if (item.queueId && evt.queueId) return item.queueId === evt.queueId;
   if (item.text !== evt.text) return false;
@@ -128,12 +129,19 @@ function injectedSteer(turn, line, sessionId, words, ownQueued) {
 
 // 还排着队、被重新画出来的一句插话（刷新、窗口回来、第二扇窗）带着什么：撤回时要还给人的字和附件。
 // own = 这一页自己插进去的那份，附件记录是整的。服务端的名单里附件只有编号和名字：凭这两样当普通消息发出去，文件会悄悄少掉，所以不还，撤回时说一声（lost）。
-function waitingAgain({ text, files = [] }, own, t) {
-  if (own) return { text, typed: own.typed, files: own.files, queueId: own.queueId, lost: [] };
+function waitingAgain({ text, files = [], queueId }, available, attachmentKey, t) {
+  // 编号只认队列给的。没有编号的旧记录也只能用一次，分不清就不代取附件。
+  const matches = available.filter(item => queueId ? item.queueId === queueId :
+    !item.queueId && sameSteer(item, text, attachmentKey));
+  if (matches.length === 1) {
+    const own = matches[0];
+    available.splice(available.indexOf(own), 1);
+    return { typed: own.typed, files: own.files, lost: [] };
+  }
   // 只有附件、没打字的那种，正文是代写的一行文件名，不算他打的字。盖过的图片在那一行里写作 protected.png。
   const line = image => t('chat.attachmentOnly', { names: files.map(file => String(file.name).replace(image, 'protected.png')).join(', ') }).slice(0, 2000);
   const written = files.length > 0 && [/$^/, /^.*\.(png|jpe?g|gif|webp|bmp)$/i].some(image => text === line(image));
-  return { text, typed: written ? '' : text, files: [], lost: files };
+  return { typed: written ? '' : text, files: [], lost: files };
 }
 
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
@@ -735,7 +743,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (copying) return await copying ? again() : undefined;
     // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
     const opening = typed ? threadBeingOpened() : null;
-    if (opening) return sendOnceThere(deps, opening, words.wordsAhead?.() || '', again);
+    if (opening) return sendOnceThere(deps, opening, words.wordsAhead?.() || '', again, words.checkAhead?.());
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
@@ -1006,13 +1014,12 @@ export function createChatStreamRuntime(deps = {}) {
     card.appendChild(items);
     h.replaceChildren(card);
   }
-  const sameSteer = (item, text, key) => item.text === text && (item.attachmentKey || '') === key;
   // 撤回成了：它没有说出去。先画的那一行、去重的记号、回合替它记着的那份都不留。
   function dropWithdrawn(sessionId, item, onScreen) {
     if (item?.queueId) words.landed(sessionId, item.queueId);
     for (const list of [steerPendingList, activeTurns.get(sessionId)?.queued || [], ownQueued]) { const at = list.findIndex(p => p === item || item?.queueId && p.queueId === item.queueId); if (at >= 0) list.splice(at, 1); }
     if (!item || !onScreen) return;
-    const key = item.attachmentKey || '', seen = steeredSeen.findIndex(other => sameSteer(other, item.text, key));
+    const key = item.attachmentKey || '', seen = steeredSeen.findIndex(other => item.queueId ? item.queueId === other.queueId : sameSteer(other, item.text, key));
     if (seen >= 0) steeredSeen.splice(seen, 1);
     Array.from($('messages').querySelectorAll('[data-steered="true"]')).filter(row => (row.dataset.steerAttachments || '') === key && row.querySelector('.bubble')?.textContent.trim() === item.text.trim()).pop()?.remove();
   }
@@ -1132,18 +1139,19 @@ export function createChatStreamRuntime(deps = {}) {
 
   // 跟着看的回合（thread-follow.js）：已经插进去、引擎还没读到的话。它们不在线程里，也不在事件里，由服务端报上来。
   function showWaiting(said) {
-    for (const { text, files = [] } of said) {
-      const attachmentKey = steerAttachmentKey(files), own = ownQueued.find(item => item.sessionId === state.currentSession?.id && sameSteer(item, text, attachmentKey));
-      steeredSeen.push({ text, attachmentKey, ts: Date.now() });
-      renderSteeredMessage(text, false, files, true);   // 每一条都是一句，同样的话说了两遍就是两句
-      steerPendingList.push({ ...waitingAgain({ text, files }, own, t), attachmentKey, ts: Date.now(), injected: false });
+    const available = ownQueued.filter(item => item.sessionId === state.currentSession?.id);
+    for (const row of said) {
+      const entry = { text: row.text, queueId: row.queueId, attachmentKey: steerAttachmentKey(row.files || []), ts: Date.now() };
+      steeredSeen.push(entry);
+      renderSteeredMessage(row.text, false, row.files, true);   // 每一条都是一句，同样的话说了两遍就是两句
+      steerPendingList.push({ ...entry, ...waitingAgain(row, available, entry.attachmentKey, t), injected: false });
     }
     renderSteerQueue();
   }
   // 这一页刚刚插进去的话（since 之后）。重画会把它们那几行抹掉，所以连同「已经画过」的记号一起交出去，由 thread-follow.js 重新摆上。
   // 当场就递进去的（Claude Code）不在此列：它们在事件里，照着事件画。
   function takeOwnSaid(since) {
-    return steeredSeen.splice(0).filter(said => said.ts >= since && !said.injected).map(said => ({ text: said.text, files: said.attachmentKey ? JSON.parse(said.attachmentKey).map(([id, name]) => ({ id, name })) : [] }));
+    return steeredSeen.splice(0).filter(said => said.ts >= since && !said.injected).map(said => ({ text: said.text, queueId: said.queueId, files: said.attachmentKey ? JSON.parse(said.attachmentKey).map(([id, name]) => ({ id, name })) : [] }));
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the

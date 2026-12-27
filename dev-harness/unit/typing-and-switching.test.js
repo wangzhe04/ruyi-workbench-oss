@@ -3,7 +3,7 @@
 //   the last words are gone after closing the window; words land in the wrong thread; a thread shown again is an old copy;
 //   two quick clicks end on the first one; a click on the head of the new thread changes the old one.
 require('../lib/self-isolate-home');
-const { test, after } = require('node:test');
+const { test, after, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { installPage } = require('../lib/page-dom');
 
@@ -12,6 +12,7 @@ const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 const box = () => document.createElement('textarea');
 const type = (input, text) => { input.value = text; input.dispatchEvent(new Event('input')); };
 const memory = () => { const map = new Map(); return { map, writes: 0, getItem: key => map.get(key) ?? null, setItem(key, value) { this.writes += 1; map.set(key, value); }, removeItem(key) { this.writes += 1; map.delete(key); } }; };
+afterEach(t => { if (t.passed === false) process.exitCode = 1; });
 after(() => { setImmediate(() => process.exit()); });
 
 async function draftBox(storage = memory(), tooLong, tabStorage = null) {
@@ -21,7 +22,7 @@ async function draftBox(storage = memory(), tooLong, tabStorage = null) {
   const doc = document.createElement('div'), input = box(), now = { id: '' };
   let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage, documentRef: doc }); } finally { globalThis.addEventListener = was; }
   const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
-  return { drafts, input, storage, say, window: name => listeners.get(name)?.(),  elsewhere: value => listeners.get('storage')({ key: 'wcw.drafts', newValue: JSON.stringify(value) }),
+  return { drafts, input, storage, say, window: name => listeners.get(name)?.(), elsewhere: (value, key = 'wcw.drafts') => listeners.get('storage')({ key, newValue: JSON.stringify(value) }),
     go: (id, created = false) => { now.id = id; say('ruyi:thread-shown', { created }); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
 }
 
@@ -57,6 +58,40 @@ test('another window edits the published addition while B is opening', async () 
   }
 });
 
+for (const reason of ['eviction', 'stale save']) test('keep unsent typing while B opens after ' + reason, async () => {
+  const { fixture, deferred } = require('../lib/composer-race-fixture');
+  const storage = memory(), opened = deferred(), sent = [];
+  if (reason === 'eviction') {
+    const all = { B: 'earlier' };
+    for (let i = 0; i < 39; i++) all['thread' + i] = 'draft';
+    storage.setItem('wcw.drafts', JSON.stringify(all));
+  }
+  const a = await draftBox(storage), b = await draftBox(storage);
+  a.go('A'); a.say('ruyi:thread-opening', { id: 'B' }); type(a.input, 'unsent'); a.drafts.save();
+  if (reason === 'eviction') b.elsewhere(a.disk());
+  assert.equal(a.disk().B, reason === 'eviction' ? 'earlier\nunsent' : 'unsent');
+  let waiting = true;
+  const fx = fixture({ words: a.drafts, threadBeingOpened: () => waiting ? opened.promise : null,
+    sayToThread: async body => { sent.push(body.message); return { channel: 'steer' }; } });
+  const pending = fx.send(a.input.value);
+  b.drafts.write('C', 'unrelated'); assert.equal(b.disk().B, undefined); a.elsewhere(b.disk());
+  a.go('B'); fx.choose('B'); fx.nodes.promptInput.value = a.input.value;
+  waiting = false; opened.resolve(true); await pending;
+  assert.deepEqual([a.input.value, a.disk().B, a.disk().C], ['unsent', 'unsent', 'unrelated']);
+  assert.deepEqual([sent, fx.toasts], [[], [['ownCopy.notSent']]]);
+});
+
+test('a send notice only applies to the published thread and text', async () => {
+  for (const [id, text, extra] of [['C', 'run', ''], ['B', 'other', ''], ['B', 'run', ' later']]) {
+    const f = await draftBox();
+    f.go('A'); f.say('ruyi:thread-opening', { id: 'B' }); type(f.input, 'run'); f.drafts.save();
+    f.elsewhere([id, text], 'wcw.draftSent');
+    if (extra) { type(f.input, 'run' + extra); f.drafts.save(); }
+    f.elsewhere({}); f.go('B');
+    assert.equal(f.input.value, extra || 'run');
+  }
+});
+
 test('sending the published draft elsewhere while B opens consumes it once, even with Enter pending', async () => {
   const { fixture, deferred } = require('../lib/composer-race-fixture');
   for (const [press, more] of [[true, ''], [false, ''], [true, ' again']]) {
@@ -71,7 +106,10 @@ test('sending the published draft elsewhere while B opens consumes it once, even
     assert.equal(b.input.value, 'run');
     const pending = press && first.send(a.input.value);
     if (more) type(a.input, a.input.value + more);
+    const write = b.storage.setItem;
+    b.storage.setItem = function (key, value) { write.call(this, key, value); if (key === 'wcw.draftSent') a.elsewhere(JSON.parse(value), key); };
     await second.send(b.input.value); b.drafts.save(); a.elsewhere(b.disk());
+    assert.equal(b.storage.map.has('wcw.draftSent'), false);
     assert.deepEqual(b.disk(), { A: 'own ' });
     a.go('B'); first.choose('B'); first.nodes.promptInput.value = a.input.value;
     waiting = false; opened.resolve(true); await pending;
@@ -252,7 +290,7 @@ test('another window can only consume the part of a long provisional draft that 
   f.go('A'); f.drafts.write('B', 'earlier'); f.say('ruyi:thread-opening', { id: 'B' });
   type(f.input, 'x'.repeat(99992) + 'tail'); f.drafts.save();
   assert.equal(f.disk().B.length, 100000);
-  f.elsewhere({}); f.go('B');
+  f.elsewhere(['B', f.disk().B], 'wcw.draftSent'); f.elsewhere({}); f.go('B');
   assert.equal(f.input.value, 'tail');
 });
 
