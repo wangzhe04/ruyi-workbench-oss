@@ -13321,7 +13321,7 @@ function createTurnSegmentBuilder() {
     if (evt.type === 'plan_decision') {
       const segment = planSegments.get(String(evt.planId || ''));
       if (segment) {
-        segment.status = evt.decision === 'approve' ? 'approved' : 'rejected';
+        segment.status = evt.expired ? 'cancelled' : evt.decision === 'approve' ? 'approved' : 'rejected';
         if (evt.note) segment.note = String(evt.note).slice(0, 2000);
       }
       fallbackBatchId = ''; lastEventType = 'plan_decision';
@@ -13513,17 +13513,25 @@ function isAgentReceipt(text) {
   const said = String(text || ''), agent = said.search(/^[ \t]*(?:agentId|agent_id|taskId|task_id)[ \t]*:/im), file = said.search(/^[ \t]*(?:output_file|outputFile)[ \t]*:/im);
   return /^\s*(?:async|background|remote) (?:agent|task) (?:launched|started)(?: successfully)?[.!]?[ \t]*(?:\([^\n]*\))?[ \t]*(?:\r?\n|$)/i.test(said) || agent >= 0 && file > agent;
 }
+// A run may succeed even when the team skipped a task or declined a result.
+function crewCounts(nodes) {
+  const counts = { succeeded: 0, failed: 0, rejected: 0, skipped: 0 };
+  for (const node of nodes) {
+    if (node && Object.hasOwn(counts, node.status)) counts[node.status]++;
+    else if (['blocked', 'interrupted', 'cancelled'].includes(node?.status)) counts.failed++;
+  }
+  return counts;
+}
 // How the run of a team goes, from one of its events.
 function noteCrewEvent(segment, evt) {
   if (evt.background === true) segment.background = true; // 代理模式 v2:后台 run 与父回合解耦
   segment.eventCount += 1;
-  segment.state = String(evt.state || segment.state || 'running');
+  if (segment.state !== 'run_paused' || ['run_resumed', 'end', 'start'].includes(evt.state)) segment.state = String(evt.state || segment.state || 'running');
   if (Number.isFinite(Number(evt.nodeCount))) segment.nodeCount = Number(evt.nodeCount);
   if (evt.nodeId != null) segment.lastNodeId = String(evt.nodeId);
-  if (Number.isFinite(Number(evt.succeeded))) segment.succeeded = Number(evt.succeeded);
-  if (Number.isFinite(Number(evt.failed))) segment.failed = Number(evt.failed);
-  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : evt.status === 'completed' || Number(evt.failed) === 0 ? 'done' : 'error';
-  else if (evt.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
+  for (const key of ['succeeded', 'failed', 'rejected', 'skipped']) if (Number.isFinite(Number(evt[key]))) segment[key] = Number(evt[key]);
+  if (evt.state === 'end') segment.status = evt.status === 'stopped' ? 'cancelled' : ['completed', 'succeeded'].includes(evt.status) || Number(evt.failed) === 0 ? 'done' : 'error';
+  else if (segment.state === 'run_paused' || evt.state === 'pool_waiting' || evt.state === 'node_wait') segment.status = 'paused';
   else segment.status = 'running';
 }
 
@@ -33576,7 +33584,7 @@ function parseClaudeEvent(evt) {
 // intermediate events, so this result is the only inspectable evidence of what it did.  Keep a
 // bounded, display-safe copy for the UI instead of reducing it to a character count.
 const NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS = 100000;
-function nativeClaudeAgentResultInfo(content, isError) {
+function nativeClaudeAgentResultInfo(content, isError, { taskOutput = false } = {}) {
   const textOf = value => {
     if (value == null) return '';
     if (typeof value === 'string') return value;
@@ -33614,7 +33622,7 @@ function nativeClaudeAgentResultInfo(content, isError) {
   const background = structuredStatus === 'async_launched'
     || /^(?:running|pending|in_progress|started)$/.test(structuredStatus)
     || isAgentReceipt(fullText)   // 02c: the page knows a receipt by the same function
-    || /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);   // TaskOutput, about one that is not done
+    || taskOutput && /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);
   const notificationResult = notification && notification.result;
   const structuredResult = structured && typeof structured === 'object'
     ? (typeof structured.result === 'string' ? structured.result
@@ -50171,7 +50179,7 @@ async function runClaudeTurn({
         const originalId = nativeClaudeWaitTools.get(ev.id);
         nativeClaudeWaitTools.delete(ev.id);
         const waitingAgent = nativeClaudeAgents.get(originalId);
-        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
+        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError, { taskOutput: true });
         if (waitingAgent && resultInfo.background) emitNativeProgress(waitingAgent, 'Claude 子代理仍在运行，继续等待', { state: 'waiting' });
         else if (waitingAgent) finishNativeAgent(waitingAgent, resultInfo);
       } else {
@@ -51830,6 +51838,7 @@ const ERROR_CLASSES = {
   tool_loop: { zh: '检测到重复的工具调用，已停止本轮', next: '换个说法或参数再试；若结果不对，先确认前一步的输出' },
   // v0.9-S5: the user rejected the execution plan in 计划模式 (真流程). No tool ran; the turn ended cleanly.
   plan_rejected: { zh: '你否决了本次执行计划', next: '补充要求后重新发起，或切换权限模式' },
+  plan_expired: { zh: '执行计划等批准等过了时间，没有执行', next: '重新发起；想让它直接做，就切换权限模式' },   // nobody turned it down
   schema_failed: { zh: '节点输出不符合结构化契约', next: '检查 outputSchema；可能缺失的字段请显式允许 null' },
   evidence_missing: { zh: '节点缺少要求的工具执行证据', next: '确认节点工具权限，并让节点实际调用工具后再下结论' },
   vote_contract_failed: { zh: '投票节点输入格式不正确', next: '让每个投票前序明确输出 verdict 与 confidence' },
@@ -71326,7 +71335,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
       if (opts.skipInterventionSettle !== true) {
         settleIntervention(sessionId, planId, decision && decision.decision === 'approve' ? 'approved' : 'rejected', { decidedBy: decision && decision.decision === 'approve' ? 'user' : 'auto', note: decision && decision.note ? String(decision.note).slice(0, 500) : '' });
       }
-      try { onEvent({ type: 'plan_decision', planId, decision: decision && decision.decision === 'approve' ? 'approve' : 'reject', note: decision && decision.note }); } catch { /* stream gone */ }
+      try { onEvent({ type: 'plan_decision', planId, decision: decision && decision.decision === 'approve' ? 'approve' : 'reject', note: decision && decision.note, ...(decision?.expired ? { expired: true } : {}) }); } catch { /* stream gone */ }
       resolve(decision);
     };
     const timer = setTimeout(() => {
@@ -71338,7 +71347,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
       }, () => {
         if (pendingPlans.get(planId) !== entry || (entry && entry.commandApplying)) return;
         pendingPlans.delete(planId);
-        settle({ decision: 'reject', note });
+        settle({ decision: 'reject', note, expired: true });
       });
       // 123-M1:计划审批与权限请求同一条口径 —— 无人值守回合等 schedulerAskWaitMinutes,到时仍是【拒】。
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
@@ -75431,7 +75440,7 @@ function deriveNodeOutputs(node) {
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
   const cont = node.continuation;
   node.artifacts = (cont && Array.isArray(cont.steps))
-    ? [...cont.steps, ...(cont.earlier || []).filter(s => s?.ok !== false)].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
+    ? [...cont.steps, ...(cont.earlier || [])].filter(s => s?.ok === true && !s.pending && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
     : [];
 }
 // R1(13-r1-evidence-graph.md): evidence 索引与 claim 引用校验。把节点 continuation.steps 升级为可校验证据
@@ -77230,7 +77239,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const runtime = {
     run, admitPoolNode, poolDecisionBudget, registeredAgentTools: new Map(), permissionWaits: new Map(), ctrl: localCtrl, paused: false, stopRequested: false, resumeWaiters: [],
     steerQueues: new Map(), autoSteerQueues: new Map(), mailQueues: new Map(), nodeControls: new Map(),
-    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false,
+    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false, onEvent,
   };
   // 暂停等待的唯一入口。判定与入队在同一个同步段里:resume / stop 若落在调用方 await saveAgentRun 的窗口里,
   // 它们已经把 paused 清掉、把(当时还空的)等待队列清空了 —— 这里再入队就永远没人叫醒(丢唤醒)。
@@ -78228,7 +78237,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   appendAgentRunEvent(run, { type: 'run_end', data: { status: run.status, failed: failed.length } }); // 25.3(先增 seq 再终稿落盘)
   await flushAgentRunEvents(run.id);   // run_end 先落,终稿后落:看到终态的读者一定也看得到 run_end
   await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 终稿写失败时结果仍应回给调用方(onComplete/回合),磁盘状态由降级横幅兜底
-  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, succeeded: nodes.length - failed.length, failed: failed.length });
+  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, ...crewCounts(nodes) });
   if (typeof onComplete === 'function') await onComplete(run).catch(() => {});
   } finally { agentWorkspace.release(); clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {
@@ -79664,7 +79673,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // Any modifying/execution/delegation batch is refused with paired tool results. When the final plan arrives,
       // we push the plan text to history,
       // emit a `plan` event, and await the UI decision. Approve → unlock tools for THIS turn (closure flag)
-      // and continue; reject → finish the turn with a 「计划已被拒绝」 note (errorClass:'plan_rejected').
+      // and continue; otherwise the decision stays on the plan card.
       if (planPhase) {
         planPhase = false;
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
@@ -79693,9 +79702,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             await saveSession(session, turnSaveOpts);
             continue; // resume the loop; the gate now allows edit/exec tools this turn (planApproved)
           } else {
-            end.planRejected = true;
+            end.planRejected = decision?.expired ? 'expired' : 'rejected';
             end.planNote = String((decision && decision.note) || '').trim();
-            break; // reject → fall out to turn finish (assistant note + plan_rejected below)
+            break;
           }
         }
         routeCalls(call);
@@ -80267,15 +80276,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     end.incomplete = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
   }
 
-  // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
-  // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
-  // sees why on the next turn. This is a NORMAL completion (not aborted); errorClass:'plan_rejected' below.
+  // The card already says what happened. Keep the decision in the model's history.
   if (end.planRejected) {
-    let note = '\n\n计划已被拒绝。';
-    if (end.planNote) note += ' ' + end.planNote;
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-    // Keep history coherent: record the rejection so a follow-up turn has context.
-    session.providerHistory.push({ role: 'user', content: '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
+    session.providerHistory.push({ role: 'user', content: end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;
@@ -80309,7 +80312,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
   let errorClass;
-  if (end.planRejected) errorClass = 'plan_rejected'; // v0.9-S5: user rejected the plan (no tool ran; normal completion)
+  if (end.planRejected) errorClass = end.planRejected === 'expired' ? 'plan_expired' : 'plan_rejected'; // no tool ran; a normal completion
   else if (end.looped) errorClass = 'tool_loop'; // v0.8-S7: repeated-call guard (distinct from idle/network/tool_error)
   else if (end.idle) errorClass = 'idle_timeout';
   else if (!end.ok && end.error) {
@@ -112380,7 +112383,7 @@ async function decideIntervention(command = {}) {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
-        decision: action,
+        decision: action, ...(source === 'timeout_plan' ? { expired: true } : {}),
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
@@ -112891,7 +112894,10 @@ async function agentRunActionCommand(input) {
     // status!=='proposed' 的"无效重复不计干预"模式一致)。
     const wasPaused = live.paused === true;
     live.paused = true; live.run.pauseRequestedAt = nowIso();
-    if (!wasPaused) bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
+    if (!wasPaused) {
+      bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
+      try { live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' }); } catch { /* stream gone */ }   // the card of the team in the conversation says so, too
+    }
     appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } }); // 25.3
     await saveAgentRun(live.run);
     return { status: 200, body: { ok: true, state: 'pausing' } };
@@ -112902,7 +112908,10 @@ async function agentRunActionCommand(input) {
       // time it observes paused=false the clock is already fresh -> no false idle-abort right after a long pause.
       const wasPaused = live.paused === true; // 对抗轮 P3(#8): 仅 paused→running 计一次(对运行中 run resume 是 no-op,不计)
       live.paused = false; live.lastActivityAt = Date.now(); const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
-      if (wasPaused) bumpRunIntervention(live.run, 'resume'); // 29c
+      if (wasPaused) {
+        bumpRunIntervention(live.run, 'resume');
+        try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
+      }
       appendAgentRunEvent(live.run, { type: 'run_resume_requested', data: { mode: 'warm' } }); // 25.3
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)
       return { status: 200, body: { ok: true, state: 'running' } };

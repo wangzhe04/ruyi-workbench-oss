@@ -1757,6 +1757,7 @@
         "HELPER_TASK_CHARS",
         "createToolGap",
         "createTurnSegmentBuilder",
+        "crewCounts",
         "errorSegmentFacts",
         "helperSegmentFacts",
         "isAgentReceipt",
@@ -15647,6 +15648,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "crewCounts",
           "kinds": [
             "call"
           ]
