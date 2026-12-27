@@ -8405,7 +8405,7 @@
   ,"look.rights.nodsOff": "The steward may say yes: off, in Settings"
   ,"look.rights.change": "Change"
   ,"look.rights.own": "For this thread only"
-  ,"look.rights.follows": "Same as new tasks now; a change is for this thread only"
+  ,"look.rights.follows": "Same as new tasks; a change is for this thread only"
   ,"look.rights.everywhere": "New tasks, too…"
   ,"look.rights.everywhere.also": "Threads without a choice of their own change with it, running ones from their next step."
   ,"look.rights.follow": "Follow new tasks"
