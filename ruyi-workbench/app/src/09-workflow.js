@@ -2622,6 +2622,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let failReason = null;
       if (call.transportError) failReason = call.transportReason || 'connect';
       else if (call.httpError && call.failoverStatus) failReason = 'http_' + call.failoverStatus;
+      else if (cand.base === sticky && cand !== failoverCandidates[0] && /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '')) { failReason = 'refused'; failoverStickyBase.delete(provider.id); }   // the backup we stayed with: back to the main address
       if (!failReason) {
         // Terminal outcome for this logical call. A clean/streamed result (no httpError, no transportError)
         // means THIS endpoint served us → remember it as the sticky base for the rest of the session.

@@ -71520,7 +71520,12 @@ function failoverConnectReason(err) {
 }
 // Session-scoped sticky endpoint memory: provider.id → last base that STREAMED successfully this serve
 // process. Not persisted (in-memory only, per spec). Cleared implicitly on process exit.
-const failoverStickyBase = new Map();
+const failoverStickyBase = Object.assign(new Map(), {
+  // For five minutes after the switch, then the main address is asked again: its fault was mostly a short one, and a backup can be worse (another price, no such model).
+  since: new Map(),
+  get(id) { return Date.now() - this.since.get(id) < 5 * 60000 ? Map.prototype.get.call(this, id) : undefined; },
+  set(id, base) { if (this.get(id) !== base) this.since.set(id, Date.now()); return Map.prototype.set.call(this, id, base); },
+});
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
@@ -79535,6 +79540,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let failReason = null;
       if (call.transportError) failReason = call.transportReason || 'connect';
       else if (call.httpError && call.failoverStatus) failReason = 'http_' + call.failoverStatus;
+      else if (cand.base === sticky && cand !== failoverCandidates[0] && /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '')) { failReason = 'refused'; failoverStickyBase.delete(provider.id); }   // the backup we stayed with: back to the main address
       if (!failReason) {
         // Terminal outcome for this logical call. A clean/streamed result (no httpError, no transportError)
         // means THIS endpoint served us → remember it as the sticky base for the rest of the session.
