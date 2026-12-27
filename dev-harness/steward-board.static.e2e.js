@@ -707,7 +707,7 @@ ok(/\.steward-status-needsyou\[hidden\] \{ display: none; \}/.test(cssCode)
 // 本组一律比对【剥过注释】的 boardCode（117q-B3b 踩过：源码扫描锁匹配到注释里的字，假绿）。
 const focusFromBody = boardCode.slice(boardCode.indexOf('const focusFrom = event =>'),
   boardCode.indexOf('document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT'));
-ok(focusFromBody.includes('focusThread(id);')
+ok(focusFromBody.includes('focusThread(id, event.detail.auto === true);')   // 3.5: and says whether it was the steward's own doing
   && !/pinnedId = String\(id\)/.test(focusFromBody)
   && count(boardCode, /pinnedId = String\(/g) === 1,
   'K1 焦点／打开事件走本模块唯一的那一份 focusThread（弱化抄写已删；pinnedId 的非空赋值口只剩 focusThread 一处）');
