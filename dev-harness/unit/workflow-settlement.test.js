@@ -39,7 +39,7 @@ test('Stop interrupts a Claude relay request before the CLI exits', () => {
 
 test('a stopped turn cannot start a background helper after resolving the workflow', async () => {
   const ctrl = new AbortController(), calls = [];
-  const scope = { ctrl, delegationPlan: null, subagentTurnCap: 2, subagentTotal: 0, subagentBudgetRevision: 0,
+  const scope = { ctrl, recover: undefined, delegationPlan: null, subagentTurnCap: 2, subagentTotal: 0, subagentBudgetRevision: 0,
     session: {}, config: {}, provider: {}, agentRoles: [], model: '', bridgedRoute: {}, isProviderPlanMode: false,
     effectivePermissionModeNow: () => 'default', orchestrateArgsProblem: () => '', normalizeCwd: () => '.',
     resolveOrchestrateNodes: async () => { ctrl.abort(); return { nodes: [{}] }; },
