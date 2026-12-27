@@ -385,6 +385,7 @@ const page = (more = {}) => {
   const fx = fixture({ el, messageShell: () => { const row = el('div', 'message'), main = el('div', 'main'); row.append(main); return { row, main }; },
     renderStaticMessage: message => { const row = el('div', 'message user'); row.append(el('div', 'bubble', message.content), el('div', 'msg-actions', 'old')); return row; },
     msgActions: message => el('div', 'msg-actions', 'actions of ' + message.role + ': ' + message.content),
+    buildNarrativeSteerSegment: (text, files = []) => { const row = el('div', 'narrative-steer'); row.dataset.steerAttachments = files.length ? JSON.stringify(files.map(file => [file.id, file.name])) : ''; row.append(el('div', 'bubble', text)); return row; },
     toolCard: ({ input }) => { tools.push(input.n); return { d: el('details'), status: el('span'), statusbar: el('span'), dur: el('span'), resPre: el('pre') }; }, narrativeToolAnchor: () => 'turn-tool-', toolGroupSummaryText: () => '', renderToolResultInto() {}, renderGitDiffInto() {}, safeStringify: String, turnToolIndexCard: () => null, turnSummaryCard: () => null, ...more });
   const box = fx.nodes.messages = new Row('div', 'messages'); box.root = true; fx.nodes.composerHint = new Row('div');
   const waiting = [], lines = [];

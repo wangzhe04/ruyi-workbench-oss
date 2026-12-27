@@ -314,7 +314,6 @@ const {
 
 const {
   activeTurns,
-  buildNarrativeSteerSegment,
   compactContext,
   mountActiveTurn,
   scheduleRender,
@@ -367,7 +366,7 @@ const {
   maybeScrollToBottom, keepPlace,
   messageShell,
   msgActions: (...args) => msgActions(...args), bindDisclosureSource, offerReadAloud,
-  narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
+  buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args), narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
@@ -596,13 +595,12 @@ const {
   narrativeToolAnchor,
   renderStaticMessage, turnFailureCard,
   turnToolIndexCard,
-  messageAttachmentStrip, stoppedNote,
+  buildNarrativeSteerSegment, messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
   privacyFailure, errorCard: (...args) => errorCard(...args), cliMissingCard: name => cliMissingCard(name), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
   bindDisclosureSource,
   bindMermaidDocument,
   attachmentImageUrl,
-  buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args),
   buildStaticToolGroup,
   el,
   highlightIn,

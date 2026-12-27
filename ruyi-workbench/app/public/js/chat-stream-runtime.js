@@ -6,6 +6,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
+import { steerAttachmentKey } from './turn-narrative.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -151,7 +152,7 @@ export function createChatStreamRuntime(deps = {}) {
     maybeScrollToBottom: followEnd, keepPlace = () => {},   // keepPlace: before something folds: whoever reads further up stays at his line (chat-scroll.js)
     messageShell,
     msgActions, bindDisclosureSource = () => {}, offerReadAloud = () => {},
-    narrativeQuestionCard,
+    buildNarrativeSteerSegment, narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
     newSession,
@@ -1112,22 +1113,6 @@ export function createChatStreamRuntime(deps = {}) {
     badge.style.background = 'rgba(22,163,74,.1)';
     setTimeout(() => { badge.style.color = ''; badge.style.fontWeight = ''; badge.style.background = ''; }, 3000);
   }
-  // EC-D 56b: 构造 turn narrative 内的内嵌插话 segment(live renderSteeredMessage 与静态 renderStaticTurnNarrative 共享,
-  //   确保流式与刷新后视觉一致)。用户插话原文用 textContent(不进 markdown,防 XSS 与引用断裂)。
-  function steerAttachmentKey(attachments) {
-    return attachments.length ? JSON.stringify(attachments.map(a => [a.id || '', a.name || ''])) : '';
-  }
-  function buildNarrativeSteerSegment(text, attachments = []) {
-    const seg = el('div', 'turn-segment narrative-steer');
-    seg.dataset.steerAttachments = steerAttachmentKey(attachments);
-    seg.appendChild(el('span', 'steered-badge', t('chat.steer')));
-    const bubble = el('div', 'bubble');
-    bubble.textContent = String(text || '');
-    seg.appendChild(bubble);
-    const strip = messageAttachmentStrip({ attachments });
-    if (strip) seg.appendChild(strip);
-    return seg;
-  }
   function renderSteeredMessage(text, justInjected, attachments = [], always = false) {
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
@@ -1635,7 +1620,6 @@ export function createChatStreamRuntime(deps = {}) {
   /* ---------------- bindings ---------------- */
   return {
     activeTurns,
-    buildNarrativeSteerSegment,
     compactContext,
     mountActiveTurn,
     scheduleRender,

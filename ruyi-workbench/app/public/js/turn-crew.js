@@ -2,7 +2,8 @@
 // One card for a team: how its run goes, and in it the cards of its helpers. The same two functions draw them while the turn runs and in
 // the thread, from what is stored of a helper and of a run (segments of turn-segments.js: `facts`).
 import { helperSegmentFacts, isAgentReceipt, judgeHelperSegment, noteCrewEvent, settleHelperSegment } from './turn-segments.js';
-import { ownCard, personAt } from './turn-folds.js';
+import { personAt } from './turn-folds.js';
+import { ownCard } from './turn-row.js';
 import { stewardShortTitle } from './util.js';
 
 const taskWords = task => stewardShortTitle(String(task || '').replace(/\s+/g, ' '), 40), nameOf = facts => facts.role || taskWords(facts.task).slice(0, 20);

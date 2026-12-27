@@ -80,7 +80,7 @@ test('only the plans of the turn that died are void', async () => {
 });
 
 test('the stored answer takes the place of the row: a plan that he has opened stays open, one that he has not touched is as it comes', async () => {
-  const { carryOver, handCards } = await two.page.load('turn-folds.js'), script = [plan('A', 'a'), decided('approve', '', 'a'), says('一'), plan('B', 'b'), decided('approve', '', 'b')];
+  const { carryOver, handCards } = await two.page.load('turn-row.js'), script = [plan('A', 'a'), decided('approve', '', 'a'), says('一'), plan('B', 'b'), decided('approve', '', 'b')];
   const { row, message } = await two.turn(script), texts = host => host.querySelectorAll('.plan-card details'), fresh = () => two.rowOf(message), old = texts(row);
   let next = fresh(); carryOver([row], [next]); assert.deepEqual(texts(next).map(node => node.open), [false, false]);
   old[1].open = true; old[1].querySelector('summary').click(); old[1].querySelector('summary').focus(); next = fresh(); row.after(next); carryOver([row], [next])(); assert.deepEqual([texts(next).map(node => node.open), document.activeElement === texts(next)[1].querySelector('summary')], [[false, true], true]); next.remove();

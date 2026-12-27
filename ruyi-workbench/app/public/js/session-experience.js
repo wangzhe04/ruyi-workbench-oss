@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { carryOver, handCards } from './turn-folds.js';
+import { carryOver, handCards, putRows } from './turn-row.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { closePopover } from './popover.js';
@@ -123,25 +123,6 @@ export function createCutTurns({ state, runs, silent, ask, draw, assume }) {
     read: session => { if (cutOff) cutOff = shell(session) && { ...cutOff, over: true }; } });   // 回合完了，整份读过了
 }
 
-// perf: keep rows that are already in place (never move them through a fragment / replaceChildren, which detaches every reused row
-// and makes the engine drop and rebuild its layout). New/moved rows are inserted, stale children removed.
-function reconcileMessageChildren(box, wanted) {
-  const keep = new Set(wanted);
-  let cur = box.firstChild;
-  for (const node of wanted) {
-    while (cur && cur !== node && !keep.has(cur)) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-    if (cur === node) cur = cur.nextSibling; else box.insertBefore(node, cur);
-  }
-  while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
-}
-// The rows of turns that this page has drawn itself (`turnOf`) leave it, their stored answers come: see carryOver. (A card that was drawn from
-// a snapshot has no `answers`. While its turn runs a new card comes, and no answer.)
-function putRows(box, nodes, sessionId) {
-  const runs = nodes.some(row => row.dataset.turnOf);
-  const settle = carryOver(Array.from(box.children).filter(row => row.dataset.turnOf === sessionId && !nodes.includes(row) && (row.answers || !runs)), nodes.filter(row => row.matches('.assistant[data-message-key]') && !row.isConnected));
-  reconcileMessageChildren(box, nodes);
-  settle();
-}
 // 展开态的身份：工具卡看是哪一次调用，别的优先用元素自己的 id，思考看是哪一段，收起来的一行看里面的第一步；都没有的按「同类里的第几个」定位。
 // 两个函数用同一套键，配对使用。
 function openDetailsKey(node, seen) {
@@ -156,7 +137,7 @@ function captureOpenDetails(host) {
   const open = new Set();
   if (!host) return open;
   const seen = new Map();
-  for (const node of host.querySelectorAll('details:not([data-card])')) {   // those: turn-folds.js handCards
+  for (const node of host.querySelectorAll('details:not([data-card])')) {   // those: turn-row.js handCards
     const key = openDetailsKey(node, seen);
     if (node.open) open.add(key);
   }
@@ -168,6 +149,18 @@ function restoreOpenDetails(host, open) {
   for (const node of host.querySelectorAll('details:not([data-card])')) {
     if (open.has(openDetailsKey(node, seen))) node.open = true;
   }
+}
+
+// 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），
+// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。只有截过的那一段例外：送来的是最后 12,000 字
+// （02c liveSnapshot），写到后来字数不再变，内容在变。账本的「做完几个」也不改状态，所以单独看。
+function liveTurnNarrativeSignature(turn, segments) {
+  const tools = Array.isArray(turn && turn.toolCalls) ? turn.toolCalls : [];
+  return [
+    turn && turn.truncated ? 't' : 'f',
+    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${s.truncated ? s.text || s.markdown : String(s.text || s.markdown || '').length}:${s.completed ?? ''}/${s.total ?? ''}`).join(','),
+    tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
+  ].join('|');
 }
 
 function grantTierOf(tool) {
@@ -1665,17 +1658,6 @@ function paintLiveTurnNarrative(els, turn, segments) {
   els.narrativeSig = signature;
   settle();
   return true;
-}
-// 内容有没有变的判据。只看会改变屏幕的东西（段的身份/类型/状态/文本长度、工具行的状态与摘要长度），
-// 不序列化正文本身 —— 一回合的正文可以有一万多字，每 3 秒 stringify 一遍是白烧。只有截过的那一段例外：送来的是最后 12,000 字
-// （02c liveSnapshot），写到后来字数不再变，内容在变。账本的「做完几个」也不改状态，所以单独看。
-function liveTurnNarrativeSignature(turn, segments) {
-  const tools = Array.isArray(turn && turn.toolCalls) ? turn.toolCalls : [];
-  return [
-    turn && turn.truncated ? 't' : 'f',
-    segments.map(s => `${s.id || ''}:${s.type || ''}:${s.status || ''}:${s.truncated ? s.text || s.markdown : String(s.text || s.markdown || '').length}:${s.completed ?? ''}/${s.total ?? ''}`).join(','),
-    tools.map(tc => `${(tc && tc.id) || ''}:${(tc && tc.status) || ''}:${String((tc && tc.inputPreview) || '').length}`).join(','),
-  ].join('|');
 }
 // 线程头的名字只在这一处写：与左栏、管家抽屉同一个 threadShownTitle（见 thread-facts.js sessionHeadTitle）。
 // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。

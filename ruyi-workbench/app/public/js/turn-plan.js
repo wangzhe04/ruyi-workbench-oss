@@ -3,7 +3,8 @@
 // who proposed it. Buttons are on it only while it waits. Once it is decided one line is left. The words lie in a <details>, which the
 // mouse, the keyboard and a screen reader open.
 import { createWordsWriter } from './turn-words.js';
-import { markedIn, ownCard } from './turn-folds.js';
+import { markedIn } from './turn-folds.js';
+import { ownCard } from './turn-row.js';
 import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createStatePill({ el, t }) {

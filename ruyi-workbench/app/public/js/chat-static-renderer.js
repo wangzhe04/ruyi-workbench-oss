@@ -15,6 +15,7 @@ import { createWordsWriter } from './turn-words.js';
 import { createStoredCrew } from './turn-crew.js';
 import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
 import { folderNoteLine } from './folder-wait.js';
+import { steerAttachmentKey } from './turn-narrative.js';
 
 // 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），账本说进度。
 function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
@@ -26,10 +27,25 @@ function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
   return '';
 }
 
+// EC-D 56b: 插话在回合里的那一段。在跑的回合（chat-stream-runtime.js renderSteeredMessage）与存下来的用同一个，两边看起来一样。
+// 原文走 textContent（不进 markdown，防 XSS 与引用断裂）。
+function createSteerSegment({ el, t, attachmentStrip }) {
+  return function buildNarrativeSteerSegment(text, attachments = []) {
+    const seg = el('div', 'turn-segment narrative-steer');
+    seg.dataset.steerAttachments = steerAttachmentKey(attachments);
+    seg.appendChild(el('span', 'steered-badge', t('chat.steer')));
+    const bubble = el('div', 'bubble');
+    bubble.textContent = String(text || '');
+    seg.appendChild(bubble);
+    const strip = attachmentStrip({ attachments });
+    if (strip) seg.appendChild(strip);
+    return seg;
+  };
+}
+
 export function createChatStaticRenderer(deps = {}) {
   const {
     attachmentImageUrl,
-    buildNarrativeSteerSegment,
     buildStaticToolGroup,
     el,
     highlightIn,
@@ -58,7 +74,7 @@ export function createChatStaticRenderer(deps = {}) {
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
   const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn }), turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
 
-  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
+  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon }), buildNarrativeSteerSegment = createSteerSegment({ el, t, attachmentStrip: messageAttachmentStrip });
 
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
@@ -467,7 +483,7 @@ export function createChatStaticRenderer(deps = {}) {
 
   return {
     stoppedNote,
-    messageAttachmentStrip,
+    buildNarrativeSteerSegment, messageAttachmentStrip,
     compactNarrativeProcessRuns,
     narrativeQuestionCard,
     narrativeSemanticCard,

@@ -164,6 +164,11 @@ export function visibleSessionMessageEntries(messages, start = 0, options = {}) 
   return visible;
 }
 
+// Which files came with a sentence that the person has added to a turn. The same words with other files are another sentence.
+export function steerAttachmentKey(attachments) {
+  return attachments.length ? JSON.stringify(attachments.map(a => [a.id || '', a.name || ''])) : '';
+}
+
 export function captureScrollAnchor(container) {
   if (!container) return null;
   const atBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
