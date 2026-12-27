@@ -78,6 +78,46 @@ async function pageWith(ref,data,limit,more) {
   return {data,offset:0};
 }
 
+// One opened result: its receipt, its panel and what a person may do with it.
+async function showRecord(pane,wanted,signal,row,{query,current,shell,draft,refresh}) {
+  if (!pane.childElementCount) pane.append(note(text('loading')));
+  try {
+    const {receipt:r}=await query('inspect',{run:wanted},signal);
+    if (signal.aborted || !current()) return;
+    if (!r || r.run!==wanted) throw Error('stale');
+    const id=r.profile || 'motion', panel=await panelOf(id), head=el('div','hl-head'), scoped=r.scope==='masters', pending=general.isPending(r);
+    if (signal.aborted || !current()) return;
+    head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
+      pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
+    pane.replaceChildren(head,note([date(r.updated),r.run].filter(Boolean).join(' · ')));
+    const special=Object.hasOwn(rich,id), module=shell.moduleOf(id);
+    if (special && (pending || ['failed','cancelled','unknown'].includes(r.state))) pane.append(general.stateBox(r,{draft,tool:module.statusTool || 'kimodo_status'}));
+    panel.record(pane,r,{...shell,signal});
+    if (row?.holdsGpu && row.run===r.run) {
+      // Every other component waits for this job. Only a person can decide that it is over.
+      const box=el('div','hl-run'), out=el('div','hl-stack');
+      const free=button(text('release'),async()=>{
+        free.disabled=true;
+        try {
+          const done=await query('release',{run:r.run},signal);
+          if (!signal.aborted && current() && done.ok!==false) refresh();
+        } catch (e) { if (!signal.aborted && current()) { free.disabled=false; feedback(out,e.detail || e); } }
+      });
+      free.dataset.go='release';
+      box.append(el('strong','',text('holdsGpu')),note(text('releaseHint')),free,out);
+      pane.append(box);
+    }
+    if (r.state==='invalid') pane.append(note(text('stale')));
+    if (r.legacy) pane.append(note(t('hyperlink.legacy')));
+    if (positive(r.reduced)) pane.append(note(text('reduced')));
+    if (r.profile==='asr') pane.append(note(text('asrLimit')));
+    if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
+    return r;
+  } catch (e) {
+    if (!signal.aborted && current()) feedback(pane,e.detail || e);
+  }
+}
+
 export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
@@ -496,7 +536,7 @@ export function mountProject(frame,{run,history=false}={}) {
 
     async function readRecord(run,child) {
       following='';
-      const row=latest.find(r=>r.run===run), receipt=await showRecord(pane,run,child,row);
+      const row=latest.find(r=>r.run===run), receipt=await showRecord(pane,run,child,row,{query,current,shell,draft,refresh});
       if (!receipt || child.aborted) return;
       if (!row) entries.get(run)?.replaceChildren(...recordEntry(receipt));
       if (needsCheck(receipt)) { following=run; watch(); }
@@ -526,44 +566,6 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   const needsCheck=row=>row.awaitingVerification || general.isPending(row);
-  async function showRecord(pane,wanted,signal,row) {
-    if (!pane.childElementCount) pane.append(note(text('loading')));
-    try {
-      const {receipt:r}=await query('inspect',{run:wanted},signal);
-      if (signal.aborted || !current()) return;
-      if (!r || r.run!==wanted) throw Error('stale');
-      const id=r.profile || 'motion', panel=await panelOf(id), head=el('div','hl-head'), scoped=r.scope==='masters', pending=general.isPending(r);
-      if (signal.aborted || !current()) return;
-      head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
-        pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
-      pane.replaceChildren(head,note([date(r.updated),r.run].filter(Boolean).join(' · ')));
-      const special=Object.hasOwn(rich,id), module=shell.moduleOf(id);
-      if (special && (pending || ['failed','cancelled','unknown'].includes(r.state))) pane.append(general.stateBox(r,{draft,tool:module.statusTool || 'kimodo_status'}));
-      panel.record(pane,r,{...shell,signal});
-      if (row?.holdsGpu && row.run===r.run) {
-        // Every other component waits for this job. Only a person can decide that it is over.
-        const box=el('div','hl-run'), out=el('div','hl-stack');
-        const free=button(text('release'),async()=>{
-          free.disabled=true;
-          try {
-            const done=await query('release',{run:r.run},signal);
-            if (!signal.aborted && current() && done.ok!==false) refresh();
-          } catch (e) { if (!signal.aborted && current()) { free.disabled=false; feedback(out,e.detail || e); } }
-        });
-        free.dataset.go='release';
-        box.append(el('strong','',text('holdsGpu')),note(text('releaseHint')),free,out);
-        pane.append(box);
-      }
-      if (r.state==='invalid') pane.append(note(text('stale')));
-      if (r.legacy) pane.append(note(t('hyperlink.legacy')));
-      if (positive(r.reduced)) pane.append(note(text('reduced')));
-      if (r.profile==='asr') pane.append(note(text('asrLimit')));
-      if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
-      return r;
-    } catch (e) {
-      if (!signal.aborted && current()) feedback(pane,e.detail || e);
-    }
-  }
   // Opened for one work: where it lies comes first, then the list around it.
   const wanted=filterRun || focusRun;
   (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(refresh);
