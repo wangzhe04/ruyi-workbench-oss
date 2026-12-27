@@ -111,13 +111,13 @@ describe('3.1 复核 #1:智能自动 / 改文件不问下不删撤不回的文�
     r = await del({ path: f }, ws, 'sess_nu_eff2', { permissionMode: 'default' }, { effectivePermissionMode: 'auto' });
     assert.equal(r.code, 'delete_not_undoable', JSON.stringify(r));
     assert.ok(fs.existsSync(f));
-    // 主回合:回合开始时是每步都问,中途在线程 chip 上切到智能自动(09 gateWithLiveMode 已按 auto 放行)→ 拒。
+    // 主回合:回合开始时是每步都问,中途在线程 chip 上切到智能自动(12e gateWithLiveMode 已按 auto 放行)→ 拒。
     I.sessionPermissionModeOverrides.set('sess_nu_live', 'auto');
     try {
       r = await del({ path: f }, ws, 'sess_nu_live', { permissionMode: 'default' });
       assert.equal(r.code, 'delete_not_undoable', JSON.stringify(r));
       assert.ok(fs.existsSync(f));
-      // 请求级档位(定时任务 / 交办卡)不被会话级改动接管(09 effectivePermissionModeNow 同口径)→ 按快照的每步都问,照删。
+      // 请求级档位(定时任务 / 交办卡)不被会话级改动接管(12e effectivePermissionModeNow 同口径)→ 按快照的每步都问,照删。
       r = await del({ path: f }, ws, 'sess_nu_live', { permissionMode: 'default', permissionModeFromRequest: true });
       assert.equal(r.ok, true, JSON.stringify(r));
     } finally { I.sessionPermissionModeOverrides.delete('sess_nu_live'); }

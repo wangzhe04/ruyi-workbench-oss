@@ -9,6 +9,7 @@
 // Windows (a PowerShell that may take too long), and the note of the engine used last, which is written beside the turn. Nothing beats by itself:
 // signs of life and watchdogs come once an hour, because on a busy computer they would show up here and there. No command-line engine is looked for.
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), crypto = require('node:crypto');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { drawTurn, dice, MAIN, themeOf } = require('./turn-scripts');
 const { releaseEnvironment } = require('./release-checks');
 
@@ -16,8 +17,10 @@ const RED = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwz
 const START = Date.UTC(2027, 2, 3, 2, 0, 0);
 const NAMES = ['createSession', 'loadSession', 'runSessionTurn', 'activeChildren', 'turnSettlers', 'turnOutcomePending', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks',
   'ensureStewardSession', 'readConfig', 'saveMemory', 'normalizeGrant', 'autonomyGrants', 'normalizeMission', 'decideIntervention', 'normalizeQuestionAnswer', 'pendingQuestions',
-  'sessionPermissionModeOverrides', 'settlePromptsAfterModeChange', 'activeAgentRuns', 'flushWorkbenchLogs', 'acquireToolResourceLease', 'releaseResourceLease', 'inferToolResources'];
+  'sessionPermissionModeOverrides', 'settlePromptsAfterModeChange', 'activeAgentRuns', 'flushWorkbenchLogs', 'acquireToolResourceLease', 'releaseResourceLease', 'resourceLeases', 'inferToolResources', 'buildBridgedCatalog', 'mcpClients'];
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const texts = (...names) => ({ type: 'object', properties: Object.fromEntries(names.map(name => [name, { type: 'string' }])), required: names });
+const LAB = [['look_up', 'Look up a word.', texts('word')], ['write_file', 'Write a text file.', texts('path', 'content')], ['run_command', 'Run a command.', texts('command')], ['ask_user', 'Ask the user about something.', texts('about')]].map(([name, description, inputSchema]) => ({ name, description, inputSchema }));
 
 // ----- one answer of the provider in the three protocols: { type, lines } for a stream, or one JSON body -------------------------
 const usageOf = (wire, u) => !u ? undefined : wire === 'chat' ? { prompt_tokens: u.input, completion_tokens: u.output, ...(u.cached ? { prompt_tokens_details: { cached_tokens: u.cached } } : {}) }
@@ -100,15 +103,19 @@ async function main(job) {
   if (job.coverage) { inspector = new (require('node:inspector').Session)(); inspector.connect(); inspector.post('Profiler.enable'); inspector.post('Profiler.startPreciseCoverage', { callCount: true, detailed: true }); }
 
   let the = null;                                              // the case that runs
+  // What a case has begun may go on after it, a helper that tries again, say. It belongs to that case and not to the one that runs now.
+  const begunIn = new AsyncLocalStorage(), leftBehind = () => ![undefined, the].includes(begunIn.getStore());
   const text = value => { try { return JSON.stringify(value === undefined ? null : value, (k, v) => typeof v === 'function' ? undefined : k === 'changeSeq' ? 'counted' : v); } catch (error) { return '"cannot be written: ' + error.message + '"'; } };
   // One row of the record. `lane`: what happens beside the turn is compared by itself.
-  const note = (kind, value, lane = 'main') => { if (the) the.rows.push({ kind, lane, text: typeof value === 'string' ? value : text(value) }); };
+  const note = (kind, value, lane = 'main') => { if (the && !leftBehind()) the.rows.push({ kind, lane, text: typeof value === 'string' ? value : text(value) }); };
   const fire = (on, event) => {
+    if (leftBehind()) return;
     const n = the.seen[on] = (the.seen[on] || 0) + 1;
     for (const act of the.drawn.acts) if (act.on === on && act.n === n && the.turn === 0) { note('act', act.do); doing[act.do](act, event); }
   };
   // What nobody caught. In the workbench it ends in its error log.
   process.on('unhandledRejection', error => note('nobody caught', { message: error?.message || String(error) }, 'nobody'));
+  const taken = () => [...app.resourceLeases.values()].filter(lease => String(lease.group).startsWith(`turn:${the.id}:`)).length;   // folders that calls of this thread hold
   const live = () => app.activeChildren.get(the.id), runsOf = id => [...app.activeAgentRuns.values()].some(r => r.run.sessionId === id);
   const doing = {
     stop: () => app.requestSessionExecutionStop(the.id, app.sessionExecutionSnapshot(the.id), 'stopped'),
@@ -120,6 +127,8 @@ async function main(job) {
     'skills off': () => { const reg = live(); if (reg) reg.session.skills = []; },
     'memories off': () => { const reg = live(); if (reg) Object.assign(reg.session, { memoriesExplicit: true, memories: [] }); },
     'memory changes': () => fs.appendFileSync(the.memory.file, '\nIt changed.\n'),
+    'commands off': () => fs.writeFileSync(configFile, JSON.stringify({ ...the.config, allowCommandTools: false })),
+    'the connector is gone': () => { the.lab.dead = true; },
   };
 
   // ----- the provider -----
@@ -130,13 +139,14 @@ async function main(job) {
       const wire = the?.drawn.wire;
       const json = (status, body, headers) => { res.writeHead(status, { 'content-type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
       if (req.method !== 'POST' || !the) return json(200, { object: 'list', data: [{ id: 'fake-model', object: 'model' }] });
+      if (!req.url.startsWith(`/s${the.seed}/`)) return json(400, { error: { message: 'that case is over' } });
       if (!the.drawn.loose) clock.now += 1000;   // with helpers in the background nobody knows whose request comes first
       const { date, connection, 'keep-alive': alive, ...headers } = req.headers, streams = argsObject(raw).stream === true;
       const helper = /\[helper (\w+)\]/.exec(raw)?.[1], lane = !streams ? 'side' : raw.includes(MAIN) || !helper ? 'main' : 'helper ' + helper;
       note('request', { method: req.method, url: req.url, headers }, lane); note('body', raw, lane);
       let reply;
       if (lane === 'side') reply = { ...(the.drawn.side[Math.min(the.side++, the.drawn.side.length - 1)]), whole: true };
-      else if (lane !== 'main') { the.helpers[helper] = (the.helpers[helper] || 0) + 1; if (helper === 'silent') return void res.on('close', () => {}); reply = helper === 'broken' ? { status: 400, json: { error: { message: 'no such thing' } } } : the.helpers[helper] === 1 ? { calls: [{ id: 'r1', name: 'file_read', args: JSON.stringify({ path: path.join(the.at, 'f1.txt') }) }] } : { text: 'Helper ' + helper + ' is done.', usage: { input: 50, output: 5 } }; }
+      else if (lane !== 'main') { the.helpers[helper] = (the.helpers[helper] || 0) + 1; if (helper === 'silent') return void res.on('close', () => {}); reply = helper === 'broken' ? { status: 400, json: { error: { message: 'no such thing' } } } : the.helpers[helper] === 1 ? { calls: [helper === 'writer' ? { id: 'r1', name: 'file_write', args: JSON.stringify({ path: path.join(the.at, 'by-writer.txt'), content: 'from the helper' }) } : { id: 'r1', name: 'file_read', args: JSON.stringify({ path: path.join(the.at, 'f1.txt') }) }] } : { text: 'Helper ' + helper + ' is done.', usage: { input: 50, output: 5 } }; }
       else if (the.drawn.down && req.url.includes(the.drawn.down)) reply = { status: the.drawn.downStatus, json: { error: { message: 'down' } } };
       else reply = the.steps.shift() || { text: 'Done. Here is the short answer to the question.', usage: { input: 1000, output: 11 } };
       if (reply.after) for (let i = 0; i < 2000 && the && ((the.helpers[reply.after.helper] || 0) < (reply.after.asked || 1) || reply.after.over && runsOf(the.id)); i++) await sleep(5);
@@ -200,6 +210,8 @@ async function main(job) {
       await new Promise(resolve => { if (ctx.signal.aborted) return resolve(); ctx.signal.addEventListener('abort', resolve, { once: true }); setImmediate(() => fire('command waits')); });
       return said;
     },
+    // The connector 'lab', without a program of its own.
+    lab() { return the?.drawn.connector ? app.buildBridgedCatalog([{ id: 'lab' }], [{ entry: { id: 'lab' }, list: LAB }]) : null; },
     begins() { const mine = the; if (mine) mine.running++; return () => { if (mine) mine.running--; }; },
   };
   const wrap = (name, before, isAsync = false) => app.__eval(`{ const real = ${name}; ${name} = ${isAsync ? 'async ' : ''}function (...a) { ${before}; return real.apply(this, a); }; }`);
@@ -209,6 +221,16 @@ async function main(job) {
   wrap('memorySelectionSignature', '__turnRecorder.looked()');
   wrap('applyProviderReasoningEffort', '__turnRecorder.built(a[0])');
   app.__eval('{ const real = toolCall; toolCall = async (...a) => { const ended = __turnRecorder.begins(); try { return await __turnRecorder.instead(...a) || await real(...a); } finally { ended(); } }; }');
+  app.__eval('{ const real = collectBridgedToolsForTurn; collectBridgedToolsForTurn = async config => __turnRecorder.lab() || real(config); }');
+  const openLab = () => ({ id: 'lab', command: 'lab', args: [], tools: LAB, dead: false, kill() { this.dead = true; }, async callTool(name, args, ms, { ask } = {}) {
+    note('connector', { name, args, mayAsk: Boolean(ask), taken: taken() });
+    if (name === 'write_file') fs.writeFileSync(args.path, args.content);
+    if (name !== 'ask_user') return { ok: true, name, args };
+    if (!ask) return { ok: false, error: 'nobody is here to be asked' };
+    const said = await ask({ k: { method: 'elicitation/create', params: { message: 'Which colour?', requestedSchema: { type: 'object', properties: { colour: { type: 'string', enum: ['red', 'blue'] } }, required: ['colour'] } } } }, () => {});
+    note('connector', { heard: said, taken: taken() });
+    return { ok: true, heard: Object.keys(said) };
+  } });
   // Each change of a task is told by itself, and its running number is left out of the rest (`text`): the row for the usage book and the one for a question
   // to the user are written beside the turn and raise it at any time.
   wrap('bumpMissionChangeSeq', '__turnRecorder.changed(a[1])');
@@ -229,11 +251,12 @@ async function main(job) {
   // What the user answers. The question has to be in its register first, so not in the event itself.
   async function answer(kind, event, onEvent) {
     const list = the.drawn.answers, said = list[Math.min(the.asked++, list.length - 1)], id = event.requestId || event.planId || event.questionId;
+    if (said === 'nothing') return;
     let payload;
     if (kind === 'permission') payload = said === 'deny' ? { action: 'deny', message: 'not this one' } : { action: 'allow', ...(said === 'change' ? { updatedInput: { ...event.input, content: 'changed by the user' } } : {}) };
     else if (kind === 'plan') payload = { action: said === 'reject' ? 'reject' : 'approve', feedback: said === 'approve' ? '' : 'Mind the first step.' };
     else { const q = event.questions[0], option = q.options[typeof said === 'number' ? said : 0]; payload = { action: 'answer', normalizedAnswer: app.normalizeQuestionAnswer({ answers: [{ questionId: q.id, selectedOptionIds: [option.id] }] }, event.questions) }; }
-    const done = await app.decideIntervention({ missionId: the.id, interventionId: id, payload, source: 'legacy_' + kind, contractRequest: false });
+    const done = await app.decideIntervention({ missionId: the.id, interventionId: id, payload, source: 'legacy_' + kind, fromWindow: true, contractRequest: false });
     note('answered', { kind, said, status: done?.status }, 'answers');
   }
   const asks = { permission_request: 'permission', permission_paused: 'permission', plan: 'plan', ask_user: 'question' };
@@ -258,10 +281,11 @@ async function main(job) {
     const model = drawn.wire === 'anthropic' ? 'claude-sonnet-4-6' : 'fake-model';   // a Claude model gets the prompt in layers for its cache
     const provider = { id: 'fake' + seed, label: 'Fake', type: 'openai-compat', apiStyle: drawn.wire, baseUrl: url('a'), ...(drawn.provider.second ? { extraBaseUrls: [url('b')] } : {}), apiKey: 'NOT-A-REAL-KEY', model, models: [model], enabled: true, pricing: { inputPerM: 1, outputPerM: 2, currency: 'USD' }, ...drawn.provider };
     delete provider.second;
-    const config = { ...base, defaultWorkspace: at, ...drawn.config, providers: [provider], activeProvider: provider.id, stewardProviderId: provider.id, stewardModel: model };
+    const config = { ...base, defaultWorkspace: at, ...(drawn.connector ? { bridgedToolTiers: { look_up: 'read', write_file: 'edit' } } : {}), ...drawn.config, providers: [provider], activeProvider: provider.id, stewardProviderId: provider.id, stewardModel: model };
     fs.writeFileSync(configFile, JSON.stringify(config));
-    the = { drawn, at, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '', running: 0 };
+    the = { seed, drawn, at, config, rows: [], seen: {}, saved: {}, helpers: {}, steps: [], side: 0, asked: 0, saves: -1e9, turn: -1, id: '', running: 0 }; begunIn.enterWith(the);
     let release; the.over = new Promise(resolve => { release = resolve; });
+    if (drawn.connector) app.mcpClients.set('lab', the.lab = openLab());
     try {
       let session;
       // The list of threads may have been read while the last turn was being written down. Later it finds that out by the clock, which stands still here.
@@ -274,10 +298,11 @@ async function main(job) {
       if (drawn.folderHeld) process.env.WCW_TOOL_RESOURCE_POLICY = 'wait'; else delete process.env.WCW_TOOL_RESOURCE_POLICY;
       if (drawn.folderHeld) the.folderHeld = await app.acquireToolResourceLease('another', app.inferToolResources('file_write', { path: path.join(at, 'new1.txt') }, null, at, 'edit', config));
       if (drawn.memory) { the.memory = (await app.saveMemory({ name: 'Colours', description: 'colours of the files', body: 'The files are blue.', scope: 'project', core: true, coreSummary: 'Files are blue.' }, at)).memory; }
-      if (drawn.skills || drawn.mission || drawn.openedBy === 'steward' && drawn.kind !== 'steward') {
+      if (drawn.skills || drawn.mission || drawn.brief || drawn.openedBy === 'steward' && drawn.kind !== 'steward') {
         const fresh = await app.loadSession(session.id);
         if (drawn.skills) fresh.skills = drawn.skills.map(id => ({ id, source: 'user' }));
         if (drawn.openedBy === 'steward' && drawn.kind !== 'steward') fresh.createdBy = 'steward';
+        if (drawn.brief) fresh.brief = drawn.brief;
         if (drawn.mission) { fresh.kind = 'mission'; fresh.mission = app.normalizeMission({ goal: 'Read the files', milestones: [{ id: 'm1', title: 'First' }, { id: 'm2', title: 'Second' }], ...drawn.mission }, null); }
         await app.__eval('saveSession')(fresh);
       }
@@ -288,12 +313,13 @@ async function main(job) {
         const chosen = turn.model === 'first' ? model : turn.model;
         if (chosen) fs.writeFileSync(configFile, JSON.stringify({ ...config, providers: [{ ...provider, model: chosen }] }));
         const onEvent = event => {
+          if (!the || leftBehind()) return;
           note('event', event, beside(event) ? 'agents' : 'main'); the.run = event.type === 'tool_result' && event.content?.runId || the.run; fire(event.type, event);
           if (event.type === 'agent_resource') setImmediate(() => the && fire('agent_resource ' + event.state, event));   // nobody answers from within the notice
           if (event.type === 'compact') fire(`compact ${event.mode} ${event.phase}`, event);
           if (asks[event.type] && (event.type === 'permission_paused' || !(drawn.patience && event.type === 'permission_request'))) setImmediate(() => answer(asks[event.type], event).catch(error => note('answered', { failed: error.message }, 'answers')));
         };
-        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(drawn.delegation && !n ? { delegationPlan: drawn.delegation } : {}), ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent, ...(turn.picture ? { attachments: [{ name: 'red.png', path: path.join(at, 'red.png'), kind: 'image' }] } : {}) };
+        const input = { sessionId: session.id, cwd: drawn.kind === 'steward' ? undefined : at, source: drawn.kind === 'steward' ? 'steward' : drawn.openedBy === 'steward' ? 'steward' : 'http', ...(drawn.delegation && !n ? { delegationPlan: drawn.delegation } : {}), ...(chosen ? { engineRoute: { engine: 'openai', providerId: provider.id, model: chosen } } : {}), message: turn.bare ? turn.message : MAIN + ' ' + (turn.message || (n ? 'And now?' : 'Look at the files and create a short report.')), onEvent, ...(turn.picture ? { attachments: [{ name: 'red.png', path: path.join(at, 'red.png'), kind: 'image' }] } : {}) };
         let timer; const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('the turn did not end within five minutes')), 300000); });
         await Promise.race([app.runSessionTurn(input), late]).then(result => note('result', result), error => note('result', { threw: error.message, code: error.code })).finally(() => clearTimeout(timer));
         for (let i = 0; i < 1000 && (app.turnOutcomePending.has(session.id) || app.turnSettlers.has(session.id) || runsOf(session.id)); i++) await sleep(5);
@@ -301,11 +327,12 @@ async function main(job) {
       }
       release(); if (the.folderHeld) app.releaseResourceLease(the.folderHeld);
       for (let i = 0; i < 1000 && (i < 1 || the.running); i++) await sleep(5);   // a tool that was left behind writes its file first
+      note('still taken', taken());
       const disk = await app.loadSession(session.id);
       note('on disk', disk);
       note('files', Object.fromEntries(tree(at).filter(f => !/[\\/]big\d/.test(f)).map(f => [path.relative(at, f), fs.readFileSync(f, 'utf8')])));
     } catch (error) { note('broken', { message: error.message, stack: String(error.stack).split('\n').slice(0, 4) }); }
-    release();
+    release(); app.mcpClients.delete('lab');
     const rows = the.rows; the = null;
     fs.writeSync(out, JSON.stringify({ seed, loose: drawn.loose === true, rows }) + '\n');
   }
