@@ -118,7 +118,7 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
   // E7: its time runs out. A small limit, a world of its own.
   let v = null;
   try {
-    v = await openAskingThreads({ ok, prefix: 'ruyi-next-look-late-', config: { permissionTimeoutMs: 9000, questionTimeoutMs: 9000 }, threads: [SCAN, SALES] });
+    v = await openAskingThreads({ ok, prefix: 'ruyi-next-look-late-', config: { permissionTimeoutMs: 9 * 1000, questionTimeoutMs: 9 * 1000 }, threads: [SCAN, SALES] });
     await v.fx.setLens('classic'); await v.goTo(SCAN, '删大'); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^\d 秒后还没答，就算不行。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
     ok(await v.until(`!piece`, 400) && fs.existsSync(path.join(v.dirs[SCAN], LARGE)), 'E8 nobody answered: that was a no, and the file is there');
     ok(v.fx.exceptions.length === 0, 'E9 no error on the page');
