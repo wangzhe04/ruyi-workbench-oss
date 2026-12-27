@@ -273,13 +273,13 @@ async function setEngineModel(providerId, modelId, scope) {
   // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）。
   const patch = scope !== 'new' ? null : pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } }
     : { activeProvider: 'claude-cli', agentCliType: engineRoute.agentCliType, model: modelId || '' };
+  const wasNone = modelStateOf(null, state.config) === 'none';
   if (scope === 'thread') {
     try {
       const saved = await patchSession(state.currentSession.id, { engineRoute, engineRouteScope: 'thread' });
       if (saved?.session) adoptInAllChips({ ...saved.session, choicesAt: saved.choicesAt });
     } catch (error) {
-      toast(apiErrText(error), 'err');
-      return;
+      return toast(apiErrText(error), 'err');
     }
   }
   state.shownUsage = null;
@@ -289,7 +289,7 @@ async function setEngineModel(providerId, modelId, scope) {
   if (state.status) state.status.contextWindowResolved = null;
   updateContextMeter();
   if (patch && !await saveConfigPartial(patch)) return;   // it has said why
-  const first = scope === 'thread' && noteFirstChoice(state.config, engineRoute);
+  const first = scope === 'thread' && noteFirstChoice(state.config, engineRoute, wasNone);
   onEngineConfigChanged();
   updateEngineDependentUI();
   updateContextMeter();

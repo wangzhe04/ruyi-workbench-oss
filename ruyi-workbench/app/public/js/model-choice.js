@@ -50,12 +50,16 @@ export function modelStateOf(session, config) {
   if (route) return agentCliRetired(route.agentCliType) ? 'retired' : 'ready';
   return unroutedRoute(config) === null ? 'none' : 'ready';
 }
-// The first choice of all, made in a thread, is the one for new threads too (02 applySessionMetaPatch). The page knows it at once,
-// and says so (true).
-export function noteFirstChoice(config, route) {
-  if (!config || !route || unroutedRoute(config) !== null) return false;
+// config.written can arrive before the thread save reply. It includes the route but omits providers[].model.
+// Check the default from before the save and leave a different choice from another window alone.
+export function noteFirstChoice(config, route, wasNone = unroutedRoute(config) === null) {
+  if (!config || !route || !wasNone) return false;
+  if (unroutedRoute(config) !== null) {
+    const last = config.lastUsedEngineRoute;
+    if (last?.engine !== route.engine || last.providerId !== route.providerId || last.agentCliType !== route.agentCliType || last.model !== route.model) return false;
+  }
   config.lastUsedEngineRoute = { ...route };
-  if (unroutedRoute(config) === null) {
+  if (config.newThreadEngine === 'global' || unroutedRoute(config) === null) {
     if (route.engine === 'openai') {
       config.activeProvider = route.providerId;
       const provider = config.providers?.find(item => item?.id === route.providerId);
