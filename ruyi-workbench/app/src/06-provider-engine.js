@@ -2601,14 +2601,12 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [记忆层]
   const memoryTurnTail = !!(options && options.memoryTurnTail === true);
+  const index = renderMemoryIndex(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
   if (memoryCheck && !memoryTurnTail) {
-    const checkSec = buildMemoryCheckPrompt(memoryCheck, config);
+    const checkSec = buildMemoryCheckPrompt(memoryCheck, config, index.omitted);
     if (checkSec) add('turn', checkSec);
   }
-  if (Array.isArray(memoryEntries) && memoryEntries.length) {
-    const memSec = buildMemoryPromptSection(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
-    if (memSec) add('turn', memSec);
-  }
+  if (index.text) add('turn', index.text);
   // [工作台记忆核心能力] — 内置工具是唯一入口；写入永远经过候选卡片与用户确认。
   if (Array.isArray(tools) && tools.some(t => t && t.function && t.function.name === 'workbench_memory_propose')) {
     add('rules', getPromptPack(config && config.locale).memoryCoreGuide({

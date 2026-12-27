@@ -89,6 +89,9 @@ const compactIndex = srv.buildMemoryPromptSection([oversized, { scope: 'global',
 ok(compactIndex.length <= 500 && compactIndex.includes('[lint](global):Run lint') && compactIndex.includes('index truncated') && !compactIndex.includes('[large]'), 'B6 小索引跳过放不下的首项，保留完整条目和省略提示');
 const emptyIndex = srv.buildMemoryPromptSection([oversized], 'claude', smallMemory);
 ok(emptyIndex.includes('None of the relevant entries') && !emptyIndex.includes('workbench_memory_list'), 'B7 未启用工作台 MCP 时不建议调用记忆列表工具');
+const noToolIndex = srv.buildVolatileParts(provider, [], caps, smallMemory, '', [], [oversized], null, null,
+  { checked: true, candidateCount: 1, matchCount: 1, projectMatches: 1 });
+ok(noToolIndex.includes('None of the relevant entries') && !/entries are listed below|workbench_memory_list/.test(noToolIndex), 'B8 无工具且条目放不下时，回执和索引都不指向不可用的内容');
 
 console.log('── $ 段: 预算断言(总长闸 + 不可信围栏闭合) ──');
 ok(full.length > 800 && full.length < 12000, '$1 总长闸:800 < len(' + full.length + ') < 12000(最小配置基线,提示词膨胀即红)');

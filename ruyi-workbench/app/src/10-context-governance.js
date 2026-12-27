@@ -4161,10 +4161,10 @@ const CompactionPlan = (() => {
       const start=history.findLastIndex(row=>row?.role!=='user')+1;
       pending=history.slice(start).some(VisualPipeline.hasVisual);
       if (pending && (!boundary || boundary>start)) boundary=start;
-      // 文字同理:模型还没读过的消息,只要放得进窗口就原样留下,哪怕它自己就过了压缩线(那条线管的是以前的对话)。前面还有对话时给摘要
-      // 留出地方。整批放不下时只留最新一条。真放不进,或服务端已经说超窗(forced_400)时,照旧交给分段摘要。
+      // 完整请求还有回复空间时,不能为预留摘要而丢掉未读消息。必须腾地方时才退到只留最新一条。
       const estimate=options.estimate || (rows=>(Number(options.overheadTokens) || 0)+estimateHistoryTokens(rows));
-      const fits=at=>estimate(history.slice(at))+Math.max(window*0.05,at?summaryTokens:0)<=window;
+      const fits=at=>estimate(history.slice(at))+Math.max(window*0.05,at?summaryTokens:0)<=window
+        || at===start && estimate(source)<window*0.95;
       const first=options.trigger==='forced_400' ? -1 : [start,history.length-1].find(fits) ?? -1;
       if (first===0 || first>0 && (!boundary || first<boundary)) { boundary=first; pending=true; }
     }

@@ -2560,13 +2560,16 @@ function memorySupersededTag(marks, entry) {
   return ' [已被 ' + [...by].slice(0, 4).join(',') + ' 取代]';
 }
 function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
+  return renderMemoryIndex(entries, engine, config, conflicts, opts).text;
+}
+function renderMemoryIndex(entries, engine, config, conflicts, opts) {
   const part = opts && (opts.part === 'core' || opts.part === 'related') ? opts.part : 'all';
   const all = (Array.isArray(entries) ? entries : []).filter(m => m && m.file);
   const core = all.filter(m => m.coreStatus === 'active');
   const mems = all.filter(m => m.coreStatus !== 'active');
   const marks = memorySupersededMarks(conflicts);
   const coreSection = part === 'related' ? '' : buildCoreMemoryPromptSection(core, config, marks);
-  if (part === 'core' || !mems.length) return coreSection;
+  if (part === 'core' || !mems.length) return { text: coreSection };
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
   const byId = engine !== 'claude';
   const pack = getPromptPack(config && config.locale);
@@ -2598,18 +2601,21 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
     budget += header.length - short.length;
     header = short;
   }
-  if (text.length > budget) {
-    if (budget < TRUNC.length) return coreSection;
+  const omitted = text.length > budget;
+  if (omitted) {
+    if (budget < TRUNC.length) return { text: coreSection, omitted };
     // Keep IDs, paths and conflict annotations intact when the next row does not fit.
     text = '';
     for (const line of body) {
       if (text.length + (text ? 1 : 0) + line.length + TRUNC.length <= budget) text += (text ? '\n' : '') + line;
       else if (text) break;
     }
-    text = text ? text + TRUNC : pack.memoryNoneFits(byId || config?.includeWorkbenchMcp !== false);
+    // A provider can retry without tools after the prompt has been prepared.
+    if (!text && byId) header = '';
+    text = text ? text + TRUNC : pack.memoryNoneFits(!byId && config?.includeWorkbenchMcp !== false);
   }
   const relatedSection = header + OPEN + text + CLOSE;
-  return [coreSection, relatedSection].filter(Boolean).join('\n');
+  return { text: [coreSection, relatedSection].filter(Boolean).join('\n'), omitted };
 }
 
 // Every matched or newly admitted row must fit even if relation labels grow after
@@ -2634,11 +2640,9 @@ function memorySemanticBudgetSafe(entries, config, requiredCount = entries.lengt
 
 // 每回合随 query 变化的那一半:检索回执 + 相关记忆索引(不含核心胶囊)。provider 引擎投到末条 user 尾部、Claude/Kimi 拼进回合信封,
 // 稳定的核心胶囊与指南留在缓存前缀 / 去重载荷里(#9/#10:修前这一半跟着前缀走,召回一变整段前缀缓存/去重载荷全断)。
-function buildMemoryTurnSection(entries, engine, config, conflicts, status) {
-  return [
-    buildMemoryCheckPrompt(status, config),
-    buildMemoryPromptSection(entries, engine, config, conflicts, { part: 'related' }),
-  ].filter(Boolean).join('\n');
+function buildMemoryTurnSection(entries, engine, config, conflicts, status, part = 'related') {
+  const { text, omitted } = renderMemoryIndex(entries, engine, config, conflicts, { part });
+  return [buildMemoryCheckPrompt(status, config, omitted), text].filter(Boolean).join('\n');
 }
 
 function memoryCoreLine(entry, marks) {
@@ -2721,13 +2725,13 @@ function buildCoreMemoryPromptSection(entries, config, marks) {
 
 // 每轮都注入一个很小的机器可读检索回执。即使零命中也存在，避免模型把“本轮无匹配”误说成
 // “工作台没有记忆机制”；同时明确记忆只是参考信息，不会扩大用户授权。
-function buildMemoryCheckPrompt(status, config) {
+function buildMemoryCheckPrompt(status, config, omitted = false) {
   if (!status || typeof status !== 'object') return '';
   const pack = getPromptPack(config && config.locale);
   const safe = n => Math.max(0, Math.floor(Number(n) || 0));
   const mode = ['default', 'fixed', 'disabled', 'unavailable'].includes(status.mode) ? status.mode : 'default';
   return pack.memoryCheck({
-    mode,
+    mode, omitted,
     enabled: status.enabled !== false,
     checked: status.checked === true,
     candidates: safe(status.candidateCount),

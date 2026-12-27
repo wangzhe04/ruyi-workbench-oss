@@ -144,6 +144,18 @@ test('a folder that begins with a new project does not send on what was quoted f
   }
 });
 
+test('an empty memory index cannot recommend a list tool on a request without tools', async () => {
+  const { s, args, turn, memory } = turns();
+  args.config.memoryIndexCharCapV1 = 500;
+  const entry = { ...memory(s.memoryProjectDir(root), 'lint', 'project'), name: 'n'.repeat(120), description: 'd'.repeat(160) };
+  const { request } = await turn([entry]);
+  const body = await request.build(false);
+  assert.equal(body.tools, undefined);
+  const index = body.messages.at(-1).content.split('<workbench-memory-check').at(-1);
+  assert.match(index, /None of the relevant entries/);
+  assert.doesNotMatch(index, /workbench_memory_list/);
+});
+
 test('the project can change after refresh and before encoding a request', async () => {
   for (const cap of [500, 1000, 16000]) {
     const { s, args, session, turn, memory } = turns();
@@ -187,6 +199,59 @@ for (const tail of [true, false]) test(`the first budget counts converted refere
   await request.refreshNotes('compaction');
   assert.doesNotMatch(request.budget(), /history:v2:/);
   assert.deepEqual(request.budgetRows(), session.providerHistory);
+});
+
+for (const factor of [1, 0.9]) test(`a scratchpad cannot displace pending input in a fitting request (factor ${factor})`, async () => {
+  const { s, args, session, turn } = turns();
+  const window = args.provider.contextWindow = 32768, budget = window * 0.85;
+  args.scratchpadOffered = true;
+  s.__eval("readSessionScratchpad = async () => ['a', 'b'].map(key => ({ key, text: '字'.repeat(1500) }))");
+  let calls = 0;
+  s.__eval('(f => { providerSummaryCall = f; estimateFactor = () => ' + factor + '; })')(async () => { calls++; return { ok: true, summary }; });
+  const part = '文'.repeat(factor === 1 ? 18750 : 22500);
+  const batch = [user(part + '请勿发布' + part)];
+  if (factor === 1) batch.push(user('继续'));
+  const history = session.providerHistory = [user('old'), assistant('ok'), ...batch];
+  const { request } = await turn();
+  const ctx = { ...compaction(history), provider: args.provider, config: args.config, window, budget,
+    sys: request.budget(), budgetRows: request.budgetRows };
+  const run = s.__eval('runAutoCompaction'), result = await run(ctx);
+  assert.ok(result.before > budget && result.before < window * 0.95, String(result.before));
+  assert.ok((result.reseeded || history).some(row => row.content.includes('请勿发布')), 'the middle of the document survives');
+  assert.equal(calls, 0);
+  assert.deepEqual((result.reseeded || history).slice(-batch.length), batch);
+  const overflow = await run({ ...ctx, history: [user('old'), assistant('ok'), user(part.repeat(3))] });
+  assert.ok(overflow.before > window && overflow.level === 2 && calls === 1);
+});
+
+for (const scratch of [true, false]) test(`a converted reference counts once after a tool call (${scratch ? 'scratchpad' : 'session notes'})`, async () => {
+  const { s, args, session, turn } = turns();
+  args.scratchpadOffered = scratch;
+  args.config.runtimeSessionNotesInjectV1 = !scratch;
+  session.providerHistory = [user('文'.repeat(1900))];
+  s.__eval(`observationSealRawRef = () => 'history:v2:' + 'x'.repeat(140);
+    readSessionScratchpad = async () => [{ key: 'a', text: '字'.repeat(1400) + ' history:1:0123456789abcdef:2:0123456789abcdef' }];
+    readSessionNotes = async () => renderSessionNotesMarkdown({ decisions: (await readSessionScratchpad())[0].text })`);
+  const { request, send } = await turn();
+  const first = request.budget();
+  await send();
+  session.providerHistory.push({ ...assistant(''), tool_calls: [{ id: 'a', type: 'function', function: { name: 'shell', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'a', content: 'done' });
+  const second = request.budget(), messages = await send();
+  const counted = s.estimateHistoryTokens([{ role: 'system', content: second }, ...request.budgetRows()]);
+  const sent = s.estimateHistoryTokens(messages), decide = n => s.__eval('budgetGuardDecision')(4000, n, 8000, 0.8);
+  assert.equal(decide(sent), 'ok');
+  assert.equal(decide(counted), 'ok', `counted ${counted}, sent ${sent}`);
+  assert.ok(Math.abs(counted - sent) < 60, `counted ${counted}, sent ${sent}`);
+  for (const text of [first, second, JSON.stringify(messages)]) {
+    assert.equal((text.match(/history:v2:/g) || []).length, 1);
+    assert.doesNotMatch(text, /history:1:/);
+  }
+  if (!scratch) {
+    session.providerHistory = [user('【压缩摘要】\n' + summary), assistant('ok'), user('continue')];
+    await request.refreshNotes('compaction');
+    assert.doesNotMatch(request.budget() + JSON.stringify(await send()), /Ruyi session notes/);
+  }
 });
 
 test('notes and scratchpad count before the first request, and once', async () => {
