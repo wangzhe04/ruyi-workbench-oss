@@ -903,11 +903,7 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
   quarantine: keepDamagedCopy,
-  purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
 async function engineTranscriptLedgerRead() {
   try {
@@ -1202,14 +1198,7 @@ function userPlaybookStore(fileName) {
   // id. Bind the actual filename without restricting that existing read format.
   return WorkDataStore.createText({
     file: () => path.join(paths.playbooks, fileName),
-    purpose: 'workflow', schema: 1, scopeId: 'user',
-    recordId: 'playbook:' + crypto.createHash('sha256').update(fileName).digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => !!normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null)),
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 
 async function readUserPlaybookText(fileName) {

@@ -2116,16 +2116,10 @@ const voiceLexiconStore = WorkDataStore.createJson({
   onCorrupt(error) {
     try { logEvent({ kind: 'voice_lexicon_corrupt', error: String(error && error.message || error).slice(0, 200) }); } catch { /* 诊断永不阻断 */ }
   },
-  // M3-2d: 工作数据加密（开关关时与旧 DurableJsonStore 逐字节一致）。键集经 01p 的延迟绑定钩子拿，
-  // 免得本模块静态依赖 02、把 01o 拖进依赖环。
-  purpose: 'user-config', scopeId: 'global', recordId: 'voice-lexicon',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
-  quarantine: true,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  quarantine: true });
 const voiceLexiconChains = new Map();
-// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与加密记录读不出来（缺钥/认证失败/开关不可知）。
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与 3.1 留下的密文。
 // 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
 const voiceLexiconFailureIsWorkData = error => {
   const code = String((error && error.code) || '');

@@ -5,7 +5,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises');
 const os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
-const { constBlock, functionBlock } = require('../lib/source-slice');
+const { constBlock, functionBlock, sliceBlock } = require('../lib/source-slice');
 const { storageReadSource } = require('../lib/storage-read-source');
 const maker = require('../lib/sealed-data-maker');
 const { loadWorkDataChunks } = require('../lib/work-data-chunks-fixture');
@@ -20,7 +20,7 @@ const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflowF
 const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation', 'stewardTalkRead', 'stewardTalkRows', 'stewardTalkLines', 'stewardTalkShown', 'stewardTalkRow', 'stewardTalksList', 'stewardTalkOpen'];
 const talkLimits = ['STEWARD_TALK_ID', 'STEWARD_TALK_LIMITS'];
 const blocks = (file, names) => names.map(name => {
-  const block = functionBlock(source(file), name); assert.ok(block.length > 20, 'real function exists: ' + name); return block;
+  const block = functionBlock(source(file), name) || sliceBlock(source(file), 'const ' + name + ' =', '\n'); assert.ok(block.length > 20, 'real function exists: ' + name); return block;
 }).join('\n');
 function fixture() {
   const fx = loadWorkDataChunks(), dir = path.join(root, crypto.randomBytes(5).toString('hex'));

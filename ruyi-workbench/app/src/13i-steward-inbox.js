@@ -561,18 +561,9 @@ function stewardInboxJournal() {
   return WorkDataJournals.create({ file: stewardInboxPath });
 }
 
-// M3-2d: 游标是自定义序列化的文本记录（purpose=queue / scope=global / record=steward-cursor）。
-// 解不开时【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的旧事故），
-// 所以加密类错误直接冒泡，交给调用方如实失败并下一拍重试。
-const stewardCursorHost = {
-  id: 'steward-cursor',
-  file: () => stewardCursorPath(),
-  purpose: 'queue', schema: STEWARD_CURSOR_SCHEMA, scopeId: 'global', recordId: 'steward-cursor',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-};
-const stewardCursorStore = WorkDataStore.createText(stewardCursorHost);
+// 游标是自定义序列化的文本记录。3.1 留下的密文【不能】按"损坏"处理：那会把基线归零、把区间内的增量静默跳过（13i 里那段注释的
+// 旧事故），所以那一类错误直接冒泡，交给调用方如实失败并下一拍重试。
+const stewardCursorStore = WorkDataStore.createText({ file: stewardCursorPath, writeJson: atomicWriteJson });
 
 const stewardRuntime = {
   timer: null,

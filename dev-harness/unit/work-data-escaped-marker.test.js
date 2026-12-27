@@ -40,7 +40,7 @@ test('Markdown opt-in keeps literal/escaped examples as legacy but refuses a JSO
 });
 
 test('binary gzip classification and OFF byte identity remain unchanged by the JSON marker',async()=>{
- const f=fixture(),bytes=zlib.gzipSync(Buffer.from('documentation '+truncated+'\nPRIVATE-BINARY')),api=f.store.createBinary({...f.host,chunked:true,maxPlaintextBytes:256*1024*1024,maxBinaryBytes:1024*1024,validateLegacyBinary:value=>{zlib.gunzipSync(value);return true;}});await api.write(bytes);assert.deepEqual(fs.readFileSync(f.file),bytes);assert.deepEqual(await api.read(),bytes);
+ const f=fixture(),bytes=zlib.gzipSync(Buffer.from('documentation '+truncated+'\nPRIVATE-BINARY')),api=f.store.createBinary({...f.host,passReadError:true,maxBinaryBytes:1024*1024,validateLegacyBinary:value=>{zlib.gunzipSync(value);return true;}});await api.write(bytes);assert.deepEqual(fs.readFileSync(f.file),bytes);assert.deepEqual(await api.read(),bytes);
 });
 
 test('write guards independently reject truncated escaped carriers before any plaintext replacement',async()=>{

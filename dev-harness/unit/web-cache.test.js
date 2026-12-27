@@ -4,7 +4,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os');
 const path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
-const { functionBlock, constBlock } = require('../lib/source-slice');
+const { functionBlock, constBlock, sliceBlock } = require('../lib/source-slice');
 const { loadWorkDataChunks } = require('../lib/work-data-chunks-fixture');
 const maker = require('../lib/sealed-data-maker');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-web-cache-data-unit-'));
@@ -13,8 +13,8 @@ let serial = 0;
 function fixture() {
   const codec = loadWorkDataChunks(), dir = path.join(root, String(++serial));
   const events = [];
-  const names = ['webCachePath', 'webCacheStore', 'readWebCache', 'writeWebCache', 'evictWebCacheOverCap'];
-  const code = names.map(name => functionBlock(source, name)).join('\n') + '\n' + constBlock(source, 'WEB_CACHE_HARD_MAX_ENTRIES');
+  const names = ['webCachePath', 'readWebCache', 'writeWebCache', 'evictWebCacheOverCap'];
+  const code = names.map(name => functionBlock(source, name)).join('\n') + '\n' + constBlock(source, 'WEB_CACHE_HARD_MAX_ENTRIES') + '\n' + sliceBlock(source, 'const webCacheStore', 'async function');
   const api = vm.runInNewContext(code + '\n({' + names.join(',') + '})', {
     crypto, path, fsp, Buffer, process, WorkDataStore: codec.store,
     paths: { webcache: dir }, atomicWriteJson: codec.atomicWriteJson,

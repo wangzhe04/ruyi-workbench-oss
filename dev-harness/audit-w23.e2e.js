@@ -163,7 +163,6 @@ const BROWSER ={ origin: 'http://evil.example', 'sec-fetch-site': 'cross-site', 
       && /await writeSessionToDisk\(\)/.test(ss)
       && /return await sessionHeadStore\(id\)\.write\(text\)/.test(headWriter)
       && /return WorkDataStore\.createText\(\{/.test(headStore) && /file: \(\) => sessionPath\(id\)/.test(headStore)
-      && /purpose: 'session', schema: SESSION_HEAD_ADAPTER_SCHEMA, scopeId: 'sessions', recordId: String\(id\)/.test(headStore)
       && /writeJson: atomicWriteJson/.test(headStore),
     'P2#8 saveSession 经真实 session 头存储委托 atomicWriteJson + per-id 写链(防重试窗口旧覆新)');
     // 安全走查 S11 起委托调用多带一个 { mode: 0o600 }(密钥文件只给属主读写):委托这件事不变,判据放宽到「data 之后可以有选项」,

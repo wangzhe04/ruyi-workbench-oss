@@ -4851,29 +4851,14 @@ function parseSkillRequires(val) {
 // 这里只负责读:坏的、超大的、来源不认识的一律当没有(副本照常是 user 技能,只是不显示「复制自」)。
 const SKILL_IMPORT_RECORD = '.ruyi-import.json';
 const SKILL_IMPORT_SOURCES = Object.freeze(['claude-code', 'codex', 'kimi', 'claude-plugin']);
-function skillImportRecordStore(dir, finalId = path.basename(dir), enabled) {
+function skillImportRecordStore(dir, finalId = path.basename(dir)) {
   if (!SKILL_ID_RE.test(String(finalId || ''))) throw Object.assign(new Error('work_data_store.binding'), { code: 'work_data_store.binding', apiCode: 'work_data_store.binding', statusCode: 503 });
-  const id = process.platform === 'win32' ? finalId.toLowerCase() : finalId;
   return WorkDataStore.createText({
-    file: () => path.join(dir, SKILL_IMPORT_RECORD), purpose: 'backup', schema: 1,
-    scopeId: 'skills', recordId: 'skill-import:' + id, chunked: true, maxPlaintextBytes: 16 * 1024,
-    enabled: enabled === undefined ? async () => (await readConfig()).workDataEncryptionV1 === true : () => enabled,
-    validateSealedText: text => {
-      if (Buffer.byteLength(text, 'utf8') > 16 * 1024) return false;
-      const value = safeJsonParse(text, null);
-      return !!value && typeof value === 'object' && !Array.isArray(value) && value.schema === 1 && SKILL_IMPORT_SOURCES.includes(value.source)
-        && ['plugin', 'sourcePath', 'importedAt', 'sourceTreeHash', 'copyTreeHash'].every(key => typeof value[key] === 'string');
-    },
-    writeJson: atomicWriteJson,
+    file: () => path.join(dir, SKILL_IMPORT_RECORD), passReadError: true, writeJson: atomicWriteJson,
   });
 }
 async function writeSkillImportRecord(dir, value, finalId) {
-  const enabled = (await readConfig()).workDataEncryptionV1 === true;
-  const text = JSON.stringify(value, null, 2) + '\n';
-  // The old read boundary is 16KiB. Do not publish a newly sealed record that its own
-  // reader must reject; OFF retains its existing uncapped writer and exact bytes.
-  if (enabled && Buffer.byteLength(text, 'utf8') > 16 * 1024) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', apiCode: 'work_data_store.validate', statusCode: 503 });
-  await skillImportRecordStore(dir, finalId, enabled).write(text);
+  await skillImportRecordStore(dir, finalId).write(JSON.stringify(value, null, 2) + '\n');
 }
 async function readSkillImportRecord(dir) {
   let rec = null;

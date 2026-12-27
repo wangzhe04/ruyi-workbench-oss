@@ -137,7 +137,6 @@ async function stewardImplScheduleCreate(args, ctx, config) {
   normalized.task.id = makeId('sch');
   await schedulerTaskAdmission(async operation => {
     if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
-    schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
     schedulerRuntime.tasks.push(normalized.task);
     await schedulerSaveTasks(operation);
   });
@@ -231,7 +230,7 @@ async function schedulerToolSetEnabled(args, ctx, config, wantEnabled, toolName)
     task.updatedAt = new Date(schedulerClockNow()).toISOString();
     await schedulerSaveTasks(operation);
     return { was };
-  }, 4096);
+  });
   if (changed.unchanged) return { ok: true, task: schedulerToolRow(task), unchanged: true };
   schedulerEnsureTimer();
   schedulerEmitChanged(task.id, 'updated', '');

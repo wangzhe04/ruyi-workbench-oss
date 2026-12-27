@@ -17,9 +17,6 @@ const WorkDataStore = ((fsp, pathModule) => {
     throw error;
   };
   const refuseSealed = () => fail('downgrade_refused');
-  // Until the last callers are gone: there is no key any more. Whoever still asks for one has met sealed data.
-  const requireKeys = () => null;
-  const acquireSnapshot = async () => refuseSealed();
   // workData is a reserved container marker. Match the JSON key token itself, including per-character unicode escapes; a
   // quoted example inside an ordinary text has escaped quotation marks and does not match.
   const containerMarker = rawText => /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"\s*:/.test(rawText);
@@ -70,7 +67,7 @@ const WorkDataStore = ((fsp, pathModule) => {
     try { bytes = await fsp.readFile(target); }
     catch (error) {
       if (error && error.code === 'ENOENT') return null;
-      if (host.chunked === true) throw error;   // these callers tell a held file (EBUSY) from a refusal by the code
+      if (host.passReadError === true) throw error;   // these callers tell a held file (EBUSY) from a refusal by the code
       fail('storage_unavailable');
     }
     if (!other(bytes) && holdsContainerKey(bytes)) refuseSealedText(host, bytes.toString('utf8'));
@@ -147,7 +144,6 @@ const WorkDataStore = ((fsp, pathModule) => {
     if (typeof host.validateLegacyBinary !== 'function') fail('binary_codec');
     if (!Number.isSafeInteger(host.maxBinaryBytes) || host.maxBinaryBytes < 1 || host.maxBinaryBytes > MAX_BINARY_BYTES) fail('binary_file_limit');
     const file = () => String(host.file());
-    const plain = { sealed: false, enabled: false };
     // A pack is no sealed file, whatever words lie in it. Only one that is damaged and also holds the mark of a container is left alone.
     const damaged = (bytes, error) => !error?.gzipValidated && holdsContainerKey(bytes) && containerMarker(bytes.toString('latin1'));
     async function read() {
@@ -169,18 +165,18 @@ const WorkDataStore = ((fsp, pathModule) => {
       } finally { await handle.close(); }
       if (!gzipMagic(bytes)) {
         if (holdsContainerKey(bytes)) refuseSealedText({}, bytes.toString('utf8'));
-        host.validateLegacyBinary(Buffer.alloc(0), plain);   // the error of zlib itself: callers tell a damaged pack by it
+        host.validateLegacyBinary(Buffer.alloc(0));   // the error of zlib itself: callers tell a damaged pack by it
         throw new Error('invalid gzip');
       }
-      try { if (host.validateLegacyBinary(bytes, plain) !== true) throw new Error('invalid gzip'); }
+      try { if (host.validateLegacyBinary(bytes) !== true) throw new Error('invalid gzip'); }
       catch (error) { if (error && error.code === 'ERR_BUFFER_TOO_LARGE') fail('binary_decode_limit'); if (damaged(bytes, error)) fail('corrupt'); throw error; }
       return bytes;
     }
     async function write(bytes) {
       if (!Buffer.isBuffer(bytes) || !gzipMagic(bytes)) fail('binary_shape');
       const target = file(), old = await guardWrite(host, target, gzipMagic);
-      if (old && gzipMagic(old) && holdsContainerKey(old)) try { host.validateLegacyBinary(old, plain); } catch (error) { if (damaged(old, error)) fail('corrupt'); }
-      if (host.validateLegacyBinary(bytes, plain) !== true) fail('binary_shape');
+      if (old && gzipMagic(old) && holdsContainerKey(old)) try { host.validateLegacyBinary(old); } catch (error) { if (damaged(old, error)) fail('corrupt'); }
+      if (host.validateLegacyBinary(bytes) !== true) fail('binary_shape');
       await host.writeJson(target, async function* () { yield bytes; }, { stream: true });   // the stream path keeps the raw bytes
       return bytes;
     }
@@ -222,5 +218,5 @@ const WorkDataStore = ((fsp, pathModule) => {
     };
     return create({ ...host, prepare }, { settleOld: true });
   }
-  return Object.freeze({ create, createJson, createText, createBinary, hasContainerMarker, refuseSealed, requireKeys, acquireSnapshot });
+  return Object.freeze({ create, createJson, createText, createBinary, hasContainerMarker, refuseSealed });
 })(require('node:fs/promises'), require('node:path'));

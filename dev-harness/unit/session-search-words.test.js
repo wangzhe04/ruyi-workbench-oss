@@ -150,7 +150,7 @@ test('time runs out in the middle: what was found is there, and the next request
   for (let n = 0; n < 9; n++) await f.put('S' + n, [{ id: 'm', role: 'user', content: 'copper wire ' + n }], { head: { title: 'x', updatedAt: new Date(Date.UTC(2026, 0, 1 + n)).toISOString() } });
   assert.equal((await f.ui('copper')).total, 9);
   // From here on every conversation costs 1.4 seconds to read. The request has eleven for reading.
-  const read = f.context.WorkDataStore.createText, store = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (slow && options.recordId.endsWith('manifest')) now += 1400; return made.read(); } }; } };
+  const read = f.context.WorkDataStore.createText, store = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (slow && options.file().endsWith('manifest.json')) now += 1400; return made.read(); } }; } };
   f.context.WorkDataStore = store; slow = true;
   const seen = new Set(); let total = 0, from = '', parts = 0;
   for (; parts < 9; parts++) {
@@ -169,7 +169,7 @@ async function slowLibrary(t, count, text) {
   const make = f.context.createSessionFullTextSource; f.context.createSessionFullTextSource = () => { const source = make(); return { ...source, scan: async (id, visit, options) => { const value = await source.scan(id, visit, options); if (slow.on) now += slow.scan(id); options?.check?.(); return value; } }; };
   const put = (id, content, at) => f.put(id, [{ id: 'm', role: 'user', content }], { head: { title: 'x', updatedAt: new Date(at).toISOString() } });
   for (let n = 0; n < count; n++) await put('S' + n, text(n), Date.UTC(2026, 0, 100 - n));
-  const read = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (slow.on && options.recordId.endsWith('manifest')) now += slow.list; return made.read(); } }; } };
+  const read = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (slow.on && options.file().endsWith('manifest.json')) now += slow.list; return made.read(); } }; } };
   const search = from => f.ui('copper', null, () => f.hooks.search('copper', 50, { from })), ids = value => Array.from(value.results, row => row.id);
   return { f, slow, put, search, ids, newest: () => Date.UTC(2026, 3, 30) };
 }

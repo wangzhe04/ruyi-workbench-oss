@@ -357,7 +357,7 @@ function stewardMemoryScopeLabel(scope, config) {
 
 // ── 管家记忆存储(§4)────────────────────────────────────────────────────────────────────
 const stewardMemoryPath = () => path.join(stewardDir(), STEWARD_MEMORY_FILE);
-// M3-2d: 管家记忆接整文件适配器（purpose=memory / scope=global）。读-改-写链上，解不开必须冒泡：
+// 读-改-写链上，读不出来的（3.1 留下的密文）必须冒泡：
 // 否则 mutator 会在空库上跑完再把空库写回，把已有记忆盖掉。
 const stewardMemoryStore = WorkDataStore.createJson({
   id: 'steward-memory',
@@ -368,11 +368,7 @@ const stewardMemoryStore = WorkDataStore.createJson({
   validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
   // 坏文件先原样另存一份:下一次写回会把它盖掉,那是用户的记忆,不能连底都没有。存不下来就当读失败(写的一边不许覆盖)。
   quarantine: keepDamagedCopy,
-  purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-  writeJson: atomicWriteJson,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  writeJson: atomicWriteJson });
 // 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
 // 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
 async function stewardPanelGate(req) {

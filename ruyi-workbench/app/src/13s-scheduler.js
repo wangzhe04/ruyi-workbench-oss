@@ -207,63 +207,19 @@ function schedulerNotify(schedHookName, schedRow) {
   return Promise.resolve(null);
 }
 
-// Task definitions are live in memory, but encrypted storage authority remains
-// current on warm API/tick paths. Never export a cached key into the scheduler.
-const SCHEDULER_TASK_ENGINEERING_BYTES = 256 * 1024 * 1024;
 const schedulerIsWorkDataError = error => String(error?.code || '').startsWith('work_data');
 function schedulerStorageFailure(suffix) {
   return Object.assign(new Error('work_data.scheduler_' + suffix), { code: 'work_data.scheduler_' + suffix, apiCode: 'work_data.scheduler_' + suffix, statusCode: 503 });
 }
-function schedulerTaskStore(operation, metadata = {}) {
-  return WorkDataStore.createText({
-    file: schedulerTasksPath, purpose: 'task', schema: SCHEDULER_TASKS_SCHEMA,
-    scopeId: 'scheduler', recordId: 'scheduler-tasks', chunked: true,
-    maxPlaintextBytes: SCHEDULER_TASK_ENGINEERING_BYTES,
-    keys: operation.keys, enabled: () => operation.enabled,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      let parsed; try { parsed = JSON.parse(text); } catch { return false; }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-        || parsed.schema !== SCHEDULER_TASKS_SCHEMA || !Array.isArray(parsed.tasks)) return false;
-      metadata.sealed = true; return true;
-    },
-  });
-}
-async function withSchedulerTaskOperation(work, supplied = null) {
-  if (supplied) return work(supplied);
-  let config;
-  try { config = await readConfig(); }
-  catch { throw Object.assign(new Error('work_data_store.switch_unavailable'), { code: 'work_data_store.switch_unavailable', apiCode: 'work_data_store.switch_unavailable', statusCode: 503 }); }
-  let pending = null, failed = false;
-  const credential = () => pending || (pending = WorkDataStore.acquireSnapshot());
-  const operation = { enabled: config.workDataEncryptionV1 === true, credential,
-    keys: { snapshot: async () => { const lease = await credential(); return { key: lease.key, instanceId: lease.instanceId, release: () => {} }; } },
-  };
-  try {
-    // ON legacy/plain warm state still needs current key authority. This never
-    // creates a key; OFF ordinary files retain their zero-unlock behavior.
-    if (operation.enabled) await credential();
-    return await work(operation);
-  } catch (error) { failed = true; throw error; }
-  finally {
-    let lease; try { if (pending) lease = await pending; } catch { /* original failure wins */ }
-    if (lease) { try { await lease.release(); } catch (error) { if (!failed) throw error; } }
-  }
-}
+const schedulerTaskStore = () => WorkDataStore.createText({ file: schedulerTasksPath, passReadError: true, writeJson: atomicWriteJson });
 function schedulerTaskPayload() {
   return { schema: SCHEDULER_TASKS_SCHEMA, updatedAt: new Date(schedulerClockNow()).toISOString(),
     globalRuns: schedulerRuntime.globalRuns, tasks: [...schedulerRuntime.tasks, ...schedulerRuntime.opaqueTasks] };
 }
-function schedulerTaskEncodingPreflight(payload, operation, growthBytes = 0) {
-  const text = JSON.stringify(payload, null, 2); // exact OFF atomicWriteJson object serialization
-  if (operation.enabled && Buffer.byteLength(text, 'utf8') + growthBytes > SCHEDULER_TASK_ENGINEERING_BYTES) throw schedulerStorageFailure('tasks_limit');
-  return text;
-}
-async function schedulerAuthenticateLoaded() {
-  return withSchedulerTaskOperation(async operation => {
-    try { await schedulerTaskStore(operation).read(); }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
-  });
+// Task definitions are live in memory. Whether the file can be read, and nobody put a sealed one there, is looked at each time.
+async function schedulerTasksReadable() {
+  try { await schedulerTaskStore().read(); }
+  catch (error) { if (error?.code !== 'ENOENT') throw error; }
 }
 // Only normalized live rows are copied (at most maxTasks); payload strings and opaque
 // definitions are shared. Roll back unpublished mutations without replacing task identities.
@@ -281,20 +237,15 @@ function schedulerRestoreTaskSnapshot(snapshot) {
   schedulerRuntime.loadedFromDisk = snapshot.loadedFromDisk;
   schedulerRuntime.lateQueue = snapshot.lateQueue;
 }
-async function schedulerTaskAdmission(work, growthBytes = 0) {
-  // The existing tasks chain owns both admission and publication. A borrowed operation
-  // saves directly inside it, so nested writes cannot deadlock or outlive their lease.
-  const next = schedulerTasksChain.catch(() => {}).then(() => withSchedulerTaskOperation(async operation => {
-    const metadata = {};
-    try { await schedulerTaskStore(operation, metadata).read(); }
-    catch (error) { if (error?.code !== 'ENOENT') throw error; }
-    if (metadata.sealed && !operation.enabled) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
-    schedulerTaskEncodingPreflight(schedulerTaskPayload(), operation, growthBytes);
-    const snapshot = schedulerTaskSnapshot();
-    operation.committed = false;
+async function schedulerTaskAdmission(work) {
+  // The existing tasks chain owns both admission and publication. `operation` goes to schedulerSaveTasks,
+  // which then saves directly inside the chain, so nested writes cannot deadlock.
+  const next = schedulerTasksChain.catch(() => {}).then(async () => {
+    await schedulerTasksReadable();
+    const snapshot = schedulerTaskSnapshot(), operation = { committed: false };
     try { return await work(operation); }
     catch (error) { if (!operation.committed) schedulerRestoreTaskSnapshot(snapshot); throw error; }
-  }));
+  });
   schedulerTasksChain = next.catch(() => {});
   return next;
 }
@@ -308,7 +259,7 @@ async function schedulerReadTasksFile() {
   // hunt2-P6:只有 ENOENT 才是「还没有任务表」。修前任何读失败(Windows 上杀软/备份软件短暂持锁的
   // EBUSY/EPERM、句柄耗尽)都答成 missing:true,调度器按空表装载 —— 下一次 schedulerSaveTasks 就把
   // 用户整张任务表冲成空的。瞬时错误先有界重试(01 readForUpdate),仍失败回 unreadable:schedulerLoad 不置 loaded、不许写盘。
-  try { text = await readForUpdate(file, () => withSchedulerTaskOperation(operation => schedulerTaskStore(operation).read())); }
+  try { text = await readForUpdate(file, () => schedulerTaskStore().read()); }
   catch (error) { if (schedulerIsWorkDataError(error)) throw error; return unreadable(error); }
   if (text === undefined) return { ...empty, missing: true };
   const parsed = safeJsonParse(text, null);   // 记事本存过的文件开头带 BOM,照样读得懂
@@ -338,13 +289,12 @@ function schedulerSaveTasks(operation = null) {
     return Promise.resolve();
   }
   const payload = schedulerTaskPayload();
-  const write = async scope => {
-    const value = await schedulerTaskStore(scope).write(schedulerTaskEncodingPreflight(payload, scope));
-    scope.committed = true;
-    return value;
+  const write = async () => {
+    await schedulerTaskStore().write(JSON.stringify(payload, null, 2));
+    if (operation) operation.committed = true;
   };
-  if (operation) return write(operation);
-  const next = schedulerTasksChain.catch(() => {}).then(() => withSchedulerTaskOperation(write));
+  if (operation) return write();
+  const next = schedulerTasksChain.catch(() => {}).then(write);
   schedulerTasksChain = next.catch(() => {});
   return next;
 }
@@ -454,7 +404,7 @@ async function schedulerLoad() {
   // Cold publication and warm readers share admission's existing owner. Otherwise
   // a late first-load could discard a concurrent CRUD, or expose a tentative write.
   const next = schedulerTasksChain.catch(() => {}).then(async () => {
-    if (schedulerRuntime.loaded) { await schedulerAuthenticateLoaded(); return; }
+    if (schedulerRuntime.loaded) { await schedulerTasksReadable(); return; }
     const now = schedulerClockNow();
     const file = await schedulerReadTasksFile();
     if (file.unreadable) {
@@ -998,7 +948,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       schedulerEmitChanged(task.id, 'registered', '');
       schedulerMaybeCrash('after-register');
       return '';
-    }, 4096);
+    });
     if (skipped) return skipped;
 
     // ── ② 派单 ────────────────────────────────────────────────────────────────
@@ -1083,7 +1033,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           }
         }
         return session;
-      }, 65536);
+      });
       if (withdrawn) { outcome = 'skipped'; error = withdrawn; refundDailyCounts = true; }
       else {
       sessionId = session.id;
@@ -1284,7 +1234,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     if (receipt && error) receipt.error = error;
     return outcome;
-  }, 4096);
+  });
 }
 
 // ── tick ────────────────────────────────────────────────────────────────────
@@ -1399,7 +1349,7 @@ async function schedulerTick() {
           task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
           await schedulerRecordMissedSkip(task, currentMiss, skippedAt);
           await schedulerSaveTasks(operation);
-        }, 4096);
+        });
         continue;
       }
       schedulerDispatchFire(task, 'ontime', dueMs);
@@ -1624,7 +1574,6 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     normalized.task.id = makeId('sch');
     await schedulerTaskAdmission(async operation => {
       if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
-      schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
       schedulerRuntime.tasks.push(normalized.task);
       await schedulerSaveTasks(operation);
     });
@@ -1688,7 +1637,6 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       // 换成新对象,在飞那一次收尾时把 inFlightRunId 清在已经不在表里的旧对象上,表里的新对象永远带着一个
       // 不会被清的 inFlightRunId(run-now 永远 409、tick 永远跳过,落盘后重启还会被当成崩溃残留)。
       // 在飞那一次此后读 task.state 拿到的是这里的新 state(已带着 inFlightRunId),收尾照常清掉它。
-      schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks.map(task => task === current ? normalized.task : task), ...schedulerRuntime.opaqueTasks] }, operation);
       for (const key of Object.keys(current)) if (!Object.prototype.hasOwnProperty.call(normalized.task, key)) delete current[key];
       Object.assign(current, normalized.task);
       await schedulerSaveTasks(operation);

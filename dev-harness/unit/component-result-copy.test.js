@@ -96,7 +96,7 @@ test('a job that was not delivered', async () => {
 test('several files in one call, and a component under privacy protection', async () => {
   const ctx = await thread(), { file } = await deliver(ctx), r = await app.toolCall('file_copy', { items: [{ from: file, to: path.join(ctx.workingDir, 'a.pdf') }] }, ctx);
   assert.equal(r.ok, false); assert.deepEqual(fs.readdirSync(ctx.workingDir), []);
-  for (const more of [{ privacyModeV1: 'strict' }, { workDataEncryptionV1: true }]) assert.equal(await app.RuyiHyperLink.deliveredFile(file, ctx, { ...config, ...more }), '', JSON.stringify(more));
+  for (const more of [{ privacyModeV1: 'strict' }]) assert.equal(await app.RuyiHyperLink.deliveredFile(file, ctx, { ...config, ...more }), '', JSON.stringify(more));
   assert.equal(await app.RuyiHyperLink.deliveredFile(file, ctx, config), sha(pdf));
 });
 test('a component that is switched off or no longer installed', async () => {

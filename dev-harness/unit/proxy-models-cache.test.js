@@ -24,8 +24,8 @@ function fixture() {
     atomicWriteJson: async (...args) => { state.writes++; if (state.writeGate) await state.writeGate; if (state.failWrite) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(...args); },
     fetchProxyModels: async () => state.proxy, findChatProvider: () => ({ list: [], provider: null }), providerName: p => p.id };
   const constants = ['MODEL_PRESETS', 'MODEL_TIER_LABEL', 'MODEL_TIER_USE', 'CLAUDE_ALIAS_IDS'];
-  const names = ['proxyModelsCacheFailure', 'proxyModelsCacheStore', 'readProxyModelsCache', 'getProxyModelsCache', 'setProxyModelsCache', 'offlineModelList', 'modelCapabilityTier', 'buildModelHint', 'tierModelForNode', 'resolveNodeModel', 'discoverModels'];
-  const code = chain + '\n' + sliceBlock(source, 'const PROXY_MODELS_CACHE_PATH', 'let proxyModelsCacheMemo') + '\n' + constants.map(name => constBlock(source, name)).join('\n') + '\n' + names.map(name => functionBlock(source, name)).join('\n');
+  const names = ['readProxyModelsCache', 'getProxyModelsCache', 'setProxyModelsCache', 'offlineModelList', 'modelCapabilityTier', 'buildModelHint', 'tierModelForNode', 'resolveNodeModel', 'discoverModels'];
+  const code = chain + '\n' + sliceBlock(source, 'const PROXY_MODELS_CACHE_PATH', 'let proxyModelsCacheMemo') + '\n' + sliceBlock(source, 'const proxyModelsCacheStore', 'async function') + '\n' + constants.map(name => constBlock(source, name)).join('\n') + '\n' + names.map(name => functionBlock(source, name)).join('\n');
   vm.runInNewContext(code + '\nglobalThis.api={' + names.join(',') + '};', sandbox);
   return { state, api: sandbox.api, file: path.join(dir, 'proxy-models-cache.json'), sandbox,
     bytes: () => fs.readFileSync(path.join(dir, 'proxy-models-cache.json'), 'utf8'),

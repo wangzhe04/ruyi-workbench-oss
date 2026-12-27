@@ -930,24 +930,7 @@ function stewardVisitFileName(at) {
   return String(at || nowIso()).replace(/[:.]/g, '-') + '.json';
 }
 
-function stewardVisitStore(file) {
-  const name = path.basename(String(file || ''));
-  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
-  return WorkDataStore.createText({
-    file: () => file,
-    purpose: 'memory', schema: STEWARD_VISIT_SCHEMA, scopeId: STEWARD_SESSION_ID,
-    recordId: 'visit:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = JSON.parse(text);
-      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schema === STEWARD_VISIT_SCHEMA
-        && raw.sessionId === STEWARD_SESSION_ID && Array.isArray(raw.messages));
-    },
-  });
-}
+const stewardVisitStore = file => WorkDataStore.createText({ file: () => file, passReadError: true, writeJson: atomicWriteJson });
 
 async function stewardUnusedVisitFile(baseFile) {
   for (let collision = 0; ; collision++) {
@@ -957,7 +940,7 @@ async function stewardUnusedVisitFile(baseFile) {
       if (error && error.code === 'ENOENT') return file;
       throw error; // unreadable ciphertext or an occupied/unreadable path is never permission to overwrite
     }
-    // Existing plaintext or an authenticated archive remains untouched. The process-wide archive
+    // An existing archive remains untouched. The process-wide archive
     // chain prevents a second local archiver from claiming the same missing path before it persists.
   }
 }

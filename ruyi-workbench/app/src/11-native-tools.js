@@ -16,46 +16,27 @@ function backgroundJobFile(sessionId) {
   return safeSessionId(sessionId) ? path.join(paths.sessions, 'background-jobs', sessionId + '.json') : null;
 }
 // The old synchronous RMW was indivisible on the event loop. Keep that ownership across
-// async authentication, replacement and receipt effects; serialising only writes loses rows.
+// async reading, replacement and receipt effects; serialising only writes loses rows.
 const backgroundJobChains = new Map();
 function backgroundJobError(code) {
   return Object.assign(new Error('work_data_store.' + code), { code: 'work_data_store.' + code, apiCode: 'work_data_store.' + code, statusCode: 503 });
 }
 function withBackgroundJobOperation(sessionId, work) {
-  if (!backgroundJobFile(sessionId)) return Promise.resolve([]);
+  const file = backgroundJobFile(sessionId);
+  if (!file) return Promise.resolve([]);
   return runKeyedChain(backgroundJobChains, sessionId, async () => {
-    let credential;
-    const keys = () => credential || (credential = WorkDataStore.acquireSnapshot());
-    let enabled, admission;
-    const admit = () => admission || (admission = (async () => {
-      try {
-        const config = await readConfig();
-        if (config.privacyPolicyRecoveryRequiredV1 === true) throw backgroundJobError('switch_unavailable');
-        enabled = config.workDataEncryptionV1 === true;
-      } catch { throw backgroundJobError('switch_unavailable'); }
-      if (enabled) await keys();
-      return enabled;
-    })());
-    const file = backgroundJobFile(sessionId);
-    const validate = text => {
-      const rows = safeJsonParse(text, null);
-      return Array.isArray(rows) && rows.every(row => row && typeof row === 'object' && !Array.isArray(row)
-        && (!Object.hasOwn(row, 'sessionId') || row.sessionId === sessionId));
-    };
-    const store = WorkDataStore.createText({
-      file: () => file, purpose: 'task', schema: 1, scopeId: sessionId, recordId: 'background-job-ledger',
-      chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-      enabled: admit,
-      keys: { snapshot: async () => { const value = await keys(); return { key: value.key, instanceId: value.instanceId, release: () => {} }; },
-        unlock: async () => (await keys()).key, instance: async () => (await keys()).instanceId },
-      writeJson: atomicWriteJson, validateSealedText: validate,
-    });
+    // While the settings are damaged nobody knows what the person allowed to be kept: no receipt is read or written.
+    let admission;
+    const admit = () => admission || (admission = readConfig().catch(() => ({ privacyPolicyRecoveryRequiredV1: true })).then(config => {
+      if (config.privacyPolicyRecoveryRequiredV1 === true) throw backgroundJobError('switch_unavailable');
+    }));
+    const store = WorkDataStore.createText({ file: () => file, passReadError: true, writeJson: atomicWriteJson });
     const operation = {
       // update: the rows go back into the file. Then a read that fails is an error (01 readJsonForUpdate), never "no rows".
       read: async ({ update = false } = {}) => {
         // An absent sidecar has no receipt to disclose or mutate. Do not turn every
         // legacy session read/save into configuration recovery merely to merge nothing.
-        // A later write always admits the switch/key before mkdir or any receipt effect.
+        // A later write always admits before mkdir or any receipt effect.
         try { await fsp.stat(file); } catch (error) { if (error?.code === 'ENOENT') return []; }
         try {
           await admit(); if (update) return (await readJsonForUpdate(file, Array.isArray, { read: () => store.read() }) || []).slice(-100);
@@ -65,17 +46,13 @@ function withBackgroundJobOperation(sessionId, work) {
       write: async rows => {
         if (sessionDeleteTombstones.has(sessionId)) throw backgroundJobError('session_deleted');
         await admit();
-        const text = JSON.stringify(rows.slice(-100));
-        if (enabled && !validate(text)) throw backgroundJobError('validate');
         await fsp.mkdir(path.dirname(file), { recursive: true });
-        await store.write(text);
+        await store.write(JSON.stringify(rows.slice(-100)));
       },
       assertWritable: async () => {
         await admit();
-        if (!enabled) {
-          try { if (await WorkDataStore.hasContainerMarker(file)) throw backgroundJobError('downgrade_refused'); }
-          catch (error) { if (error?.code !== 'ENOENT') throw error; }
-        }
+        try { if (await WorkDataStore.hasContainerMarker(file)) throw backgroundJobError('downgrade_refused'); }
+        catch (error) { if (error?.code !== 'ENOENT') throw error; }
       },
     };
     try { return await work(operation); }
@@ -83,7 +60,6 @@ function withBackgroundJobOperation(sessionId, work) {
       if (String(error?.code || '').startsWith('work_data') && !error.statusCode) error.statusCode = 503;
       throw error;
     }
-    finally { if (credential) await credential.then(value => value.release(), () => {}); }
   });
 }
 function readBackgroundJobs(sessionId) { return withBackgroundJobOperation(sessionId, operation => operation.read()); }
@@ -4895,22 +4871,7 @@ function webCachePath(url) {
   const h = crypto.createHash('sha256').update(String(url)).digest('hex');
   return path.join(paths.webcache, `${h}.json`);
 }
-function webCacheStore(url) {
-  const address = String(url), file = webCachePath(address);
-  return WorkDataStore.createText({
-    file: () => file, purpose: 'cache', schema: 1, scopeId: 'global',
-    recordId: 'web-cache:' + path.basename(file, '.json'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    writeJson: atomicWriteJson,
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    validateSealedText: cacheText => {
-      const entry = JSON.parse(cacheText);
-      return !!entry && typeof entry === 'object' && !Array.isArray(entry)
-        && entry.url === address && typeof entry.text === 'string';
-    },
-  });
-}
+const webCacheStore = url => WorkDataStore.createText({ file: () => webCachePath(url), passReadError: true, writeJson: atomicWriteJson });
 async function readWebCache(url) {
   try {
     const raw = await webCacheStore(url).read();
@@ -4930,8 +4891,8 @@ async function writeWebCache(entry) {
     await webCacheStore(entry.url).write(JSON.stringify(entry));
     await evictWebCacheOverCap();
   } catch (error) {
-    // A cache failure must not discard a successfully fetched page. The store still refuses any
-    // plaintext downgrade/unauthenticated overwrite; do not prune other entries after a failed save.
+    // A cache failure must not discard a successfully fetched page. The store still refuses to
+    // write over what 3.1 sealed; do not prune other entries after a failed save.
     if (String(error && error.code || '').startsWith('work_data')) {
       try { logEvent({ kind: 'web_cache_write_failed', reason: error.code }); } catch { /* diagnostics only */ }
     }

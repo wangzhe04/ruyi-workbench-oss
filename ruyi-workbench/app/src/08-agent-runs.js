@@ -12,8 +12,7 @@ function agentRunEventsJournal(sessionId, runId) {
 }
 function agentRunEventsArchiveStore(sessionId, runId) {
   return WorkDataStore.createBinary({ file: () => agentRunEventsFile(sessionId, runId) + '.gz',
-    chunked: true, maxBinaryBytes: 192 * 1024 * 1024 - 1024, maxPlaintextBytes: 256 * 1024 * 1024,
-    enabled: () => false, writeJson: atomicWriteJson,
+    passReadError: true, maxBinaryBytes: 192 * 1024 * 1024 - 1024, writeJson: atomicWriteJson,
     validateLegacyBinary: bytes => { zlib.gunzipSync(bytes); return true; } });
 }
 async function agentRunEventsArchiveText(sessionId, runId) {
@@ -464,19 +463,15 @@ async function listAgentRunDigests(sessionId) {
       st = await fsp.stat(full);
       const hit = agentRunDigestCache.get(full);
       if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
-        // Plaintext keeps its zero-key cache path. Sealed cache entries require the current key identity.
-        if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
-          agentRunDigestStats.hits += 1;
-          if (hit.shadow) out.push(hit.shadow);
-          else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
-          continue;
-        }
+        agentRunDigestStats.hits += 1;
+        if (hit.shadow) out.push(hit.shadow);
+        else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
+        continue;
       }
       agentRunDigestStats.reads += 1;
-      const metadata = {};
-      const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5), metadata);
+      const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       const shadow = run ? agentRunDigestShadow(run) : null;   // 坏/空快照也记一笔(同戳不再重读),与 listAgentRuns 一样跳过
-      remember({ shadow, authStamp: metadata.authStamp || '' });
+      remember({ shadow });
       if (shadow) out.push(shadow);
     } catch (error) {
       agentRunDigestCache.delete(full);
@@ -2441,20 +2436,9 @@ function personalAgentWorkflowStore(fileName) {
   const identity = process.platform === 'win32' ? name.toLowerCase() : name;
   return WorkDataStore.createText({
     file: () => path.join(paths.agentWorkflows, name),
-    purpose: 'workflow', schema: 1, scopeId: 'global',
     // Hand-maintained legacy filenames may differ from workflow.id and contain Unicode/spaces.
     // Bind the file identity without changing those legacy names or exposing a path in metadata.
-    recordId: 'workflow:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = JSON.parse(text);
-      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schemaVersion === 1
-        && normalizeAgentWorkflow(raw, { source: 'personal' }));
-    },
-  });
+    passReadError: true, writeJson: atomicWriteJson });
 }
 // 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
 async function readPersonalAgentWorkflowFiles() {

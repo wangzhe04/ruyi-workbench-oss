@@ -11,7 +11,7 @@ const names = ['saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'readAgen
   'agentRunFile', 'agentRunWriteChains', 'agentRunEventChains', 'agentRunDigestCache', 'agentRunDigestStats', 'readConfig', 'writeConfig', 'activeAgentRuns',
   'stewardReadRunSnapshot', 'stewardRunResumeTier', 'launchPersistedAgentRun', 'sweepAgentRunEventsStore', 'EventStreamHooks', 'agentRunSaveFailures',
   'markInterruptedAgentRuns', 'markInterruptedInterventions', 'interventionFilePath', 'handleAgentRunApiRoutes', 'createSession', 'getPretenderProjectionIndex',
-  'pretenderIndexRuntime', 'pretenderRunSourceAuth'];
+  'pretenderIndexRuntime'];
 const mod = new Module(path.join(appDir, 'server.js'), module); mod.filename = path.join(appDir, 'server.js'); mod.paths = Module._nodeModulePaths(appDir);
 const source = manifest.modules.map(item => {
   const candidate = path.join(__dirname, 'src', item.file);

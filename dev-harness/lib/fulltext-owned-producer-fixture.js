@@ -16,7 +16,7 @@ async function fixture(options={}){
   const store=fs.readFileSync(selected('02-session-store.js'),'utf8'),config=actual('01-config.js');
   const names=['sessionBodyPaths','sealedFileOnly','sessionHeadStore','readSessionHeadText','writeSessionHead','sessionDiskWriteSeqOf','sessionFullTextSequence','createSessionFullTextSource'];
   const parts=[constBlock(config,'RESERVED_SESSION_FILE_IDS'),functionBlock(config,'safeSessionId'),
-    constBlock(store,'SESSION_STORAGE_VERSION'),constBlock(store,'SESSION_HEAD_ADAPTER_SCHEMA'),constBlock(store,'sessionFullTextHeadWriteSeq'),constBlock(store,'sessionFullTextHeadWrites'),
+    constBlock(store,'SESSION_STORAGE_VERSION'),constBlock(store,'sessionFullTextHeadWriteSeq'),constBlock(store,'sessionFullTextHeadWrites'),
     ...names.map(name=>functionBlock(store,name)),functionBlock(actual('13d-core-domain-routes.js'),'sessionSearchRowIsNoise'),
     constBlock(actual('06h-retrieval-index.js'),'RETRIEVAL_TEXT_CAP'),functionBlock(actual('06h-retrieval-index.js'),'retrievalTerms')];
   if(parts.some(part=>!part))throw Error('actual source slice missing');
@@ -31,7 +31,7 @@ async function fixture(options={}){
   const allowed=new Map(),catalog=[];let scopeRevision=0,projectHook=null,scanHook=null,catalogHook=null;
   const target=privacyCore.createScope({scopeId:'destination',detector:privacyCore.createDetector({personal:true,knownSecrets:['secret-needle-value']})});
   const scope=()=>({scopeId:'destination',revision:crypto.createHash('sha256').update(String(scopeRevision)).digest('hex')});
-  const host={root:()=>sessions,enabled:async()=>false,writeJson:fx.atomicWriteJson,validSessionId:api.safeSessionId,
+  const host={root:()=>sessions,writeJson:fx.atomicWriteJson,validSessionId:api.safeSessionId,
     catalog:async()=>{if(catalogHook)await catalogHook();return [...catalog];},epoch:api.source.epoch,
     scan:async(id,visit,options)=>api.source.scan(id,async(row,n)=>{if(scanHook)await scanHook(id,row,n);await visit(row,n);},options),sourceSequence:api.source.sequence,
     scope:async()=>scope(),assertScope:(_,proof)=>proof.revision===scope().revision,

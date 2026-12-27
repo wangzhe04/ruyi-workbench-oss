@@ -12,7 +12,7 @@ const LOCALES = ['ruyi-workbench/app/public/locales/zh-CN.json', 'ruyi-workbench
 test('A no text still offers to turn encryption on, and encrypted data is sent to the converter', () => {
   for (const file of LOCALES) {
     const table = JSON.parse(read(file));
-    for (const code of ['workDataStoreDowngradeRefused', 'workDataJournalDowngradeRefused', 'workDataEncryptionRequiresSetup', 'workDataAuthenticateFailed']) assert.match(table['error.code.' + code], /Convert-Encrypted-Data\.cmd/, file + ' ' + code);
+    for (const code of ['workDataStoreDowngradeRefused', 'workDataJournalDowngradeRefused', 'workDataEncryptionRequiresSetup']) assert.match(table['error.code.' + code], /Convert-Encrypted-Data\.cmd/, file + ' ' + code);
     // The export of the old panel is gone; the backup page is where data can be saved first.
     for (const code of ['workDataJournalArchiveMismatch', 'workDataStoreValidate']) assert.match(table['error.code.' + code], /备份与恢复|Backup and restore/, file + ' ' + code);
     for (const key of Object.keys(table)) {
