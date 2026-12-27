@@ -14,7 +14,8 @@ test('72: after the summary the request still ends with what was asked', { timeo
   const fake = await startFakeProvider({ handler: ({ messages }) => textFrames(JSON.stringify(messages).includes('【目标】') && !JSON.stringify(messages.at(-1)).includes(QUESTION) || /摘要/.test(String(messages[0]?.content)) && messages.length < 3 ? SUMMARY : 'answer') });
   try {
     fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: root, includeWorkbenchMcp: false, desktopMcp: { enabled: false }, activeProvider: 'f',
-      providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', contextWindow: 32000, models: [{ id: 'm', contextWindow: 32000 }] }] }));
+      // The list alone costs about 19,600 tokens. Force compaction regardless of the system prompt and tools.
+      providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', contextWindow: 18000, models: [{ id: 'm', contextWindow: 18000 }] }] }));
     const { id } = await app.createSession({ title: 't', cwd: root, engineRoute: { engine: 'openai', providerId: 'f', model: 'm' } });
     const { result } = await app.runSessionTurn({ sessionId: id, message: long, source: 'http', onEvent() {} }); assert.equal(result.ok, true, result.error);
     const asked = fake.requests.filter(row => row.messages[0].role === 'system' && row.tools?.length).at(-1).messages, last = asked.at(-1);
