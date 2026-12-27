@@ -43,6 +43,7 @@ import { chatProviders, announceConfigChanged, elementById } from './util.js';  
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { OFFERED_AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
+import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
@@ -172,10 +173,15 @@ function placeChipMenu(menu) {
   } catch { /* 量不出来就按 CSS 缺省往下展开 —— 与修前一致 */ }
 }
 
-export function permissionLabelKey(mode) {
+// New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
+// and the name, the line below it and the question say so. The page of today and everybody without a route get the texts of today.
+export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent' && isNextLook();
+export function permissionLabelKey(mode, route = null) {
+  if (judgesItself(mode, route)) return 'look.rights.auto.self';
   return STEWARD_PERMISSION_MODES.includes(mode) ? `stewardShell.permission.${mode}.label` : '';
 }
-export function permissionHintKey(mode) {
+export function permissionHintKey(mode, route = null) {
+  if (judgesItself(mode, route)) return 'look.rights.auto.self.hint';
   return STEWARD_PERMISSION_MODES.includes(mode) ? `stewardShell.permission.${mode}.hint` : '';
 }
 
@@ -741,7 +747,7 @@ export function createQuickSwitchChips({
 
   // ── 权限菜单（五档人话 + 智能自动／全自动二次确认） ────────────────────────────────────
   function buildPermissionMenu(menu) {
-    const current = session && session.permissionMode ? String(session.permissionMode) : '';
+    const current = session && session.permissionMode ? String(session.permissionMode) : '', route = resolveEngineRoute(session, config());
     for (const mode of STEWARD_PERMISSION_MODES) {
       const option = el('button', 'steward-chip-option');
       option.type = 'button';
@@ -749,8 +755,8 @@ export function createQuickSwitchChips({
       option.setAttribute('aria-checked', current === mode ? 'true' : 'false');
       option.dataset.permissionMode = mode;
       option.append(
-        el('span', 'steward-chip-option-label', t(permissionLabelKey(mode))),
-        el('span', 'steward-chip-option-hint', t(permissionHintKey(mode))),
+        el('span', 'steward-chip-option-label', t(permissionLabelKey(mode, route))),
+        el('span', 'steward-chip-option-hint', t(permissionHintKey(mode, route))),
       );
       option.onclick = () => {
         if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode)) { showAutoConfirm(menu, mode); return; }
@@ -775,7 +781,7 @@ export function createQuickSwitchChips({
     while (menu.firstChild) menu.removeChild(menu.firstChild);
     const box = el('div', 'steward-chip-confirm');
     // 智能自动与全自动各有一套文案（confirm-panel.js 的 permissionConfirmSpec），不能共用：两档放开的东西不一样。
-    const spec = permissionConfirmSpec(mode);
+    const spec = permissionConfirmSpec(mode, judgesItself(mode, resolveEngineRoute(session, config())));
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
     const list = el('ul');
@@ -1117,7 +1123,7 @@ export function createQuickSwitchChips({
     if (kind === 'permission') {
       const mode = session && session.permissionMode ? String(session.permissionMode) : '';
       return mode && STEWARD_PERMISSION_MODES.includes(mode)
-        ? t(permissionLabelKey(mode))
+        ? t(permissionLabelKey(mode, resolveEngineRoute(session, config())))
         : t('stewardShell.chips.followGlobal');
     }
     const route = resolveEngineRoute(session, config()), unanswered = modelStateOf(session, config()) !== 'ready';
@@ -1182,9 +1188,10 @@ export function createQuickSwitchChips({
       if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
       const items = stewardVisibleOptions(menu);
       if (!items.length) return;
-      const at = items.indexOf(doc() ? doc().activeElement : null);
+      const on = doc() ? doc().activeElement : null, at = items.indexOf(on);
+      // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，或停在菜单本身，才替人按第一条。
+      if (on && on.tagName === 'SELECT' || key === 'Enter' && on !== menu && !(on && on.tagName === 'INPUT')) return;
       if (key === 'Enter') {
-        if (at >= 0) return;                       // 焦点已经在某一项上：让 button 的默认行为按下它
         if (event.preventDefault) event.preventDefault();
         items[0].click();
         return;

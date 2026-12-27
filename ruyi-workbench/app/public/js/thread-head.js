@@ -99,7 +99,7 @@ export function createThreadHead({
     return current;
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
-    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click() });
+    tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false });
   const chips = createQuickSwitchChips({
     quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
@@ -136,9 +136,10 @@ export function createThreadHead({
   // 121-K6a（§4.4「委托一句」）：打开开关那一刻，composer 里有没有没发出去的草稿——有就当一句委托
   // 随同一发 PATCH 带走（读 #promptInput，与 wcw.draft 那份持久化同一个元素）；带走之后清空，
   // 不留在输入框里变成「发了一半的话」。关开关（next!==true）不读、不清——那不是交接动作。
+  // 新界面里（3.5）这枚开关在名字的菜单里，夹在「置顶」和「打开文件夹」中间，没有人会想到它动框里的字：不拿，框原样留着。
   function takeComposerDraftNote() {
     const document_ = doc();
-    const input = document_ ? elementById(document_, 'promptInput') : null;
+    const input = document_ && !isNextLook() ? elementById(document_, 'promptInput') : null;
     const original = input && typeof input.value === 'string' ? input.value : '';
     const value = original.trim();
     if (!value) return { note: '', clear: () => {} };

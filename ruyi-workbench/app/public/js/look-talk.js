@@ -71,13 +71,14 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   }
   return { paint, run(on, end) {
     order = end; if (running !== on) { running = on; stop.hidden = !on; }
-    const mode = $('steerDeliveryMode'); if (mode && mode.parentNode !== below) { move(mode, below); }
+    const mode = $('steerDeliveryMode'); if (mode && mode.parentNode !== below) { move(mode, below); listen(mode, 'change', () => { mode.title = mode.selectedOptions[0].textContent; }); later(() => mode.removeAttribute('title')); }
+    if (mode) mode.title = mode.selectedOptions[0].textContent;   // in a narrow window only its first word is in sight
     paint(acts?.state.currentSession); return true;
   } };
 }
 
 export function furnishTalk(moves) {
-  const { later, make, word, add, move, set, listen } = moves, shell = doc.querySelector('.app-shell'), pane = $('toolPane'), head = $('threadHead'), title = $('sessionTitle');
+  const { later, make, word, add, move, set, listen } = moves, shell = doc.querySelector('.app-shell'), frame = $('appFrame'), pane = $('toolPane'), head = $('threadHead'), title = $('sessionTitle');
   if (!shell || !pane || !head || !title) return;
   const translated = [], own = node => { translated.push(node); return node; };
 
@@ -126,19 +127,23 @@ export function furnishTalk(moves) {
   const close = () => { const back = half() === 'result' ? result : process; $('closeToolPaneBtn').click(); back.focus({ preventScroll: true }); };
   const toggle = which => { if (open() && half() === which) { close(); return; } if (half() !== which) tabs.querySelector(`[data-tab="${last[which]}"]`)?.click(); if (!open()) $('toggleToolsBtn').click(); };
   listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', close);
+  // Measured, for the name and the top line of a narrow window have to end before them, in every language. On the frame: the top line does not stand inside of the shell.
+  const measured = (name, wide) => { if (frame.style.getPropertyValue(name) !== wide) frame.style.setProperty(name, wide); };
   const paintSides = () => {
     const on = open(), now = half(); last[now] = page() || last[now]; shut.hidden = !on;
     if (shell.dataset.half !== now) shell.dataset.half = now;
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
     const n = (acts?.results(session()) || []).reduce((sum, turn) => sum + turn.items.length, 0), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
-    const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on && shell.style.getPropertyValue('--look-sides') !== wide) shell.style.setProperty('--look-sides', wide);   // so much of the line they take
+    const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
+    const stop = $('railStopAllBtn'); if (stop?.closest('.app-topbar')) measured('--look-stop', `${stop.offsetWidth}px`);
   };
   // Shut, as long as nobody has ever said whether it should be open (js/navigation-controls.js keeps what was said).
   const said = () => { try { return globalThis.localStorage?.getItem('wcw.toolsCollapsed') ?? null; } catch { return null; } };
   if (said() === null && !shell.classList.contains('tools-collapsed')) { shell.classList.add('tools-collapsed'); later(() => { if (said() === null) shell.classList.remove('tools-collapsed'); }); }
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
-  later(() => { look.disconnect(); delete shell.dataset.half; shell.style.removeProperty('--look-sides'); if (!shell.getAttribute('style')) shell.removeAttribute('style'); });
+  const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, $('railStopAllBtn')]) if (node) sizes?.observe(node);
+  later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });
   if (narrow) listen(narrow, 'change', paintSides);
 
   function paint(now = null) {
