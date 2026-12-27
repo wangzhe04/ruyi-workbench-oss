@@ -480,11 +480,12 @@ async function steerSessionCore(input) {
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments } : {}) });
+  const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
+  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, steerId } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, steerId, queueId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────

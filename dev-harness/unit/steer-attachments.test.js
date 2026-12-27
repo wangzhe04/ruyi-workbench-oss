@@ -71,12 +71,30 @@ test('provider 插话将上传图片真正放进模型消息,正文、事件和�
   assert.equal(content[1].type, 'image_url'); assert.match(content[1].image_url.url, /^data:image\/png;base64,/);
   assert.equal(h.session.messages[0].attachments[0].id, 'image1');
   assert.equal(h.events[0].attachments[0].id, 'image1');
+  assert.ok(queued.body.queueId);
+  assert.equal(h.events[0].queueId, queued.body.queueId);
+  assert.equal(h.session.messages[0].queueId, queued.body.queueId);
   const builder = h.c.createTurnSegmentBuilder(); builder.consume(h.events[0]);
   assert.equal(builder.snapshot()[0].attachments[0].id, 'image1');
   const ref = 'https://ruyi.invalid/protected-image/' + 'e'.repeat(32);
   const rawWithReference = { ...h.attachment, protectedImage: { reference: ref } };
   assert.equal((await h.c.steerSessionCore({ sessionId: h.session.id, attachments: [rawWithReference] })).body.ok, true);
   assert.equal(h.reg.steerQueue[0].text, '[附件] protected.png');
+});
+
+test('acknowledged identical messages identify exactly which attachment read failed', async t => {
+  const h = backend(t), send = () => h.c.steerSessionCore({ sessionId: h.session.id, text: 'again', attachments: [h.attachment] });
+  const first = await send(), second = await send();
+  assert.notEqual(first.body.queueId, second.body.queueId);
+  h.reg.recordings = { attachments() { if (h.session.messages.length) throw new Error('expired'); } };
+  await h.c.drainSteerQueue(h.reg, h.session, h.reg.onEvent);
+  const injected = h.events.filter(e => e.type === 'steered');
+  for (const rows of [injected, h.session.messages]) {
+    assert.equal(rows[0].queueId, first.body.queueId);
+    assert.equal(rows[0].failedAttachmentIds, undefined);
+    assert.equal(rows[1].queueId, second.body.queueId);
+    assert.deepEqual([...rows[1].failedAttachmentIds], ['image1']);
+  }
 });
 
 test('Claude 即时插话收到原生 image 块', async t => {

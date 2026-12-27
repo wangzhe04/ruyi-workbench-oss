@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-27T13:45:43.759Z",
+  "generatedAt": "2026-12-27T14:07:06.161Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2947,6 +2947,7 @@
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\tool-result-shrink.test.js",
+        "dev-harness\\unit\\typing-and-switching.test.js",
         "dev-harness\\upload-range.e2e.js",
         "dev-harness\\vision-loop.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js"
@@ -3278,6 +3279,7 @@
       "coveredBy": [
         "dev-harness\\live-full-text.browser.e2e.js",
         "dev-harness\\thread-follow.browser.e2e.js",
+        "dev-harness\\thread-say.e2e.js",
         "dev-harness\\unit\\thread-follow.test.js"
       ]
     },
@@ -5550,6 +5552,7 @@
         "dev-harness\\claude-permission-bridge-mode.e2e.js",
         "dev-harness\\claude-resume-recovery.e2e.js",
         "dev-harness\\compaction-refetch-guard.e2e.js",
+        "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-generation-start.e2e.js",

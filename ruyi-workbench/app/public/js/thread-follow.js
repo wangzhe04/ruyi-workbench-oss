@@ -86,6 +86,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
   function reader(id, current, begunAt) {
     let turn = null, showing = null, stored = false, dropped = 0, waiting = [];
     const heard = new Set(), unnumbered = [];
+    const receipt = item => item.steerId || item.queueId;
     const same = (a, b) => a.text === b.text && steerAttachmentKey(a.files || []) === steerAttachmentKey(b.files || []);
     const shown = () => current() && state.currentSession?.id === id;
     const its = () => Boolean(turn) && activeTurns.get(id) === turn;
@@ -103,23 +104,23 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);
       // The snapshot can predate a local receipt even if the header arrived later.
-      const observed = new Set([...heard, ...waiting.map(item => item.steerId).filter(Boolean)]);
+      const observed = new Set([...heard, ...waiting.map(receipt).filter(Boolean)]);
       const own = draw.takeOwnSaid(begunAt, turn, observed);
       for (const item of own) {
-        if (item.steerId ? observed.has(item.steerId) : waiting.some(other => !other.steerId && same(other, item))) continue;
+        if (receipt(item) ? observed.has(receipt(item)) : waiting.some(other => !receipt(other) && same(other, item))) continue;
         waiting.push(item);
       }
       const unmatched = waiting.filter(item => {
-        if (item.steerId) return !heard.has(item.steerId);
+        if (receipt(item)) return !heard.has(receipt(item));
         const at = unnumbered.findIndex(other => same(other, item));
         if (at >= 0) unnumbered.splice(at, 1);
         return at < 0;
       });
       // Expired files leave only text. Keep the whole group until every remaining entry has a delivery.
       const missing = new Map();
-      for (const { steerId, text } of unmatched) if (!steerId) missing.set(text, (missing.get(text) || 0) + 1);
+      for (const item of unmatched) if (!receipt(item)) missing.set(item.text, (missing.get(item.text) || 0) + 1);
       for (const { text, files } of unnumbered) if (!files?.length && missing.has(text)) missing.set(text, missing.get(text) - 1);
-      const left = unmatched.filter(({ steerId, text }) => steerId || missing.get(text) > 0);
+      const left = unmatched.filter(item => receipt(item) || missing.get(item.text) > 0);
       render(); mount(id); if (dropped && !turn.shortened) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }
@@ -137,12 +138,12 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       },
       live() { showing = show(); return showing; },
       line(line, live) {
-        draw.rememberTurnLine(turn, line);
+        draw.rememberTurnLine(turn, line, id);
         if (!live) { const at = timeOf(line); if (at && turn.eventTimes.length) turn.eventTimes[turn.eventTimes.length - 1] = at; }   // when it happened, not when it was read
         if (!its() && line.startsWith('{"type":"steered"')) {
-          const { steerId, text, attachments } = JSON.parse(line);
-          if (steerId) heard.add(steerId);
-          else if (live) unnumbered.push({ text, files: attachments });
+          const event = JSON.parse(line), id = receipt(event);
+          if (id) heard.add(id);
+          else if (live) unnumbered.push({ text: event.text, files: event.attachments });
         }
         if (!its() || !shown()) return;
         draw.handleStreamLine(line, turn.live, turn.main, id);

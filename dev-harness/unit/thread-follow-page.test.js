@@ -103,6 +103,15 @@ test('the follow list overlaps local receipts and live echoes by send ID even wi
   assert.deepEqual(f.shown?.map(row => row.files[0].id), ['a', 'a', 'c']);
 });
 
+test('follow keeps identical attachment messages distinct across the initial read', async () => {
+  const f = await page(), row = queueId => ({ queueId, text: 'same', files: [{ id: 'f', name: 'a.txt' }] });
+  f.follow.look('A', true); await tick();
+  let resume; f.hold = new Promise(done => { resume = done; });
+  f.net.all[0].send({ ...HEAD, waiting: [row('one'), row('two')] }, LIVE, { type: 'steered', text: 'same', queueId: 'two' });
+  await tick(); f.own = ['one', 'three'].map(id => ({ ...row(id), ts: Date.now() + 5 })); resume(); await tick();
+  assert.deepEqual(f.shown.map(said => said.queueId), ['one', 'three']);
+});
+
 test('an opening that hangs, a thread that cannot be read: the snapshot comes back, and it is not tried again at once', async () => {
   for (const way of ['no answer', 'unreadable', 'no such route']) {
     const f = await page(); if (way === 'unreadable') f.stored = null; service.next = way === 'no answer' ? () => new Promise(() => {}) : way === 'no such route' ? () => Promise.resolve({ status: 503 }) : null;
