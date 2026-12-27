@@ -17,6 +17,7 @@ import { workTitle } from './work-names.js';
 // Module panels that ship with the workbench. A declared module has none and gets the general cards.
 const rich={motion:()=>import('./hyperlink-motion.js')};
 const loaded=new Map();
+const briefs=new Map();
 async function panelOf(id) {
   if (!Object.hasOwn(rich,id)) return general.panel;
   if (!loaded.has(id)) loaded.set(id,rich[id]().then(m=>m.panel,error=>{ loaded.delete(id); throw error; }));
@@ -89,13 +90,20 @@ export function mountProject(frame,{run,history=false}={}) {
   const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
     moved:()=>{ totals.clear(); learned=null; }});
   body.append(toolbar,home.bar,stage);
-  stage.addEventListener('input',()=>{ if (view==='brief') frame.unsaved=true; });
+  // A view switch closes the panel. Keep unfinished plans in this window until discarded or handed off.
+  const briefKey=JSON.stringify([sessionId,cwd]), {memory,dirty}=briefs.get(briefKey) || {memory:{},dirty:new Set()};
+  frame.unsaved=dirty.size>0;
+  stage.addEventListener('input',()=>{
+    if (view==='brief') { dirty.add(memory.mode); frame.unsaved=true; }
+  });
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
     state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
   const scope=context();
   let page=null, detail=null, poll=0;
   frame.onClose(()=>{
+    if (frame.unsaved) briefs.set(briefKey,{memory,dirty});
+    else briefs.delete(briefKey);
     lifetime.abort();
     page?.abort();
     detail?.abort();
@@ -134,6 +142,11 @@ export function mountProject(frame,{run,history=false}={}) {
     if (!current()) return;
     const input=home.refusal()?null:thread.draft?.(value);
     if (!input) { message.textContent=home.refusal() || text('draftBusy'); return; }
+    if (view==='brief') {
+      dirty.delete(memory.mode);
+      frame.unsaved=dirty.size>0;
+      if (frame.unsaved) memory.mode=dirty.values().next().value;
+    }
     close();
     input.focus();
     input.setSelectionRange(input.value.length,input.value.length);
@@ -144,7 +157,7 @@ export function mountProject(frame,{run,history=false}={}) {
   if (history) filterRun='';
   let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
-    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{},
+    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory,
     say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:()=>({renames:!home.elsewhere(),say:shell.say,changed:row=>renew(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
@@ -354,6 +367,8 @@ export function mountProject(frame,{run,history=false}={}) {
     const above=el('div','hl-above');
     if (library) { above.append(bar); section.append(above); }
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
+    let editing=false;
+    above.addEventListener('input',()=>{ editing=true; },{once:true});
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
     const wish={...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)};
     let data=library?await query('library',{...wish,series:true},signal):await query('list',{offset},signal);
@@ -381,6 +396,7 @@ export function mountProject(frame,{run,history=false}={}) {
       if (signal.aborted || !current()) return;
       fitTabs();
       if (library) shelves(bar,offered,shelf,totals,noMotion,chooseShelf);
+      if (editing) return;
       // Nothing moves yet, but another module has results: show those instead of an empty shelf.
       const other=first && motion && !list.length && !filterRun && !Object.keys(filters).length && [...totals].find(([k,n])=>k!=='motion' && positive(n));
       if (other) { shelf=other[0]; refresh(); }
@@ -392,7 +408,7 @@ export function mountProject(frame,{run,history=false}={}) {
     const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
     let making;
     if (library && !Object.keys(filters).length) {
-      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?refresh:null;
+      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?()=>{ if (editing) return false; refresh(); }:null;
       making=mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
         putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:!!(list.length || awaitFirst),awaitFirst});
     }
@@ -418,6 +434,7 @@ export function mountProject(frame,{run,history=false}={}) {
     if (total>limit) rail.append(pager(total,limit));
     entries=new Map();
     renew=library?renewal({list,sessionId,entryOf:row=>entries.get(row.ref),words:row=>wordsOf(row,panel),ask:()=>query('library',wish,signal)}):()=>{};
+    let latest=list, following='', watching=false;
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
       for (const [k,b] of entries) {
@@ -432,7 +449,7 @@ export function mountProject(frame,{run,history=false}={}) {
       const child=newDetail();
       pane.replaceChildren();
       pane.scrollTop=0;
-      if (!library) { focusRun=''; showRecord(pane,key,child,row); return; }
+      if (!library) { focusRun=''; readRecord(key,child); return; }
       if (motion) shell.take=row;
       activeRef=key;
       linked='';
@@ -474,31 +491,43 @@ export function mountProject(frame,{run,history=false}={}) {
     // The window opens on its close button. The opened result is the better place to go on from.
     const close=root.querySelector('.modal-head button');
     if (document.activeElement===close) sidebar.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
-    if (!library) watch(signal,list,sidebar);
+    if (!library) watch();
     else fillPictures(list,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
+
+    async function readRecord(run,child) {
+      following='';
+      const row=latest.find(r=>r.run===run), receipt=await showRecord(pane,run,child,row);
+      if (!receipt || child.aborted) return;
+      if (!row) entries.get(run)?.replaceChildren(...recordEntry(receipt));
+      if (needsCheck(receipt)) { following=run; watch(); }
+    }
+    // Only list asks the component for finished results, even for a run outside this page.
+    function waiting() { return following || latest.some(needsCheck); }
+    function watch() {
+      if (watching || signal.aborted || !waiting()) return;
+      watching=true;
+      poll=setTimeout(async()=>{
+        if (signal.aborted || !current()) return;
+        try {
+          if (document.hidden || !waiting()) return;
+          const data=await query('list',{offset},signal), previous=latest;
+          latest=rows(data.items,limit).filter(r=>entries.has(r?.run));
+          for (const row of latest) {
+            const old=previous.find(r=>r.run===row.run), entry=entries.get(row.run);
+            if (JSON.stringify(old)===JSON.stringify(row)) continue;
+            entry.replaceChildren(...recordEntry(row));
+            if (entry.getAttribute('aria-pressed')==='true') readRecord(row.run,newDetail());
+          }
+          if (following && !latest.some(r=>r.run===following && needsCheck(r))) readRecord(following,newDetail());
+        } catch { /* try again while the page is open */ }
+        finally { watching=false; watch(); }
+      },4000);
+    }
   }
 
-  // Jobs that still run are read again every few seconds, only while they can be seen.
-  function watch(signal,list,sidebar) {
-    if (!list.some(general.isPending)) return;
-    poll=setTimeout(async()=>{
-      if (signal.aborted || !current()) return;
-      if (document.hidden) { watch(signal,list,sidebar); return; }
-      try {
-        const data=await query('list',{offset},signal), next=rows(data.items,limit).filter(r=>runId(r?.run));
-        for (const row of next) {
-          const entry=entries.get(row.run), old=list.find(r=>r.run===row.run);
-          if (!entry || !old || JSON.stringify(old)===JSON.stringify(row)) continue;
-          entry.replaceChildren(...recordEntry(row));
-          if (entry.getAttribute('aria-pressed')==='true') entry.click();
-        }
-        watch(signal,next,sidebar);
-      } catch { /* the next visit reads again */ }
-    },4000);
-  }
-
+  const needsCheck=row=>row.awaitingVerification || general.isPending(row);
   async function showRecord(pane,wanted,signal,row) {
-    pane.append(note(text('loading')));
+    if (!pane.childElementCount) pane.append(note(text('loading')));
     try {
       const {receipt:r}=await query('inspect',{run:wanted},signal);
       if (signal.aborted || !current()) return;
@@ -530,6 +559,7 @@ export function mountProject(frame,{run,history=false}={}) {
       if (positive(r.reduced)) pane.append(note(text('reduced')));
       if (r.profile==='asr') pane.append(note(text('asrLimit')));
       if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
+      return r;
     } catch (e) {
       if (!signal.aborted && current()) feedback(pane,e.detail || e);
     }

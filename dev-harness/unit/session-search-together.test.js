@@ -173,6 +173,23 @@ async function indexed(f) {
   assert.fail('not indexed');
 }
 
+test('title and message hits together finish a preview without losing partial matches', async t => {
+  const { f, put } = await tools(t);
+  const q = 'copper kettle';
+  for (let i = 0; i < 10; i++) await put('Hit' + i, [i < 6 ? q : 'plain'], i < 6 ? {} : { title: q });
+  await put('Hint', ['copper']);
+  await indexed(f);
+  const preview = query => f.ui(query, null, ({ hooks }) => hooks.search(query, 20, { preview: true }));
+  const one = await preview(q), full = await f.ui(q);
+  assert.equal(one.coverage.complete, true);
+  assert.equal(one.results.length, 10);
+  assert.ok(!one.lexicalPreview);
+  assert.deepEqual(plain(one.results), plain(full.results));
+  assert.deepEqual(plain(one.some), plain(full.some));
+  assert.deepEqual(Array.from(one.some, row => row.id), ['Hint']);
+  assert.equal((await preview('copper cellar')).lexicalPreview, true);
+});
+
 test('a question and its words: one reading, and the same answer as when every word is searched alone', async t => {
   const { f, entry, put, hooks, search } = await tools(t); let state = 41; const below = n => (state = state * 48271 % 2147483647) % n;
   for (let n = 0; n < 32; n++) await put('S' + String(n).padStart(2, '0'), Array.from({ length: 1 + below(5) }, () => Array.from({ length: 6 }, () => below(9) ? 'word' + below(50) : WORDS[below(WORDS.length)]).join(' ')), below(5) ? {} : { title: WORDS[below(WORDS.length)] + ' ' + n });
