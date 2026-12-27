@@ -1,0 +1,90 @@
+// Above the works: what is still being made, by name and with how far it is, and what did not work out, each in one line
+// with the reason. The server says both with the library (src/04jub). While something is being made this block asks again
+// every few seconds, and only itself changes: the work that is open stays as it is.
+import { el } from './util.js';
+import { t, tCount } from './i18n.js';
+import { count, rows, runId } from './hyperlink-core.js';
+import { button, opName } from './hyperlink-controls.js';
+import { stateLine } from './hyperlink-cards.js';
+import { workTitle } from './work-names.js';
+import { againDraft, canRepeat, causeText, whyDraft } from './work-causes.js';
+
+// In a narrow window one failure is told, the others wait in the records.
+const shownFailures=()=>window.matchMedia?.('(max-width: 710px)').matches?1:3;
+const nameOf=row=>workTitle(row.work) || opName(row);
+const sign=kind=>{ const s=el('span','hl-sign'); s.dataset.sign=kind; s.setAttribute('aria-hidden','true'); return s; };
+function howFar(row) {
+  if (row.kind==='waiting') return t('hl.making.waiting');
+  if (row.kind==='unasked') return t('hl.making.unasked');
+  if (row.queue || row.state==='cancelling') return stateLine(row);
+  return Number.isFinite(row.progress) && row.progress>0 && row.progress<=1?t('hl.making.working_of',{part:Math.round(row.progress*100)+'%'}):t('hl.making.working');
+}
+//   data      the answer of the library
+//   ctx       query, signal, current, draft, record(run), openRun(run), params (what the library was asked for),
+//             able() whether this thread could make something now, watch: false where the page itself looks again
+export function mountMaking(host,data,ctx) {
+  const {query,signal,current,draft}=ctx, box=el('section','hl-making');
+  let making=rows(data.making,16).filter(row=>runId(row?.run)), failed=rows(data.failed,8).filter(row=>runId(row?.run)), more=count(data.failedMore)?data.failedMore:0, ready=[];
+  if (!making.length && !failed.length) return null;
+  box.setAttribute('aria-label',t('hl.making.title'));
+  function lineOf(row,done) {
+    const line=el('div','hl-making-one'), name=nameOf(row);
+    line.dataset.run=row.run;
+    line.append(sign(done?'done':'run'),el('strong','',name));
+    const state=el('span','hl-sub',done?t('hl.making.ready'):howFar(row));
+    state.setAttribute('role','status');
+    const go=done?button(t('hl.making.look'),()=>ctx.openRun(row.run)):button(t('hl.making.record'),()=>ctx.record(row.run),'mini hl-word');
+    line.append(state,go);
+    return line;
+  }
+  function failure(row) {
+    const one=el('span','hl-failed-one'), name=nameOf(row), repeat=canRepeat(row) && ctx.able(), ask=button(t(repeat?'hl.making.again':'hl.making.why'),()=>draft((repeat?againDraft:whyDraft)(row,name)),'mini hl-word');
+    one.dataset.run=row.run;
+    ask.dataset.draft=repeat?'again':'why';
+    ask.setAttribute('aria-label',t(repeat?'hl.making.again_named':'hl.making.why_named',{name}));
+    one.append(el('strong','',name),' ',el('span','',causeText(row)));
+    if (repeat || ctx.able()) one.append(ask);
+    if (ctx.putAway) {
+      const away=button('×',async()=>{
+        away.disabled=true;
+        try { await query('select',{track:'library',run:row.run,putAway:true},signal); failed=failed.filter(f=>f!==row); if (current()) paint(); } catch { away.disabled=false; }
+      },'mini hl-word hl-seen');
+      away.setAttribute('aria-label',t('hl.making.seen',{name}));
+      away.title=away.getAttribute('aria-label');
+      one.append(away);
+    }
+    return one;
+  }
+  function paint() {
+    const focused=box.contains(document.activeElement)?document.activeElement.closest('[data-run]')?.dataset.run:'';
+    box.replaceChildren(...ready.map(row=>lineOf(row,true)),...making.map(row=>lineOf(row,false)));
+    if (failed.length) {
+      const line=el('div','hl-failed'), most=shownFailures(), left=more+Math.max(0,failed.length-most);
+      line.append(sign('fail'),el('span','hl-sub',tCount('hl.making.failed',failed.length+more)),...failed.slice(0,most).map(failure));
+      if (left) line.append(button(tCount('hl.making.failedMore',left),()=>ctx.record(''),'mini hl-word'));
+      box.append(line);
+    }
+    box.hidden=!box.childElementCount;
+    if (focused) box.querySelector(`[data-run="${focused}"] button`)?.focus({preventScroll:true});
+  }
+  paint();
+  host.append(box);
+  function again() {
+    if (!making.length || ctx.watch===false) return;
+    const timer=setTimeout(async()=>{
+      if (signal.aborted || !current()) return;
+      if (document.hidden) { again(); return; }
+      try {
+        const now=await query('library',{...ctx.params,limit:1},signal), next=rows(now.making,16).filter(row=>runId(row?.run)), broken=rows(now.failed,8).filter(row=>runId(row?.run));
+        const over=making.filter(row=>!next.some(n=>n.run===row.run) && !broken.some(f=>f.run===row.run));
+        const before=JSON.stringify([making,failed]);
+        ready=[...ready,...over]; making=next; failed=broken; more=count(now.failedMore)?now.failedMore:0;
+        if (over.length || before!==JSON.stringify([making,failed])) paint();
+      } catch { return; /* the next visit reads again */ }
+      again();
+    },4000);
+    signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  }
+  again();
+  return box;
+}

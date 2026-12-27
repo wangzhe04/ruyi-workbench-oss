@@ -134,6 +134,10 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     ok((await keep(item.ref, png(192, 144))).ok && !(await keep(item.ref, Buffer.from('<svg onload=alert(1)>'.repeat(9)))).ok && !(await keep(item.ref, png(4000, 3000))).ok && !(await keep(item.ref, png(192, 144, 60000))).ok && !(await keep('rlink:' + '9'.repeat(32) + ':0', png(192, 144))).ok, 'E1 a small PNG of a visible work is kept, anything else is not');
     const covers = await ask(mine, { action: 'covers', refs: [item.ref, bows[0].ref], face: 'dark' });
     ok(Object.keys(covers.covers).length === 1 && covers.covers[item.ref].face === 'light' && covers.covers[item.ref].image.startsWith('data:image/png;base64,'), 'E2 it is read again, for the other theme as well');
+    const cut = await round(mine, '再慢一点', 'cut', { work: { name: '挥手', change: '慢了', from: item.ref } });
+    ok((await byRun(cut.run)).work.from?.ref === item.ref && (await byRun(cut.run)).work.from.name === '招手，打招呼：欢迎！', 'E2b a work says what it was made from, by its name of now');
+    const turn = await ask(mine, { action: 'works', runs: [wave.run, card.run, going.run, '9'.repeat(32), 'x'], face: 'light' }), one = run => turn.works.find(w => w.run === run);
+    ok(turn.works.length === 3 && one(wave.run).work.name === '招手，打招呼：欢迎！' && one(wave.run).cover?.image && one(wave.run).main.ref === item.ref && one(card.run).cause.code === 'gpu_memory' && one(card.run).state === 'failed' && !JSON.stringify(turn).includes('digest'), 'E2c the card of a turn gets names, states, reasons and pictures in one answer');
     const total = (await library()).total;
     fs.rmSync(registration); app.invalidateToolboxCache();
     const without = await library(), table = (await ask(mine, { action: 'modules' })).modules.find(m => m.id === 'motion');

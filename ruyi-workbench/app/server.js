@@ -40989,7 +40989,7 @@ const HyperLinkTimeline=(()=>{
     const all=row.artifacts||[];
     return all.find(a=>module.onShelf(a) && a.sha256) || all.find(a=>a.sha256) || null;
   }
-  async function shelf(pick,names,lookup,args,ctx,{work}) {
+  async function shelf(pick,names,lookup,args,ctx,{work,labels}) {
     const wanted=args.action==='compare'?[args.ref,args.otherRef]:null, found=[];
     const words=typeof args.query==='string'?args.query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean):[];
     for (const name of names) {
@@ -41003,7 +41003,7 @@ const HyperLinkTimeline=(()=>{
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
-        found.push({...shelfRow(module,row,a),...(own?{work:own}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?HyperLinkFindings.about(row,a):{})});
+        found.push({...shelfRow(module,row,a),...(own?{work:own}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?{catalog:labels(row,a),...HyperLinkFindings.about(row,a)}:{})});
       }
     }
     if (wanted) {
@@ -42793,15 +42793,19 @@ const HyperLinkNames=(()=>{
   // ---- the works of one folder ----
   // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows. Only the page
   // has it: what somebody said in one thread is not for a model in another. Rows are [{row,a}], `a` is missing where a job
-  // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from}, or nothing for a work nobody named.
+  // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from: {ref, name, n}}, or nothing for a work
+  // that nobody named. Where it was made from is what the record proves, and otherwise what the call said.
   const keyOf=(row,a)=>a?a.ref:'job:'+row.run;
   async function called(works,labels,said) {
-    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map();
+    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map(), files=new Map();
     const made=({row})=>row.created||row.updated||0, place=({a})=>Number(/:(\d+)$/.exec(a?.ref||'')?.[1]||0);
     for (const work of [...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y))) {
+      if (work.a?.path) files.set([work.row.profile,work.a.path,work.a.sha256].join('|'),work.a.ref);
       const {row,a}=work, label=labels(row,a), told=words.get(row.run)||'', file=stem(a?.name);
       const name=label?.name || file || fromWords(told);
-      const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(label?.from?{from:label.from}:{}),...(told?{said:sentence(told,160)}:{})};
+      const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(told?{said:sentence(told,160)}:{})};
+      const source=row.sources?.[0], from=files.get([row.profile,source,row.sourceHashes?.[source]].join('|')) || label?.from;
+      if (from && from!==a?.ref) known.from={ref:from};
       if (!Object.keys(known).length) continue;
       // The second of the same name gets a number. Several people of one scene are one work.
       if (name && a) {
@@ -42812,6 +42816,7 @@ const HyperLinkNames=(()=>{
       }
       out.set(keyOf(row,a),known);
     }
+    for (const {from} of out.values()) if (from) { const {name,n}=out.get(from.ref)||{}; Object.assign(from,name?{name}:{},n?{n}:{}); }
     return (row,a)=>out.get(keyOf(row,a));
   }
   // Everything that can be found about a work in its name, with the words that the page shows for a kind (`titles`).
@@ -42868,13 +42873,14 @@ const HyperLinkShelf=(()=>{
   }
 
   // ---- small pictures ----
-  // <folder of the records>/covers/<sha256 of the file>-<light|dark>.png, as the page drew them. They can be drawn again at
-  // any time, except where the component is gone.
-  const faces=['light','dark'], heaviest=48*1024, mostPictures=4000, fileOf=(dir,sha,face)=>path.join(dir,'covers',sha+'-'+face+'.png');
+  // <folder of the records>/covers/<sha256 of the file>-<style>-<light|dark>.png, as the page drew them. `style` is a number
+  // that goes up when the page draws them in another way. They can be drawn again, except where the component is gone.
+  const faces=['light','dark'], heaviest=48*1024, mostPictures=4000, fileOf=(dir,sha,style,face)=>path.join(dir,'covers',sha+'-'+style+'-'+face+'.png');
+  const styleOf=value=>Number.isInteger(value) && value>0 && value<100?value:1;
   const small=data=>data.length>60 && data.length<=heaviest && data.readUInt32BE(0)===0x89504e47 && data.readUInt32BE(4)===0x0d0a1a0a &&
     data.toString('latin1',12,16)==='IHDR' && data.readUInt32BE(16)<=512 && data.readUInt32BE(20)<=512;
-  async function keep(dir,sha,face,text) {
-    const data=typeof text==='string' && text.length<=heaviest*1.4?Buffer.from(text,'base64'):Buffer.alloc(0), at=fileOf(dir,sha,face), folder=path.dirname(at);
+  async function keep(dir,sha,style,face,text) {
+    const data=typeof text==='string' && text.length<=heaviest*1.4?Buffer.from(text,'base64'):Buffer.alloc(0), at=fileOf(dir,sha,styleOf(style),face), folder=path.dirname(at);
     if (!faces.includes(face) || !small(data)) return false;
     await fsp.mkdir(folder,{mode:0o700}).catch(e=>{ if (e.code!=='EEXIST') throw e; });
     if (!(await fsp.lstat(folder)).isDirectory()) return false;
@@ -42886,13 +42892,15 @@ const HyperLinkShelf=(()=>{
     await atomicWriteJson(at,async function* () { yield data; },{stream:true,mode:0o600});
     return true;
   }
-  // The picture of this file, or the one for the other theme: each has a ground of its own and can be seen on both.
-  async function picture(dir,sha,face) {
-    for (const one of [face,...faces.filter(f=>f!==face)]) {
-      const at=fileOf(dir,sha,one), st=await fsp.lstat(at).catch(()=>null);
+  // The picture of this file, or the one for the other theme or in an older style: each has a ground of its own and can be
+  // seen on both.
+  async function picture(dir,sha,wanted,face) {
+    const both=[face,...faces.filter(f=>f!==face)];
+    for (const [style,one] of Array.from({length:styleOf(wanted)},(_,i)=>styleOf(wanted)-i).flatMap(style=>both.map(one=>[style,one]))) {
+      const at=fileOf(dir,sha,style,one), st=await fsp.lstat(at).catch(()=>null);
       if (!st?.isFile() || st.nlink!==1 || st.size>heaviest) continue;
       const data=await fsp.readFile(at).catch(()=>null);
-      if (data && small(data)) return {face:one,image:'data:image/png;base64,'+data.toString('base64')};
+      if (data && small(data)) return {face:one,style,image:'data:image/png;base64,'+data.toString('base64')};
     }
     return null;
   }
@@ -47507,12 +47515,25 @@ Object.assign(RuyiHyperLink, (() => {
       }
       return null;
     }
-    const face=HyperLinkShelf.faces.includes(args.face)?args.face:'light', refs=args.action==='cover'?[args.ref]:Array.isArray(args.refs)?args.refs.slice(0,24):[], covers={};
+    const face=HyperLinkShelf.faces.includes(args.face)?args.face:'light';
+    // The works of one turn, for its card: what they are called now, how they stand and their picture.
+    if (args.action==='works') {
+      const book=await bookOf({dir,ctx,scan,catalog:()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:open.read,trackChains,of}),visible,of})(), works=[];
+      for (const run of Array.isArray(args.runs)?args.runs.slice(0,12):[]) {
+        const row=typeof run==='string' && idPattern.test(run) && await lookup(run), main=row && delivered(row)?row.artifacts.find(a=>of(row.profile).isMain(a) && a.sha256):undefined;
+        if (!row) continue;
+        const cover=main && await HyperLinkShelf.picture(dir,main.sha256,args.style,face), work=book.work(row,main), {limited}=open.get(row.profile);
+        works.push({run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:HyperLinkThreads.pending.includes(row.state)?'running':row.state,progress:row.progress,cause:row.cause,reason:row.reason,quality_gate:row.quality_gate,...(limited?{limited}:{}),
+          ...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
+      }
+      return {ok:true,schema,works,total:works.length};
+    }
+    const refs=args.action==='cover'?[args.ref]:Array.isArray(args.refs)?args.refs.slice(0,24):[], covers={};
     for (const ref of refs) {
       const found=await resolveRef(lookup,ref);
       if (!found) continue;
-      if (args.action==='cover') return await HyperLinkShelf.keep(dir,found.a.sha256,face,args.image)?{ok:true,schema,ref}:problem('range','This is no small picture.');
-      const picture=await HyperLinkShelf.picture(dir,found.a.sha256,face);
+      if (args.action==='cover') return await HyperLinkShelf.keep(dir,found.a.sha256,args.style,face,args.image)?{ok:true,schema,ref}:problem('range','This is no small picture.');
+      const picture=await HyperLinkShelf.picture(dir,found.a.sha256,args.style,face);
       if (picture) covers[ref]=picture;
     }
     return args.action==='cover'?problem('not_found','No visible work with this reference.'):{ok:true,schema,covers};
@@ -109580,9 +109601,9 @@ function parseArgs(argv) {
 // `call`), and nothing in this file is on that path.
 const HyperLinkPage = (() => {
   // Actions that only read what was made. Everything else goes on answering as the thread itself: without the component.
-  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules','covers','cover']);
+  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules','covers','cover','works']);
   // In an earlier folder: what shows one work. A timeline, a choice or a plan there belongs to the threads that work there.
-  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file','covers']);
+  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file','covers','works']);
   // A name, and that a failure was seen: labels of the person. What the thread itself may do does not matter for them.
   const labels = body => body.action === 'select' && body.track === 'library' && body.catalog === undefined && (body.work !== undefined || body.putAway === true);
   const homePattern = /^[a-f0-9]{16}$/, runPattern = /^[a-f0-9]{32}$/, maxHomes = 8, patienceMs = 1500;
@@ -109634,7 +109655,7 @@ const HyperLinkPage = (() => {
   // The earlier folder this request is about: the one it names, or the one that has the record it names. A record in the current
   // folder always wins, in whatever state it is: a damaged one must not be answered with an older copy.
   async function chosen(body, session, config, currentReal) {
-    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef)].filter(run => runPattern.test(run)))], runs = ownRuns(session);
+    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef), ...(Array.isArray(body.runs) ? body.runs.slice(0,12) : [])].filter(run => runPattern.test(run)))], runs = ownRuns(session);
     if (body.home === undefined) {
       if (!named.length || !named.every(run => runs.has(run))) return {};
       const here = {ledger: RuyiHyperLink.ledger(currentReal).dir};
@@ -109744,7 +109765,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
   if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release','cover','covers'].includes(body.action))
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release','cover','covers','works'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
   const viewer=!media && (HyperLinkPage.looking.has(body.action) || HyperLinkPage.labels(body)), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
@@ -109760,7 +109781,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
       return !res.destroyed && now?.stamp===stamp && before.real===now.real && before.at?.id===now.at?.id && (!select||now.editAllowed);
     };
     const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await (['cover','covers'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
+      await (['cover','covers','works'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
     if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config);
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {

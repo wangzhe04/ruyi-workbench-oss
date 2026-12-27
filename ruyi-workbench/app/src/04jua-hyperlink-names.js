@@ -56,15 +56,19 @@ const HyperLinkNames=(()=>{
   // ---- the works of one folder ----
   // labels(row,a) gives the label of a work. `said` (13bq) looks up the words of the person for these rows. Only the page
   // has it: what somebody said in one thread is not for a model in another. Rows are [{row,a}], `a` is missing where a job
-  // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from}, or nothing for a work nobody named.
+  // has no file yet. Returns a function (row,a) -> {name, by, n, change, said, from: {ref, name, n}}, or nothing for a work
+  // that nobody named. Where it was made from is what the record proves, and otherwise what the call said.
   const keyOf=(row,a)=>a?a.ref:'job:'+row.run;
   async function called(works,labels,said) {
-    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map();
+    const words=said?await said(works.map(({row})=>row)):new Map(), out=new Map(), seen=new Map(), files=new Map();
     const made=({row})=>row.created||row.updated||0, place=({a})=>Number(/:(\d+)$/.exec(a?.ref||'')?.[1]||0);
     for (const work of [...works].sort((x,y)=>made(x)-made(y) || x.row.run.localeCompare(y.row.run) || place(x)-place(y))) {
+      if (work.a?.path) files.set([work.row.profile,work.a.path,work.a.sha256].join('|'),work.a.ref);
       const {row,a}=work, label=labels(row,a), told=words.get(row.run)||'', file=stem(a?.name);
       const name=label?.name || file || fromWords(told);
-      const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(label?.from?{from:label.from}:{}),...(told?{said:sentence(told,160)}:{})};
+      const known={...(name?{name,by:label?.name?label.by:file?'file':'said'}:{}),...(label?.change?{change:label.change}:{}),...(told?{said:sentence(told,160)}:{})};
+      const source=row.sources?.[0], from=files.get([row.profile,source,row.sourceHashes?.[source]].join('|')) || label?.from;
+      if (from && from!==a?.ref) known.from={ref:from};
       if (!Object.keys(known).length) continue;
       // The second of the same name gets a number. Several people of one scene are one work.
       if (name && a) {
@@ -75,6 +79,7 @@ const HyperLinkNames=(()=>{
       }
       out.set(keyOf(row,a),known);
     }
+    for (const {from} of out.values()) if (from) { const {name,n}=out.get(from.ref)||{}; Object.assign(from,name?{name}:{},n?{n}:{}); }
     return (row,a)=>out.get(keyOf(row,a));
   }
   // Everything that can be found about a work in its name, with the words that the page shows for a kind (`titles`).

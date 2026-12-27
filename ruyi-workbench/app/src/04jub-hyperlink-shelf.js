@@ -39,13 +39,14 @@ const HyperLinkShelf=(()=>{
   }
 
   // ---- small pictures ----
-  // <folder of the records>/covers/<sha256 of the file>-<light|dark>.png, as the page drew them. They can be drawn again at
-  // any time, except where the component is gone.
-  const faces=['light','dark'], heaviest=48*1024, mostPictures=4000, fileOf=(dir,sha,face)=>path.join(dir,'covers',sha+'-'+face+'.png');
+  // <folder of the records>/covers/<sha256 of the file>-<style>-<light|dark>.png, as the page drew them. `style` is a number
+  // that goes up when the page draws them in another way. They can be drawn again, except where the component is gone.
+  const faces=['light','dark'], heaviest=48*1024, mostPictures=4000, fileOf=(dir,sha,style,face)=>path.join(dir,'covers',sha+'-'+style+'-'+face+'.png');
+  const styleOf=value=>Number.isInteger(value) && value>0 && value<100?value:1;
   const small=data=>data.length>60 && data.length<=heaviest && data.readUInt32BE(0)===0x89504e47 && data.readUInt32BE(4)===0x0d0a1a0a &&
     data.toString('latin1',12,16)==='IHDR' && data.readUInt32BE(16)<=512 && data.readUInt32BE(20)<=512;
-  async function keep(dir,sha,face,text) {
-    const data=typeof text==='string' && text.length<=heaviest*1.4?Buffer.from(text,'base64'):Buffer.alloc(0), at=fileOf(dir,sha,face), folder=path.dirname(at);
+  async function keep(dir,sha,style,face,text) {
+    const data=typeof text==='string' && text.length<=heaviest*1.4?Buffer.from(text,'base64'):Buffer.alloc(0), at=fileOf(dir,sha,styleOf(style),face), folder=path.dirname(at);
     if (!faces.includes(face) || !small(data)) return false;
     await fsp.mkdir(folder,{mode:0o700}).catch(e=>{ if (e.code!=='EEXIST') throw e; });
     if (!(await fsp.lstat(folder)).isDirectory()) return false;
@@ -57,13 +58,15 @@ const HyperLinkShelf=(()=>{
     await atomicWriteJson(at,async function* () { yield data; },{stream:true,mode:0o600});
     return true;
   }
-  // The picture of this file, or the one for the other theme: each has a ground of its own and can be seen on both.
-  async function picture(dir,sha,face) {
-    for (const one of [face,...faces.filter(f=>f!==face)]) {
-      const at=fileOf(dir,sha,one), st=await fsp.lstat(at).catch(()=>null);
+  // The picture of this file, or the one for the other theme or in an older style: each has a ground of its own and can be
+  // seen on both.
+  async function picture(dir,sha,wanted,face) {
+    const both=[face,...faces.filter(f=>f!==face)];
+    for (const [style,one] of Array.from({length:styleOf(wanted)},(_,i)=>styleOf(wanted)-i).flatMap(style=>both.map(one=>[style,one]))) {
+      const at=fileOf(dir,sha,style,one), st=await fsp.lstat(at).catch(()=>null);
       if (!st?.isFile() || st.nlink!==1 || st.size>heaviest) continue;
       const data=await fsp.readFile(at).catch(()=>null);
-      if (data && small(data)) return {face:one,image:'data:image/png;base64,'+data.toString('base64')};
+      if (data && small(data)) return {face:one,style,image:'data:image/png;base64,'+data.toString('base64')};
     }
     return null;
   }

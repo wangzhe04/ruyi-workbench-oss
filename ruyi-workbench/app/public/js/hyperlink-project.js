@@ -6,9 +6,12 @@ import { t, tCount } from './i18n.js';
 import { state } from './state.js';
 import { icon } from './icons.js';
 import { count, positive, runId, refRun, rows } from './hyperlink-core.js';
-import { text, note, heading, button, opName, date, feedback, badge, statusText } from './hyperlink-controls.js';
+import { text, note, heading, button, opName, date, feedback, badge, statusText, kindTitles } from './hyperlink-controls.js';
 import * as general from './hyperlink-cards.js';
 import { createHome } from './hyperlink-home.js';
+import { mountMaking } from './hyperlink-making.js';
+import { fillPictures } from './hyperlink-pictures.js';
+import { workTitle } from './work-names.js';
 
 // Module panels that ship with the workbench. A declared module has none and gets the general cards.
 const rich={motion:()=>import('./hyperlink-motion.js')};
@@ -33,6 +36,14 @@ function moduleList(section,offered) {
     list.append(line);
   }
   if (list.childElementCount) section.append(heading(text('module.title')),list);
+}
+
+function wordsOf(row,panel) {
+  const words=el('span','hl-words');
+  words.append(...panel.entry(row));
+  panel.labels(words,row);
+  words.title=[row.work?.said?text('name.said',{said:general.plain(row.work.said,160)}):'',date(row.updated)].filter(Boolean).join('\n');
+  return words;
 }
 
 // A job can hold more files than one page: the page that `ref` is on, otherwise the first one.
@@ -87,7 +98,7 @@ export function mountProject(frame,{run,history=false}={}) {
   window.addEventListener('i18n:change',event=>{ if (event.detail?.changed) close(); },{signal:lifetime.signal});
   async function query(action,params,signal) {
     if (!current() || signal.aborted) throw new DOMException('','AbortError');
-    const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...(action==='modules'?{}:home.params()),...params,action,sessionId})});
+    const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...(action==='modules'?{}:home.params()),...params,...(action==='library' && params.query?{titles:kindTitles()}:{}),action,sessionId})});
     if (!current() || signal.aborted) throw new DOMException('','AbortError');
     if (data?.ok!==true) throw Object.assign(new Error(),{detail:data});
     if (action==='inspect') recorded=data.receipt?.profile || '';
@@ -111,9 +122,11 @@ export function mountProject(frame,{run,history=false}={}) {
   let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
     sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{},
-    say:value=>{ message.textContent=value; }, entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
+    say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:row=>({renames:!home.elsewhere(),say:shell.say,changed:()=>repaint(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
+  // One entry of the list after its work got another name.
+  let repaint=()=>{};
   function showTab(key,planId='') {
     view=key; offset=0; filterRun=''; focusRun=''; activeRef=''; linked=''; linkedSha=''; linkedRange=null; focusPlan=planId;
     return refresh();
@@ -306,11 +319,11 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   function recordEntry(row) {
-    const line=el('span','hl-line'), caption=el('strong','',opName(row)), scoped=row.scope==='masters', pending=general.isPending(row);
+    const called=workTitle(row.work), line=el('span','hl-line'), caption=el('strong','',called || opName(row)), scoped=row.scope==='masters', pending=general.isPending(row);
     const parts=[line], m=offered.get(row.profile);
     line.append(caption,badge(pending?general.stateLine(row):scoped && row.state==='done'?text('masterReceipt'):statusText(row.state),
       pending?'live':scoped || ['invalid','failed'].includes(row.state)?'warn':''));
-    parts.push(el('span','hl-sub',[m && row.profile!=='motion'?general.moduleName(m):'',date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
+    parts.push(el('span','hl-sub',[called?opName(row):'',m && row.profile!=='motion'?general.moduleName(m):'',date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
     if (row.quality_gate==='fail') parts.push(badge(text('qualityFail'),'warn'));
     if (row.awaitingVerification) parts.push(badge(text('needsVerification'),'warn'));
     return parts;
@@ -363,9 +376,11 @@ export function mountProject(frame,{run,history=false}={}) {
     message.textContent=text('cached')+(positive(data.unreadable)?' · '+text('unreadable',{n:data.unreadable}):'');
     const list=rows(data.items,limit).filter(row=>library?panel.valid(row):runId(row?.run));
     resultCount?.(total);
+    const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
+    if (library && !Object.keys(filters).length) mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,params:asked,putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:list.length>0});
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
-      if (library && unfinishedOf(data)?.running+unfinishedOf(data)?.waiting) awaitWorks(signal,{...(motion?{}:{profile:id}),limit:1,...(filterRun?{run:filterRun}:{})},data.unfinished);
+      if (library && unfinishedOf(data)?.running+unfinishedOf(data)?.waiting) awaitWorks(signal,{...asked,limit:1},data.unfinished);
       return;
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
@@ -374,6 +389,11 @@ export function mountProject(frame,{run,history=false}={}) {
     section.append(split);
     if (total>limit) rail.append(pager(total,limit));
     entries=new Map();
+    repaint=row=>{
+      const entry=entries.get(row.ref), words=wordsOf(row,panel), role=words.querySelector('.hl-role');
+      if (role) role.textContent=entry?.dataset.role || '';
+      entry?.querySelector('.hl-words')?.replaceWith(words);
+    };
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
       for (const [k,b] of entries) {
@@ -406,13 +426,11 @@ export function mountProject(frame,{run,history=false}={}) {
       const key=library?row.ref:row.run, entry=button('',()=>selectItem(row,key),'hl-entry');
       if (library && positive(row.candidate)) entry.dataset.candidate=String(row.candidate);
       if (library) {
-        const words=el('span','hl-words'), thumb=el('span','hl-thumb');
+        const thumb=el('span','hl-thumb');
         thumb.dataset.kind=panel.kindOf?.(row) || 'motion';
         thumb.setAttribute('aria-hidden','true');
-        words.append(...panel.entry(row));
-        panel.labels(words,row);
         entry.classList.add('hl-pictured');
-        entry.append(thumb,words);
+        entry.append(thumb,wordsOf(row,panel));
       } else entry.append(...recordEntry(row));
       entries.set(key,entry);
       sidebar.append(entry);
@@ -433,28 +451,7 @@ export function mountProject(frame,{run,history=false}={}) {
     const close=root.querySelector('.modal-head button');
     if (document.activeElement===close) sidebar.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     if (!library) watch(signal,list,sidebar);
-    else pictures(panel,list,signal);
-  }
-
-  // Small pictures come in one after the other, after the opened result had its turn.
-  async function pictures(panel,list,signal) {
-    if (!panel.picture) return;
-    if (panel.rest) lifetime.signal.addEventListener('abort',()=>panel.rest(),{once:true});
-    await new Promise(resolve=>setTimeout(resolve,900));
-    for (const row of list) {
-      if (signal.aborted || !current()) return;
-      const thumb=entries.get(row.ref)?.querySelector('.hl-thumb');
-      try {
-        const url=await panel.picture(row,sessionId,signal);
-        if (signal.aborted || !url || !thumb?.isConnected) continue;
-        const image=el('img');
-        image.alt='';
-        image.src=url;
-        thumb.replaceChildren(image);
-        thumb.classList.add('hl-drawn');
-      } catch { /* the entry keeps its sign */ }
-      await new Promise(resolve=>setTimeout(resolve,30));
-    }
+    else fillPictures(list,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
   }
 
   // An empty shelf that waits for works looks again every few seconds, and shows them as soon as there is one.
@@ -496,7 +493,7 @@ export function mountProject(frame,{run,history=false}={}) {
       if (!r || r.run!==wanted) throw Error('stale');
       const id=r.profile || 'motion', panel=await panelOf(id), head=el('div','hl-head'), scoped=r.scope==='masters', pending=general.isPending(r);
       if (signal.aborted || !current()) return;
-      head.append(heading(opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
+      head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
         pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
       pane.replaceChildren(head,note([date(r.updated),r.run].filter(Boolean).join(' · ')));
       const special=Object.hasOwn(rich,id), module=shell.moduleOf(id);

@@ -7,9 +7,9 @@
 // `call`), and nothing in this file is on that path.
 const HyperLinkPage = (() => {
   // Actions that only read what was made. Everything else goes on answering as the thread itself: without the component.
-  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules','covers','cover']);
+  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules','covers','cover','works']);
   // In an earlier folder: what shows one work. A timeline, a choice or a plan there belongs to the threads that work there.
-  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file','covers']);
+  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file','covers','works']);
   // A name, and that a failure was seen: labels of the person. What the thread itself may do does not matter for them.
   const labels = body => body.action === 'select' && body.track === 'library' && body.catalog === undefined && (body.work !== undefined || body.putAway === true);
   const homePattern = /^[a-f0-9]{16}$/, runPattern = /^[a-f0-9]{32}$/, maxHomes = 8, patienceMs = 1500;
@@ -61,7 +61,7 @@ const HyperLinkPage = (() => {
   // The earlier folder this request is about: the one it names, or the one that has the record it names. A record in the current
   // folder always wins, in whatever state it is: a damaged one must not be answered with an older copy.
   async function chosen(body, session, config, currentReal) {
-    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef)].filter(run => runPattern.test(run)))], runs = ownRuns(session);
+    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef), ...(Array.isArray(body.runs) ? body.runs.slice(0,12) : [])].filter(run => runPattern.test(run)))], runs = ownRuns(session);
     if (body.home === undefined) {
       if (!named.length || !named.every(run => runs.has(run))) return {};
       const here = {ledger: RuyiHyperLink.ledger(currentReal).dir};
@@ -171,7 +171,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
   if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release','cover','covers'].includes(body.action))
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release','cover','covers','works'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
   const viewer=!media && (HyperLinkPage.looking.has(body.action) || HyperLinkPage.labels(body)), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
@@ -187,7 +187,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
       return !res.destroyed && now?.stamp===stamp && before.real===now.real && before.at?.id===now.at?.id && (!select||now.editAllowed);
     };
     const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await (['cover','covers'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
+      await (['cover','covers','works'].includes(body.action)?RuyiHyperLink.forPage(body,ctx,config):RuyiHyperLink.inspect(body,ctx,config,select));
     if (viewer && result.ok && ['list','inspect'].includes(body.action)) await RuyiHyperLink.forPage({records:body.action==='list'?result.items:[result.receipt]},ctx,config);
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {

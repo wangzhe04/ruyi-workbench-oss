@@ -1341,12 +1341,25 @@ Object.assign(RuyiHyperLink, (() => {
       }
       return null;
     }
-    const face=HyperLinkShelf.faces.includes(args.face)?args.face:'light', refs=args.action==='cover'?[args.ref]:Array.isArray(args.refs)?args.refs.slice(0,24):[], covers={};
+    const face=HyperLinkShelf.faces.includes(args.face)?args.face:'light';
+    // The works of one turn, for its card: what they are called now, how they stand and their picture.
+    if (args.action==='works') {
+      const book=await bookOf({dir,ctx,scan,catalog:()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:open.read,trackChains,of}),visible,of})(), works=[];
+      for (const run of Array.isArray(args.runs)?args.runs.slice(0,12):[]) {
+        const row=typeof run==='string' && idPattern.test(run) && await lookup(run), main=row && delivered(row)?row.artifacts.find(a=>of(row.profile).isMain(a) && a.sha256):undefined;
+        if (!row) continue;
+        const cover=main && await HyperLinkShelf.picture(dir,main.sha256,args.style,face), work=book.work(row,main), {limited}=open.get(row.profile);
+        works.push({run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:HyperLinkThreads.pending.includes(row.state)?'running':row.state,progress:row.progress,cause:row.cause,reason:row.reason,quality_gate:row.quality_gate,...(limited?{limited}:{}),
+          ...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
+      }
+      return {ok:true,schema,works,total:works.length};
+    }
+    const refs=args.action==='cover'?[args.ref]:Array.isArray(args.refs)?args.refs.slice(0,24):[], covers={};
     for (const ref of refs) {
       const found=await resolveRef(lookup,ref);
       if (!found) continue;
-      if (args.action==='cover') return await HyperLinkShelf.keep(dir,found.a.sha256,face,args.image)?{ok:true,schema,ref}:problem('range','This is no small picture.');
-      const picture=await HyperLinkShelf.picture(dir,found.a.sha256,face);
+      if (args.action==='cover') return await HyperLinkShelf.keep(dir,found.a.sha256,args.style,face,args.image)?{ok:true,schema,ref}:problem('range','This is no small picture.');
+      const picture=await HyperLinkShelf.picture(dir,found.a.sha256,args.style,face);
       if (picture) covers[ref]=picture;
     }
     return args.action==='cover'?problem('not_found','No visible work with this reference.'):{ok:true,schema,covers};

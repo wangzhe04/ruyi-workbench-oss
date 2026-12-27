@@ -10,12 +10,16 @@ import { timingSource, revertedTime } from './hyperlink-timing-model.js';
 import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
 import { auditionDetails, constraintWarnings, olderFindings, evidenceShortcut, unmeasuredDraft } from './hyperlink-body.js';
 import { conclusions, mountFindings, flagged, whose, summary as concluded } from './hyperlink-findings.js';
+import { saying } from './hyperlink-sayings.js';
 import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
 import { text, note, heading, button, opName, statusText, date, feedback, badge, group } from './hyperlink-controls.js';
 import { metricList, clipTitle, clipKind, partialStatus } from './hyperlink-evidence.js';
 import { mountLook, stageMarks, takePicture, restPictures } from './hyperlink-look.js';
+import { aboutLine, nameLine } from './hyperlink-rename.js';
+import { workNote } from './work-names.js';
+import { coverOf, readCovers } from './work-covers.js';
 
 const stale=()=>Object.assign(new Error('stale'),{detail:{code:'rlink.stale'}});
 
@@ -31,8 +35,10 @@ function receiptNote(item) {
 function entry(row) {
   const line=el('span','hl-line'), caption=el('strong','',clipTitle(row)), parts=[line];
   caption.prepend(el('span','hl-role'));
-  line.append(caption,el('span','hl-id',row.run.slice(0,6)));
-  parts.push(el('span','hl-sub',[(row.frames/row.fps).toFixed(1)+' s',date(row.updated)].filter(Boolean).join(' · ')));
+  // Two lines for each: the name with its length, and what is different about it, or when it was made.
+  const said=workNote(row.work,words=>text('name.said',{said:words}));
+  line.append(caption,el('span','hl-id',(row.frames/row.fps).toFixed(1)+' s'));
+  parts.push(el('span','hl-sub'+(said?' hl-said':''),said || [date(row.updated),row.work?.name?'':row.run.slice(0,6)].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(partialStatus(row),'warn'));
   if (row.fit?.passed===false && !unmeasuredDraft(row)) parts.push(badge(text('fitFailed'),'warn'));
   if (row.scope==='masters') parts.push(badge(text('masterReceipt'),'warn'));
@@ -85,12 +91,13 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   const same=()=>!signal.aborted && current() && shell.take?.ref===item.ref && shell.take.sha256===item.sha256;
   const head=el('div','hl-head'), summary=el('div'), pinned=shell.pinned;
   const role=pinned?(pinned.ref===item.ref?'A':'B')+' · ':'';
-  summary.append(heading(role+clipTitle(item)),note(text('frames',{n:item.frames})+' · '+(item.frames/item.fps).toFixed(2)+' s'));
+  const about=aboutLine(item,ref=>choose(ref));
+  summary.append(nameLine(item,clipTitle,{...ctx,...shell.renaming(item)},role),...(about?[about]:[]),note(text('frames',{n:item.frames})+' · '+(item.frames/item.fps).toFixed(2)+' s'));
   if (pinned && pinned.ref!==item.ref) summary.append(note('A · '+pinned.label));
   const actions=el('div','hl-tools hl-pinning'), error=el('div','hl-error');
   const pin=button(text(pinned?'unpin':'pin'),()=>{
     if (signal.aborted) return;
-    shell.pinned=pinned?null:{ref:item.ref,sha256:item.sha256,source:referenceSource(item),label:clipTitle(item)+' · '+item.run.slice(0,6)};
+    shell.pinned=pinned?null:{ref:item.ref,sha256:item.sha256,source:referenceSource(item),label:clipTitle(item)+(item.work?.name?'':' · '+item.run.slice(0,6))};
     choose(item.ref);
     pane.querySelector('.hl-pinning button:last-child')?.focus({preventScroll:true});
   });
@@ -135,6 +142,8 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
 
   // ---- see it: the 3D view first, the rendered film one click away
   const media=el('section','hl-media');
+  // Without the engine nothing can be opened. The small picture is what is left to look at.
+  if (shell.away()) { pin.hidden=true; showLeft(pane,item,shell,signal); return; }
   let intervals=null, movie=null, playback=null, playhead=null;
   const look=mountLook(pane,[{item,label:clipTitle(item)}],{...ctx,marks:stageMarks(item),film:media,hasFilm:matchingPreviews(item).length>0,tabs:how,
     onRange:bounds=>intervals?.setRange(bounds),seekFilm:frame=>seekFilm(frame)});
@@ -229,7 +238,7 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
   // With a list of conclusions the measurements behind them are one closed box.
   let numbers=pane;
   if (list) {
-    mountFindings(pane,list,{draft,ref:item.ref,named:f=>f.args?.take===item.candidate?'':whose()(f),jump:(first,last)=>{ if (last<item.frames) intervals.select(first,last+1); }});
+    mountFindings(pane,list,{draft,ref:item.ref,say:f=>saying(f,item.fps),named:f=>f.args?.take===item.candidate?'':whose()(f),jump:(first,last)=>{ if (last<item.frames) intervals.select(first,last+1); }});
     const {wrap,panel}=group('findings.numbers');
     pane.append(wrap);
     numbers=panel;
@@ -251,6 +260,19 @@ function showTake(pane,item,shell,{signal,editAllowed,choose,range}) {
       range.start<range.end && range.end<=item.frames) intervals.select(range.start,range.end);
 }
 
+function showLeft(pane,item,shell,signal) {
+  const picture=el('div'), records=el('div','hl-tools'), {wrap,panel}=group('findings.numbers');
+  records.append(button(text('inspectTask'),()=>shell.record(item.run)));
+  panel.append(metricList(item),origin(item));
+  pane.append(picture,note(text('away.picture')),wrap,records);
+  void readCovers([item],shell.query,signal).then(()=>{
+    const cover=!signal.aborted && coverOf(item)?.image, image=cover && el('img','hl-left-cover');
+    if (!image) return;
+    image.src=cover;
+    image.alt=clipTitle(item);
+    picture.append(image);
+  });
+}
 function showRecord(pane,r,shell) {
   const {draft,openClip}=shell;
   if (r.quality_gate==='fail') pane.append(badge(text('qualityFail'),'warn'));
@@ -275,7 +297,7 @@ function showRecord(pane,r,shell) {
   }
   if (r.delivery==='ue_package_only') pane.append(note(t('hyperlink.package')));
   for (const warning of constraintWarnings(r,!!list)) pane.append(badge(warning,'warn'));
-  if (list) mountFindings(pane,list,{named:whose(r)});
+  if (list) mountFindings(pane,list,{named:whose(r),say:f=>saying(f)});
   const batch=promptBatch(r);
   if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));
   if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));

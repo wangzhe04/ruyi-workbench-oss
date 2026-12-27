@@ -163,7 +163,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.5 「做成循环」的三个格子（48eb0e541，views/hyperlink.css）当时没有重钉，合并时留下的是只含上一条的那个值（4b23da56…）。
 // 将该层替回 0bac8a1ba^2 复现前值 4b23da56…（css-now.js 0bac8a1ba^2 已证）。
 // 3.5 窄窗口里动作的小图（前值 1501a2f5…）：views/hyperlink.css 的那一格由 44×40 改成 48×36，和小图同一个形状，两边不再被切掉。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
-const LEGACY_STYLES_SHA256 = '4dd0dcb28c887eeb99ba2ec94910f8bd344c7817d29ec7e9947d1eb91d237a77';
+// 3.5 作品页里在做的、没做成的、名字，和对话里那张卡的小图（前值 4dd0dcb2…）：views/hyperlink.css。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+const LEGACY_STYLES_SHA256 = '737a9b3f19393501ff923f5f3e3d896c4894b4aac0200ec5f135348b47a67ff5';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

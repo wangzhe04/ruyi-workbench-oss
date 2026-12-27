@@ -242,7 +242,7 @@ const HyperLinkTimeline=(()=>{
     const all=row.artifacts||[];
     return all.find(a=>module.onShelf(a) && a.sha256) || all.find(a=>a.sha256) || null;
   }
-  async function shelf(pick,names,lookup,args,ctx,{work}) {
+  async function shelf(pick,names,lookup,args,ctx,{work,labels}) {
     const wanted=args.action==='compare'?[args.ref,args.otherRef]:null, found=[];
     const words=typeof args.query==='string'?args.query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean):[];
     for (const name of names) {
@@ -256,7 +256,7 @@ const HyperLinkTimeline=(()=>{
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.
-        found.push({...shelfRow(module,row,a),...(own?{work:own}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?HyperLinkFindings.about(row,a):{})});
+        found.push({...shelfRow(module,row,a),...(own?{work:own}:{}),...(wanted && row.timeline?{timeline:row.timeline}:{}),...(ctx.recheckProject?{catalog:labels(row,a),...HyperLinkFindings.about(row,a)}:{})});
       }
     }
     if (wanted) {
