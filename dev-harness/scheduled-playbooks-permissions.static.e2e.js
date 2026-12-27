@@ -38,7 +38,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
   const context = vm.createContext({ console: { log() {} }, AbortController, schedulerRuntime: { tasks: [live] },
     readConfig: async () => ({ ...config }), schedulerLoad: async () => { if (storageFailure) throw storageFailure; },
     runSessionTurn: async body => { captured = body; return { captureOnly: true }; },
-    sessionId: 'sess_control', session: { id: 'sess_control', cwd: 'C:/synthetic-unused' }, runId: 'run_control', schedMode: 'late', schedTask: live, route: null, within: mode => mode,   // 没有管家挑的线程,档位原样
+    sessionId: 'sess_control', session: { id: 'sess_control', cwd: 'C:/synthetic-unused' }, runId: 'run_control', schedMode: 'late', schedTask: live, route: null, before: null, again: null, pinned: '', within: mode => mode,   // 没有管家挑的线程,也没有等着再来的那一次,档位原样
     onEvent: () => { eventCount++; },
     activeChildren: new Map(), stopSession: () => { throw Error('no actual engine capability'); },
     executionAbort: new AbortController(), settleResolve: null, driverRunId: 'driver_control', turnStopped: false,
