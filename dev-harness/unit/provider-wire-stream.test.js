@@ -665,6 +665,77 @@ test('Responses adopts a late call ID for the same item only once', () => withFe
   }
 }));
 
+const readItem = { ...fnItem(1, '{"path":"source.txt"}'), name: 'file_read' };
+const writeItem = { ...fnItem(2, '{"path":"a.bak.txt","content":"Do not delete"}'), name: 'file_write' };
+const openCall = item => ({ type: 'response.output_item.added', item: { ...item, arguments: '' } });
+const argsDone = item => ({ type: 'response.function_call_arguments.done', item_id: item.id, call_id: item.call_id, arguments: item.arguments });
+
+test('Responses binds a late item ID to the call before appending more arguments', () => withFetch(async () => {
+  const start = { ...openCall({ ...writeItem, id: undefined }), output_index: 0 };
+  const pieces = ['{"path":"a.bak.txt","content":"Do ', 'not ', 'delete"}'].map((part, i) =>
+    ({ ...fnDelta(2, part), call_id: writeItem.call_id, output_index: 0, item_id: i === 1 ? writeItem.id : undefined }));
+  const done = { ...argsDone(writeItem), output_index: 0 };
+  for (const tail of [[...pieces, done], [pieces[0], pieces[1], fnDelta(2, 'delete"}')]]) {
+    const { result } = await responseStream(start, ...tail, completed());
+    assert.equal(result.toolCalls[0].rawArgs, writeItem.arguments);
+  }
+}));
+
+test('Responses keeps the selected runs and zero timeout when the item ID arrives at arguments.done', () => withFetch(async () => {
+  const poll = { ...writeItem, name: 'wait_agents', arguments: '{"runIds":["A"],"timeoutMs":0}' };
+  const { result } = await responseStream(openCall({ ...poll, id: undefined }), argsDone(poll), completed());
+  assert.equal(result.toolCalls[0].rawArgs, poll.arguments);
+}));
+
+test('Responses refuses unresolved item ID conflicts on the same call', () => withFetch(async () => {
+  const conflict = { ...argsDone(writeItem), item_id: 'other' };
+  const { result } = await responseStream(openCall(writeItem), conflict, completed());
+  assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  const collision = await responseStream(openCall(readItem), openCall({ ...writeItem, id: undefined }),
+    { ...conflict, item_id: readItem.id }, fnDelta(1, readItem.arguments), completed());
+  assert.equal(collision.result.toolCalls[0].rawArgs, readItem.arguments);
+  assert.ok(srv.toolArgsRefusal(collision.result.toolCalls[1], collision.result.finishReason, 'turn')?.argsInvalid);
+}));
+
+test('Responses replaces ambiguous write arguments even when two missing fragments leave valid JSON', () => withFetch(async () => {
+  const orphan = delta => ({ type: 'response.function_call_arguments.delta', delta });
+  const start = [openCall(readItem), openCall(writeItem), fnDelta(2, '{"path":"a'), orphan('.bak'),
+    fnDelta(2, '.txt","content":"Do '), orphan('not '), fnDelta(2, 'delete"}')];
+  const done = { type: 'response.output_item.done', item: writeItem };
+  for (const tail of [[argsDone(writeItem), done, completed(writeItem)], [completed(writeItem)], [done, completed()], [argsDone(writeItem), completed()]]) {
+    const { result } = await responseStream(...start, ...tail);
+    assert.equal(result.toolCalls[1].rawArgs, writeItem.arguments);
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[0], result.finishReason, 'turn')?.argsInvalid);
+  }
+  for (const item of [{ ...writeItem, arguments: '{"path":' }, { ...writeItem, arguments: '{}' }, { ...writeItem, id: 'other' }]) {
+    const { result } = await responseStream(...start, completed(item));
+    assert.ok(srv.toolArgsRefusal(result.toolCalls[1], result.finishReason, 'turn')?.argsInvalid);
+  }
+}));
+
+test('Responses routes anonymous arguments to the single remaining open call', () => withFetch(async () => {
+  const delta = { type: 'response.function_call_arguments.delta', delta: writeItem.arguments };
+  const done = { type: 'response.function_call_arguments.done', arguments: writeItem.arguments };
+  for (const tail of [[delta, done], [delta], [done]]) {
+    const { result } = await responseStream(openCall(readItem), argsDone(readItem), { ...fnDone(1), item: readItem },
+      openCall(writeItem), ...tail, completed());
+    assert.deepEqual(result.toolCalls.map(c => c.rawArgs), [readItem.arguments, writeItem.arguments]);
+  }
+}));
+
+test('Responses confirms a provisional in_progress call only with matching successful output', () => withFetch(async () => {
+  const start = status => [openCall(writeItem), argsDone(writeItem), { ...fnDone(2), item: { ...writeItem, status } }];
+  const final = { ...writeItem, status: 'completed' };
+  const { result } = await responseStream(...start('in_progress'), completed(final));
+  assert.deepEqual(result.toolCalls, [{ id: final.call_id, name: final.name, rawArgs: final.arguments }]);
+  for (const status of ['failed', 'cancelled', 'incomplete']) {
+    assert.deepEqual((await responseStream(...start(status), completed(final))).result.toolCalls, []);
+  }
+  for (const item of [{ ...final, id: 'other' }, { ...final, arguments: '{"path":' }, { ...final, arguments: readItem.arguments }, { ...final, status: 'in_progress' }]) {
+    assert.deepEqual((await responseStream(...start('in_progress'), completed(item))).result.toolCalls, []);
+  }
+}));
+
 test('Responses formatting alone cannot reset the repeated edit guard', () => withFetch(async () => {
   const guard = srv.createLoopGuard('turn'), args = { path: 'note.txt', old_string: 'a', new_string: 'aa', replaceAll: true };
   for (let n = 1; n <= 5; n++) {
@@ -772,6 +843,22 @@ test('a broken middle record in the final SSE buffer still invalidates the call'
   for (const tail of ['', '\n', '\n\n']) {
     const { result } = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: records + tail }] });
     assert.throws(() => JSON.parse(result.toolCalls[0].rawArgs), SyntaxError);
+  }
+}));
+
+test('Responses recovers a final-only answer ordered after the streamed hosted search', () => withFetch(async () => {
+  const search = { type: 'web_search_call', id: 'ws', status: 'completed' };
+  const message = text => ({ type: 'message', content: [{ type: 'output_text', text }] });
+  const run = (...output) => responseStream({ type: 'response.output_item.added', item: { ...search, status: 'in_progress' } },
+    { type: 'response.output_item.done', item: search }, completed(...output));
+  const answer = message('answer');
+  for (const items of [[search, answer], [message('before'), search, answer]]) {
+    const { result, events } = await run(...items);
+    assert.deepEqual([result.text, result.serverSearchInline, events.filter(e => e.type === 'assistant_delta').map(e => e.text)], ['answer', true, ['answer']]);
+  }
+  for (const items of [[answer, search], [{ ...search, id: 'other' }, answer], [answer]]) {
+    const { result } = await run(...items);
+    assert.deepEqual([result.text, result.serverSearchInline], ['', undefined]);
   }
 }));
 

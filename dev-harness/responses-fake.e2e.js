@@ -56,7 +56,7 @@ let servedPaths = [];  // every /v1/responses request PATH (v1.7-对抗轮: 断�
 // 对抗轮(P1-2): PARALLEL=1 时首个请求发【两个并行的 function_call】且事件序刻意交错
 // (added₁, added₂, delta₁, delta₂) —— 旧实现按 curSlot 路由会把 call₁ 参数写进 call₂;修复后必须按 item_id 精确路由。
 const PARALLEL = process.env.PARALLEL === '1';
-let finalOnly = false, lateIds = false;
+let scenario = '';
 const server = http.createServer((req, res) => {
   const url = req.url || '';
   if (req.method === 'GET' && url.includes('/models')) {
@@ -84,16 +84,34 @@ const server = http.createServer((req, res) => {
     sse({ type: 'response.created', sequence_number: seq++, response: { id: 'resp_fake', status: 'in_progress', output: [] } });
     if (!hasToolOutput) {
       const output = [];
-      if (lateIds) {
+      if (['lateIds', 'sequential', 'parallel'].includes(scenario)) {
         sse({ type: 'response.reasoning_text.delta', sequence_number: seq++, delta: '先列目录再读取文件。' });
         const list = { type: 'function_call', id: 'fc_list', call_id: 'call_list', name: 'file_list', arguments: JSON.stringify({ path: WORK }) };
         const read = { type: 'function_call', id: 'fc_read', call_id: 'call_read', name: 'file_read', arguments: JSON.stringify({ path: FILE }) };
-        sse({ type: 'response.output_item.added', sequence_number: seq++, output_index: 1, item: { ...list, call_id: undefined, arguments: '' } });
-        sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 1, item: list });
-        sse({ type: 'response.output_item.added', sequence_number: seq++, output_index: 2, item: { ...read, arguments: '' } });
-        sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 2, arguments: read.arguments });
-        output.push(list, { ...read, arguments: JSON.stringify({ path: FILE + '.bak' }) });
-      } else if (finalOnly) {
+        const add = (item, output_index) => sse({ type: 'response.output_item.added', sequence_number: seq++, output_index, item: { ...item, arguments: '' } });
+        if (scenario === 'sequential') {
+          add(list, 1);
+          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, call_id: list.call_id, item_id: list.id, arguments: list.arguments });
+          sse({ type: 'response.output_item.done', sequence_number: seq++, item: { ...list, status: 'in_progress' } });
+          add({ ...read, id: undefined }, 2);
+          sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, delta: read.arguments.slice(0, -2) });
+          sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, call_id: read.call_id, item_id: read.id, delta: read.arguments.slice(-2) });
+          output.push({ ...list, status: 'completed' });
+        } else if (scenario === 'parallel') {
+          add(list, 1);
+          add(read, 2);
+          // Dropping two anonymous pieces turns secret.txt into sett, still a valid path.
+          const pieces = read.arguments.split(/(cre|\.tx)/);
+          pieces.forEach((delta, i) => sse({ type: 'response.function_call_arguments.delta', sequence_number: seq++, item_id: i % 2 ? undefined : read.id, delta }));
+          output.push(list, read);
+        } else {
+          add({ ...list, call_id: undefined }, 1);
+          sse({ type: 'response.output_item.done', sequence_number: seq++, output_index: 1, item: list });
+          add(read, 2);
+          sse({ type: 'response.function_call_arguments.done', sequence_number: seq++, output_index: 2, arguments: read.arguments });
+          output.push(list, { ...read, arguments: JSON.stringify({ path: FILE + '.bak' }) });
+        }
+      } else if (scenario === 'finalOnly') {
         output.push({ type: 'reasoning', id: 'rs_final', summary: [], content: [{ type: 'reasoning_text', text: '先读文件。' }] },
           { type: 'function_call', id: 'fc_final', call_id: 'call_final', name: 'file_read', arguments: JSON.stringify({ path: FILE }) });
       } else if (PARALLEL) {
@@ -214,18 +232,26 @@ try {
   ok(usage && usage.usage && usage.usage.input_tokens > 0, 'usage.input_tokens > 0 (' + (usage && usage.usage && usage.usage.input_tokens) + ')');
   ok(usage && usage.usage && usage.usage.cached_input_tokens === 100, 'usage.cached_input_tokens = 100 (40+60 from both input_tokens_details.cached_tokens)');
   ok(result && result.ok === true, 'result ok=true');
-  finalOnly = true;
+  scenario = 'finalOnly';
   const follow = await postStream(WB_PORT, { message: '请再次读取 ' + FILE });
   const replay = servedBodies.at(-1)?.input || [];
   ok(follow.filter(e => e.type === 'thinking_delta').map(e => e.text).join('') === '先读文件。', 'final-only reasoning displayed once');
   ok(replay.some(i => i.type === 'function_call_output' && i.call_id === 'call_final') &&
     replay.some(i => i.type === 'reasoning' && i.content?.some(p => p.text === '先读文件。')), 'final-only call and reasoning replayed together');
   ok(follow.some(e => e.type === 'result' && e.ok) && follow.filter(e => e.type === 'assistant_delta').map(e => e.text).join('').includes(SECRET), 'final-only tool round-trip succeeds');
-  lateIds = true;
+  scenario = 'lateIds';
   const late = await postStream(WB_PORT, { message: '请列出目录并读取 ' + FILE });
   const results = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
   ok(results.length === 2 && results.some(i => i.call_id === 'call_list') && results.some(i => i.call_id === 'call_read' && String(i.output).includes(SECRET))
     && late.some(e => e.type === 'result' && e.ok), 'late ID and index-only arguments survive a conflicting final path');
+  for (const mode of ['sequential', 'parallel']) {
+    scenario = mode;
+    const events = await postStream(WB_PORT, { message: '请列出目录并读取 ' + FILE });
+    const calls = (servedBodies.at(-1)?.input || []).filter(i => i.type === 'function_call_output');
+    ok(calls.length === 2 && calls.some(i => i.call_id === 'call_read' && String(i.output).includes(SECRET))
+      && events.filter(e => e.type === 'tool_result' && !e.isError).length === 2 && events.some(e => e.type === 'result' && e.ok),
+      mode + ' calls return both results with the original file path');
+  }
 } catch (e) { console.log('ERROR ' + e.message); fail++; }
 finally {
   if (wb && wb.pid) { try { killOwnTree(wb); } catch { /* ignore */ } }

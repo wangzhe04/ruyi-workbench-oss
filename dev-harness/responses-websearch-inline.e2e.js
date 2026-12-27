@@ -69,13 +69,15 @@ function responsesFallback(shape, bodies) {
       const done = (output = []) => sse({ type: 'response.completed', response: { id: 'resp_x', status: 'completed', output, usage: { input_tokens: 90, output_tokens: 20 } } });
       const lastUser = [...input].reverse().find(i => i && i.role === 'user');
       const wantsSearch = hostedTool && !hasWsItem && JSON.stringify(lastUser || '').includes('联网搜索');
-      if (wantsSearch && shape === 'inline') {
+      if (wantsSearch && (shape === 'inline' || shape === 'final')) {
         // 百炼形:搜索项(单数 action.query + action.sources)→ 同一发里紧跟答案。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_in_1', type: 'web_search_call', status: 'in_progress' } });
-        sse({ type: 'response.output_item.done', output_index: 0, item: { id: 'ws_in_1', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'qwen3.8 发布时间', sources: [{ type: 'url', url: 'https://a.example/1' }, { type: 'url', url: 'https://b.example/2' }] } } });
+        const search = { id: 'ws_in_1', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'qwen3.8 发布时间', sources: [{ type: 'url', url: 'https://a.example/1' }, { type: 'url', url: 'https://b.example/2' }] } };
+        sse({ type: 'response.output_item.done', output_index: 0, item: search });
         const prefix = '搜索结果显示:密标是 ' + SECRET + '。';
-        answer(prefix, 'msg_in_1');
-        done([{ type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] }]);
+        const message = { type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] };
+        if (shape === 'inline') answer(prefix, 'msg_in_1');
+        done(shape === 'inline' ? [message] : [search, message]);
       } else if (wantsSearch && shape === 'deepseek') {
         // DeepSeek 形:只有搜索项,回复到此结束;回传搜索项的下一发才作答。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_ds_1', type: 'web_search_call', status: 'in_progress' } });
@@ -147,6 +149,9 @@ async function runShape(shape) {
     ok(!!res && res.content && res.content.serverSide === true && Array.isArray(res.content.sources) && res.content.sources.length === 2 && res.content.sources[0] === 'https://a.example/1',
       'B2 结果卡带来源 URL(action.sources)');
     ok(!!res && res.isError !== true, 'B3 结果卡不是错误');
+    const final = await runShape('final');
+    ok(final.bodies.length === 1 && final.result?.ok && final.text.endsWith('仅限副本。') && final.text.split(SECRET).length === 2,
+      'a hosted search with a final-only answer finishes in one request and displays the answer once');
 
     // ── C:同会话下一回合 ────────────────────────────────────────────────────────────────────────
     // (会话在上面已随 runShape 收掉;C 用同一形状再起一次,连发两回合)

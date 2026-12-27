@@ -531,10 +531,7 @@ function decodeResponsesCompletion(j) {
 function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', responsesFailedError = '', emitted = false, refused = false;
   const sealedItems = [];   // 带签名 / 密文的思考条目,原样带回
-  // 「服务端搜索已在本次回复内跑完并接着作答」的判据:web_search_call 项出现之后又到了正文(DashScope / OpenAI 的 hosted web_search
-  // 就是这个形状:搜索与作答在同一个 response 里,结果只在模型这一发里用掉,不会再恢复给下一发)。DeepSeek 的形状是搜索项之后
-  // 回复就结束、正文要等回传搜索项的下一发才来 —— 不满足这个判据,仍走回传。判据由调用方(09 / 08 的工具循环)消费:成立时
-  // 这一发的正文就是最终回答,不再把搜索项回传、也不再为它多请求一轮。
+  // 服务端搜索后有正文(流式片段或最终输出里的后续消息)才算同轮作答。否则工具循环仍需回传搜索项。
   let serverCallSeen = false, textAfterServerCall = false;
   // 用量只记最后一份、finish() 报一次(同 chat:中途事件自带的 usage 与终止事件的 usage 是同一次调用的累计值,
   // 逐个 markUsage 会重复计费);incomplete / failed 的回体也带 usage,照样要记(截断的那一发同样花了钱)。
@@ -547,7 +544,8 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
     const { item_id, call_id, output_index } = evt;
     let s = slotForItem(item_id, call_id);
     if (!s) {
-      const calls = slots.filter(x => !x.serverSide);
+      const anonymous = !item_id && !call_id && output_index == null;
+      const calls = slots.filter(x => !x.serverSide && (!anonymous || !x.argsDone && !x.unfinished));
       // Some single-call gateways send a stray item_id on deltas.
       if ((item_id || call_id) && !(evt.delta && !call_id && output_index == null && calls.length === 1)) return;
       const matches = output_index == null ? calls : calls.filter(x => x.index === output_index);
@@ -558,11 +556,14 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         for (const call of matches.length ? matches : calls) if (!call.argsDone) call.ambiguous = true;
         return;
       }
-    } else if (s.serverSide || item_id && s.itemId !== item_id || call_id && s.id && s.id !== call_id) return;
-    if (evt.name && s.name && s.name !== evt.name) {
-      if (!s.args) s.ambiguous = true;
+    }
+    if (s.serverSide) return;
+    const wrongItem = call_id && item_id && (s.itemId ? s.itemId !== item_id : slots.some(x => x.itemId === item_id));
+    if (wrongItem || call_id && s.id && s.id !== call_id || evt.name && s.name && s.name !== evt.name) {
+      if (evt.delta || !s.args) s.ambiguous = true;
       return;
     }
+    if (call_id && item_id) s.itemId ||= item_id;
     s.id ||= call_id || '';
     return s;
   };
@@ -572,8 +573,8 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
     if (s.args && s.args !== args) {
       if (!/^\s*\{\s*"/.test(plain) || !safeJsonObject(plain)) return;
       const prior = providerToolArgsUnwrapped(s.args);
-      if (safeJsonObject(prior)) {
-        // Preserve the original spelling for the loop guard. Only a missing fragment can extend a valid object.
+      if (!s.ambiguous && safeJsonObject(prior)) {
+        // Preserve spelling for the loop guard only when no fragment was lost to ambiguous routing.
         const before = JSON.stringify(JSON.parse(prior)), after = JSON.stringify(JSON.parse(plain));
         let i = 0;
         while (i < before.length && before[i] === after[i]) i++;
@@ -666,15 +667,20 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (!s.args) s.unfinished = true;
           return false;
         }
-        if (fc.status && fc.status !== 'completed') { if (s && !s.confirmed) s.unfinished = true; return false; }
+        if (fc.status && fc.status !== 'completed') {
+          if (s && !s.confirmed && (!s.unfinished || s.unfinished === 'in_progress')) s.unfinished = fc.status;
+          return false;
+        }
         // 只发 .done 不发 .added 的端点:在这里开槽(与 added 同形)。
         if (!s) { s = { id: fc.call_id || '', index: evt.output_index, name: '', args: '', itemId: fc.id || '' }; slots.push(s); }
         if (!s.name && fc.name) s.name = fc.name;
         const extra = toolCallExtras(fc);
         if (extra) s.extra = { ...extra, ...s.extra };
-        if (!s.args || (fc.call_id || '') === s.id && fc.name === s.name && (!fc.id || !s.itemId || fc.id === s.itemId)) completeArgs(s, fc.arguments);
+        const matches = (fc.call_id || '') === s.id && fc.name === s.name && (!fc.id || !s.itemId || fc.id === s.itemId);
+        if (matches || !s.args && !s.ambiguous) completeArgs(s, fc.arguments);
         s.argsDone ||= !s.ambiguous && safeJsonObject(providerToolArgsUnwrapped(s.args));
-        s.confirmed = s.argsDone;
+        if (s.unfinished === 'in_progress' && fc.status === 'completed' && matches && s.argsDone && fc.arguments === s.args) s.unfinished = false;
+        s.confirmed = s.argsDone && !s.unfinished;
         return false;
       }
       if (t === 'response.output_item.done' && evt.item?.type === 'reasoning' && (evt.item.signature || evt.item.encrypted_content)) {
@@ -692,8 +698,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return false;
       }
       if (t === 'response.completed') {
-        // Final event: the full response object (with usage) rides on the event. A gateway that does not stream by itself puts the answer, or
-        // its end, only here. What has been streamed is not said again. Beside a search that was streamed the words may have come before it.
+        // Recover only the missing suffix. After a streamed search, use item order to exclude earlier messages.
         const resp = evt.response;
         if (resp?.error || resp?.status && resp.status !== 'completed') {
           slots.length = 0;
@@ -701,8 +706,17 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         }
         const output = Array.isArray(resp?.output) ? resp.output : [], thought = output.map(responsesReasoningText).join('');
         if (thought.length > reasoning.length && thought.startsWith(reasoning)) decoder.feed({ type: 'response.reasoning_text.delta', delta: thought.slice(reasoning.length) });
-        const whole = responsesOutputText({ status: 'completed', ...resp }), refusal = outText ? '' : responsesRefusalText(resp);
-        if ((!serverCallSeen || textAfterServerCall) && whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
+        const refusal = outText ? '' : responsesRefusalText(resp);
+        if (serverCallSeen && !textAfterServerCall) {
+          const i = output.findLastIndex(item => item?.type === 'web_search_call'), search = output[i];
+          if (search?.status === 'completed' && search.id && search.id === slots.findLast(s => s.serverSide)?.id) {
+            const answer = responsesOutputText({ output: output.slice(i + 1) });
+            if (answer.trim()) decoder.feed({ type: 'response.output_text.delta', delta: answer });
+          }
+        } else {
+          const whole = responsesOutputText({ status: 'completed', ...resp });
+          if (whole.length > outText.length && whole.startsWith(outText)) decoder.feed({ type: 'response.output_text.delta', delta: whole.slice(outText.length) });
+        }
         if (refusal) decoder.feed({ type: 'response.refusal.delta', delta: refusal });
         const streamed = slots.some(s => !s.serverSide);   // then a call that nobody has opened may be one of them under another id
         for (const item of output) {
