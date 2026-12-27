@@ -124203,6 +124203,8 @@ async function stewardSelfServeGate(plan, config) {
     const last = targetHead.stewardLastTurn;
     if (last && last.ok === true && Date.parse(last.at) >= Date.parse(plan.at)) return { silent: true };
     if (!plan.runId && await SchedulerHooks.triesAgain?.(targetHead)) return { silent: true };   // 它的定时任务过几分钟自己再来:两边都动手就做两遍
+    // 它的助手或后台命令还在跑:它们做完会叫醒它。现在说「继续」,模型多半把同一件活再开一遍。只告诉用户,也不给按钮。
+    if (!plan.runId && stewardThreadBackgroundBusy(sid)) return { allowed: false, tell: true, reason: '它的助手或后台命令还在跑,做完会叫醒它;现在再说「继续」会把同一件活做两遍' };
     if (plan.errorClasses.includes('permission_denied')) return { allowed: false, reason: '是权限不够才失败的,重试只会再被拦下,只能提议' };
     if (plan.errorClasses.some(one => one === 'desktop_stopped' || one === 'person_took_over')) return { allowed: false, reason: '是人让如意停手的,只有人能让它继续,只能提议' };
   }
@@ -124230,7 +124232,7 @@ async function stewardSelfServeGate(plan, config) {
     // 只对交给管家盯的线程这么做;它此刻在跑,或一小时内试过一次,就不再叫。
     const sid = plan.sessionId;
     const nudge = reason => (auto.retry === true && stewardWatchedThread(targetHead, sid, String((targetHead && targetHead.missionId) || sid))
-      && !activeChildren.has(sid) && !turnSettlers.has(sid) && !(entry.lastRetryAt && now - entry.lastRetryAt < STEWARD_SELF_SERVE_RETRY_WINDOW_MS)
+      && !activeChildren.has(sid) && !turnSettlers.has(sid) && !stewardThreadBackgroundBusy(sid) && !(entry.lastRetryAt && now - entry.lastRetryAt < STEWARD_SELF_SERVE_RETRY_WINDOW_MS)
       ? { allowed: true, mode, instead: { intent: 'retry', label: '叫醒', tool: 'steward_thread_continue', origin: 'steward-resume', args: { sessionId: sid, message: STEWARD_INTERRUPTED_PROMPT } } }
       : { allowed: false, reason });
     const resume = auto.resume === null || auto.resume === undefined ? (config && config.autonomyAutoResume === true) : auto.resume === true;
@@ -124424,6 +124426,7 @@ async function stewardSelfServeInbox(events, session, config) {
     const isContinue = plan.intent === 'continue';
     const gate = isContinue ? await stewardContinueUnfinishedGate(plan, config) : await stewardSelfServeGate(plan, config);
     if (gate.instead) Object.assign(plan, gate.instead);
+    if (gate.tell) { seen.add(key); notes.push(`- [${inboxSeq}] ${planWho}:管家没有自动${plan.label}(${gate.reason})。只告诉用户,不要给它发「继续」,也不要做成按钮。`); continue; }
     if (gate.silent) continue;   // 「没做完就续」的候选其实不需要处置(做完了/在问你/刚被停下…):不进行、不留话
     seen.add(key);
     const row = { tool: plan.tool, args: plan.args, auto: true, label: plan.label, intent: plan.intent, sessionId: plan.sessionId, inboxSeq };
