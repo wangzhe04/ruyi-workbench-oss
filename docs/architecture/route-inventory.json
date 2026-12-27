@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-26T16:28:28.059Z",
+  "generatedAt": "2026-12-27T02:46:45.578Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -26,9 +26,9 @@
   },
   "summary": {
     "routeAuthEntries": 188,
-    "decisionPoints": 201,
+    "decisionPoints": 199,
     "byKind": {
-      "exact": 176,
+      "exact": 174,
       "prefix": 13,
       "regex": 12
     },
@@ -1980,6 +1980,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -2151,6 +2152,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
@@ -2166,12 +2168,12 @@
       "methods": [
         "GET"
       ],
-      "selfChecksToken": true,
+      "selfChecksToken": false,
       "methodOverride": false,
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\agent-quality-workflow.e2e.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2183,43 +2185,12 @@
       "methods": [
         "GET"
       ],
-      "selfChecksToken": true,
+      "selfChecksToken": false,
       "methodOverride": false,
       "domain": "core-inline",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\workbench-memory.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/memory/relations/propose",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": true,
-      "domain": "core-inline",
-      "auth": "token-browser",
-      "coveredBy": [
-        "dev-harness\\workbench-memory.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/memory/relations/confirm",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": true,
-      "domain": "core-inline",
-      "auth": "token-browser",
-      "coveredBy": [
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2233,10 +2204,11 @@
         "POST"
       ],
       "selfChecksToken": false,
-      "methodOverride": true,
+      "methodOverride": false,
       "domain": "core-inline",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2255,7 +2227,6 @@
       "auth": "token-browser",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
-        "dev-harness\\agent-quality-workflow.e2e.js",
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
@@ -2267,6 +2238,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-question-place.test.js",
+        "dev-harness\\unit\\memory-relations-kept.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
         "dev-harness\\unit\\thread-own-copy.test.js",

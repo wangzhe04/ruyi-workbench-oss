@@ -107576,7 +107576,10 @@ async function handleApi(req, res, pathname) {
   if (typeof MemoryFolderHooks.handleApiRoutes === 'function') { await MemoryFolderHooks.handleApiRoutes(req, res, pathname); if (res.writableEnded) return; }
   // The relation routes are gone (3.5; the card in the chat writes them through /api/memory/proposal/apply). Their addresses answer 404 here, before the
   // wildcard below: else basename('/api/memory/relations/rel-x') = 'rel-x' and the DELETE takes the memory of that id.
-  if (pathname.startsWith('/api/memory/relations/')) return send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));
+  const relationsGone = () => send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));
+  if (req.method === 'GET' && pathname === '/api/memory/relations') return relationsGone();
+  if (req.method === 'GET' && pathname === '/api/memory/maintenance') return relationsGone();
+  if ((req.method === 'POST' || req.method === 'DELETE') && pathname.startsWith('/api/memory/relations/')) return relationsGone();
   // DELETE 经 POST /api/memory/<id> + x-http-method:DELETE {scope, cwd}(sessions/playbooks 同款约定)。
   if (pathname.startsWith('/api/memory/') && (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE'))) {
     const id = path.basename(pathname); // guards traversal
