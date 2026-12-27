@@ -569,16 +569,8 @@ export function createOnboardingWizardDomain({
     if (openBackdrop) { openBackdrop.classList.remove('hidden'); return openBackdrop; } // never stack two wizards; one that waits behind the settings comes back
     const config = asObject(state.config);
     const wiz = {
-      step: 0,
-      engineChoice: 'cloud',
-      presetId: '',
-      apiKey: '',
-      baseUrl: '',
-      model: '',
-      models: [],
-      testing: false, saving: false, request: null,
-      message: '',
-      messageKind: '',
+      step: 0, engineChoice: 'cloud', presetId: '', apiKey: '', baseUrl: '', model: '', models: [],
+      testing: false, saving: false, request: null, message: '', messageKind: '',
       messageAction: null, // 118e: {label, onClick} for the in-app manual jump on a local-endpoint failure
       // 照实记盘上的档(含全自动 / dontAsk 这类不在四张卡里的档:那时一张卡都不亮)。修前把它们折成 'default' 显示选中,
       // 「已是这一档就不落盘」的短路会让这些用户点「每步都问」收紧变成空操作。
@@ -595,11 +587,7 @@ export function createOnboardingWizardDomain({
     // 用户 2026-09-27：不再内置厂商预设。云端一支默认落在第一条【要密钥】的模板上（即「自定义」，地址由用户填），
     // 不再是列表第一条 —— 那现在是本机的 Ollama。
     const cloudPreset = presets.find(p => p && !p.keyOptional) || presets[0] || null;
-    if (cloudPreset) {
-      wiz.presetId = cloudPreset.id;
-      wiz.baseUrl = cloudPreset.baseUrl || '';
-      wiz.model = cloudPreset.defaultModel || '';
-    }
+    if (cloudPreset) { wiz.presetId = cloudPreset.id; wiz.baseUrl = cloudPreset.baseUrl || ''; wiz.model = cloudPreset.defaultModel || ''; }
     // opts.startStep opens directly on one step id (a settings deep link, or 117 resuming a conversation
     // mid-checklist). An unknown id simply starts at the beginning.
     const requestedStep = ONBOARDING_STEP_IDS.indexOf(String(options.startStep || ''));
@@ -608,11 +596,7 @@ export function createOnboardingWizardDomain({
     // 走查 W1-13：已完成引导的用户从设置里重开向导再关掉，修前这里写 {completedAt:null, skipped:true}，把完成记录整个盖没了。
     // 开向导那一刻已经有 completedAt → 关闭不写盘（「以后再说」对一个早就走完的人没有意义）。
     const priorCompletedAt = asObject(config.onboarding).completedAt || null;
-    const frame = buildFrame(async () => {
-      if (priorCompletedAt) return;
-      await markOnboarding({ skipped: true });
-      toast(t('onboarding.wizard.skipped'), '');
-    });
+    const frame = buildFrame(async () => { if (priorCompletedAt) return; await markOnboarding({ skipped: true }); toast(t('onboarding.wizard.skipped'), ''); });
     openBackdrop = frame.backdrop;
 
     // 118e: a status line may now carry ONE in-app action button (today: 「read the manual's local-models
@@ -630,9 +614,7 @@ export function createOnboardingWizardDomain({
       const nodes = [el('span', 'onboard-wiz-status-text', wiz.message)];
       if (wiz.messageAction) {
         const action = el('button', 'file-label onboard-wiz-status-action', wiz.messageAction.label);
-        action.type = 'button';
-        action.onclick = wiz.messageAction.onClick;
-        nodes.push(action);
+        action.type = 'button'; action.onclick = wiz.messageAction.onClick; nodes.push(action);
       }
       frame.status.replaceChildren(...nodes);
     }
@@ -689,9 +671,7 @@ export function createOnboardingWizardDomain({
       // 走查 #10：「退出引导」（整个向导以后再走，设置里能重开）与服务商那一步的「这一步先跳过」分开说；最后一步不再给它。
       if (stepId !== 'done') {
         const skip = el('button', 'ghost onboard-wiz-skip', t('onboarding.wizard.skip'));
-        skip.type = 'button';
-        skip.title = t('onboarding.wizard.skipTitle');
-        skip.onclick = () => frame.cancel();
+        skip.type = 'button'; skip.title = t('onboarding.wizard.skipTitle'); skip.onclick = () => frame.cancel();
         nodes.push(skip);
       }
       nodes.push(el('span', 'onboard-wiz-foot-spacer'));

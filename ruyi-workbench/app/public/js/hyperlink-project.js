@@ -78,6 +78,40 @@ async function pageWith(ref,data,limit,more) {
   return {data,offset:0};
 }
 
+function revealEntry(entry,compact,stage) {
+  if (!entry) return;
+  const near={block:'nearest',inline:'nearest'};
+  if (compact.matches && entry.dataset.role==='B') stage.querySelector('.hl-entry[data-role="A"]')?.scrollIntoView(near);
+  entry.scrollIntoView(near);
+}
+
+function projectPager(total,step,{offset,move}) {
+  const nav=el('div','hl-tools hl-pages');
+  const back=button(text('prevPage'),()=>move(Math.max(0,offset()-step))), next=button(text('nextPage'),()=>move(offset()+step));
+  back.disabled=offset()===0;
+  next.disabled=offset()+step>=total;
+  nav.append(back,el('span','hl-sub',text('page',{page:1+Math.floor(offset()/step),total:Math.ceil(total/step)})),next);
+  return nav;
+}
+
+function motionMissingBox(draft) {
+  const box=el('div','hl-stack');
+  box.dataset.motion='missing';
+  box.append(heading(text('noMotion')),note(text('noMotionHelp')),button(text('checkSetup'),()=>draft(text('setupDraft'))));
+  return box;
+}
+
+function recordEntryFor(row,offered) {
+  const called=workTitle(row.work), line=el('span','hl-line'), caption=el('strong','',called || opName(row)), scoped=row.scope==='masters', pending=general.isPending(row);
+  const parts=[line], m=offered.get(row.profile);
+  line.append(caption,badge(pending?general.stateLine(row):scoped && row.state==='done'?text('masterReceipt'):statusText(row.state),
+    pending?'live':scoped || ['invalid','failed'].includes(row.state)?'warn':''));
+  parts.push(el('span','hl-sub',[called?opName(row):'',m && row.profile!=='motion'?general.moduleName(m):'',date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
+  if (row.quality_gate==='fail') parts.push(badge(text('qualityFail'),'warn'));
+  if (row.awaitingVerification) parts.push(badge(text('needsVerification'),'warn'));
+  return parts;
+}
+
 export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
@@ -111,11 +145,8 @@ export function mountProject(frame,{run,history=false}={}) {
     observer.disconnect();
   });
   const close=()=>frame.close();
-  function current() {
-    if (lifetime.signal.aborted) return false;
-    if (!root.isConnected || context()!==scope) { close(); return false; }
-    return true;
-  }
+  const newDetail=()=>{ detail?.abort(); return (detail=new AbortController()).signal; };
+  const current=()=>lifetime.signal.aborted?false:(!root.isConnected || context()!==scope?(close(),false):true);
   // A global shortcut can change thread while the dialog is open. Guard every
   // response/action and dispose loaded previews on the session repaint as well.
   const observer=new MutationObserver(current);
@@ -190,12 +221,7 @@ export function mountProject(frame,{run,history=false}={}) {
   // Reveal both sides when adjacent. If the pair is wider than the strip, give
   // priority to the active entry. The horizontal order stays unchanged.
   const compact=window.matchMedia('(max-width: 710px)');
-  function reveal(entry) {
-    if (!entry) return;
-    const near={block:'nearest',inline:'nearest'};
-    if (compact.matches && entry.dataset.role==='B') stage.querySelector('.hl-entry[data-role="A"]')?.scrollIntoView(near);
-    entry.scrollIntoView(near);
-  }
+  const reveal=entry=>revealEntry(entry,compact,stage);
   compact.addEventListener('change',()=>reveal(stage.querySelector('.hl-entry[aria-pressed="true"]')),{signal:lifetime.signal});
   const reload=button('',()=>refresh(),'mini hl-refresh');
   reload.title=t('common.refresh');
@@ -203,19 +229,7 @@ export function mountProject(frame,{run,history=false}={}) {
   reload.append(icon('refresh',14),el('span','',reload.title));
   toolbar.append(reload);
 
-  function newDetail() {
-    detail?.abort();
-    detail=new AbortController();
-    return detail.signal;
-  }
-  function pager(total,step) {
-    const nav=el('div','hl-tools hl-pages'), move=next=>{ if (view==='timeline') activeTrack=''; offset=next; refresh(); };
-    const back=button(text('prevPage'),()=>move(Math.max(0,offset-step))), next=button(text('nextPage'),()=>move(offset+step));
-    back.disabled=offset===0;
-    next.disabled=offset+step>=total;
-    nav.append(back,el('span','hl-sub',text('page',{page:1+Math.floor(offset/step),total:Math.ceil(total/step)})),next);
-    return nav;
-  }
+  const pager=(total,step)=>projectPager(total,step,{offset:()=>offset,move:next=>{ if (view==='timeline') activeTrack=''; offset=next; refresh(); }});
 
   // ---- modules: which ones exist and which have results here --------------------------------------------------------
   // The components belong to the thread, the number of their works to the folder the window looks into. A failure is asked again.
@@ -237,12 +251,7 @@ export function mountProject(frame,{run,history=false}={}) {
     home.paint();
     for (const [key,tab] of tabs) tab.hidden=view!==key && (home.hides(key) || noMotion() && ['brief','plans'].includes(key));
   }
-  function motionMissing() {
-    const box=el('div','hl-stack');
-    box.dataset.motion='missing';
-    box.append(heading(text('noMotion')),note(text('noMotionHelp')),button(text('checkSetup'),()=>draft(text('setupDraft'))));
-    return box;
-  }
+  const motionMissing=()=>motionMissingBox(draft);
   // ---- one page -----------------------------------------------------------------------------------------------------
   async function refresh() {
     if (!current()) return;
@@ -342,16 +351,7 @@ export function mountProject(frame,{run,history=false}={}) {
     section.append(box);
   }
 
-  function recordEntry(row) {
-    const called=workTitle(row.work), line=el('span','hl-line'), caption=el('strong','',called || opName(row)), scoped=row.scope==='masters', pending=general.isPending(row);
-    const parts=[line], m=offered.get(row.profile);
-    line.append(caption,badge(pending?general.stateLine(row):scoped && row.state==='done'?text('masterReceipt'):statusText(row.state),
-      pending?'live':scoped || ['invalid','failed'].includes(row.state)?'warn':''));
-    parts.push(el('span','hl-sub',[called?opName(row):'',m && row.profile!=='motion'?general.moduleName(m):'',date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
-    if (row.quality_gate==='fail') parts.push(badge(text('qualityFail'),'warn'));
-    if (row.awaitingVerification) parts.push(badge(text('needsVerification'),'warn'));
-    return parts;
-  }
+  const recordEntry=row=>recordEntryFor(row,offered);
 
   async function showList(section,signal,restoreSearch) {
     const library=view==='library', id=shelf, panel=library?await panelOf(id):null, motion=library && id==='motion';

@@ -77,8 +77,7 @@ export function createSettingsOperationsDomain({
   // 118a: 「重新打开引导」。组合根注入与两壳同一个 onboarding-wizard.js 实例。
   openOnboarding = () => {},
 } = {}) {
-  let overlayZipPath = '', approvedDigest = '', overlayRevision = 0, updating = false;
-  let mcpConnectorCache = [];
+  let overlayZipPath = '', approvedDigest = '', overlayRevision = 0, updating = false, mcpConnectorCache = [];
 
   /* ---------------- 更新中心 ---------------- */
   function renderOverlayResult(className, text, withRecovery = false) {
@@ -98,10 +97,7 @@ export function createSettingsOperationsDomain({
   async function overlayPickZip() {
     if (updating) return;
     try {
-      const result = await api('/api/pick-file', {
-        method: 'POST',
-        body: JSON.stringify({ filter: t('settings.update.zipFilter') }),
-      });
+      const result = await api('/api/pick-file', { method: 'POST', body: JSON.stringify({ filter: t('settings.update.zipFilter') }) });
       if (!result || result.cancelled || updating) return;
       if (!result.ok) {
         toast(apiErrText(result.error) || t('settings.update.pickFailed'), 'err');   // 走查 W1-3：error 是 {code,params,message} 信封，直接插值印 [object Object]
@@ -128,10 +124,7 @@ export function createSettingsOperationsDomain({
     const previewBox = $('ovPreviewBox'); if (previewBox) previewBox.style.display = 'none';
     const applyButton = $('ovApplyBtn'); if (applyButton) applyButton.disabled = true;
     try {
-      const result = await api('/api/overlay/precheck', {
-        method: 'POST',
-        body: JSON.stringify({ zipPath: overlayZipPath }),
-      });
+      const result = await api('/api/overlay/precheck', { method: 'POST', body: JSON.stringify({ zipPath: overlayZipPath }) });
       if (revision !== overlayRevision) return;
       if (result.ok && result.zipSha256) {
         approvedDigest = result.zipSha256;
@@ -288,9 +281,7 @@ export function createSettingsOperationsDomain({
   }
 
   function mcpConnItemEl(item) {
-    const root = el('div', 'mcp-conn-item');
-    const main = el('div', 'mcp-conn-main');
-    const title = el('div', 'mcp-conn-title');
+    const root = el('div', 'mcp-conn-item'), main = el('div', 'mcp-conn-main'), title = el('div', 'mcp-conn-title');
     const badgeClass = item.source === 'desktop' ? 'mcp-badge-desktop' : item.source === 'drop-in' ? 'mcp-badge-dropin' : 'mcp-badge-config';
     title.append(
       el('span', ('mcp-lamp ' + mcpHealthLampClass(item)).trim()),
@@ -320,8 +311,7 @@ export function createSettingsOperationsDomain({
     else retest.onclick = () => mcpRetest(item.id);
     actions.append(retest);
 
-    const toggle = el('button', 'mini', item.enabled === false ? t('settings.mcp.action.enable') : t('settings.mcp.action.disable')); toggle.type = 'button';
-    const remove = el('button', 'mini', t('settings.mcp.action.remove')); remove.type = 'button';
+    const toggle = el('button', 'mini', item.enabled === false ? t('settings.mcp.action.enable') : t('settings.mcp.action.disable')); toggle.type = 'button'; const remove = el('button', 'mini', t('settings.mcp.action.remove')); remove.type = 'button';
     if (item.source !== 'config') {
       const reason = item.source === 'desktop' ? t('settings.mcp.guardDesktop') : t('settings.mcp.guardDropIn');
       toggle.disabled = true; remove.disabled = true; toggle.title = reason; remove.title = reason;
