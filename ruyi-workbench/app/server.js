@@ -79481,13 +79481,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let observedTokens = usage.observed(retiredImages);
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, route.provider, prompt.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
+      else if (await maybeAutoCompact(session, route.provider, request.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
         observedTokens = 0;
         settleTools();
         touch();
         await request.refreshNotes('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
-      const budgetHistory = [{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory];
+      const budgetHistory = [{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory];
       preparedToolMedia.append(budgetHistory);
       const estBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
@@ -79626,8 +79626,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (!forced.sc.local) recordCompactUsage(session, forced.summaryProvider, forced.sc);
             if (!forced.sc.local) await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
-            prompt.recount();
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
@@ -79643,8 +79642,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             iter--; continue; // 重试同一个 API 调用(仅此一次,contextRetried 守门)
           }
           if (forced.level === 1) {
-            prompt.recount();
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', evaporated: forced.evaporated,
@@ -82500,7 +82498,7 @@ function buildObservationRecallPrompt(history, config) {
 // 105d-A: session notes 回注 prompt —— 把旁车 notes 有界、非持久地贴到最新一条 user 消息旁
 // (样板同 105a recovery index)。开关关 / notes 缺失 / 解析失败 / 三节全空(皆「无」) → ''(零注入)。
 // 有界:【整个注入块】不超过上限；正文超出时保留头部 + 省略计数标记(常数内置,对齐 105a 风格),
-// 预算口径与 recall prompt 一致 —— 在 buildBody 内追加,不进 budgetPrompt。
+// 预算口径与 recall prompt 一致 —— 在 buildBody 内追加,不进 budgetPrompt,由 12c 的 request.budget() 计入。
 const SESSION_NOTES_INJECT_MAX_CHARS = 2000;
 function buildSessionNotesInjectPrompt(notesMarkdown, config, history) {
   if (!sessionNotesInjectEnabled(config) || typeof notesMarkdown !== 'string' || !notesMarkdown) return '';
@@ -82550,7 +82548,7 @@ function buildSessionNotesInjectPrompt(notesMarkdown, config, history) {
 //     之后每回合回注 —— 中和后它既闭合不了本围栏,也伪造不了别的运行时标签(<system-reminder>、<mission-ledger>…)。
 //   · 声明:头一句写明这是模型自己在本会话记下的草稿,不是用户指令、不构成授权;以及快照口径(见 09 的缓存账)。
 //   · 有界:限额内的最大草稿约 3000 正文 + 20×40 的 key + 每条几个字符的骨架,远低于硬顶;硬顶只防将来改了限额忘了这里。
-// 空表 → ''(零注入)。预算口径同 session notes:09 在 buildBody 内追加,不进 budgetPrompt。
+// 空表 → ''(零注入)。预算口径同 session notes。
 const SESSION_SCRATCHPAD_INJECT_MAX_CHARS = 5000;
 function buildSessionScratchpadInjectPrompt(entries) {
   const list = (Array.isArray(entries) ? entries : []).filter(e => e && typeof e.key === 'string' && e.key && typeof e.text === 'string' && e.text);
@@ -103619,7 +103617,7 @@ const sentPromptPrefixByRoute = new Map();
 // rules, the state of the task).
 //   lastCheck()                                      the last look at skills and memories before a request, and all layers as they are then. There is no other way to
 //                                                    them: whoever took them earlier would send a skill that was just switched off. No await from here to the finished request
-//   refreshMemory(), refreshSkills(), refreshPolicy()  at the start of a round, before the budgets. budget(): the text that the budgets count. recount(): after a compaction
+//   refreshMemory(), refreshSkills(), refreshPolicy()  at the start of a round, before the budgets. budget(): the size of it, for createTurnRequest. recount(): after a compaction
 //   memoryCheck, cacheLayers                         what the search for memories found; whether the layers are sent for the cache of the service (Claude)
 async function createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
   caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending, playbooksPending, buildModelHint }) {
@@ -103852,6 +103850,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 // The request itself: the conversation with everything that belongs to it, in the words of the protocol.
 //   build(withTools, …)             the body of one request. It asks the prompt for its layers only after its last await
 //   refreshNotes(phase)             reads the notes and the scratchpad of the thread again: at the start, and when a compaction has rewritten the conversation
+//   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
 function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
@@ -103868,7 +103867,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   //     之后 —— 缓存本来就从那附近断开,这时换快照几乎不多花)。回合中途的写入【不】立刻
   //     刷新注入块:否则每写一次末条 user 就变一次,本回合已累积的工具往返整段重新按未缓存计。模型在本回合里看得到自己那次
   //     写入的工具结果(结果里带当前 key 清单),块头也写明了「本回合后来的写入结果更新、优先」。
-  //   · 预算口径同 session notes:在 buildBody 内追加,不进 budgetPrompt(整块 ≤ 约 5K 字符)。
+  //   · 预算口径同 session notes:在 buildBody 内追加,不进 budgetPrompt(整块 ≤ 约 5K 字符),由下面的 budget() 计入。
   let scratchpadPrompt = '';
   const refreshNotes = async phase => {
     // Both sidecars must reflect this iteration's completed compaction before the next request.
@@ -103879,6 +103878,14 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     if (scratchpadPrompt) {
       try { logEvent({ kind: 'session_scratchpad_inject', traceId, sessionId: session.id, turnSeq: session.turnSeq, phase, notes: entries.length, chars: scratchpadPrompt.length }); } catch { /* 遥测绝不阻断 */ }
     }
+  };
+  // The text that the budgets count. What is put beside the message (recovery index, notes, scratchpad) is in the layers of the prompt only from the
+  // second round on, when the history knows it.
+  const budget = () => {
+    prompt.recount();
+    const own = prompt.budget(), history = session.providerHistory;
+    const beside = [buildObservationRecallPrompt(history, config), buildSessionNotesInjectPrompt(sessionNotesText, config, history), scratchpadPrompt];
+    return [own, ...beside.filter(text => text && !own.includes(text.trim()))].join('\n\n');
   };
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   const appendRecallPrompt = (msgs, history) => {
@@ -103897,7 +103904,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   };
   // 105d-A: session notes 回注 —— 仿 appendRecallPrompt 处理 string/数组两种 content 形态,贴最后一条
   // user,不持久化(只改本次请求体副本,不写 providerHistory)。预算口径与 recall prompt 一致:
-  // buildBody 内追加,不进 budgetPrompt。注入形态与去重守门是纯函数(10-context-governance),
+  // buildBody 内追加,不进 budgetPrompt,由 budget() 计入。注入形态与去重守门是纯函数(10-context-governance),
   // 本闭包只管开关/跳过原因/遥测。
   let sessionNotesTeleDone = false; // 遥测每回合最多一条(buildBody 在工具循环里会多次构建请求体)
   const prepareSessionNotesPrompt = async history => {
@@ -104048,7 +104055,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
     : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
-  return { build, refreshNotes, forSummaries };
+  return { build, refreshNotes, budget, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });
 

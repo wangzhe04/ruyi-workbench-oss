@@ -103,3 +103,26 @@ test('a folder that begins with a new project does not send on what was quoted f
     assert.equal(/quoted note/.test(await next()), scope === 'global');
   }
 });
+
+test('notes and scratchpad count before the first request, and once', async () => {
+  const { s, args, session, turn } = turns();
+  args.scratchpadOffered = args.config.runtimeSessionNotesInjectV1 = true;
+  s.__eval(`readSessionScratchpad = async () => ['a','b','c'].map(key => ({ key, text: '字'.repeat(1500) }));
+    readSessionNotes = async () => 'retained decision';
+    buildSessionNotesInjectPrompt = text => '[Ruyi session notes] ' + text;
+    buildObservationRecallPrompt = () => '[Ruyi recovery index] sample'`);
+  for (const tail of [true, false]) {
+    args.config.runtimeVolatileTailLayoutV1 = tail;
+    session.providerHistory = [user('start'), assistant('word '.repeat(8700)), user('go on')];
+    const { prompt, request, send } = await turn();
+    const counted = () => s.estimateHistoryTokens([{ role: 'system', content: (request.budget || prompt.budget)() }, ...session.providerHistory]);
+    const before = counted(), sent = s.estimateHistoryTokens(await send());
+    assert.ok(Math.abs(before - sent) < 60, `counted ${before}, sent ${sent}`);
+    assert.ok(Math.abs(counted() - before) < 60, 'the history knows them now: not a second time');
+  }
+});
+
+test('a budget without anything beside the message is the text of the prompt, unchanged', async () => {
+  const { turn } = turns(), { prompt, request } = await turn();
+  assert.equal(request.budget(), prompt.budget());
+});

@@ -1603,7 +1603,7 @@ function buildObservationRecallPrompt(history, config) {
 // 105d-A: session notes 回注 prompt —— 把旁车 notes 有界、非持久地贴到最新一条 user 消息旁
 // (样板同 105a recovery index)。开关关 / notes 缺失 / 解析失败 / 三节全空(皆「无」) → ''(零注入)。
 // 有界:【整个注入块】不超过上限；正文超出时保留头部 + 省略计数标记(常数内置,对齐 105a 风格),
-// 预算口径与 recall prompt 一致 —— 在 buildBody 内追加,不进 budgetPrompt。
+// 预算口径与 recall prompt 一致 —— 在 buildBody 内追加,不进 budgetPrompt,由 12c 的 request.budget() 计入。
 const SESSION_NOTES_INJECT_MAX_CHARS = 2000;
 function buildSessionNotesInjectPrompt(notesMarkdown, config, history) {
   if (!sessionNotesInjectEnabled(config) || typeof notesMarkdown !== 'string' || !notesMarkdown) return '';
@@ -1653,7 +1653,7 @@ function buildSessionNotesInjectPrompt(notesMarkdown, config, history) {
 //     之后每回合回注 —— 中和后它既闭合不了本围栏,也伪造不了别的运行时标签(<system-reminder>、<mission-ledger>…)。
 //   · 声明:头一句写明这是模型自己在本会话记下的草稿,不是用户指令、不构成授权;以及快照口径(见 09 的缓存账)。
 //   · 有界:限额内的最大草稿约 3000 正文 + 20×40 的 key + 每条几个字符的骨架,远低于硬顶;硬顶只防将来改了限额忘了这里。
-// 空表 → ''(零注入)。预算口径同 session notes:09 在 buildBody 内追加,不进 budgetPrompt。
+// 空表 → ''(零注入)。预算口径同 session notes。
 const SESSION_SCRATCHPAD_INJECT_MAX_CHARS = 5000;
 function buildSessionScratchpadInjectPrompt(entries) {
   const list = (Array.isArray(entries) ? entries : []).filter(e => e && typeof e.key === 'string' && e.key && typeof e.text === 'string' && e.text);

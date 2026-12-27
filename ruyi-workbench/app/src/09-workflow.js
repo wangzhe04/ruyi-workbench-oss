@@ -2708,13 +2708,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       let observedTokens = usage.observed(retiredImages);
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, route.provider, prompt.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
+      else if (await maybeAutoCompact(session, route.provider, request.budget(), config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
         observedTokens = 0;
         settleTools();
         touch();
         await request.refreshNotes('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
-      const budgetHistory = [{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory];
+      const budgetHistory = [{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory];
       preparedToolMedia.append(budgetHistory);
       const estBeforeCall = estimateHistoryTokens(budgetHistory, '', toolLoading.current()); // 45d(a):预算包含 stable+volatile
       // 仅在断流/超限时读取校准值，先于压缩原地改写历史。高密度段不随普通文本打折。
@@ -2853,8 +2853,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (!forced.sc.local) recordCompactUsage(session, forced.summaryProvider, forced.sc);
             if (!forced.sc.local) await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
-            prompt.recount();
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', reseeded: true, retention: forced.retention,
@@ -2870,8 +2869,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             iter--; continue; // 重试同一个 API 调用(仅此一次,contextRetried 守门)
           }
           if (forced.level === 1) {
-            prompt.recount();
-            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(prompt.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
+            const afterForced = estimateHistoryTokens([{ role: 'system', content: String(request.budget() || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
               kind: 'forced-400', label: '自动压缩（超限重试）', evaporated: forced.evaporated,
