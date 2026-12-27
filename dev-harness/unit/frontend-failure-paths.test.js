@@ -376,6 +376,19 @@ test('⑦ 用量看板：首载失败不记成「已加载」，再打开页签�
   panel.remove();
 });
 
+test('⑦ 用量看板：过了零点，「今天」的数字重问一遍 —— 再打开、窗口回到眼前、一直摊开着；还是同一天就不问', async () => {
+  const { pageModules } = require('../lib/page-module');
+  let now = new Date(2026, 11, 31, 23, 59).getTime(), minute, asked = 0, seen = true;
+  const heard = {}, node = () => ({ classList: { toggle() {} }, dataset: {}, setAttribute() {}, removeAttribute() {}, appendChild() {}, contains: () => false }), panel = { ...node(), getClientRects: () => (seen ? [1] : []) };
+  const usage = pageModules({ document: { hidden: false, querySelectorAll: () => [], addEventListener: (name, run) => { heard[name] = run; } }, setInterval: run => { minute = run; return 1; },
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } } }, { './util.js': { $: id => (id === 'usagePanel' ? panel : null), el: node }, './i18n.js': { t: key => key },
+    './net.js': { api: async url => { if (url.includes('/api/usage/summary')) asked += 1; return { ok: false }; } } })('usage-dashboard.js').createUsageDashboardDomain();
+  usage.bindUsageDashboard(); await usage.openUsageDashboard(); assert.equal(asked, 1);
+  const nextDay = async look => { await look(); await flush(); assert.equal(asked, 1, '同一天'); now += 86400000; await look(); await flush(); assert.equal(asked, 2); await look(); await flush(); assert.equal(asked, 2); asked = 1; };
+  await nextDay(() => usage.openUsageDashboard()); await nextDay(() => heard.visibilitychange()); await nextDay(() => minute());
+  seen = false; now += 86400000; minute(); await flush(); assert.equal(asked, 1, '没人看着就不问');
+});
+
 // ── ⑧ MCP 运维列表 ────────────────────────────────────────────────────────────────────────────
 test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；按钮由最新那一发解锁', async () => {
   const { createSettingsOperationsDomain } = await load('settings-operations.js');
