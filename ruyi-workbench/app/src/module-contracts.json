@@ -723,6 +723,7 @@
         "kimiMcpManagedIds",
         "lastGoodConfig",
         "lastGoodCredentialEncryptionV1",
+        "listenerUrl",
         "looksLikeRuyiSelfMcp",
         "mcpConfigFilePath",
         "mcpConfigGeneration",
@@ -25886,6 +25887,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "buildUsageSummary",
           "kinds": [
             "call"
@@ -26434,6 +26442,13 @@
         {
           "provider": "01-config.js",
           "symbol": "isLoopbackBindHost",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "listenerUrl",
           "kinds": [
             "call"
           ]
@@ -28717,13 +28732,17 @@
         "OVERLAY_PS1",
         "OVERLAY_PS1_TIMEOUT",
         "OVERLAY_TOOL_DIR",
+        "checkOrApplyOverlay",
         "extractOverlayZip",
         "findOverlayRoot",
         "handleOverlayApiRoutes",
+        "overlayResponse",
+        "overlayRestricted",
         "overlayToolMissing",
         "overlayZipSha256",
         "readOverlayStatusDirect",
         "runOverlayPs1",
+        "stageOverlayZip",
         "stripBom",
         "tryParseJson"
       ],
@@ -28858,6 +28877,9 @@
         "buildMissionCard",
         "canonicalDecisionValue",
         "clipMissionRunText",
+        "composerDraftChains",
+        "composerDraftStore",
+        "composerDrafts",
         "decideIntervention",
         "emptyMissionCostBucket",
         "followNeedsYes",
@@ -28942,6 +28964,13 @@
           "symbol": "crypto",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -29037,6 +29066,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
@@ -29094,6 +29130,20 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
           "kinds": [
             "call"
           ]
@@ -47615,6 +47665,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "listenerUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "RUNTIME",
           "kinds": [
             "read"
@@ -47925,6 +47982,7 @@
         "clearBootRootPreference",
         "holdWorkDataCliOwner",
         "main",
+        "notifyLaunchConflict",
         "serveFromCommandLine",
         "startWorkbenchServe",
         "withSelectedWorkDataRoot",
@@ -47973,6 +48031,13 @@
           "symbol": "confirmDataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cp",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -48138,8 +48203,16 @@
         },
         {
           "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "spawnDetachedChecked",
           "kinds": [
+            "call",
             "read"
           ]
         },
@@ -48250,9 +48323,23 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "isLoopbackBindHost",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "lastGoodConfig",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "listenerUrl",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -51955,6 +52042,13 @@
         {
           "provider": "13-http-router.js",
           "symbol": "doctor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
           "kinds": [
             "call"
           ]

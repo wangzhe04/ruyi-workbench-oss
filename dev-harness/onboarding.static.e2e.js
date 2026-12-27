@@ -319,6 +319,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     const api = async (url, init) => {
       const body = init && init.body ? JSON.parse(init.body) : null;
       calls.push({ url, body });
+      if (url === '/api/status') return { config: state.config };
       if (url === '/api/config') {
         // W6：照服务端 applyConfigPatch 那道门（116-3 B1）—— 切「全自动」缺 confirm:true 就 409 permission.confirm_required。
         // 修前这个桩一律放行，于是「向导选智能自动必然 409」这件事在这一层永远看不见（缺陷②）。

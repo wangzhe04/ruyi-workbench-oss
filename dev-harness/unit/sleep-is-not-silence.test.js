@@ -29,6 +29,12 @@ test('69: a turn, a helper and a wait of a crew outlast the sleep of the compute
   } finally { await fake.close?.(); }
 });
 
+test('the time from the start of the program to the first question is no sleep', () => {
+  const fresh = loadServerInternals(['AwakeTime']).AwakeTime, read = Date.now, now = read() + 2 * HOUR;
+  Date.now = () => now;
+  try { assert.equal(fresh.since(now - 300000), 300000); } finally { Date.now = read; }
+});
+
 test('clock correction leaves new waits on awake time', () => {
   const read = Date.now, start = read(); let now = start;
   Date.now = () => now;
