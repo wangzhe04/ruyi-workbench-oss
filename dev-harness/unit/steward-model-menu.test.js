@@ -351,7 +351,7 @@ async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'g
     ok(rowOf(s2.menu, 'gpt-x-pro').getAttribute('aria-checked') === 'true'
       && rowOf(s2.menu, 'gpt-x-mini').getAttribute('aria-checked') === 'false',
       '⑤ 当前项是 aria-checked 的那一个（这条会话定的是 gpt-x-pro，不是全局默认）');
-    // 键盘：↑↓ 只在【看得见的】项之间走，Enter 从搜索框选第一条。
+    // 键盘：↑↓ 只在【看得见的】项之间走，Enter 从搜索框选【搜到的】第一条。
     s2.document.activeElement = s2.search;
     const key = name => s2.menu.onkeydown({ key: name, preventDefault: () => {} });
     key('ArrowDown');
@@ -365,9 +365,13 @@ async function scenario({ tag, usage = USAGE, models = MODELS, sessionModel = 'g
       '⑤ 键盘能走到的项恒是【看得见的】那些：折叠着的行不在这份名单里（它们仍在 DOM 里、仍可点、仍被搜索命中）');
     s2.document.activeElement = s2.search;
     const before = s2.calls.length;
+    // 修前「第一条」是「跟随全局」：搜到 qwen 再按回车，模型反而被清空了（紧凑菜单与新界面里它是第一个引擎）。
     key('Enter');
-    ok(s2.calls.length === before + 1 && s2.calls[s2.calls.length - 1].init.method === 'PATCH',
-      '⑤ 焦点还在搜索框时按 Enter＝选中第一条');
+    s2.search.value = '没有这个模型'; s2.search.oninput(); key('Enter');
+    ok(s2.calls.length === before, '⑤ 搜索框里什么都没打、或什么都没搜到，按 Enter 什么都不改');
+    s2.search.value = 'qwen3.5-max'; s2.search.oninput(); key('Enter');
+    ok(s2.calls.length === before + 1 && JSON.parse(s2.calls[s2.calls.length - 1].init.body).engineRoute.model === 'qwen3.5-max',
+      '⑤ 焦点还在搜索框时按 Enter＝选中搜到的第一个模型');
   }
 
   // ── ⑤b 紧凑模式（看板行）：引擎那一段还在最前，模型这一半跟着一起变好了 ──────────
