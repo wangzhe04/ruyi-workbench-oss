@@ -29,3 +29,16 @@ test('46: the command ends with its turn and with its thread, and not before', {
     assert.equal([...app.shellSessions.values()].filter(row => row.running).length, 0);
   } finally { app.killAllShellSessions(); }
 });
+
+test('125: a later turn is taken back: the result of a command that an earlier turn had started stays', { skip: process.platform !== 'win32' }, async () => {
+  try {
+    const session = await app.createSession({ title: 't', cwd: root });
+    Object.assign(session, { turnSeq: 2, messages: [1, 2].flatMap(n => [{ role: 'user', content: 'q' + n, turnSeq: n }, { role: 'assistant', content: 'a' + n, turnSeq: n }]) }); await app.saveSession(session);
+    for (const turnSeq of [1, 2]) assert.equal((await app.shellStart({ command: `Write-Output 'build of ${turnSeq} broken'; exit 3`, cwd: root }, {}, { sessionId: session.id, session, turnSeq })).ok, true);
+    let told = []; const look = async () => { told = (await app.loadSession(session.id)).messages.filter(m => m.backgroundJobId).map(m => m.content); return told.length; };
+    for (let i = 0; i < 300 && await look() < 2; i++) await sleep(50);
+    assert.equal(told.length, 2); await app.saveSession(await app.loadSession(session.id));
+    assert.equal((await app.rewindSession(session.id, 2, false)).ok, true);
+    await look(); assert.equal(told.length, 1); assert.match(told[0], /build of 1 broken/);
+  } finally { app.killAllShellSessions(); }
+});

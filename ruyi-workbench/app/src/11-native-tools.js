@@ -169,8 +169,9 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 // stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
 // comes back to be taken out of the ones already told.
 EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
+  const turnOf = row => Number(row.kind === 'component' ? row.work?.turn : row.turnSeq);   // a command, too: a build of turn 1 that fails during turn 2
   const rows = await operation.read({ update: true }), drop = new Set(jobIds), stays = [];   // before any file goes back: a list that cannot be read refuses the rewind
-  if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
+  if (discarded) for (const row of rows) if (drop.has(row.id) && turnOf(row) > 0 && !discarded.has(turnOf(row))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
   await rollback();
@@ -196,7 +197,7 @@ async function completeBackgroundJob(shellId, sess) {
   sess.notified = true;
   if (!fs.existsSync(sessionPath(sess.sessionId))) return;
   const job = {
-    id: sess.jobId, shellId, name: sess.name, sessionId: sess.sessionId,
+    id: sess.jobId, shellId, name: sess.name, sessionId: sess.sessionId, ...(sess.turnSeq ? { turnSeq: sess.turnSeq } : {}),
     status: sess.cancelled ? 'cancelled' : sess.interrupted ? 'interrupted' : sess.timedOut ? 'timed_out' : sess.exitCode === 0 ? 'succeeded' : 'failed',
     exitCode: sess.exitCode, output: shellStripClixml(sess.buf).slice(-6000), truncated: sess.baseOffset > 0 || sess.buf.length > 6000,
     completedAt: nowIso(),
