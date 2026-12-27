@@ -21,7 +21,7 @@ export function collectSeries(index) {
   }
   for (const item of files.values()) {
     events.push({item,at:time(item)});
-    for (const edit of item.edits || []) if (positive(edit.at)) events.push({item,at:edit.at,edit});
+    for (const edit of item.edits || []) if (positive(edit.at)) events.push({item,at:Math.max(edit.at,time(item)),edit});   // a file that was checked again is younger than what was decided about it
   }
   function create(item) {
     const number=(counts.get(item.thread)||0)+1;

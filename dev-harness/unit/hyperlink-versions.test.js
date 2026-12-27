@@ -116,6 +116,14 @@ test('taking one version keeps its file and holds the cover until released',asyn
   assert.equal(read().versions[0].fileName,file);
 });
 
+test('what was decided about a version stays when its file was gone and is checked again later',async()=>{
+  const {collectSeries}=await load('hyperlink-versions.js');
+  const chosen=made(1,null,{edits:[{action:'use',at:5}]}), index=[chosen,made(3,1)];
+  assert.equal(collectSeries(index).works[0].cover.ref,ref(1));
+  chosen.at=50;   // the receipt was written again
+  assert.equal(collectSeries(index).works.find(work=>work.versions.some(v=>v.ref===ref(1))).cover.ref,ref(1));
+});
+
 test('three views stop on the raised hand, with no change for a horizontal offset alone',async()=>{
   const {parseView}=await load('motion-stage-data.js'), {differences}=await load('motion-stage-difference.js');
   const scenes=await Promise.all([0,2,-3].map(async x=>parseView(await viewFile({x}))));
