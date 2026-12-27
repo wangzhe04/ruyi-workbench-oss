@@ -1,5 +1,6 @@
 'use strict';
 
+import { describeTurnNotice } from './turn-activity.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
 import { withReadAloud } from './read-aloud.js';
@@ -283,7 +284,7 @@ export function createChatStaticRenderer(deps = {}) {
       if (record) main.appendChild(record);
       else if (content || !files) {
         const silent = msg.role === 'assistant' && !content && !msg.thinking && !visibleToolCalls.length && !nativeAgents.length;
-        if (!silent || msg.source !== 'aborted') {
+        if (!silent || msg.source !== 'aborted' && !msg.budgetGuard) {
           const bind = bubble => sourceLocator && bindMermaidDocument(bubble, { ...sourceLocator, slot: 'content' }, content);
           const words = keepOr(held, `${msg.role} ${content}`, () => {
             const bubble = el('div', 'bubble');
@@ -306,6 +307,7 @@ export function createChatStaticRenderer(deps = {}) {
     }
     for (const record of made ? made.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
     if (made) add(turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), host, held));
+    if (msg.role === 'assistant' && msg.budgetGuard) main.appendChild(el('div', 'msg-note', describeTurnNotice({ key: 'budget_guard', data: msg.budgetGuard }, t)));
     if (msg.turnSummary && !options.readonly) add(keepOr(held, changesFrom(msg.turnSummary), () => turnSummaryCard(msg.turnSummary, options.sessionId, visibleToolCalls)));
     if (msg.role === 'assistant' && wasStopped(msg)) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。

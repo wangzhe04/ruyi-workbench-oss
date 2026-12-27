@@ -163,7 +163,7 @@ export function timingEditor(form,ctx,memory,sequence) {
   const plot=el('div','hl-stack');
   plot.setAttribute('aria-live','polite');
   const entries=[];
-  const changed=()=>form.dispatchEvent(new Event('input'));
+  const changed=()=>form.dispatchEvent(new Event('input',{bubbles:true}));
   const patch=patchEditor(prior.patch||{},number,changed);
   const formState=()=>JSON.stringify([...form.querySelectorAll('input,select,textarea')].map(f=>[f.value,f.checked,f.disabled]));
   let identityKey=prior.key,source,layout,range,attempt,mark;

@@ -955,6 +955,26 @@ Object.assign(RuyiHyperLink, (() => {
   const needsIndex=args=>['library','list','impact','graph','media','rebuild'].includes(args.action) ||
     args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
     args.action==='compare' && (args.ref || args.otherRef);
+  // The delivered files of this project that a module may list: newest first, one page at a time.
+  async function mediaPage({args,names,ctx,lookup,of,counted}) {
+    const media=[];
+    for (const name of names) {
+      ctx.signal?.throwIfAborted();
+      if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
+      const row=await lookup(name.slice(0,32));
+      if (!delivered(row) || row.legacy) continue;
+      const module=of(row.profile);
+      for (const a of row.artifacts) {
+        if (!a.sha256 || !module.media(row,a)) continue;
+        media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
+          durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
+          cueCount:row.timeline?.segments?.length??0});
+      }
+    }
+    const offset=bounded(args.offset,1e6)?args.offset:0;
+    return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
+      offset,total:media.length});
+  }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -1041,25 +1061,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (!row?.jobId) return missing();
         return {ok:true,schema,run:row.run,jobId:row.jobId,released:pendingGpu.delete(row.identity+'/'+row.jobId)};
       }
-      if (!select && args.action==='media') {
-        const media=[];
-        for (const name of names) {
-          ctx.signal?.throwIfAborted();
-          if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
-          const row=await lookup(name.slice(0,32));
-          if (!delivered(row) || row.legacy) continue;
-          const module=of(row.profile);
-          for (const a of row.artifacts) {
-            if (!a.sha256 || !module.media(row,a)) continue;
-            media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
-              durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
-              cueCount:row.timeline?.segments?.length??0});
-          }
-        }
-        const offset=bounded(args.offset,1e6)?args.offset:0;
-        return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
-          offset,total:media.length});
-      }
+      if (!select && args.action==='media') return await mediaPage({args,names,ctx,lookup,of,counted});
       if (!select && args.action==='tracks') {
         const tracks=[],latest=new Map();
         for (const file of await fsp.readdir(dir)) {
@@ -1110,7 +1112,8 @@ Object.assign(RuyiHyperLink, (() => {
         const {row,a}=found, module=of(row.profile), target=module.soundOf?.(row,a)||a;
         const at=await placeOf(open,row,a,ctx,true);
         if (!at) return problem('file_missing','The file of this reference is gone, was changed or lies outside this project.',{ref,sha256:target.sha256});
-        return {ok:true,schema,ref,profile:row.profile,kind:kindOf(module,target),type:target.type,mime:HyperLinkFiles.mimeOf(at.file),bytes:at.st.size,
+        const kind=kindOf(module,target);
+        return {ok:true,schema,ref,profile:row.profile,kind,type:target.type,mime:HyperLinkFiles.mimeOf(at.file,kind),bytes:at.st.size,
           sha256:target.sha256,name:path.basename(at.file),path:at.file};
       }
       async function inspectTrack(prefix) {
@@ -1409,7 +1412,7 @@ Object.assign(RuyiHyperLink, (() => {
       const current=await lookup(saved.run);
       if (!delivered(current) || current.digest!==saved.digest) return null;
     }
-    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
+    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file,kindOf(module,target));
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component

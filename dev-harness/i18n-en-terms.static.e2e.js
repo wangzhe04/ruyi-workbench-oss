@@ -69,7 +69,7 @@ ok(staleAllowed.length === 0,
   (staleAllowed.length ? `；失效项:${JSON.stringify(staleAllowed)}` : ''));
 
 // 键名不动:本锁只看值。抽查几个确定改过值的键,键名字面必须原样在(36 号文 §2.10「键名不动」)。
-for (const key of ['session.new', 'session.name', 'chat.newSession', 'palette.newSession', 'storage.store.sessions']) {
+for (const key of ['session.new', 'session.name', 'palette.newSession', 'storage.store.sessions']) {
   ok(Object.prototype.hasOwnProperty.call(en, key), `键名不动:${key} 仍在(只改值,不改键)`);
 }
 

@@ -89,7 +89,7 @@ const ASR_MAX_BODY_BYTES = 25 * 1024 * 1024;
 // 产品当前默认;迁移按显式键判。本号本身不挂迁移(推断每次读都跑),只标记「这份文件是稀疏格式写的」。
 // 12(v2.8 / 107-T1): 126-111b/111d/111e 三个压缩开关翻成默认开,并对 schema<12 的存量配置做一次性
 // 迁移(盘上显式写着的 false → true)。11 = v2.8 selectable Agent CLI driver (Claude Code / Kimi Code)。
-const CONFIG_SCHEMA = 14;
+const CONFIG_SCHEMA = 15;
 // v0.8-S0: session file schema. Bumped independently of CONFIG_SCHEMA; normalizeSession backfills.
 const SESSION_SCHEMA = 1;
 
@@ -622,16 +622,18 @@ function runKeyedChain(chains, key, work) {
 // night was not silent for eight hours. A tick that comes much too late shows that everything stood still, and when.
 const AwakeTime = (() => {
   const gaps = [];
-  let last = Date.now();
+  let last = Date.now(), ticker = null;
   function look() {
     const now = Date.now();
     while (gaps.length && gaps.at(-1).to > now) gaps.pop();
     if (now - last > 20000) { gaps.push({ from: last, to: now }); if (gaps.length > 200) gaps.shift(); }
     return last = now;
   }
-  setInterval(look, 5000).unref();
-  // Milliseconds since `at`, without the sleep in between.
-  const since = at => { const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0); };
+  // Milliseconds since `at`, without the sleep in between. The tick that notes a sleep starts with the first question, so loading this program leaves no timer behind.
+  const since = at => {
+    if (ticker === null) { ticker = setInterval(look, 5000); if (ticker && typeof ticker.unref === 'function') ticker.unref(); }
+    const now = look(); return Math.max(0, now - at) - gaps.reduce((sum, gap) => sum + Math.max(0, gap.to - Math.max(at, gap.from)), 0);
+  };
   return Object.freeze({ since });
 })();
 

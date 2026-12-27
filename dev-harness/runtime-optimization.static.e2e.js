@@ -223,7 +223,8 @@ ok(/function projectActionModelView/.test(src) && /ACTION_VIEW_TOOLS = new Set\(
     && outbound.includes('const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);')
     && outbound.includes('return sealed;'), 'E3 outbound references are sealed after privacy projection');
   ok(build.includes('const referenceHistory = await outboundReferences();')
-    && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\n\s*const viewHistory = visionOn \? actionHistory : VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(build),
+    && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\r?\n\s*const viewHistory = route\.pictures\?\.view\(actionHistory, cacheEndpoint \|\| route\.lastUrl, summary\) \?\? VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(build)
+    && functionBlock(src, 'createPictureSending').includes('if (!choice.vision) return VisualPipeline.textOnlyHistory(projected);'),
     'E3 build applies the action view to outbound history and removes images for a text model');
 }
 ok(/crypto\.createHash\('sha256'\)\.update\(rawArgs\)\.digest\('hex'\) !== entry\.sha256/.test(src), 'E3 sha256 tamper gate on projection');
