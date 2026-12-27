@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6186,
-    "requiredSymbols": 6355,
+    "providedSymbols": 6195,
+    "requiredSymbols": 6366,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -765,6 +765,7 @@
         "kimiMcpManagedIds",
         "lastGoodConfig",
         "lastGoodCredentialEncryptionV1",
+        "listenerUrl",
         "looksLikeRuyiSelfMcp",
         "mcpConfigFilePath",
         "mcpConfigGeneration",
@@ -26735,6 +26736,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "listenerUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "mcpConfigFilePath",
           "kinds": [
             "call"
@@ -29018,13 +29026,17 @@
         "OVERLAY_PS1",
         "OVERLAY_PS1_TIMEOUT",
         "OVERLAY_TOOL_DIR",
+        "checkOrApplyOverlay",
         "extractOverlayZip",
         "findOverlayRoot",
         "handleOverlayApiRoutes",
+        "overlayResponse",
+        "overlayRestricted",
         "overlayToolMissing",
         "overlayZipSha256",
         "readOverlayStatusDirect",
         "runOverlayPs1",
+        "stageOverlayZip",
         "stripBom",
         "tryParseJson"
       ],
@@ -29161,6 +29173,9 @@
         "buildMissionCard",
         "canonicalDecisionValue",
         "clipMissionRunText",
+        "composerDraftChains",
+        "composerDraftStore",
+        "composerDrafts",
         "decideIntervention",
         "emptyMissionCostBucket",
         "followNeedsYes",
@@ -29245,6 +29260,13 @@
           "symbol": "crypto",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -29340,6 +29362,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "runKeyedChain",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
@@ -29397,6 +29426,20 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
           "kinds": [
             "call"
           ]
@@ -48030,6 +48073,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "listenerUrl",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "RUNTIME",
           "kinds": [
             "read"
@@ -48346,6 +48396,7 @@
         "clearBootRootPreference",
         "holdWorkDataCliOwner",
         "main",
+        "notifyLaunchConflict",
         "serveFromCommandLine",
         "startWorkbenchServe",
         "withSelectedWorkDataRoot",
@@ -48394,6 +48445,13 @@
           "symbol": "confirmDataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cp",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -48559,8 +48617,16 @@
         },
         {
           "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "spawnDetachedChecked",
           "kinds": [
+            "call",
             "read"
           ]
         },
@@ -48671,9 +48737,23 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "isLoopbackBindHost",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "lastGoodConfig",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "listenerUrl",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -52376,6 +52456,13 @@
         {
           "provider": "13-http-router.js",
           "symbol": "doctor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
           "kinds": [
             "call"
           ]
@@ -60523,6 +60610,7 @@
         "generateMcpConfig",
         "hostAllowed",
         "isLoopbackBindHost",
+        "listenerUrl",
         "mcpConfigFilePath",
         "mutateConfig",
         "readConfig",
@@ -63070,7 +63158,8 @@
       "to": "01-config.js",
       "symbols": [
         "RUNTIME",
-        "hostAllowed"
+        "hostAllowed",
+        "listenerUrl"
       ],
       "direction": "backward"
     },
@@ -64366,6 +64455,7 @@
         "apiSessionIdInvalid",
         "apiSessionNotFound",
         "crypto",
+        "dataRoot",
         "dataRootAliases",
         "fs",
         "fsp",
@@ -64375,6 +64465,7 @@
         "os",
         "path",
         "paths",
+        "runKeyedChain",
         "safeDecodeURIComponent",
         "safeJsonParse"
       ],
@@ -64384,6 +64475,8 @@
       "from": "13d-core-domain-routes.js",
       "to": "01-config.js",
       "symbols": [
+        "DurableJsonStore",
+        "keepDamagedCopy",
         "readConfig",
         "readJsonBody",
         "safeSessionId",
@@ -68104,6 +68197,7 @@
         "appendUsageLedger",
         "buildUsageSummary",
         "confirmDataRoot",
+        "cp",
         "createNdjsonLineFeeder",
         "crypto",
         "dataRoot",
@@ -68126,6 +68220,7 @@
       "from": "14-main.js",
       "to": "00c-program-start.js",
       "symbols": [
+        "programToStart",
         "spawnDetachedChecked"
       ],
       "direction": "backward"
@@ -68149,7 +68244,9 @@
         "ensureDesktopMcpWarm",
         "generateMcpConfig",
         "generateSessionMcpConfig",
+        "isLoopbackBindHost",
         "lastGoodConfig",
+        "listenerUrl",
         "mutateConfig",
         "normalizeConfig",
         "pickPython",
@@ -68987,6 +69084,7 @@
       "to": "13-http-router.js",
       "symbols": [
         "doctor",
+        "doctorLocaleCatalog",
         "installIntegration",
         "parseArgs",
         "startMcp",

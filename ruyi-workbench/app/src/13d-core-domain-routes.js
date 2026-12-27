@@ -160,6 +160,41 @@ async function importedSessionCwdAllowed(cwd, config) {
   return false;
 }
 
+const composerDraftChains = new Map();
+const composerDraftStore = DurableJsonStore.create({
+  id: 'composer-drafts', file: () => path.join(dataRoot(), 'composer-drafts.json'), schemaVersion: 1, strictRead: true,
+  defaultValue: () => ({ schema: 1, entries: {} }),
+  sanitize: ({ entries }) => {
+    const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
+      && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
+    rows.sort((a, b) => a[1].at - b[1].at);
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };
+  },
+});
+async function composerDrafts({ changes, root }) {
+  const place = crypto.createHash('sha256').update(dataRoot()).digest('hex');
+  return runKeyedChain(composerDraftChains, place, async () => {
+    let entries;
+    try { ({ entries } = await composerDraftStore.read()); }
+    catch (error) {
+      // 这一时读不到(别的程序正占着它)不是「空的」:拿空表加上这一批改动写回去,会把别的线程的草稿和清空记录一起冲掉。
+      // 只有确实坏了的文件才留一份底、从空表重来;其余原样报错,这次一个字都不写。
+      if (!(error instanceof SyntaxError || String(error?.code || '').startsWith('EDURABLE_'))) throw error;
+      await keepDamagedCopy(composerDraftStore.filePath());
+      entries = {};
+    }
+    if (!changes) return { ok: true, root: place, entries };
+    if (root !== place) return { ok: false };
+    const next = Object.assign(Object.create(null), entries);
+    for (const [id, row] of Object.entries(changes)) {
+      if (Number.isSafeInteger(row?.at) && row.at >= (entries[id]?.at || 0) && typeof row.text === 'string' && row.text.length <= 100000) next[id] = row;
+    }
+    try { await composerDraftStore.write({ schema: 1, entries: next }); }
+    catch (error) { composerDraftStore.invalidate(); throw error; }
+    return { ok: true };
+  });
+}
+
 // Taking a thread's own level away (the ② below). Judged when it is done, on the thread and the default as they are then: 02 calls it while it holds the thread, and nothing comes between this and the change.
 function followNeedsYes(body) {
   if (!body || !Object.hasOwn(body, 'permissionMode') || String(body.permissionMode ?? '')) return undefined;   // the same reading as in the route and in 02
@@ -170,6 +205,10 @@ function followNeedsYes(body) {
   };
 }
 async function handleSessionApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/composer-drafts') {
+    const result = await composerDrafts(await readJsonBody(req));
+    return send(res, result.ok ? json(result) : apiFailure('api.request_failed', {}, 'Data folder changed', 409));
+  }
   if (req.method === 'GET' && pathname === '/api/sessions') {
     // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
     return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
