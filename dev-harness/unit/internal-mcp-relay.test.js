@@ -468,3 +468,11 @@ test('generated MCP writes read the latest settings in order after a delayed pro
  version = 'bad'; await assert.rejects(generate(), /test write/);
  version = 'fixed'; await generate(); assert.deepEqual(writes, ['old','new','fixed']); assert.deepEqual(log, ['mcp_config_generation_failed']);
 });
+
+// 165 point 77: a component converts for twelve minutes. The turn of Claude Code hears nothing meanwhile, and its watchdog ended it after ten.
+test('a tool of Ruyi that works for long keeps the turn of Claude Code alive, until it has answered', async () => {
+ const f=fixture(),{token,reg}=f.acquire();let during=null;
+ f.state.onCall=async()=>{reg.lastEventAt=1;for(const timer of f.state.timers.filter(row=>!row.cleared))timer.fn();during=reg.lastEventAt;return{ok:true};};
+ const res=await f.request(token,rpc('file_read',{path:'a'}));assert.equal(last(res).result.isError,false,JSON.stringify(last(res)));
+ assert.ok(during>1,'a sign of life while it works');reg.lastEventAt=1;for(const timer of f.state.timers.filter(row=>!row.cleared))timer.fn();assert.equal(reg.lastEventAt,1,'and none afterwards');
+});
