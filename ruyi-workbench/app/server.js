@@ -71750,7 +71750,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
-    const t = String((typeof text === 'string' ? text : text.text) || '');
+    const t = String((typeof text === 'string' ? text : text.text) || ''), queueId = text.queueId;
     let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content, failedAttachmentIds;
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
@@ -71764,8 +71764,8 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
-    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    try { onEvent({ type: 'steered', text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -109854,11 +109854,12 @@ async function steerSessionCore(input) {
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
+  const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
+  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, queueId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────
@@ -126544,7 +126545,7 @@ async function stewardRelayDeliver(input) {
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode, queueId: body.queueId } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';

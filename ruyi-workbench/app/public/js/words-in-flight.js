@@ -58,10 +58,11 @@ export function createWordsInFlight({ storage = globalThis.localStorage, tabStor
     memory = Object.fromEntries(rest);
     try { if (rest.length) storage?.setItem(KEY, JSON.stringify(memory)); else storage?.removeItem(KEY); } catch { /* full: this page still waits for the answer itself */ }
   }
-  function leave(id, text, seq, files = []) {
-    const all = read(), rows = all[id] || [], row = { key: some(), text, seq: Number(seq) || 0, at: now(), page, tab, files: kept(files) };
+  function leave(id, text, seq, files = [], queueId) {
+    const all = read(), rows = all[id] || [], row = { key: queueId || some(), queueId, text, seq: Number(seq) || 0, at: now(), page, tab, files: kept(files) };
     delete all[id];   // the last one used goes to the end, the oldest is dropped first
     write({ ...all, [id]: [...rows, row] });
+    if (queueId) return queueId;
     held.set(row.key, files); if ((read()[id] || []).some(other => other.key === row.key)) stored.add(row.key);
     return row.key;
   }
@@ -79,7 +80,17 @@ export function createWordsInFlight({ storage = globalThis.localStorage, tabStor
     let again = 0;
     if (!rows.length || !answer) return { back, again };
     const busy = answer.view === 'live' || answer.resumable?.live === true || Boolean(answer.relay) || Boolean(answer.accepted?.length);
+    const injected = answer.type === 'steered';
     const left = rows.filter(row => {
+      // The queue already owns the words. Only a matching injection can return files.
+      if (injected && (!row.queueId || row.queueId !== answer.queueId)) return true;
+      if (row.queueId) {
+        const entry = injected ? answer : answer.session?.messages?.find(m => m.steered && m.queueId === row.queueId);
+        if (!entry) return busy || !answer.session;
+        const files = row.files.filter(file => entry.failedAttachmentIds?.includes(file.id));
+        if (files.length) back.push({ text: '', files, partial: true });
+        return false;
+      }
       const said = delivery(answer, row);
       if (said) {
         if (said.failedAttachmentIds?.length) back.push({ text: '', files: row.files, partial: true });

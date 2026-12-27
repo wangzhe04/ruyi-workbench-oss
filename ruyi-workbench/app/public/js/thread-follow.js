@@ -117,7 +117,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       },
       live() { showing = show(); return showing; },
       line(line, live) {
-        draw.rememberTurnLine(turn, line);
+        draw.rememberTurnLine(turn, line, id);
         if (!live) { const at = timeOf(line); if (at && turn.eventTimes.length) turn.eventTimes[turn.eventTimes.length - 1] = at; }   // when it happened, not when it was read
         if (live && !its() && line.startsWith('{"type":"steered"')) heard.push(JSON.parse(line).text);   // read by the engine before it could be drawn as waiting
         if (!its() || !shown()) return;

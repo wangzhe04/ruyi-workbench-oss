@@ -417,12 +417,55 @@ test('a live send ID and a stored send ID distinguish identical words on reload'
   assert.deepEqual(words.seen('A', { session }).back, []);
 });
 
-test('a queued instruction with an expired attachment returns only the file after reload or a lost response', async () => {
+function expiredAttachmentDrain() {
   const { functionBlock } = require('../lib/source-slice');
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
-  const drain = vm.runInNewContext('(' + functionBlock(source, 'drainSteerQueue') + ')', {
+  return vm.runInNewContext('(' + functionBlock(source, 'drainSteerQueue') + ')', {
     buildAttachmentPrompt() { throw new Error('expired'); }, nowIso: () => '', logEvent() {},
   });
+}
+
+test('an acknowledged queue entry returns unreadable files once on injection or reload, without repeating the words', async () => {
+  const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
+  for (const reload of [false, true]) {
+    const data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+    const returned = [], input = Object.assign(new EventTarget(), { value: '' });
+    const load = () => createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
+      cameBack: (...args) => returned.push(args) });
+    const drafts = load(); drafts.show();
+    const fx = page({ words: { ...drafts, gone(id, text, files) { drafts.gone(id, text); fx.state.attachments = fx.state.attachments.filter(file => !files.includes(file)); } } });
+    await fx.begin('start'); await fx.say({ type: 'assistant_delta', text: 'working' });
+    const text = 'only once', image = { id: 'pic', name: 'protected.png' }, queueId = 'entry1';
+    fx.state.attachments = [image]; await fx.add(text, { ok: true, channel: 'steer', queued: 1, queueId });
+    same([fx.calls.at(-1).body.whenIdle, fx.state.attachments], ['tell', []]);
+    const events = [], session = { id: 'A', turnSeq: 1, messages: [], providerHistory: [] };
+    await expiredAttachmentDrain()({ steerQueue: [{ text, attachments: [image], queueId }] }, session, event => events.push(event), false);
+    const read = reload ? load() : drafts;
+    read.show(); read.write('A', 'new draft');
+    read.seen('A', { view: 'live', session: { messages: [{ ...session.messages[0], queueId: 'other' }] } });
+    same(returned, []);
+    if (reload) read.seen('A', { session });
+    else await fx.say(events.find(event => event.type === 'steered'));
+    same(returned, [['A', [image], true]]);
+    if (!reload) same([fx.steers(), fx.runtime.steerPendingList.length], [[text], 0]);
+    read.seen('A', { session }); same([returned.length, input.value, data.has('wcw.flight')], [1, 'new draft', false]);
+  }
+});
+
+test('successful and withdrawn queue entries release the recovery record without returning files twice', async () => {
+  const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
+  const flight = createWordsInFlight({ storage: null, tabStorage: null });
+  const image = { id: 'pic', name: 'picture.png' };
+  for (const queueId of ['sent', 'cancelled']) flight.leave('A', '', 0, [image], queueId);
+  same(flight.seen('A', { type: 'steered', queueId: 'sent', attachments: [image] }).back, []);
+  assert.equal(flight.open('A'), true);
+  flight.landed('A', 'cancelled');
+  assert.equal(flight.open('A'), false);
+  same(flight.seen('A', { type: 'steered', queueId: 'sent', failedAttachmentIds: ['pic'] }).back, []);
+});
+
+test('a queued instruction with an expired attachment returns only the file after reload or a lost response', async () => {
+  const drain = expiredAttachmentDrain();
   const text = 'do work once', image = { id: 'image1', name: 'protected.png' };
   const session = { id: 'A', turnSeq: 1, messages: [], providerHistory: [] };
   await drain({ steerQueue: [{ text, attachments: [image] }] }, session, () => {}, false);

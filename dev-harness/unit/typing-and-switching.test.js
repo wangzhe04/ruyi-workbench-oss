@@ -57,13 +57,38 @@ test('another window edits the published addition while B is opening', async () 
   }
 });
 
+test('sending the published draft elsewhere while B opens consumes it once, even with Enter pending', async () => {
+  const { fixture, deferred } = require('../lib/composer-race-fixture');
+  for (const [press, more] of [[true, ''], [false, ''], [true, ' again']]) {
+    const a = await draftBox(), b = await draftBox(a.storage), opened = deferred(), sent = [];
+    let waiting = true;
+    const sayToThread = async body => { sent.push([body.sessionId, body.message]); return { channel: 'steer', queued: 1 }; };
+    const first = fixture({ words: a.drafts, sayToThread, threadBeingOpened: () => waiting ? opened.promise : null });
+    const second = fixture({ words: b.drafts, sayToThread });
+    b.go('B'); second.choose('B'); second.state.sessionRelay = { sessionId: 'B', channel: 'steer', live: true };
+    a.go('A'); type(a.input, 'own '); a.say('ruyi:thread-opening', { id: 'B' });
+    type(a.input, 'own run'); a.drafts.save(); b.elsewhere(a.disk());
+    assert.equal(b.input.value, 'run');
+    const pending = press && first.send(a.input.value);
+    if (more) type(a.input, a.input.value + more);
+    await second.send(b.input.value); b.drafts.save(); a.elsewhere(b.disk());
+    assert.deepEqual(b.disk(), { A: 'own ' });
+    a.go('B'); first.choose('B'); first.nodes.promptInput.value = a.input.value;
+    waiting = false; opened.resolve(true); await pending;
+    assert.deepEqual(sent, [['B', 'run']]);
+    b.elsewhere(a.disk());
+    assert.deepEqual([a.input.value, b.input.value, a.disk().B], [more, more, more || undefined]);
+  }
+});
+
 test('undoing a replacement while B opens leaves only subsequent typing for Enter', async () => {
   const { fixture, deferred } = require('../lib/composer-race-fixture');
-  for (const more of [' for B', '']) {
+  for (const [initial, more] of [['A only', ' for B'], ['A only', ''], ['A only!', '']]) {
     const f = await draftBox(), opened = deferred(), sent = []; let waiting = true;
     const fx = fixture({ words: f.drafts, threadBeingOpened: () => waiting ? opened.promise : null,
       sayToThread: async body => { sent.push(body.message); return { channel: 'steer' }; } });
-    f.go('A'); type(f.input, 'A only'); f.say('ruyi:thread-opening', { id: 'B' });
+    f.go('A'); type(f.input, initial); f.say('ruyi:thread-opening', { id: 'B' });
+    if (initial !== 'A only') type(f.input, 'A only');
     f.input.selectionStart = 0; f.input.selectionEnd = f.input.value.length; f.input.dispatchEvent(new Event('beforeinput'));
     type(f.input, 'replacement'); f.drafts.save();
     f.input.value = 'A only'; f.input.dispatchEvent(Object.assign(new Event('input'), { inputType: 'historyUndo' }));
@@ -191,6 +216,44 @@ test('while a thread opens the box still shows the draft of the last one: whoeve
   f = await begin(); over(f, ''); f.say('ruyi:thread-opening', { id: 'C' }); f.go('C'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['', 'draft of A'], 'and then another one');
   f = await begin(); over(f, 'new'); f.say('ruyi:thread-not-created'); assert.equal(f.input.value, 'draft of A\nnew', 'not opened: both');
   f = await begin(); type(f.input, 'Draft of A'); f.go('B'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['', 'Draft of A'], 'a word corrected: still that draft');
+});
+
+test('reload while B opens keeps its full paste separate from A and the capped thread copy', async () => {
+  for (const own of ['', 'own ']) {
+    const tab = memory(), f = await draftBox(memory(), undefined, tab);
+    const text = 'x'.repeat(99999) + '🌍IMPORTANT TAIL';
+    f.go('A'); type(f.input, own); f.say('ruyi:thread-opening', { id: 'B' });
+    type(f.input, own + text); f.window('pagehide');
+    assert.equal(f.disk().B.length, 99999);
+    const after = await reload(f, tab); after.go('A');
+    assert.equal(after.input.value, own);
+    after.go('B'); assert.equal(after.input.value.length, text.length); assert.ok(after.input.value === text);
+    assert.ok(after.boot() === text);
+    assert.equal(tab.map.has('wcw.openingDraft'), false);
+  }
+});
+
+test('the full copy is released when the opening finishes, fails or is superseded', async () => {
+  for (const end of ['shown', 'failed', 'superseded']) {
+    const tab = memory(), f = await draftBox(memory(), undefined, tab);
+    f.go('A'); f.say('ruyi:thread-opening', { id: 'B' });
+    type(f.input, 'x'.repeat(100000) + 'tail'); f.drafts.save();
+    assert.equal(tab.map.has('wcw.openingDraft'), true);
+    if (end === 'shown') f.go('B');
+    if (end === 'failed') f.say('ruyi:thread-not-created');
+    if (end === 'superseded') f.say('ruyi:thread-opening', { id: 'C' });
+    assert.equal(tab.map.has('wcw.openingDraft'), false, end);
+    assert.ok(f.drafts.draftOf(end === 'failed' ? 'A' : 'B').endsWith('tail'));
+  }
+});
+
+test('another window can only consume the part of a long provisional draft that was published', async () => {
+  const tab = memory(), f = await draftBox(memory(), undefined, tab);
+  f.go('A'); f.drafts.write('B', 'earlier'); f.say('ruyi:thread-opening', { id: 'B' });
+  type(f.input, 'x'.repeat(99992) + 'tail'); f.drafts.save();
+  assert.equal(f.disk().B.length, 100000);
+  f.elsewhere({}); f.go('B');
+  assert.equal(f.input.value, 'tail');
 });
 
 test('a very long paste survives reload and the thread copy ends at a character boundary', async () => {
