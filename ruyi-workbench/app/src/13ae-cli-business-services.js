@@ -406,7 +406,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // TTL 内无决定则回落 deny(fail-closed)。entry.timer 重赋为 TTL 定时器,/api/permission/decision 与 clearPendingPermissions 照常清对。
     const ownerAlive = () => { try { ownerCheck(); return true; } catch { return false; } };
     const cliPause = config.autonomyPauseOnTimeout && driverAutoSessions.has(sessionId);
-    let decision = await new Promise(resolve => {
+    let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
       const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
@@ -464,7 +464,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }, baseMs);
       }
       pendingPermissions.set(requestId, entry);
-    });
+    }));
     ownerCheck();
     const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
     if (tooLate) decision = { behavior: 'deny', message: tooLate };

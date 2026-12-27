@@ -679,14 +679,14 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
     const scope = body && body.scope === 'project' ? 'project' : 'global';
-    const roles = (Array.isArray(body && body.roles) ? body.roles : []).map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean).slice(0, 32);
+    const given = Array.isArray(body && body.roles) ? body.roles : [], refused = agentRolesRefused(given, scope); if (refused) return send(res, refused);
+    const roles = given.map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean);
     if (scope === 'project') {
       const cwdRaw = String(body && body.cwd || '');
       if (!cwdRaw || !path.isAbsolute(cwdRaw)) return send(res, json({ ok: false, error: 'project scope requires an absolute cwd' }, 400));
       const cwdBad = await projectCwdDirectoryFailure(cwdRaw);   // 不存在/是文件:400 人话,不再 500 + ENOTDIR 原文
       if (cwdBad) return send(res, cwdBad);
-      const saved = await saveProjectAgentRoles(path.resolve(cwdRaw), roles);
-      return send(res, json({ ok: true, scope, roles: saved, file: projectAgentRoleFile(cwdRaw) }));
+      return send(res, json({ ok: true, scope, roles: await saveProjectAgentRoles(path.resolve(cwdRaw), roles), file: projectAgentRoleFile(cwdRaw) }));
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。
@@ -785,8 +785,9 @@ async function handleApi(req, res, pathname) {
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
-    try { await fsp.rm(actual, { recursive: true, force: true }); }
-    catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) })); }
+    // 先整个改名,再删:里面有文件被别的程序占着时改不了名,一个文件都不会少。修前是边删边遇到它,留下半个技能。
+    try { const gone = path.join(paths.skills, '.removing-' + id + '-' + Date.now()); await fsp.rename(actual, gone); await fsp.rm(gone, { recursive: true, force: true, maxRetries: 5 }); }
+    catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) }, 500)); }
     logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
