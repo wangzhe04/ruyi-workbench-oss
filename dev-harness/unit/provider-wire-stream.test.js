@@ -659,6 +659,15 @@ test('a Responses gateway that streams nothing, or not the end: the rest is take
   }
 }));
 
+test('a call whose first piece has no index gets the arguments that come with one', () => withFetch(async () => {
+  const calls = async (...pieces) => (await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse(...pieces, '[DONE]') }] })).result.toolCalls.map(call => [call.id, call.rawArgs]);
+  const open = id => tc(undefined, id, 'wait_agents'), rest = (index, args) => tc(index, undefined, undefined, args);
+  assert.deepEqual(await calls(open('a'), rest(0, '{"runIds":["A"],'), rest(0, '"timeoutMs":0}')), [['a', '{"runIds":["A"],"timeoutMs":0}']]);
+  assert.deepEqual(await calls(open('a'), rest(0, '{"n":1}'), open('b'), rest(1, '{"n":2}')), [['a', '{"n":1}'], ['b', '{"n":2}']]);
+  assert.deepEqual(await calls(open('a'), rest(1, '{"n":2}'), tc(1, 'b', 'wait_agents')), [['a', '{}'], ['b', '{"n":2}']], 'the place counts, not who still waits');
+  for (const order of [[0, 1], [1, 0]]) assert.deepEqual(await calls(open('a'), open('b'), ...order.map(n => rest(n, `{"n":${n + 1}}`))), [['a', '{"n":1}'], ['b', '{"n":2}']]);
+}));
+
 test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSON 认得出', () => withFetch(async () => {
   for (const [body, name] of [[CHAT_BODY, 'chat'], [RESP_BODY, 'responses']]) {
     const empty = await runCase({ body, steps: [{ sse: ': keepalive\n\n' }] });

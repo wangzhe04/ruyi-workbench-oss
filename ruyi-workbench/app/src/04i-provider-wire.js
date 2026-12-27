@@ -373,6 +373,9 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     // 都发 index:0、各带不同 id):只带 index 的续片属于【最近开的】那个槽,不是第一个。
     if (tc.index != null) {
       let s = slots.findLast(x => x.index === tc.index);
+      // The first piece of the call came without an index: it is the one at this place that still waits for its arguments.
+      const opened = slots[tc.index];
+      if (!s && !tc.function?.name && opened?.name && opened.index == null && !opened.args) { s = opened; s.index = tc.index; }
       // 不给 id、每个并行调用又都写 index:0 的(早期的 Gemini 兼容端点):上一个的参数已经是完整的 JSON,又来一个带名字的,就是下一个调用。
       if (!s || !s.id && tc.function?.name && s.name && /^\s*\{/.test(String(tc.function.arguments || '')) && safeJsonObject(s.args)) { s = { id: '', index: tc.index, name: '', args: '' }; slots.push(s); }
       curSlot = s; return s;
