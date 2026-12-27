@@ -5857,6 +5857,51 @@
       ]
     },
     {
+      "file": "04ib-model-sight.js",
+      "layer": "unclassified",
+      "provides": [
+        "ModelSight",
+        "ModelSightHooks"
+      ],
+      "requires": [
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerBaseIsLocalOrLan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "fitHash",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "NOT_ABOUT_SHAPE_RE",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireProtocol",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "04j-hanzi-pinyin.js",
       "layer": "foundation",
       "provides": [
@@ -8281,6 +8326,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -12979,6 +13031,13 @@
         },
         {
           "provider": "04-visual-pipeline.js",
+          "symbol": "VisualMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
@@ -13164,6 +13223,13 @@
           "symbol": "retryWithToolDefinitions",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14349,6 +14415,20 @@
           "symbol": "toolsKnownUnsupported",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSightHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -16073,6 +16153,13 @@
         },
         {
           "provider": "04-visual-pipeline.js",
+          "symbol": "VisualMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
@@ -16188,6 +16275,13 @@
           "symbol": "toolsKnownUnsupported",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSightHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42473,6 +42567,123 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardSpeaksEnglish",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13cc-turn-pictures.js",
+      "layer": "unclassified",
+      "provides": [
+        "createPictureSending",
+        "modelSightStore",
+        "pictureWordsUntold",
+        "readPictureWords"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSightHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "isContextOverflowError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "maybeOcrImageAttachment",
           "kinds": [
             "call"
           ]

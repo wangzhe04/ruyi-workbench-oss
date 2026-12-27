@@ -239,7 +239,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   refreshNotes(phase)             reads the notes and the scratchpad of the thread again: at the start, and when a compaction has rewritten the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -315,7 +315,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // only the outbound copy, after privacy projection and before protocol encoding.
     const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);
     const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
-    const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
+    const viewHistory = provider.vision === true ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
     const notesView = await prepareSessionNotesPrompt(viewHistory);
     const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.

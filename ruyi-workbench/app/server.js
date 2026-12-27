@@ -23661,7 +23661,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -36499,7 +36499,7 @@ function toResponsesContent(content) {
   // 展平成 Responses 形 { type:'input_image', image_url:'data:…' }(OpenAI Responses 官方形状;DeepSeek
   // /responses 现也接受 input_image —— 2026-09 用户确认,旧注释「Responses 无图像输入」已过时)。
   // chat 形 {type:'image_url', image_url:{url}} 与 Responses 形都认;URI 实在取不出才降级为可见占位文本
-  // (绝不静默丢图)。图片是否随消息发由上游闸住:provider.vision !== true 时根本不建 image part(09-workflow)。
+  // (绝不静默丢图)。图片是否随消息发由上游闸住:这个模型看不了图(04ib)时根本不建 image part(09-workflow)。
   if (typeof content === 'string') return [{ type: 'input_text', text: content }];
   if (Array.isArray(content)) {
     const parts = [];
@@ -37361,6 +37361,7 @@ function providerDroppedNotices(dropped, locale) {
     if (effort) lines.push(en ? `[This provider does not accept reasoning effort "${effort}" for this model. The model's default is used instead.]` : `[服务商不接受这个模型的思考强度「${effort}」,已改用模型默认值]`);
     else if (field === 'thinking' && value?.type === 'disabled') lines.push(en ? '[This provider does not accept turning thinking off for this model. The model\'s default is used instead.]' : '[服务商不接受给这个模型关闭思考,已改用模型默认值]');
     else if (field === 'thinking' && ['enabled', 'adaptive'].includes(value?.type)) lines.push(en ? '[This provider did not accept the thinking setting for this request. The model answered with its default.]' : '[服务商没有接受这次请求的思考设置,已改用模型默认值]');
+    else if (field === 'pictures') lines.push(value);   // 13cc: written where it is known who read the words
     else if (field === 'tool_count') lines.push(en ? `[This provider takes at most ${value} tools at a time. Some connector tools were left out.]` : `[服务商一次最多收 ${value} 件工具,少带了几件外接工具]`);
     else if (field === 'history_text') lines.push(en ? '[This provider did not accept the earlier tool records of this conversation. They were sent as plain text; nothing is missing.]' : '[服务商不接受这条对话里之前的工具记录格式,已改成文字带过去,内容没有少]');
     else if (field === 'connectors') lines.push(en ? '[This provider keeps rejecting connector tool definitions. This turn uses the built-in tools only.]' : '[服务商一直不接受外接工具的定义,这一回合只用内置工具]');
@@ -37674,6 +37675,135 @@ function providerWireProtocol(providerOrStyle) {
 function providerWireProtocolForBody(body) {
   return PROVIDER_WIRE_PROTOCOLS[body && Array.isArray(body.input) ? 'responses' : 'chat'];
 }
+
+// ===== 04ib: can this model look at pictures? =====
+// A person may say it for a service (`vision`: yes, `visionOff`: no), and that stays. For whoever says nothing Ruyi finds it out. That
+// answer belongs to the model, not to the service. The first of these that knows something decides:
+//   refused   this service has refused pictures for this model
+//   service   its own list of models says what the model takes
+//   name      the family is known (FAMILIES)
+//   taken     a picture was sent before, and it was not refused
+//   unknown   nobody knows. The picture is sent, and the answer is remembered; 13cc sends the message again when it is a no.
+// Everybody who asks reads `vision` in the copy that see() makes (05 activeOpenAiProvider, 08 for the model of a helper).
+// Needs only 04h, 04ha, 04i and 01w. What is remembered is kept by 13cc, which fills ModelSightHooks.
+const ModelSightHooks = {};   // rows(): { [key]: { list, refused, taken } }, save()
+const ModelSight = (() => {
+  const DAY = 24 * 60 * 60 * 1000;
+  // [name, takes pictures, why, the day it was entered]. The first line that fits decides. The name is written in small letters and
+  // without the maker in front of it (`qwen/…`, `us.anthropic.…`). A line begins where the name begins, so that `my-gpt-4o` or `gpt-4ok` fit
+  // none: a name that is not here is not guessed at. A wrong yes costs one refused request, a wrong no hides the pictures: enter a
+  // no only for a family that is sure to be text only.
+  const E = '(?=$|[-:@_.])';
+  const FAMILIES = [
+    [`(?:^|.*[-_.])(?:embed(?:ding)?s?|rerank(?:er)?|asr|whisper|transcribe|tts|speech|realtime|audio|moderation)\\d*${E}`, false, 'made for search or for speech', '2026-12-27'],
+    ['(?:.*(?<!no|non)[-_.:\\d])?(?:vl|vlm|vision|omni|multimodal|llava)\\d*' + E, true, 'the name says that it looks at pictures', '2026-12-27'],
+    ['(?:bakllava|moondream|minicpm-[vo]|internvl|cogvlm|molmo|smolvlm|pixtral|qvq|deepseek-ocr)', true, 'made to look at pictures', '2026-12-27'],
+    ['gpt-(?:3\\.?5|oss)' + E + '|gpt-4(?:-32k)?(?:-\\d{4}(?:-preview)?)?$|gpt-4-turbo-preview$|o1-(?:mini|preview)' + E + '|o3-mini' + E, false, 'OpenAI: text only', '2026-12-27'],
+    ['(?:(?:chat)?gpt-4o(?!-(?:mini-)?search)|gpt-4\\.[15]|gpt-4-turbo|gpt-[5-9](?!.*(?:spark|search))|o1|o3|o4-mini)' + E, true, 'OpenAI: GPT-4o and later', '2026-12-27'],
+    ['claude-(?:2|instant)' + E, false, 'Anthropic: before Claude 3', '2026-12-27'],
+    ['claude-(?:3(?:[.-][57])?|(?:opus|sonnet|haiku|fable|mythos)-\\d+|\\d(?:[.-]\\d)?-(?:opus|sonnet|haiku))' + E, true, 'Anthropic: Claude 3 and later', '2026-12-27'],
+    ['gemini-(?:(?:1\\.5|[2-9](?:\\.\\d)?)-(?:pro|flash|ultra)|(?:pro|flash)(?:-lite)?-latest)' + E, true, 'Google: Gemini 1.5 and later', '2026-12-27'],
+    ['gemma-?3[:-](?:1b|270m)' + E, false, 'Google: the two smallest of Gemma 3', '2026-12-27'],
+    ['gemma-?(?:3(?=$|[:-](?:latest|4b|12b|27b))|4' + E + ')', true, 'Google: Gemma 3 from 4b on, Gemma 4', '2026-12-27'],
+    ['qwen3\\.[56]-(?:plus|flash|\\d+b)' + E, true, 'Qwen 3.5 and 3.6', '2026-12-27'],
+    ['(?:qwq' + E + '|qwen(?:1\\.5|2|2\\.5|3)(?::|-(?:coder|math|next|max|\\d+(?:\\.\\d+)?b)' + E + '))', false, 'Qwen up to 3: only its VL and omni models look', '2026-12-27'],
+    ['deepseek-(?:v[23](?:\\.\\d)?|r1|coder)' + E, false, 'DeepSeek V2, V3, R1: text only', '2026-12-27'],
+    ['glm-\\d(?:\\.\\d)?v' + E, true, 'GLM: the V models', '2026-12-27'],
+    ['glm-(?:4(?:\\.[5-7])?|5)(?:-(?:plus|air|airx|x|flash|flashx|long|\\d{4}))*$', false, 'GLM up to 5 without V: text only', '2026-12-27'],
+    ['kimi-(?:k2\\.[56]|latest)' + E, true, 'Kimi K2.5 and K2.6', '2026-12-27'],
+    ['kimi-k2(?:$|-(?:\\d{4}|turbo|thinking|instruct)' + E + ')|moonshot-v1-(?:8k|32k|128k|auto)$', false, 'Kimi K2 and Moonshot v1: text only', '2026-12-27'],
+    ['doubao-seed-(?:1[.-][68]|2[.-]0)' + E, true, 'Doubao Seed 1.6 and later', '2026-12-27'],
+    ['doubao-(?:1[.-]5-)?(?:pro|lite)-\\d+k', false, 'Doubao 1.5 without vision: text only', '2026-12-27'],
+    ['minimax-(?:text-01|m1|m2(?:\\.[0-5])?)' + E, false, 'MiniMax M1 and M2: text only', '2026-12-27'],
+    ['llama-?4' + E, true, 'Meta: Llama 4', '2026-12-27'],
+    ['(?:meta-)?llama-?v?3(?:[.p][13])?(?:$|:|-\\d+b' + E + ')|llama-?3\\.2(?:$|:latest|[:-][13]b' + E + ')', false, 'Meta: Llama 3 without vision in its name', '2026-12-27'],
+    ['(?:mistral-small-?3\\.[12]|mistral-small-(?:2503|2506|latest)|mistral-medium-(?:3|25\\d\\d|latest)|mistral-large-(?:3|2512|latest)|ministral-3)' + E, true, 'Mistral Small 3.1, Medium 3, Large 3 and later', '2026-12-27'],
+    ['(?:codestral|mixtral|open-mi[sx]tral)' + E + '|mistral(?:$|:|-7b' + E + ')', false, 'Mistral 7B, Mixtral, Codestral: text only', '2026-12-27'],
+    ['grok-4' + E, true, 'xAI: Grok 4 and later', '2026-12-27'],
+    ['grok-(?:3|code)' + E, false, 'xAI: Grok 3 and Grok Code', '2026-12-27'],
+    ['nova-(?:2-)?(?:lite|pro|premier)' + E, true, 'Amazon: Nova but not Micro', '2026-12-27'],
+    ['nova-(?:2-)?micro' + E, false, 'Amazon: Nova Micro', '2026-12-27'],
+  ].map(([name, sees, why, on]) => Object.freeze({ name: new RegExp('^(?:' + name + ')'), sees, why, on }));
+  const plainName = model => String(model || '').trim().toLowerCase().split('/').at(-1)
+    .replace(/^(?:(?:us|eu|jp|au|apac|global)\.)?(?:anthropic|amazon|meta|mistral|google|qwen|deepseek|openai|moonshotai|zai|minimax)\./, '');
+  const family = model => { const name = plainName(model); return name ? FAMILIES.find(row => row.name.test(name)) : undefined; };
+
+  // What the list of models of a service says about one of them: true, false, or undefined where it says nothing. Every service has its
+  // own words: input_modalities (OpenRouter, xAI), modality "text+image->text", capabilities as a list (Ollama) or as fields (Mistral,
+  // Anthropic, Copilot), supports_image_in (Moonshot), type "vlm" (LM Studio).
+  function listed(entry) {
+    if (!entry || typeof entry !== 'object') return undefined;
+    const inside = entry.architecture && typeof entry.architecture === 'object' ? entry.architecture : {}, can = entry.capabilities;
+    for (const takes of [entry.input_modalities, entry.inputModalities, entry.supported_input_modalities, inside.input_modalities, entry.modalities?.input]) {
+      const words = Array.isArray(takes) ? takes.map(one => String(one).toLowerCase()) : [];
+      if (words.some(one => /^(?:image|vision)s?$/.test(one))) return true;
+      if (words.includes('text')) return false;
+    }
+    const way = /^([^>]*text[^>]*)->/.exec(String(inside.modality || entry.modality || '').toLowerCase());
+    if (way) return /image|vision/.test(way[1]);
+    const fields = can && typeof can === 'object' && !Array.isArray(can) ? [can.vision, can.image_input?.supported ?? can.image_input, can.supports?.vision] : [];
+    for (const field of [entry.supports_image_in, entry.supports_image_input, entry.supports_vision, entry.vision, ...fields]) if (typeof field === 'boolean') return field;
+    if (Array.isArray(can) && can.some(one => ['completion', 'vision'].includes(one))) return can.includes('vision');
+    return entry.type === 'vlm' ? true : undefined;
+  }
+
+  // A refusal that means every picture, not this one: a picture that is too large or damaged says nothing about the model.
+  const THING = '(?:images?|pictures?|vision|visual|multi-?modal|image_url|input_image)(?![\\w/])(?!\\s*(?:formats?|types?|sizes?|files?|urls?|larger|bigger|over|above|of type|with)\\b)';
+  const REFUSES = [
+    new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}`, 'i'),
+    new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)`, 'i'),
+    new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}|${THING}\\s+inputs?\\b)`, 'i'),
+    /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|only supported by certain models|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
+    /(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)(?:(?!该|这)[^。\n]){0,8}(?:图片|图像|视觉|多模态)(?!(?:的)?(?:格式|大小|尺寸|类型))|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)/,
+  ];
+  const ONE_PICTURE = /\b(?:image|picture)s?\b[^\n]{0,80}(?:too (?:large|big|many|small)|exceed|size|dimension|corrupt|decode|download|format|base64|media type|process)|(?:process|decode|download|invalid|exceed\w*)[^\n]{0,24}\b(?:image|picture)s?\b/i;
+  const refuses = said => REFUSES.some(one => one.test(String(said || '')));
+  const carries = body => (body?.messages || body?.input || []).some(row => Array.isArray(row?.content) && row.content.some(part => ['image_url', 'input_image', 'image'].includes(part?.type)));
+  // The answer to a request that carried a picture. 'said': it takes none. 'maybe': it refused without a reason, and nobody knows this
+  // model, so that 13cc has to find out whether the picture was it.
+  function refusal(call, service) {
+    const said = String(call?.httpError || '');
+    if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[1238]|413|429)\b/.test(said)) return '';
+    if (call.picturesRefused || refuses(said)) return 'said';
+    return service.visionBy === 'unknown' && !call.toolsRejected && /^\s*HTTP (?:400|415|422)\b/.test(said) && !ONE_PICTURE.test(said) && !NOT_ABOUT_SHAPE_RE.test(said) ? 'maybe' : '';
+  }
+
+  // What is remembered belongs to the address and the model. Neither stands in the key, because an address can hold a password.
+  const loose = {}, maybes = new Map();   // maybes: found out by trying, kept for a quarter of an hour (like 04i fieldRejections)
+  const rows = () => ModelSightHooks.rows?.() || loose;
+  const key = (url, model) => fitHash(String(url || '').replace(/[?#][\s\S]*$/, '').replace(/\/\/[^/@]*@/, '//') + '\n' + model, 32);
+  const urlOf = service => providerWireProtocol(service).completionUrl(ProviderConnection.withoutQuery(service));
+  function keep(url, model, change) {
+    if (!url || !model) return;
+    const all = rows(), id = key(url, model), was = all[id] || {};
+    if (Object.keys(change).every(one => was[one] === change[one])) return;
+    delete all[id]; all[id] = { ...was, ...change };
+    ModelSightHooks.save?.();
+  }
+  function find(service, model) {
+    const id = key(urlOf(service), model), row = rows()[id] || {}, known = family(model);
+    // A program on this computer or in its network can be started again with other settings under the same name: ask it again tomorrow.
+    const refused = row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY || maybes.get(id) > Date.now();
+    return refused ? [false, 'refused'] : typeof row.list === 'boolean' ? [row.list, 'service'] : known ? [known.sees, 'name'] : [true, row.taken ? 'taken' : 'unknown'];
+  }
+  // The service as this model has it. A copy: a turn writes into its own `vision` when the service refuses a picture.
+  function see(service, model) {
+    if (!service) return service;
+    const name = String(model || service.model || service.models?.[0]?.id || service.models?.[0] || '').trim();
+    const own = service.vision === true && (!service.visionBy || service.visionBy === 'person') ? true : service.visionOff === true ? false : null;
+    const [vision, visionBy] = own === null ? find(service, name) : [own, 'person'];
+    return { ...service, vision, visionBy };
+  }
+  return Object.freeze({ FAMILIES, family, listed, see, refuses, carries, refusal,
+    noteList: (service, model, sees) => { if (typeof sees === 'boolean') keep(urlOf(service), model, { list: sees }); },
+    noteTaken: (service, url, model) => { if (service.visionBy !== 'unknown') return; service.visionBy = 'taken'; keep(url, model, { taken: true }); },
+    // Also where a person chose yes: it does not touch that, and it is known once they leave it to Ruyi.
+    noteRefused: (url, model, guessed) => {
+      if (!guessed) return keep(url, model, { refused: Date.now(), taken: undefined });
+      maybes.set(key(url, model), Date.now() + 15 * 60 * 1000);
+      if (maybes.size > 256) maybes.delete(maybes.keys().next().value);
+    } });
+})();
 
 // 04j-hanzi-pinyin.js - 汉字 → 普通话读音(不带声调)的离线小表,给语音词库判断「这处改动读音像不像」用(59 号文 §6)。
 //
@@ -50509,9 +50639,10 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicAuth(raw.anthropicAuth) ? { anthropicAuth: normalizeAnthropicAuth(raw.anthropicAuth) } : {}),
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
-    // v0.8-S6: vision (boolean, default false) — the gate for the v0.9 vision回路 (image parts to the model).
-    // Passed through untouched by sanitizeProvider; surfaced in the capability matrix (provider.vision).
-    vision: raw.vision === true,
+    // v0.8-S6: vision — a person's yes for the v0.9 vision回路 (image parts to the model); visionOff: a person's no. Neither = automatic
+    // (3.5): 04ib finds it out for each model. Until 3.4 every service was written with vision:false, so that alone is nobody's choice.
+    vision: raw.vision === true && (!raw.visionBy || raw.visionBy === 'person'),   // visionBy: a copy made by ModelSight.see, whose answer is not a choice
+    ...(raw.vision !== true && raw.visionOff === true ? { visionOff: true } : {}),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),
@@ -50938,7 +51069,7 @@ function maskSecrets(config) {
       if (!p || typeof p !== 'object') return p;
       const key = typeof p.apiKey === 'string' ? p.apiKey : '';
       return {
-        ...p, apiKey: maskKey(key), hasKey: key.length > 0,
+        ...p, apiKey: maskKey(key), hasKey: key.length > 0, visionNow: (({ vision, visionBy, model, models }) => ({ vision, by: visionBy, model: model || models?.[0]?.id || '' }))(ModelSight.see(p)),   // for the line under the choice
         // 107-S2(L3):三个 URL 字段过 04 的 safeUrlForDisplay。没有凭据的地址逐字节不变(绝大多数配置),
         // 所以这三行对既有安装是零行为变化;带 `u:p@` 或 `?api_key=` 的才会看到脱敏形。
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
@@ -51173,7 +51304,7 @@ function resolveProvider(config, id) {
   return p && p.type === 'openai-compat' ? p : null;
 }
 function activeOpenAiProvider(config) {
-  return resolveProvider(config, config && config.activeProvider);
+  return ModelSight.see(resolveProvider(config, config && config.activeProvider));   // `vision` as its model has it
 }
 
 // 127-114c②/④/⑤:ASR 服务商解析与出站转写【一份事实源】—— ② 的转写路由(13b)、④ 的附件管线(13b)、
@@ -52079,7 +52210,7 @@ async function getCapabilities(config, force) {
   return _capInflight;
 }
 function capabilityProviderFacts(provider) {
-  return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, reasoning: provider.reasoning === true } : null;
+  return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, visionBy: provider.visionBy, reasoning: provider.reasoning === true } : null;
 }
 // Test/维护 aid: drop the capability cache so the next getCapabilities re-probes immediately.
 // 150 S4:各会话冻结的能力快照一并作废(「立刻重探」的语义对回合入口同样成立)。
@@ -69135,6 +69266,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         const out = { id, label: id };
         const ctx = extractContextLength(m);
         if (ctx) out.contextLength = ctx;
+        ModelSight.noteList(provider, id, ModelSight.listed(m));
         return out;
       })
       .filter(m => m?.id);
@@ -69174,7 +69306,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
-          const detail = await shown.json();
+          const detail = await shown.json(); ModelSight.noteList(provider, m.id, ModelSight.listed(detail));
           const pinned = /^\s*num_ctx\s+(\d+)\s*$/m.exec(String(detail && detail.parameters || ''));
           if (pinned && Number(pinned[1]) > 0) { m.contextLength = Math.round(Number(pinned[1])); kinds.set(m.id, 'runtime'); return; }
           const info = detail && detail.model_info;
@@ -71621,6 +71753,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const failed = extra => ({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
     if (definiteOverflow) return failed({ contextOverflow: true });
+    if (ModelSight.refuses(t) && ModelSight.carries(body)) return failed({ picturesRefused: true });   // 13cc sends it again without them
     const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
     let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
     if (!retryBody) {
@@ -71818,6 +71951,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
+      if (save && reg.vision === false) await VisualMediaHooks.words?.(attachments, session);
       const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
@@ -73531,7 +73665,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const wire = providerWireProtocol(provider);
   const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
-  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim(); provider = ModelSight.see(provider, subModel);
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
   if (!chatUrl || !subModel || typeof fetch !== 'function') {
     stopInitBeat(); return { ok: false, error: '子代理无法启动:provider 端点或模型未配置', iters: 0, toolCalls: 0 };   // 修前心跳不停:每秒一次、一直重写 run 快照
@@ -73653,7 +73787,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const headers = wire.requestHeaders(provider, { model: subModel });
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
     wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
-    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
+    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal }), pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
@@ -73954,7 +74088,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         signal: ctrl && ctrl.signal,
         backoffMs: (n, c) => Math.max(rateLimited(c) && !(c.retryAfterMs > 0) ? Math.min(30000, 1000 * 2 ** n) * (0.85 + Math.random() * 0.3) : Math.min(2000, 250 * n), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
         onRetry: c => { if (rateLimited(c)) onEvent({ type: 'subagent_progress', subagentId, note: '服务商限流(429),等一会再试' }); },
-        attempt: callModel,
+        attempt: () => pictures(callModel),
         classify: (c, { retries }) => {
           if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) {
             toolsRetried = true; useTools = false; toolless = true; if (!c.toolsUnclear) rememberToolsUnsupported(chatUrl, subModel);
@@ -78917,7 +79051,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
-  const promptTaskContext = buildPromptTaskContext(message, session);
+  const promptTaskContext = buildPromptTaskContext(message, session); if (provider?.vision === false) await VisualMediaHooks.words?.(attachments, session, executionOwner?.signal);   // 13cc
   const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
@@ -79098,7 +79232,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
+    steerQueue: [], get vision() { return provider.vision === true; }, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -79254,7 +79388,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending, playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -79358,7 +79492,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
   const rawSeqRef = { n: 0 };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits, pictures = ModelSightHooks.sending({ service: provider, model, session, history: () => session.providerHistory, media: preparedToolMedia, url: () => route.triedUrl, touch, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
@@ -79682,7 +79816,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); }),
+        attempt: () => pictures(() => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); })),
         // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
         classify: c => {
           if (c.disconnected && contextRecoveryReason(c, route.provider, model, config, calibratedRequest, observedTokens)) return 'done';
@@ -80240,10 +80374,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
             // 历史/hook/指纹仍用完整 resultObj。小结果原样返回(同一引用)。
             shown: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }),
-            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, visionOn ? undefined : 'no-vision') : resultObj,
+            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, provider.vision ? undefined : 'no-vision') : resultObj,
             sizes: [textReadMax, contextWindow],
           });
-          if (visionOn && imgs.length) {
+          if (provider.vision && imgs.length) {
             const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
             pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
           }
@@ -103964,7 +104098,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   refreshNotes(phase)             reads the notes and the scratchpad of the thread again: at the start, and when a compaction has rewritten the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -104040,7 +104174,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // only the outbound copy, after privacy projection and before protocol encoding.
     const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);
     const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
-    const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
+    const viewHistory = provider.vision === true ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
     const notesView = await prepareSessionNotesPrompt(viewHistory);
     const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.
@@ -110453,7 +110587,7 @@ async function maybeTranscribeAudioAttachment(file) {
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
-//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即由组件「扫描件识字」
+//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前模型【看不了图】(04ib;provider.vision !== true)时,上传即由组件「扫描件识字」
 //      (没有它就经桥接的 ai_computer_control__ocr_image)把图里的文字落 record.ocrText,谁读的落 record.ocrBy;进提示词由 03 buildAttachmentPrompt
 //      打 <attachment kind="image-ocr" untrusted> 围栏,纯文本模型也能拿到图内文字。端点收图(vision=true)时
 //      不 OCR —— 像素随消息直达模型,OCR 是纯开销。
@@ -110543,13 +110677,13 @@ async function pictureConfig(sessionId) {
   return configForSessionEngineRoute(config, head || { engineRoute: newSessionEngineRoute(config) });
 }
 
-async function maybeOcrImageAttachment(file, sessionId = '') {
+async function maybeOcrImageAttachment(file, sessionId = '', refused = false) {   // refused: the service has just said that it takes no pictures (13cc)
   try {
-    if (!file || file.kind !== 'image' || !file.path) return;
+    if (!file || file.kind !== 'image' && !refused || !file.path) return;
     const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
-    if (provider && provider.vision === true) return; // 收图端点:像素直达,不需要 OCR 文本
+    if (provider && provider.vision === true && !refused) return; // 收图端点:像素直达,不需要 OCR 文本
     const keep = (text, by) => { if (text.trim()) Object.assign(file, pictureWords({ ocrText: text, ocrBy: by }, IMAGE_OCR_MAX_CHARS)); else if (provider) file.ocrBy = 'empty'; };
     if (provider) file.ocrBy = 'nobody';   // 命令行引擎(没有 provider)自己会看图,不说它看不见
     const words = provider ? await readImageWithComponent(file, config) : null;
@@ -134353,6 +134487,101 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
     return await did('added', SecondFolder.add(id, picked.path));
   } finally { secondFolderWindow = false; }
 };
+
+// 3.5: a picture goes to a model that may not take one (04ib ModelSight). When the service refuses it, the same message goes out once
+// more, without the picture and with the words that are in it: what a model gets that is known not to see. Nobody has to press
+// anything again, and one line in the answer says it. Fills ModelSightHooks (04ib); nobody calls this file by name.
+const modelSightStore = DurableJsonStore.create({
+  id: 'model-sight', file: () => path.join(paths.data, 'model-sight.json'), schemaVersion: 1, quarantine: false,   // damaged: found out anew
+  defaultValue: () => ({ schema: 1, models: {} }),
+  sanitize: value => ({ schema: 1, models: Object.fromEntries(Object.entries(value?.models && typeof value.models === 'object' ? value.models : {}).filter(([id, row]) => /^[a-f0-9]{32}$/.test(id) && row && typeof row === 'object')
+    .map(([id, row]) => [id, { ...(typeof row.list === 'boolean' ? { list: row.list } : {}), ...(Number(row.refused) > 0 ? { refused: Number(row.refused) } : {}), ...(row.taken === true ? { taken: true } : {}) }])) }),
+  capacity: [{ path: 'models', max: 2000 }],
+});
+Object.assign(ModelSightHooks, { rows: () => modelSightStore.readSync().models, save: () => void modelSightStore.write(modelSightStore.readSync()).catch(() => { /* asked again after the next start */ }) });
+
+// The words in pictures that a model cannot see, read now where the upload has not done it: it did not know then which model would get
+// them, or that this one takes none. Whoever stops the turn does not wait for the end of it.
+const pictureWordsUntold = new WeakSet();   // read here, so the page has not shown who read them: the answer says it
+async function readPictureWords(files, session, signal, touch = () => {}) {
+  const pictures = (Array.isArray(files) ? files : []).filter(file => VisualPipeline.hasImageAttachment([file]));
+  for (const file of pictures) {
+    if (file.ocrBy || file.ocrError) continue;
+    let stop;
+    const over = new Promise((_, reject) => {
+      stop = () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' }));
+      if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+    });
+    try { await Promise.race([maybeOcrImageAttachment(file, session.id, true), over]); } finally { signal?.removeEventListener('abort', stop); }
+    if (session.kind === 'steward') Object.assign(file, pictureWords(file, 4000));   // as many as 13h lets through for him
+    pictureWordsUntold.add(file); touch();
+  }
+  return pictures;
+}
+VisualMediaHooks.words = readPictureWords;
+
+// service:   the turn's own copy; the whole turn goes by its `vision`
+// history(): the rows that are sent. session: its messages of this turn get the words that were read (a helper has none)
+// media:     what tools have prepared (10 ToolPreparedMedia). url(): the address that was asked last
+// Gives back send(request): asks, and asks again without pictures if that was it.
+function createPictureSending({ service, model, session, history, media, url, touch = () => {}, signal, locale }) {
+  // The pictures of the person in this turn: the words in them are read now, and stand in the row where they would have stood.
+  const ofThisTurn = () => (session?.messages || []).filter(m => m.role === 'user' && m.turnSeq === session.turnSeq && Array.isArray(m.attachments));
+  async function readWords(rows) {
+    const files = [];
+    for (const message of ofThisTurn()) {
+      const before = buildAttachmentPrompt(message.attachments), mine = await readPictureWords(message.attachments, session, signal, touch);
+      files.push(...mine);
+      const part = mine.length && rows.flatMap(row => row.content).find(one => String(one?.text || '').includes(before));
+      if (part) part.text = part.text.replace(before, () => buildAttachmentPrompt(message.attachments));
+    }
+    return files;
+  }
+  function line(files) {
+    const en = getPromptPack(locale) === PROMPT_EN, read = files.filter(file => file.ocrText), by = name => read.some(file => file.ocrBy === name);
+    const who = [by('scan-text') && (en ? 'the component Scan text' : '组件「扫描件识字」'), by('windows') && 'Windows'].filter(Boolean).join(en ? ' and ' : '和'), none = files.length - read.length;
+    if (read.length) return en ? `[This model cannot look at pictures. ${who} read the words in the picture for it; please check figures and names.${none ? ` In ${none} of the pictures no words were read.` : ''}]`
+      : `[这个模型看不了图。图里的文字由${who}读出来交给了它,数字和人名请核对。${none ? `有 ${none} 张没有读到文字。` : ''}]`;
+    if (files.length) return en ? '[This model cannot look at pictures, and no words were read in the picture. It does not know what the picture shows.]' : '[这个模型看不了图,图里也没有读到文字,所以它不知道图上是什么。]';
+    return en ? '[This model cannot look at pictures. It did not get them.]' : '[这个模型看不了图,图没有给它。]';
+  }
+  const tell = (call, files) => { for (const file of files) pictureWordsUntold.delete(file); call.dropped = [...(call.dropped || []), { field: 'pictures', value: line(files) }]; };
+  const tooLong = call => call.contextOverflow || isContextOverflowError(call.httpError);
+  let open = null;   // the pictures were taken out, and no answer has come yet: { why, mine, were, files }
+  function settle(call) {
+    const failed = Boolean(call.httpError || call.transportError), { why, mine, were, files } = open;
+    if (failed && (providerCallIsTransient(call) || tooLong(call) || call.toolsRejected)) return call;   // the turn asks once more, as things stand now
+    open = null;
+    // Only an answer without the picture proves that the picture was it.
+    if (!failed) { ModelSight.noteRefused(url(), model, why === 'maybe'); tell(call, files); }
+    else if (why === 'maybe') { mine.forEach((row, i) => { row.content = were[i]; }); service.vision = true; }
+    return call;
+  }
+  return async request => {
+    const call = await request();
+    if (open) return settle(call);
+    const prepared = Boolean(media?.endpoint()), rows = service.vision ? history().filter(VisualPipeline.hasVisual) : [];
+    if (!service.vision) {
+      const untold = call.httpError || call.transportError ? [] : ofThisTurn().flatMap(m => m.attachments).filter(file => pictureWordsUntold.has(file));
+      if (untold.length) tell(call, untold);
+      return call;
+    }
+    if (!prepared && !rows.length) return call;
+    const why = tooLong(call) ? '' : ModelSight.refusal(call, service);
+    if (!why) { if (!call.httpError && !call.transportError) ModelSight.noteTaken(service, url(), model); return call; }
+    // Rows of earlier turns stay as they are: they go out as text while `vision` is no (12c textOnlyHistory), and a model that sees gets them again.
+    const from = VisualPipeline.turnStart(history()), mine = rows.filter(row => history().indexOf(row) >= from), were = mine.map(row => row.content);
+    for (const row of mine) row.content = row.content.map(part => (part?.type === 'text' ? { ...part } : part));
+    service.vision = false;
+    logEvent({ kind: 'pictures_refused', sessionId: session?.id, provider: service.id, model, sure: why === 'said', error: String(call.httpError).slice(0, 200) });
+    const files = await readWords(mine);
+    for (const row of mine) row.content = row.content.map(part => part?.text).filter(Boolean).join('\n') + (/^\[(?:以下是)?工具 /.test(row.content[0]?.text || '') ? '\n[image omitted: the model has no vision]' : '');
+    if (prepared) { await media.clear(); history().push({ role: 'user', content: '[The pictures of the last tool results were not sent: the model has no vision.]' }); }
+    open = { why, mine, were, files };
+    return settle(await request());
+  };
+}
+ModelSightHooks.sending = createPictureSending;
 
 // 13cd-thread-seen.js - 3.5: "finished, and nobody has looked yet" is kept with the thread, so every window and both views say the same.
 //

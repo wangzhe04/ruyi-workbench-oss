@@ -333,7 +333,7 @@ async function getCapabilities(config, force) {
   return _capInflight;
 }
 function capabilityProviderFacts(provider) {
-  return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, reasoning: provider.reasoning === true } : null;
+  return provider ? { id: provider.id, apiStyle: normalizeProviderApiStyle(provider.apiStyle), vision: provider.vision === true, visionBy: provider.visionBy, reasoning: provider.reasoning === true } : null;
 }
 // Test/维护 aid: drop the capability cache so the next getCapabilities re-probes immediately.
 // 150 S4:各会话冻结的能力快照一并作废(「立刻重探」的语义对回合入口同样成立)。

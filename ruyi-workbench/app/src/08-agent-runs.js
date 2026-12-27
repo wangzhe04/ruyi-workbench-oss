@@ -924,7 +924,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const wire = providerWireProtocol(provider);
   const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
-  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+  const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim(); provider = ModelSight.see(provider, subModel);
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
   if (!chatUrl || !subModel || typeof fetch !== 'function') {
     stopInitBeat(); return { ok: false, error: '子代理无法启动:provider 端点或模型未配置', iters: 0, toolCalls: 0 };   // 修前心跳不停:每秒一次、一直重写 run 快照
@@ -1046,7 +1046,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const headers = wire.requestHeaders(provider, { model: subModel });
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
     wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
-    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
+    headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal }), pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, signal: ctrl && ctrl.signal, locale: config && config.locale });   // 13cc
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
@@ -1347,7 +1347,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         signal: ctrl && ctrl.signal,
         backoffMs: (n, c) => Math.max(rateLimited(c) && !(c.retryAfterMs > 0) ? Math.min(30000, 1000 * 2 ** n) * (0.85 + Math.random() * 0.3) : Math.min(2000, 250 * n), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
         onRetry: c => { if (rateLimited(c)) onEvent({ type: 'subagent_progress', subagentId, note: '服务商限流(429),等一会再试' }); },
-        attempt: callModel,
+        attempt: () => pictures(callModel),
         classify: (c, { retries }) => {
           if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) {
             toolsRetried = true; useTools = false; toolless = true; if (!c.toolsUnclear) rememberToolsUnsupported(chatUrl, subModel);

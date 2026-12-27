@@ -82,7 +82,7 @@ async function turn(provider, attachments) {
     });
     const model = 'gpt-6.3-astra';
     const providers = ['astra','tool','reject','missing','off','future','legacy','mixed'].map(id => ({
-      id, baseUrl: fake.url + '/v1', apiKey: 'synthetic', model, apiStyle: 'responses', vision: ['reject','missing','mixed'].includes(id),
+      id, baseUrl: fake.url + '/v1', apiKey: 'synthetic', model, apiStyle: 'responses', vision: ['reject','missing','mixed'].includes(id), visionOff: true,   // a person's no where it is not a yes
       ...(['tool','legacy'].includes(id) && { models: [{ id: model, caps: ['video-input'] }] }),
       ...(id === 'off' && { models: [{ id: model, caps: ['no-audio-input','no-video-input'] }] }),
       ...(id === 'future' && { apiStyle: 'chat', model: 'future-model', models: [{ id: 'future-model', caps: ['video-input','audio-input'] }] }),

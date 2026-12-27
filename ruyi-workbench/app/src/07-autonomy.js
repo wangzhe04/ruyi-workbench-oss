@@ -37,6 +37,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         const out = { id, label: id };
         const ctx = extractContextLength(m);
         if (ctx) out.contextLength = ctx;
+        ModelSight.noteList(provider, id, ModelSight.listed(m));
         return out;
       })
       .filter(m => m?.id);
@@ -76,7 +77,7 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
             method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
           });
           if (!shown || !shown.ok) return;
-          const detail = await shown.json();
+          const detail = await shown.json(); ModelSight.noteList(provider, m.id, ModelSight.listed(detail));
           const pinned = /^\s*num_ctx\s+(\d+)\s*$/m.exec(String(detail && detail.parameters || ''));
           if (pinned && Number(pinned[1]) > 0) { m.contextLength = Math.round(Number(pinned[1])); kinds.set(m.id, 'runtime'); return; }
           const info = detail && detail.model_info;
@@ -2523,6 +2524,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const failed = extra => ({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
     if (definiteOverflow) return failed({ contextOverflow: true });
+    if (ModelSight.refuses(t) && ModelSight.carries(body)) return failed({ picturesRefused: true });   // 13cc sends it again without them
     const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
     let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
     if (!retryBody) {
@@ -2720,6 +2722,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
+      if (save && reg.vision === false) await VisualMediaHooks.words?.(attachments, session);
       const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;

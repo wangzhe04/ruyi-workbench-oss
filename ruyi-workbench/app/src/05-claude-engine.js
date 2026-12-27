@@ -1307,9 +1307,10 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicAuth(raw.anthropicAuth) ? { anthropicAuth: normalizeAnthropicAuth(raw.anthropicAuth) } : {}),
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
-    // v0.8-S6: vision (boolean, default false) — the gate for the v0.9 vision回路 (image parts to the model).
-    // Passed through untouched by sanitizeProvider; surfaced in the capability matrix (provider.vision).
-    vision: raw.vision === true,
+    // v0.8-S6: vision — a person's yes for the v0.9 vision回路 (image parts to the model); visionOff: a person's no. Neither = automatic
+    // (3.5): 04ib finds it out for each model. Until 3.4 every service was written with vision:false, so that alone is nobody's choice.
+    vision: raw.vision === true && (!raw.visionBy || raw.visionBy === 'person'),   // visionBy: a copy made by ModelSight.see, whose answer is not a choice
+    ...(raw.vision !== true && raw.visionOff === true ? { visionOff: true } : {}),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),
@@ -1736,7 +1737,7 @@ function maskSecrets(config) {
       if (!p || typeof p !== 'object') return p;
       const key = typeof p.apiKey === 'string' ? p.apiKey : '';
       return {
-        ...p, apiKey: maskKey(key), hasKey: key.length > 0,
+        ...p, apiKey: maskKey(key), hasKey: key.length > 0, visionNow: (({ vision, visionBy, model, models }) => ({ vision, by: visionBy, model: model || models?.[0]?.id || '' }))(ModelSight.see(p)),   // for the line under the choice
         // 107-S2(L3):三个 URL 字段过 04 的 safeUrlForDisplay。没有凭据的地址逐字节不变(绝大多数配置),
         // 所以这三行对既有安装是零行为变化;带 `u:p@` 或 `?api_key=` 的才会看到脱敏形。
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
@@ -1971,7 +1972,7 @@ function resolveProvider(config, id) {
   return p && p.type === 'openai-compat' ? p : null;
 }
 function activeOpenAiProvider(config) {
-  return resolveProvider(config, config && config.activeProvider);
+  return ModelSight.see(resolveProvider(config, config && config.activeProvider));   // `vision` as its model has it
 }
 
 // 127-114c②/④/⑤:ASR 服务商解析与出站转写【一份事实源】—— ② 的转写路由(13b)、④ 的附件管线(13b)、

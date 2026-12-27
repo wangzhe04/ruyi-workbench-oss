@@ -380,7 +380,8 @@ foreach ($v in $vars) {
 | `extraBaseUrls` | 备用端点数组（≤3，故障转移用，见下） |
 | `apiKey` | 密钥（响应中掩码，见 §3） |
 | `model` / `models` | 当前模型 / 可选模型清单 |
-| `vision` / `reasoning` | 视觉回路开关 / 推理链开关 |
+| `vision` / `visionOff` | 能不能看图：`vision:true` = 能，`visionOff:true` = 不能；都没写 = 自动，按模型认（服务的模型清单、模型名、试一次；结果记在数据目录的 `model-sight.json`，停下如意后删掉就重新认）。3.4 写下的 `vision:false` 算自动 |
+| `reasoning` | 推理链开关 |
 | `contextWindow` | 上下文窗口大小（触发自动压缩用） |
 | `systemPrompt` | 追加到系统提示词的 provider 层 |
 | `subagentModel` | 子代理专用模型（空 = 同主 model） |

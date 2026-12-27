@@ -63,7 +63,7 @@ async function imageLoop(engine, vision, attachments = false) {
     return textFrames('done');
   } });
   try {
-    const provider = { id: 'fake', baseUrl: fake.url, model: 'fake-model', vision };
+    const provider = { id: 'fake', baseUrl: fake.url, model: 'fake-model', vision, visionOff: !vision };
     const config = { ...configBase, providers: [provider], activeProvider: 'fake' };
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(config));
     const before = fake.requests.length;

@@ -72,7 +72,7 @@ console.log('\n── 对抗验证 ──');
 ok(src.includes("const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, session.providerHistory) : session.providerHistory;")
   && src.includes("const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);")
   && src.includes("const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;")
-  && src.includes("const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);")
+  && src.includes("const viewHistory = provider.vision === true ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);")
   && src.includes("const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;")
   && src.includes("const sentHistory = showFolderNews(viewHistory, session.providerHistory), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];")   // 06z: only adds a text to a message
   && /for \(let i = limit; i < viewHistory\.length; i\+\+\) \{[^{}]*msgs\.push\(sentHistory\[i\]\);/.test(src), 'A3 responses+chat buildBody both consume the projected view');

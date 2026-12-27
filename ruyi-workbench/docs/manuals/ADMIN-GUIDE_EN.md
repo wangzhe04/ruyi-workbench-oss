@@ -425,7 +425,8 @@ Provider fields (normalized by `sanitizeProvider`):
 | `extraBaseUrls` | Backup endpoints (≤ 3, for failover, below) |
 | `apiKey` | Key (masked in responses, section 7) |
 | `model` / `models` | Current model / model list |
-| `vision` / `reasoning` | Vision loop / reasoning-chain switches |
+| `vision` / `visionOff` | Can the models look at pictures: `vision:true` = yes, `visionOff:true` = no; neither = automatic, found out for each model (the service's list of models, the name, one try; the result is kept in `model-sight.json` in the data folder; stop Ruyi and delete it to start anew). A `vision:false` written by 3.4 counts as automatic |
+| `reasoning` | Reasoning-chain switch |
 | `contextWindow` | Context window size (used by automatic compaction) |
 | `systemPrompt` | Provider-layer addition to the system prompt |
 | `subagentModel` | Model for sub-agents (empty means the main model) |
