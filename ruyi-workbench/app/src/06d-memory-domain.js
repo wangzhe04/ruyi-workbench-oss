@@ -665,12 +665,12 @@ async function migrateLegacyAccMemory() {
     try { await fsp.access(dest); skipped++; continue; } catch { /* not imported yet */ }
     const tags = String(entry.tags || '').replace(/[\r\n]+/g, ' ').trim();
     const updated = String(entry.updated || '').replace(/[\r\n]+/g, ' ').trim();
-    const provenance = ['---', '导入来源: ACC Memory', '原键: ' + String(key).replace(/[\r\n]+/g, ' ').trim()];
+    const provenance = ['---', '导入来源: 桌面控制（Ruyi Computer Control）', '原键: ' + String(key).replace(/[\r\n]+/g, ' ').trim()];
     if (tags) provenance.push('原标签: ' + tags);
     if (updated) provenance.push('原更新时间: ' + updated);
     const saved = await saveMemory({
       id, scope: 'global', type: 'reference', name: String(key).trim().slice(0, 120),
-      description: ('从旧 ACC Memory 自动导入' + (tags ? '；标签：' + tags : '')).slice(0, 400),
+      description: ('从旧版桌面控制自动导入' + (tags ? '；标签：' + tags : '')).slice(0, 400),
       body: content + '\n\n' + provenance.join('\n'), sourceRunId: 'acc-memory-import-v1',
     }, '');
     if (!saved.ok) return { ok: false, error: saved.error || 'failed to import legacy ACC memory', source, imported, skipped };
