@@ -1289,7 +1289,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await type('.hl-catalog [name=tags]','Turn,TURN，慢速');
     await click('.hl-catalog input[type=checkbox]');
     await click('.hl-catalog button');
-    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.at(-1).catalog.tags.length===2 && hlTest.rev===5"),
+    ok(await wait("document.querySelector('.hl-entry .hl-labels')?.textContent.includes('步行') && !document.querySelector('.hl-entry:nth-child(2) .hl-labels') && hlTest.calls.findLast(c=>c.action==='select').catalog.tags.length===2 && hlTest.rev===5"),
       'favorite and deduplicated tags apply only to one candidate without affecting the active revision');
     await click('.hl-search [aria-expanded]');
     await type('.hl-advanced [name=speedMin]',.7);

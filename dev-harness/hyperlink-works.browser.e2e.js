@@ -216,5 +216,5 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await fx.resize(390, 800);
     ok(await evaluate("(()=>{const n=document.querySelector('#stewardDrawerWorks');return !n.checkVisibility() || n.scrollWidth<=n.clientWidth+1})()"), 'and fit a narrow window');
   } catch (error) { suite.fail(error.stack || error.message); }
-  finally { if (fx) await fx.close(); suite.done(); }
+  finally { if (fx) await fx.close(); suite.done({ exit: true }); }
 })();

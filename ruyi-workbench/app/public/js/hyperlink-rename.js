@@ -94,8 +94,8 @@ export const entryNote=work=>[workElsewhere(work,title=>t('hl.name.elsewhere',{t
 //   list, entryOf(row) -> its entry, words(row) -> the words of an entry, ask() -> the library as the workbench has it now
 export function renewal({list,entryOf,words,ask}) {
   const repaint=fresh=>{
-    const row=list.find(one=>one.ref===fresh?.ref), entry=row && entryOf(row);
-    if (!entry) return false;
+    const row=list.find(one=>one.ref===fresh?.ref), entry=row && entryOf(row), age=one=>one.catalog?.revision || 0;
+    if (!entry || age(fresh)<age(row)) return false;   // an answer from before the last change
     Object.assign(row,{work:fresh.work,catalog:fresh.catalog});
     const now=words(row), role=now.querySelector('.hl-role');
     if (role) role.textContent=entry.dataset.role || '';

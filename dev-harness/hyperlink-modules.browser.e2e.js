@@ -33,6 +33,7 @@ const { ok } = suite;
     if (!await evaluate("!!document.querySelector('#toolPane [data-tab=artifacts]')?.getClientRects().length")) await click('#toggleToolsBtn');
     await click('#toolPane [data-tab=artifacts]');
     await wait("!!document.querySelector('#hyperlinkProjectBtn')?.getClientRects().length");
+    await evaluate("performance.setResourceTimingBufferSize(5000)");   // the browser keeps 250 lines, and the page alone fills them
     ok(await evaluate(`${scripts}.length===1`), 'showing the entry still loads nothing');
     await evaluate("document.querySelector('#hyperlinkProjectBtn').dispatchEvent(new PointerEvent('pointerenter'))");
     ok(await wait(`${scripts}.includes('hyperlink-project.js') && !document.querySelector('.hl-dialog')`), 'pointing at the entry fetches the panel ahead of the click');

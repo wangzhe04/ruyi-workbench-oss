@@ -136,5 +136,5 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await shot('names-narrow');
     ok(await evaluate("!/\\[(?:hl|works)\\./.test(document.body.innerText)"), 'no text is missing');
   } catch (error) { suite.fail(error.stack || error.message); }
-  finally { if (fx) await fx.close(); suite.done(); }
+  finally { if (fx) await fx.close(); suite.done({ exit: true }); }
 })();

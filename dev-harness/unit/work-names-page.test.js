@@ -141,8 +141,8 @@ test('the line of labels does not repeat the title, and another conversation is 
   const { catalogLine } = await page.load('hyperlink-catalog.js'), { clipTitle } = await page.load('hyperlink-evidence.js'), { entryNote, aboutLine } = await page.load('hyperlink-rename.js');
   const line = (card, title) => { const entry = page.add('div'); catalogLine(entry, { category: '', tags: [], favorite: false, revision: 1, ...card }, title); return entry.textContent; };
   assert.deepEqual([line({ category: '战斗', tags: ['老板选的'] }), line({ category: '战斗', tags: ['老板选的', '重'] }, '老板选的'), line({ tags: ['老板选的'] }, '老板选的'), line({ tags: ['重'] })], ['战斗 · #老板选的', '战斗 · #重', '', '#重']);
-  const nameless = { operation: 'kimodo_generate', candidate: 1 };
-  assert.deepEqual([clipTitle(nameless), clipTitle({ ...nameless, candidate: 2 }), clipTitle({ ...nameless, catalog: { tags: ['重'] } }), clipTitle({ ...nameless, work: { name: '挥手', n: 3 } })], ['动作生成', '动作生成 · 候选 2', '重 · 候选 1', '挥手 3']);
+  const nameless = { operation: 'kimodo_generate', candidate: 1, work: { said: '一个挥手、一个鞠躬和一个跑步' } };
+  assert.deepEqual([clipTitle(nameless), clipTitle({ ...nameless, candidate: 2 }), clipTitle({ ...nameless, catalog: { tags: ['重'] } }), clipTitle({ ...nameless, work: { name: '挥手', n: 3 } }), clipTitle({ ...nameless, work: undefined })], ['动作生成', '动作生成 · 候选 2', '重 · 候选 1', '挥手 3', '候选 1']);
   assert.equal(entryNote({ name: '挥手', change: '更高', elsewhere: '边做边改' }), '在「边做边改」里做的 · 更高'); assert.equal(entryNote({ name: '挥手', change: '更高' }), '更高'); assert.equal(entryNote(undefined), '');
   assert.match(aboutLine({ work: { name: '挥手', elsewhere: '边做边改' } }).textContent, /在「边做边改」里做的/);
 });
