@@ -190,7 +190,7 @@
   "changes.revert.failed": "Could not revert: {{reason}}",
   "changes.revert.reason.tooLarge": "no earlier copy was kept (too large, or changed by a command)",
   "changes.revert.reason.peerChanged": "Could not verify this version. The file was left alone. Review the changes before restoring it.",
-  "changes.revert.reason.recovery": "Undo stopped. Check the copies saved at {paths}.",
+  "changes.revert.reason.recovery": "Undo stopped. Check the copies saved at {{paths}}.",
   "changes.revert.reason.moveKept": "The original place could not be restored, so the file at its new place was left alone. Otherwise it would be gone from both.",
   "changes.revert.reason.unclear": "nothing shows that this turn changed it, so it was left alone. To revert it, press “Revert” in its own line.",
   "changes.revert.partial.one": "Reverted {{reverted}} file; {{failed}} could not be reverted: {{reason}}",

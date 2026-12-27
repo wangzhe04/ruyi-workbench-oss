@@ -34,7 +34,8 @@ function load() {
 const api = load(), workError = error => String(error && error.code || '').startsWith('work_data');
 async function session(title) { return api.createSession({ title, cwd: workspace }); }
 async function recordFileChange(id,turn,tool,file,before,after) {
-  fs.writeFileSync(file,before);
+  if (fs.existsSync(file)) assert.deepEqual(fs.readFileSync(file), Buffer.from(before)); // Preserve the previous turn's file version.
+  else fs.writeFileSync(file,before);
   const record = await api.journalRecord(id,turn,tool,file,'modify',before,api.journalBytesImage(after));
   assert.equal(record.ok,true);
   fs.writeFileSync(file,after);
