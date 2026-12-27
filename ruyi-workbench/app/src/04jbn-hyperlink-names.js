@@ -105,7 +105,7 @@ const HyperLinkNames=(()=>{
       const known={...(show?{name,by:by==='said' && like?.name?'source':by}:{}),...(change?{change}:{}),...(own && reader===undefined?{said:sentence(own,160)}:{}),...(from && from!==a?.ref?{from:{ref:from}}:{}),
         ...(redo && reader===undefined?{again:redo.job}:{}),...(reader===undefined?title?{elsewhere:sentence(title,40)}:{}:show && thread && thread!==reader?{elsewhere:true}:{})};
       // The search looks into more of the words than the page shows. They do not go along with the work.
-      if (reader===undefined) Object.defineProperty(known,'words',{value:[own,...label?.names||[]].join(' ')});
+      if (reader===undefined) Object.defineProperty(known,'words',{value:[own,...words.get(row.run)?.matches||[],...label?.names||[]].join(' ')});
       if (a && name) { named.set(a.ref,{name,by,origin}); taken.add(same(row.profile,thread,name)); }
       for (const id of [job,row.run.slice(0,8)]) { const key=row.profile+'/'+id; if (!jobs.has(key)) jobs.set(key,{name,by,origin}); }
       if (Object.keys(known).length) out.set(keyOf(row,a),known);

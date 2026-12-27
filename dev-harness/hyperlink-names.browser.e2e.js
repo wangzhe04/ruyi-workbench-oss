@@ -40,6 +40,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
       hl.works=[{run:${q(motionRun)},jobId:'j1',profile:'motion',operation:'kimodo_generate',state:'done',work:${q(first.work)},main:{ref:${q(first.ref)},sha256:${q(first.sha256)},type:'motion.clip',kind:'model',bytes:${first.bytes}}},
         {run:${q(away)},jobId:'j2',profile:'motion',operation:'kimodo_generate',state:'failed',cause:{code:'gpu_memory',value:1843,limit:2560,unit:'MiB'},work:{name:'后空翻',said:'来一个挥手和一个后空翻'}}];
       hl.making=[{run:'${id('going')}',jobId:'j3',profile:'motion',operation:'kimodo_generate',state:'running',kind:'running',progress:.46,updated:1,work:{name:'握手'}}];
+      hl.making.push({...hl.making[0],run:'${id('part')}',jobId:'j5',work:{name:'转身'}});
       hl.failed=[{...hl.works[1],updated:1},{run:'${id('odd')}',jobId:'j4',profile:'motion',operation:'kimodo_generate',state:'failed',updated:1,work:{name:'爬梯子'}}];
       window.saved=[];const make=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){ if(this.download) saved.push(this.download); else make.call(this); };return 1})()`);
 
@@ -65,6 +66,22 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     })()`);
     ok(await wait("document.querySelector('#delivery-check .turn-work-name')?.textContent==='跳跃'"), 'the running job has been looked up');
     ok(await evaluate("(hl.works.at(-1).state='done',hl.delivery(true))") === 'done' && await wait("document.querySelector('#delivery-check .turn-work-name')?.textContent==='跳跃'"), 'fresh delivery shows completion immediately and checks the cached row again');
+    await evaluate(`(()=>{
+      const job=hl.works.at(-1);
+      Object.assign(job,{state:'partial',main:{ref:'rlink:'+job.run+':0'},limited:true});
+      hl.hold=new Promise(resolve=>hl.releaseLookup=resolve);
+      hl.calls.length=0;
+      return hl.delivery(true);
+    })()`);
+    ok(await wait("hl.calls.some(c=>c.action==='works' && c.runs.includes(hl.works.at(-1).run))"), 'the next status lookup is pending');
+    await evaluate(`(()=>{
+      const job=hl.works.at(-1);
+      dispatchEvent(new CustomEvent('ruyi:work-named',{detail:{sessionId:state.currentSession.id,run:job.run,ref:job.main.ref,work:{name:'起跳'}}}));
+      hl.releaseLookup(); delete hl.hold; return 1;
+    })()`);
+    ok(await wait("document.querySelector('#delivery-check .turn-work-name')?.textContent==='起跳' && document.querySelector('#delivery-check .turn-work-state')?.textContent==='做好了一部分'"), 'a pending answer brings the partial status and keeps the newer name');
+    await evaluate("(hl.works.at(-1).state='invalid',delete hl.works.at(-1).main,hl.delivery(true))");
+    ok(await wait("document.querySelector('#delivery-check .turn-work-name')?.textContent==='跳跃' && document.querySelector('#delivery-check .turn-work-state')?.textContent==='无法核实结果'"), 'an invalid report alone gives a neutral explanation');
     await evaluate("(document.querySelector('#delivery-check').remove(),hl.works.pop(),1)");
 
     // ---- the page of works -----------------------------------------------------------------------------------------------
@@ -78,18 +95,22 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     ok(making.includes('握手 做了 46%') && making.includes('2 个没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 原因这里认不出来'), 'work in progress and failures stand above: ' + making);
     ok(await evaluate("(f=>f[0].querySelector('[data-draft=again]') && f[1].querySelector('[data-draft=why]') && !f[1].querySelector('[data-draft=again]'))([...document.querySelectorAll('.hl-failed-one')])") !== null && await evaluate("document.querySelectorAll('.hl-failed-one [data-draft=again]').length") === 1, '"try again" stands only where it can help');
     await shot('names-window');
-    await evaluate(`(window.stage=document.querySelector('.hl-look .ms'),hl.works.push({...hl.making[0],state:'done',main:{ref:'rlink:${id('going')}:0'}}),hl.making=[],1)`);
+    await evaluate(`(window.stage=document.querySelector('.hl-look .ms'),hl.works.push(...hl.making.map((job,i)=>({...job,state:i?'partial':'done',main:{ref:'rlink:'+job.run+':0'}}))),hl.making=[],1)`);
     ok(await wait("/握手 做好了/.test(document.querySelector('.hl-making').innerText.replace(/\\s+/g,' '))", 250) && await evaluate("document.querySelector('.hl-look .ms')===window.stage"), 'when it is done this line says so, and the open work is not touched');
+    ok(await evaluate(`document.querySelector('.hl-making-one[data-run="${id('part')}"] [role=status]')?.textContent==='做好了一部分' && !!document.querySelector('.hl-making-one[data-run="${id('part')}"] button')`), 'a partial delivery is labelled and can be opened');
     await click(`.hl-failed-one[data-run="${id('odd')}"] .hl-seen`);
     ok(await wait("document.querySelectorAll('.hl-failed-one').length===1 && document.querySelector('.hl-making').innerText.includes('1 个没做成')"), 'a failure that was seen goes');
 
     // ---- the open work ------------------------------------------------------------------------------------------------------
     ok((await text('.hl-head')).includes('手举得更高') && (await text('.hl-head [data-go=source]')) === '从「走路」改来', 'the open work says what is different and what it was made from');
+    await evaluate("(f=>{f.value='Dance';f.dispatchEvent(new Event('input',{bubbles:true}));return 1})(document.querySelector('.hl-catalog [name=tags]'))");
     await click('.hl-name-press');
     await evaluate("(f=>{f.value='招手: 你好?';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return 1})(document.querySelector('.hl-name-field'))");
     ok(await wait("document.querySelector('.hl-name-press')?.textContent==='招手: 你好?' && document.querySelector('.hl-entry strong').textContent==='招手: 你好?' && document.activeElement.className==='hl-name-press'"), 'pressing the name changes it, here and in the list, and the focus stays');
     ok(await evaluate("(c=>c.track==='library' && c.work.name==='招手: 你好?' && c.catalog===undefined)(hl.calls.findLast(c=>c.action==='select'))"), 'also in a thread that asks before every step: it is only a label');
     ok(await evaluate("document.querySelector('#card .turn-work-name').textContent==='招手: 你好?'"), 'the card in the conversation below follows');
+    await click('.hl-catalog button');
+    ok(await wait("hl.library[0].catalog.tags[0]==='Dance' && hl.library[0].catalog.revision===2 && document.querySelector('.hl-catalog [name=tags]')?.disabled===false"), 'tags entered before renaming save at the new revision');
     await click('[data-download=glb]');
     ok(await wait("saved.length===1") && await evaluate("saved[0]") === '招手 你好.glb', 'a saved file goes by the name, without what Windows forbids: ' + await evaluate('saved[0]'));
     await click('[data-download=master]');

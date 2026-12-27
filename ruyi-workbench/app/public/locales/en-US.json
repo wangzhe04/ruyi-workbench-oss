@@ -3706,7 +3706,7 @@
   "works.state.running": "Still being made",
   "works.state.then": "Still being made when this turn ended",
   "works.state.failed": "Not made",
-  "works.state.invalid": "A file changed, no longer valid",
+  "works.state.invalid": "Could not verify the result",
   "works.state.cancelled": "Cancelled",
   "works.state.unknown": "No result could be learned",
   "works.verdict.pass": "Checks passed",

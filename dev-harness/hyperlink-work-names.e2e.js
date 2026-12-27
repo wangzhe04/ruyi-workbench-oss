@@ -225,6 +225,11 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     for (let i = 0; i < 25; i++) across.push((await round(await start('旋转 ' + i), '来一个旋转。分组查找' + i, 'spin-' + i)).run);
     const found = await itemsOf(mine, { query: '分组查找' });
     ok(found.length === across.length && across.every(run => found.some(row => row.run === run)), 'G14 search includes the words from all 25 threads');
+    const long = await round(both, '来一个侧翻。' + '背景说明。'.repeat(410) + '雪松林地', 'long turn'), continued = await app.loadSession(both);
+    continued.messages.splice(-1, 0, { role: 'user', turnSeq: continued.turnSeq, content: '落地时扬起金色尘土' });
+    await app.saveSession(continued);
+    const tail = await itemsOf(mine, { query: '雪松林地 金色尘土' });
+    ok(tail.length === 1 && tail[0].run === long.run && tail[0].work.name === '侧翻' && !/雪松林地|金色尘土/.test(JSON.stringify(tail)), 'G15 search reaches the end of a long request and a later instruction without exposing them');
   } catch (e) { suite.fail(e.stack || e.message); }
   finally {
     server.closeAllConnections(); server.close();

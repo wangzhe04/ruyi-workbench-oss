@@ -32,7 +32,7 @@ export function mountMaking(host,data,ctx) {
     const line=el('div','hl-making-one'), name=nameOf(row);
     line.dataset.run=row.run;
     line.append(sign(done?'done':'run'),el('strong','',name));
-    const state=el('span','hl-sub',done?t('hl.making.ready'):howFar(row));
+    const state=el('span','hl-sub',done?t(row.state==='partial'?'works.state.partial':'hl.making.ready'):howFar(row));
     state.setAttribute('role','status');
     const open=()=>typeof row.profile==='string' && row.profile!=='motion'?ctx.openFile(row.profile,row.ref || row.main?.ref,row.run):ctx.openRun(row.run);
     const go=done?button(t('hl.making.look'),open):button(t('hl.making.record'),()=>ctx.record(row.run),'mini hl-word');

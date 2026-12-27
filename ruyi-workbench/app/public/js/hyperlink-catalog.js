@@ -1,4 +1,6 @@
 import { el } from './util.js';
+import { apiErrorInfo } from './net.js';
+import { rows } from './hyperlink-core.js';
 import { text, note, label, group, progress, numberField, badge, button, feedback } from './hyperlink-controls.js';
 import { editCatalog, validCatalog, catalogRequest, matchesCatalog } from './hyperlink-model.js';
 
@@ -86,19 +88,24 @@ export function mountCatalog(host,item,ctx) {
   status.setAttribute('role','status');
   const fields=[category,tags,favorite.input];
   let base;
-  const reset=()=>{
+  // On a conflict, keep edited fields for review and refresh only untouched values.
+  const sameTags=card=>card.tags.join(',')===base.tags.join(',');
+  const reset=pending=>{
+    if (!pending || pending.category===base.category) category.value=item.catalog.category;
+    if (!pending || sameTags(pending)) tags.value=item.catalog.tags.join(', ');
+    if (!pending || pending.favorite===base.favorite) favorite.input.checked=item.catalog.favorite;
     base=item.catalog;
-    category.value=item.catalog.category;
-    tags.value=item.catalog.tags.join(', ');
-    favorite.input.checked=item.catalog.favorite;
-    save.disabled=true;
+    save.disabled=!pending;
+    for (const f of fields) f.disabled=false;
   };
   reset();
-  // A rename can discover newer labels. Keep unsaved fields tied to the revision they came from.
+  const sameLabels=card=>card.category===base.category && card.favorite===base.favorite && sameTags(card);
+  // A name-only revision leaves the base of pending label edits intact.
   globalThis.addEventListener?.('ruyi:work-named',event=>{
-    if (event.detail?.ref!==item.ref || event.detail.sessionId!==ctx.sessionId || !validCatalog(item.catalog) || item.catalog.revision===base.revision) return;
+    if (event.detail?.ref!==item.ref || event.detail.sessionId!==ctx.sessionId || !validCatalog(item.catalog) || item.catalog.revision<=base.revision) return;
     updateSummary();
     if (save.disabled && !category.disabled) reset();
+    else if (sameLabels(item.catalog)) base=item.catalog;
   },{signal});
   form.append(label('category',category),label('tags',tags),favorite.line,save);
   panel.append(form,note(text('catalogHelp')),status);
@@ -116,7 +123,7 @@ export function mountCatalog(host,item,ctx) {
       status.replaceChildren(error);
       return;
     }
-    if (next.category===base.category && next.favorite===base.favorite && next.tags.join(',')===base.tags.join(',')) {
+    if (sameLabels(next)) {
       reset();
       updateSummary();
       status.replaceChildren(note(text('catalogUnchanged')));
@@ -135,17 +142,34 @@ export function mountCatalog(host,item,ctx) {
       ctx.catalogChanged(item);
       if (!active()) return;
       reset();
-      for (const f of fields) f.disabled=false;
       updateSummary();
       status.replaceChildren(note(text('catalogSaved',{n:response.catalog.revision})));
       if (ctx.filtered) status.append(button(text('updateLibrary'),ctx.refresh));
     } catch (e) {
       if (!active()) return;
-      if (e.detail?.code==='rlink.conflict') {
+      if (apiErrorInfo(e.detail || e).code==='rlink.conflict') {
         const warning=note(text('catalogConflict'));
         warning.setAttribute('role','alert');
-        status.replaceChildren(warning);
-      } else feedback(status,e.detail||{code:'rlink.changed'});
+        const review=button(text('reloadCatalog'),async()=>{
+          review.disabled=true;
+          const data=await query('library',{run:item.run,limit:40},signal).catch(()=>null);
+          if (!active()) return;
+          const fresh=rows(data?.items,40).find(row=>row?.ref===item.ref && row.run===item.run && row.digest===item.digest)?.catalog;
+          if (!validCatalog(fresh) || fresh.revision<=args.expectedRevision || fresh.revision<item.catalog.revision || data.editAllowed===false) {
+            status.replaceChildren(note(text('catalogUnavailable')),reload());
+            return;
+          }
+          item.catalog=fresh;
+          reset(next);
+          updateSummary();
+          ctx.catalogChanged(item);
+          status.replaceChildren(warning);
+          if (fresh.tags.length>2) status.append(note(fresh.tags.map(tag=>'#'+tag).join(' · ')));
+        });
+        status.replaceChildren(warning,note(text('catalogRetry')),review);
+        return;
+      }
+      feedback(status,e.detail || e);
       status.append(note(text('catalogRetry')),reload());
     }
   };

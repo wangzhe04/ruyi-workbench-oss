@@ -5,7 +5,7 @@ import { plain, positive } from './work-names.js';
 
 const gigabytes=mib=>(mib/1024).toFixed(1)+' GB';
 export function causeText(row) {
-  if (row?.state==='invalid') return t('works.cause.changed');
+  if (row?.state==='invalid') return t(row.cause?.code==='artifact_changed'?'works.cause.changed':'works.state.invalid');
   if (row?.state==='unknown') return t('works.cause.lost');
   const {code,value,limit,unit}=row?.cause||{};
   if (code==='gpu_memory' && positive(value) && positive(limit) && unit==='MiB') return t('works.cause.gpu_memory_of',{free:gigabytes(value),need:gigabytes(limit)});

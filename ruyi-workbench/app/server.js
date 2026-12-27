@@ -40084,7 +40084,7 @@ const HyperLinkNames=(()=>{
       const known={...(show?{name,by:by==='said' && like?.name?'source':by}:{}),...(change?{change}:{}),...(own && reader===undefined?{said:sentence(own,160)}:{}),...(from && from!==a?.ref?{from:{ref:from}}:{}),
         ...(redo && reader===undefined?{again:redo.job}:{}),...(reader===undefined?title?{elsewhere:sentence(title,40)}:{}:show && thread && thread!==reader?{elsewhere:true}:{})};
       // The search looks into more of the words than the page shows. They do not go along with the work.
-      if (reader===undefined) Object.defineProperty(known,'words',{value:[own,...label?.names||[]].join(' ')});
+      if (reader===undefined) Object.defineProperty(known,'words',{value:[own,...words.get(row.run)?.matches||[],...label?.names||[]].join(' ')});
       if (a && name) { named.set(a.ref,{name,by,origin}); taken.add(same(row.profile,thread,name)); }
       for (const id of [job,row.run.slice(0,8)]) { const key=row.profile+'/'+id; if (!jobs.has(key)) jobs.set(key,{name,by,origin}); }
       if (Object.keys(known).length) out.set(keyOf(row,a),known);
@@ -109684,41 +109684,51 @@ const HyperLinkPage = (() => {
     const content = message.content == null ? message.text : message.content;
     return (Array.isArray(content) ? content.map(part => typeof part === 'string' ? part : part?.text || '').join('\n') : String(content || '')).trim();
   };
-  function bookOf(session) {
-    const rounds = new Map(), runs = new Map();
+  function bookOf(session, terms) {
+    const rounds = new Map(), runs = new Map(), more = new Map();
     for (const message of session.messages || []) {
       const round = Number(message?.turnSeq);
       // What was added while the round ran belongs to it.
-      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver') rounds.set(round, ((rounds.get(round) || '') + '\n' + wordsOf(message)).trim().slice(0,mostWords));
+      if (message?.role === 'user' && round > 0 && !message.meta?.imported && message.meta?.origin !== 'agent_wake' && message.source !== 'mission-driver') {
+        const words = wordsOf(message), text = ((rounds.get(round) || '') + '\n' + words).trim();
+        rounds.set(round, text.slice(0,mostWords));
+        // Keep only matching query terms beyond the naming limit, including words that straddle it.
+        if (text.length > mostWords) {
+          const lower = terms.length ? words.toLowerCase() : '';
+          more.set(round, terms.filter(term => lower.includes(term) || more.get(round)?.includes(term)));
+        }
+      }
       for (const work of worksOf(message)) if (!runs.has(work.run)) runs.set(work.run, round);
     }
-    return {id: session.id, title: session.title, rounds, runs};
+    return {id: session.id, title: session.title, rounds, runs, more};
   }
-  async function bookFrom(id) {
+  async function bookFrom(id, terms) {
     const old = told.get(id), st = await fsp.stat(sessionPath(id)).catch(() => null), stamp = st && st.size + '/' + st.mtimeMs;
     if (!stamp) { told.delete(id); return null; }
-    if (old?.stamp === stamp) return old;
+    if (old?.stamp === stamp && (!terms.length || !old.more.size)) return old;
     const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
     if (!session) return null;
-    const book = {stamp, ...bookOf(session)};
+    const book = {stamp, ...bookOf(session, terms)};
+    if (terms.length && book.more.size) return book;
     told.delete(id); told.set(id, book);
     if (told.size > 64) told.delete(told.keys().next().value);
     return book;
   }
-  async function said(from, rows, search = false) {
+  async function said(from, rows, query = '') {
     const session = Array.isArray(from.messages) ? from : await loadSession(from.id,0,0,SESSION_LOAD_OMIT_PROVIDER).catch(() => null) || from;
-    const out = new Map(), own = bookOf(session), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', thread: book.id, round, ...(book.id === session.id ? {} : {title: book.title})}); return !!words; };
+    const terms = typeof query === 'string' ? query.trim().slice(0,128).toLowerCase().split(/\s+/).filter(Boolean) : [];
+    const out = new Map(), own = bookOf(session, terms), take = (row, book, round) => { const words = book?.rounds.get(round); if (book) out.set(row.run, {words: words || '', matches: book.more.get(round), thread: book.id, round, ...(book.id === session.id ? {} : {title: book.title})}); return !!words; };
     const elsewhere = new Map(), unknown = [];
     for (const row of rows) {
       if (row.thread ? row.thread === session.id && take(row, own, row.round) : own.runs.has(row.run) && take(row, own, own.runs.get(row.run))) continue;
       if (row.thread && row.thread !== session.id && safeSessionId(row.thread)) elsewhere.set(row.thread, [...(elsewhere.get(row.thread) || []), row]);
       else if (!row.thread && (row.jobId || row.operation)) unknown.push(row);
     }
-    const until = Date.now() + patienceMs, limit = search ? Infinity : 24;
+    const until = Date.now() + patienceMs, limit = query ? Infinity : 24;
     await patient((async () => {
       for (const [id, mine] of [...elsewhere].slice(0,limit)) {
         if (Date.now() >= until) return;
-        const book = await bookFrom(id); for (const row of mine) take(row, book, row.round);
+        const book = await bookFrom(id, terms); for (const row of mine) take(row, book, row.round);
       }
       if (!unknown.length || Date.now() >= until) return;
       const same = dir => process.platform === 'win32' ? path.resolve(dir || '').toLowerCase() : path.resolve(dir || ''), here = same(session.cwd);
@@ -109726,7 +109736,7 @@ const HyperLinkPage = (() => {
         if (Date.now() >= until) return;
         const left = unknown.filter(row => !out.get(row.run)?.words);
         if (!left.length) break;
-        const book = await bookFrom(meta.id);
+        const book = await bookFrom(meta.id, terms);
         for (const row of left) if (book?.runs.has(row.run)) take(row, book, book.runs.get(row.run));
       }
     })());
@@ -109740,7 +109750,7 @@ const HyperLinkPage = (() => {
     const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
     const cwd = at ? at.dir : session.cwd;
     const searchNames = body.action==='library' && !!body.query;
-    const ctx = {said: rows => said(session, rows, searchNames), searchNames, workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const ctx = {said: rows => said(session, rows, searchNames && body.query), searchNames, workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
     const editAllowed = !at && (labels(body) || nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow');
     return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
   }

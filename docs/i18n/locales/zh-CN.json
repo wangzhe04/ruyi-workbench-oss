@@ -3706,7 +3706,7 @@
   "works.state.running": "还在做",
   "works.state.then": "这一轮结束时还在做",
   "works.state.failed": "没有做成",
-  "works.state.invalid": "文件变了，已失效",
+  "works.state.invalid": "无法核实结果",
   "works.state.cancelled": "已取消",
   "works.state.unknown": "没有问到结果",
   "works.verdict.pass": "检查通过",

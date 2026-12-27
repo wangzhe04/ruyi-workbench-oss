@@ -43,7 +43,7 @@ export function workState(work,now=false) {
     work.files>1?tCount('works.files',work.files):'',work.state!=='running' && ['pass','fail'].includes(work.verdict)?t('works.verdict.'+work.verdict):''].filter(Boolean).join(' · ');
 }
 // What the workbench said about a work the last time, for a list that is drawn anew. Newer than a summary, older than now.
-const lately=new Map(), fresh=15000, keyOf=(sessionId,run)=>sessionId+'/'+run;
+const lately=new Map(), renamed=new Map(), fresh=15000, keyOf=(sessionId,run)=>sessionId+'/'+run;
 // A delivery outranks conflicting lookups started before it, even if they finish later.
 let sequence=0;
 function cached(sessionId,work,delivered) {
@@ -54,6 +54,9 @@ function cached(sessionId,work,delivered) {
 function remember(sessionId,live,checked) {
   const key=keyOf(sessionId,live.run);
   if (lately.get(key)?.checked>checked) return;
+  // A lookup may still bring a newer status even if its name is out of date.
+  const name=live.main && renamed.get(keyOf(sessionId,live.main.ref));
+  if (name?.changed>checked) live={...live,work:name.work};
   lately.delete(key);
   lately.set(key,{...live,checked,heard:Date.now()});
   if (lately.size>400) lately.delete(lately.keys().next().value);
@@ -157,6 +160,11 @@ try {
   globalThis.addEventListener('i18n:change',event=>{ if (event.detail?.changed) redraw(); });
   globalThis.addEventListener('ruyi:work-named',event=>{
     const {run,ref,work,sessionId}=event.detail||{}, live=lately.get(keyOf(sessionId,run));
+    if (!sessionId || !ref) return;
+    const key=keyOf(sessionId,ref);
+    renamed.delete(key);
+    renamed.set(key,{work,changed:++sequence});
+    if (renamed.size>400) renamed.delete(renamed.keys().next().value);
     if (!live || live.main?.ref!==ref) return;
     live.work=work;
     redraw(run);

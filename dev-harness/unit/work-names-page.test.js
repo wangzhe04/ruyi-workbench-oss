@@ -36,13 +36,22 @@ test('a reason in plain words, and "try again" only where it can help', async ()
   assert.equal(causeText(failed({ code: 'quality_rejected', value: 4 })), '试了 4 次，都没过检查');
   assert.equal(causeText(failed(undefined, { reason: 'The voice is not installed.' })), 'The voice is not installed.');
   for (const cause of [undefined, { code: 'something_new' }, { code: 'job_failed' }]) assert.equal(causeText(failed(cause)), '原因这里认不出来', 'nobody says that it gave no reason');
-  assert.deepEqual([{ state: 'unknown' }, { state: 'invalid' }].map(causeText), ['没有问到结果', '文件被改过，或者不见了']);
+  assert.deepEqual([{ state: 'unknown' }, { state: 'invalid', cause: { code: 'artifact_changed' } }].map(causeText), ['没有问到结果', '文件被改过，或者不见了']);
   const codes = ['gpu_memory', 'gpu_out_of_memory', 'gpu_busy', 'gpu_queue_full', 'cuda_unavailable', 'disk_full', 'quality_rejected', 'worker_not_started', 'worker_never_started', 'worker_stopped', 'prompt_batch_failed', 'prompt_batch_timeout', 'gpu_queue_busy', 'gpu_memory_unknown', 'artifact_changed', 'job_failed'];
   for (const code of codes) assert.ok(hasTranslation('works.cause.' + code), code);
   assert.deepEqual(codes.filter(code => !canRepeat(failed({ code }))), ['cuda_unavailable', 'prompt_batch_failed', 'prompt_batch_timeout', 'gpu_memory_unknown', 'artifact_changed', 'job_failed']);
   assert.ok(![failed(), failed({ code: 'x' }), { state: 'unknown', cause: { code: 'gpu_busy' } }, { state: 'cancelled' }, null].some(canRepeat));
   assert.equal(againDraft(failed({}, { work: { said: '来个后空翻' } }), '后空翻'), '请把没做成的「后空翻」再做一次。我当时说的是：来个后空翻（上次的作业：j1）');
   assert.match(whyDraft(failed(), '后空翻'), /「后空翻」没有做成（作业 j1）.*先不要重做/);
+});
+
+test('an invalid report alone does not establish a file change', async () => {
+  const { causeText } = await page.load('work-causes.js'), { workState } = await page.load('turn-works.js'), { setLocale } = await page.load('i18n.js');
+  const row = { state: 'invalid' };
+  for (const [locale, neutral] of [['en-US', 'Could not verify the result'], ['zh-CN', '无法核实结果']]) {
+    await setLocale(locale);
+    assert.deepEqual([causeText(row), workState(row)], [neutral, neutral]);
+  }
 });
 
 test('every conclusion of the motion engine is told in both languages', async () => {
@@ -119,6 +128,20 @@ test('the first work shows new progress even when the unfinished count stays the
   assert.doesNotMatch(body.textContent, /87%/);
   assert.equal(asked.findLast(a => a.action === 'library').limit, 20, 'the first result requests a full page');
   assert.match(body.querySelector('.hl-entry').textContent, /Jump/);
+});
+
+test('partial results from both progress lookups can be opened and are labelled partial', async t => {
+  const { mountMaking } = await page.load('hyperlink-making.js'), { t: text } = await page.load('i18n.js'), opened = [];
+  const jobs = ['1','2'].map(c => ({ run: run(c), state: 'partial', work: { name: 'Wave' } }));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const box = mountMaking(page.add('div'), { making: jobs.map(({ run }) => ({ run, state: 'running' })) }, {
+    current: () => true, signal: new AbortController().signal, openRun: run => opened.push(run),
+    query: async action => action === 'library' ? { items: [jobs[0]] } : { works: [{ ...jobs[1], main: { ref: 'rlink:' + jobs[1].run + ':0' } }] }
+  });
+  t.mock.timers.tick(4000); await turns();
+  for (const button of box.querySelectorAll('button')) button.click();
+  assert.deepEqual(opened, jobs.map(job => job.run));
+  assert.deepEqual([...box.querySelectorAll('[role=status]')].map(n => n.textContent), jobs.map(() => text('works.state.partial')));
 });
 
 test('a finished voice job opens its file from either library or works results', async t => {
@@ -204,6 +227,32 @@ test('typing a name does not accept a concurrent revision', async () => {
   assert.equal(line.textContent, 'Second');
 });
 
+test('saving pending tags after a rename uses the revision of the new name', async t => {
+  const { nameLine } = await page.load('hyperlink-rename.js'), { mountCatalog } = await page.load('hyperlink-catalog.js');
+  const host = page.add('div'), life = new AbortController(), revisions = [];
+  t.after(() => life.abort());
+  let saved = { category: 'Moves', tags: ['Intro'], favorite: true, revision: 0 };
+  const item = { run: run('8'), ref: 'rlink:' + run('8') + ':0', digest: sha('c'), sha256: sha('a'), type: 'motion.clip', role: 'master', frames: 5, fps: 30, joints: 4, state: 'done', catalog: saved };
+  const ctx = { signal: life.signal, sessionId: 'rename', current: () => true, renames: true, editAllowed: true, catalogChanged() {},
+    query: async (action, args) => {
+      if (action === 'library') return { items: [{ ...item, catalog: saved, work: { name: 'Wave' } }] };
+      revisions.push(args.expectedRevision);
+      if (args.expectedRevision !== saved.revision) throw Error('{"error":{"code":"rlink.conflict"}}');
+      saved = { ...saved, tags: [...saved.tags], ...args.catalog, revision: saved.revision + 1 };
+      return { ...args, scope: 'catalog_only', catalog: saved };
+    } };
+  const line = nameLine(item, () => 'Clip', ctx);
+  host.append(line); mountCatalog(host, item, ctx);
+  const form = host.querySelector('form'), tags = form.querySelector('[name=tags]');
+  tags.value = 'Intro, Dance'; form.oninput();
+  line.querySelector('button').click(); line.querySelector('input').value = 'Wave'; line.querySelector('input').onblur(); await turns();
+  assert.equal(tags.value, 'Intro, Dance');
+  await form.onsubmit({ preventDefault() {} });
+  assert.deepEqual(revisions, [0, 1]);
+  assert.deepEqual(saved, { category: 'Moves', tags: ['Intro', 'Dance'], favorite: true, revision: 2 });
+  assert.equal(tags.disabled, false);
+});
+
 test('a rename conflict refreshes pristine labels and keeps dirty edits at their original revision', async () => {
   const { nameLine } = await page.load('hyperlink-rename.js'), { mountCatalog } = await page.load('hyperlink-catalog.js');
   for (const dirty of [false, true]) {
@@ -213,7 +262,7 @@ test('a rename conflict refreshes pristine labels and keeps dirty edits at their
     const ctx = { signal: life.signal, current: () => true, renames: true, editAllowed: true, catalogChanged() {},
       query: async (action, args) => {
         if (action === 'library') return { items: [{ ...item, catalog: saved }] };
-        if (args.expectedRevision !== saved.revision) throw Object.assign(Error(), { detail: { code: 'rlink.conflict' } });
+        if (args.expectedRevision !== saved.revision) throw Object.assign(Error('{"error":{"code":"rlink.conflict"}}'), { status: 409 });
         saved = { ...args.catalog, revision: saved.revision + 1 };
         return { ...args, scope: 'catalog_only', catalog: saved };
       } };
@@ -226,7 +275,14 @@ test('a rename conflict refreshes pristine labels and keeps dirty edits at their
     favorite.checked = true; form.oninput(); await form.onsubmit({ preventDefault() {} });
     assert.deepEqual(saved.tags, ['Approved']);
     assert.equal(saved.favorite, !dirty);
-    if (dirty) { assert.equal(category.value, 'Dance'); assert.ok(host.querySelector('[role=alert]')); }
+    if (dirty) {
+      assert.equal(category.value, 'Dance');
+      assert.equal(host.querySelector('[role=alert]').textContent, (await page.load('i18n.js')).t('hl.catalogConflict'));
+      host.querySelector('[role=status] button').click(); await turns();
+      assert.deepEqual([category.value, tags.value, favorite.checked, category.disabled], ['Dance', 'Approved', true, false]);
+      await form.onsubmit({ preventDefault() {} });
+      assert.deepEqual(saved, { category: 'Dance', tags: ['Approved'], favorite: true, revision: 2 });
+    }
     else assert.equal(tags.value, 'Approved');
     life.abort();
   }
@@ -268,6 +324,34 @@ test('the card in the conversation: the name of now, the state of now, the kept 
   answers.works = () => ({ ok: true, works: [{ run: run('9'), profile: 'motion', state: 'done', work: { name: 'x' }, cover: { image: 'javascript:alert(1)' } }, { run: 'other' }] });
   const strange = worksList([{ run: run('9'), component: 'motion', state: 'done' }], { thread: () => ({ id: 's' }) }); page.add('div').append(strange); await settle();
   assert.equal(strange.querySelector('img'), null);
+});
+
+for (const cached of [false, true]) test('a delayed card lookup preserves a rename with ' + (cached ? 'a cached result' : 'no cached result'), async t => {
+  const { worksList } = await page.load('turn-works.js'), sessionId = 'delayed-' + cached, job = { run: run('c'), component: 'motion', state: 'done' };
+  const ref = 'rlink:' + job.run + ':0', live = { ...job, main: { ref }, work: { name: 'Wave' } };
+  const show = (extra = []) => {
+    const list = worksList([job, ...extra], { thread: () => ({ id: sessionId }) });
+    page.add('div').append(list);
+    return list;
+  };
+  const original = answers.works;
+  t.after(() => { answers.works = original; });
+  answers.works = () => ({ works: [live] });
+  const first = cached && show();
+  if (first) await settle();
+  let release;
+  answers.works = () => new Promise(resolve => { release = resolve; });
+  const pending = show([{ ...job, run: run('d') }]); await settle();
+  const rename = (ref, name) => globalThis.dispatchEvent(new CustomEvent('ruyi:work-named', { detail: { sessionId, run: job.run, ref, work: { name } } }));
+  rename(ref, 'Bow');
+  rename('rlink:' + job.run + ':1', 'Other');
+  if (first) assert.equal(first.querySelector('.turn-work-name').textContent, 'Bow');
+  release({ works: [{ ...live, state: 'partial' }] }); await settle();
+  for (const list of [pending, show()]) {
+    assert.equal(list.firstChild.dataset.state, 'partial');
+    assert.equal(list.querySelector('.turn-work-name').textContent, 'Bow');
+  }
+  await settle();
 });
 
 test('a fresh delivery overrides cached progress and rechecks it within the same thread', async () => {
