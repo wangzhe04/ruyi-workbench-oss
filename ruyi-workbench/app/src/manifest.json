@@ -75,28 +75,16 @@
       "note": "81-P1: transactional recovery with encrypted rollback journal"
     },
     {
-      "file": "01n-work-data-crypto.js",
-      "note": "M3-1: versioned work-data envelope v2 with purpose-isolated HKDF keys and schema/scope/seq AAD binding; pure module, never creates or persists a key"
-    },
-    {
-      "file": "01o-work-data-keys.js",
-      "note": "M3-2: independent DPAPI-wrapped work-data master key; created only by an explicit enable flow, never by a read or write"
-    },
-    {
-      "file": "01r-work-data-chunks.js",
-      "note": "M3-2: opt-in authenticated manifest and bounded UTF-8 chunks for large managed text records"
-    },
-    {
       "file": "01p-work-data-store.js",
-      "note": "M3-2: managed whole-record store (plain JSON when disabled, WorkDataCrypto v2 container when enabled); the key set and atomic writer are injected by the caller so it stays outside the dependency cycle"
+      "note": "whole-file storage preserves plain bytes, handles damaged files and refuses encrypted data"
     },
     {
       "file": "01q-work-data-records.js",
-      "note": "M3-2: frozen v2 session records and fixed-purpose auxiliary journal rows with authenticated physical ordinals; chunked large rows reuse WorkDataChunks"
+      "note": "detect encrypted rows, including incomplete ones"
     },
     {
       "file": "01s-work-data-journals.js",
-      "note": "M3-2: shared NDJSON file owner for authenticated ordinal scanning, logical windows, short operation leases and failed-append recovery; domain policy and writer chains stay with their owners"
+      "note": "shared NDJSON file owner: whole rows, logical windows, half last rows and failed appends; domain policy and writer chains stay with their owners"
     },
     {
       "file": "01v-data-signs.js",

@@ -70,6 +70,7 @@ function logRows(kind) {
   try {
     // ── 假端点:四种角色,各自记下收到的请求 ──
     const asrCalls = [], streamOpens = [], fixCalls = [], chatAudioCalls = [];
+    let recording = '';
     fake = await startFakeProvider({
       handler(req) {
         const first = req.messages[0] || {};
@@ -88,7 +89,7 @@ function logRows(kind) {
           if (req.method === 'POST' && req.url === '/v1/audio/transcriptions') {
             asrCalls.push({ prompt: multipartField(raw, 'prompt'), model: multipartField(raw, 'model') });
             res.writeHead(200, { 'content-type': 'application/json' });
-            res.end(JSON.stringify({ text: '把日志级别调成低报，再问问如艺那边。' }));
+            res.end(JSON.stringify({ text: recording || '把日志级别调成低报，再问问如艺那边。' }));
             return;
           }
           if (req.method === 'POST' && req.url === '/v1/stream/sessions') {
@@ -198,6 +199,13 @@ function logRows(kind) {
     const g2 = await reqRaw('POST', '/api/audio/transcribe?filename=voice.wav&prompt=' + encodeURIComponent('调用方的提示'), silentWav(500), withToken({ 'content-type': 'audio/wav' }));
     ok(g2.status === 200 && asrCalls[g0 + 1] && asrCalls[g0 + 1].prompt === '调用方的提示', 'G2 给了 ?prompt= → 用调用方的');
 
+    recording = '会议记录。'.repeat(3000);
+    const upload = await postJson('/api/upload', { name: 'meeting.wav', data: silentWav(500).toString('base64') });
+    const uploaded = upload.json?.file;
+    ok(uploaded?.transcriptBytes === Buffer.byteLength(recording) && uploaded.transcriptChars === recording.length
+      && fs.readFileSync(uploaded.path + '.transcript.txt', 'utf8') === recording, 'Long audio upload publishes the complete transcript');
+    recording = '';
+
     /* ═════════ H 对话型识别不带词表 ═════════ */
     ok((await postJson('/api/config', { asrProviderId: 'mimo', asrModel: 'mimo-asr' })).status === 200, 'H0 切到对话型识别(chat-audio)');
     const h0 = chatAudioCalls.length;
@@ -213,6 +221,13 @@ function logRows(kind) {
     ok(fixes.some(r => r.glossary >= 4) && fixes.some(r => r.glossary === 0), `I2 asr_fix 记了词表行数(实得 ${JSON.stringify(fixes.map(r => r.glossary))})`);
     const leaked = logRows().filter(r => /HB360|如艺|张伟|爱趣比/.test(JSON.stringify(r)));
     ok(leaked.length === 0, `I3 日志里一个词都不落(实得 ${leaked.length} 行含词条)`);
+
+    fs.writeFileSync(path.join(HOME, 'voice-lexicon.json'), '\ufeff{"schema":1,"terms":{"workData":{"term":"workData"}}}');
+    const bom = await getLexicon();
+    ok(bom.status === 200 && bom.json.text === 'workData', 'J1 带 BOM 的词表能读出名为 workData 的词条');
+    const edited = await saveLexicon({ base: false }), reopened = await getLexicon();
+    ok(edited.status === 200 && reopened.status === 200 && !reopened.json.base.enabled && reopened.json.text === 'workData',
+      'J2 带 BOM 的词表能保存设置，重读时仍有 workData 词条');
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));
   } finally {

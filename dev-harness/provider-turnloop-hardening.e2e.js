@@ -73,6 +73,15 @@ const fake = await startFakeProvider({
       case 'B2':
         if (toolsAnswered) return textFrames('ok2');
         return toolCallFrames('todo_write', '{"items":[{"text":"a","status":"done"},{"text":"b","stat', 'c2', { finish: 'length' });
+      case 'B3':
+      case 'B4':
+        if (n > 1) return textFrames('ok3');
+        return [
+          { choices: [{ delta: { tool_calls: [{ id: scn === 'B3' ? 'c3' : 'c4', function: { name: 'todo_write', arguments: '{"items":[{"text":"Do ' } }] } }] },
+          scn === 'B3' ? '{"usage":{"prompt_tokens":500},"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":'
+            : '"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"not "}}]}}]}',
+          { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'delete","status":"pending"}]}' } }] } }] },
+        ];
       case 'C':
         if (n === 1) return textFrames('PLAN: 1. 先做 a\n2. 再做 b');
         return textFrames('按计划执行完毕');
@@ -235,6 +244,12 @@ try {
     ok(JSON.stringify(after) === JSON.stringify(before), `B3 任务清单没被 {} 清空(实得 ${JSON.stringify(after)})`);
     const followUp = scnRequests('B2').pop();
     ok(followUp && pairingOk(followUp.messages) && followUp.messages.some(m => m.role === 'tool' && m.tool_call_id === 'c2'), 'B4 被拒的调用仍有配对回复,模型收到了');
+    const damaged = await stream({ message: 'SCN-B3 更新清单', sessionId: sid });
+    ok(damaged.some(e => e.type === 'tool_result' && e.id === 'c3' && e.content?.argsInvalid)
+      && JSON.stringify((await getSession(sid)).todos) === JSON.stringify(before), 'B5 damaged arguments beside usage leave the list intact');
+    const missingBrace = await stream({ message: 'SCN-B4 更新清单', sessionId: sid });
+    ok(missingBrace.some(e => e.type === 'tool_result' && e.id === 'c4' && e.content?.argsInvalid)
+      && JSON.stringify((await getSession(sid)).todos) === JSON.stringify(before), 'B6 missing opening brace leaves the list intact');
   }
 
   // ── [C] 计划审批挂着时看门狗豁免 ──

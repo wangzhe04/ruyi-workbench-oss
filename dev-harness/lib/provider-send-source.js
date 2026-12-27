@@ -6,7 +6,7 @@ const { constBlock, functionBlock } = require('./source-slice');
 const SRC = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const connection = () => fs.readFileSync(path.join(SRC, '01w-provider-connection.js'), 'utf8');
 function sendSource(http = fs.readFileSync(path.join(SRC, '04h-provider-http.js'), 'utf8')) {
-  const parts = [constBlock(http, 'PROVIDER_PLAIN_HEADERS'), ...['providerCarriesOwn', 'providerRedirected', 'providerFetch', 'providerScrubSecrets', 'providerCleanReply', 'providerModelPostOnce'].map(name => functionBlock(http, name))];
+  const parts = [constBlock(http, 'PROVIDER_PLAIN_HEADERS'), ...['providerCarriesOwn', 'providerRedirected', 'providerFetch', 'providerScrubSecrets', 'providerCleanReply', 'patientDispatcher', 'providerModelPostOnce'].map(name => functionBlock(http, name))];
   if (parts.some(part => !part)) throw new Error('provider-send-source: 04h no longer has one of its parts');
   return [connection(), ...parts].join('\n');
 }

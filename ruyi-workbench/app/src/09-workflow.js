@@ -582,7 +582,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (nodes.some(n => n && n.status === 'waiting_resource')) { runtime.lastActivityAt = Date.now(); return; }
     const executing = nodes.filter(n => n && n.status === 'running');
     if (executing.length && executing.every(n => runtime.permissionWaits.has(n.id))) { runtime.lastActivityAt = Date.now(); return; }
-    if (Date.now() - runtime.lastActivityAt > idleLimitMs) {
+    if (AwakeTime.since(runtime.lastActivityAt) > idleLimitMs) {
       idleAborted = true; run.idleAborted = true;
       onEvent({ type: 'stderr', text: `[watchdog] agent workflow idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
       if (localCtrl) localCtrl.abort();
@@ -638,7 +638,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         if (!nctrl || nctrl.signal.aborted || runtime.permissionWaits.has(node.id)) continue;
         const lastAct = Number(node.lastActivityAt) || 0;
         if (lastAct <= 0) continue; // A3-fix: 节点时钟尚未设置(节点 running 后、runNode 内初始化完成前的 await 间隙),跳过不判 idle —— 避免 now-0(epoch)巨大误杀新派发节点
-        if (now - lastAct > nodeIdleLimitMs) {
+        if (AwakeTime.since(lastAct) > nodeIdleLimitMs) {
           node.idleAborted = true;
           try { nctrl.abort('node_idle_timeout'); } catch { /* already aborted — treat as aborted */ }
           recordAgentNodeProgress(run, node, { type: 'subagent_idle_aborted', text: `节点空闲超时(>${Math.round(nodeIdleLimitMs / 1000)}s 无进展),已中止该节点` });
@@ -907,7 +907,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (terminal(node)) dropNodeMail(node.id);
           };
           // 超时判定每轮都跑(墙钟,不受节流影响)。
-          if (Date.now() - started > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
+          if (AwakeTime.since(started) > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
           // 对抗轮 P3:per-node pollMs 节流 —— 条件探测频率与循环唤醒解耦(否则与活跃/循环节点共调度时 url 会被超频外呼)。
           // 首次(lastWaitPollAt 未设)立即探;之后每 pollMs 一次,不论循环被别的节点唤醒多频繁。
           if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000)) return;
@@ -1399,7 +1399,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const resourceSlot = resourcePool.admit();
       if (!resourceSlot) break;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
-      delete node.noProgressAborted;
+      delete node.noProgressAborted; delete node.idleAborted;
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
@@ -2169,7 +2169,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
 
   // WCW_TURN_IDLE_MS is a test seam; normalized config remains the production source of truth.
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
-  const watchdog = TurnParts.watchTurnIdle(session, reg, end, idleLimitMs, onEvent);
+  // watchTurnIdle subtracts lastEventAt from wall time. Exclude sleep only for that check and keep the live pause flags.
+  const watchdog = TurnParts.watchTurnIdle(session, Object.create(reg, { lastEventAt: { get: () => Date.now() - AwakeTime.since(reg.lastEventAt) } }), end, idleLimitMs, onEvent);
 
   // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
@@ -2843,7 +2844,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     clearPendingPlans(session.id, 'turn ended'); // v0.9-S5: settle any lingering plan promise (defensive)
   }
 
-  const finalText = said.text.trim();
+  const finalText = said.text.trim(), declined = /^Anthropic refusal\b/.test(end.error) && session.providerHistory.findLast(row => row?.role === 'user');
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
@@ -2873,7 +2874,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownTodos: true, ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
 }

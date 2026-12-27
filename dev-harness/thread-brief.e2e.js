@@ -72,6 +72,7 @@ const providerServer = http.createServer(async (req, res) => {
     if (briefMode === 'oversize') content = JSON.stringify({ title: '标'.repeat(60), gist: '概'.repeat(200) });
     if (briefMode === 'http500') { res.writeHead(500, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"upstream down"}}'); }
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (briefMode === 'denied') return res.end(JSON.stringify({ error: { code: 'invalid_api_key', message: 'denied' } }));
     return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content } }], usage: { prompt_tokens: 120, completion_tokens: 30 } }));
   }
   turnHits += 1;
@@ -265,6 +266,10 @@ try {
     await sleep(6500);
     ok(resultD5 && resultD5.ok === true && briefHits - beforeD5 === 3 && !headOf(idD5).threadBrief,
       `D5 端点没回话才退避重试,最多 3 次后放弃,回合照常收工(got ${briefHits - beforeD5})`);
+    briefMode = 'denied';
+    const idD6 = await newSession(), beforeD6 = briefHits;
+    await srv.maybeWriteThreadBrief({ sessionId: idD6, message: RAW, stage: 'settled', config: BASE_CONFIG, threadProvider: BASE_CONFIG.providers[0] });
+    ok(briefHits - beforeD6 === 1 && !headOf(idD6).threadBrief, 'D6 a permanent authentication error ends title retries even with HTTP 200');
     briefMode = 'json';
   }
 

@@ -134,10 +134,11 @@ function scheduleRecoveryKey(error, hasThread) {
     case 'steward_model': return 'settings.steward.schedule.recovery.stewardModel';
     case 'stopped': return 'settings.steward.schedule.recovery.stopped';
     case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
-    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
+    case 'thread_changed': return 'settings.steward.schedule.recovery.changed';
+    case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn'; case 'carried_on': return 'settings.steward.schedule.recovery.carriedOn'; case 'network_down': return 'settings.steward.schedule.recovery.network'; case 'no_model': return 'settings.steward.schedule.recovery.noModel'; case 'agreed_hold': return 'settings.steward.schedule.recovery.agreedHold'; case 'agreed_hold_once': return 'settings.steward.schedule.recovery.agreedHoldOnce'; case 'desktop_stopped': return 'settings.steward.schedule.recovery.desktopStopped'; case 'person_took_over': return 'settings.steward.schedule.recovery.personTookOver'; case 'task_daily_cap': return 'settings.steward.schedule.recovery.dayFull'; case 'global_daily_cap': return 'settings.steward.schedule.recovery.dayFullAll';
   }
   if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
-  if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
+  if (/target_busy|queue_timeout/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
   if (/permission_denied/.test(error)) return 'settings.steward.schedule.recovery.approval';
   if (/interrupted/.test(error)) return hasThread ? 'settings.steward.schedule.recovery.unknown' : 'settings.steward.schedule.recovery.unknownNoThread';
   return 'settings.steward.schedule.recovery.failedRun';
@@ -947,7 +948,7 @@ export function createStewardSettingsDomain({
     if (run.snapshot?.payload?.kind === 'playbook') item.appendChild(el('span', 'field-help muted', run.snapshot.payload.template.title));
     if (run.error) {
       const key = scheduleRecoveryKey(run.error, Boolean(run.sessionId));
-      item.appendChild(el('span', 'field-help muted', t(key)));
+      item.appendChild(el('span', 'field-help muted', run.again ? t('settings.steward.schedule.recovery.again', { time: new Date(run.again).toLocaleTimeString(lang() || undefined, { hour: '2-digit', minute: '2-digit' }) }) : t(key)));
     }
     if (run.sessionId) {
       // 唯一的落点：在如意里打开那条线程。**不印路径、不给复制**（28 号 §2 的 UX 红线）。
@@ -992,9 +993,9 @@ export function createStewardSettingsDomain({
 
   async function scheduleAction(pathname, options) {
     const response = await call(pathname, options);
-    if (!response) return false;
-    await loadSchedule();
-    return true;
+    if (response?.savePending) toast(t('settings.steward.schedule.savePending'), 'warn');
+    if (response) await loadSchedule();
+    return !!response;
   }
 
   function scheduleTaskRow(task) {
@@ -1009,7 +1010,7 @@ export function createStewardSettingsDomain({
     const nextMs = Date.parse(String(task.nextRunAt || ''));
     const when = state.enabled === false
       ? t('settings.steward.schedule.paused')
-      : (Number.isFinite(nextMs) ? t('settings.steward.schedule.next', { when: scheduleWhenLabel(nextMs, lang()) }) : '');
+      : (Number.isFinite(nextMs) ? t('settings.steward.schedule.next', { when: scheduleWhenLabel(nextMs, lang()) }) : state.lastResult === 'succeeded' ? '' : t('settings.steward.schedule.noMore'));
     if (when) head.appendChild(el('span', 'steward-schedule-when', when));
     const badge = scheduleResultBadge(state);
     const chip = el('span', 'steward-schedule-badge', badge.text);

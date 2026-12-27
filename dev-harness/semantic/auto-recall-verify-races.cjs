@@ -34,7 +34,7 @@ for (const [anchor, replacement] of [
   if (code.split(anchor).length !== 2) throw Error('fixture anchor changed: ' + anchor.slice(0, 60));
   code = code.replace(anchor, replacement);
 }
-mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(code + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,memoryProjectDir,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),resetScorer:()=>{memorySemanticRetrieval=null;},invalidateConfigReads,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports, a = srv.__test;
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
 function pinMtime(file) { const st = fs.statSync(file), whole = new Date(Math.floor(st.mtimeMs / 1000) * 1000); fs.utimesSync(file, whole, whole); }
@@ -125,25 +125,6 @@ async function runMode(mode, report) {
     const s5 = await send('crimson');
     out.s5 = { observedOtherRead: editedOther, recovered: s5.status.recovered || null, entries: ids(s5.entries) };
     if (editedOther) rewriteSameSize(files.other, 'INDIGO', 'indigo');
-
-    // S6 加密存储：补入项第一次读完后换钥匙，认证读失败必须原样上抛，不能退回明文或旧结果。
-    const keyA = Buffer.alloc(32, 0x21), keyB = Buffer.alloc(32, 0x42), originalKeys = a.keyHooks.keys;
-    let activeKey = keyA;
-    try {
-      a.keyHooks.keys = { snapshot: async () => ({ key: Buffer.from(activeKey), instanceId: 'races-' + mode, release: async () => {} }) };
-      fs.writeFileSync(configFile, JSON.stringify({ ...config, workDataEncryptionV1: true })); a.invalidateConfigReads();
-      const sealed = a.bodyStore(dir, 'semantic');
-      await sealed.write(fs.readFileSync(files.semantic, 'utf8'));
-      await prime();
-      readsHook(list => { if (activeKey === keyA && list.includes(files.semantic)) activeKey = keyB; });
-      let keyError = null, result = null;
-      try { result = await send('crimson'); } catch (e) { keyError = e.code || String(e); }
-      out.s6 = { keyError, disclosed: result ? ids(result.entries) : null };
-      ok(activeKey === keyB && /^work_data/.test(String(keyError)), `[${mode}] S6 key rotation after the added memory was read propagates the authenticated read error (${JSON.stringify(out.s6)})`);
-    } finally {
-      a.keyHooks.keys = originalKeys; keyA.fill(0); keyB.fill(0);
-      fs.writeFileSync(configFile, JSON.stringify(config)); a.invalidateConfigReads();
-    }
   } finally {
     delete mod.beforeWatch; delete mod.afterFileReads; delete mod.beforeDisclosure; delete mod.snapshotCodec;
     process.env.RUYI_DISABLE_SEMANTIC = '1'; a.resetScorer();
