@@ -15,7 +15,7 @@ import { rowNews } from './rail-rows.js';
 import { stewardAskText } from './thread-facts.js';
 import { el } from './util.js';
 
-const SOON = 30000, LAST = 60000, SAID_MS = 2600, ANSWERED = ['question', 'permission'];   // of these two the queue knows more, and it knows them first
+const SOON = 30000, LAST = 60000, SAID_MS = 2600, FRESH = 5000, ANSWERED = ['question', 'permission'];   // of these two the queue knows more, and it knows them first
 const RANK = Object.freeze({ wait: 0, note: 1, fail: 2, done: 3 });
 
 // asks: [{ id, sessionId, name, says, since, until }], what the queue holds. rows: [{ sessionId, name, mark, says, kind, since, news }]; news: it came to this while the page was open.
@@ -29,7 +29,9 @@ export function whoKnocks({ asks = [], rows = [], cards = [], here = '', work = 
   for (const ask of asks) { const left = ask.until > 0 ? Math.max(1, ask.until - now) : 0; add({ key: ask.id, mark: 'wait', sessionId: ask.sessionId, name: ask.name, says: ask.says, since: ask.since, left, soon: left > 0 && left <= SOON, does: 'answer' }); }
   for (const row of rows) if (row.mark === 'wait' && !ANSWERED.includes(row.kind)) add({ key: `wait:${row.sessionId}:${row.says}`, mark: 'wait', sessionId: row.sessionId, name: row.name, says: row.says, since: row.since, left: 0, does: 'go' });
   const failed = new Map(cards.filter(card => card.kind === 'failed').map(card => [card.sessionId, card.says]));
-  for (const card of cards) if (card.kind === 'reminder' || work && card.kind !== 'failed') add({ key: card.key, mark: card.kind === 'needs_you' ? 'wait' : 'note', sessionId: card.sessionId, name: card.name, says: card.says, since: card.since, left: 0, does: card.sessionId ? 'go' : '', later: card.kind === 'reminder', card: true });
+  // "It needs you" reaches the cards before it reaches the queue and the rows. They say it better (an answer on the spot), so the card speaks only when neither of them does.
+  const waiting = new Set(rows.filter(row => row.mark === 'wait').map(row => row.sessionId)), spoken = card => card.kind === 'needs_you' && (waiting.has(card.sessionId) || now - card.since < FRESH);
+  for (const card of cards) if (card.kind === 'reminder' || work && card.kind !== 'failed' && !spoken(card)) add({ key: card.key, mark: card.kind === 'needs_you' ? 'wait' : 'note', sessionId: card.sessionId, name: card.name, says: card.says, since: card.since, left: 0, does: card.sessionId ? 'go' : '', later: card.kind === 'reminder', card: true });
   if (work) for (const mark of ['fail', 'done']) for (const row of rows) if (row.mark === mark && row.news) add({ key: `${mark}:${row.sessionId}:${row.turn}`, mark, sessionId: row.sessionId, name: row.name, says: mark === 'fail' ? failed.get(row.sessionId) || row.says : row.says, since: row.since, left: 0, does: 'go' });
   return out.sort((a, b) => Number(Boolean(b.soon)) - Number(Boolean(a.soon)) || (a.soon ? a.left - b.left : 0) || RANK[a.mark] - RANK[b.mark] || a.since - b.since);
 }
@@ -43,7 +45,7 @@ const long = ms => (ms < 60000 ? t('look.ask.seconds', { n: Math.max(1, Math.rou
 // on(): the new look. place() → where the line stands now, or null. answer(id): the card above the box. open(sessionId). redraw(): paint again. field(): the box.
 export function createKnock({ on, place, answer, open, redraw, field }) {
   const press = createPressGuard(), away = new Set(), before = new Map(), line = el('div', 'look-knock'), list = el('div', 'look-queue');
-  let rows = [], cards = [], actCard = () => {}, said = '', quiet = null, drawn = '', shown = [], first = true;
+  let rows = [], cards = [], actCard = () => {}, said = '', quiet = null, fresh = null, drawn = '', shown = [], first = true;
   line.setAttribute('role', 'status'); list.hidden = true; list.setAttribute('role', 'group');
 
   // What a thread has come to: known since the page opened, or news.
@@ -57,7 +59,10 @@ export function createKnock({ on, place, answer, open, redraw, field }) {
     });
     if (rows.length) first = false; redraw();   // an empty list is one that has not been read yet
   };
-  cardNews.hear = (all, act) => { cards = all; actCard = act; if (on()) redraw(); };
+  cardNews.hear = (all, act) => {
+    cards = all; actCard = act; if (!on()) return;
+    redraw(); if (all.some(card => card.kind === 'needs_you' && Date.now() - card.since < FRESH)) { clearTimeout(fresh); fresh = setTimeout(redraw, FRESH + 100); fresh?.unref?.(); }
+  };
 
   const button = (words, cls, key, run) => { const node = el('button', `look-word ${cls}`.trim(), words); node.type = 'button'; node.dataset.focus = key; press.watch(node, key); node.onclick = event => { if (press.accepts(key, event)) run(node); }; return node; };
   const sign = mark => { const node = el('i', 'rail-mark'); node.dataset.mark = mark === 'note' ? '' : mark; node.setAttribute('aria-hidden', 'true'); return node; };

@@ -15,6 +15,10 @@ test('whoever has less than 30 seconds first, the others first come, first serve
 });
 test('what stands in front of the person does not knock, and no thread knocks twice', () => {
   assert.deepEqual(keys(who({ asks: [ask('a'), ask('b')] }, { here: 's-a' })), ['b']);
+  const card = since => ({ key: 'k', sessionId: 's-n', name: 'n', kind: 'needs_you', says: 'z', since });
+  assert.equal(who({ cards: [card(NOW)] }).length, 0, '"it needs you" waits a moment: the queue and the rows are about to say it better');
+  assert.deepEqual(who({ cards: [card(NOW - 6000)] }).map(one => [one.mark, one.does]), [['wait', 'go']], 'nobody else says it: then the card does');
+  assert.equal(who({ rows: [row('n', 'wait', { kind: 'question', says: 'q' })], cards: [card(NOW - 6000)] }).length, 0, 'the row knows of it, and the queue will bring the answer');
   const twice = who({ asks: [ask('a')], rows: [row('a', 'wait', { kind: 'permission', says: 'x' }), row('b', 'wait', { kind: 'question', says: 'y' })], cards: [{ key: 'c', sessionId: 's-a', name: 'a', kind: 'needs_you', says: 'z', since: NOW }] });
   assert.deepEqual(keys(twice), ['a'], 'a question or a request comes by the queue, which knows what it says');
   assert.deepEqual(who({ rows: [row('x', 'fail')], cards: [{ key: 'c', sessionId: 's-x', name: 'x', kind: 'failed', says: '表格被别的程序占着', since: NOW }] }).map(one => one.says), ['表格被别的程序占着'], 'a failure once, with its reason');
