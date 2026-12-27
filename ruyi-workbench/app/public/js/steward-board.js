@@ -18,7 +18,7 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 // threadStateOf() 的返回值原样递进去，`needs_you`/`'stopped'` 的字面量计数一个没变（M6 锁）。
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
-import { createQuietRail } from './rail-rows.js';   // the list of the new look (3.5)
+import { createFront, createQuietRail } from './rail-rows.js';   // the list of the new look (3.5)
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { RAIL_REDRAW } from './look-places.js';
 import { stewardStopControl } from './steward-drawer.js';
@@ -259,10 +259,12 @@ function railMoreButton(item, actions, t, afterClose) {
   return button;
 }
 
-// Steward view: the thread that somebody opened himself, as long as its page is in sight (not the one the page chose, not one behind a side that is shut).
-function openedAndSeen(drawer, pinned) {
-  const shown = drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '';
-  return shown && shown === pinned && byId('stewardDrawer')?.checkVisibility?.({ visibilityProperty: true }) ? shown : '';
+// What the foot of the new list and its "seen" ask of the service.
+function quietCalls(api, stopSteward) {
+  return { stopSteward,
+    seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }),
+    stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
+    stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true };
 }
 
 export function createStewardBoard({
@@ -1563,10 +1565,9 @@ export function createStewardBoard({
   }
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
-  const quietRail = createQuietRail({ el, t, byId, line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
-    looking: () => (isStewardMode() ? openedAndSeen(drawer, pinnedId) : railSelectedId()), pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard,
-    calls: { seen: (sessionId, turnSeq) => api('/api/session/seen', { method: 'POST', body: JSON.stringify({ sessionId, turnSeq }) }), stopSteward, stop: (sessionId, expectedExecution) => stewardThreadStop({ api, sessionId, expectedExecution }), stopRun: (sessionId, runId) => stewardThreadRunAction({ api, sessionId, runId, action: 'stop' }),
-      stopDrive: async sessionId => (await api('/api/mission', { method: 'POST', body: JSON.stringify({ sessionId, action: 'stop' }) }))?.ok === true } });
+  const front = createFront({ byId, isStewardMode, drawer, selected: () => railSelectedId(), pinned: () => pinnedId });   // whose talk stands in front of the person
+  const quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
+    looking: front.shown, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward) });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
     const bySession = new Map();
@@ -1692,7 +1693,7 @@ export function createStewardBoard({
   function openRow(sessionId) {
     const id = String(sessionId || '');
     if (!id) return '';
-    quietRail.opened(rows.find(row => String(row.sessionId) === id));
+    quietRail.opened(front.away() ? null : rows.concat(hitRows.rows()).find(row => String(row.sessionId) === id));
     if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
     const hit = railFilter()?.hits.get(id);
     Promise.resolve(openSession(id, hit?.reference ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
@@ -1705,8 +1706,8 @@ export function createStewardBoard({
   // 117s-B（用户第九轮走查①④）：本函数是全模块唯一的「有人【请求】聚焦这条线程」入口（焦点／
   // 打开事件、行标题、行上的「打开」四条路都经它），所以强刷那一刷只挂在这里 —— 判据与理由写在
   // syncNow 的头注里。
-  function focusThread(sessionId) {
-    pinnedId = String(sessionId || '');
+  function focusThread(sessionId, auto = false) {
+    front.put(sessionId, auto); pinnedId = String(sessionId || '');
     if (!syncNow({ focusRequest: true }) && drawer && typeof drawer.openThread === 'function') {
       // 2026-09-24：右栏是用户【收起】的 → 不强行展开、也不退回覆盖式抽屉 —— 只让窄条亮一颗点
       // （sideFresh），钉子照记：用户点开窄条时看到的就是这一条。窄屏（<1000）仍走覆盖式打开。
@@ -2085,7 +2086,7 @@ export function createStewardBoard({
     // 保留旧语义：松开钉子，焦点回落自动挑选。
     if (stripAllowed()) { setSideCollapsed(true); return true; }
     if (slidOut) slideSide(false);   // 替他滑出来的那一层，×／Esc 就把它收回去；他自己用顶栏钮开的照旧
-    pinnedId = '';
+    front.put(pinnedId = '');
     syncNow();
     return true;
   }
@@ -2349,6 +2350,7 @@ export function createStewardBoard({
 
     const document_ = doc();
     if (document_) {
+      quietRail.watch(document_, front.touch);
       // 117r-D2（用户第八轮走查①「管家新开线程不会自动打开线程详情页了」）：这里原来是本模块
       // focusThread() 的一份【弱化抄写】—— 只写 pinnedId ＋ syncNow，把「宽屏那一份没接住就退回
       // 覆盖式打开抽屉」那条回退整个丢了（同 117n-M1 的收编纪律：同一件事只留一处实现）。
@@ -2358,7 +2360,7 @@ export function createStewardBoard({
         if (!id || drawer?.yields?.(event.detail)) return;
         pinnedUnverified = true;
         if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
-        focusThread(id);
+        focusThread(id, event.detail.auto === true);   // auto: the steward's own doing, not opened by the person
         void verifyPinnedRow();
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
