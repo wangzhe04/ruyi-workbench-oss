@@ -6,6 +6,7 @@ import { markers, checkedAnalysis, issueRange, sceneEvidence, viewerOf, castOf }
 import { text, note, button, progress } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes } from './hyperlink-files.js';
 import { parseView, parseMotion, limits } from './motion-stage-data.js';
+import { coverFace, coverOf, keepCover } from './work-covers.js';
 
 // Opened takes stay readable while the page lives, so going back and forth between candidates is instant. Several viewers can
 // wait for the same file. Each one leaves on its own, and only when the last one has left is the reading given up.
@@ -207,12 +208,20 @@ async function draw(scene,theme) {
 // One picture of a take, or null when it cannot be drawn cheaply.
 export async function takePicture(item,sessionId,signal) {
   // A picture is drawn for the theme of the page, so each theme has its own. The page may change while the file is read: what was asked for counts.
-  const theme=document.documentElement.dataset.theme==='light'?'light':'dark', key=keyOf(item), kept=key+'/'+theme;
+  const theme=coverFace(), key=keyOf(item), kept=key+'/'+theme;
   if (pictures.has(kept)) return pictures.get(kept);
+  // What was drawn before is kept by the workbench. One in the other theme or an older style does until a new one is drawn.
+  const stored=coverOf(item);
+  if (stored?.exact) return stored.image;
   const size=viewerOf(item)?.bytes || item.bytes;
-  if (!(size>20000 && size<6e6)) return null;
+  if (!(size>20000 && size<6e6)) return stored?.image || null;
   // A take that is open anyway is drawn from what was read. The others do not push it out.
-  const picture=await draw(await (opened.has(key)?sceneOf(item,sessionId,signal):readScene(item,sessionId,signal)),theme);
-  if (picture) { pictures.set(kept,picture); if (pictures.size>200) pictures.delete(pictures.keys().next().value); }
+  let picture=null;
+  try { picture=await draw(await (opened.has(key)?sceneOf(item,sessionId,signal):readScene(item,sessionId,signal)),theme); }
+  catch (error) { if (signal?.aborted || !stored) throw error; }
+  if (!picture) return stored?.image || null;
+  if (theme===coverFace()) keepCover(item,picture,sessionId);
+  pictures.set(kept,picture);
+  if (pictures.size>200) pictures.delete(pictures.keys().next().value);
   return picture;
 }

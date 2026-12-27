@@ -127,6 +127,7 @@ const userTextOf = m => (typeof m.content === 'string' ? m.content : (Array.isAr
       ok(tail2.includes('- vite 热更新失效 [vite-hmr](project):') && !tail2.includes(WORK) && !/memory[\\/]project[\\/][0-9a-f]{16}/.test(tail2), 'P4 索引行是 [id](scope),不带记忆文件路径');
       ok(/用 workbench_memory_read 工具按方括号里的 id 读取/.test(tail2) && !/用 file_read 工具/.test(tail2), 'P4b 表头指示 workbench_memory_read 按 id 读(不再让模型 file_read 被封的记忆目录)');
       const tail3 = u3[u3.length - 1];
+      ok(tail2.includes('下方列出额外相关条目') && tail3.includes('下方 1 条偏好/惯例是默认规则补位'), 'P4c 完整索引沿用命中和仅规则补位的回执');
       ok(tail3.startsWith(Q3) && /matches="0"[^>]*>/.test(tail3) && /rule-fill="1"/.test(tail3) && tail3.includes('[conv-commit](project)'), 'P5 零命中只有规则补位:matches="0" rule-fill="1",补位的惯例仍列出');
       ok(!/额外匹配 [1-9]/.test(tail3) && /额外匹配 0 条/.test(tail3), 'P5b 回执文字如实说额外匹配 0 条(修前把规则补位算成匹配)');
       const meta3 = e3.find(e => e.type === 'meta');
@@ -164,6 +165,7 @@ const userTextOf = m => (typeof m.content === 'string' ? m.content : (Array.isAr
     ok(ctxBlock.includes('<workbench-memory-core>') && !ctxBlock.includes('<workbench-memory>') && !ctxBlock.includes('deploy-notes'), 'C2 首轮 <workbench-context> 里有核心胶囊、没有相关记忆索引');
     ok(turns.slice(1).every(x => !x.text.includes('<workbench-context>')), 'C2b 后续回合的信封里没有 <workbench-context>(去重生效)');
     const memFile = /\[vite-hmr\]\([^)]*vite-hmr\.md\)/;
+    ok(turns[1].text.includes('下方列出额外相关条目') && turns[2].text.includes('下方 1 条偏好/惯例是默认规则补位'), 'C2c 完整索引的两种回执也随 Claude 请求发送');
     ok(memFile.test(turns[1].text) && turns[1].text.indexOf('<workbench-memory>') < turns[1].text.indexOf('<current_user_message>') && /matches="1"/.test(turns[1].text), 'C3 第二回合的相关索引(带绝对路径)与回执拼进回合信封,排在 current_user_message 之前');
     ok(!turns[2].text.includes('<workbench-memory>') || /conv-commit/.test(turns[2].text) && !/vite-hmr/.test(turns[2].text), 'C3b 第三回合(无关问句)信封里没有上一回合的相关列表');
     ok(/deploy-notes/.test(turns[3].text) && !/vite-hmr/.test(turns[3].text), 'C3c 第四回合(回到部署话题)信封里是部署那条,不是第二回合的');
