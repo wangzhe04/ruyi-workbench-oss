@@ -8,7 +8,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // powershell_run/run_command 不命中名字,走的是命令文本扫描。方向是反的。
 //
 // 本件先证【前提】(派单稿第 2 处):命令文本扫描确实拿得到 shell_send 的 input —— 两条真实路径各验一遍:
-//   (H) 原生引擎回合路径(09 gateWithLiveMode → 07 nativeToolGate):真服务 + 进程内 fake provider,
+//   (H) 原生引擎回合路径(12e gateWithLiveMode → 07 nativeToolGate):真服务 + 进程内 fake provider,
 //       线程切全自动,模型真的发 shell_start / shell_send,PowerShell 会话真的起、命令真的跑;
 //   (P) 管家代答路径(13l stewardImplDecide,exec 档把 current.input 交给判据):用 (H) 里【真回合】
 //       留下的那条 pending 权限待决(不是手搓的行),停服后进程内直调 steward_decide。

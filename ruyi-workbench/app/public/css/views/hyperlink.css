@@ -553,13 +553,49 @@ button.hl-finding-text:hover { text-decoration: underline; }
 
 /* 作品行：回合末尾的卡、交付卡、管家右栏三处同一份（js/turn-works.js）。名字先放得下，状态换到第二行。 */
 .turn-works { list-style: none; margin: 0; padding: 0; min-width: 0; }
-.turn-work { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding-block: 6px; line-height: 1.4; }
+.turn-work { display: flex; align-items: center; gap: 8px; padding-block: 6px; line-height: 1.4; }
+.turn-work-thumb { flex: none; width: 64px; height: 48px; border-radius: var(--r-sm); overflow: hidden; display: grid; place-items: center; background: var(--panel-3); color: var(--ink-2); font-size: var(--fs-sm); }
+.turn-work-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.turn-work-thumb:not([data-drawn])::before { content: "▶"; opacity: .55; }
+.turn-work-thumb[data-kind="audio"]:not([data-drawn])::before { content: "♪"; font-size: var(--fs-lg); }
+.turn-work-thumb:is([data-kind="image"], [data-kind="file"]):not([data-drawn])::before { content: "◧"; font-size: var(--fs-lg); }
+.turn-work[data-state="failed"] .turn-work-thumb::before { content: ""; width: 8px; height: 8px; rotate: 45deg; opacity: 1; background: var(--danger-fg); }
+.turn-work[data-state="running"] .turn-work-thumb::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--ink-2); border-radius: 50%; opacity: 1; animation: hl-turn 1.1s linear infinite; }
+.turn-work-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.turn-work-note { min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); font-size: var(--fs-xs); }
 .turn-work + .turn-work { border-top: 1px solid var(--line); }
 .turn-work-name { min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-size: var(--fs-sm); font-weight: 600; }
-.turn-work-state { grid-column: 1; min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-xs); }
+.turn-work-state { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-xs); }
 .turn-work:is([data-verdict="fail"], [data-state="failed"], [data-state="invalid"]) .turn-work-state { color: var(--danger-fg); }
-.turn-work-open { grid-area: 1 / 2 / span 2; min-height: 28px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--ink-2); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.turn-work-open { flex: none; min-height: 28px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 4px; background: transparent; color: var(--ink-2); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .turn-work-open:hover { color: var(--ink); background: var(--panel); border-color: var(--muted); }
 .turn-work-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .turn-summary > .turn-works { padding-inline: 12px; }
 .turn-summary > .turn-works + .turn-summary-body { border-top: 1px solid var(--line); }
+
+/* 作品页：在做的、没做成的（js/hyperlink-making.js），名字（js/hyperlink-rename.js）。 */
+.hl-making { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-4); padding: 6px var(--sp-4); border-bottom: 1px solid var(--line); flex: none; max-height: 30%; overflow: auto; }
+.hl-making[hidden] { display: none; }
+.hl-making-one, .hl-failed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.hl-failed { width: 100%; gap: 0 var(--sp-4); }
+.hl-failed-one > .hl-word { margin-inline-start: var(--sp-1); }
+.hl-failed > .hl-sign { margin-inline-end: calc(-1 * var(--sp-2)); }
+.hl-sign { flex: none; width: 8px; height: 8px; }
+.hl-sign[data-sign="fail"] { rotate: 45deg; background: var(--danger-fg); }
+.hl-sign[data-sign="done"] { border-radius: 50%; background: var(--link); }
+.hl-sign[data-sign="run"] { width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--ink-2); border-radius: 50%; animation: hl-turn 1.1s linear infinite; }
+@keyframes hl-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .hl-sign, .turn-work-thumb::before { animation: none !important; } }
+.hl-dialog .hl-word { border: 0; background: none; padding: 0 4px; color: var(--link); font: inherit; font-size: var(--fs-sm); min-width: 0; }
+.hl-dialog .hl-word:hover { text-decoration: underline; }
+.hl-dialog .hl-seen { color: var(--ink-2); min-width: 32px; }
+.hl-name { display: flex; align-items: center; gap: 0; min-height: 32px; }
+.hl-dialog .hl-name-press { flex: none; border: 0; background: none; padding: 0 6px; margin-inline-start: -6px; color: inherit; font: inherit; text-align: start; border-radius: var(--r-sm); }
+.hl-dialog .hl-name-press:hover { background: var(--panel-3); }
+.hl-dialog .hl-name-field { flex: 1; width: min(24em, 100%); font: inherit; }
+.hl-about { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); }
+.hl-dialog .hl-about .hl-word { min-height: 0; padding: 0; }
+.hl-words > .hl-said { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-dialog .hl-words > .hl-said { color: var(--ink); }
+.hl-finding-own { grid-column: 2 / -1; }
+.hl-dialog .hl-left-cover { width: min(384px, 100%); border-radius: var(--r-md); display: block; }

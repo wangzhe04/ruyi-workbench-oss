@@ -286,6 +286,16 @@ describe('turn-activity: 112b 补齐的六族事件', () => {
     assert.equal(notices.find(n => n.key === 'tool_budget').data.to, 60);
   });
 
+  it('首发被预算挡住时仍按已用量和上限显示触顶通知', async () => {
+    const { createTurnActivity, describeTurnNotice } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now });
+    activity.consume({ type: 'meta' });
+    activity.consume({ type: 'budget_guard', state: 'tripped', spent: 0, budget: 60, reserveEstimate: 100 });
+    const notice = activity.snapshot().notices.find(n => n.key === 'budget_guard');
+    assert.deepEqual(describeTurnNotice(notice, (key, params) => [key, params]),
+      ['turnActivity.notice.budgetTripped', { p1: 0, p2: 60 }]);
+  });
+
   it('通知队列有上限,老的先出局(状态条不会被刷成日志)', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });

@@ -36,7 +36,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Start motion with brief {activity,seconds}. capabilities query=summary for a short profile. Inspect by run or ref. Recheck via kimodo_status. Other components: library profile. file ref: local path.',
+    description: 'Start motion with brief {activity,seconds}. capabilities query=summary is short. Inspect by run or ref. Recheck via kimodo_status. library: query=work name, profile=component. file ref: local path.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief','file'] },
       brief:{type:'object'},
@@ -102,6 +102,7 @@ const MCP_TOOLS = [
       duration: { type: 'integer', minimum: 2, maximum: 15, description: 'Omit to use model default. Veo accepts 4, 6 or 8 (default 4), OpenAI /videos (Sora) 4, 8 or 12 (default 4), MiniMax v2.3 6 or 10, most others default to 5' },
       portrait: { type: 'boolean', description: 'Vertical video, default false' },
       voice: { type: 'string', description: 'Speech voice ID, default alloy' },
+      work: { type: 'object', description: '{name}: 2-8 characters in the words of the user' },
     } },
   },
   {
@@ -210,7 +211,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'workbench_memory_relation_revoke',
-    description: 'Propose removing a memory relation for user confirmation.',
+    description: 'Propose removing a relation shown by workbench_memory_read.',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['relationId'],
       properties: {
