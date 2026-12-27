@@ -523,7 +523,7 @@ export function createStewardShellDomain({
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
     refreshRows: () => (boardHandle ? boardHandle.refreshBoard() : Promise.resolve(0)),
     presenceState: () => presenceApi.current(),
-    backToSteward, openServices: () => openSettingsTab('providers'),   // 2026-09-24：线程头「回到管家」
+    backToSteward, openServices: () => openSettingsTab('providers'), openSettings: openSettingsTab, another: missionId => boardHandle?.newThread(missionId),   // 2026-09-24：线程头「回到管家」
   });
   // 117h：一行状态 → 看板 → 「现在这一件」。「现在这一件」不另起抽屉，直接把 117d 那一份换成
   // docked 挂法（drawer.setMount），所以这里把 drawer 子域整个交给它。

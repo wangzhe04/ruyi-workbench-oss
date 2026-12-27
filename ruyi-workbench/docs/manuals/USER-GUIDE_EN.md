@@ -251,9 +251,17 @@ rest of this guide describes the old look. In the new one these things stand som
 | The shield | Below the steward's box, after "New tasks:" |
 | The power button, "Stop the steward" | **Stop all** at the lower left, there only while something runs. It stops every thread that runs or waits in line, and the steward too if it is at work; write to the steward or choose **Wake the steward** and it watches again. Threads that wait for your answer are left alone |
 | Groups by state in the rail | One line for each thread, and the line keeps its place. The word at its end says how it is: your turn, running, in line, done, awaiting review, failed, stopped |
+| The three rows above the conversation: task and thread name, state, the steward's strip, working folder, permission, model, engine, context meter, Chat / Crew | One line: the name of the thread. Press it for its menu: rename, pin, the steward's eye on it, back to the steward, another one in the same task, open or change the folder, crew, export, delete. The state is the word in the left rail; the line speaks up only when the connection is lost |
+| The tool panel button at the upper right, and the seven tabs of the right pane | Two words at the right, **Details** and **Results**; the pane is closed until you press one. Results holds artifacts and changes, Details the rest; **Close** shuts it |
+| Model, engine, reasoning effort, context meter | The first sentence below the box, for example "DeepSeek V3, as usual". Its menu has how long it thinks and the model; **More models and engines** has all of them. Its last line says how much room is left in this thread, and **Tidy up** compacts it |
+| Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first |
+| The five names of the permission levels: Ask me every step, Edit files without asking, Plan only, Smart auto, Fully automatic | **Asks every step**, **Changes files freely**, **Plan first**, **Asks before risky steps**, **Never asks**; the steward's page and Settings use the same names; the steward itself still says the old ones. A thread on Claude Code says **Claude Code decides** instead of "Asks before risky steps": it judges by itself which steps it takes and does not ask you |
+| Agent team, skills, attach files | The **+** at the left of the box |
+| One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
 
 In the new look `Esc` only closes windows; it stops no work. In a window as narrow as a phone the rail becomes the word
-**Tasks** at the upper left, with **Stop all** to the right of it.
+**Tasks** at the upper left, in one line with the name of the thread, **Results** and, while something runs, **Stop all**;
+**Details** is in the menu of the name.
 
 ### Left rail: the thread list (shared)
 

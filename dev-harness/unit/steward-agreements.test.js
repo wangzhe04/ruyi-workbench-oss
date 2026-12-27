@@ -15,10 +15,13 @@ const follow = hooks => { if (hooks.followed) return; const due = hooks.agreemen
 beforeEach(async () => { mock.timers.reset(); follow(app.StewardHooks); await busy; fs.rmSync(FILE(), { force: true }); app.stewardAgreementStore.invalidate(); clearTimeout(app.stewardRunnerRuntime.debounceTimer); app.stewardRunnerRuntime.debounceTimer = null; app.stewardRunnerRuntime.queue = []; });
 
 // One request of the steward: what the person (or a notice) said, and the tools that the model calls in it.
+// It is said now: later than everything before it, and everything after it is later. (It once stood some milliseconds in the future, and on a fast
+// computer the next step came before it.) With a clock that stands still the number of the turn keeps the order.
+const running = Date.now, pause = () => new Promise(resolve => setTimeout(resolve, 3));
 async function says(content, more = {}) {
-  const session = await app.loadSession('steward');
-  session.turnSeq = ++turn; session.messages.push({ role: 'user', content, turnSeq: turn, createdAt: new Date(Date.now() + turn).toISOString(), ...more });
-  await app.saveSession(session);
+  const session = await app.loadSession('steward'); await pause();
+  session.turnSeq = ++turn; session.messages.push({ role: 'user', content, turnSeq: turn, createdAt: new Date(Date.now() + (Date.now === running ? 0 : turn)).toISOString(), ...more });
+  await app.saveSession(session); await pause();
   return { session, sessionId: 'steward', turnSeq: turn, config: world.config, trigger: more.meta?.origin === 'inbox' ? 'inbox' : 'user' };
 }
 const add = (ctx, args) => app.StewardHooks.agreement({ action: 'add', ...args }, ctx), end = (ctx, args) => app.StewardHooks.agreement({ action: 'end', ...args }, ctx);

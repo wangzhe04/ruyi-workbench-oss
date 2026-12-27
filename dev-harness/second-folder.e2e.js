@@ -22,7 +22,7 @@ async function main() {
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-second-folder-e2e-')), pick = path.join(own, 'pick.json'), argv = path.join(own, 'argv.json'), said = path.join(own, 'stdin.txt'), envs = path.join(own, 'env.json');
   const picks = (at, wait = 0) => fs.writeFileSync(pick, JSON.stringify({ pick: at, wait })), windows = () => (fs.existsSync(pick + '.log') ? fs.readFileSync(pick + '.log', 'utf8').trim().split('\n').length : 0);
   const preload = '--require=' + JSON.stringify(path.join(__dirname, 'lib', 'pick-folder-preload.js').replace(/\\/g, '/'));
-  const lab = await openLab({ env: { RUYI_TEST_PICK_FILE: pick, NODE_OPTIONS: preload, WCW_FAKE_CLAUDE: path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'), WCW_FAKE_ARGV_CAPTURE: argv, WCW_FAKE_STDIN_CAPTURE: said, WCW_FAKE_ENV_CAPTURE: envs } });
+  const lab = await openLab({ env: { RUYI_TEST_PICK_FILE: pick, NODE_OPTIONS: preload, WCW_FAKE_CLAUDE: process.env.RUYI_TEST_FAKE_CLAUDE || path.join(__dirname, '..', 'ruyi-workbench', 'tools', 'fake-claude.js'), WCW_FAKE_SCENARIO_FIXED: '1', WCW_FAKE_ARGV_CAPTURE: argv, WCW_FAKE_STDIN_CAPTURE: said, WCW_FAKE_ENV_CAPTURE: envs } });
   try {
     const main = lab.project('main'), more = lab.project('more'), other = lab.project('other'), open = async (title, more = {}) => (await lab.api('/api/sessions', { title, cwd: main, ...more })).session.id;
     const say = (sessionId, action, more = {}) => lab.api(ROUTE, { sessionId, action, ...more }), look = sessionId => lab.api(ROUTE + '?sessionId=' + sessionId), one = await open('one');
