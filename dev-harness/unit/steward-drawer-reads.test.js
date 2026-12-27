@@ -17,9 +17,9 @@ function drawer(request) {
     const drawerReadQuality = {}, STEWARD_ASK_PENDING_KINDS = [], composer = { seen() {} }, tail = null;
     const withHeard = x => x, renderAll = () => stats.renders.push(snapshot?.version);
     const threadStateOf = row => row.state;
-    const missionRowsFrom = { refresh() { stats.boards++; }, rows: () => [{ sessionId, state: 'running' }] };
+    const missionRowsFrom = { refresh() { stats.boards++; }, rows: () => [{ sessionId, state: 'running', ...stats.row }] };
     ${['readDrawerSession', 'loadThreadSlice', 'loadMissionSlice', 'refreshOnce', 'isLive', 'pollSlice'].map(name => functionBlock(source, name)).join('\n')}
-    return { stats, pollSlice, read: () => ({ session, liveTail, displayTitle }), open(id) { sessionId = id; drawerReadGeneration++; return refreshOnce(); } };
+    return { stats, pollSlice, isLive, read: () => ({ session, liveTail, displayTitle }), open(id) { sessionId = id; drawerReadGeneration++; return refreshOnce(); } };
   `)(api, stats);
 }
 
@@ -93,6 +93,16 @@ test('six live tails share a transcript until disk, privacy or turn changes', as
   assert.equal(state.loads, 5);
   assert.deepEqual(ui.read(), { session: state.session, liveTail: null, displayTitle: '标题' });
   assert.equal(ui.stats.boards, 2, 'the stored answer replaces a running board row even without a push');
+});
+
+test('between two turns of a task that goes on until it is done the thread is still at work', async () => {
+  const state = { live: false, disk: 'same', loads: 0, session: { id: 'B', messages: ['question'] } };
+  const get = sessionRoute(state), ui = drawer(url => url.includes('/missions/') ? null : get(url));
+  await ui.open('B');
+  assert.equal(ui.isLive(), false, 'an old running row of a finished turn does not count');
+  ui.stats.row = { mission: { autoMode: 'until-done' } };
+  await ui.open('B');
+  assert.equal(ui.isLive(), true);
 });
 
 test('a second window changes title and model while the head still has the old values', async () => {

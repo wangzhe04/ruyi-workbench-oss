@@ -701,7 +701,10 @@ export function createStewardDrawer({
 
   function isLive() {
     // The board may still show the turn that the latest transcript just finished.
-    return resumable ? resumable.live === true : Boolean(missionRow) && threadStateOf(missionRow) === 'running';
+    if (resumable?.live === true) return true;
+    // Between two turns of a task that goes on until it is done no turn is alive, and still the thread is at work.
+    const goesOn = missionRow?.mission?.autoMode === 'until-done';
+    return (!resumable || goesOn) && Boolean(missionRow) && threadStateOf(missionRow) === 'running';
   }
 
   // 工具名 → 人话（表外落到「一个工具」）。表住模块顶层，本函数只做查表。
