@@ -116,13 +116,14 @@ export function createAskSeats(own) {
     if (where) (where.parentNode === card ? card : where).focus({ preventScroll: true });
     if (grown && talk?.isConnected) { const box = $('messages'), over = talk.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().bottom; if (over > 0) box.scrollTop += over; }   // a list that opens does not push the two answers out of sight
   }
+  const seatFor = id => [card, talk?.firstChild, beside].find(one => one?.dataset.id === id);
   // said: the answer. no: a step was refused. left: a service asked, and the person did not want to answer. gone: it was settled elsewhere already.
   function answered(item, { said = '', no = false, left = false, gone = false } = {}) {
-    const elsewhere = opened === item.id, inside = [card, talk?.firstChild, beside].some(one => one?.dataset.id === item.id && (one.contains(doc.activeElement) || doc.activeElement === doc.body)), name = own.title(item) || t('promptQueue.thread.unknown');
+    const elsewhere = opened === item.id, lostFocus = doc.activeElement === doc.body && seatFor(item.id), name = own.title(item) || t('promptQueue.thread.unknown');
     if (elsewhere) opened = '';
     own.settle(item);
     if (elsewhere && !gone) knock.say(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }));
-    if (inside) field()?.focus({ preventScroll: true });
+    if (lostFocus) field()?.focus({ preventScroll: true });
   }
   // While somebody is at a question, its time does not run out (04 extendUserQuestion). Nobody at the computer and nothing begun: it does.
   function beat() {
@@ -136,6 +137,8 @@ export function createAskSeats(own) {
 
   // A draft left behind by a closed card must not start a new turn on the same press.
   function forget(id) {
+    // The stream can settle the question before the answer request returns.
+    if (seatFor(id)?.contains(doc.activeElement)) field()?.focus({ preventScroll: true });
     cards.forget(id);
     if (target?.item.id === id) ended = { sessionId: target.item.sessionId, type: target.item.type, at: Date.now() };
   }

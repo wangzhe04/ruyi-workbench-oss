@@ -101,7 +101,9 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     /* ═════ E in between ═════ */
     await goTo(HOME, '图'); const before = await piece(`return piece.dataset.id`); await fx.reload(); await fx.setLens('classic'); await w.press(HOME); await w.shown(HOME);
     ok(await until(`piece?.dataset.id === '${before}' && piece.querySelectorAll('.look-pic > img').length === 3`), 'E1 after a reload it stands there again');
+    const focused = await piece(`piece.querySelector('[data-focus="choice1"]').focus(); return piece.contains(document.activeElement)`);
     await fx.request('POST', '/api/chat/answer', { sessionId: ids[HOME], questionId: before, answers: [{ questionId: 'q', selectedOptionIds: ['air'] }] }); ok(await until(`!piece`), 'E2 answered in another window: it goes');
+    ok(focused && await piece(`return document.activeElement.id`) === 'promptInput', 'E2a focus returns to the box when the answer event removes the focused question');
     await goTo(DUTY, '两问'); await click('.look-asked [data-focus="choice1"]'); await until(`piece.querySelector('.look-asked-title span').textContent.includes('3 日')`);
     await fx.request('POST', '/api/config', { newLook: false }); await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = false; m.announceConfigChanged('test'); return true; })`);
     ok(await until(`!piece && document.querySelector('.modal-backdrop.ask-modal')`), 'E3 the page of today, chosen while something waits: the window of today opens');
