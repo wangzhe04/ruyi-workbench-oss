@@ -75,7 +75,10 @@ function providerRedirected(status, next) {
     { code: 'provider.redirected', target, status });
 }
 async function providerFetch(url, init) {
-  if (init.redirect || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
+  // redirect: 'error' (pictures, prepared media) is not passed on: fetch would only say "fetch failed". Such a request stops at
+  // any redirect, here, where the other address can be named.
+  const stop = init.redirect === 'error';
+  if (init.redirect && !stop || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
   let target = url, request = { ...init, redirect: 'manual' };
   for (let hop = 0; ; hop++) {
     const response = await fetch(target, request), status = response?.status;
@@ -84,7 +87,7 @@ async function providerFetch(url, init) {
     await response.body?.cancel?.();
     const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
     const secured = from.protocol === 'http:' && next.protocol === 'https:' && next.hostname === from.hostname && !from.port && !next.port && (status > 303 || request.method !== 'POST');
-    if (next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
+    if (stop || next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
     if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
       const { body, ...rest } = request;
       const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});

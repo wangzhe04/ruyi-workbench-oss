@@ -35082,7 +35082,10 @@ function providerRedirected(status, next) {
     { code: 'provider.redirected', target, status });
 }
 async function providerFetch(url, init) {
-  if (init.redirect || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
+  // redirect: 'error' (pictures, prepared media) is not passed on: fetch would only say "fetch failed". Such a request stops at
+  // any redirect, here, where the other address can be named.
+  const stop = init.redirect === 'error';
+  if (init.redirect && !stop || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
   let target = url, request = { ...init, redirect: 'manual' };
   for (let hop = 0; ; hop++) {
     const response = await fetch(target, request), status = response?.status;
@@ -35091,7 +35094,7 @@ async function providerFetch(url, init) {
     await response.body?.cancel?.();
     const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
     const secured = from.protocol === 'http:' && next.protocol === 'https:' && next.hostname === from.hostname && !from.port && !next.port && (status > 303 || request.method !== 'POST');
-    if (next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
+    if (stop || next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
     if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
       const { body, ...rest } = request;
       const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});
@@ -135056,7 +135059,7 @@ function createPictureSending({ service, model, session, history, pending = new 
   const failed = call => Boolean(call.httpError || call.transportError), tooLong = call => call.contextOverflow || isContextOverflowError(call.httpError);
   const answered = call => call.text?.trim() || call.toolCalls?.length;
   const putBack = rows => { for (const [row, content] of rows) row.content = content; };
-  let broken = 0, overflow, retry, open = null, sent, held = false;
+  let broken = 0, overflow, retry, open = null, sent, held = false, desk = '';
   // Keep the destination in local metadata only. Pending rows may go to the selected endpoint until answered.
   const recipient = endpoint => service.id && endpoint && fitHash(JSON.stringify([service.id, endpoint]), 32);
   function appendToolImages(images, budget, onEvent) {
@@ -135068,10 +135071,18 @@ function createPictureSending({ service, model, session, history, pending = new 
     }
     return VisualPipeline.pruneOldImages(rows, start, budget);
   }
+  // The rules for the desktop were those of a model that sees. They go beside the last message of a request only, never into the conversation.
+  function deskRule(rows) {
+    const at = desk ? rows.findLastIndex(row => row?.role === 'user') : -1;
+    if (at < 0) return rows;
+    const row = rows[at], content = typeof row.content === 'string' ? row.content + '\n' + desk : Array.isArray(row.content) ? [...row.content, { type: 'text', text: desk }] : undefined;
+    if (!content) return rows;
+    const out = rows.slice(); out[at] = { ...row, content }; return out;
+  }
   function view(projected, endpoint, summary) {
     const choice = open || held ? service : ModelSight.see(service, model, endpoint);
     if (!summary) { service.vision = choice.vision; service.visionBy = choice.visionBy; sent = []; }
-    if (!choice.vision) return VisualPipeline.textOnlyHistory(projected);
+    if (!choice.vision) { const rows = VisualPipeline.textOnlyHistory(projected); return desk && !summary ? deskRule(rows) : rows; }
     const target = recipient(endpoint), raw = history();
     return projected.map((row, i) => {
       if (!VisualPipeline.hasVisual(row)) return row;
@@ -135098,11 +135109,14 @@ function createPictureSending({ service, model, session, history, pending = new 
     const { why, said, at, were, files, refused, first } = open, lost = failed(call);
     // Something else is wrong now, and the turn deals with it: it asks once more, as things stand.
     if (lost && why !== 'long' && (call.toolsRejected || tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
-    if (lost || !answered(call)) { restore(); return answered(call) || call.reasoning ? call : first; }
+    // The answer of another address than the one that was entered is worth more than the refusal it came with.
+    if (lost || !answered(call)) { restore(); return answered(call) || call.reasoning || /provider\.redirected/.test(call.httpError || '') ? call : first; }
     open = null;
     const sure = ModelSight.noteRefused(at, model, said, why === 'long' ? [] : refused.pictures || ModelSight.pictures({ messages: were.map(([, content]) => ({ content })) }));
-    // A known refusal already prevents replay. Keep previously delivered pictures for other models at this destination.
-    if (sure) putBack(were.filter(([, , old]) => old));
+    // A picture that came before stays in the conversation, unless the refused request had nothing else in it: then it is what
+    // was refused. A known refusal (sure) holds every picture back by itself, so those rows can stay as well.
+    const before = were.filter(([, , old]) => old);
+    if (sure || before.length < were.length) putBack(before);
     held = true; service.visionBy = sure ? 'refused' : 'held';
     tell(call, files, sure ? 'unsupported' : 'now', sure ? null : refused);
     return call;
@@ -135142,9 +135156,8 @@ function createPictureSending({ service, model, session, history, pending = new 
       for (const row of mine) row.content = row.content.map(part => part?.text).filter(Boolean).join('\n') + (/^\[(?:以下是)?工具 /.test(row.content[0]?.text || '') ? `\n[image omitted: ${said ? 'the model has no vision' : 'the service did not take it'}]` : '');
       const files = await readWords(mine);
       if (prepared) { await media.clear(); history().push({ role: 'user', content: `[The pictures of the last tool results were not sent: ${said ? 'the model has no vision' : 'the service did not take them'}.]` }); }
-      // The rules for the desktop were those of a model that sees.
-      const end = prepared ? history().at(-1) : mine.at(-1);
-      if (end && tools?.().some(one => /(?:ocr_find_text|ui_find)$/.test(one?.function?.name))) end.content += '\n' + getPromptPack(locale).desktop.text;
+      // The rules for the desktop were those of a model that sees: said in the view of the requests that follow (view).
+      if (tools?.().some(one => /(?:ocr_find_text|ui_find)$/.test(one?.function?.name))) desk = getPromptPack(locale).desktop.text;
       open = { why, said, at, were, files, refused: call, first };
       call = await request();
     } catch (error) { putBack(were); service.vision = true; open = null; throw error; }

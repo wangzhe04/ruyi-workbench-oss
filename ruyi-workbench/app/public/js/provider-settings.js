@@ -170,7 +170,8 @@ function visionChoice(p) {
     const now = p.visionNow || {}, model = p.model || providerModels(p)[0]?.id || '', known = model && now.model === model && now.by !== 'person';
     note.textContent = pick.value === 'off' ? t('provider.vision.off') : pick.value === 'on' ? '' : (known ? t(`provider.vision.now.${now.by}.${now.vision ? 'yes' : 'no'}`, { model }) + ' ' : '') + t('provider.vision.auto');
   };
-  pick.onchange = () => { if (pick.value === 'auto') delete p.vision; else p.vision = pick.value === 'on'; box.say(); };
+  // A choice of the person is not an old card: the snapshot it was made against goes, or a save would take it for one.
+  pick.onchange = () => { if (pick.value === 'auto') delete p.vision; else { p.vision = pick.value === 'on'; delete p.visionNow; } box.say(); };
   box.append(el('span', 'prov-cap-caption', t('provider.vision')), pick, note); box.say();
   return box;
 }

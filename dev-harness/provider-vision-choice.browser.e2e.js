@@ -56,6 +56,13 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwA
     await fx.reload(); const again = await open();
     ok(again.find(row => row[0] === 'known')[1] === 'off', 'disabled survives reload');
     await pick('known', 'auto');
+    // Another window switches the same service to Disabled while this card shows Automatic: what is chosen here counts.
+    const theirs = (await fx.request('GET', '/api/status')).json.config.providers;
+    theirs.find(p => p.id === 'known').vision = false;
+    await fx.request('POST', '/api/config', { providers: theirs });
+    await edit('known', 'on'); await save();
+    ok(stored('known').vision === true, 'Enabled chosen here is not taken for an old card by the Disabled of another window');
+    await pick('known', 'auto');
     // The other model of the same service: the answer changes with the model.
     const note = await fx.evaluate(`(() => { const card = [...document.querySelectorAll('#providersList .prov-card')].find(one => one.querySelector('.prov-id').textContent === 'known'), models = [...card.querySelectorAll('select')].find(one => !one.closest('.prov-cap') && [...one.options].some(o => o.value === 'glm-4.6'));
       models.value = 'glm-4.6'; models.dispatchEvent(new Event('change', { bubbles: true })); const text = card.querySelector('.prov-vision p').textContent; document.getElementById('saveConfigBtn').click(); return text; })()`);

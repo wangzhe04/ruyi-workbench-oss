@@ -30,6 +30,7 @@ const server = http.createServer((req, res) => {
     const body = JSON.parse(raw), no = service.refuse(body);
     service.requests.push(body);
     if (no?.cut) return res.socket.destroy();
+    if (no?.away) { res.writeHead(no.away, { location: no.to }); return res.end(); }
     if (no?.page) { res.writeHead(no.status, { 'content-type': 'text/html' }); return res.end(no.page); }
     if (no?.status) return json(no.status, no.body || { error: { message: no.message, type: 'invalid_request_error' } });
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -250,6 +251,15 @@ test('a service that refuses pictures: the same message goes out again with the 
   }
 });
 
+test('a service that answers with another address: the picture request names it, and so does the turn', async () => {
+  settings({ model: 'gpt-4o' }); service.refuse = () => ({ away: 302, to: 'https://other.example/v1/chat/completions' });
+  const { turn, session } = await say(await thread());
+  assert.equal(turn.result.ok, false); assert.match(turn.result.error, /HTTP 302: provider\.redirected/);
+  assert.match(turn.result.error, /other\.example/); assert.doesNotMatch(turn.result.error, /fetch failed/);
+  assert.equal(turn.result.errorClass, 'provider_misconfigured');
+  assert.equal(pictures(session.providerHistory), 1, 'and the picture stays in the conversation');
+});
+
 // A failed picture request must not block the next message.
 const OTHER_WAYS = {
   'an error of the server without a reason': { model: 'house-way-500', no: { status: 500, message: 'Internal Server Error' }, sent: [1, 1, 0] },
@@ -340,6 +350,20 @@ test('a complaint about these pictures is not taken for one about the model', as
     const now = app.activeOpenAiProvider(await app.readConfig()); assert.equal(now.vision, true, what); assert.notEqual(now.visionBy, 'refused', what);
     service.refuse = () => null; const next = await say(await thread()); assert.deepEqual(next.asked.map(pictures), [1], what + ', then an ordinary picture in a new thread'); assert.doesNotMatch(lastAnswer(next.session), /没有接受/, what);
   }
+});
+
+test('a complaint about the new picture leaves the picture of an earlier message in the conversation', async () => {
+  const bmp = path.join(work, 'later.bmp'); fs.writeFileSync(bmp, Buffer.concat([Buffer.from('BM'), Buffer.alloc(60)]));
+  const isBmp = body => JSON.stringify(body).includes('image/bmp');
+  settings({ model: 'gpt-4o' });
+  const first = await say(await thread()); assert.deepEqual(first.asked.map(pictures), [1]);
+  service.refuse = body => (isBmp(body) ? { status: 400, message: '不支持 BMP 图片，请转换为 PNG 或 JPEG' } : null);
+  const second = await say(first.session, 'And this one?', [{ ...paste(), id: 'file_later', name: 'later.bmp', path: bmp }]);
+  assert.equal(second.turn.result.ok, true, second.turn.result.error); assert.deepEqual(second.asked.map(pictures), [1, 0, 0]);
+  assert.equal(pictures(second.session.providerHistory), 1, 'the first picture is still in the conversation, with its pixels');
+  service.refuse = () => null;
+  const third = await say(second.session, 'What was on the first one again?', []);
+  assert.deepEqual(third.asked.map(pictures), [1], 'and the next question sends it again');
 });
 
 test('a picture that was taken before says more than one refusal, also a clear one', async () => {
@@ -517,11 +541,16 @@ test('a refusal is remembered for the address that said it, not for the one that
   const see = baseUrl => app.__eval('ModelSight').see({ id: 'own', baseUrl }, 'house-two-ways').visionBy; assert.deepEqual([see(base), see('http://backup.test/v1')], ['refused', 'unknown']);
 });
 
-test('after a refusal the model goes by the rules for the desktop that need no eyes', async () => {
-  for (const [name, expected] of [['ai_computer_control__ocr_find_text', true], ['file_read', false]]) {
-    const provider = app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, 'house-desk-' + name), history = [{ role: 'user', content: 'Go.' }, { role: 'user', content: [{ type: 'text', text: '[以下是工具 ai_computer_control__screenshot 返回的图像（来源与页码见工具结果）]' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,' + PNG.toString('base64') } }] }]; let sent = 0;
-    await app.__eval('ModelSightHooks').sending({ service: provider, model: 'house-desk-' + name, history: () => history, url: () => base, tools: () => [{ function: { name } }] })(async () => (sent++ ? { text: 'ok' } : { httpError: 'HTTP 400: Bad Request' }));
-    assert.equal(/桌面操控\(文本路径\)/.test(history.at(-1).content), expected, name);
+test('after a refusal the model goes by the rules for the desktop that need no eyes, and the conversation keeps none of them', async () => {
+  for (const [name, older, expected] of [['ai_computer_control__ocr_find_text', false, true], ['file_read', false, false], ['ai_computer_control__ocr_find_text', true, true]]) {
+    const model = 'house-desk-' + name + (older ? '-older' : ''), seen = app.__eval('ModelSight').see({ id: 'own', baseUrl: base }, model);
+    const history = older ? [imageRow()] : [{ role: 'user', content: 'Go.' }, { role: 'user', content: [{ type: 'text', text: '[以下是工具 ai_computer_control__screenshot 返回的图像（来源与页码见工具结果）]' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,' + PNG.toString('base64') } }] }];
+    if (older) history[0].meta = { pictureRecipient: 'delivered' };   // a picture of an earlier message, and none of this one
+    let sent = 0;
+    const send = app.__eval('ModelSightHooks').sending({ service: seen, model, history: () => history, url: () => base, tools: () => [{ function: { name } }] });
+    await send(async () => (sent++ ? { text: 'ok' } : { httpError: 'HTTP 400: Bad Request' }));
+    assert.equal(/桌面操控\(文本路径\)/.test(send.view(history, base).at(-1).content), expected, name + (older ? ', with only an earlier picture' : ''));
+    assert.doesNotMatch(JSON.stringify(history), /桌面操控/, name + ': the conversation keeps none of the rules of the turn');
   }
 });
 
