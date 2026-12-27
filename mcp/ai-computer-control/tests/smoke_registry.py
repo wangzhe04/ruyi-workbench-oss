@@ -70,8 +70,8 @@ def main() -> int:
     failures = []
 
     # 1) version bumped
-    if server.VERSION != "1.9.1":
-        failures.append(f"VERSION expected 1.9.1, got {server.VERSION}")
+    if server.VERSION != "1.10.0":
+        failures.append(f"VERSION expected 1.10.0, got {server.VERSION}")
 
     # 1b) the package's own __version__ and pyproject.toml say the same thing (__version__ once lagged at 1.8.3)
     import re

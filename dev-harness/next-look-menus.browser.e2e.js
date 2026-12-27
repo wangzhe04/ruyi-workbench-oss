@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js');
 //   C a thread of Claude Code at the level where it asks nobody; a new installation without any service
 //   S one level, one name: below the box, on the steward's page, in Settings; the old page keeps its names
 //   R how much room is left is said only when it is known
+//   A what another window changes is said here at once; a thread that goes back to a wider default is asked about first; the steward told to leave a thread alone is not spoken of
 //   W what one has written stays in the box when the steward is asked to keep an eye on the thread
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
@@ -67,6 +68,19 @@ const { ok } = t;
     await fx.request('POST', '/api/config', { permissionMode: 'auto', confirm: true }); await fx.reload(); await sleep(1000); await go('旧事二');
     await open('permission'); const table = await menu('permission'); await fx.evaluate(`document.querySelector('.look-say [aria-checked="true"]').click(), true`); await sleep(500);
     ok(table.includes(zh['look.rights.waits']) && table.includes(zh['look.rights.waits.note']) && await level('旧事二') === '' && !(await toasts()) && await on(`return document.querySelector('.look-say [data-kind="permission"]').hidden`), `N3 the line with the tick is pressed: the menu shuts, nothing is saved, no error (${await toasts()})`);
+
+    /* ═════ A another window ═════ (its changes come over the wire; nobody opens another thread or loads the page again) */
+    const until = async (kind, words) => Boolean(await wait(async () => (await says(kind)).includes(words), 60)), line = words => fx.evaluate(`[...document.querySelectorAll('.look-say .look-act')].find(node => node.textContent.startsWith(${JSON.stringify(words)})).click(), true`), follow = level => zh['look.rights.follow'].replace('{{level}}', zh[`look.rights.${level}`]);
+    await go('旧事一'); await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'default' }); const mine = await until('permission', zh['look.rights.default']);
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: null, confirm: true }); const back = await until('permission', zh['look.rights.auto.you']); await fx.request('POST', '/api/config', { permissionMode: 'bypass', confirm: true }); const wide = await until('permission', zh['look.rights.bypass.you']);
+    ok(mine && back && wide, `A1 a level given elsewhere, taken back elsewhere, another default: the sentence follows each (${mine}, ${back}, ${wide})`);
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'default' }); await until('permission', zh['look.rights.default']); await open('permission'); await line(follow('bypass')); await sleep(100);
+    const goes = await menu('permission'), careful = await on(`return document.activeElement.dataset.confirm === 'cancel'`); ok(goes.includes(zh['look.rights.askFollow'].replace('{{level}}', zh['look.rights.bypass'])) && goes.includes(zh['look.rights.bypass.ask']) && careful && await level('旧事一') === 'default', `A2 back to a default that never asks: it is asked about, by its name, and nothing has changed yet (${goes.slice(0, 40)})`);
+    await fx.evaluate(`document.querySelector('.look-say [data-confirm="ok"]').click(), true`); ok(await wait(async () => await level('旧事一') === '') && await until('permission', zh['look.rights.bypass.you']), 'A2b after the yes it follows');
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'auto', confirm: true }); await until('permission', zh['look.rights.auto.you']); await open('permission'); const nods = await menu('permission'); await fx.escape();
+    const watch = async want => { await on(`$('threadNameBtn').click(); return 1`); await sleep(150); await on(`if ($('threadStewardWatch').checked !== ${want}) $('threadStewardWatch').click(); return 1`); await wait(async () => (await thread('旧事一')).stewardWatch === want); await sleep(300); await fx.escape(); }; await watch(true); await watch(false); await open('permission'); const alone = await menu('permission'); await fx.escape();
+    ok(nods.includes(zh['look.rights.nods.what']) && !alone.includes(zh['look.rights.nods.what']) && alone.includes(zh['look.rights.waits.all']), 'A3 the steward is told to leave the thread alone: the menu does not say any longer that he says yes');
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'default' }); await fx.request('POST', '/api/config', { permissionMode: 'auto', confirm: true }); await until('permission', zh['look.rights.default']);
 
     /* ═════ S one name for one level ═════ */
     await fx.setLens('steward'); await sleep(500);

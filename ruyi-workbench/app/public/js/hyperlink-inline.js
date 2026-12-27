@@ -5,6 +5,7 @@ import { rows, count } from './hyperlink-core.js';
 import { validClip, castOf, performerName } from './hyperlink-model.js';
 import { text, note } from './hyperlink-controls.js';
 import { clipTitle } from './hyperlink-evidence.js';
+import { workTitle } from './work-names.js';
 import { sceneOf, stageMarks, takePicture, restPictures } from './hyperlink-look.js';
 
 const most=12;
@@ -18,7 +19,7 @@ export async function mountMotions(host,link,{sessionId,current}) {
   const takes=found.filter(item=>{ const cast=castOf(item); if (!cast) return true; if (scenes.has(cast.ref)) return false; scenes.add(cast.ref); return true; });
   for (const item of takes) {
     const cast=castOf(item), names=cast?found.filter(o=>castOf(o)?.ref===cast.ref).map(performerName).filter(Boolean):[];
-    titles.set(item,names.length>1?names.join(' · '):clipTitle(item));
+    titles.set(item,workTitle(item.work) || (names.length>1?names.join(' · '):clipTitle(item)));
   }
   if (!takes.length || !current()) return;
   const strip=el('div','hl-strip'), box=el('div','hl-inline-stage');

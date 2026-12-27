@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableDelayedExpansion
-title AI Computer Control - Incremental Update
+title Ruyi Computer Control - Incremental Update
 chcp 65001 >nul 2>&1
 
 REM Incremental updater for an ALREADY-INSTALLED ai-computer-control.

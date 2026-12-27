@@ -1328,7 +1328,7 @@ function mcpReadAnswer(client, res, { id, stateless }, done) {
 // One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
 // moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
 // passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
-// options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
+// options.ask(requests, note) exists only where a person is at hand (12e); without it a server is not offered to ask.
 // options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
 // options.meta: what the workbench itself says about the call, sent as params._meta. No model writes it or reads it.
 const MCP_ROUNDS_MAX = 5;
@@ -2769,7 +2769,7 @@ function resolveExternalMcpServers(config) {
       // 工作台记忆迁移成功（或确认标准位置没有旧库）后，ACC 不再注册同名 memory 工具；若旧库
       // 损坏/迁移失败则标记不存在，工具继续可见，避免数据尚未接管就把唯一入口藏掉。
       if (legacyAccMemoryMigrationComplete()) env.ACC_HIDE_MEMORY = '1';
-      out.push({ id: 'ai-computer-control', label: '桌面控制 (ai-computer-control)', command, args, cwd, env,
+      out.push({ id: 'ai-computer-control', label: '桌面控制（Ruyi Computer Control）', command, args, cwd, env,
       pythonSource });
       // 150 S4:记下这一份,探测缓存过了记忆期时回合入口先用它(resolveExternalMcpServersForTurn)。只是一笔内存旁记。
       if (dm.autodetect && !String(dm.command || '').trim()) lastResolvedDesktopEntry = { sig: desktopEntrySignature(config), entry: out[out.length - 1] };
@@ -3096,7 +3096,7 @@ function invalidateMcpRuntime(id) {
 // 117n-M2:从 13b 下沉到 04 —— 工具面的 mcp_configure 也必须走这条护栏,而它住 04,04 -> 13b 是前向边。
 // opts.allowMissing:upsert 语义下「本来就没有」是合法的新建,不算错;内置与 drop-in 仍然挡。
 function mcpConnectorMutateError(id, config, opts) {
-  if (id === 'ai-computer-control') return { status: 409, error: '内置桌面连接器(ai-computer-control)不可在此启停/删除;请在「设置」中调整桌面控制开关。' };
+  if (id === 'ai-computer-control') return { status: 409, error: '内置的桌面控制（Ruyi Computer Control）不可在此启停或删除。请到「设置」里的「集成与 MCP」调整开关。' };
   // 如意自己的 MCP server id(ruyi 与旧名 win-claude-workbench)是保留名:新建 / 改写成这个 id 的外部连接器,
   // 生成 MCP 配置时会被静默丢掉,连接器列表里还会出现两个同名项。导入路径早就挡了,这里补上手动新建 / mcp_configure。
   // 已经存在的同名旧条目仍然允许停用 / 删除(allowMissing 只在 upsert 时给)。
@@ -3259,7 +3259,7 @@ async function configureMcpFromTool(args, currentConfig) {
       note: '浏览器目标已保存；当前桌面 MCP 连接已刷新，下一次工具发现会按新策略启动。' };
   }
   const id = String(args && (args.id || (args.server && args.server.id)) || '').trim();
-  if (!id || id === 'ai-computer-control') return { ok: false, error: '外部 MCP 需要合法 id；内置 ai-computer-control 只能用 set-browser 调整浏览器目标。' };
+  if (!id || id === 'ai-computer-control') return { ok: false, error: '外部 MCP 需要有效的服务 ID。内置的桌面控制（Ruyi Computer Control）仅允许用 set-browser 调整浏览器目标。' };
   if (operation !== 'upsert' && operation !== 'remove' && operation !== 'set-enabled') {
     return { ok: false, error: 'operation 必须是 upsert、remove、set-enabled 或 set-browser' };
   }
@@ -3288,7 +3288,7 @@ async function configureMcpFromTool(args, currentConfig) {
 function mcpChildExitResult(client, toolName, info) {
   const id = client && client.id ? String(client.id) : 'mcp';
   const isDesktop = id === 'ai-computer-control';
-  const who = isDesktop ? `desktop control component (${id})` : `MCP server '${id}'`;
+  const who = isDesktop ? 'Ruyi Computer Control' : `MCP server '${id}'`;
   const how = `code ${info && info.code != null ? info.code : 'null'}${info && info.signal ? `, signal ${info.signal}` : ''}`;
   const tail = info && info.stderrTail && !client?._heardWords ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
   return {
@@ -3555,7 +3555,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolvedEntries || resolveExternalMcpServers(config);
-  const cacheKey = JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)]));   // 过滤表 / 超时 / 头也算目录变化
+  const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
     return bridgedCatalogCache.value;
   }
@@ -3600,7 +3600,7 @@ function resolveExternalMcpServersForTurn(config) {
     .filter(entry => entry.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(entry));
   const memo = lastResolvedDesktopEntry;
   if (memo && memo.sig === desktopEntrySignature(config)) return [memo.entry, ...others];
-  rememberDesktopPendingKey(bridgedCatalogKey(others));
+  rememberDesktopPendingKey(bridgedCatalogKey(others, config));
   return others;
 }
 // 桌面探测在飞时按「桌面组件还没起来」解析出的那几把 key(上限 8)。探测落定后 key 里多出桌面条目 —— 这不是配置变了,而是
@@ -3611,7 +3611,7 @@ function rememberDesktopPendingKey(key) {
   bridgedDesktopPendingKeys.delete(key); bridgedDesktopPendingKeys.add(key);
   while (bridgedDesktopPendingKeys.size > 8) bridgedDesktopPendingKeys.delete(bridgedDesktopPendingKeys.keys().next().value);
 }
-function bridgedCatalogKey(entries) { return JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)])); }
+function bridgedCatalogKey(entries, config) { return JSON.stringify([RuyiHyperLink.enabled(config), ...entries.map(e => [e.id, mcpEntryFingerprint(e)])]); }
 function cachedBridgedCatalog(key) {
   const hit = bridgedCatalogCache.value && bridgedCatalogCache.key === key ? bridgedCatalogCache : bridgedTurnCatalogs.get(key);
   return hit && hit.value ? hit : null;
@@ -3619,7 +3619,7 @@ function cachedBridgedCatalog(key) {
 async function collectBridgedToolsForTurn(config) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolveExternalMcpServersForTurn(config);
-  const cacheKey = bridgedCatalogKey(entries);
+  const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
     // 残缺目录过了 1 s 短缓存(审查 应改 1):缺的那个 MCP 可能已经起来了(起动竞速超时但起动还在进行)。重扫一次、至多等
@@ -3631,7 +3631,7 @@ async function collectBridgedToolsForTurn(config) {
     const done = await Promise.race([rescan, new Promise(resolve => { timer = setTimeout(() => resolve(null), BRIDGED_INCOMPLETE_RESCAN_WAIT_MS); })]).finally(() => clearTimeout(timer));
     if (done) return done;
     rescan.catch(() => null);
-    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
+    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : null;
     // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
     const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
     return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
@@ -3641,12 +3641,12 @@ async function collectBridgedToolsForTurn(config) {
     return cached.value;
   }
   if (entries.some(e => e.id === 'ai-computer-control')) {
-    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)));
+    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
     // 不带桌面条目的那次扫描还在飞(里面有握手挂住的 MCP):同样接着用它此刻已经起来的那几条。
     const carriedInflight = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? bridgedCatalogInflights.get(withoutDesktopKey) : null;
-    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true }); }
+    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true, config }); }
   }
   const promise = collectBridgedTools(config, false, entries);
   const inflight = bridgedCatalogInflights.get(cacheKey) || null;
@@ -3656,7 +3656,7 @@ async function collectBridgedToolsForTurn(config) {
   const settled = await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); })]).finally(() => clearTimeout(timer));
   if (settled) return settled;
   promise.catch(() => null);
-  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : { tools: [], route: {} };
+  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : { tools: [], route: {} };
 }
 // 核对管家首轮与明确的续办指令。只延续未满足的要求，普通追问不重复执行原委托。
 function startThreadResourceUsage(session, message) {
@@ -3733,7 +3733,7 @@ function toolsMeanwhile(entry) {
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
 // `前缀__工具` 调用就会被送到另一个服务器。partial 拼法不重复记撞前缀日志(完整扫描那一次记)。
-function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
+function buildBridgedCatalog(entries, collected, { partial = false, config } = {}) {
   const tools = [];
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
@@ -3763,7 +3763,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
-      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
+      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters, config) : null;
       tools.push({
         type: 'function',
         function: { name: bridgedName, description: shown ? shown.description : t.description || t.name, parameters: shown ? shown.parameters : parameters },
@@ -3799,7 +3799,7 @@ async function collectBridgedToolsScan(config, entries, cacheKey, scanState = { 
     await Promise.race([scan.then(() => { scanDone = true; }), new Promise(res => setTimeout(res, BRIDGED_CATALOG_SCAN_TIMEOUT_MS))]);
   } catch { /* 并行收集失败不阻断 —— 返回已收集部分 */ }
   if (!scanDone) incomplete = true;
-  const value = buildBridgedCatalog(entries, collected);
+  const value = buildBridgedCatalog(entries, collected, { config });
   // 审计 A3:桌面组件(ACC)冷启动可能赶不上 3.5 s 的启动竞速。修前把「缺了它」的目录照常缓存 60 s,首几个回合模型看不到任何桌面
   // 工具、tool_search 也搜不到。现在残缺目录【不缓存】:下一次调用重新扫(慢的那个 start 仍在后台跑,getMcpClient 的
   // 待决互斥保证不会重复起进程;真起不来的有 60 s 失败冷却,重扫是廉价的 null)。
@@ -4032,7 +4032,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
         ACC_BROWSER_EXECUTABLE: String(browser.executable || ''),
         ACC_BROWSER_CDP_URL: String(browser.cdpUrl || 'http://127.0.0.1:9222'),
       };
-      addItem({ id: 'ai-computer-control', label: '桌面控制 (ai-computer-control)', source: 'desktop', builtIn: true, transport: 'stdio', command, args, cwd, env, enabled: dm.enabled !== false });
+      addItem({ id: 'ai-computer-control', label: '桌面控制（Ruyi Computer Control）', source: 'desktop', builtIn: true, transport: 'stdio', command, args, cwd, env, enabled: dm.enabled !== false });
     }
   }
   // 2. config.externalMcpServers(用户连接器 -- 含 disabled)
@@ -4297,10 +4297,8 @@ function nativeClaudeAgentResultInfo(content, isError) {
   ).trim().slice(0, 4096);
   const background = structuredStatus === 'async_launched'
     || /^(?:running|pending|in_progress|started)$/.test(structuredStatus)
-    || /\b(?:async|background)\s+(?:agent|task)\b[\s\S]{0,200}\b(?:launched|started|running)\b/i.test(fullText)
-    || /\b(?:agent|task)\b[\s\S]{0,200}\bworking in the background\b/i.test(fullText)
-    || /(?:^|\n)\s*output_file\s*:/i.test(fullText)
-    || /\b(?:task|agent)\s+(?:is\s+)?still\s+running\b/i.test(fullText);
+    || isAgentReceipt(fullText)   // 02c: the page knows a receipt by the same function
+    || /^\s*(?:the\s+)?(?:task|agent)\b[^\n]{0,60}\bstill\s+running\b/i.test(fullText);   // TaskOutput, about one that is not done
   const notificationResult = notification && notification.result;
   const structuredResult = structured && typeof structured === 'object'
     ? (typeof structured.result === 'string' ? structured.result
