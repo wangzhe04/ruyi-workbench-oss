@@ -95814,7 +95814,9 @@ const MediaGeneration = (() => {
       }
       assertAllowed();
       stage = 'download';
-      const got = await getAsset(url.href, { maxBytes, rejectOverMaxBytes: true, timeoutMs: 30000, totalTimeoutMs: 120000, signal });
+      // 做好了、也付过钱了:下载断了就再取,一共三次。
+      const load = left => getAsset(url.href, { maxBytes, rejectOverMaxBytes: true, timeoutMs: 30000, totalTimeoutMs: 120000, signal }).then(got => (got.ok || !left ? got : Promise.reject(new Error('download'))))
+        .catch(async error => { if (!left || signal?.aborted) throw error; await new Promise(done => setTimeout(done, 1000)); return load(left - 1); }), got = await load(2);
       if (!got.ok || got.truncated || !got.body) throw new Error('download');
       return got.body;
     }
