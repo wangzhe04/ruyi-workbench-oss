@@ -22,19 +22,12 @@ function agentRunEventsArchiveStore(sessionId, runId, operation) {
     validateLegacyBinary: bytes => { zlib.gunzipSync(bytes); return true; } });
 }
 async function agentRunEventsArchiveText(sessionId, runId, operation) {
-  const bytes = await agentRunEventsArchiveStore(sessionId, runId, operation).read();
-  const raw = zlib.gunzipSync(bytes).toString('utf8'), lines = raw.split('\n');
-  for (let ordinal = 0; ordinal < lines.length; ordinal++) {
-    const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(lines[ordinal]));
-    if (!probe.reserved()) continue;
-    const credential = await operation.credential();
-    lines[ordinal] = await WorkDataRecords.decodeRecordLine(lines[ordinal], credential.key,
-      { kind: 'agent-run-events', sessionId, runId, ordinal, instanceId: credential.instanceId }, WorkDataJournals.MAX_RECORD_BYTES);
-    const row = safeJsonParse(lines[ordinal], null);
-    if (!row || Array.isArray(row) || !Number.isSafeInteger(Number(row.seq)) || Number(row.seq) < 0)
-      throw Object.assign(new Error('work_data_journal.shape'), { code: 'work_data_journal.shape', apiCode: 'work_data_journal.shape', statusCode: 503 });
+  const text = zlib.gunzipSync(await agentRunEventsArchiveStore(sessionId, runId, operation).read()).toString('utf8');
+  for (const line of text.split('\n')) {
+    const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(line));
+    if (probe.reserved()) WorkDataStore.refuseSealed();
   }
-  return lines.join('\n');
+  return text;
 }
 async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes, operation) {
   const file = agentRunEventsFile(sessionId, runId);

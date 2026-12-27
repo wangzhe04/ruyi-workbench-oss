@@ -9,10 +9,9 @@
 //        provider 正文缺席的会话照旧判坏隔离(头与正文都 .corrupt)。
 //   [M3] 重建走的慢路径若崩溃于「正文已重写、头未提交」之间(以头写失败模拟):缺席一侧补的空快照让 .prevbody 成对,
 //        收缩型重写回滚到崩溃前的一致态,而不是被判成已提交数据丢失。
-//   [M4] 加密正文(Windows DPAPI):缺席的 provider 正文同样按空读;重建时两个正文都从序号 0 起逐行封装,追加接着序号走,再读一致。
 //   [M5] 空快照只补给【已提交的头声明 0 行】的缺席正文:头声明 provider 有行而文件在运行中被外部删掉、慢路径又崩溃于头提交
 //        之前时,不补空快照(否则恢复出「0 行 vs 头声明 N 行」,整条会话被隔离),照旧按头计数截掉未提交尾巴,已提交的行留下。
-// 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test dev-harness/unit/session-missing-empty-body.test.js → M1–M4 红
+// 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test dev-harness/unit/session-missing-empty-body.test.js → M1–M3 红
 // (M5 是本修法自身的回归锁:修前代码从不补空快照,它在修前绿;去掉「读已提交头、只在计数为 0 时补」那道判据它就红)。
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -27,7 +26,7 @@ process.on('exit', () => { try { fs.rmSync(HOME_DIR, { recursive: true, force: t
 
 const { loadServerInternals } = require('../lib/server-internals');
 const api = loadServerInternals(['createSession', 'saveSession', 'loadSession', 'listSessions', 'sessionBodyPaths', 'sessionPath',
-  'sessionBodyState', 'dropSessionBodyState', 'SESSION_LOAD_OMIT_PROVIDER', 'readConfig', 'writeConfig', 'workDataKeys'], { withEval: true });
+  'sessionBodyState', 'dropSessionBodyState', 'SESSION_LOAD_OMIT_PROVIDER'], { withEval: true });
 
 const message = (content, role = 'user', turnSeq = 1) => ({ role, content, createdAt: new Date().toISOString(), turnSeq });
 const contents = rows => rows.map(row => row.content);
@@ -185,39 +184,3 @@ test('[M5] 头声明有行的正文在运行中被删、慢路径崩溃于头提
   assert.deepEqual(corruptLeft(session.id), []);
   assert.equal(fs.existsSync(bp.messages + '.prevbody') || fs.existsSync(bp.provider + '.prevbody'), false, '读后快照不留');
 });
-
-if (process.platform !== 'win32') {
-  test('[M4] 加密正文需要 DPAPI', { skip: 'Windows DPAPI only' }, () => {});
-} else {
-  test('[M4] 加密正文:缺席的 0 行 provider 正文按空读,重建与追加的序号都对', async () => {
-    const config = await api.readConfig();
-    config.workDataEncryptionV1 = true;
-    await api.writeConfig(config);
-    await api.workDataKeys.ensure();
-    const session = await cliThread('cli-sealed', ['密一', '密二']);
-    const bp = api.sessionBodyPaths(session.id);
-    assert.ok(fileLines(bp.messages).every(line => JSON.parse(line).w === 2), '前提:messages 正文是封装记录');
-    restoreWithoutBody(session.id, 'provider');
-
-    const loaded = await api.loadSession(session.id);
-    assert.ok(loaded, '加密档同样按空读,不隔离');
-    assert.deepEqual(contents(loaded.messages), ['密一', '密二']);
-    assert.deepEqual(corruptLeft(session.id), []);
-
-    loaded.messages.push(message('密三', 'user', 2));
-    loaded.providerHistory.push({ role: 'user', content: '密三' });
-    await api.saveSession(loaded);   // 慢路径:两个正文都从序号 0 起重封
-    loaded.messages.push(message('密四', 'assistant', 2));
-    loaded.providerHistory.push({ role: 'assistant', content: '密四' });
-    await api.saveSession(loaded);   // 快路径:序号接着走
-    for (const file of [bp.messages, bp.provider]) {
-      const text = fs.readFileSync(file, 'utf8');
-      assert.ok(fileLines(file).every(line => JSON.parse(line).w === 2), path.win32.basename(file) + ' 每行都是封装记录');
-      assert.equal(text.includes('密'), false, path.win32.basename(file) + ' 不留明文');
-    }
-    api.dropSessionBodyState(session.id);
-    const again = await api.loadSession(session.id);
-    assert.deepEqual(contents(again.messages), ['密一', '密二', '密三', '密四']);
-    assert.deepEqual(contents(again.providerHistory), ['密三', '密四']);
-  });
-}

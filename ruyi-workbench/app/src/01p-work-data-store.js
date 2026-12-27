@@ -19,6 +19,8 @@ const WorkDataStore = ((fsp, pathModule) => {
     error.statusCode = statusCode || (suffix === 'shape' || suffix === 'schema' || suffix === 'sanitize' || suffix === 'validate' ? 400 : 503);
     throw error;
   };
+  // What 3.1 sealed is never shown, written over or followed by a new row. The text of this refusal names the converter.
+  const refuseSealed = () => fail('downgrade_refused');
   // Hooks must be filled by 02 before any family store writes; a missing value is a boot-order bug,
   // not a TypeError deep inside a write.
   const keyApi = keys => !!keys && (typeof keys.snapshot === 'function' || typeof keys.unlock === 'function' && typeof keys.instance === 'function');
@@ -734,5 +736,5 @@ function createBinary(host) {
       assert(); return Buffer.from(bytes);
     });
   }
-  return Object.freeze({ create, createJson, createText, createBinary, readCapturedBytes, CONTAINER, Hooks, requireKeys, acquireSnapshot, hasContainerMarker });
+  return Object.freeze({ create, createJson, createText, createBinary, readCapturedBytes, CONTAINER, Hooks, requireKeys, acquireSnapshot, hasContainerMarker, refuseSealed });
 })(require('node:fs/promises'), require('node:path'));

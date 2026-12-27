@@ -159,15 +159,6 @@ test('each legacy OFF fallback in a managed writer is forced by an active manife
   }
   assert.equal(count, 9);
 });
-test('session body catch-null never writes plaintext for a selected encrypted manifest and preserves legacy OFF behavior', async () => {
-  const text = functionBlock(source('02-session-store.js'), 'sessionBodyWriteText');
-  const context = { readConfig: async () => { throw Error('unreadable'); }, WorkDataRootHooks: { mode: () => true }, sessionBodyCodec: () => ({ sessionId: 's', kind: 'messages' }),
-    WorkDataStore: { acquireSnapshot: async () => ({ key: Buffer.alloc(32), instanceId: 'i', release: async () => {} }) }, workDataKeys: {},
-    WorkDataRecords: { encodeLine: () => 'SEALED_SYNTHETIC' } };
-  const write = vm.runInNewContext(text + '\nsessionBodyWriteText;', context);
-  assert.equal(await write('s.messages.ndjson', ['SECRET']), 'SEALED_SYNTHETIC\n');
-  delete context.WorkDataRootHooks; assert.equal(await write('s.messages.ndjson', ['SECRET']), 'SECRET\n');
-});
 test('the synchronous exit-index raw fast path cannot persist plaintext under an encrypted manifest', () => {
   let writes = 0;
   const context = { pendingSessionIndex: new Map([['s', {}]]), inflightSessionIndex: new Map(), WorkDataRootHooks: { mode: () => true }, fs: new Proxy({}, { get: () => () => { writes++; throw Error('unexpected'); } }) };

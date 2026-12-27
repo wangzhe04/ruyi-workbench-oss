@@ -95,44 +95,12 @@ async function writeSessionHead(id, text) {
   }
 }
 
-// ── M3-2c-2: 正文 NDJSON 的逐记录编解码 ────────────────────────────────────────────────
-// kind 与会话 id 由文件名推出（`<id>.messages.ndjson` / `<id>.provider.ndjson`），序号 = 行位置。
-// 读侧逐行解码：行是 01q 记录才解密，明文行原样通过（迁移期混合正文合法）；解不开既不隔离也不截断，
-// 由 loadSession 报 work_data.body_locked（见那里的守卫）。
-function sessionBodyCodec(p) {
-  const file = String(p || '');
-  const kind = file.endsWith('.messages.ndjson') ? 'messages' : (file.endsWith('.provider.ndjson') ? 'provider' : '');
-  if (!kind) return null;
-  const sessionId = path.win32.basename(file).slice(0, -(kind.length + '.ndjson'.length + 1));
-  return sessionId ? { kind, sessionId } : null;
-}
-// 写侧：开关关 = 与旧路径逐字节相同的文本；开 = 逐行封装（序号从 startOrdinal 起）。
-async function sessionBodyWriteText(file, lines, startOrdinal = 0) {
-  if (!Array.isArray(lines) || !lines.length) return '';
-  const plain = lines.join('\n') + '\n';
-  const config = await readConfig().catch(() => null);   // Legacy keeps OFF fallback; a selected manifest still owns the mode.
-  const sealing = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(config?.workDataEncryptionV1) : config?.workDataEncryptionV1 === true;
-  if (!sealing) return plain;
-  const codec = sessionBodyCodec(file);
-  if (!codec) throw Object.assign(new Error('unknown session body target'), { code: 'work_data.body_target_invalid' });
-  const credential = await WorkDataStore.acquireSnapshot(workDataKeys);
-  try {
-    const { key, instanceId } = credential;
-    const encoded = new Array(lines.length);
-    for (let i = 0; i < lines.length; i++) {
-      encoded[i] = WorkDataRecords.encodeLine(lines[i], key, { instanceId, sessionId: codec.sessionId, kind: codec.kind, ordinal: startOrdinal + i });
-    }
-    return encoded.join('\n') + '\n';
-  } finally { await credential.release(); }
-}
+// 正文文件的文本:一行一条,每行以换行结束。
+const sessionBodyText = lines => lines.length ? lines.join('\n') + '\n' : '';
 
-// Session side journals retain their own append/CAS/compaction lifecycle. Only
-// complete lines are sealed: the physical ordinal is authenticated independently
-// of the business revision (intervention versions can repeat across different IDs).
-const sessionJournalAppendStates = new Map();
-function sessionJournalFailure(suffix) {
-  return Object.assign(new Error('work_data.journal_' + suffix), { code: 'work_data.journal_' + suffix });
-}
+// ── 3.1 留下的密文行 ─────────────────────────────────────────────────────────────────
+// 加密在 3.3 撤下,程序里没有钥匙。会话的正文、「待决」和「变化」两份流水里若还夹着一行密文:不当成文字给人看,不在它后面接着写,
+// 也不重写这份文件。出路是 Convert-Encrypted-Data.cmd,拒绝的那句话里写着(01p refuseSealed)。正文里的由 loadSession 报 work_data.body_locked。
 function sessionJournalRecordCandidate(line) {
   try {
     const row = JSON.parse(line);
@@ -140,103 +108,32 @@ function sessionJournalRecordCandidate(line) {
       && (Object.hasOwn(row, 'e') || !Object.hasOwn(row, 'id') && !Object.hasOwn(row, 'type'));
   } catch { return /^\s*\{\s*"w"\s*:\s*\d+/.test(line); }
 }
-async function decodeSessionJournalText(sessionId, kind, raw, committedOnly = false, suppliedCredential = null) {
-  const lines = String(raw || '').split('\n'); let credential = suppliedCredential;
-  try {
-    for (let ordinal = 0; ordinal < lines.length; ordinal++) {
-      const line = lines[ordinal];
-      if (!line || !sessionJournalRecordCandidate(line)) continue;
-      // A torn last line has never been committed. The append owner repairs it;
-      // readers report the same degraded suffix as the legacy fold, without edits.
-      if (ordinal === lines.length - 1 && !raw.endsWith('\n')) {
-        if (committedOnly) continue;
-        try { JSON.parse(line); } catch { continue; }
-      }
-      if (!credential) credential = await WorkDataStore.acquireSnapshot(workDataKeys);
-      lines[ordinal] = WorkDataRecords.decodeLine(line, credential.key, { instanceId: credential.instanceId, sessionId, kind, ordinal });
-    }
-    return lines.join('\n');
-  } finally { if (!suppliedCredential && credential) await credential.release(); }
-}
-function sessionJournalStamp(stat) { return stat ? [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino].join(':') : 'missing'; }
-async function sessionJournalAppendState(file, sessionId, kind, enabled, credential = null) {
-  const stamp = sessionJournalStamp(await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; }));
-  const authStamp = credential ? credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex') : '';
-  const cached = sessionJournalAppendStates.get(file);
-  if (cached && cached.stamp === stamp && (!enabled || credential && cached.authStamp === authStamp)) {
-    if (!enabled && cached.sealed) throw sessionJournalFailure('downgrade_refused');
-    return cached;
+// 读流水:原样交回,有密文行就拒绝。没写完的最后半行不算:没有人当它写好了,下一次追加会截掉它,读的人跳过它。
+function plainSessionJournalText(raw) {
+  const text = String(raw || ''), lines = text.split('\n');
+  for (let at = 0; at < lines.length; at++) {
+    if (!lines[at] || !sessionJournalRecordCandidate(lines[at])) continue;
+    if (at === lines.length - 1) { try { JSON.parse(lines[at]); } catch { continue; } }
+    WorkDataStore.refuseSealed();
   }
+  return text;
+}
+// 写流水之前先看整份文件。查过的记下当时的文件戳:没动过,就不必为每一行再读一遍。
+const sessionJournalStamps = new Map();
+function sessionJournalStamp(stat) { return stat ? [stat.size, stat.mtimeMs, stat.ctimeMs, stat.ino].join(':') : 'missing'; }
+async function sessionJournalWritable(file) {
+  const stamp = sessionJournalStamp(await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; }));
+  if (sessionJournalStamps.get(file) === stamp) return;
   let raw = '';
   try { raw = await fsp.readFile(file, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const lines = raw.split('\n'), sealed = lines.some(sessionJournalRecordCandidate);
-  if (!enabled && sealed) throw sessionJournalFailure('downgrade_refused');
-  if (sealed) await decodeSessionJournalText(sessionId, kind, raw, true, credential);
-  const state = { stamp, count: lines.length - 1, sealed, authStamp };
-  if (sessionJournalAppendStates.size >= 4096) sessionJournalAppendStates.delete(sessionJournalAppendStates.keys().next().value);
-  sessionJournalAppendStates.set(file, state); return state;
+  if (raw.split('\n').some(sessionJournalRecordCandidate)) WorkDataStore.refuseSealed();
+  if (sessionJournalStamps.size >= 4096) sessionJournalStamps.delete(sessionJournalStamps.keys().next().value);
+  sessionJournalStamps.set(file, stamp);
 }
-async function noteSessionJournalAppend(file, sealed = false) {
-  const previous = sessionJournalAppendStates.get(file);
-  if (!previous) return;
-  try {
-    const stat = await fsp.stat(file);
-    sessionJournalAppendStates.set(file, { ...previous, stamp: sessionJournalStamp(stat), count: previous.count + 1, sealed: previous.sealed || sealed });
-  } catch { sessionJournalAppendStates.delete(file); } // disposable metadata cannot turn a committed row into failure
-}
-// Unlike the legacy 64 KiB repair, a sealed record can span several windows.
-// Search backwards to a real LF, never truncate into another authenticated line.
-async function repairSealedSessionJournalTail(file) {
-  let handle;
-  try { handle = await fsp.open(file, 'r+'); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  try {
-    const size = (await handle.stat()).size;
-    if (!size) return;
-    const buffer = Buffer.alloc(Math.min(65536, size)); let end = size;
-    while (end > 0) {
-      const start = Math.max(0, end - buffer.length), length = end - start;
-      const { bytesRead } = await handle.read(buffer, 0, length, start);
-      if (bytesRead !== length) throw sessionJournalFailure('repair_unreadable');
-      if (end === size && buffer[bytesRead - 1] === 10) return;
-      const newline = buffer.lastIndexOf(10, bytesRead - 1);
-      if (newline >= 0) { await handle.truncate(start + newline + 1); sessionJournalAppendStates.delete(file); return; }
-      end = start;
-    }
-    await handle.truncate(0); sessionJournalAppendStates.delete(file);
-  } finally { await handle.close(); }
-}
-async function appendProtectedSessionJournal(file, sessionId, kind, plainLine) {
-  const enabled = (await readConfig()).workDataEncryptionV1 === true;
-  if (!enabled) { await sessionJournalAppendState(file, sessionId, kind, false); return false; }
-  // Unlock/encode before any destructive repair: missing keys cannot alter even
-  // the torn suffix. Determine the ordinal from the complete physical prefix.
-  const credential = await WorkDataStore.acquireSnapshot(workDataKeys);
-  try {
-    const { key, instanceId } = credential;
-    const state = await sessionJournalAppendState(file, sessionId, kind, true, { key, instanceId });
-    const line = WorkDataRecords.encodeLine(plainLine.replace(/\n$/, ''), key, { instanceId, sessionId, kind, ordinal: state.count }) + '\n';
-    await repairSealedSessionJournalTail(file);
-    sessionJournalAppendStates.set(file, state);
-    try {
-      for (let attempt = 0; ; attempt++) {
-        try { await fsp.appendFile(file, line, 'utf8'); break; }
-        catch (error) { if (attempt >= 3 || !/^(EPERM|EBUSY|EACCES)$/.test(String(error.code))) throw error; await new Promise(resolve => setTimeout(resolve, 10 + attempt * 20)); }
-      }
-      await noteSessionJournalAppend(file, true);
-    } catch (error) { sessionJournalAppendStates.delete(file); throw error; }
-    return true;
-  } finally { await credential.release(); }
-}
-async function encodeSessionJournalReplacement(file, sessionId, kind, plain) {
-  const enabled = (await readConfig()).workDataEncryptionV1 === true;
-  const credential = enabled ? await WorkDataStore.acquireSnapshot(workDataKeys) : null;
-  try {
-    await sessionJournalAppendState(file, sessionId, kind, enabled, credential);
-    if (!enabled) return plain;
-    const { key, instanceId } = credential;
-    const lines = plain ? plain.slice(0, -1).split('\n') : [];
-    return lines.map((line, ordinal) => WorkDataRecords.encodeLine(line, key, { instanceId, sessionId, kind, ordinal })).join('\n') + (lines.length ? '\n' : '');
-  } finally { if (credential) await credential.release(); }
+async function noteSessionJournalAppend(file) {
+  if (!sessionJournalStamps.has(file)) return;
+  try { sessionJournalStamps.set(file, sessionJournalStamp(await fsp.stat(file))); }
+  catch { sessionJournalStamps.delete(file); } // disposable metadata cannot turn a committed row into failure
 }
 
 // ── 105b: session-notes.md 状态外置(旁车副本)─────────────────────────────────
@@ -433,8 +330,8 @@ function dropInterventionSessionState(sid) {
   const prefix = String(sid) + '\x00';
   for (const key of interventionRecordCache.keys()) if (key.startsWith(prefix)) interventionRecordCache.delete(key);
   interventionAppendCounts.delete(String(sid));
-  sessionJournalAppendStates.delete(interventionFilePath(sid));
-  sessionJournalAppendStates.delete(missionChangeFilePath(sid));
+  sessionJournalStamps.delete(interventionFilePath(sid));
+  sessionJournalStamps.delete(missionChangeFilePath(sid));
 }
 // 75a-2b (S3): per-session in-memory high-water mark of mission.changeSeq -- the max value written to disk
 // within this process lifecycle. Lets saveSession preserve disk-side bumps from intervention transitions
@@ -520,11 +417,10 @@ function appendMissionChangeRecord(sessionId, record) {
   const file = missionChangeFilePath(sid);
   return runKeyedChain(missionChangeWriteChains, sid, async () => {
     const line = JSON.stringify(record) + '\n';
-    if (!await appendProtectedSessionJournal(file, sid, 'changes', line)) {
-      await repairMissionChangeTornTail(file);
-      await fsp.appendFile(file, line, 'utf8');
-      await noteSessionJournalAppend(file);
-    }
+    await sessionJournalWritable(file);
+    await repairMissionChangeTornTail(file);
+    await fsp.appendFile(file, line, 'utf8');
+    await noteSessionJournalAppend(file);
     markPretenderIndexDirty(sid, 'source');
   });
 }
@@ -564,7 +460,7 @@ async function readMissionChangesWithMeta(sessionId, currentRevision = null) {
   }
   let txt = '';
   try { txt = await fsp.readFile(missionChangeFilePath(sid), 'utf8'); } catch { /* missing journal = migration baseline */ }
-  return foldMissionChangeJournalText(await decodeSessionJournalText(sid, 'changes', txt), current);
+  return foldMissionChangeJournalText(plainSessionJournalText(txt), current);
 }
 // Persist a head advance and its record in one per-session chain. The head commits first; a crash between
 // head and journal creates a detectable tail gap instead of a silently false summary. Existing callers may
@@ -711,9 +607,7 @@ function appendIntervention(sessionId, record) {
   const file = interventionFilePath(sid);
   const prev = interventionWriteChains.get(sid) || Promise.resolve();
   const next = prev.catch(() => {}).then(async () => {
-    if (await appendProtectedSessionJournal(file, sid, 'interventions', line)) {
-      markPretenderIndexDirty(sid, 'source'); return true;
-    }
+    await sessionJournalWritable(file);
     try { await repairMissionChangeTornTail(file); } catch { /* best-effort repair; a failed repair leaves the torn tail for the next append to retry (117q-B6fix) */ }
     for (let attempt = 0; ; attempt++) {   // Windows 瞬时锁有界重试;仍失败就抛给下面的 catch → next 解析为 undefined(= 没落盘)
       try { await fsp.appendFile(file, line, 'utf8'); break; }
@@ -833,7 +727,7 @@ async function readInterventionsWithMeta(sessionId, options = {}) {
       return { interventions: [], rowCount: 0, corruptLines: 0, degraded: false, bytes: 0 };
     }
   }
-  return foldInterventionJournalText(await decodeSessionJournalText(sid, 'interventions', txt));
+  return foldInterventionJournalText(plainSessionJournalText(txt));
 }
 
 // 读一个会话的全部 Intervention,按 id 后写胜折叠。返回 Intervention[](按 requestedAt 稳定排序)。
@@ -859,15 +753,15 @@ async function compactInterventionJournal(sessionId, opts = {}) {
   return runKeyedChain(interventionWriteChains, sid, async () => {
     let txt = '';
     try { txt = await fsp.readFile(file, 'utf8'); } catch { return { ok: true, compacted: false, rowsBefore: 0, rowsAfter: 0, bytesBefore: 0, bytesAfter: 0 }; }
-    const folded = foldInterventionJournalText(await decodeSessionJournalText(sid, 'interventions', txt));
+    const folded = foldInterventionJournalText(plainSessionJournalText(txt));
     if (folded.degraded) return { ok: false, compacted: false, degraded: true, corruptLines: folded.corruptLines };
     const rowsAfter = folded.interventions.length;
     const worthwhile = interventionJournalWorthCompacting(folded);
     if (!opts.force && !worthwhile) return { ok: true, compacted: false, rowsBefore: folded.rowCount, rowsAfter, bytesBefore: folded.bytes, bytesAfter: folded.bytes };
     const payload = folded.interventions.map(rec => JSON.stringify(rec)).join('\n') + (rowsAfter ? '\n' : '');
-    const storedPayload = await encodeSessionJournalReplacement(file, sid, 'interventions', payload);
-    await atomicWriteJson(file, storedPayload);
-    sessionJournalAppendStates.delete(file);
+    await sessionJournalWritable(file);
+    await atomicWriteJson(file, payload);
+    sessionJournalStamps.delete(file);
     markPretenderIndexDirty(sid, 'source');
     return {
       ok: true, compacted: true,
@@ -1338,39 +1232,22 @@ async function readSessionBodyFile(p) {
   const stamp = stampBefore && stampBefore === sessionBodyStamp(after) && after.size === BigInt(buf.length) ? stampBefore : null;
   const entries = [], lines = [], lineEndBytes = [];
   let start = 0; // 已确认好行的字节数(含每行结尾 \n),撕裂截断点
-  const bodyCodec = sessionBodyCodec(p);
-  let bodyCredential = null, encodedLines = 0;
-  try {
-    for (;;) {
-      const nl = buf.indexOf(10, start);
-      if (nl < 0) break;   // 其后若还有字节 = 无 \n 终结的尾行(撕裂)
-      if (nl === start) return { corrupt: true }; // 中间空行 = 坏
-      let line = buf.toString('utf8', start, nl);
-      if (WorkDataRecords.isEncodedLine(line)) {
-        // M3-2c-2: 记录行先解密再参与后续一切判定（行哈希、前缀比较、JSON 解析都用明文）。
-        if (!bodyCodec) return { locked: true, code: 'work_data.body_target_invalid' };
-        try {
-          if (!bodyCredential) bodyCredential = await WorkDataStore.acquireSnapshot(workDataKeys);
-          line = WorkDataRecords.decodeLine(line, bodyCredential.key, {
-            instanceId: bodyCredential.instanceId, sessionId: bodyCodec.sessionId, kind: bodyCodec.kind, ordinal: lines.length,
-          });
-          encodedLines += 1;
-        } catch (error) {
-          // 缺钥/解不开 ≠ 坏文件：既不隔离也不截断，交给 loadSession 如实报错。
-          return { locked: true, code: String((error && error.code) || 'work_data.body_locked') };
-        }
-      }
-      try { entries.push(JSON.parse(line)); }
-      catch { return { corrupt: true }; } // 中间坏行 = 坏
-      lines.push(line);
-      start = nl + 1;
-      lineEndBytes.push(start);
-    }
-    // 撕裂尾行【只报告、不就地截断】:读的这一瞬可能正有 saveSession 在 append(Windows 上并发读能看到写了一半
-    // 的行),在这里截断等于删掉正在落盘的那一行。截断交给 loadSession 在确认「没有写者」之后做。
-    // encoded:盘上至少有一行是封装记录 —— 此时 buf/lineEndBytes 是密文字节，不能再拿去做「逐字节等于 JSON(消息)」的增量戳。
-    return { entries, lines, lineEndBytes, tornAt: start < buf.length ? start : null, stamp, buf, encoded: encodedLines > 0 };
-  } finally { if (bodyCredential) await bodyCredential.release(); }
+  for (;;) {
+    const nl = buf.indexOf(10, start);
+    if (nl < 0) break;   // 其后若还有字节 = 无 \n 终结的尾行(撕裂)
+    if (nl === start) return { corrupt: true }; // 中间空行 = 坏
+    const line = buf.toString('utf8', start, nl);
+    // 3.1 留下的密文行 ≠ 坏文件:既不隔离也不截断,交给 loadSession 如实报错。
+    if (WorkDataRecords.isEncodedLine(line)) return { locked: true, code: 'work_data_store.downgrade_refused' };
+    try { entries.push(JSON.parse(line)); }
+    catch { return { corrupt: true }; } // 中间坏行 = 坏
+    lines.push(line);
+    start = nl + 1;
+    lineEndBytes.push(start);
+  }
+  // 撕裂尾行【只报告、不就地截断】:读的这一瞬可能正有 saveSession 在 append(Windows 上并发读能看到写了一半
+  // 的行),在这里截断等于删掉正在落盘的那一行。截断交给 loadSession 在确认「没有写者」之后做。
+  return { entries, lines, lineEndBytes, tornAt: start < buf.length ? start : null, stamp, buf };
 }
 // 正文文件不在盘上(readSessionBodyFile 回 null),而头声明这份正文 0 行 → 它就是空正文,不是「已提交数据丢失」。
 // Claude Code / Kimi Code 线程的 provider 正文永远是 0 字节文件,而复制/备份/同步工具常常跳过 0 字节文件:修前从这样的
@@ -1383,7 +1260,7 @@ async function readSessionBodyFile(p) {
 // 返回 { msg, prov } 或 null(不是这种情形)。
 function sessionShortEnd(msg, prov, head) {
   if (!msg || msg.corrupt || !msg.entries.length && head.messageCount !== 0) return null;
-  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), absent: true };
   return { msg, prov: prov && !prov.corrupt ? prov : empty };
 }
 // 模型那份历史少了结尾:从哪一句起由会话里看得见的话补给它。认的是【问题】(答复在历史里只有最后一步的话,会话里是几步拼起来的,对不上):
@@ -1405,7 +1282,7 @@ function sessionShortHistoryCursor(history, messages) {
 }
 function sessionBodyAbsentAsEmpty(body, count) {
   if (body !== null || count !== 0) return body;
-  return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), absent: true };
 }
 // A witness describes a committed row using its JSON field order and primitive values.
 // Large strings are immutable, so matching the same live row avoids encoding its entire text.
@@ -4416,8 +4293,7 @@ function sessionProviderHistoryLength(session) {
   if (omitted) return omitted.count;
   return session && Array.isArray(session.providerHistory) ? session.providerHistory.length : 0;
 }
-// Read only complete rows at the end of a healthy committed session. The record counts
-// supply the physical ordinals for sealed rows. Authentication errors remain visible.
+// Read only complete rows at the end of a healthy committed session. A row that 3.1 sealed is refused, not skipped.
 async function readCommittedSessionMessageTail(id, maxBytes) {
   const seq = sessionDiskWriteSeqOf(id);
   const head = await readSessionRouteHead(id);
@@ -4435,24 +4311,16 @@ async function readCommittedSessionMessageTail(id, maxBytes) {
   const lines = tail.buf.toString('utf8', start, tail.bytesRead).split('\n');
   lines.pop(); // final LF
   if (lines.length > state.msg.count || (complete && lines.length !== state.msg.count)) return null;
-  let credential;
   try {
     const messages = [];
-    for (let i = 0; i < lines.length; i++) {
-      let line = lines[i];
-      if (WorkDataRecords.isEncodedLine(line)) {
-        credential ||= await WorkDataStore.acquireSnapshot(workDataKeys);
-        line = WorkDataRecords.decodeLine(line, credential.key, {
-          instanceId: credential.instanceId, sessionId: id, kind: 'messages', ordinal: state.msg.count - lines.length + i,
-        });
-      }
+    for (const line of lines) {
+      if (WorkDataRecords.isEncodedLine(line)) WorkDataStore.refuseSealed();
       messages.push(JSON.parse(line));
     }
     if (await sessionBodyFileStamp(files.messages) !== state.msg.stamp || sessionDiskWriteSeqOf(id) !== seq ||
         sessionWriteChains.has(id) || sessionBodyState.get(id) !== state) return null;
     return { head, messages, complete };
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
-  finally { if (credential) await credential.release(); }
 }
 async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead) {
   const state = sessionBodyState.get(id);
@@ -4469,7 +4337,7 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   // 与完整装载同样把读到的 messages 正文交给状态表(同一拍、同一个「没有写者」判据)。
   const msgRec = sessionBodyRecordFromRead(msg, cur.msg);
   setSessionBodyState(id, { msg: msgRec, prov: provRec, bodiesOk: true });
-  const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
+  const body = msgRec.canonical ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
 // loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
@@ -4866,7 +4734,7 @@ function rebuildSessionHead(id) {
     if (present !== undefined) await keepDamagedCopy(file);
     dropSessionBodyState(id); bumpSessionDiskWriteSeq(id);
     if (said.tornAt != null) await fsp.truncate(bp.messages, said.tornAt);
-    if (!noted) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, [JSON.stringify(note)], said.entries.length));
+    if (!noted) await fsp.appendFile(bp.messages, sessionBodyText([JSON.stringify(note)]));
     if (told && told.corrupt) { await keepDamagedCopy(bp.provider); await fsp.unlink(bp.provider); }
     delete head.messages; delete head.providerHistory;
     Object.assign(head, { storageVersion: SESSION_STORAGE_VERSION, messageCount: said.entries.length + (noted ? 0 : 1), providerHistoryCount: whole ? told.entries.length : 0 });
@@ -5080,28 +4948,14 @@ async function saveSession(session, opts) {
     }
     const msgPlan = state && state.bodiesOk ? planSessionBodyAppend(messages, state.msg) : null;
     const provPlan = state && state.bodiesOk ? planSessionBodyAppend(providerHistory, state.prov) : null;
-    // M3-2c-2: sealed body records carry their physical line ordinal. Before taking the append fast
-    // path we must prove the file on disk is still the one the in-memory record describes (another
-    // instance on the same data root, or an external tool, may have appended). A stamp mismatch just
-    // falls back to the slow path, which rewrites and renumbers everything.
     if (provPlan && (provPlan.appendLines.length || !state.prov.dangling)) {
       provPlan.nextRecord.dangling = danglingTurnState(providerHistory.length, i => providerHistory[i]);
     }
-    let appendStampsOk = true;
-    if (msgPlan && provPlan && (msgPlan.appendLines.length || provPlan.appendLines.length)) {
-      const observed = (await readConfig().catch(() => null))?.workDataEncryptionV1;
-      const sealing = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(observed) : observed === true;
-      if (sealing) {
-        const [msgStampNow, provStampNow] = await Promise.all([sessionBodyFileStamp(bp.messages), sessionBodyFileStamp(bp.provider)]);
-        appendStampsOk = (!state.msg.stamp || msgStampNow === state.msg.stamp)
-          && (!state.prov.stamp || provStampNow === state.prov.stamp);
-      }
-    }
     let msgRecord, provRecord;
-    if (msgPlan && provPlan && appendStampsOk) {
+    if (msgPlan && provPlan) {
       // 快路径:只 append 增量行(0 增量 = 不动正文文件,仅更新头)。
-      if (msgPlan.appendLines.length) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, msgPlan.appendLines, state.msg.count), 'utf8');
-      if (provPlan.appendLines.length) await fsp.appendFile(bp.provider, await sessionBodyWriteText(bp.provider, provPlan.appendLines, state.prov.count), 'utf8');
+      if (msgPlan.appendLines.length) await fsp.appendFile(bp.messages, sessionBodyText(msgPlan.appendLines), 'utf8');
+      if (provPlan.appendLines.length) await fsp.appendFile(bp.provider, sessionBodyText(provPlan.appendLines), 'utf8');
       msgRecord = msgPlan.nextRecord;
       provRecord = provPlan.nextRecord;
     } else {
@@ -5134,8 +4988,8 @@ async function saveSession(session, opts) {
         }
       }
       try {
-        await atomicWriteJson(bp.messages, await sessionBodyWriteText(bp.messages, msgSer, 0));
-        await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));
+        await atomicWriteJson(bp.messages, sessionBodyText(msgSer));
+        await atomicWriteJson(bp.provider, sessionBodyText(provSer));
       } catch (werr) {
         // 进程内写失败(非崩溃)→ 立即回滚快照,磁盘回到重写前的一致态;bodiesOk=false 由外层标。
         await fsp.rename(bp.messages + '.prevbody', bp.messages).catch(() => {});
@@ -8479,7 +8333,7 @@ function createSessionFullTextSource() {
   const fail=suffix=>Object.assign(Error('session_fulltext_source.'+suffix),{code:'session_fulltext_source.'+suffix,apiCode:'session_fulltext_source.'+suffix,statusCode:409});
   const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
   const stamp=stat=>stat?[stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':'):'missing';
-  const maximum=256*1024*1024,physicalMaximum=WorkDataChunks.maxFileBytes(maximum)+64;
+  const maximum=256*1024*1024,physicalMaximum=358985120;   // the longest row that is read at all; the limit is the one of 3.2
   const physical=value=>process.platform==='win32'?path.resolve(value).toLowerCase():path.resolve(value);
   // 151 阶段 2F:每次 select 原来对头、正文各核一遍数据根(lstat+realpath)再核文件(lstat+realpath),共 8 次 fs 调用。
   // 现在每次 select 只 lstat 数据根一次(根本身是链接/junction 时照旧不穿过它就拒绝);根的 realpath 不再单独做 ——
@@ -8519,18 +8373,11 @@ function createSessionFullTextSource() {
   async function scan(id,visit,options={}){
     const check=()=>{if(options.signal?.aborted)throw options.signal.reason||Object.assign(Error('session_fulltext_source.aborted'),{name:'AbortError',code:'ABORT_ERR'});if(typeof options.check==='function')options.check();};
     if(typeof visit!=='function')throw fail('visitor_invalid');check();const selected=await select(id);check();if(!selected)return null;
-    const revision=crypto.createHash('sha256').update(selected.raw).update('\n');let count=0,credential=null,handle=null,requiresEncryption=selected.requiresEncryption,result,workFailed=false,workError;
+    const revision=crypto.createHash('sha256').update(selected.raw).update('\n');let count=0,handle=null,result,workFailed=false,workError;
     const accept=async raw=>{
       check();if(count>=selected.count)return;
       const probe=WorkDataRecords.lineProbe();probe.feed(Buffer.from(raw));
-      if(probe.reserved()){
-        try{
-          if(!credential){credential=await WorkDataStore.acquireSnapshot(workDataKeys);check();}
-          raw=await WorkDataRecords.decodeLine(raw,credential.key,{instanceId:credential.instanceId,sessionId:id,kind:'messages',ordinal:count});
-          requiresEncryption=true;
-        }catch(error){if(!await sealedFileOnly(error))throw error;raw='{}';}   // one sealed row in plain data keeps its place, but there is nothing to search in it; the search of everything else goes on
-        check();
-      }
+      if(probe.reserved()){try{WorkDataStore.refuseSealed();}catch(error){if(!await sealedFileOnly(error))throw error;raw='{}';check();}}   // one sealed row in plain data keeps its place, but there is nothing to search in it; the search of everything else goes on
       if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let row;try{row=JSON.parse(raw);}catch{throw fail('source_invalid');}
       revision.update(raw).update('\n');await visit(row,count++);check();
       if(selected.sequence!==sessionFullTextSequence(id)||sessionWriteChains.has(id)||sessionFullTextHeadWrites.has(id)||sessionDeleteTombstones.has(id))throw fail('source_changed');
@@ -8552,18 +8399,17 @@ function createSessionFullTextSource() {
         if(stamp(await handle.stat({bigint:true}))!==selected.bodyStamp)throw fail('source_changed');
       }
       check();const after=await select(id);check();if(!after||after.epoch!==selected.epoch||after.sequence!==selected.sequence)throw fail('source_changed');
-      result=Object.freeze({epoch:selected.epoch,revision:revision.digest('hex'),count,requiresEncryption});
+      result=Object.freeze({epoch:selected.epoch,revision:revision.digest('hex'),count,requiresEncryption:selected.requiresEncryption});
     }catch(error){workFailed=true;workError=error;}
-    const errors=workFailed?[workError]:[];let closeFailed=false,releaseFailed=false;
+    const errors=workFailed?[workError]:[];let closeFailed=false;
     try{if(handle)await handle.close();}catch(error){closeFailed=true;errors.push(error);}
-    try{if(credential)await credential.release();}catch(error){releaseFailed=true;errors.push(error);}
     if(errors.length===1)throw errors[0];
     if(errors.length){
       const own=(error,name)=>{if(error===null||typeof error!=='object'&&typeof error!=='function')return undefined;const field=Object.getOwnPropertyDescriptor(error,name);return field&&'value'in field?field.value:undefined;};
       const error=new AggregateError(errors,'session_fulltext_source.cleanup_failed',{cause:errors[0]});
       error.code=own(errors[0],'code')??'session_fulltext_source.cleanup_failed';
       for(const name of ['apiCode','statusCode']){const value=own(errors[0],name);if(value!==undefined)error[name]=value;}
-      error.workFailed=workFailed;error.closeFailed=closeFailed;error.releaseFailed=releaseFailed;error.cleanupFailed=closeFailed||releaseFailed||errors.some(value=>own(value,'cleanupFailed')===true);
+      error.workFailed=workFailed;error.closeFailed=closeFailed;error.cleanupFailed=closeFailed||errors.some(value=>own(value,'cleanupFailed')===true);
       for(const name of ['helperMayStillRun','ownershipRetained','targetRetained'])if(errors.some(value=>own(value,name)===true))error[name]=true;
       throw error;
     }

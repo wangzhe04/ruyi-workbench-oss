@@ -16,10 +16,10 @@ const { releaseEnvironment } = require('./release-checks'), { dice } = require('
 const START = Date.UTC(2027, 2, 3, 2, 0, 0), clock = { now: START };
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 // What is made of the time or the number that Windows gives a file is another one in every run: the note of a folder, the place of a file that can be
-// undone, and in the overview the stamps of its sources.
+// undone, and in the overview the stamps of its sources. In the log, a refusal of sealed data may have another code.
 const steady = (name, bytes) => /\/folder\.json$/.test(name) ? Buffer.from(bytes.toString('utf8').replace(/"(file|born)": "\d+"/g, '"$1": "x"'))
   : /^checkpoints\/.*\/(?:index|reverts)\.json$/.test(name) ? Buffer.from(bytes.toString('utf8').replace(/"(\w*[tT]arget\w*)":"[0-9a-f]{64}"/g, '"$1":"x"'))
-    : /projection-index\.json$/.test(name) ? withoutStamps(bytes) : bytes;
+    : /projection-index\.json$/.test(name) ? withoutStamps(bytes) : /^logs\//.test(name) ? Buffer.from(bytes.toString('utf8').replace(/work_data_(?:key\.absent|store\.downgrade_refused|journal\.downgrade_refused)/g, 'refused')) : bytes;
 const withoutStamps = bytes => { try { return Buffer.from(JSON.stringify(JSON.parse(bytes.toString('utf8')), (key, value) => /^(?:sources|\w*[sS]tamp|\w*[rR]evision|estimatedBytes)$/.test(key) ? undefined : value)); } catch { return bytes; } };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
