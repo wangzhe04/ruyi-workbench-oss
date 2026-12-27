@@ -47,7 +47,7 @@ import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
-import { STEWARD_CONFIRM_KEYS, STEWARD_PERMISSION_CONFIRM_MODES, permissionConfirmSpec } from './confirm-panel.js';
+import { STEWARD_CONFIRM_KEYS, STEWARD_PERMISSION_CONFIRM_MODES, confirmSays, permissionConfirmSpec } from './confirm-panel.js';
 
 // 复数:口径同 i18n.js 的 tCount(按当前语言的 Intl.PluralRules 在 `${key}.one` / `${key}.other` 里挑),
 // 但文案函数用本模块注入的 t(单测的假壳靠它读 zh 目录)。英文「1 days ago / 1 turns」就是漏了这一步。
@@ -190,10 +190,12 @@ export function otherKindSays(mode, config, status) {
   if (resolveEngineRoute(null, config).engine === 'agent') return chatProviders(config).length ? 'look.rights.everywhere.api' : '';
   return cliThere(config, status) ? 'look.rights.everywhere.self' : '';
 }
-// The question of the shield and of Settings, with that sentence after the one that says what stops. The page of today asks as it did.
-export const questionSays = (spec, mode, config, status) => [...spec.listKeys.slice(0, 3), isNextLook() && otherKindSays(mode, config, status), ...spec.listKeys.slice(3)].filter(Boolean);
-// "Do not ask again" in any thread, for one kind of tool: such a call is not asked about at any level (09).
-export const saidForGood = config => Object.values(config?.toolAllowRules || {}).includes('allow');
+// He answers a thread's questions when that is allowed (13k stewardAnswerGate); at the two levels that ask least this is said beforehand, and only then.
+export const answers = (session, config) => config?.stewardEnabledV1 === true && config?.stewardAutoActions?.answer === true && session?.stewardWatch !== false;
+// The question of the shield and of Settings: with the sentence about the other kind, in the new look. Stop and the rest stay last.
+export const questionSays = (spec, mode, config, status) => { const keys = confirmSays(spec, answers(null, config)), other = isNextLook() && otherKindSays(mode, config, status); return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys; };
+// "Do not ask again" in any thread, for one kind of tool: such a call is not asked about (09). It holds for a service of one's own; Claude Code asks all the same (13ae). route: of the thread; without one, of any.
+export const saidForGood = (config, route = null) => (route ? route.engine === 'openai' : chatProviders(config).length > 0) && Object.values(config?.toolAllowRules || {}).includes('allow');
 
 // It said no, because the default is another one by now than this window knew: the window knows it from here on, and its menu asks about the right one.
 function learnDefault(state, patch, error) {
@@ -742,7 +744,7 @@ export function createQuickSwitchChips({
       }
       const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute);
       note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
-      if (turn < changeAnswered) return saved; else changeAnswered = turn;
+      if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
       if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
       return saved;
@@ -824,7 +826,7 @@ export function createQuickSwitchChips({
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
     const list = el('ul');
-    for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    for (const key of confirmSays(spec, answers(session, config()))) list.appendChild(el('li', '', t(key)));
     box.appendChild(list);
     const actions = el('div', 'steward-chip-confirm-actions');
     const cancel = el('button', 'steward-drawer-btn', t(spec.cancelKey));

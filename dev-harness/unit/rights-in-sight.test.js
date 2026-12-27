@@ -4,6 +4,7 @@
 //   2 the same thread read anew, the steward told to leave it alone, another window: the sentence and the menu say what holds now
 //   3 the same for the settings that a thread without a level of its own goes by
 //   4 what the program says of it when something is changed (02 updateSessionMeta, 13r)
+//   5 Settings that are open: the switches of the steward follow another window, so that the next switch pressed here does not bring back what was switched off there
 const { after, test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -13,7 +14,7 @@ Object.assign(process.env, { HOME: path.join(root, 'home'), USERPROFILE: path.jo
 fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ } });
 const { openPage, PUBLIC, tick } = require('../lib/page-dom');
-const program = require('../lib/server-internals').loadServerInternals(['updateSessionMeta', 'saveSession', 'createSession', 'mutateConfig', 'readConfig', 'eventStreamRing', 'activeChildren']);
+const program = require('../lib/server-internals').loadServerInternals(['updateSessionMeta', 'saveSession', 'createSession', 'mutateConfig', 'readConfig', 'eventStreamRing', 'activeChildren', 'choicesAt', 'followNeedsYes']);
 const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
 const page = openPage({ api: () => ({ ok: true }) });
 const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => String(params[name] ?? ''));
@@ -47,6 +48,15 @@ test('the answer to a change belongs to the thread it was made for, also when an
   assert.ok(one.says('permission').includes(zh['look.rights.acceptEdits']), one.says('permission')); assert.equal(one.state.currentSession.permissionMode, 'acceptEdits');
 });
 
+test('an answer that comes after what another window did later does not undo it', async () => {
+  const a = { id: 'a', updatedAt: at(1), engineRoute: byApi, permissionMode: 'default' }, one = await head(a); one.open('permission'); one.press('permission', zh['look.rights.acceptEdits']); const [mine] = one.change();
+  // The program has made this change first (8), then the one of the other window (9); that one is told before this one is answered. Nothing else tells them apart while a turn runs.
+  one.heard({ sessionId: 'a', updatedAt: at(1), choicesAt: 9, permissionMode: 'plan', engineRoute: byApi, stewardWatch: null }); assert.ok(one.says('permission').includes(zh['look.rights.plan']));
+  await mine.answer({ ok: true, choicesAt: 8, session: { ...a, permissionMode: 'acceptEdits' } }); assert.ok(one.says('permission').includes(zh['look.rights.plan']), one.says('permission')); assert.equal(one.state.currentSession.permissionMode, 'plan');
+  one.heard({ sessionId: 'a', updatedAt: at(1), choicesAt: 8, permissionMode: 'acceptEdits', engineRoute: byApi, stewardWatch: null }); assert.equal(one.state.currentSession.permissionMode, 'plan', 'nor does the news of it that comes late');
+  one.open('permission'); one.press('permission', zh['look.rights.default']); await one.change().at(-1).answer({ ok: true, choicesAt: 10, session: { ...a, permissionMode: 'default' } }); assert.ok(one.says('permission').includes(zh['look.rights.default']));
+});
+
 test('the same thread read anew, and the steward told to leave it alone: the menu says what holds now', async () => {
   const a = { id: 'a', updatedAt: at(1), engineRoute: byApi, permissionMode: 'auto' }, one = await head(a);
   assert.ok(one.open('permission').includes(zh['look.rights.nods.what'])); one.thread.chips.closeMenu();
@@ -70,6 +80,7 @@ test('what another window changes is said here, too: of this thread, and of the 
   one.settings({ rights: { permissionMode: 'bypass' } }); assert.ok(says().includes(zh['look.rights.bypass.you']), 'it goes by the default, and that is another one now');
   one.settings({ rights: { permissionMode: 'auto' } }); assert.ok(!one.open('permission').includes(zh['look.rights.nods.what'])); one.heard({ sessionId: 'a', updatedAt: at(4), permissionMode: null, engineRoute: byApi, stewardWatch: true }); assert.ok(one.open('permission').includes(zh['look.rights.nods.what']));
   one.settings({ rights: { stewardExemptDelegationV1: false } }); assert.ok(!one.open('permission').includes(zh['look.rights.nods.what']) && one.menu('permission').textContent.includes(zh['look.rights.nodsOff']));
+  one.settings({ rights: { toolAllowRules: { file_write: 'allow' } } }); assert.ok(one.open('permission').includes(zh['look.rights.waived'])); one.settings({ rights: { toolAllowRules: {} } }); assert.ok(!one.open('permission').includes(zh['look.rights.waived']));
   one.settings({}); one.settings(null); one.heard(null); assert.ok(says().includes(zh['look.rights.auto.you']));
 });
 
@@ -82,11 +93,17 @@ test('a turn of Claude Code that does not go by the new level yet: the sentence 
   assert.ok(event('kept', false).endsWith(now), 'a switch that it did not take is not the level'); assert.ok(told().includes('Claude Code'));
   assert.ok(event('kept', true).endsWith(later), one.says('permission')); assert.ok(event('refuses', true).endsWith(later), 'it refuses in this turn; it asks from the next one on');
   for (let i = 0; i < 6; i++) turn.consume({ type: 'failover', to: 'x' + i }); assert.ok(event('kept', false).endsWith(later), 'and other news do not take that back');
+  // Until it has answered nobody knows: the sentence says that it is being told, and no line above the box says that it will not take it.
+  assert.ok(event('follows', true).endsWith(now)); assert.ok(event('asked', true).endsWith(t('look.rights.telling', { level: now })), one.says('permission')); assert.ok(!told().includes('Claude Code'));
+  // Which model answers the next turn does not change who is at work in this one.
+  event('refuses', true); one.state.currentSession = { ...a, updatedAt: at(1), engineRoute: byApi }; one.thread.render(); assert.ok(one.says('permission').endsWith(later), one.says('permission')); one.state.currentSession = { ...a }; one.thread.render();
   assert.ok(event('follows', true).endsWith(now)); assert.ok(!told().includes('Claude Code'), 'nor does the line above the box say it any longer');
   event('refuses', true); sayRights(bar, null); assert.ok(one.says('permission').endsWith(now), 'the turn is over');
   // While it runs the menu says so beforehand; for a service of one's own it is the next step.
   assert.ok(!one.open('permission').includes(zh['look.rights.running.cli'])); page.document.getElementById('talkStopBtn').hidden = false; assert.ok(one.open('permission').includes(zh['look.rights.running.cli']));
-  one.state.currentSession = { ...a, updatedAt: at(2), engineRoute: byApi }; one.thread.render(); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']));
+  one.state.currentSession = { ...a, updatedAt: at(2), engineRoute: byApi }; one.thread.render(); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']), 'nobody has said who is at work: the thread says it');
+  turn.start(); turn.consume({ type: 'process', state: 'running', pid: 7, interactive: true }); sayRights(bar, turn.snapshot()); assert.ok(one.open('permission').includes(zh['look.rights.running.cli']), 'Claude Code is at work, another model comes next');
+  one.state.currentSession = { ...a, updatedAt: at(3) }; one.thread.render(); turn.reset(); turn.start(); turn.consume({ type: 'process', state: 'running', pid: null, engine: 'openai' }); sayRights(bar, turn.snapshot()); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']), 'and the other way round');
 });
 
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {
@@ -96,9 +113,33 @@ test('the program tells every window what holds from now on, also while a turn r
   assert.deepEqual([one.sessionId, one.permissionMode, one.engineRoute, one.stewardWatch], [id, 'plan', byApi, null]); assert.ok(one.updatedAt >= made.updatedAt);
   // While a turn runs the file waits until it is over; the choice holds at once, and is told at once.
   program.activeChildren.set(id, { session: { id } });
-  try { await program.updateSessionMeta(id, { permissionMode: null, stewardWatch: false }); const last = told('thread.choices').at(-1); assert.deepEqual([last.permissionMode, last.stewardWatch], [null, false]); } finally { program.activeChildren.delete(id); }
+  try {
+    // Two changes in the same turn: neither the news nor the answer brings back what the file still says.
+    await program.updateSessionMeta(id, { engineRoute: byOther }); await program.updateSessionMeta(id, { stewardWatch: true }); const answer = await program.updateSessionMeta(id, { permissionMode: 'acceptEdits' }), both = told('thread.choices').at(-1);
+    for (const one of [answer, both]) assert.deepEqual([one.permissionMode, one.engineRoute, one.stewardWatch], ['acceptEdits', byOther, true]);
+    const stamps = told('thread.choices').map(frame => frame.choicesAt); assert.deepEqual(stamps, [...new Set(stamps)].sort((x, y) => x - y)); assert.equal(program.choicesAt(answer), both.choicesAt, 'the answer carries the number of its own change'); assert.ok(both.choicesAt >= Date.now() - 60000, 'and goes on counting upwards after a start');
+    await program.updateSessionMeta(id, { permissionMode: null, stewardWatch: false }); const last = told('thread.choices').at(-1); assert.deepEqual([last.permissionMode, last.stewardWatch], [null, false]); } finally { program.activeChildren.delete(id); }
   await program.mutateConfig(config => { config.permissionMode = 'plan'; config.providers = [{ id: 'p', label: 'P', baseUrl: 'https://api.example.com', apiKey: 'sk-secret-of-the-test', model: 'm1' }]; return config; });
   const { rights } = told('config.written').at(-1), config = await program.readConfig(); assert.equal(rights.permissionMode, 'plan'); assert.ok(!JSON.stringify(told('config.written')).includes('secret'));
   for (const [key, value] of Object.entries(rights)) assert.deepEqual(value, config[key], `${key} is what the settings say`);
-  for (const key of ['activeProvider', 'agentCliType', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions']) assert.ok(key in rights, `${key}: the menu of the rights speaks of it`);
+  // Going back to the default is judged at the moment it is made, not a moment before: the default may have been changed in between (session-permission-mode.e2e ⑤ has the rest).
+  await program.updateSessionMeta(id, { permissionMode: 'default' }); const yes = followNeeds => program.updateSessionMeta(id, { permissionMode: null }, { assertCurrent: followNeeds }), before = program.followNeedsYes({ permissionMode: null });
+  await program.mutateConfig(config => { config.permissionMode = 'bypass'; return config; }); await assert.rejects(yes(before), error => error.code === 'permission.confirm_required' && error.permissionMode === 'bypass');
+  assert.equal(told('thread.choices').at(-1).permissionMode, 'default', 'nothing was changed'); await assert.rejects(yes(program.followNeedsYes({ permissionMode: null, confirm: true, follows: 'auto' }))); await yes(program.followNeedsYes({ permissionMode: null, confirm: true, follows: 'bypass' })); assert.equal(told('thread.choices').at(-1).permissionMode, null);
+  for (const key of ['toolAllowRules', 'activeProvider', 'agentCliType', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions']) assert.ok(key in rights, `${key}: the menu of the rights speaks of it`);
+});
+
+test('Settings that are open follow another window: the next switch pressed here does not switch on again what was switched off there', async () => {
+  page.document.body.replaceChildren(); page.fromIndex(); page.document.documentElement.setAttribute('data-look', 'next');
+  const saved = [], state = { status: {}, config: { stewardEnabledV1: true, stewardExemptDelegationV1: true, permissionMode: 'default', providers: [{ id: 'p', label: 'P', model: 'm1' }], activeProvider: 'p', stewardAutoActions: { retry: true, resume: null, relay: false, newThread: true, answer: true, schedule: true, continueUnfinished: true } } };
+  const { createStewardSettingsDomain } = await page.load('steward-settings.js'), { announceConfigChanged } = await page.load('util.js'), at = id => page.document.getElementById(id);
+  const settings = createStewardSettingsDomain({ api: async () => ({ ok: true }), t, state, saveConfigPartial: async patch => { saved.push(patch); return true; } }); settings.bindStewardSettings(); settings.fillStewardSettings();
+  assert.equal(at('cfgStewardAutoAnswer').checked, true); at('cfgStewardMaxTurnsPerHour').value = '7';
+  Object.assign(state.config, { permissionMode: 'plan', stewardExemptDelegationV1: false, stewardAutoActions: { ...state.config.stewardAutoActions, answer: false } }); announceConfigChanged('push');
+  assert.deepEqual([at('cfgStewardAutoAnswer').checked, at('cfgStewardExemptDelegation').checked, at('cfgStewardDefaultPermission').value], [false, false, 'plan']); assert.equal(at('cfgStewardMaxTurnsPerHour').value, '7', 'a number that is being typed stays');
+  page.choose(at('cfgStewardAutoRetry'), false); await page.wait(); assert.equal(saved.at(-1).stewardAutoActions.answer, false); assert.equal(saved.at(-1).stewardAutoActions.retry, false);
+  // The question before a wide level says that he answers only where he does (13k stewardAnswerGate).
+  const asks = mode => { page.choose(at('cfgStewardDefaultPermission'), mode); return at('cfgStewardPermissionConfirmList').textContent; }, he = [zh['stewardShell.permission.confirm2'], zh['stewardShell.permission.bypassConfirm1'], zh['look.rights.answers']];
+  for (const mode of ['auto', 'bypass']) assert.ok(!he.some(words => asks(mode).includes(words)), asks(mode)); assert.ok(asks('bypass').includes(zh['look.rights.bypass.does']));
+  state.config.stewardAutoActions.answer = true; assert.ok(asks('auto').includes(zh['stewardShell.permission.confirm2']) && asks('bypass').includes(zh['stewardShell.permission.bypassConfirm1']));
 });

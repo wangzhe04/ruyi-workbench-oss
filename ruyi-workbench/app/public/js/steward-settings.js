@@ -1372,17 +1372,12 @@ export function createStewardSettingsDomain({
 
   /* ═══════════════ 填充与接线 ═══════════════ */
 
-  function fillStewardSettings() {
-    if (!byId('stab-steward')) return false;
-    const c = config();
-    seeding = true;
+  // 权限与自理的那几格。只有这几格会被别的窗口推着换：正在打字的数字框不能跟着重填。
+  function fillRights() {
+    const c = config(), box = byId('cfgStewardEnabled'); seeding = true;
     try {
-      const enabled = c.stewardEnabledV1 === true;
-      const box = byId('cfgStewardEnabled');
-      if (box) box.checked = enabled;
-      renderRunState();
-      renderPermissionSelect();
-      renderShield();
+      if (box) box.checked = c.stewardEnabledV1 === true;
+      renderRunState(); renderPermissionSelect(); renderShield();
       const auto = (c.stewardAutoActions && typeof c.stewardAutoActions === 'object') ? c.stewardAutoActions : {};
       const retry = byId('cfgStewardAutoRetry'); if (retry) retry.checked = auto.retry !== false;
       const relay = byId('cfgStewardAutoRelay'); if (relay) relay.checked = auto.relay === true;
@@ -1391,8 +1386,17 @@ export function createStewardSettingsDomain({
       const answer = byId('cfgStewardAutoAnswer'); if (answer) answer.checked = auto.answer === true;
       const sched = byId('cfgStewardAutoSchedule'); if (sched) sched.checked = auto.schedule !== false;
       const cont = byId('cfgStewardAutoContinue'); if (cont) cont.checked = auto.continueUnfinished !== false;
-      const resume = byId('cfgStewardAutoResume');
-      if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
+      const resume = byId('cfgStewardAutoResume'); if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
+      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
+      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
+    } finally { seeding = false; }
+  }
+
+  function fillStewardSettings() {
+    if (!byId('stab-steward')) return false;
+    const c = config(), enabled = c.stewardEnabledV1 === true;
+    fillRights(); seeding = true;
+    try {
       renderProviderSelect();
       fillStewardModel('cfgStewardModel', 'cfgStewardProviderId', c.stewardModel);
       // 117l-A3：强/快两档各自的模型名文本框（providerId 由上面 renderProviderSelect 里的
@@ -1411,8 +1415,6 @@ export function createStewardSettingsDomain({
       limitsNeedSteward([globalCost, globalTurns, parallel], enabled);
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
-      // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
-      const exemptDelegation = byId('cfgStewardExemptDelegation'); if (exemptDelegation) exemptDelegation.checked = c.stewardExemptDelegationV1 !== false;
       const retention = byId('cfgStewardRetention');
       if (retention) retention.value = ['visit', '24h', 'forever'].includes(c.stewardConversationRetention) ? c.stewardConversationRetention : '24h';   // 136:缺省回 24h(与 01-config 默认同值)
       // 136:上下文预算两格与人设两格。数字框读不到就留空,让服务端回来的那个数说话(与 threadIndexRecent
@@ -1461,7 +1463,8 @@ export function createStewardSettingsDomain({
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
     // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。盾牌同理：默认档可以在别处改（新界面输入框下面的「新任务也这样」、引导），引擎换了它的名字也会换。
-    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { renderShield(); if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
+    // push：别的窗口改的（thread-head.js settingsHeard）。这一页上的开关也跟着换：自理清单是整份存的，旧的勾留在这里，下一次随手勾旁边那格就把那边刚关掉的又打开了。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, event => { renderShield(); if (event?.detail?.source === 'push') fillRights(); if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));
     const shellBtn = byId('cfgStewardShellBtn');

@@ -93,6 +93,7 @@ export function createThreadHead({
   // CHOICES: what the sentences below the box and their menus speak of. A choice that is not there was taken back (the level: the default holds again).
   // latest: what was said last about the thread on the page, by an answer or by the program (heard). A copy of the thread that was read before that and arrives a moment after it does not bring the old
   // choices back. While a turn runs a change does not move updatedAt (02 keeps it until the turn is over), so equal counts as older; and only for as long as an answer can be on its way.
+  // Answers and news carry the number of their change (choicesAt, 02): what comes late, from either side, does not undo what was done later in another window.
   const CHOICES = ['permissionMode', 'engineRoute', 'stewardWatch'], LATE_MS = 15000;
   let latest = null, fed = null;
   const put = (session, from) => { for (const key of CHOICES) if (from[key] == null) delete session[key]; else session[key] = from[key]; return session; };
@@ -101,12 +102,12 @@ export function createThreadHead({
     if (!next || !state) return null;
     const current = state.currentSession;
     if (!current || String(current.id || '') !== String(next.id || '')) return null;
-    latest = put({ updatedAt: String(next.updatedAt || ''), at: Date.now() }, next);
+    if (!(latest && next.choicesAt < latest.choicesAt)) latest = put({ updatedAt: String(next.updatedAt || ''), at: Date.now(), choicesAt: next.choicesAt || latest?.choicesAt }, next);
     return put(current, latest);
   }
   // The choices of a thread were changed (thread.choices, 13r), maybe in another window. A menu that shows the old ones does not stay open.
   function heard(frame) {
-    if (!frame?.sessionId || frame.sessionId === currentId() && latest && String(frame.updatedAt || '') < latest.updatedAt) return false;
+    if (!frame?.sessionId) return false;
     const before = choicesOf(state?.currentSession);
     if (!adoptSession({ ...frame, id: frame.sessionId })) return false;
     if (choicesOf(state.currentSession) !== before) { chips.closeMenu(); render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ } }
@@ -122,7 +123,7 @@ export function createThreadHead({
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
     tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
-    late: () => Boolean(byId('turnActivityBar')?.dataset.rights), waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
+    late: () => byId('turnActivityBar')?.dataset.rights || '', cliRuns: () => ({ cli: true, openai: false })[byId('turnActivityBar')?.dataset.engine] ?? null, waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({
     quiet: () => (isNextLook() ? said : null), api, t, state, modelMenuExtras,
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
@@ -213,7 +214,7 @@ export function createThreadHead({
     }
     if (state && state.currentSession && String(state.currentSession.id) === id) {
       if (turningOn && draft.note) draft.clear();
-      state.currentSession = response.session || state.currentSession; adoptSession(response.session);
+      state.currentSession = response.session || state.currentSession; adoptSession({ ...state.currentSession, choicesAt: response.choicesAt });
     }
     // 开关翻面要在同一拍看得见：管家条画的是【索引行】上的 watched，所以写完让左栏重取一发。
     try { await refreshRows(); } catch { /* 取不到就等下一拍推送（thread.state）来刷 */ }

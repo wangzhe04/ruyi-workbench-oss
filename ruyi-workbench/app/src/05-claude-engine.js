@@ -31,15 +31,20 @@ function followClaudeTurn(reg, { config, session, interactive, onEvent, second =
   const own = Object.fromEntries(PERMISSION_MODES.map(mode => [CLAUDE_PERMISSION_MODE_MAP[mode], mode]));
   const rights = (mode, now, folder) => ({ mode: CLAUDE_PERMISSION_MODE_MAP[mode] || mode, off: [...claudeSwitchedOffTools(now, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] }), ...folder.deny] });
   const began = String(config.permissionMode || 'default'), canAsk = config.permissionBridge && !['auto', 'bypass'].includes(began), asks = mode => ['default', 'acceptEdits'].includes(mode);
-  // level: it is the level that this turn does not go by yet (kept), or goes by without being able to ask (refuses); without it, a switch. follows: what was said last no longer holds, the turn goes by the thread again.
-  let told = false; const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state !== 'follows'; }, follows = () => { if (told) tell('follows', true); };
-  return followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
+  // What the page is told. level: it is about the level, not about a switch. asked: the thread has another level, the process has not answered yet (that takes up to ten seconds). kept: it does not take it.
+  // refuses: it goes by it, but cannot ask. follows: what was said last no longer holds. A level that is changed back before the process has heard of it is no news.
+  const cli = mode => CLAUDE_PERMISSION_MODE_MAP[mode] || mode, wants = () => cli(permissionModeNow(session.id, config)), behind = () => wants() !== cli(reg.permissionModeTaken || began);
+  let told = '', want = cli(began); const tell = (state, level = false) => { onEvent({ type: 'cli_rights', agentCliType: 'claude', agentCliLabel: AGENT_CLI_TYPES.claude.label, state, level }); if (level) told = state === 'follows' ? '' : state; };
+  const follows = () => { if (told) tell('follows', true); }, asked = () => { if (told !== 'asked') tell('asked', true); }, moved = () => { if (wants() === want) return; want = wants(); if (behind()) asked(); else follows(); };
+  const leave = RUYI_EVENTS.subscribe(name => { if (name === 'session.permission_mode' || name === 'config.written') moved(); }); moved();
+  const live = followClaudeRights({ events: RUYI_EVENTS, log: logEvent, id: makeId }, {
     began: rights(began, config, second),
     wanted: async () => { const now = await configAtCall(config, session); return rights(permissionModeNow(session.id, config), now, SecondFolderHooks.forClaude(session, now, second.dirs)); },
     write: message => interactive && writeToChild(session.id, message),
-    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (canAsk || !asks(next.mode)) follows(); else if (next.mode !== before.mode) tell('refuses', true); },
-    onMissed: (next, missed) => { const wide = missed.mode && canAsk && next.mode === 'bypassPermissions'; if (wide) follows(); if (missed.off || !wide) tell('kept', missed.mode && !wide); },   // 改成全自动它不认,但它来问时如意当场放行
+    onTaken: (next, before) => { reg.permissionModeTaken = own[next.mode]; if (behind()) asked(); else if (canAsk || !asks(next.mode)) follows(); else if (next.mode !== before.mode || told) tell('refuses', true); },
+    onMissed: (next, missed) => { const level = missed.mode && behind() && !(canAsk && next.mode === 'bypassPermissions'); if (missed.mode && !level) follows(); if (level || missed.off) tell('kept', level); },   // 改成全自动它不认,但它来问时如意当场放行
   });
+  return { hear: live.hear, close: () => { leave(); live.close(); } };
 }
 const AGENT_CLI_ADAPTERS = Object.freeze({
   claude: Object.freeze({

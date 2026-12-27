@@ -120,7 +120,7 @@ function foldEvent(live, evt, at) {
 
 // The running turn does not go by the thread's level yet (05 followClaudeTurn): the sentence below the box says from when on it holds (thread-head.js). snapshot null: no turn, nothing to add.
 export function sayRights(bar, snapshot) {
-  const late = String(snapshot?.rightsLate || ''); if ((bar.dataset.rights || '') === late) return;
+  const late = String(snapshot?.rightsLate || ''); bar.dataset.engine = String(snapshot?.engine || ''); if ((bar.dataset.rights || '') === late) return;
   bar.dataset.rights = late; document.dispatchEvent(new CustomEvent('ruyi:turn-rights'));
 }
 

@@ -2418,9 +2418,18 @@ function stewardWatchNoteFrom(p) {
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
 const SESSION_META_STALE_REPLAYS = 2;
 // 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
+// choicesAt numbers the changes, in the news and in the answer to the change (13d): a window knows which came later. It is a time, so that it goes on upwards after a start.
+let choiceClock = 0;
+const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
   if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+  choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+}
+// While a turn runs the file still says what was before an earlier change of the same turn (loadSession lays only the level and the desktop over it).
+function withLiveChoices(session) {
+  const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
+  return Object.assign(session, route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
 }
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
@@ -2445,7 +2454,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     const was = ActivityHooks.threadRights(loaded);
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: loaded, was, deferred: true };
+    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: withLiveChoices(loaded), was, deferred: true };
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
     catch (error) { return { session: loaded, error }; }
