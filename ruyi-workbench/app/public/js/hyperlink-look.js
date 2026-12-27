@@ -198,12 +198,29 @@ export function restPictures(after=1500) {
   clearTimeout(resting);
   if (mine) resting=setTimeout(()=>{ if (painter===mine) painter=null; mine.then(p=>p?.dispose(),()=>{}); },after);
 }
-async function draw(scene,theme) {
+async function draw(scene,theme,version) {
   painter ??= import('./motion-stage-poster.js').then(m=>m.createPoster());
   const poster=await painter;
   if (!poster) return null;
   clearTimeout(resting);
-  try { return await poster.draw(scene,theme); } finally { restPictures(20000); }
+  try { return await poster.draw(scene,theme,version); } finally { restPictures(20000); }
+}
+// The strip is relative to the first version. These pictures never replace a file's own cover.
+export async function versionPictures(items,sessionId,signal,show) {
+  const sizes=items.map(item=>viewerOf(item)?.bytes || item.bytes);
+  if (sizes.some(n=>!(n>0 && n<6e6)) || sizes.reduce((a,b)=>a+b,0)>24e6) return;
+  const [{differences},{versionViews}]=await Promise.all([import('./motion-stage-difference.js'),import('./motion-stage-poster.js')]);
+  const theme=coverFace(), scenes=[];
+  for (const item of items) {
+    if (signal.aborted) return;
+    scenes.push(onlyPerformer(await sceneOf(item,sessionId,signal),item));
+  }
+  if (signal.aborted) return;
+  const diff=differences(scenes), views=versionViews(scenes,diff);
+  for (const [i,item] of items.entries()) {
+    if (signal.aborted || theme!==coverFace()) return;
+    show(item,await draw(scenes[i],theme,views[i]));
+  }
 }
 // One picture of a take, or null when it cannot be drawn cheaply.
 export async function takePicture(item,sessionId,signal) {

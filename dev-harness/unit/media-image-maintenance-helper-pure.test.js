@@ -37,7 +37,7 @@ function fixture({verification}={}){
     paths:{uploads:path.resolve('synthetic-uploads'),data:path.resolve('synthetic-data')},externalRoot:()=>path.resolve('synthetic-app'),
     assertSessionIdForPath:id=>id,sanitizeFsSegmentName:name=>name,readConfig:async()=>config,loadSession:async id=>({id}),sessionSaveIsTombstoned:()=>false,
     PrivacyGateway:{active:()=>({scopeId:'synthetic_scope'}),run:(_id,_config,work)=>work(),captureMediaPolicy:()=>policy,setHost(){}},
-    WorkDataStore:{requireKeys:()=>({})},MediaDerivedStore:{create(){throw Error('failed preparation must not reach storage');}},atomicWriteJson(){throw Error('actual writes forbidden');},
+    MediaDerivedStore:{create(){throw Error('failed preparation must not reach storage');}},atomicWriteJson(){throw Error('actual writes forbidden');},
     activeOpenAiProvider:()=>({vision:true,model:'synthetic',baseUrl:'https://model.invalid'}),providerWireProtocol:()=>({completionUrl:value=>value,requestHeaders:()=>({'X-Tenant':'synthetic'})}),
     MediaInspection:{videoFrames(){throw Error('unexpected video sampling');}},
     ProviderMediaHooks:{},VisualMediaHooks:{},MediaImageHooks:{},DesktopLifetimeHooks:{},WorkDataMaintenanceHooks:{},DataBackupHooks:{},WorkDataSetupHooks:{},

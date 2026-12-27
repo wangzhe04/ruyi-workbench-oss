@@ -22,7 +22,7 @@ function createTurnInput({ session, config, provider, message, fullPrompt, messa
   // The turn number ties the first save to checkpoints, rewind and the summary.
   session.turnSeq = plannedTurnSeq;
   // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
-  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.messages.push({ role: 'user', content: message, sendId: driverAuto ? undefined : executionOwner?.sendId, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
   session.providerHistoryCursor = session.messages.length;
   // A text-only model gets the attachment prompt without the pixels.
   const visionOn = provider && provider.vision === true;

@@ -7,6 +7,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
+import { delivery, sameFiles } from './words-in-flight.js';
 import { changesFrom, steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
 import { stepFrom } from './turn-pieces.js';
 import { getLocale } from './i18n.js';
@@ -27,7 +28,7 @@ function steerDeliverySelect(delivery, btn) {
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use|turn_failed)"|"movedTo":"sess_/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
-function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
+function unsentWords({ t, toast, words, threadId, title, message, files, sentAttachments, key, sendId, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
   const read = () => api('/api/sessions/' + threadId + '?view=transcript');
   const end = async execution => {
     const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: threadId, expectedExecution: execution }) });
@@ -52,11 +53,13 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
       let halt = stop === 'now', arrived = false;
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
         const got = await read().catch(() => null), late = Date.now() >= until, live = got?.resumable?.live === true;
-        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message));
-        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message);
+        const said = delivery(got, { seq: turnSeq, key: sendId, text: message, files: sentAttachments });
+        const other = got?.sendId && got.sendId !== sendId;
+        const waits = !other && !said && (got?.accepted || []).some(row => String(row.text).trim() === message && sameFiles(row.files, sentAttachments, row.fileIds));
+        if (said?.failedAttachmentIds?.length) { words.seen(threadId, got); renew(got); return; }
         // 只停带着这句话的那一回合：插进别的回合里的、它自己那一回合已经完了的，都不归这一下停。
-        const its = waits || live && said && !said.steered && Number(said.turnSeq) === Number(got.session.turnSeq);
-        if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live) toast(t('chat.stopTooLate'), 'err'); }
+        const its = got?.sendId === sendId && got.execution?.driverRunId && (waits || live && said && !said.steered && !said.overtaken && Number(said.turnSeq) === Number(got.session.turnSeq));
+        if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live && !other) toast(t('chat.stopTooLate'), 'err'); }
         if (said && !arrived) { arrived = true; words.landed(threadId, key); }
         if (said && !(stop && live && !late)) { renew(got); return; }   // 停下的那一行还没存进去，就等它一起画
         if (arrived && !said) return;   // 刚刚还在：人按了撤回，那句话已经由撤回放回框里
@@ -72,6 +75,18 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
       }
     },
   };
+}
+
+// 线程还在建、还在打开时按的回车：这句话是那一刻的字（said），带的是那一刻看得见的文件。它来了，字没变、托盘里也没有多出别的文件，才发；
+// 不然都留着，说一声 —— 之后写的、之后才露面的，人没有按过发送。等的时候又按了一次，就以后一次为准。
+let lastPress = 0;
+async function sendOnceThere({ $, state, t, toast }, coming, said, send, confirmed = () => true) {
+  if (!said.trim() && !state.attachments.length && !state.uploading) return undefined;
+  const press = ++lastPress, seen = new Set(state.attachments), there = await coming, now = $('promptInput').value;
+  if (press !== lastPress) return undefined;
+  if (there && confirmed() && now === said && state.attachments.every(file => seen.has(file))) return send();
+  if (there && (now.trim() || state.attachments.length)) toast(t('ownCopy.notSent'));
+  return undefined;
 }
 
 // The first line of a turn of this page: who runs it, and the number before it as the server has it (the thread this page held can have
@@ -93,14 +108,43 @@ function voidAsks(live) {
     .map(([key, ask]) => [key, ask.type === 'question' ? { status: 'cancelled' } : { status: 'denied', note: 'turn stopped' }]);
 }
 
+const sameSteer = (item, text, key) => item.text === text && (item.attachmentKey || '') === key;
+function matchesInjection(item, evt) {
+  if (item.queueId && evt.queueId) return item.queueId === evt.queueId;
+  if (item.text !== evt.text) return false;
+  if (!evt.failedAttachmentIds?.length) return (item.attachmentKey || '') === steerAttachmentKey(evt.attachments || []);
+  const files = JSON.parse(item.attachmentKey || '[]');
+  return files.length === evt.failedAttachmentIds.length && files.every(([id], i) => id === evt.failedAttachmentIds[i]);
+}
+
+// 事件到达时收回读不到的文件，重放时只重画消息。
+function injectedSteer(turn, line, sessionId, words, ownQueued) {
+  let evt;
+  try { evt = JSON.parse(line); } catch { return; }
+  if (evt?.type !== 'steered') return;
+  const at = turn.queued?.findIndex(item => matchesInjection(item, evt));
+  if (at >= 0) turn.queued.splice(at, 1);
+  if (!evt.queueId) return;
+  const own = ownQueued.findIndex(item => item.queueId === evt.queueId);
+  if (own >= 0) ownQueued.splice(own, 1);
+  words.seen(sessionId, evt);
+}
+
 // 还排着队、被重新画出来的一句插话（刷新、窗口回来、第二扇窗）带着什么：撤回时要还给人的字和附件。
 // own = 这一页自己插进去的那份，附件记录是整的。服务端的名单里附件只有编号和名字：凭这两样当普通消息发出去，文件会悄悄少掉，所以不还，撤回时说一声（lost）。
-function waitingAgain({ text, files = [] }, own, t) {
-  if (own) return { text, typed: own.typed, files: own.files, lost: [] };
+function waitingAgain({ text, files = [], queueId }, available, attachmentKey, t) {
+  // 编号只认队列给的。没有编号的旧记录也只能用一次，分不清就不代取附件。
+  const matches = available.filter(item => queueId ? item.queueId === queueId :
+    !item.queueId && sameSteer(item, text, attachmentKey));
+  if (matches.length === 1) {
+    const own = matches[0];
+    available.splice(available.indexOf(own), 1);
+    return { typed: own.typed, files: own.files, lost: [] };
+  }
   // 只有附件、没打字的那种，正文是代写的一行文件名，不算他打的字。盖过的图片在那一行里写作 protected.png。
   const line = image => t('chat.attachmentOnly', { names: files.map(file => String(file.name).replace(image, 'protected.png')).join(', ') }).slice(0, 2000);
   const written = files.length > 0 && [/$^/, /^.*\.(png|jpe?g|gif|webp|bmp)$/i].some(image => text === line(image));
-  return { text, typed: written ? '' : text, files: [], lost: files };
+  return { typed: written ? '' : text, files: [], lost: files };
 }
 
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js).
@@ -314,7 +358,7 @@ export function createChatStreamRuntime(deps = {}) {
     live.rafPending = false;
     if (live.thinkingRafId) { cancelAnimationFrame(live.thinkingRafId); live.thinkingRafId = 0; }
   }
-  function rememberTurnLine(turn, line) {
+  function rememberTurnLine(turn, line, sessionId) {
     if (!turn || !line || !line.trim()) return;
     if (line.includes('"session"')) takeSessionFrame(turn, line);
     // raw_line is already available in the debug stream and can be extremely large; the visible
@@ -325,11 +369,7 @@ export function createChatStreamRuntime(deps = {}) {
     // eventTimes 与 eventLines 逐下标对齐(到达时刻,重放时给工具卡算真实耗时);老形状的 turn 没有它就按 0 补齐。
     if (!Array.isArray(turn.eventTimes)) turn.eventTimes = new Array(turn.eventLines.length).fill(0);
     turn.eventLines.push(line); turn.eventTimes.push(Date.now()); turn.eventChars += line.length;
-    if (turn.queued?.length && line.includes('"steered"')) {   // 排着队的插话被取用了：从这里起重放里就有它
-      let evt = null; try { evt = JSON.parse(line); } catch { /* 不是整行 */ }
-      const at = evt?.type === 'steered' ? turn.queued.findIndex(item => sameSteer(item, evt.text, steerAttachmentKey(evt.attachments || []))) : -1;
-      if (at >= 0) turn.queued.splice(at, 1);
-    }
+    if (line.includes('"steered"')) injectedSteer(turn, line, sessionId, words, ownQueued);
     turn.eventHead = Number(turn.eventHead) || 0;
     while (turn.eventChars > ACTIVE_TURN_EVENT_CAP && turn.eventLines.length - turn.eventHead > 1) {
       turn.eventChars -= turn.eventLines[turn.eventHead++].length; turn.shortened = true;
@@ -408,7 +448,7 @@ export function createChatStreamRuntime(deps = {}) {
     maybeScrollToBottom();
     // 还排着队的插话不在事件里：照先后画回来，撤回它的 × 也还在。
     for (const item of turn.queued || []) {
-      if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push({ text: item.text, attachmentKey: item.attachmentKey, ts: item.ts }); }
+      if (!steerPendingList.includes(item)) { steerPendingList.push(item); steeredSeen.push({ text: item.text, queueId: item.queueId, attachmentKey: item.attachmentKey, ts: item.ts }); }
       renderSteeredMessage(item.text, false, item.files);
     }
     if (turn.queued?.length) renderSteerQueue();
@@ -723,23 +763,24 @@ export function createChatStreamRuntime(deps = {}) {
     // 按了「新建」、新线程还没建好就回车：这句是写给新线程的（与 composer-drafts 同一条规矩），等它建好再发。
     // 修前此刻的当前线程还是旧的那条，话就发进了旧线程。没建成或又去了别处：不发，字留在框里或它自己的草稿里。
     // 这条线程的副本正在做（own-copy.js）：同样等它做好；返回真＝这几个字该发给现在屏上这条。
-    const creating = overrideText == null && !sendPreflight ? threadBeingCreated() || threadBeingCopied() : null;
-    if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
+    const typed = overrideText == null, again = () => sendPrompt(overrideText, options), creating = typed ? threadBeingCreated() : null;
+    if (creating) return sendOnceThere(deps, creating, $('promptInput').value, again);
+    const copying = typed ? threadBeingCopied() : null;
+    if (copying) return await copying ? again() : undefined;
     // 点了另一条线程、它还没打开就回车：不发给手上这条。打开以后框里正好就是这几个字才发（它自己还有草稿的，人没看见过合起来的样子）。
-    const opening = overrideText == null && !sendPreflight ? threadBeingOpened() : null;
-    if (opening) { const said = words.wordsAhead?.(); return await opening && said && $('promptInput').value === said ? sendPrompt(overrideText, options) : undefined; }
+    const opening = typed ? threadBeingOpened() : null;
+    if (opening) return sendOnceThere(deps, opening, words.wordsAhead?.() || '', again, words.checkAhead?.());
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
-    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId))) return steerPrompt(overrideText, options);
+    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId) || [...pendingSteers.values()].some(press => press.sessionId === selectedId))) return steerPrompt(overrideText, options);   // 前一句还没有回话：也先问
     // F13:托盘里还有附件在上传 —— 这一条会漏掉它们、附件反而挂到下一条消息上。话留在框里,等上传完再发。
     // (交办台经 options.attachments 显式给附件,不经托盘,不受这道门管。)
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
     const message = (overrideText != null ? overrideText : composerDraft).trim();
-    const hasAttachments = Array.isArray(options.attachments) ? options.attachments.length > 0 : state.attachments.length > 0;
-    if (!message && !hasAttachments) return;
-    if (sendPreflight) return;
+    const tray = !Array.isArray(options.attachments), files = (tray ? state.attachments : options.attachments).slice();   // 按下那一刻的；等下面这几步时又加的，归下一句
+    if (!message && !files.length || sendPreflight) return;
     sendPreflight = true;
     try {
       // Migrate a browser-only manual window before the server decides whether this turn needs compacting.
@@ -757,7 +798,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (!created || state.currentSession?.id !== created.id) return;
       }
       const imageSessionId = state.currentSession.id, imageSelection = sessionSelectionSeq();
-      try { await prepareProtectedImages(Array.isArray(options.attachments) ? options.attachments : state.attachments, imageSessionId); }
+      try { await prepareProtectedImages(files, imageSessionId); }
       catch (error) { toast(apiErrText(error), 'err'); return; }
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
       // 等当前线程的多选请求全部落盘，再由服务端截取启用集。失败或换线程时保留草稿。
@@ -776,12 +817,11 @@ export function createChatStreamRuntime(deps = {}) {
     // Capture & clear attachments now so a failed/aborted turn doesn't silently re-send them.
     // 第96波(P4):交办台(Pretender)经 options.attachments 显式注入附件 —— 不经经典托盘,
     // 也不清空/重绘经典托盘(预览壳下它根本未挂载)。
-    const sentAttachments = Array.isArray(options.attachments) ? options.attachments.slice() : state.attachments, ownFiles = options.composerAttachments || (composerDraft == null || !Array.isArray(options.attachments) ? sentAttachments : []);
-    const flightKey = composerDraft != null ? words.fly(turnSessionId, message, state.currentSession.turnSeq, ownFiles) : '';   // 在路上的这句记在本机，线程里有了它才算完
-    if (!Array.isArray(options.attachments)) { for (const a of sentAttachments) revokeAttachmentPreview(a); state.attachments = []; renderAttachments(); }
-    else if (Array.isArray(options.composerAttachments)) {
-      for (const a of options.composerAttachments) revokeAttachmentPreview(a);
-      state.attachments = state.attachments.filter(a => !options.composerAttachments.includes(a)); renderAttachments();
+    const sentAttachments = tray ? files.filter(file => state.attachments.includes(file)) : files, ownFiles = options.composerAttachments || (composerDraft == null || tray ? sentAttachments : []);
+    const flightKey = composerDraft != null ? words.fly(turnSessionId, message, state.currentSession.turnSeq, ownFiles) : '', sendId = flightKey || Math.random().toString(36).slice(2);
+    if (tray || options.composerAttachments) {
+      for (const a of ownFiles) revokeAttachmentPreview(a);
+      state.attachments = state.attachments.filter(a => !ownFiles.includes(a)); renderAttachments();
     }
     // 第69波:这一行是先画上去的 —— 它还没有回合号,「回溯到此处」找不到回合;线程里有了这句话,它就变成存下来的那一行(session-experience.js)。
     const optimisticUserRow = renderStaticMessage({ role: 'user', content: message, createdAt: new Date().toISOString(), attachments: sentAttachments }, '', '', { sessionId: turnSessionId });
@@ -808,7 +848,7 @@ export function createChatStreamRuntime(deps = {}) {
     syncStreamingUi();
     renderSessions();
     const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, message, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, api, halted: () => appendStoppedNote(turnState.main, turnState.live), unknown: text => appendMsgError(turnState.main, turnState.live, text),
-      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following,
+      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, sendId, sentAttachments, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following,
       undo: err => {
         optimisticUserRow.remove(); if (err && privacyFailure(err)) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
         if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
@@ -816,7 +856,7 @@ export function createChatStreamRuntime(deps = {}) {
     const release = holdLine();   // 它自己的那条连接（long-connections.js）：到收尾才还
     let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
     try {
-      const said = await sayToThread({ sessionId: turnSessionId, message, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
+      const said = await sayToThread({ sessionId: turnSessionId, message, sendId, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
@@ -825,7 +865,7 @@ export function createChatStreamRuntime(deps = {}) {
       // Keep a bounded normalized event log for background replay. Returning to this session while
       // it is still running reconstructs all progress instead of showing only the initial user message.
       await readNdjsonStream(said.stream.body, line => {
-        rememberTurnLine(turnState, line); if (!turnState.landed && AFTER_STORED_RE.test(line)) { turnState.landed = true; words.landed(turnSessionId, flightKey); }
+        rememberTurnLine(turnState, line, turnSessionId); if (!turnState.landed && AFTER_STORED_RE.test(line)) { turnState.landed = true; words.landed(turnSessionId, flightKey); }
         notifySessionStream({ type: 'event', sessionId: turnSessionId, line });
         if (state.currentSession?.id === turnSessionId) handleStreamLine(line, turnState.live, turnState.main, turnSessionId);
         else surfaceBackgroundQuestion(line, turnSessionId);
@@ -850,7 +890,10 @@ export function createChatStreamRuntime(deps = {}) {
       const { live, main } = turnState;
       turnEndedBadly = true;
       const unanswered = turnState.waiting && !err.said && !err.status, stopped = err.name === 'AbortError';   // 流还没开始，也没有回话
-      if (err.said) { unsent.drop(); if (state.currentSession?.id === turnSessionId) showSaid(err.said, message, sentAttachments); }
+      if (err.said) {
+        unsent.drop(); words.queued?.(turnSessionId, err.said.queueId, ownFiles);
+        if (state.currentSession?.id === turnSessionId) showSaid(err.said, message, sentAttachments);
+      }
       else if (turnState.waiting && err.status) { unsent.refused(apiErrText(err), err); noteMaintenanceFailure(err, ''); }
       else if (stopped && !unanswered) { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
       else if (!unanswered) { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
@@ -961,12 +1004,12 @@ export function createChatStreamRuntime(deps = {}) {
     card.appendChild(items);
     h.replaceChildren(card);
   }
-  const sameSteer = (item, text, key) => item.text === text && (item.attachmentKey || '') === key;
   // 撤回成了：它没有说出去。先画的那一行、去重的记号、回合替它记着的那份都不留。
   function dropWithdrawn(sessionId, item, onScreen) {
-    for (const list of [steerPendingList, activeTurns.get(sessionId)?.queued || []]) { const at = list.indexOf(item); if (at >= 0) list.splice(at, 1); }
+    if (item?.queueId) words.landed(sessionId, item.queueId);
+    for (const list of [steerPendingList, activeTurns.get(sessionId)?.queued || [], ownQueued]) { const at = list.findIndex(p => p === item || item?.queueId && p.queueId === item.queueId); if (at >= 0) list.splice(at, 1); }
     if (!item || !onScreen) return;
-    const key = item.attachmentKey || '', seen = steeredSeen.findIndex(other => sameSteer(other, item.text, key));
+    const key = item.attachmentKey || '', seen = steeredSeen.findIndex(other => item.queueId ? item.queueId === other.queueId : sameSteer(other, item.text, key));
     if (seen >= 0) steeredSeen.splice(seen, 1);
     Array.from($('messages').querySelectorAll('[data-steered="true"]')).filter(row => (row.dataset.steerAttachments || '') === key && row.querySelector('.bubble')?.textContent.trim() === item.text.trim()).pop()?.remove();
   }
@@ -1003,7 +1046,8 @@ export function createChatStreamRuntime(deps = {}) {
   };
 
   // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
-  const pendingSteers = new Set();
+  // 去别处看了一眼、回来又按一次的也是同一句：只记下人在这一屏（at），回话就画在这里。
+  const pendingSteers = new Map();
   async function steerPrompt(overrideText, options = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
@@ -1012,14 +1056,14 @@ export function createChatStreamRuntime(deps = {}) {
     if (!rawText && !sentAttachments.length) return;
     if (!state.currentSession?.id) return;
     const sessionId = state.currentSession.id, begun = composerDraft != null ? words.begun(sessionId) : undefined;   // 按钮替他说的话没有动笔的时候
-    const selectionSeq = sessionSelectionSeq();
-    const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === selectionSeq;
+    const press = { sessionId, at: sessionSelectionSeq() };
+    const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === press.at;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
     const delivery = $('steerDeliveryMode');
     const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
-    const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
-    if (pendingSteers.has(pendingKey)) return;
-    pendingSteers.add(pendingKey);
+    const pendingKey = JSON.stringify([sessionId, rawText, steerAttachmentKey(sentAttachments)]), before = pendingSteers.get(pendingKey);
+    if (before) { before.at = press.at; return; }
+    pendingSteers.set(pendingKey, press);
     if (composerDraft != null) { announceComposerTaken(); words.sending(sessionId, rawText); }
     const title = state.currentSession.displayTitle || state.currentSession.title || '', took = () => words.gone(sessionId, composerDraft != null ? rawText : '', Array.isArray(options.attachments) ? [] : sentAttachments);
     try {
@@ -1030,7 +1074,8 @@ export function createChatStreamRuntime(deps = {}) {
       }).slice(0, 2000);
       const r = await sayToThread({ sessionId, message: text, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
-      const queued = r.queued ? { sessionId, text, typed: rawText, files: sentAttachments, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: false } : null;
+      const queued = r.queued ? { sessionId, queueId: r.queueId, text, typed: rawText, files: sentAttachments, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: false } : null;
+      if (queued && composerDraft != null && !Array.isArray(options.attachments)) words.queued?.(sessionId, r.queueId, sentAttachments);
       if (queued) { activeTurns.get(sessionId)?.queued?.push(queued); ownQueued.push(queued); if (ownQueued.length > 50) ownQueued.shift(); }
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
       if (!sameSelection()) { if (r.channel !== 'turn') took(); return; }
@@ -1055,7 +1100,7 @@ export function createChatStreamRuntime(deps = {}) {
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
   function showSaid(r, text, sentAttachments, queued) {
       if (r.channel === 'answer') { if (r.said !== '') toast(r.said || t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
-      steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) });
+      steeredSeen.push({ text, queueId: r.queueId, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) });
       if (steeredSeen.length > 50) steeredSeen.splice(0, steeredSeen.length - 50); // 50-fix:cap 防无限积
       renderSteeredMessage(text, false, sentAttachments);
       // v1.9.1: 两条路径都显示卡片(provider 排队可撤回 / Claude 已注入确认 2.5s)。
@@ -1084,18 +1129,19 @@ export function createChatStreamRuntime(deps = {}) {
 
   // 跟着看的回合（thread-follow.js）：已经插进去、引擎还没读到的话。它们不在线程里，也不在事件里，由服务端报上来。
   function showWaiting(said) {
-    for (const { text, files = [] } of said) {
-      const attachmentKey = steerAttachmentKey(files), own = ownQueued.find(item => item.sessionId === state.currentSession?.id && sameSteer(item, text, attachmentKey));
-      steeredSeen.push({ text, attachmentKey, ts: Date.now() });
-      renderSteeredMessage(text, false, files, true);   // 每一条都是一句，同样的话说了两遍就是两句
-      steerPendingList.push({ ...waitingAgain({ text, files }, own, t), attachmentKey, ts: Date.now(), injected: false });
+    const available = ownQueued.filter(item => item.sessionId === state.currentSession?.id);
+    for (const row of said) {
+      const entry = { text: row.text, queueId: row.queueId, attachmentKey: steerAttachmentKey(row.files || []), ts: Date.now() };
+      steeredSeen.push(entry);
+      renderSteeredMessage(row.text, false, row.files, true);   // 每一条都是一句，同样的话说了两遍就是两句
+      steerPendingList.push({ ...entry, ...waitingAgain(row, available, entry.attachmentKey, t), injected: false });
     }
     renderSteerQueue();
   }
   // 这一页刚刚插进去的话（since 之后）。重画会把它们那几行抹掉，所以连同「已经画过」的记号一起交出去，由 thread-follow.js 重新摆上。
   // 当场就递进去的（Claude Code）不在此列：它们在事件里，照着事件画。
   function takeOwnSaid(since) {
-    return steeredSeen.splice(0).filter(said => said.ts >= since && !said.injected).map(said => ({ text: said.text, files: said.attachmentKey ? JSON.parse(said.attachmentKey).map(([id, name]) => ({ id, name })) : [] }));
+    return steeredSeen.splice(0).filter(said => said.ts >= since && !said.injected).map(said => ({ text: said.text, queueId: said.queueId, files: said.attachmentKey ? JSON.parse(said.attachmentKey).map(([id, name]) => ({ id, name })) : [] }));
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the
@@ -1211,7 +1257,7 @@ export function createChatStreamRuntime(deps = {}) {
   // person has to know it, so the result comes first where it says something else.
   function appendFailure(main, live, evt) {
     const kept = live?.failure, facts = kept && (!kept.began || kept.errorClass === String(evt.errorClass || '')) ? kept : errorSegmentFacts(evt);
-    const card = turnFailureCard(facts, { source: facts.began === false ? 'fallback' : '', turnSummary: live?.changes, providerId: live?.who.providerId, toolCalls: live?.steps.all });
+    const card = turnFailureCard(facts, { source: facts.began === false ? 'fallback' : '', turnSummary: live?.changes, providerId: live?.who.providerId, toolCalls: live?.steps.all, questionOmitted: evt.questionOmitted });
     (live?.narrative || main).append(card || el('div', 'msg-error', facts.text)); if (live) live.errorShown = true;
     maybeScrollToBottom();
   }
@@ -1438,11 +1484,11 @@ export function createChatStreamRuntime(deps = {}) {
         // 慢工具下可远超旧 15s 窗口 → 窗口失效回声双写。改为【不限时文本队列】去重:同文本逐条 splice,
         // 两条相同插话仍各消各的(正确),回声多晚到都能命中。cap 50 防无限积。
         endThought(live);   // the model has read it: what it thinks now is a new thought
-        const idx = steeredSeen.findIndex(s => s.text === evt.text && (s.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
+        const idx = steeredSeen.findIndex(s => matchesInjection(s, evt));
         if (idx >= 0) { steeredSeen.splice(idx, 1); }
         // v1.9.1: 从 pendingList 移除已注入项。只移除 provider 排队项(!injected);
         //   Claude injected 项由 steerPrompt 的 setTimeout 管理--否则 steered 事件(与 POST 几乎同时到)立即移除,Claude 卡片一闪而过看不见。
-        const pidx = steerPendingList.findIndex(p => p.text === evt.text && !p.injected && (p.attachmentKey || '') === steerAttachmentKey(evt.attachments || []));
+        const pidx = steerPendingList.findIndex(p => !p.injected && matchesInjection(p, evt));
         if (pidx >= 0) { steerPendingList.splice(pidx, 1); renderSteerQueue(); }
         // v1.9.1: 闪绿消息行「✓ 已注入」。关键:steered 行 append 到 $('messages') 顶层(非 assistant main 内部),
         //   旧代码用 main.querySelectorAll 永远匹配不到 -> 闪绿失效(用户报告"看不到插话插到哪里")。

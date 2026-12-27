@@ -13,7 +13,6 @@ export function mountSearch(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools');
   form.setAttribute('role','search');
   form.setAttribute('aria-label',text('searchLibrary'));
-  const clear=button(text('clear'),()=>apply({}));
   const size=el('span','hl-sub');
   size.setAttribute('role','status');
   const advanced=el('div','hl-tools hl-advanced');
@@ -61,7 +60,7 @@ export function mountSearch(host,filters,apply,run) {
     const annotation=catalogFilters(advanced,filters);
     advanced.append(warning);
     form.append(search,submit,expand);
-    if (Object.keys(filters).length) form.append(clear);
+    if (extra || filters.query) { const clear=button(text(extra?'clear':'clearSearch'),()=>apply({})); clear.dataset.clear=''; form.append(clear); }
     form.append(size,advanced);
     form.onsubmit=e=>{
       e.preventDefault();
