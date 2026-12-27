@@ -4065,6 +4065,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
       if (!item.enabled) { item.health = { id: item.id, status: 'disabled', probedAt: new Date().toISOString() }; continue; }
       const realEntry = resolvedById.get(item.id);
       if (!realEntry) { item.health = { id: item.id, status: 'disabled', probedAt: new Date().toISOString() }; continue; }
+      mcpClientFailures.delete(item.id);   // 用户要它再试一次:不拿一分钟前的失败当答案
       item.health = await probeMcpConnector(realEntry, { timeoutMs: probeTimeoutMs });
     }
   }

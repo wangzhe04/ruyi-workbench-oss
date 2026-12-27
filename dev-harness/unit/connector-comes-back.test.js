@@ -32,3 +32,12 @@ test('144: three calls at the same time after a restart of the connector: all th
     assert.equal(remote.state.starts - before, 1); assert.equal(remote.state.calls, 3, 'none of them is carried out twice');
   } finally { client.kill(); await remote.close(); }
 });
+
+test('143: "Test again" within a minute of a failure asks the connector', async () => {
+  const first = await connector(); await first.close();
+  const config = app.normalizeConfig({ configSchema: 9, externalMcpServers: [{ id: 'mine', label: 'Mine', enabled: true, transport: 'http', url: first.url }], desktopMcp: { enabled: false } }).config;
+  const look = async () => (await app.buildMcpConnectorInventory(config, { probe: true, probeTimeoutMs: 8000 })).find(row => row.id === 'mine').health;
+  assert.notEqual((await look()).status, 'ok'); const again = http.createServer((req, res) => { res.writeHead(500); res.end(); }); let asked = 0; again.on('request', () => { asked++; });
+  await new Promise(done => again.listen(first.port, '127.0.0.1', done));
+  try { await look(); assert.ok(asked > 0, 'it was asked again'); } finally { app.killAllMcpClients(); again.closeAllConnections(); again.close(); }
+});
