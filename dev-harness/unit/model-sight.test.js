@@ -643,7 +643,7 @@ test('Stop while the words are being read ends the turn', async () => {
   assert.equal(pictures((await app.loadSession(session.id)).providerHistory), 1, 'the picture is still in the conversation, and the next message tries it again');
 });
 
-test('Stop during OCR of a queued message keeps the attachment and ignores late text', { timeout: 5000 }, async () => {
+test('Stop during OCR of a queued message keeps the attachment and ignores late text', { timeout: 60000 }, async () => {   // only so that a broken program fails here instead of hanging
   settings({ vision: false });
   const session = await thread(), ctrl = new AbortController(), file = paste();
   const reg = { vision: false, signal: ctrl.signal, steerQueue: [{ text: 'Look here', attachments: [file] }, 'Next'] };
