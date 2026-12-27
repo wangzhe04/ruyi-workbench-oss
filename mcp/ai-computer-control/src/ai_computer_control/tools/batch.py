@@ -6,7 +6,7 @@ the real tool set; steps are isolated with per-step try/except.
 """
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import screens
+from ai_computer_control.utils import front, screens
 from ai_computer_control.utils.hands import HANDS, Stopped
 
 # Tools that must never be invoked from inside a batch (prevents recursion / round-trip storms).
@@ -126,9 +126,10 @@ def _too_old(actions) -> dict | None:
 
 
 def _astray(res, ok) -> str | None:
-    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, or the screens were rearranged.
-    The next keys would land in whatever window has the keyboard."""
-    if not isinstance(res, dict) or not (res.get("arrangement_changed") or res.get("clicked") is False or not ok and res.get("reached") is False):
+    """Why a batch ends here, whatever on_error says: a click or a drag did not go where it was meant to, another window came to the front
+    while Ruyi typed, or the screens were rearranged. The next keys would land in whatever window has the keyboard."""
+    if not isinstance(res, dict) or not (res.get("arrangement_changed") or res.get("window_changed") or res.get("clicked") is False
+                                         or not ok and res.get("reached") is False):
         return None
     return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
 
@@ -169,6 +170,8 @@ async def _run_batch(actions: list[dict], on_error: str, delay_ms: int) -> dict:
             if on_error == "stop":
                 break
             continue
+        if name not in ("type_text", "press_key", "hotkey", "wait"):
+            front.forget()
         try:
             res = await _invoke(tools[name], args)
             # Prefer the tool's own normalized 'ok'; fall back to absence of an 'error' key.
@@ -217,7 +220,7 @@ async def batch_actions(actions: list[dict], on_error: str = "stop", delay_ms: i
         and are marked image_lifted/image_omitted in 'results'.
     """
     refused = _too_old(actions)
-    with screens.steps():
+    with screens.steps(), front.row():
         return refused or await _run_batch(actions, on_error, delay_ms)
 
 
@@ -228,5 +231,5 @@ async def macro_run(steps: list[dict], on_error: str = "stop", delay_ms: int = 1
     Same shape as batch_actions but with a small default inter-step delay suited to UI automation
     (focus -> type -> click sequences). See batch_actions for the step schema.
     """
-    with screens.steps():   # before the question whether a place is too old: it comes from the recording, not from the last look
+    with screens.steps(), front.row():   # before the question whether a place is too old: it comes from the recording, not from the last look
         return _too_old(steps) or await _run_batch(steps, on_error, delay_ms)

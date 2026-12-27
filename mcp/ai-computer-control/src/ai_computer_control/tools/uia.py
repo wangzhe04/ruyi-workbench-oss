@@ -8,7 +8,7 @@ pixel-fallback": every located control also returns its center point so callers 
 import sys
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import screens
+from ai_computer_control.utils import front, screens
 from ai_computer_control.utils.hands import HANDS, adopt
 
 try:
@@ -493,8 +493,20 @@ def _write_value(ctrl, text: str) -> str:
         pass
     # SendKeys fallback: escape braces in the VALUE only, NOT the select-all literal.
     safe = text.replace("{", "{{}").replace("}", "{}}")
-    ctrl.SendKeys("{Ctrl}a" + safe)
+    ctrl.SetFocus()
+    with front.kept(_window_of(ctrl)):      # Ctrl+A and the text would replace what stands in the window that happens to be in front
+        ctrl.SendKeys("{Ctrl}a" + safe)
     return "sendkeys"
+
+
+def _window_of(ctrl) -> int:
+    """The window around a control. 0: it has none that Windows knows."""
+    while ctrl:
+        handle = getattr(ctrl, "NativeWindowHandle", 0)
+        if handle:
+            return front.WINDOWS.around(handle)
+        ctrl = ctrl.GetParentControl()
+    return 0
 
 
 def _bounded_action(fn, what: str):
@@ -551,7 +563,11 @@ def _perform(act: str, ctrl, text: str, info: dict) -> dict:
             return {"success": True, "action": act, "control": info, **({"monitor": sent["monitor"]} if "monitor" in sent else {}),
                     "method": "mouse_click_fallback", "verified": False}
     if act == "set_value":
-        method, tmo = _bounded_action(lambda: _write_value(ctrl, text), "set_value")
+        sent = HANDS.sent
+        try:
+            method, tmo = _bounded_action(lambda: _write_value(ctrl, text), "set_value")
+        except front.Moved as e:
+            return {**e.answer("only a part of the text was typed into the field." if HANDS.sent > sent else "nothing was typed into the field."), "control": info}
         if tmo:
             return {**tmo, "control": info}
         try:

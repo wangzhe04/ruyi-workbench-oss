@@ -9,7 +9,7 @@
     "tokenBootstrap": "浏览器获取 UI token 的方式(47c S1):api-bootstrap = POST /api/bootstrap 握手,HTML 不再明文下发 token。",
     "liveProbes": "run-all.js SKIP 集中真 live probe 件数(需真实外部依赖;每条文件名须含 live 或在白名单)。"
   },
-  "generatedAt": "2026-12-26T16:28:28.639Z",
+  "generatedAt": "2026-12-27T03:32:41.960Z",
   "workbenchVersion": "3.3.0",
   "accVersion": "1.9.1",
   "nativeTools": 128,
@@ -17,7 +17,7 @@
   "e2eCount": 721,
   "e2eLiveSkipped": 7,
   "unitSuites": 766,
-  "accSmokes": 29,
+  "accSmokes": 30,
   "defaultPort": 8765,
   "tokenBootstrap": "api-bootstrap",
   "liveProbes": 7

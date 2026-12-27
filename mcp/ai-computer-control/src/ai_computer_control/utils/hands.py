@@ -241,6 +241,7 @@ class Hands:
         self._seen = None                       # Board.stops as we know it
         self._folder = self._born = None
         self._tolerated = False
+        self._aim = threading.local()           # .now: who is asked before each key of this thread, and what was held when that began
         self.stops = 0                          # grows with each stop, so that a tool can tell whether one came while it ran
         self.sent = 0
 
@@ -636,6 +637,7 @@ class Hands:
         if not up:
             self._not_the_stop_key(vk)
             self._wait_for_fingers()
+            self._look_where(vk)
         with self._lock:
             self.check()
             self.windows.key(vk, scan, flags)
@@ -671,6 +673,25 @@ class Hands:
             with self._lock:
                 self._release()
             raise ValueError(f"{KEYS[self._key][0]} is the key with which the person stops Ruyi; Ruyi does not press it")
+
+    @contextmanager
+    def aimed(self, look):
+        """While this lasts, this thread calls `look` right before each key that goes down. It raises when the key would arrive in another window
+        than the one it is meant for (front.py); what was pressed since then is released, and nothing more is sent."""
+        before, self._aim.now = getattr(self._aim, "now", None), (look, self.holds())
+        try:
+            yield
+        finally:
+            self._aim.now = before
+
+    def _look_where(self, vk):
+        look, held = getattr(self._aim, "now", None) or (None, None)
+        try:
+            if look:
+                look(vk)
+        except Exception:
+            self.let_up(held)
+            raise
 
     def _wait_for_fingers(self):
         """The person reaches for the stop key: Ctrl and Alt go down first. A letter sent now would arrive as Ctrl+letter and

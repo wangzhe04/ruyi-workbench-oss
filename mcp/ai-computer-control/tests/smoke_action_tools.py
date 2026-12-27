@@ -702,7 +702,7 @@ def test_type_text():
     saved = (keyboard.pyautogui.typewrite, keyboard.pyautogui.hotkey, keyboard.pyautogui.press,
              keyboard.pyperclip.copy, keyboard.pyperclip.paste, keyboard._clipboard_has_nontext, keyboard._plain_letters)
     clip = {"v": "OLD"}
-    keyboard.pyautogui.typewrite = lambda t, interval=0: calls.append(("type", t))
+    keyboard.pyautogui.typewrite = lambda t, interval=0, _pause=True: calls.append(("type", t))
     keyboard.pyautogui.hotkey = lambda *k: calls.append(("hotkey", k))
     keyboard.pyautogui.press = lambda k: calls.append(("press", k))
     keyboard.pyperclip.copy = lambda t: (clip.update(v=t), calls.append(("copy", t)))

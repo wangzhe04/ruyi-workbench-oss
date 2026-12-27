@@ -10,6 +10,7 @@ from ctypes import wintypes
 import pyautogui
 import pyperclip
 from ai_computer_control.server import mcp
+from ai_computer_control.utils import front
 from ai_computer_control.utils.hands import HANDS, KEY_UNICODE, KEYUP, Stopped, adopt_pyautogui
 
 adopt_pyautogui(pyautogui)
@@ -155,6 +156,10 @@ def _plain_letters(letters: int):
             yield how
             HANDS.sleep(_reading_time(letters, since))
             patience = 4
+        except front.Moved:      # the letters that did arrive are read before the switch back, too
+            HANDS.sleep(_reading_time(how.get("typed", 0), since))
+            patience = 4
+            raise
         finally:
             if not ((method.closed() or method.settled(patience, letters)) and method.give_back(opened, mode)):
                 how["later"] = True
@@ -162,18 +167,31 @@ def _plain_letters(letters: int):
                 _giving_back[method.window].start()
 
 
-def _type_characters(text: str, interval: float) -> None:
-    """Each character is sent as itself and not as a key, so no input method sees it. Enter and Tab stay keys."""
-    for char in text:
-        if char in "\r\n\t":
-            pyautogui.press(char)
+def _type_character(char: str, interval: float) -> None:
+    """The character is sent as itself and not as a key, so no input method sees it. Enter and Tab stay keys."""
+    if char in "\r\n\t":
+        pyautogui.press(char)
+    else:
+        units = char.encode("utf-16-le")
+        for at in range(0, len(units), 2):
+            unit = int.from_bytes(units[at:at + 2], "little")
+            HANDS.key(0, unit, KEY_UNICODE)
+            HANDS.key(0, unit, KEY_UNICODE | KEYUP)
+    pyautogui.sleep(interval)
+
+
+def _type_letters(text: str, interval: float, how: dict, sent: dict) -> None:
+    """One letter after the other. `sent` and `how` count them, also for what comes after one that is refused (front.Moved)."""
+    each = max(1, int(3 / max(interval, 0.01)))   # about three seconds of typing
+    for at, char in enumerate(text):
+        if at and at % each == 0:
+            HANDS.renew()
+        if how["plain"]:
+            pyautogui.typewrite(char, interval=interval, _pause=at == len(text) - 1)
         else:
-            units = char.encode("utf-16-le")
-            for at in range(0, len(units), 2):
-                unit = int.from_bytes(units[at:at + 2], "little")
-                HANDS.key(0, unit, KEY_UNICODE)
-                HANDS.key(0, unit, KEY_UNICODE | KEYUP)
-        pyautogui.sleep(interval)
+            _type_character(char, interval)
+        sent["characters"] = how["typed"] = at + 1
+        sent["dropped"] += how["plain"] and ord(char) > 127
 
 
 # type_text routing: key-by-key typing is 20ms/char (200 chars = 4s of loop-blocking typing), and every
@@ -263,6 +281,9 @@ def _type_via_clipboard(text: str, sleep=None, seq=None) -> dict:
         try:
             pyautogui.hotkey("ctrl", "v")
             sleep(_paste_wait_s(text))
+        except front.Moved:   # not sent
+            put_back(mine)
+            raise
         except Stopped:   # the person's clipboard comes back all the same; a paste that is on its way still gets its text
             if HANDS.sent - before >= 2:
                 time.sleep(min(0.5, _paste_wait_s(text)))
@@ -285,52 +306,80 @@ def type_text(text: str, interval: float = 0.02, use_clipboard: bool | None = No
             A single-line text ending in "\\n" (e.g. "搜索词\\n") is pasted without it and Enter is pressed.
 
     Returns:
-        dict with 'ok', 'length', and the 'method' used ('route' says why, 'restore' how the previous clipboard
-        text was put back). Forced key-by-key with non-ASCII text adds a 'warning' naming untypable characters.
+        dict with 'ok', 'length', 'window' (the one that got the text: check it), and the 'method' used ('route' says
+        why, 'restore' how the previous clipboard text was put back). When another program's window comes to the front
+        nothing more is sent: ok false, 'characters' that arrived, the 'rest', and 'in_front'. Look, then type the rest.
     """
     try:
         # b2-P2: 超长文本禁止逐键 typewrite(百万字符可阻塞数分钟)—— 强制走剪贴板路由
         if len(text) > 20000 and use_clipboard is False:
             return {"ok": False, "error": "text exceeds 20000 chars and use_clipboard=false would block for minutes; call with use_clipboard=true instead"}
         route_clipboard, reason = _route_clipboard(text, use_clipboard)
-        if route_clipboard:
-            # A long or non-ASCII single-line text ending in newline(s) meant "type it, then press Enter"; a
-            # pasted trailing newline would be dropped by a one-line field, so paste the body and press Enter.
-            body, enters = _split_trailing_enter(text, reason)
-            res = _type_via_clipboard(body)
-            for _ in range(enters):
-                pyautogui.press("enter")
-            out = {"ok": True, "length": len(text), "method": "clipboard", "route": reason,
-                   "restore": res["restore"]}
-            if enters:
-                out["trailing_enter"] = enters
-            if res["displaced"]:
-                out["clipboard_displaced_nontext"] = True
-                out["note"] = ("the clipboard held an image/files; it was replaced to paste this text and "
-                               "could not be restored — re-copy that content if you still need it.")
-            elif res["restore"] == "skipped_changed":
-                out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
-                               "clipboard text was NOT restored over it.")
-            return out
-        with _plain_letters(len(text)) as how:
-            each = max(1, int(3 / max(interval, 0.01)))   # about three seconds of typing
-            for at in range(0, len(text), each):
-                (pyautogui.typewrite if how["plain"] else _type_characters)(text[at:at + each], interval=interval)
-                HANDS.renew()
-        out = {"ok": True, "length": len(text), "method": "typewrite" if how["plain"] else "characters", "route": reason}
-        if how.get("later"):
-            out["input_method"] = "switched to plain letters; it is switched back as soon as the window, which is busy, answers"
-        n = sum(1 for c in text if ord(c) > 127) if how["plain"] else 0
-        if n:
-            out["warning"] = (f"{n} non-ASCII character(s) cannot be typed key-by-key and were dropped; "
-                              f"call again with use_clipboard=true to enter them.")
-        if "\n" in text:
-            out["note"] = ("multi-line text was typed key by key: each newline is a real Enter, so the "
-                           "editor may have auto-indented / auto-closed brackets. Use use_clipboard=true "
-                           "to paste verbatim.")
-        return out
+        sent = {"characters": 0, "dropped": 0}
+        try:
+            with front.kept() as place:
+                out = (_pasted if route_clipboard else _lettered)(text, interval, reason, sent)
+        except front.Moved as e:
+            return _broken_off(e, text, **sent)
+        if not out.get("trailing_enter") and (route_clipboard or not set(text) & set("\r\n")):
+            place.stay()
+        return place.tell(out)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
+
+
+def _dropped(count: int) -> dict:
+    return {"warning": f"{count} non-ASCII character(s) cannot be typed key-by-key and were dropped; "
+                       f"call again with use_clipboard=true to enter them."} if count else {}
+
+
+def _broken_off(moved, text: str, characters: int, dropped: int) -> dict:
+    """The answer when the keyboard went to another window: what arrived, and what is left to type."""
+    rest = text[characters:]
+    if characters and not rest.strip("\r\n"):
+        did = "Enter was not pressed. All of the text before it arrived."
+    elif characters:
+        did = f"Ruyi stopped typing: {characters} of {len(text)} characters arrived in 'window'."
+    else:
+        did = "nothing was typed."
+    return moved.answer(did, *(["Look at both windows before you go on (focus_window takes the handle), then type only the 'rest'."] if characters else []),
+                        characters=characters, of=len(text), rest=rest if len(rest) <= front.REST else rest[:front.REST - 1] + "…", **_dropped(dropped))
+
+
+def _pasted(text: str, interval: float, reason: str, sent: dict) -> dict:
+    # A long or non-ASCII single-line text ending in newline(s) meant "type it, then press Enter"; a
+    # pasted trailing newline would be dropped by a one-line field, so paste the body and press Enter.
+    body, enters = _split_trailing_enter(text, reason)
+    res = _type_via_clipboard(body)
+    sent["characters"] = len(body)
+    for _ in range(enters):
+        pyautogui.press("enter")
+        sent["characters"] += 1
+    out = {"ok": True, "length": len(text), "method": "clipboard", "route": reason,
+           "restore": res["restore"]}
+    if enters:
+        out["trailing_enter"] = enters
+    if res["displaced"]:
+        out["clipboard_displaced_nontext"] = True
+        out["note"] = ("the clipboard held an image/files; it was replaced to paste this text and "
+                       "could not be restored — re-copy that content if you still need it.")
+    elif res["restore"] == "skipped_changed":
+        out["note"] = ("the clipboard changed while pasting (another copy), so the previous "
+                       "clipboard text was NOT restored over it.")
+    return out
+
+
+def _lettered(text: str, interval: float, reason: str, sent: dict) -> dict:
+    with _plain_letters(len(text)) as how:
+        _type_letters(text, interval, how, sent)
+    out = {"ok": True, "length": len(text), "method": "typewrite" if how["plain"] else "characters", "route": reason, **_dropped(sent["dropped"])}
+    if how.get("later"):
+        out["input_method"] = "switched to plain letters; it is switched back as soon as the window, which is busy, answers"
+    if "\n" in text:
+        out["note"] = ("multi-line text was typed key by key: each newline is a real Enter, so the "
+                       "editor may have auto-indented / auto-closed brackets. Use use_clipboard=true "
+                       "to paste verbatim.")
+    return out
 
 
 def _validate_keys(parts: list[str]) -> list[str]:
@@ -343,6 +392,27 @@ def _validate_keys(parts: list[str]) -> list[str]:
     return [k for k in parts if k not in valid]
 
 
+# Single keys, alone or with Shift, and the few combinations with Ctrl that do not bring another window to the front.
+_STAYS = frozenset({"tab", "up", "down", "left", "right", "home", "end", "pageup", "pgup", "pagedown", "pgdn", "backspace", "delete", "del", "insert"})
+_CTRL_STAYS = frozenset({"a", "c", "v", "x", "z", "y", "left", "right", "home", "end"})
+
+
+def _pressed(parts: list[str], **said) -> dict:
+    """Presses them for the window that is in front now, and for no other. The answer names it."""
+    try:
+        with front.kept(once=True) as place:
+            if len(parts) > 1:
+                pyautogui.hotkey(*parts)
+            else:
+                pyautogui.press(parts[0])
+    except front.Moved as e:
+        return e.answer("the key was not pressed.", **said)
+    with_ctrl, key = "ctrl" in parts[:-1], parts[-1]
+    if set(parts[:-1]) <= {"shift", "ctrl"} and (key in _CTRL_STAYS if with_ctrl else key in _STAYS or len(key) == 1):
+        place.stay()
+    return place.tell({"ok": True, **said})
+
+
 @mcp.tool(audit=True)
 def press_key(key: str) -> dict:
     """Press a single key or key combination.
@@ -352,7 +422,7 @@ def press_key(key: str) -> dict:
              or combination with + (e.g. "ctrl+c", "alt+f4", "ctrl+shift+s").
 
     Returns:
-        dict with 'ok' and the key pressed. Unknown key names return an error instead of a silent no-op.
+        dict with 'ok', the key pressed and the 'window' that got it. Unknown key names return an error instead of a silent no-op.
     """
     try:
         parts = [k.strip().lower() for k in key.split("+")] if "+" in key else [key.strip().lower()]
@@ -360,11 +430,7 @@ def press_key(key: str) -> dict:
         if bad:
             return {"ok": False, "error": f"unknown key name(s): {bad}. Use names like enter, tab, esc, "
                                           f"space, f5, ctrl, alt, shift, win, delete, up/down/left/right."}
-        if len(parts) > 1:
-            pyautogui.hotkey(*parts)
-        else:
-            pyautogui.press(parts[0])
-        return {"ok": True, "key": key}
+        return _pressed(parts, key=key)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
@@ -377,7 +443,7 @@ def hotkey(keys: str | list[str]) -> dict:
         keys: Shortcut such as "ctrl+l" or a list such as ["ctrl", "shift", "s"].
 
     Returns:
-        dict with 'ok' and the keys pressed. Unknown key names return an error instead of a silent no-op.
+        dict with 'ok', the keys pressed and the 'window' that got them. Unknown key names return an error instead of a silent no-op.
     """
     try:
         if isinstance(keys, str):
@@ -392,8 +458,7 @@ def hotkey(keys: str | list[str]) -> dict:
         if bad:
             return {"ok": False, "error": f"unknown key name(s): {bad}. Use names like ctrl, alt, shift, "
                                           f"win, enter, tab, esc, f1-f12, a-z, 0-9."}
-        pyautogui.hotkey(*parts)
-        return {"ok": True, "keys": parts}
+        return _pressed(parts, keys=parts)
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
@@ -409,8 +474,12 @@ def key_down(key: str) -> dict:
         k = key.strip().lower()
         if _validate_keys([k]):
             return {"ok": False, "error": f"unknown key name: {key}"}
-        pyautogui.keyDown(k)
-        return {"ok": True, "key": key, "state": "down"}
+        try:
+            with front.kept(once=True) as place:
+                pyautogui.keyDown(k)
+        except front.Moved as e:
+            return e.answer("the key was not pressed.", key=key)
+        return place.tell({"ok": True, "key": key, "state": "down"})
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}
 
