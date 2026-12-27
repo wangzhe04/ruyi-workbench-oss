@@ -110764,7 +110764,7 @@ function runOverlayPs1(ps1Path, action, overlayRoot, target, extraArgs) {
   if (Array.isArray(extraArgs)) args.push(...extraArgs);
   return new Promise(resolve => {
     // 输出按行判 UTF-8 / GBK(00-boot decodeConsoleText):中文 Windows 上 PS1 的 JSON 里带中文路径 / 报错时是 GBK。
-    cp.execFile(programToStart('powershell.exe'), args, { encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
+    cp.execFile(programToStart('powershell.exe'), args, { windowsHide: true, encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
       const stdout = decodeConsoleText(stdoutBuf || (err && err.stdout) || Buffer.alloc(0));
       const stderr = decodeConsoleText(stderrBuf || Buffer.alloc(0));
       const so = String(stdout || '');

@@ -20,3 +20,9 @@ test('157: "delete" of a skill that another program holds: an error, and every f
     assert.equal((await remove()).removed, true); assert.equal(fs.existsSync(dir), false); assert.deepEqual(fs.readdirSync(app.paths.skills), []);
   } finally { holder.kill(); server.closeAllConnections(); server.close(); }
 });
+
+test('159: the program that applies an update runs without a window', async () => {
+  const real = cp.execFile; let options = null; cp.execFile = (file, args, given, done) => { options = given; done(null, Buffer.from('{"ok":true}'), Buffer.alloc(0)); };
+  try { assert.equal((await app.runOverlayPs1('x.ps1', 'Precheck')).ok, true); } finally { cp.execFile = real; }
+  assert.equal(options.windowsHide, true, 'closing an empty black window stopped the update half way');
+});
