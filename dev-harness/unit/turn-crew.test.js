@@ -15,6 +15,16 @@ const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', 
 const team = row => row.querySelector('.crew-card'), inside = host => host.querySelector('.subagent-body').children.filter(node => node.matches('.subagent-card')), status = card => card.querySelector('.sa-status').textContent, title = card => card.querySelector('summary').children[1].textContent;
 const click = node => node.querySelector('summary').click();
 
+test('a heartbeat and a final verdict on the same node count once', async () => {
+  const run = await two.begin(crew('start'));
+  await run.hear(crew('heartbeat', { completedNodes: 1, totalNodes: 2 }));
+  await run.hear(crew('node_end', { nodeId: 'a', status: 'succeeded' }));
+  assert.match(status(team(run.row)), /^1\/2/);
+  await run.hear(crew('node_end', { nodeId: 'b', status: 'succeeded' }));
+  assert.match(status(team(run.row)), /^2\/2/);
+  await run.end();
+});
+
 test('review pauses both the live team and its snapshot until resume', async () => {
   const start = crew('start', { nodeCount: 3 }), run = await two.begin(start), builder = two.app.createTurnSegmentBuilder();
   builder.consume(start);

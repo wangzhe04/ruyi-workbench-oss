@@ -59,6 +59,16 @@ test('sentences that were added and are not read yet stand there again; one that
   const g = await page(); g.shown = []; g.follow.look('A', true); await tick(); g.net.all[0].send(HEAD, LIVE); await tick(); assert.deepEqual(g.shown, []);
 });
 
+test('the follow list overlaps local receipts once per occurrence and matches live echoes by file', async () => {
+  const f = await page(), item = id => ({ text: 'same', files: [{ id, name: 'report.pdf' }] });
+  let go; f.hold = new Promise(resolve => { go = resolve; });
+  f.follow.look('A', true); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: [item('a')] }, LIVE, { type: 'steered', text: 'same', attachments: item('b').files }); await tick();
+  f.own = ['a', 'a', 'b', 'c'].map(id => ({ ...item(id), ts: Date.now() + 5 }));
+  go(); await tick();
+  assert.deepEqual(f.shown?.map(row => row.files[0].id), ['a', 'a', 'c']);
+});
+
 test('an opening that hangs, a thread that cannot be read: the snapshot comes back, and it is not tried again at once', async () => {
   for (const way of ['no answer', 'unreadable', 'no such route']) {
     const f = await page(); if (way === 'unreadable') f.stored = null; service.next = way === 'no answer' ? () => new Promise(() => {}) : way === 'no such route' ? () => Promise.resolve({ status: 503 }) : null;

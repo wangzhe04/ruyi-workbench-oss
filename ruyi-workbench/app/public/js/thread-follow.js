@@ -75,6 +75,25 @@ export function createFollower({ open, unseen, reader, refresh, taken = () => fa
 // What an engine says or does, and why it failed, comes after the words of the person have been stored.
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use|turn_failed)"/;
 const timeOf = line => Date.parse(line.slice(line.lastIndexOf('"ts":"') + 6, -2));
+const steerKey = ({ text, files, attachments }) => JSON.stringify([text, (files || attachments || []).map(file => [file.id || '', file.name || ''])]);
+
+// Only sends already started at the header can overlap its queue. Likewise an echo cannot confirm a later send.
+function waitingAfterRead(initial, own, through, heard) {
+  const waiting = initial.slice(), snapshot = initial.map(steerKey);
+  for (const said of own) {
+    const at = said.order > through ? -1 : snapshot.indexOf(steerKey(said));
+    if (at < 0) waiting.push(said);
+    else { snapshot.splice(at, 1); if (said.pending) said.pending.consumed = true; }
+  }
+  for (const echo of heard) {
+    const at = waiting.findIndex(said => (said.order || 0) <= echo.through && steerKey(said) === echo.key);
+    if (at >= 0) {
+      const [said] = waiting.splice(at, 1);
+      if (said.pending) said.pending.consumed = true;
+    }
+  }
+  return waiting.filter(said => !said.pending);
+}
 
 export function createThreadFollow({ state, activeTurns, draw, mount, render, sync, open, read, refresh, userRow, remember = () => {}, note = () => {}, place = () => () => {}, lines, later, documentRef = globalThis.document } = {}) {
   let away = '';   // left because nobody could see it
@@ -82,7 +101,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
   function take(got) { state.currentSession = got.session; remember(got.session.messages, got.messagesStamp); }
 
   function reader(id, current) {
-    let turn = null, showing = null, stored = false, dropped = 0, waiting = [], begunAt = 0; const heard = [];
+    let turn = null, showing = null, stored = false, dropped = 0, waiting = [], begunAt = 0, through = 0; const heard = [];
     const shown = () => current() && state.currentSession?.id === id;
     const its = () => Boolean(turn) && activeTurns.get(id) === turn;
     function takeDown() { if (its()) { activeTurns.delete(id); draw.disposeLive(turn.live); sync(); } }
@@ -97,9 +116,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) });
       const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);
-      // What this page has added since the first line is not in its list.
-      for (const said of draw.takeOwnSaid(begunAt)) if (!waiting.some(other => other.text === said.text)) waiting.push(said);
-      const left = waiting.filter(said => { const at = heard.indexOf(said.text); if (at >= 0) heard.splice(at, 1); return at < 0; });
+      const left = waitingAfterRead(waiting, draw.takeOwnSaid(begunAt, turn), through, heard);
       render(); mount(id); if (dropped && !turn.redraw) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }
@@ -111,6 +128,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
     return {
       head(first) {
         dropped = Number(first.dropped) || 0; waiting = Array.isArray(first.waiting) ? first.waiting : []; begunAt = Date.now();
+        through = draw.steerOrder?.() || 0;
         const engine = state.currentSession?.engineRoute?.engine;
         turn = { following: true, waiting: false, execution: first.execution, startedAt: Date.parse(first.startedAt) || Date.now(), initialTurnSeq: (Number(first.turnSeq) || 1) - 1, message: '', optimisticUserRow: null,
           eventLines: [], eventTimes: [], eventHead: 0, eventChars: 0, answeredQuestions: new Set(), queued: [], live: null, main: null, engine: engine && engine !== 'openai' ? 'claude' : 'openai', claudeInteractive: true };
@@ -119,7 +137,9 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       line(line, live) {
         draw.rememberTurnLine(turn, line);
         if (!live) { const at = timeOf(line); if (at && turn.eventTimes.length) turn.eventTimes[turn.eventTimes.length - 1] = at; }   // when it happened, not when it was read
-        if (live && !its() && line.startsWith('{"type":"steered"')) heard.push(JSON.parse(line).text);   // read by the engine before it could be drawn as waiting
+        if (live && !its() && line.startsWith('{"type":"steered"')) {
+          heard.push({ key: steerKey(JSON.parse(line)), through: draw.steerOrder?.() || 0 });
+        }
         if (!its() || !shown()) return;
         draw.handleStreamLine(line, turn.live, turn.main, id);
         if (!stored && AFTER_STORED_RE.test(line)) { stored = true; void adopt(); }

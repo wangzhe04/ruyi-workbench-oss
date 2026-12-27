@@ -2250,10 +2250,12 @@ async function agentRunActionCommand(input) {
     const wasPaused = live.paused === true;
     live.paused = true; live.run.pauseRequestedAt = nowIso();
     if (!wasPaused) {
-      bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
-      try { live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' }); } catch { /* stream gone */ }   // the card of the team in the conversation says so, too
+      bumpRunIntervention(live.run, 'pause');
+      live.onPaused = () => {
+        appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } });
+        live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' });
+      };
     }
-    appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } }); // 25.3
     await saveAgentRun(live.run);
     return { status: 200, body: { ok: true, state: 'pausing' } };
   }
@@ -2265,7 +2267,8 @@ async function agentRunActionCommand(input) {
       live.paused = false; live.lastActivityAt = Date.now(); const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
       if (wasPaused) {
         bumpRunIntervention(live.run, 'resume');
-        try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
+        delete live.onPaused;
+        if (waiters.length) try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
       }
       appendAgentRunEvent(live.run, { type: 'run_resume_requested', data: { mode: 'warm' } }); // 25.3
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)

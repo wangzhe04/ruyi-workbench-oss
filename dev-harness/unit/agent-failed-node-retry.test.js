@@ -196,16 +196,50 @@ test('failed or pending writes stay in the operation record but out of the envel
   assert.equal(node.continuation.steps[0].ok, false);
   assert.deepEqual(buildAgentRunEnvelope(run).nodes[0].artifacts, ['{"path":"done"}']);
 });
-test('the conversation hears it once when the person pauses the team and when it goes on', async () => {
-  const { agentRunActionCommand, activeAgentRuns } = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns']);
-  const { run } = fixture(), heard = [], live = { run, paused: false, resumeWaiters: [], onEvent: evt => heard.push([evt.type, evt.state, evt.id]) };
-  activeAgentRuns.set(run.id, live);
+test('workflow pause waits for the helper and heartbeat excludes output under repair', async t => {
+  const s = loadServerInternals(['agentRunActionCommand', 'activeAgentRuns', 'runAgentWorkflow', 'flushWorkbenchLogs'], { withEval: true });
+  const { config, session } = fixture(), events = [], runId = 'run_pause';
+  session.cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-pause-'));
+  const heartbeat = process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS;
+  process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS = '250';
+  t.after(() => { if (heartbeat == null) delete process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS; else process.env.WCW_AGENT_WORKFLOW_HEARTBEAT_MS = heartbeat; });
+  t.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(session.cwd, { recursive: true, force: true, maxRetries: 5 }); });
+  let finish, repair;
+  s.__eval('(work, fix) => { runSubAgent = work; repairNodeJsonViaProvider = fix; }')(
+    ({ agentKey }) => agentKey === 'a' ? new Promise(resolve => { finish = resolve; }) : { ok: true, result: 'done' },
+    () => new Promise(resolve => { repair = resolve; }));
+  const action = async action => (await s.agentRunActionCommand({ sessionId: session.id, runId, action })).body;
+  const live = () => s.activeAgentRuns.get(runId);
+  const until = async check => { for (let i = 0; i < 500; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 10)); } assert.fail(String(check)); };
+  const workflow = s.runAgentWorkflow({ parentSession: session, provider: config.providers[1], config, runIdOverride: runId, maxNodes: 2,
+    nodes: [{ id: 'a', task: 'check', isolation: 'none', outputSchema: { type: 'object' } }, { id: 'b', task: 'finish', isolation: 'none', dependsOn: ['a'] }],
+    onEvent: evt => { events.push(evt); if (evt.state === 'run_paused') throw new Error('stream closed'); } });
   try {
-    for (const action of ['pause', 'pause', 'resume', 'resume']) assert.equal((await agentRunActionCommand({ sessionId: run.sessionId, runId: run.id, action })).body.ok, true);
-    live.onEvent = () => { throw new Error('nobody listens any more'); };
-    assert.equal((await agentRunActionCommand({ sessionId: run.sessionId, runId: run.id, action: 'pause' })).body.ok, true);
-  } finally { activeAgentRuns.delete(run.id); }
-  assert.deepEqual(heard, [['agent_workflow', 'run_paused', run.id], ['agent_workflow', 'run_resumed', run.id]]);
+    await until(() => finish);
+    assert.equal((await action('pause')).state, 'pausing');
+    assert.equal((await action('resume')).ok, true);
+    assert.equal(events.some(evt => ['run_paused', 'run_resumed'].includes(evt.state)), false);
+    for (let i = 0; i < 2; i++) assert.equal((await action('pause')).state, 'pausing');
+    assert.equal(live().run.nodes[0].status, 'running');
+    const early = events.some(evt => evt.state === 'run_paused');
+    finish({ ok: true, result: 'invalid JSON' });
+    await until(() => repair);
+    const start = events.length;
+    await until(() => events.slice(start).some(evt => evt.state === 'heartbeat'));
+    const beat = events.slice(start).find(evt => evt.state === 'heartbeat');
+    repair('{}');
+    await until(() => live()?.resumeWaiters.length);
+    assert.equal(live().run.status, 'paused');
+    for (let i = 0; i < 2; i++) assert.equal((await action('resume')).ok, true);
+    assert.equal((await workflow).ok, true);
+    assert.deepEqual([early, beat.completedNodes], [false, 0]);
+    assert.deepEqual(events.filter(evt => evt.state === 'node_end').map(evt => evt.completedNodes), [1, 2]);
+    assert.deepEqual(events.filter(evt => evt.type === 'agent_workflow' && evt.id === runId && ['run_paused', 'run_resumed', 'node_end'].includes(evt.state)).map(evt => evt.state),
+      ['node_end', 'run_paused', 'run_resumed', 'node_end']);
+  } finally {
+    if (live()) await action('stop');
+    finish?.({ ok: false }); repair?.('{}'); await workflow;
+  }
 });
 test('what an earlier attempt wrote stays in the result, behind what this one wrote', () => {
   const { deriveNodeOutputs } = loadServerInternals(['deriveNodeOutputs']);

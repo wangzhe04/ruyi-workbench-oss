@@ -77295,6 +77295,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const waitForResume = () => new Promise(resolve => {
     if (!runtime.paused || runtime.stopRequested || runAborted()) { resolve(); return; }
     runtime.resumeWaiters.push(resolve);
+    try { runtime.onPaused?.(); } catch { /* stream gone */ }
   });
   if (localCtrl && localCtrl.signal && typeof localCtrl.signal.addEventListener === 'function') {
     localCtrl.signal.addEventListener('abort', () => { for (const wake of runtime.resumeWaiters.splice(0)) { try { wake(); } catch { /* ignore */ } } }, { once: true });
@@ -77326,6 +77327,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   onEvent({ type: 'agent_workflow', state: 'start', id: runId, nodeCount: nodes.length, concurrency: run.concurrency });
   let startedCount = 0;
   const terminal = workflowNodeIsTerminal;
+  // A result under repair can already say succeeded. Only the final verdict sets completedAt.
+  const progress = () => ({ completedNodes: nodes.filter(n => n.completedAt && terminal(n)).length, totalNodes: nodes.length });
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
     const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
@@ -77421,13 +77424,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (now - lastWorkflowHeartbeatAt >= heartbeatMs) {
       lastWorkflowHeartbeatAt = now;
       const active = nodes.filter(n => n && ['running', 'waiting_resource'].includes(n.status));
-      const finished = nodes.filter(terminal).length;
       try {
         onEvent({
-          type: 'agent_workflow', state: 'heartbeat', id: runId,
+          type: 'agent_workflow', state: 'heartbeat', id: runId, ...progress(),
           elapsedMs: now - Date.parse(run.createdAt || now),
           activeNodes: active.map(n => ({ id: n.id, status: n.status, elapsedMs: n.modelStartedAt ? Math.max(0, now - Date.parse(n.modelStartedAt)) : 0 })),
-          completedNodes: finished, totalNodes: nodes.length,
         });
       } catch { /* a disconnected observer must never crash the workflow */ }
     }
@@ -77706,7 +77707,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           const settle = (status, err, detail, errClass) => {
             node.status = status; node.completedAt = nowIso();
             if (status === 'failed') { node.error = err; node.errorClass = errClass || 'wait_failed'; } else { node.result = detail || ('等待条件已满足: ' + (w.mode || '')); delete node.errorClass; deriveNodeOutputs(node); }
-            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode });
+            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode, ...progress() });
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
             if (terminal(node)) dropNodeMail(node.id);
           };
@@ -77787,13 +77788,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'blocked'; node.error = `被失败的前序节点阻塞: ${blockers.join(', ')}`; node.errorClass = 'blocked'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: blocked 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers, ...progress() });
     }
     for (const { id } of step.toSkip) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'skipped'; node.skipReason = '条件不满足'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: skipped 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition, ...progress() });
     }
     // 第28e波:武装就绪的 wait_for 节点 —— queued→waiting,记 waitStartedAt。【零副作用】:不 attempts+1、不进 runNode、不占 inFlight。
     for (const id of (step.toArm || [])) {
@@ -78139,7 +78140,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
-          onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
+          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
         }
         // accept: no-op(保持 succeeded + degraded/warning 元数据;下游注入已标注「· 降级」诚实可见)。
       }
@@ -78177,7 +78178,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, ...progress(), confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。
@@ -112996,10 +112997,12 @@ async function agentRunActionCommand(input) {
     const wasPaused = live.paused === true;
     live.paused = true; live.run.pauseRequestedAt = nowIso();
     if (!wasPaused) {
-      bumpRunIntervention(live.run, 'pause'); // 29c(状态迁移才计)
-      try { live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' }); } catch { /* stream gone */ }   // the card of the team in the conversation says so, too
+      bumpRunIntervention(live.run, 'pause');
+      live.onPaused = () => {
+        appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } });
+        live.onEvent?.({ type: 'agent_workflow', state: 'run_paused', id: runId, reason: 'user' });
+      };
     }
-    appendAgentRunEvent(live.run, { type: 'run_paused', data: { reason: 'user' } }); // 25.3
     await saveAgentRun(live.run);
     return { status: 200, body: { ok: true, state: 'pausing' } };
   }
@@ -113011,7 +113014,8 @@ async function agentRunActionCommand(input) {
       live.paused = false; live.lastActivityAt = Date.now(); const waiters = live.resumeWaiters.splice(0); for (const wake of waiters) wake();
       if (wasPaused) {
         bumpRunIntervention(live.run, 'resume');
-        try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
+        delete live.onPaused;
+        if (waiters.length) try { live.onEvent?.({ type: 'agent_workflow', state: 'run_resumed', id: runId }); } catch { /* stream gone */ }
       }
       appendAgentRunEvent(live.run, { type: 'run_resume_requested', data: { mode: 'warm' } }); // 25.3
       saveAgentRun(live.run).catch(() => {}); // 对抗轮修: 追写快照,让 eventSeq 尽快落盘(缩小崩溃重号窗口)

@@ -436,6 +436,78 @@ test('an addition that still waits is there again after a look at another thread
 
 const steerCounts = fx => [fx.steers().length, fx.runtime.activeTurns.get('A').queued.length, fx.runtime.steerPendingList.length, fx.runtime.steeredSeen.length];
 
+async function openingThread(waiting = [], history = []) {
+  const { createThreadFollow } = await import('../../ruyi-workbench/app/public/js/thread-follow.js');
+  const fx = page(), read = deferred(), { state, runtime, box } = fx;
+  let push;
+  const body = new ReadableStream({ start(controller) { push = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + '\n')); } });
+  const follow = createThreadFollow({ state, activeTurns: runtime.activeTurns, draw: runtime.followed,
+    open: async () => ({ status: 200, body }), read: () => read.promise, later() {}, render: () => box.replaceChildren(),
+    mount: runtime.mountActiveTurn, sync: () => { state.streaming = runtime.activeTurns.has('A'); } });
+  follow.look('A', true);
+  [{ type: 'follow', turnSeq: 1, waiting }, ...history, { type: 'follow_live' }].forEach(push);
+  await tick();
+  return Object.assign(fx, { echo: async event => { push(event); await tick(); },
+    mount: async () => { read.resolve({ session: { id: 'A', turnSeq: 1, messages: [] } }); await tick(); } });
+}
+
+for (const when of ['before', 'after']) test(`a live echo ${when} follower mount beats the receipt of a send begun during the read`, async () => {
+  const fx = await openingThread(), sent = fx.send('repeat'); await tick();
+  if (when === 'after') await fx.mount();
+  await fx.echo({ type: 'steered', text: 'repeat' });
+  if (when === 'before') await fx.mount();
+  same(fx.steers(), ['repeat']);
+  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent;
+  same(steerCounts(fx), [1, 0, 0, 0]);
+});
+
+test('a replayed echo leaves a new equal send waiting after the follower mounts', async () => {
+  const echo = { type: 'steered', text: 'repeat' }, fx = await openingThread([], [echo]);
+  const sent = fx.send(echo.text); await tick(); await fx.mount();
+  fx.response.resolve({ channel: 'steer', queued: 1 }); await sent;
+  same(steerCounts(fx), [2, 1, 1, 1]);
+  await fx.echo(echo); same(steerCounts(fx), [2, 0, 0, 0]);
+});
+
+test('two equal receipts during the transcript read keep both rows and withdrawal buttons', async () => {
+  const fx = await openingThread();
+  await fx.add('repeat'); fx.ahead += 2000; await fx.add('repeat');
+  same(fx.steers(), ['repeat', 'repeat']);
+  await fx.mount();
+  same([fx.steers(), fx.runtime.steerPendingList.length], [['repeat', 'repeat'], 2]);
+});
+
+test('a new send after the follow header is distinct from an equal message already queued', async () => {
+  const fx = await openingThread([{ text: 'repeat', files: [] }]);
+  await fx.add('repeat'); await fx.mount();
+  same(steerCounts(fx), [2, 2, 2, 2]);
+  await fx.echo({ type: 'steered', text: 'repeat' });
+  same(steerCounts(fx), [2, 1, 1, 1]);
+});
+
+test('simultaneous withdrawals reserve separate equal messages even when replies arrive in reverse', async () => {
+  const fx = page(); await fx.begin('report');
+  await fx.add('repeat'); fx.ahead += 2000; await fx.add('repeat');
+  const response = fx.response, first = fx.win.cancelSteer('repeat');
+  fx.response = deferred();
+  const second = fx.win.cancelSteer('repeat');
+  fx.response.resolve({ ok: true }); await second;
+  response.resolve({ ok: true }); await first;
+  same(steerCounts(fx), [0, 0, 0, 0]);
+  fx.away(); fx.back(); same(fx.steers(), []);
+});
+
+test('clear all reserves its snapshot and releases failed withdrawals for retry', async () => {
+  const fx = page(); await fx.begin('report');
+  await fx.add('first'); await fx.add('second');
+  const clear = fx.win.cancelSteer('', true), single = fx.win.cancelSteer('second');
+  fx.response.resolve({ ok: false }); await Promise.all([clear, single]);
+  same(fx.calls.filter(call => call.url === '/api/steer').map(call => call.body.text), ['first', 'second']);
+  fx.response = deferred();
+  const retry = fx.win.cancelSteer('second'); fx.response.resolve({ ok: true }); await retry;
+  same(fx.steers(), ['first']);
+});
+
 test('an interjection consumed before its receipt has no queued copy on return', async () => {
   const fx = page(); await fx.begin('report');
   const sent = fx.send('preserve original'); await tick();
