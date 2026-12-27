@@ -86,12 +86,14 @@ export function ownName(row, locale = activeLocale) {
   return (/^en/i.test(String(locale || '')) && text(row?.nameEn)) || text(row?.name);
 }
 
-// Sentences that name a place which another look has moved: { key: the key that is right there }. js/look.js sets it, null takes it back.
-let wording = null;
-export function setWording(map) { wording = map; }
+// Sentences that say something else here: { key: the key that is right }. One map for each reason, null takes it back: js/look.js (a place that the
+// other look has moved), js/claude-code-use.js (the same sentence without a program that this person does not use).
+const wordings = { look: null, claude: null };   // one after the other: first the sentence of the other look, then the same one without the program
+const worded = key => Object.values(wordings).reduce((now, map) => map?.[now] || now, key);
+export function setWording(map, reason = 'look') { wordings[reason] = map; }
 
 export function t(key, params = {}) {
-  const value = translate(catalogs, activeLocale, wording?.[key] || key, params);
+  const value = translate(catalogs, activeLocale, worded(key), params);
   if (value !== undefined) return value;
   if (!missingKeys.has(key)) {
     missingKeys.add(key);
@@ -109,7 +111,7 @@ export function tCount(key, count, params = {}) {
 }
 
 function translatedValue(key) {
-  return translate(catalogs, activeLocale, wording?.[key] || key);
+  return translate(catalogs, activeLocale, worded(key));
 }
 
 // 「这个键有没有译文」。t() 对缺键回的是可见的 `[key]`（真字符串），所以 `t(k) || fallback` 这种写法永远

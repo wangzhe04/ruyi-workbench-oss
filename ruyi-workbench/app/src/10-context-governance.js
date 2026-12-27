@@ -4946,12 +4946,11 @@ async function runSessionTurn(input) {
     // 收尾无条件关作用域:含 try 之前的 4xx 闸门抛出(找不到会话 / 忙 / 交付已变 …),不让它起跑的后台活继续跳过等待。
     return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...args); } finally { endProvisionalCliPaths(); } });
   }
-  // 沿用 body 这个名字:搬家前它是 HTTP 请求体,搬家后是「回合入参」,字段名与含义一一对应。保留名字
-  // 让搬过来的每一行逐字节不变(agent-team-mode.e2e.js:187 的源码静态锁正锁着 `body.agentTeam` 字面量)。
-  const body = input || {};
+  // Read both settings and thread after startup has resolved automatic routes (13cc).
+  await MigrationHooks.claudeCodeSought?.();
+  const body = input || {}, source = String(body.source || 'http') || 'http';
   const onEvent = typeof body.onEvent === 'function' ? body.onEvent : () => {};
   const onFlush = typeof body.onFlush === 'function' ? body.onFlush : () => {};
-  const source = String(body.source || 'http') || 'http';
   const storedConfig = await readConfig();
   // 第78波：交办确认卡可为【这一单当前执行链】收紧/调整安全档，但绝不回写全局配置。
   // 值域复用唯一 PERMISSION_MODES；非法/缺失值静默回落持久配置。该局部副本同时传给首回合、
@@ -5303,7 +5302,7 @@ async function runSessionTurn(input) {
     if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
-    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`); }
+    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`这条线程用的服务商不可用：${pinnedRoute.providerId}`); }
     if (!provider) await claimCliFolder(body.cwd || session.cwd, config, settleEntry);
     settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。

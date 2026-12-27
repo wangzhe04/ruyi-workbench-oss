@@ -517,8 +517,8 @@ test('the line about a busy folder and the earlier consent take no click while a
   // Something is heard of the turn, and with the next picture the line about it stands above the input box.
   const ensure = async () => { followed.handleStreamLine('{"type":"steps"}', null, null, 'A'); await tick(5); return $('turnActivityBar'); };
   const opening = createThreadOpening({ state, repaint: () => {}, documentRef: { dispatchEvent() {}, querySelector: which => document.querySelector(which) }, patience: 60000 });
-  const bar = await ensure(), held = () => [bar, $('threadConsent'), $('memoryFolderLine'), $('memoryFolderPanel')].map(node => node.inert === true);   // whose notes a folder uses belongs to the old thread as well
-  opening.begin('B', 1); assert.deepEqual(held(), [true, true, true, true]); opening.end(1); assert.deepEqual(held(), [false, false, false, false]);
+  const bar = await ensure(), held = () => [bar, $('threadConsent'), $('memoryFolderLine'), $('memoryFolderPanel'), $('memoryOtherList')].map(node => node.inert === true);   // whose notes a folder uses belongs to the old thread as well
+  opening.begin('B', 1); assert.deepEqual(held(), [true, true, true, true, true]); opening.end(1); assert.deepEqual(held(), [false, false, false, false, false]);
   // The line is made by the first turn there is something to say about: that can be while another thread is read.
   bar.remove(); opening.begin('B', 2); assert.equal((await ensure()).inert, true); opening.drop();
 });
