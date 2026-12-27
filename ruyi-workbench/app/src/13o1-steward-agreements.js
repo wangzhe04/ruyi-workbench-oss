@@ -258,27 +258,28 @@ async function stewardHoldsTask({ sessionId, task, occurrenceKey, mode }) {
 // With every look of the inbox (13i), and at once when a hold is ended. A day that has come is told once: `toldAt` is written when the turn that heard
 // of it went well (13m stewardNoteHandled), so a model that is down, or a start in between, loses nothing. The same for a hold that he ended: nobody
 // needs to be told, but the thread may have stopped unfinished in the meantime.
-const stewardAgreementsAsked = new Map();                  // which entry is on its way, and since which run of the inbox
+const stewardAgreementsAsked = new Map();                  // which entry is on its way: for which day, and since which run of the inbox
 async function stewardAgreementsDue() {
-  const now = Date.now(), all = await stewardAgreementsRead(), entries = all.filter(entry => entry.state === 'on'), isNew = entry => !entry.toldAt && stewardAgreementsAsked.get(entry.id) !== stewardRuntime.generation;
+  const asked = entry => stewardRuntime.generation + '#' + entry.until;   // with another day it is another question
+  const now = Date.now(), all = await stewardAgreementsRead(), entries = all.filter(entry => entry.state === 'on'), isNew = entry => !entry.toldAt && stewardAgreementsAsked.get(entry.id) !== asked(entry);
   const early = entries.filter(entry => entry.toldAt && !stewardAgreementOver(entry, now)).map(entry => entry.id);   // the clock was ahead
   if (early.length) { for (const id of early) stewardAgreementsAsked.delete(id); await stewardAgreementsChange(all => { for (const entry of all) if (early.includes(entry.id)) delete entry.toldAt; return {}; }); }
   const due = entries.filter(entry => entry.kind !== 'wish' && stewardAgreementOver(entry, now) && isNew(entry)), ended = all.filter(entry => entry.kind === 'hold' && entry.state !== 'on' && isNew(entry));
   if (!due.length && !ended.length) return;
-  for (const entry of [...due, ...ended]) stewardAgreementsAsked.set(entry.id, stewardRuntime.generation);
+  for (const entry of [...due, ...ended]) stewardAgreementsAsked.set(entry.id, asked(entry));
   const again = (await Promise.all(due.filter(entry => entry.kind === 'hold').map(entry => stewardLookAgain(entry.sessionId).catch(() => null)))).filter(Boolean), nothing = [];
   for (const entry of ended) {
-    try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: { ...event.payload, agreementId: entry.id } }); else nothing.push({ payload: { agreementId: entry.id } }); }
+    try { const event = await stewardLookAgain(entry.sessionId); if (event) again.push({ ...event, payload: { ...event.payload, agreementId: entry.id, agreementUntil: entry.until } }); else nothing.push({ payload: { agreementId: entry.id, agreementUntil: entry.until } }); }
     catch { stewardAgreementsAsked.delete(entry.id); }      // could not be read, or the steward is just being switched off: with the next look
   }
   if (nothing.length) await stewardAgreementsTold(nothing).catch(() => {});   // could not be written: looked at once more after the next start, and what is due is told now all the same
   stewardOnInboxBatch([...due.map(entry => ({ inboxSeq: 0, kind: 'reminder', sessionId: entry.sessionId, missionId: entry.sessionId, runId: '', seq: entry.id, at: nowIso(), count: 1,
-    payload: { source: 'agreements', notice: 'agreement_over', agreementId: entry.id, summary: { hold: '「先别动」到时间了，可以接着管这条线程了', promise: '答应用户的事到时间了', open: '没完的事到时间了' }[entry.kind] + `：「${sessionTextPrefix(entry.text, 120)}」（清单里的 ${entry.id}）` } })), ...again]);
+    payload: { source: 'agreements', notice: 'agreement_over', agreementId: entry.id, agreementUntil: entry.until, summary: { hold: '「先别动」到时间了，可以接着管这条线程了', promise: '答应用户的事到时间了', open: '没完的事到时间了' }[entry.kind] + `：「${sessionTextPrefix(entry.text, 120)}」（清单里的 ${entry.id}）` } })), ...again]);
 }
 function stewardHoldEnded() { if (stewardRuntime.running) void StewardHooks.agreementsDue(); }   // at once; when it is not running now, with the first look after it starts
 async function stewardAgreementsTold(events) {
-  const ids = events.map(event => event?.payload?.agreementId || '').filter(Boolean);
-  if (ids.length) await stewardAgreementsChange(entries => { for (const entry of entries) if (ids.includes(entry.id)) entry.toldAt = nowIso(); return {}; });
+  const told = new Map(events.filter(event => event?.payload?.agreementId).map(({ payload }) => [payload.agreementId, payload.agreementUntil]));
+  if (told.size) await stewardAgreementsChange(entries => { for (const entry of entries) if (told.has(entry.id) && told.get(entry.id) === entry.until) entry.toldAt = nowIso(); return {}; });   // moved meanwhile: its new day is told, too
 }
 
 // ── the tool ──

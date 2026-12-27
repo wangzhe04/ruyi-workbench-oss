@@ -141,6 +141,16 @@ test('[6] promises and open things are the steward\'s: written, moved to another
   assert.equal((await add(ctx, { kind: 'promise', text: '登录用的密码: hunter2-abcdef' })).error, 'sensitive_rejected');
 });
 
+test('[6b] a promise whose day has come and that the steward moves to a later day wakes it on that day, too: moved after the notice was dealt with, or in the same turn', async () => {
+  const TEXT = '看看三份材料齐了没有', wakes = () => app.stewardRunnerRuntime.queue.splice(0).filter(row => row.payload.source === 'agreements'), due = async () => { await app.StewardHooks.agreementsDue(); await app.StewardHooks.agreementsDue(); return wakes(); };
+  const nine = [1, 2, 3].map(day => at(day, 9)), days = nine.map(day => day.getTime() + 60000), move = async (ctx, day) => assert.equal((await add(ctx, { kind: 'promise', text: TEXT, until: wall(nine[day - 1]) })).ok, true);
+  await move(await says('好的'), 1); mock.timers.enable({ apis: ['Date'], now: days[0] }); const first = await due(); assert.equal(first.length, 1);
+  await app.StewardHooks.agreementsTold(first); await move(await inboxTurn(), 2);           // it is still open: later
+  mock.timers.setTime(days[1]); const second = await due(); assert.equal(second.length, 1, 'the second day is told without a new start of the program');
+  await move(await inboxTurn(), 3); mock.timers.setTime(days[2]); await app.StewardHooks.agreementsTold(second);   // the turn that moved it ends after that, and no look came in between
+  const third = await due(); assert.equal(third.length, 1); await app.StewardHooks.agreementsTold(third); assert.deepEqual(await due(), [], 'and each day once');
+});
+
 test('[7] the room is limited when something is written, so nothing is left out later; the half of the person and the half of the steward do not push each other out', async () => {
   const text = Array.from({ length: 30 }, (_, i) => `第${i}条要求：报表${i}要单独存一份`), ctx = await says(text.join('。\n'));
   const results = []; assert.equal((await add(ctx, { kind: 'wish', quote: text[0] })).error, 'sentence_too_long', 'a long message: the steward quotes the parts'); for (const quote of text) results.push(await add(ctx, { kind: 'wish', quote }));
