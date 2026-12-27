@@ -183,7 +183,8 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 35eb63e4… 与 bbd2347c…）：css/base.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 fc936bb4… 与 4e27c191…）：css/base.css  = MERGE_HEAD；css/components/tool-pane.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 4cf17ef… 与 516e4f73…）：css/views/workspace.css = HEAD；css/base.css、css/components/tool-pane.css、css/views/hyperlink.css = MERGE_HEAD。两边改的不是同一层，合到一起后统一重钉一次。
-const LEGACY_STYLES_SHA256 = '516e4f732bef0be718e9f89f6a3c35661d19c379e3d93cf2ae111f72e6f6e408';
+// 上一条合并写了重钉说明但常量仍是前值 516e4f73…：各层即合并结果，无新 CSS 改动，按当前工作区载荷重算重钉为 4f7a36b7…。
+const LEGACY_STYLES_SHA256 = '4f7a36b79d6485b413d984836811fa438098f8d3509288bf895b1eb70365a937';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
@@ -208,8 +209,6 @@ function readLayerPayload() {
     .map(group => (Array.isArray(group) ? group : [group]).map(payloadFor).join(''))
     .join('\n');
 }
-
-try { const pin = require('crypto').createHash('sha256').update(readLayerPayload()).digest('hex'); fs.writeSync(2, 'CSS_PIN_NOW=' + pin + '\n'); fs.writeFileSync(path.join(__dirname, '..', '.astra', 'css-pin-now.txt'), pin + '\n'); } catch {}
 
 module.exports = {
   CHAT_CSS_ROUTES,
