@@ -246,7 +246,7 @@ const PROMPT_ZH = {
     unavailable: (title, why) => `Playbook「${title}」现在跑不了:${why}`, explain: '把这个原因如实告诉用户;不要照这条 Playbook 的步骤做',
     missing: (count, labels) => `这个 Playbook 还缺 ${count} 个参数:${labels.join('、').slice(0, 300)}`,
     ask: '去问用户要这几项的值,拿到后带上 params 再调用 playbook_read;不要自己编',
-    reason: { network: '需要联网(当前离线)', desktopMcp: '需要桌面控制(未检测到 ai-computer-control)', vision: '需要视觉模型(当前引擎未开启视觉)' },
+    reason: { network: '需要联网(当前离线)', desktopMcp: '需要桌面控制(未检测到 Ruyi Computer Control)', vision: '需要视觉模型(当前引擎未开启视觉)' },
     fallback: '所需能力没就绪',
   },
   playbookIndex: {
@@ -632,7 +632,7 @@ const PROMPT_EN = {
     unavailable: (title, why) => `Cannot run “${title}”. ${why}`, explain: 'Explain the reason to the user and skip the steps.',
     missing: (count, labels) => `Missing ${count} required input${count === 1 ? '' : 's'} (${labels.join(', ').slice(0, 300)}).`,
     ask: 'Ask the user for the missing values, then call playbook_read again with params. Do not invent values.',
-    reason: { network: 'This playbook needs a network connection. You are offline.', desktopMcp: 'Desktop control requires ai-computer-control, which was not detected.', vision: 'This playbook needs vision, which is off for the current engine.' },
+    reason: { network: 'This playbook needs a network connection. You are offline.', desktopMcp: 'Desktop control requires Ruyi Computer Control, which was not detected.', vision: 'This playbook needs vision, which is off for the current engine.' },
     fallback: 'A required capability is unavailable.',
   },
   playbookIndex: {
