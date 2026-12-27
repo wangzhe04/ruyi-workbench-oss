@@ -13,8 +13,32 @@ const label=v=>version(v)+(chosen(v)?' · '+words('chosen'):'');
 const change=v=>plain(v.work?.change) || plain(v.work?.said,160);
 const pageSize=24;
 
+async function drawPictures(pics,s,group,{panel,shell,end,id},cached) {
+  const {sessionId,query,current}=shell, alive=()=>!s.aborted && current();
+  const targets=new Map(), thumbnails=new Map();
+  for (const [node,row] of pics) {
+    if (!targets.has(row)) targets.set(row,[]);
+    targets.get(row).push(node);
+    if (node.closest('.hl-version')) thumbnails.set(row,node);
+  }
+  const all=[...targets.keys()];
+  for (let i=0;i<all.length && alive();i+=24) {
+    await fillPictures(all.slice(i,i+24),{thumbOf:row=>targets.get(row),panel,sessionId,query,signal:s,current,end});
+  }
+  if (id!=='motion' || shell.away() || !group || group.versions.length<2 || !alive()) return;
+  try {
+    const {versionPictures}=await import('./hyperlink-look.js');
+    await versionPictures(group.versions.map(v=>cached.get(v)),sessionId,s,(row,url)=>{
+      const thumb=thumbnails.get(row);
+      if (!thumb || !url || !alive()) return;
+      thumb.replaceChildren(Object.assign(el('img'),{alt:'',src:url}));
+      thumb.classList.add('hl-drawn');
+    });
+  } catch { /* Keep the ordinary covers. */ }
+}
+
 export async function mountCollection(section,ctx) {
-  const {series,panel,shell,signal,end,above,making,data,id,list,wish,filtered,onlyRun,search,activate}=ctx;
+  const {series,panel,shell,signal,above,making,data,id,list,wish,filtered,onlyRun,search,activate}=ctx;
   const {query,current,sessionId,memory}=shell, motion=id==='motion', profile=motion?{}:{profile:id};
   const {works,byRef}=collectSeries(series), groups=works.filter(g=>g.profile===id);
   const cached=new Map(), matches=new Map();
@@ -39,7 +63,7 @@ export async function mountCollection(section,ctx) {
   const waiting=new Set();
   let progress={making:rows(data.making,16),ready:[]};
   making?.addEventListener('hl-progress',event=>{ progress=event.detail; },{signal});
-  let active=byRef.get(ctx.active), unfolded=null, page=0, range=ctx.range;
+  let active=byRef.get(ctx.active), unfolded=null, page=0, range=ctx.range, changed=false;
   const alive=s=>!s.aborted && current();
   const allowed=()=>shell.renaming().renames;
   const focus=node=>node?.focus({preventScroll:true});
@@ -48,16 +72,17 @@ export async function mountCollection(section,ctx) {
     const child=shell.newDetail();
     above.hidden=detail;
     host.replaceChildren();
+    section.scrollTop=0;
     host.scrollTop=0;
     host.classList.toggle('hl-open-work',detail);
     return child;
   }
-  const title=v=>v.group.name || (cached.has(v)?opName(cached.get(v)):text('task'));
+  const title=v=>v.group.name || plain(cached.get(v)?.name,40) || (cached.has(v)?opName(cached.get(v)):text('task'));
   const number=v=>words('number',{n:v.group.number});
   const caption=v=>number(v)+' '+title(v);
   const rowOf=v=>{
     const row=cached.get(v);
-    return {...row,work:{...row.work,name:title(v),n:1,edition:words('file',{n:v.version})}};
+    return {...row,work:{...row.work,name:v.group.name,n:1,edition:words('file',{n:v.version})}};
   };
   async function load(items,s) {
     const missing=[...new Set(items)].filter(v=>!cached.has(v));
@@ -75,28 +100,6 @@ export async function mountCollection(section,ctx) {
     pics.set(thumb,cached.get(v));
     return thumb;
   }
-  async function draw(pics,s,group) {
-    const targets=new Map(), thumbnails=new Map();
-    for (const [node,row] of pics) {
-      if (!targets.has(row)) targets.set(row,[]);
-      targets.get(row).push(node);
-      if (node.closest('.hl-version')) thumbnails.set(row,node);
-    }
-    const all=[...targets.keys()];
-    for (let i=0;i<all.length && alive(s);i+=24) {
-      await fillPictures(all.slice(i,i+24),{thumbOf:row=>targets.get(row),panel,sessionId,query,signal:s,current,end});
-    }
-    if (!motion || shell.away() || !group || group.versions.length<2 || !alive(s)) return;
-    try {
-      const {versionPictures}=await import('./hyperlink-look.js');
-      await versionPictures(group.versions.map(v=>cached.get(v)),sessionId,s,(row,url)=>{
-        const thumb=thumbnails.get(row);
-        if (!thumb || !url || !alive(s)) return;
-        thumb.replaceChildren(Object.assign(el('img'),{alt:'',src:url}));
-        thumb.classList.add('hl-drawn');
-      });
-    } catch { /* Keep the ordinary covers. */ }
-  }
   function little(v,pics,action,cls='hl-version') {
     const b=button('',action,cls), lines=el('span','hl-story-lines');
     b.dataset.version=String(v.version);
@@ -113,12 +116,15 @@ export async function mountCollection(section,ctx) {
     const s=reset(false), pics=new Map();
     active=null;
     activate('');
+    if (changed) return shell.refresh();
     const chosenOnly=!!memory.chosenOnly, bar=el('div','hl-tools hl-wall-tools');
     const toggle=control('only',()=>{ memory.chosenOnly=!chosenOnly; page=0; wall(null,true); });
     toggle.setAttribute('aria-pressed',String(chosenOnly));
     bar.append(toggle);
     host.append(bar);
-    const shown=groups.filter(g=>(!chosenOnly || g.chosen) && (!onlyRun || matches.has(g)));
+    const restrict=onlyRun || filtered && Object.keys(wish).some(k=>!['offset','limit','query','profile'].includes(k));
+    const shown=groups.filter(g=>(!chosenOnly || g.chosen) && (!restrict || matches.has(g)));
+    if (!shown.includes(unfolded)) unfolded=null;
     ctx.resultCount?.(filtered?shown.filter(g=>matches.has(g)).length:shown.length);
     const first=new Map();
     for (const group of shown) if (!first.has(group.thread)) first.set(group.thread,group.versions[0].at);
@@ -174,7 +180,7 @@ export async function mountCollection(section,ctx) {
           grid.append(strip);
         }
       }
-      draw(pics,s,unfolded);
+      drawPictures(pics,s,unfolded,ctx,cached);
       if (restoreNode) { focus(restoreNode); restoreNode.scrollIntoView({block:'nearest'}); }
       else if (restore) focus(toggle);
     } catch (e) { fail(e,s); }
@@ -184,12 +190,12 @@ export async function mountCollection(section,ctx) {
     const row=cached.get(v);
     waiting.add(v.group);
     try {
-      await query('select',{track:'library',ref:row.ref,run:row.run,digest:row.digest,expectedRevision:row.catalog.revision,
+      await query('select',{track:'library',ref:row.ref,run:row.run,digest:row.digest,expectedRevision:row.catalog.revision,expectedFiling:v.filing,
         work:{edition:{...edition,number:v.group.number,version:v.version}}});
-      if (!signal.aborted && current()) {
-        if (active?.group===v.group && !s.aborted) activate(v.ref);
-        await shell.refresh();
-      }
+      if (signal.aborted || !current()) return;
+      if (s.aborted && active) { changed=true; return; }
+      if (active?.group===v.group) activate(v.ref);
+      await shell.refresh();
     } catch (e) {
       if (alive(s)) shell.say(words('failed'));
     } finally { waiting.delete(v.group); }
@@ -205,12 +211,12 @@ export async function mountCollection(section,ctx) {
     const top=el('div','hl-tools hl-work-top'), back=control('back',()=>onlyRun?search({}):wall(v));
     const titleLine=el('strong','',caption(v)+' · '+label(v));
     top.append(back,titleLine);
-    if (group.versions.length>1) top.append(control('compare',()=>compare(compareSet(group,v))));
     host.append(top);
     focus(back);
     try {
       await load(group.versions,s);
       if (!alive(s)) return;
+      if (group.versions.length>1) top.append(control('compare',()=>compare(compareSet(group,v))));
       const row=rowOf(v), split=el('div','hl-work-body'), pane=el('div','hl-pane'), story=el('aside','hl-story');
       host.append(split);
       split.append(pane,story);
@@ -222,7 +228,11 @@ export async function mountCollection(section,ctx) {
         else if (motion) shell.openClip(ref); else shell.openFile(id,ref,refRun(ref));
       };
       const local=Object.create(shell);
-      Object.defineProperty(local,'pinned',{get:()=>shell.pinned,set:value=>{ shell.pinned=value; }});
+      for (const key of ['pinned','pickedFrame']) Object.defineProperty(local,key,{get:()=>shell[key],set:value=>{ shell[key]=value; }});
+      // A pinned pair replaces the player. Its A/B buttons and the story still belong to the open work.
+      let player;
+      local.newDetail=()=>{ player?.abort(); player=new AbortController(); return player.signal; };
+      s.addEventListener('abort',()=>player?.abort(),{once:true});
       // An edit to the labels should leave the player and any unsaved fields in place.
       local.renaming=()=>({...shell.renaming(),changed:fresh=>{
         if (signal.aborted || fresh.ref!==row.ref) return;
@@ -233,7 +243,7 @@ export async function mountCollection(section,ctx) {
       }});
       if (allowed()) local.taken=file=>save(v,{action:'take',file},s);
       if (motion) shell.take=row;
-      panel.show(pane,row,local,{signal:s,editAllowed:data.editAllowed===true,choose,range});
+      panel.show(pane,row,local,{signal:local.newDetail(),editAllowed:data.editAllowed===true,choose,range});
       range=null;
       const versions=el('div','hl-story-list');
       story.append(el('h4','hl-heading',words('story')));
@@ -280,7 +290,7 @@ export async function mountCollection(section,ctx) {
         }
         story.append(options);
       }
-      draw(pics,s,group);
+      drawPictures(pics,s,group,ctx,cached);
     } catch (e) { fail(e,s); }
   }
   async function compare(items) {
@@ -301,7 +311,7 @@ export async function mountCollection(section,ctx) {
       b.disabled=items.length===2 && items.includes(v);
       swap.append(b);
     }
-    draw(pics,s,group);
+    drawPictures(pics,s,group,ctx,cached);
     try {
       const {showVersions}=await import('./hyperlink-compare.js');
       if (!alive(s)) return;

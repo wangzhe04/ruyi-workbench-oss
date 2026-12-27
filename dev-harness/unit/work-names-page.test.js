@@ -432,4 +432,8 @@ test('a general download keeps a basename when its title contains only forbidden
   });
   host.querySelector('[data-download=file]').click(); await settle();
   assert.deepEqual(saved, ['Ruyi-77777777.mp3']);
+  row.work = { edition: 'v2' };
+  host.querySelector('[data-download=file]').click(); await settle();
+  assert.deepEqual(saved, ['Ruyi-77777777.mp3', 'take-v2.mp3']);
+  assert.match(host.textContent, /Download requested|已请求下载/);
 });

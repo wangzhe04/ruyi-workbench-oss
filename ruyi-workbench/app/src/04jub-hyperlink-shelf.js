@@ -14,11 +14,25 @@ const HyperLinkShelf=(()=>{
     // Keep the first tag as the title when the catalog has no explicit name.
     const all=await catalog.load(files,works), label=(row,a)=>{ const {work,tags}=all(row,a); return work?.name || !tags.length?work:{...work,name:tags[0],by:'user'}; };
     const reader=ctx.recheckProject?undefined:String(ctx.session?.id || ''), work=await HyperLinkNames.called(works,label,ctx.said,reader);
-    const series=()=>work.series().filter(({row,a})=>a && of(row.profile).onShelf(a)).map(({row,a,thread,label})=>({
-      ref:a.ref,profile:row.profile,type:a.type,at:row.updated || row.created,sha256:a.sha256,scope:row.scope,
-      work:work(row,a),edits:label?.edits,namedAt:label?.namedAt,file:HyperLinkReceipts.sha(JSON.stringify([row.profile,a.path||a.ref,a.sha256])),
-      here:thread===ctx.session?.id,thread:HyperLinkReceipts.sha(thread || '').slice(0,16)
-    }));
+    function series() {
+      const result=[], histories=new Map(), origins=new Map(), {sha}=HyperLinkReceipts, at=v=>v.row.updated || v.row.created;
+      for (const v of work.series().filter(({row,a})=>a && of(row.profile).onShelf(a)).sort((x,y)=>at(x)-at(y))) {
+        const {row,a,label}=v, file=sha(JSON.stringify([row.profile,a.path||a.ref,a.sha256]));
+        if (!origins.has(file)) origins.set(file,v.thread);
+        const thread=origins.get(file), key=JSON.stringify([thread,row.profile,a.type]);
+        if (!histories.has(key)) histories.set(key,{items:[],edits:[]});
+        const history=histories.get(key), item={ref:a.ref,profile:row.profile,type:a.type,at:at(v),sha256:a.sha256,scope:row.scope,
+          work:work(row,a),edits:label?.edits,namedAt:label?.namedAt,file,here:thread===ctx.session?.id,thread:sha(thread || '').slice(0,16)};
+        result.push(item);
+        history.items.push(item);
+        if (item.edits?.length) history.edits.push([file,item.edits]);
+      }
+      for (const [key,{items,edits}] of histories) {
+        const filing=sha(JSON.stringify([key,edits]));
+        for (const item of items) item.filing=filing;
+      }
+      return result;
+    }
     return {work,series,told:reader===undefined?work:(row,a)=>HyperLinkNames.told(work(row,a)),labels:(row,a)=>{ const {work:_,...card}=all(row,a); return card; },hidden:row=>all(row).work?.hidden===true};
   }
   // Unresolved failures from the last week. Dismissing one leaves its receipt intact.

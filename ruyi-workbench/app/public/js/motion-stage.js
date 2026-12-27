@@ -106,6 +106,17 @@ function pageIsLight(host) {
   return document.documentElement.dataset.theme==='light';
 }
 
+function closeUp(opened) { // the group around the moving middle
+  let away=0;
+  const hip=[0,0,0];
+  for (const o of opened) for (let f=0;f<o.scene.frames;f+=Math.max(1,o.scene.frames>>4)) {
+    const c=glideAt(o,f);
+    for (const p of o.people) if (present(p.person,f)) { jointAt(p.person,o.scene.frames,f,p.hips,hip); away=Math.max(away,Math.hypot(hip[0]-c[0],hip[2]-c[2])); }
+  }
+  const tall=Math.max(...opened.map(o=>o.height))/2+.12;
+  return {tall,wide:away+.55};
+}
+
 // takes: [{scene,label}] (up to three). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
 // Returns null when this browser cannot draw, so the caller can show the film.
 export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,difference,autoplay=true,label=''}) {
@@ -121,7 +132,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,d
   canvas.setAttribute('aria-describedby',uid+'-keys');
 
   const opened=takes.slice(0,3).map(({scene},i)=>openTake(scene,{suit:i}));
-  const columns=opened.length, pair=columns>1, lead=opened[0], other=opened.at(-1), step=lead.scene.step, fps=lead.scene.fps;
+  const columns=opened.length, pair=columns>1, [lead,other]=opened, step=lead.scene.step, fps=lead.scene.fps;
   // All takes run on the clock of the first. Shorter takes wait in their last pose.
   const last=Math.max(0,...opened.map(o=>Math.round(o.scene.frames*fps/o.scene.fps)-1));
   const show={...taste,trails:new Set(taste.trails),layout:'side',align:true,camera:-1};
@@ -163,7 +174,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,d
   top.append(angles,followButton,menuButton,...(root.requestFullscreen?[fullButton]:[]));
 
   const layouts=el('div','ms-tools ms-layout');
-  if (pair) {
+  if (columns===2) {
     const group=el('div','ms-group');
     group.setAttribute('role','group');
     group.setAttribute('aria-label',text('layout'));
@@ -281,7 +292,7 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,d
     if (has.contacts) extras.push(check(text('contacts'),()=>show.contacts,on=>{ show.contacts=taste.contacts=on; }));
     if (has.things) extras.push(check(text('things'),()=>show.things,on=>{ show.things=taste.things=on; }));
     extras.push(check(text('grid'),()=>show.grid,on=>{ show.grid=taste.grid=on; }));
-    if (pair) extras.push(check(text('align'),()=>show.align,on=>{ show.align=on; if (!moved) frameAll(); }));
+    if (columns===2) extras.push(check(text('align'),()=>show.align,on=>{ show.align=on; if (!moved) frameAll(); }));
     menu.append(row(text('extras'),...extras));
     if (lead.scene.cameras.length) {
       const pick=el('select');
@@ -391,18 +402,8 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,d
     const stacked=split && !difference && w<h*1.25;
     return {w,h,split,stacked,aspect:split?(stacked?w/(h/columns):w/columns/h):w/h};
   }
-  function closeUp() { // the group around the moving middle
-    let away=0;
-    const hip=[0,0,0];
-    for (const o of opened) for (let f=0;f<o.scene.frames;f+=Math.max(1,o.scene.frames>>4)) {
-      const c=glideAt(o,f);
-      for (const p of o.people) if (present(p.person,f)) { jointAt(p.person,o.scene.frames,f,p.hips,hip); away=Math.max(away,Math.hypot(hip[0]-c[0],hip[2]-c[2])); }
-    }
-    const tall=Math.max(...opened.map(o=>o.height))/2+.12;
-    return {tall,wide:away+.55};
-  }
   // Half the height and half the width the picture has to hold: for one spot of the way, and for the whole way.
-  const near=closeUp(), room=({min,max},ground)=>({tall:Math.max(near.tall,(max[1]-Math.min(ground,min[1]))/2+.12),
+  const near=closeUp(opened), room=({min,max},ground)=>({tall:Math.max(near.tall,(max[1]-Math.min(ground,min[1]))/2+.12),
     wide:Math.max(.55,Math.hypot(max[0]-min[0],max[2]-min[2])/2+.2)});
   const alone=opened.map(o=>room(o.bounds,o.ground)), whole={tall:Math.max(...alone.map(r=>r.tall)),wide:Math.max(...alone.map(r=>r.wide))};
   const overlay=()=>show.align?placement({x:other.start[0],z:other.start[2],heading:other.heading},{x:lead.start[0],z:lead.start[2],heading:lead.heading}):null;

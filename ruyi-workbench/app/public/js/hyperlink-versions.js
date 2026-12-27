@@ -13,10 +13,8 @@ export function collectSeries(index) {
     const key=item.file || item.ref, seen=files.get(key);
     if (seen) {
       seen.aliases.push(item.ref);
-      if (seen.scope && !item.scope || !!seen.scope===!!item.scope) {
-        const {aliases,at}=seen;
-        Object.assign(seen,item,{at,aliases});
-      }
+      // Prefer a complete file for playback. Its later verification did not create a new work.
+      if (seen.scope || !item.scope) Object.assign(seen,{ref:item.ref,scope:item.scope});
       continue;
     }
     files.set(key,{...item,aliases:[item.ref]});

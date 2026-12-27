@@ -75,8 +75,9 @@ function installPage(evaluate, work) {
         if(a.action==='cover'){ (hl.covers||={})[a.ref]='data:image/png;base64,'+a.image; return json({ref:a.ref}); }
         if(a.action==='select' && hl.series && a.work?.edition){
           const row=library.find(x=>x.ref===a.ref);
-          if(row.catalog.revision!==a.expectedRevision) return json({ok:false},409);
+          if(row.catalog.revision!==a.expectedRevision || a.expectedFiling!==hl.series[0].filing) return json({ok:false},409);
           hl.series.find(x=>x.ref===a.ref).edits.push({...a.work.edition,at:Date.now()});
+          for (const v of hl.series) v.filing=String(hl.calls.length);
           row.catalog.revision++;
           return json({ref:row.ref,catalog:row.catalog});
         }

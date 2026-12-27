@@ -39,6 +39,20 @@ function moduleList(section,offered) {
   if (list.childElementCount) section.append(heading(text('module.title')),list);
 }
 
+function shelves(bar,offered,shelf,totals,noMotion,choose) {
+  const list=[...offered.values()].filter(m=>m.id==='motion' && !noMotion() || positive(totals.get(m.id)) || m.id===shelf || m.source==='declared' && m.available && rows(m.halves,4).includes('files'));
+  bar.replaceChildren();
+  bar.hidden=list.length<2;
+  for (const m of list) {
+    const b=button(general.moduleName(m),()=>choose(m.id));
+    b.dataset.module=m.id;
+    b.setAttribute('aria-pressed',String(m.id===shelf));
+    const n=totals.get(m.id);
+    if (positive(n)) b.append(' ',el('span','hl-id',String(n)));
+    bar.append(b);
+  }
+}
+
 function emptySearch(box,filters,search) {
   const words=filters.query && Object.keys(filters).length===1;
   box.append(heading(words?text('noResults',{query:filters.query}):text('noMatch')),
@@ -216,19 +230,6 @@ export function mountProject(frame,{run,history=false}={}) {
     box.append(heading(text('noMotion')),note(text('noMotionHelp')),button(text('checkSetup'),()=>draft(text('setupDraft'))));
     return box;
   }
-  function shelves(bar) {
-    const list=[...offered.values()].filter(m=>m.id==='motion' && !noMotion() || positive(totals.get(m.id)) || m.id===shelf || m.source==='declared' && m.available && rows(m.halves,4).includes('files'));
-    bar.replaceChildren();
-    bar.hidden=list.length<2;
-    for (const m of list) {
-      const b=button(general.moduleName(m),()=>{ shelf=m.id; filters={}; shell.pinned=null; showTab('library'); });
-      b.dataset.module=m.id;
-      b.setAttribute('aria-pressed',String(m.id===shelf));
-      const n=totals.get(m.id);
-      if (positive(n)) b.append(' ',el('span','hl-id',String(n)));
-      bar.append(b);
-    }
-  }
   // ---- one page -----------------------------------------------------------------------------------------------------
   async function refresh() {
     if (!current()) return;
@@ -378,7 +379,7 @@ export function mountProject(frame,{run,history=false}={}) {
     learn().then(()=>{
       if (signal.aborted || !current()) return;
       fitTabs();
-      if (library) shelves(bar);
+      if (library) shelves(bar,offered,shelf,totals,noMotion,id=>{ shelf=id; filters={}; shell.pinned=null; showTab('library'); });
       // Nothing moves yet, but another module has results: show those instead of an empty shelf.
       const other=first && motion && !list.length && !filterRun && !Object.keys(filters).length && [...totals].find(([k,n])=>k!=='motion' && positive(n));
       if (other) { shelf=other[0]; refresh(); }

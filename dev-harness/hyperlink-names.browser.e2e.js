@@ -233,7 +233,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
       b.work={name:'Wave',said:'Wave hello'};
       a.work={name:'Wave',from:{ref:b.ref},change:'Higher'};
       c.work={name:'Wave',from:{ref:a.ref},change:'Slower'};
-      hl.series=[b,a,c].map(({ref,sha256,work,type},i)=>({ref,sha256,type,profile:'motion',thread:'one',here:true,work,at:i+1,edits:[]}));
+      hl.series=[b,a,c].map(({ref,sha256,work,type},i)=>({ref,sha256,type,profile:'motion',thread:'one',here:true,work,at:i+1,edits:[],filing:'initial'}));
       await (await import('/js/i18n.js')).setLocale('en-US');
       return 1;
     })()`);
@@ -247,10 +247,22 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
       ok(await wait("document.querySelectorAll('.hl-unfold [data-version]').length===3") && await fits(), 'one work unfolds at ' + width);
       await click('.hl-unfold [data-version="2"]');
       if (!await wait("!!document.querySelector('.hl-story [aria-current=true][data-version=\"2\"]')")) throw Error('missing second version');
+      if (!await wait("!!document.querySelector('.hl-look .ms-view')")) throw Error('missing version player');
+      if (width===1440) await checkActions('beside the version history');
+      if (width<=420) ok(await evaluate(`(()=>{
+        const content=document.querySelector('.hl-content'), take=document.querySelector('.hl-take'), main=take.querySelector('[data-download=master]');
+        content.scrollTop+=main.getBoundingClientRect().bottom-content.getBoundingClientRect().bottom;
+        const r=main.getBoundingClientRect(), bounds=content.getBoundingClientRect();
+        content.scrollTop=0;
+        return r.top>=bounds.top && r.bottom<=bounds.bottom+1;
+      })()`), 'the grouped work scrolls to the download at ' + width);
       await evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'1',bubbles:true})),1)`);
       ok(await wait("document.querySelector('.hl-story [aria-current=true]')?.dataset.version==='1'") && await fits(), 'number opens its version at ' + width);
       await click('[data-edition=compare]');
       ok(await wait("document.querySelectorAll('.hl-column').length===3 && !!document.querySelector('.ms-three.ms-split') && !!document.querySelector('.hl-column [data-edition=use]')") && await fits(), 'three motion views share the player at ' + width);
+      ok(await evaluate("!document.querySelector('.ms-three [data-layout=over]')"), 'the two-way overlay cannot hide the middle version');
+      await click('.hl-unfold [data-version="2"]');
+      ok(await wait("document.querySelectorAll('.hl-column').length===2 && !!document.querySelector('.ms-split [data-layout=over]') && !!document.querySelector('.hl-column [data-edition=use]')"), 'removing one version offers the overlay');
       if (width!==1440) await click('.hl-dialog .modal-head button');
     }
     await click('.hl-column [data-edition=use]');

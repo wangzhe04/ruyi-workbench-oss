@@ -313,6 +313,15 @@ function solids() {
 
 export const canDraw=()=>{ try { return typeof WebGL2RenderingContext==='function'; } catch { return false; } };
 
+function uniforms(gl,program) {
+  const at={};
+  for (let i=0,n=gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i<n;i++) {
+    const name=gl.getActiveUniform(program,i).name.replace(/\[0\]$/,'');
+    at[name]=gl.getUniformLocation(program,name);
+  }
+  return at;
+}
+
 // Returns null when this browser gives no WebGL 2 context. The page then keeps the film.
 export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:false});
@@ -331,14 +340,6 @@ export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
     }
     gl.linkProgram(program);
     return program;
-  }
-  function uniforms(program) {
-    const at={};
-    for (let i=0,n=gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i<n;i++) {
-      const name=gl.getActiveUniform(program,i).name.replace(/\[0\]$/,'');
-      at[name]=gl.getUniformLocation(program,name);
-    }
-    return at;
   }
   const buffer=(target,data,usage=gl.STATIC_DRAW)=>{ const b=gl.createBuffer(); gl.bindBuffer(target,b); gl.bufferData(target,data,usage); return b; };
   function attribute(at,size,type,stride,offset,{normalized=false,each=0}={}) {
@@ -359,7 +360,7 @@ export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
         if (gl.isContextLost()) { compiled=null; return false; }
         throw Error('shader '+k+': '+(gl.getAttachedShaders(p).map(s=>gl.getShaderInfoLog(s)).filter(Boolean).join(' ') || gl.getProgramInfoLog(p)));
       }
-      programs[k]={program:p,at:uniforms(p)};
+      programs[k]={program:p,at:uniforms(gl,p)};
     }
     owned={buffers:[],arrays:[]};
     const keep=(vao,...buffers)=>{ owned.arrays.push(vao); owned.buffers.push(...buffers); return vao; };

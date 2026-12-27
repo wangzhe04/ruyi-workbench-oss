@@ -530,7 +530,7 @@ button.hl-finding-text:hover { text-decoration: underline; }
 .hl-timeline .hl-track { border-bottom: 0; padding-bottom: 0; }
 @media (max-width: 710px) {
   .hl-content:has(> .hl-above) { overflow-y: auto; overscroll-behavior: contain; }
-  .hl-above ~ .hl-empty, .hl-above ~ .hl-split { flex: none; }
+  .hl-above ~ :is(.hl-empty,.hl-split,.hl-collection) { flex: none; }
   .hl-above ~ .hl-split { display: block; }
   .hl-above ~ .hl-split .hl-list { overscroll-behavior-y: auto; }
   .hl-above ~ .hl-split .hl-pane { container-type: inline-size; overflow: visible; }

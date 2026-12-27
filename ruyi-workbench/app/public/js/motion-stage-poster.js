@@ -20,9 +20,20 @@ export function versionViews(scenes,difference) {
   const at=difference.different?difference.at:base.frame/scenes[0].fps, weights=difference.weights(at);
   const plans=scenes.map(scene=>({frame:Math.min(scene.frames-1,Math.round(at*scene.fps)),yaw:base.yaw,earlier:[]}));
   const views=takes.map((take,i)=>coverView(take,plans[i],{lens,aspect:width/height,pitch}));
-  const {target}=views[0], distance=Math.max(...views.map(v=>v.distance+Math.hypot(...target.map((x,k)=>x-v.target[k]))));
+  if (views.some(v=>!v.target.every(Number.isFinite))) return [];
+  const target=views[0].target.map((_,k)=>{
+    const axis=views.map(v=>v.target[k]);
+    return (Math.min(...axis)+Math.max(...axis))/2;
+  });
+  // Moving a subject sideways needs more camera distance than moving it towards the lens.
+  const half=Math.tan(lens*Math.PI/360), c=Math.cos(base.yaw), s=Math.sin(base.yaw);
+  const distance=Math.max(...views.map(v=>{
+    const [x,y,z]=v.target.map((n,k)=>n-target[k]), front=x*s+z*c;
+    const up=y*Math.cos(pitch)-front*Math.sin(pitch), near=front*Math.cos(pitch)+y*Math.sin(pitch);
+    return v.distance+near+Math.max(Math.abs(up),Math.abs(x*c-z*s)*height/width)/half;
+  }));
   const eye=orbitEye({target,yaw:base.yaw,pitch,distance});
-  return views.map((view,i)=>({take:takes[i],plan:plans[i],change:weights[i],view:{...view,target,eye}}));
+  return views.map((view,i)=>({take:takes[i],plan:plans[i],change:weights[i],view:{...view,target,eye,distance}}));
 }
 
 export function createPoster() {

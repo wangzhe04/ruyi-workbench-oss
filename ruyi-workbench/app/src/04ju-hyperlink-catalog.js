@@ -44,7 +44,7 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
   }
   // A stop between reservation and publication leaves an empty file. Keep its number for conflict checks.
   async function history(k,entries,row,a,search=false) {
-    let saved,work,namedAt;
+    let saved,work,namedAt,olderName=false;
     const names=new Set(), edits=[];
     for (const v of entries.sort((x,y)=>y-x)) {
       ctx.signal?.throwIfAborted();
@@ -53,7 +53,10 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       saved ||= entry;
       const label=HyperLinkNames.stored(entry.work);
       work ||= label;
-      if (ctx.series && work?.by==='user' && label?.name===work.name && label.by==='user') namedAt=entry.updated;
+      if (ctx.series && work?.by==='user' && label?.name && !olderName) {
+        olderName=label.name!==work.name || label.by!=='user';
+        if (!olderName) namedAt=entry.updated;
+      }
       if (ctx.series && entry.edition && bounded(entry.updated,Number.MAX_SAFE_INTEGER)) {
         const edit=edition(entry.edition);
         if (edit) edits.push({...edit,at:entry.updated});
@@ -112,11 +115,12 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       return fs.existsSync(path.join(dir,prefix(k)+'1.json'))?null:write(k,row,undefined,1,{category,tags,favorite},{...work,by:'model'});
     });
   }
-  async function save(args) {
+  async function save(args,book) {
     // The page sends the name as `work`. A model writes it into catalog, so that its tool needs no field more.
     const {name,change,...rest}=args.catalog || {}, asked=args.work ?? (name===undefined && change===undefined?undefined:{name,change});
     const named=asked===undefined?null:HyperLinkNames.given(asked,!!ctx.recheckProject), labels=asked!==undefined && !Object.keys(rest).length?undefined:args.catalog && rest;
     const edit=ctx.recheckProject && edition(args.work?.edition);
+    if (args.work?.edition!==undefined && (!edit || named || args.catalog!==undefined || args.putAway)) return problem('range','Use one filing action.');
     if ((labels===undefined?!named && !edit:!valid(labels)) || asked!==undefined && !named && !edit || args.track!=='library' || !bounded(args.expectedRevision,999999998) ||
         ['layers','marker','anchor','addLayer','planFrom','manifest','suggestion','restoreRevision','preserveLayers'].some(k=>args[k]!==undefined))
       return problem('range','Use one category, up to eight distinct short tags and a favorite flag. A work has a name of 2-8 characters that says what it is.');
@@ -125,13 +129,8 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
     if (!row || row.run!==args.run || !(labels===undefined?of(row.profile).onShelf(a):of(row.profile).isMain(a) && a.path))
       return problem('candidate','Select a visible master first.');
     if (args.digest!==row.digest) return problem('stale','Master digest changed.');
-    if (edit?.action==='join') {
-      const target=await resolveRef(lookup,edit.ref);
-      if (!target || target.row.profile!==row.profile || target.a.type!==a.type || !of(row.profile).onShelf(target.a) || edit.ref===a.ref)
-        return problem('candidate','Select another work of the same kind.');
-    }
     const k=key(row,a), stem=prefix(k);
-    return runKeyedChain(trackChains,path.join(dir,stem),async()=>{
+    const commit=()=>runKeyedChain(trackChains,path.join(dir,stem),async()=>{
       const {saved:before,work:old,revision:current}=await history(k,versions(await fsp.readdir(dir)).get(k)||[],row,a);
       if (current!==args.expectedRevision) return problem('conflict','Catalog changed. Refresh before retrying.',{revision:current});
       const check=await resolveRef(lookup,a.ref);
@@ -143,6 +142,15 @@ function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
       const {category,tags,favorite}=labels||before?.catalog||empty, catalog={category,tags,favorite}, work=named?{...old,...named,...(named.name?{by}:{})}:old;
       const done=await write(k,row,a,current+1,catalog,work,edit);
       return done.ok?{ok:true,schema,ref:a.ref,run:row.run,catalog:{...catalog,revision:current+1,updated:done.updated},...(work?{work}:{}),scope:'catalog_only'}:done;
+    });
+    if (!edit) return commit();
+    // Two windows can change the same work through different files. Check their shared history before the file revision.
+    return runKeyedChain(trackChains,path.join(dir,'editions'),async()=>{
+      const series=(await book()).series(), item=series.find(v=>v.ref===a.ref);
+      if (!item || args.expectedFiling!==item.filing) return problem('conflict','Refresh before retrying.');
+      if (edit.action==='join' && !series.some(v=>v.ref===edit.ref && v.file!==item.file && v.thread===item.thread && v.profile===item.profile && v.type===item.type))
+        return problem('candidate','Select another work of the same kind.');
+      return commit();
     });
   }
   // The person has seen that a job made nothing. Its line goes from the shelf, the record stays.
