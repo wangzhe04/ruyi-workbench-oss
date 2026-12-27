@@ -4,6 +4,7 @@ require('./lib/self-isolate-home');
 // 真页面、隔离家目录：CDP 扣住创建/插话/撤回回包，构造跨会话竞态，不靠请求偶然变慢。
 // N 创建迟到、创建逆序、自动创建被取代、创建后的列表请求被取代；
 // S 插话成功/「它其实空着」跨会话与 A→B→A、同会话编辑草稿；C 批量/单条撤回的归属。
+// E 回车那一刻的字与文件：线程还在建、还在打开时按的；打开到一半刷新页面。
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const runner = createRunner('COMPOSER SESSION RACES BROWSER');
@@ -13,7 +14,7 @@ const { ok } = runner;
   let fx;
   const ids = {};
   const creates = [], lists = [], steers = [], streams = [], cancellations = [];
-  let holdCreates = false, holdList = false;
+  let holdCreates = false, holdList = false, holdOpen = null;   // holdOpen：扣住打开线程的那一发 GET
   const until = async predicate => {
     for (let i = 0; i < 200; i++) { if (predicate()) return true; await sleep(20); }
     throw new Error('held request not observed');
@@ -50,6 +51,7 @@ const { ok } = runner;
           const body = JSON.parse(raw.base64Encoded ? Buffer.from(raw.body, 'base64').toString('utf8') : raw.body);
           creates.push({ id, session: body.session });
         } else if (url === '/api/sessions' && method === 'GET' && holdList) lists.push(id);
+        else if (holdOpen && method === 'GET' && /^\/api\/sessions\/[^/]+$/.test(url) && event.request.url.includes('view=transcript')) holdOpen.push(id);
         else if (url === '/api/steer') cancellations.push({ id, body: JSON.parse(event.request.postData), method, url });
         else if (url === '/api/chat/say' && JSON.parse(event.request.postData).whenIdle === 'tell') steers.push({ id, body: JSON.parse(event.request.postData), method, url });
         else {
@@ -61,7 +63,7 @@ const { ok } = runner;
     await fx.cdp.send('Fetch.enable', { patterns: [
       { urlPattern: '*/api/sessions', requestStage: 'Response' },
       { urlPattern: '*/api/steer', requestStage: 'Request' },
-      { urlPattern: '*/api/chat/say', requestStage: 'Request' },
+      { urlPattern: '*/api/chat/say', requestStage: 'Request' }, { urlPattern: '*/api/sessions/*view=transcript*', requestStage: 'Request' },
     ] });
     const releaseCreate = async item => {
       const before = await settledCount('/api/sessions', 'POST');
@@ -190,7 +192,49 @@ const { ok } = runner;
     await select('B'); await queueSteer('single same');
     await reply(cancellations[singleBefore], { ok: true });
     ok((await snapshot()).queue.includes('single same'), 'C2 单条撤回迟到回包不能删 B 的同文项');
-    await fx.cdp.send('Fetch.disable');
+
+    // E：回车那一刻的字和文件。真的键盘、真的上传。
+    const type = text => fx.cdp.send('Input.insertText', { text }), enter = async () => { for (const kind of ['keyDown', 'keyUp']) await fx.cdp.send('Input.dispatchKeyEvent', { type: kind, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(kind === 'keyDown' ? { text: '\r' } : {}) }); };
+    const focus = () => fx.evaluate(`(() => { const n = document.getElementById('promptInput'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); return true; })()`);
+    const files = () => fx.evaluate(`[...document.querySelectorAll('#attachmentTray .attachment-pill')].map(n => n.textContent).join()`);
+    const addFile = async name => { await fx.evaluate(`(() => { const dt = new DataTransfer(); dt.items.add(new File(['x'], ${JSON.stringify(name)}, { type: 'text/plain' })); const n = document.getElementById('fileInput'); n.files = dt.files; n.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`); if (!await fx.waitForEval(`window.state.attachments.some(f => f.name === ${JSON.stringify(name)}) && !window.state.uploading ? 1 : null`)) throw new Error('not uploaded'); };
+    const click = name => fx.evaluate(`document.querySelector('#railList .steward-board-thread[data-session-id="${ids[name]}"] .steward-board-thread-title').click(), true`);
+    const notSent = await fx.evaluate(`(async () => (await (await fetch('/locales/zh-CN.json')).json())['ownCopy.notSent'])()`), told = () => fx.evaluate(`document.body.textContent.includes(${JSON.stringify(notSent)})`);
+    const open = async name => { const waiting = holdOpen; holdOpen = null; for (const id of waiting) await fx.cdp.send('Fetch.continueRequest', { requestId: id }); if (!await fx.waitForEval(`window.state.currentSession?.id === ${JSON.stringify(ids[name])} && !window.state.openingThread ? 1 : null`)) throw new Error('not opened'); await sleep(250); };
+    const newThread = async () => { const n = creates.length; holdCreates = true; await fx.evaluate(`document.getElementById('newSessionBtn').click(), true`); await until(() => creates.length > n); return creates[n]; };
+    const arrive = async made => { holdCreates = false; await releaseCreate(made); await fx.waitForEval(`window.state.currentSession?.id === ${JSON.stringify(made.session.id)} ? 1 : null`); await sleep(250); };
+    await select('B'); await draft(''); await select('A'); await draft('');
+    let made = await newThread(), sentBefore = streams.length;
+    await focus(); await type('first'); await enter(); await type(' and a private edit'); await arrive(made);
+    page = await snapshot();
+    ok(streams.length === sentBefore && page.sid === made.session.id && page.draft === 'first and a private edit' && await told(), 'E1 新线程还没建好就回车、又接着写：没按过发送的那几个字不发，都留在框里，页面说了一声');
+    await draft(''); made = await newThread(); await focus(); await type('second'); await enter(); await enter(); await arrive(made);
+    ok(streams.length === sentBefore + 1 && streams.at(-1).sessionId === made.session.id && streams.at(-1).message === 'second' && (await snapshot()).draft === '', 'E2 没有再改：建好就发，两下回车只发一次');
+
+    await select('B'); await addFile('private.txt'); await select('A'); await draft('own '); sentBefore = streams.length;
+    holdOpen = []; await click('B'); await until(() => holdOpen.length > 0); const seen = await files();
+    await focus(); await type('hello'); await enter(); await open('B');
+    page = await snapshot();
+    ok(seen === '' && streams.length === sentBefore && page.sid === ids.B && page.draft === 'hello' && (await files()).includes('private.txt'), 'E3 线程还没打开就回车，它的托盘里早有一个文件：人没看见过，不跟着发');
+    ok((await fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts'))[${JSON.stringify(ids.A)}]`)) === 'own ', 'E3 原来那条的草稿还是它自己的');
+    await enter(); await until(() => streams.length > sentBefore);
+    ok(streams.length === sentBefore + 1 && streams.at(-1).sessionId === ids.B && streams.at(-1).message === 'hello' && streams.at(-1).attachments.map(f => f.name).join() === 'private.txt' && await files() === '', 'E4 看见了再按一次：字和文件一起发出去，框和托盘都空了');
+
+    // 框里那时还是 A 的草稿：全选了重写，写的就是给 B 的，A 的草稿留着。
+    await fx.waitForEval(`!window.state.streaming ? 1 : null`); await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await fx.evaluate(`(() => { const n = document.getElementById('promptInput'); n.focus(); n.select(); return true; })()`); await type('instead'); await open('B');
+    page = await snapshot(); const kept = () => fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[${JSON.stringify(ids.A)}]`);
+    ok(page.draft === 'instead' && await kept() === 'own ', `E6 整段换掉再写：给刚点的那条，原来的草稿不丢（${JSON.stringify([page.draft, await kept()])}）`);
+    // 只贴一个文件、不打字，照样发给刚点的那条。
+    await draft(''); await select('A'); sentBefore = streams.length; holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await addFile('only.txt'); await focus(); await enter(); await open('B'); await until(() => streams.length > sentBefore);
+    ok(streams.at(-1).sessionId === ids.B && streams.at(-1).message === '' && streams.at(-1).attachments.map(f => f.name).join() === 'only.txt' && await kept() === 'own ', 'E7 只有一个文件的那句，也在它打开以后发出去');
+
+    await fx.waitForEval(`!window.state.streaming ? 1 : null`); await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await addFile('for-B.txt'); await focus(); await type('for B'); await fx.cdp.send('Fetch.disable'); await fx.reload();
+    await fx.waitForEval(`window.state.currentSession && document.getElementById('promptInput').value ? 1 : null`);
+    page = await snapshot(); const drafts = await fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts'))`);
+    ok(page.sid === ids.A && page.draft === 'own ' && drafts[ids.A] === 'own ' && drafts[ids.B] === 'for B', `E5 线程打开到一半刷新页面：两份草稿各在各的线程（${JSON.stringify([page.draft, drafts[ids.A], drafts[ids.B]])}）`);
     ok(fx.exceptions.length === 0, '页面无未捕获异常: ' + fx.exceptions.join(' | '));
   } catch (error) { runner.fail(error.stack || error); }
   finally { if (fx) await fx.close({ keepRoot: false }); }
