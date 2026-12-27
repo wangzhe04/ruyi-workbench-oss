@@ -8,7 +8,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-computer-'))), home = path.join(root, 'Users', '张 三');
 fs.mkdirSync(home, { recursive: true });
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, path.join(root, 'data')));
-const api = require('../lib/server-internals').loadServerInternals(['UserFolders', 'VcRuntime', 'withoutHomePath', 'cwdWarning', 'handleApi', 'semanticRuntimeStatusView',
+const api = require('../lib/server-internals').loadServerInternals(['readConfig', 'UserFolders', 'VcRuntime', 'withoutHomePath', 'cwdWarning', 'handleApi', 'semanticRuntimeStatusView',
   'createMissionContainer', 'logEvent', 'readLogTailSnapshot', 'RUNTIME', 'sendError', 'semanticRuntimeLibraryFolder', 'healthToHandOn', 'resolveWorkspace']);
 const { functionBlock } = require('../lib/source-slice');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -132,6 +132,7 @@ test('the page names the files and where the runtime is found, in both languages
 });
 
 test('the log that is handed on has no title of a task and no name of the user in it', async () => {
+  await api.readConfig();   // every start reads the settings, and that makes the folders
   await api.createMissionContainer({ title: '给王总的离职方案' });
   api.logEvent({ kind: 'http_unhandled', path: path.join(home, 'Desktop', '表.xlsx'), stack: ['at x (' + home + path.sep + 'app.js:1:2)', JSON.stringify({ inner: home })] });
   api.logEvent({ kind: 'mission_container_created', missionId: 'old', title: '旧版写的离职标题' }); api.logEvent({ kind: 'steward_act_dismissed', label: '旧版写的按钮' });

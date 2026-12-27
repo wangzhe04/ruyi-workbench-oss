@@ -25,7 +25,7 @@ async function combined() {
     presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
     configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }), unroutedThreadRoute: () => undefined,
-    sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
+    sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), askTurnFolder: async () => true, folderSilent: () => false, sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
     maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},

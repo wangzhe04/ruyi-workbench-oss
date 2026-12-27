@@ -41,7 +41,7 @@ for (const [anchor, replacement] of [
   if (instrumented.split(anchor).length !== 2) throw Error('fixture hook anchor changed: ' + anchor);
   instrumented = instrumented.replace(anchor, replacement);
 }
-mod._compile(instrumented + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,resolveCoreMemoryState,touchMemoryUsage,memoryProjectDir,proposeMemoryRelation,confirmMemoryRelation,activeChildren,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),resetScorer:()=>{memorySemanticRetrieval=null;},keyHooks:WorkDataStore.Hooks,bodyStore:memoryBodyStore,invalidateConfigReads,setAuthority:fn=>{const old=memoryBodyAuthority;memoryBodyAuthority=fn;return old;},setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
+mod._compile(instrumented + '\nmodule.exports.__test={resolveMemoryPreflight,loadMemoryRegistry,resolveCoreMemoryState,touchMemoryUsage,memoryProjectDir,proposeMemoryRelation,confirmMemoryRelation,activeChildren,gemmaContract:SemanticWindowPolicy.CONTRACT,prime:entries=>memorySemanticRecall.prime(entries),resetScorer:()=>{memorySemanticRetrieval=null;},invalidateConfigReads,setRuntime:hooks=>Object.assign(SemanticRuntimeHooks,hooks),clearSemantic:()=>MemorySemanticHooks.clear()};', mod.filename);
 const srv = mod.exports, a = srv.__test;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const ids = entries => entries.map(entry => entry.id).sort().join(',');
@@ -88,9 +88,6 @@ async function warmBatchRaces() {
   const {modelId,modelFingerprint} = a.gemmaContract;
   const descriptor = () => ({available:true,state:'ready',policyReady:true,modelId,modelFingerprint,
     retrievalThresholds:{search:.70,automatic:null}});
-  const originalKeys = a.keyHooks.keys;
-  const keyA = Buffer.alloc(32, 0x21), keyB = Buffer.alloc(32, 0x42);
-  let activeKey = keyA;
   let prepareDelay = 0, recoveredQueries = 0;
   try {
     a.resetScorer();
@@ -138,31 +135,7 @@ async function warmBatchRaces() {
     ok(batchChecks === 2 && edited && changed.status.recovered === 'stale'
       && ids(changed.entries) === 'batch-match', 'L6b changed unreturned candidate with preserved size and mtime invalidates the entire warm ranking');
 
-    // Seal a real candidate with A; switch the isolated store to B only at the final batch check.
-    a.keyHooks.keys = {snapshot:async()=>({key:Buffer.from(activeKey), instanceId:'batch-test', release:async()=>{}})};
-    fs.writeFileSync(configFile, JSON.stringify({...config, workDataEncryptionV1:true}));
-    a.invalidateConfigReads();
-    const sealed = a.bodyStore(dir, 'batch-hidden');
-    await sealed.write(fs.readFileSync(hiddenFile, 'utf8'));
-    if (!/"workData"\s*:\s*3\b/.test(fs.readFileSync(hiddenFile,'utf8').slice(0,256))) throw Error('fixture source not sealed');
-    await prime();
-    batchChecks = 0;
-    onSecondBatch = () => {
-      // The key is still A when the closing batch starts. Rotate only after every watched file read completes.
-      mod.afterFileReads = files => {
-        if (files.length === Object.keys(names).length && files.includes(hiddenFile)) {
-          activeKey = keyB;
-          delete mod.afterFileReads;
-        }
-      };
-    };
-    let keyError, directError;
-    try { await receipt(); } catch (e) { keyError = e.code; }
-    try { await sealed.read(); } catch (e) { directError = e.code; }
-    ok(batchChecks === 2 && activeKey === keyB && !!directError && /^work_data/.test(directError)
-      && keyError === directError, `L6c rotating the key at the final batch check propagates the authenticated read error (batches=${batchChecks}, rotated=${activeKey===keyB}, direct=${directError}, preflight=${keyError})`);
-
-    activeKey = keyA; onSecondBatch = null; batchChecks = 0;
+    onSecondBatch = null; batchChecks = 0;
     await prime();
     let excluded = false;
     mod.beforeDisclosure = (entries,semantic) => {
@@ -172,10 +145,9 @@ async function warmBatchRaces() {
     };
     const revoked = await receipt();
     ok(batchChecks === 2 && excluded && revoked.status.mode === 'stale' && !revoked.entries.length && !revoked.coreEntries.length,
-      'L6d excluding a selected memory after ranking and before disclosure invalidates the session result');
+      'L6c excluding a selected memory after ranking and before disclosure invalidates the session result');
   } finally {
     delete mod.beforeWatch; delete mod.afterFileReads; delete mod.beforeDisclosure; mod.snapshotCodec = sharedCodec;
-    a.keyHooks.keys = originalKeys; keyA.fill(0); keyB.fill(0);
     a.resetScorer();
     fs.writeFileSync(configFile, JSON.stringify(config)); a.invalidateConfigReads();
   }
@@ -324,20 +296,6 @@ async function warmBatchRaces() {
     const after = x4At < 0 ? [] : encodeLog.slice(x4At).filter(row => row.role === 'document').flatMap(row => row.texts);
     const leaked = after.filter(text => text.includes(late.id));
     ok(x4At >= 0 && !lateRace.ok && leaked.length === 0, `X4b 改写之后被改的那条不再进编码器、检索拒绝(改写后又编码 ${after.length} 段,其中该条 ${leaked.length} 段;ok=${lateRace.ok})`);
-    // [E] 加密时披露前确认钥匙没换:钥匙在编码期间失效 → work_data 错误照常上抛(不降级、不交旧结果)。
-    fs.writeFileSync(configFile, JSON.stringify({ ...config, workDataEncryptionV1: true }));
-    const keyFail = () => { throw Object.assign(Error('work_data_key.absent'), { code: 'work_data_key.absent' }); };
-    let authorityValue = 'synthetic-authority-a'; const realAuthority = a.setAuthority(async () => { if (authorityValue === null) keyFail(); return authorityValue; });
-    try {
-      const docsAfter = at => encodeLog.slice(at).filter(row => row.role === 'document').reduce((n, row) => n + row.texts.length, 0);
-      let fired = false, at = -1; onEncode = () => { fired = true; at = encodeLog.length; authorityValue = null; };
-      let code = ''; try { await preflight('alpha key'); } catch (error) { code = error.code; } onEncode = null;
-      ok(fired && code === 'work_data_key.absent' && docsAfter(at) === 0, `E1 预检:编码期间钥匙失效 → 下一次回验就以 work_data 错误上抛,之后 0 段文档进编码器(${code || '未抛'}, 之后编码 ${docsAfter(at)} 段)`);
-      authorityValue = 'synthetic-authority-a'; a.clearSemantic(); fired = false; code = '';
-      onEncode = () => { fired = true; at = encodeLog.length; authorityValue = null; };
-      try { const out = await list('credential approval'); code = out.ok ? 'ok' : 'refused'; } catch (error) { code = error.code; } onEncode = null;
-      ok(fired && code === 'work_data_key.absent' && docsAfter(at) === 0, `E2 显式检索:编码期间钥匙失效 → work_data 错误上抛,之后 0 段文档进编码器(${code}, 之后编码 ${docsAfter(at)} 段)`);
-    } finally { a.setAuthority(realAuthority); onEncode = null; fs.writeFileSync(configFile, JSON.stringify(config)); }
     await warmBatchRaces();
     normal();
     // [L1] Exercise the automatic Gemma selection path with a cold document cache.

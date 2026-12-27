@@ -1039,12 +1039,13 @@ test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右�
   assert.equal(row.querySelector('.steward-decision-category').textContent, why);
 
   // 右栏整栏要一整页才起得来：把画这张卡的那一个函数原样切出来跑。
+  const { isNextLook } = await load('look.js');
   const { describePermission } = await load('permission-summary.js');
   const { el } = await load('util.js');
   const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
   const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: 'web_fetch', tier: 'read', texts: [] }), askOptionReplies: () => [],
     ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false, askWords: { paint() {} },
-    session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
+    session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, isNextLook, el, t };
   const meta = pending => {
     new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "", askPainted = "";' + functionBlock(readJs('steward-drawer.js'), 'appendAskMeta') + '\n' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
     return nodes.stewardDrawerAskMeta.children[0].textContent;

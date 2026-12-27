@@ -62,6 +62,7 @@ function furnish() {
   /* what stood in the top line */
   const composer = $('stewardComposer'), words = add(make('div', 'look-words', {}, make('span', '', { 'data-i18n': 'look.newTasks' })), composer.parentNode, composer.nextSibling);
   move($('stewardShieldBtn').closest('.steward-shield-wrap'), words);
+  add(make('div', 'look-above', { id: 'stewardAbove' }), composer.parentNode, composer);   // the same place above his box as above that of a thread: always there, for one line at a time
   move($('appSideToggleBtn'), $('stewardHeader'));
 
   /* a window as narrow as a phone */

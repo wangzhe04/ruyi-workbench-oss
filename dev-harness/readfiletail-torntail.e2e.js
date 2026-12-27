@@ -212,7 +212,7 @@ fsp.stat = async (p, ...rest) => {
     // (c2)
     if (bodySrc) {
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-      const writeBlock = new AsyncFunction('file', 'line', 'sid', 'fsp', 'repairMissionChangeTornTail', 'markPretenderIndexDirty', 'appendProtectedSessionJournal', 'noteSessionJournalAppend', bodySrc);
+      const writeBlock = new AsyncFunction('file', 'line', 'sid', 'fsp', 'repairMissionChangeTornTail', 'markPretenderIndexDirty', 'sessionJournalWritable', 'noteSessionJournalAppend', bodySrc);
       const f2 = tmpFile('c2-append-survives-repair-failure.ndjson');
       const torn2 = '{"id":"a"}\n{"id":"b","noNewline":true';
       fs.writeFileSync(f2, torn2, 'utf8');
@@ -226,12 +226,13 @@ fsp.stat = async (p, ...rest) => {
           return realTruncate2(p, ...rest);
         };
         try {
-          await writeBlock(f2, newLine, 'sid-c2', fsp, repairMissionChangeTornTail, () => {}, async () => false, async () => {});
+          await writeBlock(f2, newLine, 'sid-c2', fsp, repairMissionChangeTornTail, () => {}, async () => {}, async () => {});
         } catch (e) { writeBlockThrew = true; writeBlockErr = e; }
       } finally { fsp.truncate = realTruncate2; }
       const after2 = fs.readFileSync(f2, 'utf8');
       ok(!writeBlockThrew, '(c2) appendIntervention 写入块本身不因 repair 抛错而中断' + (writeBlockThrew ? ('(实际抛出: ' + (writeBlockErr && writeBlockErr.message) + ')') : ''));
       ok(after2.includes('appended-despite-repair-failure-117q-B6fix'), '(c2b) repair 抛错时,这一条 intervention 记录仍然被 append 进文件(语义已还回,不再静默丢行)');
+      ok(after2.endsWith('\n' + newLine), '(c2c) 截断失败时，新记录仍独占一行');
     } else {
       ok(false, '(c2) 未能定位 appendIntervention 写入块,跳过行为断言(见上方 (c 准备) 失败)');
     }

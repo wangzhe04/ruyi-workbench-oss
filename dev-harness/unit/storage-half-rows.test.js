@@ -53,7 +53,7 @@ test('reading a log goes to the disk block by block and not once for each row; r
   const file = path.join(api.paths.logs, 'workbench-2020-01-01.ndjson'), rows = Array.from({ length: 3000 }, (_, i) => JSON.stringify({ kind: 'viele', n: i, text: i % 500 ? '😀 ' + i : '长'.repeat(50000) })), journal = api.__eval('file => workbenchAuditJournal(file)')(file); fs.writeFileSync(file, rows.join('\n') + '\n\n' + '{"half":');
   const open = fsp.open; let reads = 0; t.after(() => { fsp.open = open; fs.unlinkSync(file); }); fsp.open = async (...args) => { const handle = await open(...args), read = handle.read.bind(handle); handle.read = (...rest) => { reads++; return read(...rest); }; return handle; };
   assert.equal((await journal.readWindow(1e9, 1e9)).text, fs.readFileSync(file, 'utf8')); assert.ok(reads < 200, reads + ' reads'); reads = 0;
-  const seen = []; await journal.readWindow(1e9, 1e9, row => { seen.push(row); }); assert.deepEqual(seen.slice(0, 3000), rows); assert.ok(reads < 200, reads + ' reads'); assert.ok((await journal.readWindow(1000, 1000)).text.endsWith(rows.at(-1) + '\n\n{"half":'));
+  const seen = []; await journal.readWindow(1e9, 1e9, { visit: row => { seen.push(row); } }); assert.deepEqual(seen.slice(0, 3000), rows); assert.ok(reads < 200, reads + ' reads'); assert.ok((await journal.readWindow(1000, 1000)).text.endsWith(rows.at(-1) + '\n\n{"half":'));
 });
 
 test('a file that is written anew while it is read is refused, also when the new one is longer', async () => {
