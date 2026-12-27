@@ -1,0 +1,67 @@
+'use strict';
+// A run that did not happen, and what is left of it (165: 53, 54, 55, 152). Real server.js, invented home, a clock of its own; only the turn
+// itself is a stand-in, so that each test says how it ended.
+require('../lib/self-isolate-home');
+const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-scheduler-again-')), CLOCK = path.join(root, 'clock.txt'), MINUTE = 60000;
+const setClock = ms => fs.writeFileSync(CLOCK, String(ms)), clock = () => Number(fs.readFileSync(CLOCK, 'utf8'));
+const day = (h, m = 0, d = 4) => new Date(2027, 4, d, h, m).getTime();
+setClock(day(8));
+Object.assign(process.env, { RUYI_HOME: root, WIN_CLAUDE_WORKBENCH_HOME: root, WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000', WCW_TEST_NO_NET_ANCHORS: '1' });
+const { loadServerInternals } = require('../lib/server-internals');
+const app = loadServerInternals(['schedulerRuntime', 'schedulerTick', 'startScheduler', 'stopScheduler', 'schedulerLoad', 'schedulerSaveTasks', 'normalizeSchedulerTask', 'nextFireAt', 'createSession', 'SchedulerHooks', 'schedulerReadFireRows', 'schedulerNotRun'], { withEval: true });
+const TASKS = path.join(root, 'scheduler', 'tasks-v1.json'), sleep = ms => new Promise(done => setTimeout(done, ms)), notices = [];
+let answers = [], turns = [];
+global.__turn = async input => {
+  turns.push(input); const answer = answers.shift() || {};
+  if (answer.busy) throw Object.assign(new Error('busy'), { code: 'SESSION_TURN_BUSY_ELSEWHERE', turnSource: 'http' });
+  for (const event of answer.events || []) input.onEvent(event);
+  if (answer.during) await answer.during();
+  return { ok: true, result: { ok: !answer.errorClass, ...(answer.errorClass ? { errorClass: answer.errorClass } : {}) } };
+};
+before(async () => {
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ configSchema: 9, defaultWorkspace: root, schedulerEnabledV1: true, desktopMcp: { enabled: false }, includeWorkbenchMcp: false }));
+  app.__eval('runSessionTurn = input => __turn(input)');
+  app.SchedulerHooks.onSchedulerNotice = async row => { notices.push(row); };
+  await app.startScheduler({ schedulerEnabledV1: true });
+});
+after(() => { app.stopScheduler(); delete global.__turn; });
+// One task alone, due at `at`. Its turns end one after the other as `ends` says.
+async function task(schedule, { at = day(9), ends = [], ...rest } = {}) {
+  setClock(at - MINUTE); answers = ends; turns = []; notices.length = 0;
+  const made = app.normalizeSchedulerTask({ id: 'sch_' + Math.random().toString(36).slice(2, 10), title: 'report', schedule, payload: { kind: 'prompt', text: 'write it' }, ...rest }, clock());
+  assert.equal(made.ok, true, made.message);
+  app.schedulerRuntime.tasks.splice(0, Infinity, made.task); await app.schedulerSaveTasks();
+  return made.task;
+}
+async function tick(at) {
+  setClock(at); await app.schedulerTick();
+  for (let i = 0; i < 400 && app.schedulerRuntime.inFlightTaskIds.size; i++) await sleep(10);
+  assert.equal(app.schedulerRuntime.inFlightTaskIds.size, 0, 'the run has come to its end');
+}
+const once = { kind: 'once', date: '2027-05-04', at: '09:00' }, daily = { kind: 'daily', at: '09:00' }, next = one => Date.parse(one.state.nextFireAt);
+const rows = async one => (await app.schedulerReadFireRows()).filter(row => row.taskId === one.id && row.phase === 'reconciled').map(row => row.outcome + ':' + (row.error || ''));
+
+test('53: "only once" at a minute when its thread is busy: it runs as soon as the thread is free', async () => {
+  const thread = await app.createSession({ title: 'mine', cwd: root });
+  const one = await task(once, { ends: [{ busy: true }, { busy: true }, {}], target: { mode: 'existing-session', sessionId: thread.id } });
+  await tick(day(9)); assert.equal(next(one), day(9, 5), 'looked at again in five minutes');
+  await tick(day(9, 3)); assert.equal(turns.length, 1);
+  await app.schedulerSaveTasks(); assert.equal(app.normalizeSchedulerTask(JSON.parse(fs.readFileSync(TASKS, 'utf8')).tasks[0], clock()).task.state.again.dueMs, day(9), 'a restart does not forget what it was due for');
+  await tick(day(9, 5)); await tick(day(9, 10));
+  assert.deepEqual(await rows(one), ['skipped:target_busy', 'skipped:target_busy', 'succeeded:']); assert.equal(one.state.nextFireAt, '', 'and then never again');
+  assert.equal(notices.length, 0); assert.deepEqual((await app.schedulerNotRun(day(8), day(10))).tasks, [], 'it did run: nothing to report');
+});
+
+test('53: a thread that stays busy past the time of grace: given up, and the person hears of it', async () => {
+  const thread = await app.createSession({ title: 'mine', cwd: root });
+  const one = await task(once, { ends: Array(9).fill({ busy: true }), target: { mode: 'existing-session', sessionId: thread.id }, policy: { graceMinutes: 12 } });
+  for (const minute of [0, 5, 10]) await tick(day(9, minute));
+  assert.equal(turns.length, 3); assert.equal(one.state.nextFireAt, ''); assert.deepEqual(notices.map(row => row.kind + ' ' + row.reason), ['skipped target_busy']);
+});
+
+test('53: a task with a next time keeps to its plan while the thread is busy', async () => {
+  const thread = await app.createSession({ title: 'mine', cwd: root });
+  const one = await task(daily, { ends: [{ busy: true }], target: { mode: 'existing-session', sessionId: thread.id } });
+  await tick(day(9)); assert.equal(next(one), day(9, 0, 5)); assert.equal(one.state.again, undefined);
+});

@@ -944,7 +944,7 @@ export function createStewardSettingsDomain({
     if (run.snapshot?.payload?.kind === 'playbook') item.appendChild(el('span', 'field-help muted', run.snapshot.payload.template.title));
     if (run.error) {
       const key = scheduleRecoveryKey(run.error, Boolean(run.sessionId));
-      item.appendChild(el('span', 'field-help muted', t(key)));
+      item.appendChild(el('span', 'field-help muted', run.again ? t('settings.steward.schedule.recovery.again', { time: new Date(run.again).toLocaleTimeString(lang() || undefined, { hour: '2-digit', minute: '2-digit' }) }) : t(key)));
     }
     if (run.sessionId) {
       // 唯一的落点：在如意里打开那条线程。**不印路径、不给复制**（28 号 §2 的 UX 红线）。

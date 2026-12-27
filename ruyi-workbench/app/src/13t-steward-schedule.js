@@ -610,7 +610,7 @@ async function schedulerOnReminderDue(schedRow) {
 // stewardNormalizeThreadAdopted / stewardNormalizeBudgetExhausted 同一条纪律:收件箱行的
 // summary 是构造好的短句,不是工具输出原文)。
 const SCHEDULER_NOTICE_TEXT = Object.freeze({
-  skipped: title => `定时任务《${title}》错过了这一次,已经跳过`,
+  skipped: (title, reason) => ['target_busy', 'queue_timeout'].includes(reason) ? `定时任务《${title}》没有跑：它要写进的线程一直在忙。它只排了这一次，还要不要做由你定` : `定时任务《${title}》错过了这一次,已经跳过`,
   tripped: title => `定时任务《${title}》连着失败三次,已经自动停用`,
   // needs_you 有三种:等你批准(permission_denied);回合没正常收尾但此前已成功执行过有副作用的操作(06j SCHEDULER_MAY_HAVE_EXECUTED);
   // 被人停下,或停止键还按着而动不了桌面(13by)—— 停下之前也可能已经做了一部分,所以同样先看线程。
@@ -695,7 +695,7 @@ async function schedulerNotRun(schedFromMs, schedToMs) {
     const at = Date.parse(row.at), due = Date.parse(row.dueAt), outcome = String(row.outcome || '');
     if (row.mode === 'late' && !late.has(row.occurrenceKey)) { late.add(row.occurrenceKey); gap(row.taskId, row.title, row.schedule || liveOf(row.taskId)?.schedule, due, at); }
     else if (row.error === 'interrupted') gap(row.taskId, row.title, row.schedule, due, at);
-    if (row.phase !== 'reconciled' || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
+    if (row.phase !== 'reconciled' || row.again || row.error === SCHEDULER_NOT_STARTED || row.error === SCHEDULER_WITHDRAWN) continue;
     const what = outcome === 'skipped' ? SCHEDULER_SKIPPED_FOR[row.error] || 'missed' : { failed: 'failed', unknown: 'unknown', needs_you: 'needsYou' }[outcome];
     // 没跑成的那一次等着的时候又到了点的几次:没跑,同一个原因。等最长等到这条任务的超时,再往后电脑睡着了,那些是错过的 —— 醒来才跑成的也一样。
     // 手动的那一次不挪日程(13s 收尾):它等着的时候到点的,之后照样补跑,有自己的行。

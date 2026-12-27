@@ -716,6 +716,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
       count: schedulerClampInt(rawState.runsToday && rawState.runsToday.count, 0, 100000, 0),
       ...(rawState.runsToday && rawState.runsToday.told === true ? { told: true } : {}),   // 今天已经说过「到上限了」
     },
+    ...(Number.isFinite(Date.parse(rawState.again?.at)) && Number.isFinite(rawState.again.dueMs) ? { again: { ...rawState.again } } : {}),   // 没跑成、过几分钟再来的那一次(13s schedulerTryAgain)
   };
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:
   // 它可能只是想改标题,把一条跑完的 once 连带删掉不是用户的意思。
