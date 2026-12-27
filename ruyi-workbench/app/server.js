@@ -76933,6 +76933,15 @@ function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
 const CONTEXT_WINDOW_FALLBACK = 1000000; // runtime default when provider.contextWindow is unset（用户 2026-09-22 拍板：未知模型默认按 1M 窗算，宁晚压缩不误压缩；窗口超限学习只降不升兜住高估）
 const EVAPORATED_PREFIX = '[已省略:';   // marker prefixing an evaporated tool result (idempotency guard)
 
+// The person's message is too long to stand beside the summary, and it is the one that waits for an answer: its beginning and its end stay,
+// the question is mostly in one of the two. A helper has its task beside the summary already; under protection a cut could halve a masked word.
+function openQuestionShortened(history, options, tailTokens) {
+  const last = history.at(-1), text = last?.role === 'user' && typeof last.content === 'string' ? last.content : '';
+  if (!text || !options.pendingInput || options.scope === 'subagent' || PrivacyGateway.enabled(options.config || {})) return [];
+  const chars = Math.max(600, Math.min(9000, Math.floor(tailTokens * 0.6))), head = Math.floor(chars / 3);
+  return [{ ...last, content: text.length <= chars ? text : text.slice(0, head) + '\n\n[… 中间部分太长，要点见上方摘要 …]\n\n' + text.slice(-(chars - head)) }];
+}
+
 // 110-4a: 节点续点与重规划补丁账本(recordNodeContinuation/REPLAN_*/validateReplanPatch/proposeReplanPatch/applyReplanPatch)抽至 09b-replan-ledger.js。
 
 // 子代理核心胶囊的实现(口住 00-boot 的 SubAgentMemoryHooks,理由见那里)。只取【核心】:relevance 压到 0,相关召回是按主线那句话排的,
@@ -85248,7 +85257,7 @@ const CompactionPlan = (() => {
       prefixSummaryTarget: summaryTarget(room, defaults.prefixDirectiveBelowTokens),
       boundary,
       task,
-      kept: boundary>0 || pendingVisual ? history.slice(boundary) : [],
+      kept: (boundary>0 && boundary<history.length) || pendingVisual ? history.slice(boundary) : openQuestionShortened(history, options, tailBudget),
       // 126-111c:开关在这儿把门(与 111a/111b 同一个模具)。关时恒为空数组 -> reseed 零注入。
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });

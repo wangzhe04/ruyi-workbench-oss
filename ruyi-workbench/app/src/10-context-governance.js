@@ -4175,7 +4175,7 @@ const CompactionPlan = (() => {
       prefixSummaryTarget: summaryTarget(room, defaults.prefixDirectiveBelowTokens),
       boundary,
       task,
-      kept: boundary>0 || pendingVisual ? history.slice(boundary) : [],
+      kept: (boundary>0 && boundary<history.length) || pendingVisual ? history.slice(boundary) : openQuestionShortened(history, options, tailBudget),
       // 126-111c:开关在这儿把门(与 111a/111b 同一个模具)。关时恒为空数组 -> reseed 零注入。
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
