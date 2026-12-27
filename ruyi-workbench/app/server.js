@@ -54045,7 +54045,7 @@ async function readProjectGuide(dir, cap, added = false) {
       const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
-      if (added && !text.trim()) continue;
+      if (!text.trim()) continue;   // an empty CLAUDE.md does not hide an AGENTS.md
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
