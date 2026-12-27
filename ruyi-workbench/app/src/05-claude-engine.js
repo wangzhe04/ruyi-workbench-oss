@@ -946,7 +946,7 @@ async function runClaudeTurn({
         const originalId = nativeClaudeWaitTools.get(ev.id);
         nativeClaudeWaitTools.delete(ev.id);
         const waitingAgent = nativeClaudeAgents.get(originalId);
-        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
+        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError, { taskOutput: true });
         if (waitingAgent && resultInfo.background) emitNativeProgress(waitingAgent, 'Claude 子代理仍在运行，继续等待', { state: 'waiting' });
         else if (waitingAgent) finishNativeAgent(waitingAgent, resultInfo);
       } else {

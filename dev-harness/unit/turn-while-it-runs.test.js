@@ -165,8 +165,10 @@ test('an agent of Claude Code that was only started is not said to be done; one 
   const native = { native: true, engine: 'claude' }, ends = result => ({ type: 'subagent', id: 's', state: 'end', ok: true, resultChars: result.length, result, ...native });
   // What the page takes for a receipt and what the server does (04) is one function. An answer can speak of all that stands in a receipt.
   const { nativeClaudeAgentResultInfo } = two.app, foot = '\nagentId: a9ba7d1 (for resuming to continue this agent\'s work if needed)';
+  assert.equal(nativeClaudeAgentResultInfo('Task is still running.', false, { taskOutput: true }).background, true);
   const RECEIPTS = ['Async agent launched successfully.\nagentId: abc\noutput_file: C:\\tmp\\agent.txt', 'Async agent launched successfully.\nagentId: abc (This is an internal ID for your use)\nThe agent is currently working in the background.', 'Remote agent launched in the cloud.\ntaskId: r1\noutput_file: C:\\tmp\\r1.txt', 'Async agent launched successfully. (This tool result is internal metadata.)\nagentId: abc'];
   const ANSWERS = ['审查完成：没有阻断问题。', 'The build is fine. A background task is started twice, though.' + foot, 'Here is the script:\n\noutput_file = "report.csv"\nwith open(output_file) as f: ...' + foot, 'The settings:\n\noutput_file: report.csv\nkeep: 3' + foot,
+    'Task is still running because the lock was never released. Fix: unlock it.' + foot, 'The agent is still running tests. Here is my report.',
     'Background task runner now started by the service at boot; three tests cover it.' + foot, 'The agent is working in the background, as the test says.', '后台任务已启动两次，应该只启动一次。', 'The build task is still running on the server, so its log is not complete.' + foot];
   for (const [result, words, label, away] of [...RECEIPTS.map(text => [text, 'chat.subagent.backgroundHandedOff', 'chat.claudeCliReceipt', true]), ...ANSWERS.map(text => [text, 'chat.subagent.done', 'chat.subtaskConclusion', false])]) {
     assert.equal(nativeClaudeAgentResultInfo([{ type: 'text', text: result }], false).background, away, 'the server: ' + result);
