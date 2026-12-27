@@ -206,6 +206,16 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
     const s6d = await srv.loadSession('s6');
     ok(s6d && s6d.messages.length === 5 && !fs.existsSync(bp6.messages + '.prevbody') && !fs.existsSync(bp6.provider + '.prevbody'),
       '(A14) 头计数==正文行数时 prevbody 判为陈旧快照:不恢复、顺带清除');
+    const backup6 = bp6.messages + '.prevbody', stamp6 = backup6 + '.head';
+    fs.writeFileSync(backup6, good6m);
+    fs.writeFileSync(stamp6, 'body:s6:' + JSON.parse(fs.readFileSync(sPath('s6'), 'utf8')).bodyCommit);
+    const mixed6 = good6m.replace('w1', 'uncommitted');
+    fs.writeFileSync(bp6.messages, mixed6);
+    const incomplete = await srv.loadSession('s6').then(() => null, error => error.code);
+    ok(incomplete === 'storage.read_failed' && fs.existsSync(stamp6) && fs.readFileSync(backup6, 'utf8') === good6m &&
+      fs.readFileSync(bp6.messages, 'utf8') === mixed6, '(A14b) a missing backup leaves the stamped rewrite untouched');
+    fs.writeFileSync(bp6.provider + '.prevbody', good6p);
+    ok((await srv.loadSession('s6'))?.messages[0].content === 'w1', '(A14c) the complete backup pair restores both bodies on retry');
     const locked = good6m + '{"w":2,"e":{}}';
     fs.writeFileSync(bp6.messages, locked);
     const refusal = await srv.loadSession('s6').then(() => null, error => error.apiCode);

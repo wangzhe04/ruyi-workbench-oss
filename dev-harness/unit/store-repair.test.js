@@ -106,6 +106,36 @@ test('retry after locked cleanup cannot stamp a stale half as current', async t 
   const back = await S.loadSession(id);
   assert.deepEqual([back.messages[0].content, back.providerHistory[0].content], ['saved', 'saved']);
 });
+test('a lone unstamped backup cannot repair a damaged body by borrowing live history', async () => {
+  const id = await chat([1]), file = path.join(S.paths.sessions, id + '.messages.ndjson');
+  const old = fs.readFileSync(file, 'utf8').replace('user1', 'stale');
+  fs.writeFileSync(file + '.prevbody', old);
+  fs.writeFileSync(file, '');
+  S.dropSessionBodyState(id);
+  await assert.rejects(S.loadSession(id), { code: 'storage.read_failed' });
+  assert.equal(fs.readFileSync(file + '.prevbody', 'utf8'), old);
+  assert.equal(fs.readFileSync(file, 'utf8'), '');
+});
+for (const missing of ['messages', 'provider', 'both']) test('incomplete stamped pair stays untouched with equal counts, missing ' + missing, async t => {
+  const id = await chat([1]), session = await S.loadSession(id), base = path.join(S.paths.sessions, id);
+  session.messages[0].content = session.providerHistory[0].content = 'uncommitted';
+  failHead(t, id);
+  await assert.rejects(S.saveSession(session), { code: 'ENOSPC' });
+  t.mock.restoreAll();
+  const messages = base + '.messages.ndjson', provider = base + '.provider.ndjson';
+  fs.copyFileSync(provider + '.prevbody', provider);
+  const backups = [messages, provider].map(file => file + '.prevbody');
+  const absent = backups.filter(file => missing === 'both' || file === base + '.' + missing + '.ndjson.prevbody');
+  for (const file of absent) fs.renameSync(file, file + '.away');
+  const files = [messages, provider, messages + '.prevbody.head', ...backups.filter(file => !absent.includes(file))];
+  const read = () => files.map(file => fs.readFileSync(file, 'utf8')), before = read();
+  S.dropSessionBodyState(id);
+  await assert.rejects(S.loadSession(id), { code: 'storage.read_failed' });
+  assert.deepEqual(read(), before);
+  for (const file of absent) fs.renameSync(file + '.away', file);
+  const recovered = await S.loadSession(id);
+  assert.deepEqual([recovered.messages[0].content, recovered.providerHistory[0].content], ['user1', 'user1']);
+});
 test('locked second backup after recovery cannot block the next save', async t => {
   const id = await chat(), s = await S.loadSession(id), unlink = fsp.unlink;
   s.messages[0].content = s.providerHistory[0].content = 'uncommitted';

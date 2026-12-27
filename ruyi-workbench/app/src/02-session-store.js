@@ -4422,24 +4422,23 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     // Metadata-only head writes preserve the body commit even when both counts stay the same.
     const pm = bp.messages + '.prevbody', pp = bp.provider + '.prevbody';
     const exists = file => fsp.stat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw storageFailure('storage.read_failed', file, error); });
-    const [hasMsg, hasProv] = await Promise.all([exists(pm), exists(pp)]);
-    if (hasMsg || hasProv) {
+    const [hasMsg, hasProv, hasStamp] = await Promise.all([exists(pm), exists(pp), exists(pm + '.head')]);
+    if (hasMsg || hasProv || hasStamp) {
       const fresh = await runKeyedChain(sessionWriteChains, id, async () => {
         if (sessionDiskWriteSeqOf(id) !== writeSeqAtRead) return false;
         const stamp = await readBodyBackupStamp(bp);
-        const pending = hasMsg && hasProv && await pendingBodyBackup(bp, parsed, stamp);
-        if (bodyBad() && stamp && !pending) throw storageFailure('storage.read_failed', pm);
+        const pending = await pendingBodyBackup(bp, parsed, stamp);
         if (bodyBad() || pending || !stamp && hasMsg && hasProv && countsDiffer()) {
+          if (!hasMsg || !hasProv || stamp && !pending) throw storageFailure('storage.read_failed', !hasProv ? pp : pm);
           const valid = (body, count) => body?.entries?.length === count && body.tornAt == null;
-          const oldMsg = hasMsg ? await readSessionBodyFile(pm) : msg;
-          const oldProv = hasProv ? await readSessionBodyFile(pp) : prov;
+          const oldMsg = await readSessionBodyFile(pm), oldProv = await readSessionBodyFile(pp);
           if (unreadable(oldMsg) || unreadable(oldProv)) return null;
           if (!valid(oldMsg, parsed.messageCount) || !valid(oldProv, parsed.providerHistoryCount)) throw storageFailure('storage.read_failed', bp.messages);
           dropSessionBodyState(id);
           bumpSessionDiskWriteSeq(id);
           // A failed rename can leave the committed body readable but still held against replacement.
-          if (hasMsg && (msg?.absent || !msg?.buf?.equals(oldMsg.buf))) await restorePreviousBody(bp.messages);
-          if (hasProv && (prov?.absent || !prov?.buf?.equals(oldProv.buf))) await restorePreviousBody(bp.provider);
+          if (msg?.absent || !msg?.buf?.equals(oldMsg.buf)) await restorePreviousBody(bp.messages);
+          if (prov?.absent || !prov?.buf?.equals(oldProv.buf)) await restorePreviousBody(bp.provider);
           msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
           prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
           if (unreadable(msg) || unreadable(prov)) return null;
@@ -6073,7 +6072,11 @@ function workspaceCommandNames(command, root) {
   const names = new Set(), removed = new Set(), literals = [], key = value => workspaceBaselinePathKey(path.resolve(root, value.replace(/\\+/g, '/')));
   const text = String(command || '').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g, part =>
     /^["']/.test(part) ? '@' + literals.push(part.slice(1, -1)) : ' ');
-  const add = (item, set = names) => { const name = /^@\d+$/.test(item) ? literals[Number(item.slice(1)) - 1] : item; if (name) set.add(key(name)); };
+  const changesFolder = /\b(?:cd|chdir|pushd|popd|sl|(?:set|push|pop)-location)\b/i.test(text);
+  const add = (item, set = names) => {
+    const name = /^@\d+$/.test(item) ? literals[Number(item.slice(1)) - 1] : item;
+    if (name && (!changesFolder || path.isAbsolute(name))) set.add(key(name));
+  };
   for (const [, op, first, second] of text.matchAll(/\bfs\.(writeFile|appendFile|unlink|rm|rename|copyFile)(?:Sync)?\s*\(\s*(@\d+)\s*(?=[,)])(?:,\s*(@\d+)\s*(?=[,)]))?/g)) {
     if (op !== 'copyFile') add(first, ['unlink', 'rm', 'rename'].includes(op) ? removed : names);
     if (op === 'rename' || op === 'copyFile') add(second);

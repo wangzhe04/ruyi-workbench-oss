@@ -452,6 +452,21 @@ test('subfolder output and a simultaneous parent save are distinct', async t => 
   await S.journalRollback(id, 1);
   assert.deepEqual([read(a), read(file), folder.unclear], ['my old draft', 'start', [a]]);
 });
+for (const command of ['Set-Location sub; Set-Content a.txt updated', "process.chdir('sub'); fs.writeFileSync('a.txt', 'updated')"])
+test('a change of directory makes relative outputs uncertain ' + command, async t => {
+  const { id, cwd, a, call } = setup('start'), sub = path.join(cwd, 'sub'), file = path.join(sub, 'a.txt');
+  fs.mkdirSync(sub); fs.writeFileSync(file, 'start');
+  const baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  const end = await S.watchTurnFiles(id, 1, cwd, { command });
+  fs.writeFileSync(a, 'my old draft'); fs.writeFileSync(file, 'updated');
+  await end();
+  assert.ok((await call('file_edit')).ok);
+  const folder = await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  await S.journalRollback(id, 1);
+  assert.deepEqual([read(a), read(file)], ['my old draft', 'updated']);
+  assert.deepEqual(folder.unclear.sort(), [a, file].sort());
+});
 for (const mode of ['between', 'git', 'same bytes', 'continuous']) test('command history before native edit ' + mode, async t => {
   const { id, cwd, a, call } = setup('start'), baseline = await S.captureTreeWorkspaceBaseline(cwd);
   t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
