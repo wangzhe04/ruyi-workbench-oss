@@ -118,10 +118,11 @@ test('taking one version keeps its file and holds the cover until released',asyn
 
 test('what was decided about a version stays when its file was gone and is checked again later',async()=>{
   const {collectSeries}=await load('hyperlink-versions.js');
-  const chosen=made(1,null,{edits:[{action:'use',at:5}]}), index=[chosen,made(3,1)];
-  assert.equal(collectSeries(index).works[0].cover.ref,ref(1));
-  chosen.at=50;   // the receipt was written again
-  assert.equal(collectSeries(index).works.find(work=>work.versions.some(v=>v.ref===ref(1))).cover.ref,ref(1));
+  const taken=made(3,1,{edits:[{action:'take',file:'Wave-v2.glb',at:5}]}), index=[made(1),taken,made(4,1)];
+  const seen=()=>{ const [work]=collectSeries(index).works; return [work.cover.ref,work.versions.find(v=>v.ref===ref(3)).fileName]; };
+  assert.deepEqual(seen(),[ref(3),'Wave-v2.glb']);
+  taken.at=50;   // the receipt was written again
+  assert.deepEqual(seen(),[ref(3),'Wave-v2.glb']);
 });
 
 test('three views stop on the raised hand, with no change for a horizontal offset alone',async()=>{
