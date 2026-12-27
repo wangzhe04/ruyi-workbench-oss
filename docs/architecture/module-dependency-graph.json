@@ -5,7 +5,7 @@
   "summary": {
     "modules": 198,
     "providedSymbols": 6144,
-    "requiredSymbols": 6234,
+    "requiredSymbols": 6235,
     "edges": 1388,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -42631,7 +42631,15 @@
           "provider": "02e-session-engine-route.js",
           "symbol": "claudeCodeAnswered",
           "kinds": [
+            "call",
             "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -62877,6 +62885,7 @@
       "to": "02e-session-engine-route.js",
       "symbols": [
         "claudeCodeAnswered",
+        "inferSessionEngineRoute",
         "retiredTypeOf",
         "sessionEngineRouteFromConfig"
       ],

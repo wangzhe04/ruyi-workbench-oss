@@ -55,6 +55,9 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     await click(`document.getElementById('newSessionBtn')`); await until(`window.state.currentSession?.id ? 1 : null`); await sleep(400); await quiet('A4 新线程不提它'); await shot('new-thread');
     const line = await until(`(node => node.checkVisibility() ? [node.innerText, node.querySelectorAll('button').length] : null)(document.getElementById('modelLine'))`);
     ok(line && /还没接上 AI 服务/.test(line[0]) && line[1] === 1, `A5 输入框上方说要先接一个 AI 服务，只有这一枚按钮（${q(line)}）`);
+    await click(`document.getElementById('contextMeter')`);
+    ok(await until(`document.querySelector('.ctx-compact-model option')?.textContent`) === '先选一个模型，才能压缩', 'A5b 未选模型时不提供原生压缩');
+    await fx.escape();
     await type('promptInput', '帮我看看这个文件夹'); await click(`document.getElementById('sendBtn')`);
     ok(Boolean(await until(`document.getElementById('toastTray').textContent.includes('没有开始') ? 1 : null`)), 'A6 太早说了一句：当场说没有开始'); await sleep(400);
     ok(await ev(`document.getElementById('promptInput').value`) === '帮我看看这个文件夹' && !(await ev(`document.getElementById('messages').innerText`)).includes('帮我看看'), 'A7 话还在输入框里，对话里没有多出失败的一轮'); await quiet('A8 这句提醒也不提它'); await shot('too-early');
@@ -125,6 +128,37 @@ const tidyAnswer = ({ text, stop }) => { text('服务答的。'); stop(); };
     for (const kind of ['model', 'permission']) { const text = await menu(kind); ok(text && !/claude/i.test(text), `N2 新界面的「${kind}」菜单也不提它（${text.slice(0, 80)}）`); }
     for (const tab of ['basic', 'security', 'steward', 'models']) { await settings(tab); const said = (await ev(NAMES)).filter(([place]) => place !== 'useClaudeCode'); ok(said.length === 0, `N3 新界面的设置「${tab}」不提它（${q(said.slice(0, 3))}）`); }
     ok(fx.exceptions.length === 0, `E5 页面没有未捕获的异常（${fx.exceptions.join(' | ')}）`);
+  } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
+  finally { if (fx) await fx.close(); fx = null; }
+
+  try {
+    const id = 'sess_pick1';
+    fx = await startBrowserFixture({
+      ok, prefix: 'ruyi-sight-choice-', width: 1500, height: 950, provider: tidyAnswer,
+      config: { engineMode: undefined, newThreadEngine: 'global', semanticRetrievalV1: false, stewardThreadBriefV1: false },
+      serverEnv: { PATH: windows, Path: windows, CLAUDE_CLI_PATH: '', WCW_FAKE_CLAUDE: '' },
+      beforeServe(f) {
+        fs.mkdirSync(path.join(f.home, 'sessions'), { recursive: true });
+        fs.writeFileSync(path.join(f.home, 'sessions', id + '.json'), q({ id, cwd: f.work, title: 'Ctrl+K',
+          engineRoute: { engine: 'agent', agentCliType: 'claude', model: '' },
+          messages: [{ role: 'assistant', engine: 'claude', agentCliType: 'kimi', content: '已完成' }] }));
+      },
+    });
+    const { until, config, palette, click } = hands(fx);
+    await until(`typeof window.state.config.useClaudeCode === 'boolean' ? 1 : null`);
+    const saved = (await fx.request('GET', '/api/sessions/' + id)).json?.session;
+    ok((await config()).useClaudeCode === true && saved?.engineRoute?.agentCliType === 'claude', 'R1 Kimi 回答后选的 Claude Code 在启动后保留');
+    await fx.request('POST', '/api/config', { useClaudeCode: false });
+    await fx.request('POST', '/api/config', { activeProvider: '', providerChange: { id: 'fake', fields: { models: ['fake-model', 'fake-large'] } } });
+    await fx.reload(); await fx.setLens('classic');
+    await click(`document.getElementById('newSessionBtn')`);
+    await until(`window.state.currentSession?.id && window.state.currentSession.id !== '${id}' ? 1 : null`);
+    await palette('fake-large');
+    await click(`[...document.querySelectorAll('#paletteList .palette-item')].find(node => /fake-large/.test(node.textContent))`);
+    ok(await until(`document.getElementById('toastTray').textContent.includes('新任务也用它') ? 1 : null`) === 1, 'R2 首次选择也用于新任务');
+    for (let n = 0; n < 100 && (await config()).activeProvider !== 'fake'; n++) await sleep(100);
+    const next = (await fx.request('POST', '/api/sessions', { cwd: fx.work, title: '新任务' })).json?.session;
+    ok(next?.engineRoute?.providerId === 'fake' && next.engineRoute.model === 'fake-large', 'R3 跟随全局设置的新任务使用所选的具体模型');
   } catch (error) { ok(false, '未捕获异常：' + (error && error.stack || error)); }
   finally { if (fx) await fx.close(); fx = null; }
 

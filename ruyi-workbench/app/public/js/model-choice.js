@@ -55,7 +55,13 @@ export function modelStateOf(session, config) {
 export function noteFirstChoice(config, route) {
   if (!config || !route || unroutedRoute(config) !== null) return false;
   config.lastUsedEngineRoute = { ...route };
-  if (unroutedRoute(config) === null) Object.assign(config, route.engine === 'openai' ? { activeProvider: route.providerId } : { activeProvider: 'claude-cli', agentCliType: route.agentCliType, model: route.model || '' });
+  if (unroutedRoute(config) === null) {
+    if (route.engine === 'openai') {
+      config.activeProvider = route.providerId;
+      const provider = config.providers?.find(item => item?.id === route.providerId);
+      if (provider && route.model) provider.model = route.model;
+    } else Object.assign(config, { activeProvider: 'claude-cli', agentCliType: route.agentCliType, model: route.model || '' });
+  }
   return true;
 }
 export const retiredNameOf = session => { const type = threadRouteOf(session)?.agentCliType; return agentCliRetired(type) ? agentCliMeta(type).label : ''; };

@@ -2896,7 +2896,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
       if (ifNoneChosen && (current.newThreadEngine === 'global' || sessionModelState(current, null) === 'none')) {
-        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+        Object.assign(current, configForSessionEngineRoute(current, { engineRoute: clean }));
         wrote = true;
       }
       if (!wrote) return { abort: 'unchanged' };

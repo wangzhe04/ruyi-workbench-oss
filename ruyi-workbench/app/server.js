@@ -17317,7 +17317,7 @@ async function rememberLastUsedEngineRoute(nextRoute, knownConfig, { ifNoneChose
       wrote = rememberLastUsedEngineRouteInConfig(current, clean) || picked;
       // New threads follow the settings (newThreadEngine 'global'), and the settings name nobody: then the first choice is theirs.
       if (ifNoneChosen && (current.newThreadEngine === 'global' || sessionModelState(current, null) === 'none')) {
-        Object.assign(current, clean.engine === 'openai' ? { activeProvider: clean.providerId } : { activeProvider: 'claude-cli', agentCliType: clean.agentCliType, model: clean.model });
+        Object.assign(current, configForSessionEngineRoute(current, { engineRoute: clean }));
         wrote = true;
       }
       if (!wrote) return { abort: 'unchanged' };
@@ -133679,7 +133679,7 @@ const ClaudeCodeUse = (() => {
     if (isClaudeCodeRoute(last) && (last.model || !config.activeProvider && ['activeProvider', 'agentCliType'].some(key => set.has(key)))) return true;   // chosen, and an empty default said so
     return OWN.some(key => set.has(key) && !(kimi && SHARED.has(key)) && (key === 'claudePath' ? config.claudePath : other(key))) || set.has('model') && Boolean(config.model) && !agentCliRetired(config.agentCliType);
   }
-  async function inThreads(marked) {
+  async function inThreads(marked, otherDefault) {
     const files = await fsp.readdir(paths.sessions).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
     const ids = files.filter(name => name.endsWith('.json')).map(name => safeSessionId(name.slice(0, -5))).filter(Boolean);
     let found = false;
@@ -133691,9 +133691,10 @@ const ClaudeCodeUse = (() => {
       const messages = split ? sessionBodyAbsentAsEmpty(await readSessionBodyFile(sessionBodyPaths(id).messages), count)?.entries : head.messages || [];
       if (!Array.isArray(messages) || messages.length < count) throw new Error('session messages unavailable');
       if (Number.isInteger(count)) messages.length = count;   // Ignore an uncommitted tail as loadSession does.
-      // Ctrl+K saved the default without a scope. An unanswered thread can still have an explicit choice.
-      const unanswered = cli && id !== STEWARD_SESSION_ID && !messages.some(m => m?.role === 'assistant');
-      if (unanswered || messages.some(claudeCodeAnswered) || cli && id !== STEWARD_SESSION_ID && messages.some(m => m?.role === 'assistant' && (m.engine === 'openai' || m.providerId))) found = true;
+      // Ctrl+K saved the default without a scope. Keep it over a previous engine or a failed launch that would redirect the thread.
+      const keep = cli && id !== STEWARD_SESSION_ID && (!messages.some(m => m?.role === 'assistant') || inferSessionEngineRoute({ messages })
+        || messages.some(m => m?.role === 'assistant' && (m.engine === 'openai' || m.providerId || otherDefault && claudeCodeAnswered(m) === false)));
+      if (keep || messages.some(claudeCodeAnswered)) found = true;
       else if (cli) marked.push(id);
     });
     return found;
@@ -133704,7 +133705,7 @@ const ClaudeCodeUse = (() => {
     if (typeof config.useClaudeCode === 'boolean' || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return config;
     const marked = [], services = (config.providers || []).filter(stewardChatCapableProvider).map(item => item.id); let why = inSettings(config) ? 'settings' : '', service = services.length === 1 ? services[0] : '';
     if (!why) await forEachUsageRow(0, row => { if (row.engine === 'claude') why = 'usage'; else if (row.kind === 'turn' && row.sessionId !== STEWARD_SESSION_ID && services.includes(row.provider)) service = row.provider; }, { strict: true });
-    if (!why && await inThreads(marked)) why = 'thread';
+    if (!why && await inThreads(marked, config.activeProvider || config.lastUsedEngineRoute?.providerId || retiredTypeOf(config) || service)) why = 'thread';
     if (!why) for (const id of marked) await withSessionMutateLock(id, async () => {
       let cleared, skip = false;
       const saved = await changeSessionHead(id, head => {

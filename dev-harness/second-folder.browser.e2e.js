@@ -109,11 +109,15 @@ const runner = createRunner('SECOND FOLDER BROWSER'), { ok } = runner, q = JSON.
     // Somebody else moves it, nobody touches this page; and another page takes the folder away.
     await move(more); ok(Boolean(await line('现在就是线程自己的文件夹')), 'P7.5 别处把它换成同一个文件夹：写明'); await move(fx.work); ok(Boolean(await line('素材库，只看')), 'P7.6 换回来：又是只看');
     const claude = await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { cwd: inner, engineRoute: { engine: 'claude', model: 'fake' } }); ok(claude.status === 200, 'P7.7 改用 Claude Code'); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); const said = await line('Claude Code 仍然能改'); ok(Boolean(said) && await fits(), 'P7.8 Claude Code 管不住的写明：' + said); await shot('own-inside-claude');
+    await fx.request('POST', '/api/config', { useClaudeCode: false }); await fx.reload();
+    await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot');
+    ok(await ev(`document.documentElement.dataset.claudeCode === 'off'`) && Boolean(await line('Claude Code 仍然能改')), 'P7.8b 关掉开关，已有线程仍提示只看限制');
     await move(fx.work); await line('素材库，只看'); await press('这是什么意思', button('#secondFolderLine', '这是什么意思')); ok(Boolean(await until(`document.querySelector('.popover .wp-pop')?.textContent.includes('不会互相等') ? 1 : null`)), 'P7.9 几条 Claude Code 线程不会互相等，也写明'); await shot('claude-means');
     await fx.request('POST', '/api/session/second-folder', { sessionId: threads.Angebot, action: 'remove' }); ok(Boolean(await noLine()) && !(await ev(`document.querySelector('.popover .wp-pop')?.isConnected ? 1 : 0`)), 'P7.10 另一个页面拿掉了：这一行和打开的说明都没了');
     await fx.request('PATCH', '/api/sessions/' + threads.Angebot, { engineRoute: { engine: 'openai', providerId: (await ev(`window.state.config.providers[0].id`)) } }); picks(more); await fx.reload(); await until(`document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`); await open('Angebot'); await add(); await line('可以改');
 
     /* ── P6 ── */
+    await fx.request('POST', '/api/config', { useClaudeCode: true });
     for (const [n, locale, width, word, means] of [[1, 'en-US', 1280, 'can be changed', 'What this means'], [2, 'zh-CN', 375, '可以改', '这是什么意思'], [3, 'en-US', 375, 'can be changed', 'What this means']]) {
       ok((await fx.request('POST', '/api/config', { locale })).status === 200, `P6.${n} ${locale}, ${width}`); await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: width < 500 ? 2 : 1, mobile: false }); await fx.reload(); await until(`window.state?.config?.configSchema && document.querySelector('#railList [data-session-id="${threads.Angebot}"]') ? 1 : null`);
       if (await ev(`window.state.currentSession?.id !== '${threads.Angebot}'`)) await ev(`document.querySelector('#railList [data-session-id="${threads.Angebot}"] .steward-board-thread-title').click()`);

@@ -148,6 +148,16 @@ test('Ctrl+K default in an unanswered thread survives changing the main model ba
   assert.deepEqual([config.useClaudeCode, config.activeProvider, session.engineRoute, session.engineRouteScope,
     s.modelChoiceOf(s.configForSessionEngineRoute(config, session))], [true, 'svc', CLAUDE, undefined, 'claude-cli']);
 });
+for (const [history, message] of [['a Kimi answer', byKimi], ['a failed launch', byClaude({ exitCode: 1 })]]) {
+  test('Ctrl+K default survives a switch back to a provider after ' + history, async () => {
+    settings({ providers: [provider], activeProvider: 'svc', lastUsedEngineRoute: SERVICE });
+    const id = await thread(CLAUDE, said, message);
+    const config = await start(), session = await s.loadSession(id);
+    assert.deepEqual([session.engineRoute, session.engineRouteScope, s.modelChoiceOf(s.configForSessionEngineRoute(config, session))],
+      [CLAUDE, undefined, 'claude-cli']);
+    assert.deepEqual([config.useClaudeCode, config.activeProvider, config.lastUsedEngineRoute], [true, 'svc', SERVICE]);
+  });
+}
 test('the session list identifies Claude Code routes after the switch is off', async () => {
   settings({ providers: [provider], activeProvider: 'svc' });
   const id = await thread(CLAUDE, said, byClaude()), other = await thread(SERVICE);
@@ -393,6 +403,28 @@ test('a second folder: "Claude Code uses it from your next message on" is said i
   const { agentCliMeta } = await openPage().load('agent-cli-registry.js'), { appWiring } = require('../lib/app-wiring');
   const says = meta => appWiring('createSecondFolder', { $: () => null, agentCliMeta, currentEngineMeta: () => meta, isProviderMode: () => meta.engine === 'openai' }).isClaude();
   assert.deepEqual([{ engine: 'claude', agentCliType: 'claude' }, { engine: 'claude', agentCliType: 'kimi' }, { engine: 'none', model: '' }, { engine: 'openai', providerId: 'svc' }].map(says), [true, false, false, false]);
+});
+test('second folder warnings follow the current thread even with Claude Code off for new threads', async () => {
+  const folder = { state: 'inside', held: true, name: 'outer', path: 'C:/outer' };
+  const page = openPage({ api: () => ({ folder }) }), host = page.add('div', 'secondFolderLine');
+  const { setLocale, t } = await page.load('i18n.js'); await setLocale('en-US');
+  const { state } = await page.load('state.js'), { createSecondFolder } = await page.load('second-folder.js');
+  page.document.documentElement.setAttribute('data-claude-code', 'off');
+  state.currentSession = { id: 'sess_outer', engineRoute: SERVICE };
+  const line = createSecondFolder({ host, isClaude: () => state.currentSession.engineRoute === CLAUDE });
+  const warnings = [];
+  for (const route of [SERVICE, CLAUDE, SERVICE]) {
+    state.currentSession.engineRoute = route;
+    await line.refresh();
+    warnings.push(host.textContent.includes(t('secondFolder.insideClaude')));
+  }
+  folder.state = 'ok'; folder.held = false;
+  state.currentSession.engineRoute = CLAUDE;
+  await line.refresh();
+  page.button(t('secondFolder.more'), host).click();
+  warnings.push(page.document.querySelector('.wp-pop').textContent.includes(t('secondFolder.claudeBeside')));
+  (await page.load('popover.js')).closePopover();
+  assert.deepEqual(warnings, [false, true, false, true]);
 });
 test('every sentence that leaves Claude Code out has its twin, in both languages, and does leave it out', async () => {
   const { PLAIN_WORDS } = await openPage().load('claude-code-use.js');

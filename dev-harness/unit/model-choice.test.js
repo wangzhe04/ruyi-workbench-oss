@@ -233,7 +233,24 @@ test('the first choice is the one for new threads, also where new threads follow
     const now = await s.readConfig(), pick = c => [s.normalizeConfig(c).config].map(({ activeProvider, agentCliType, lastUsedEngineRoute }) => [activeProvider, agentCliType, lastUsedEngineRoute])[0];
     assert.equal(noteFirstChoice(copy, route), true); assert.deepEqual(pick(copy), pick(now), newThreadEngine);
     assert.deepEqual([s.sessionModelState(now, null), modelStateOf(null, copy), noteFirstChoice(copy, KIMI)], ['ready', 'ready', false]);
-    assert.equal((await s.createSession({ title: 'n', cwd: work })).engineRoute.engine, route.engine);
+    const made = await s.createSession({ title: 'n', cwd: work });
+    assert.deepEqual([made.engineRoute, s.newSessionEngineRoute(copy, null, null, 'sess_copy')], [route, route], newThreadEngine);
+    if (route === SERVICE) assert.deepEqual([now.providers[0].model, copy.providers[0].model], Array(2).fill(newThreadEngine === 'global' ? 'two' : 'one'));
+  }
+});
+
+test('context popover offers native compaction only for an active CLI', async () => {
+  const page = openPage(), { setLocale, t } = await page.load('i18n.js'); await setLocale('en-US');
+  const { state } = await page.load('state.js'), { closePopover } = await page.load('popover.js');
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  state.config = { useClaudeCode: false, providers: [provider] };
+  page.add('button', 'contextMeter');
+  for (const [meta, key] of [[{ engine: 'none' }, 'modelChoice.noCompact'], [SERVICE, 'ctx.compact.defaultProvider'],
+    [{ engine: 'claude', agentCliType: 'claude' }, 'ctx.compact.defaultClaude'], [{ engine: 'claude', agentCliType: 'kimi' }, 'modelChoice.noCompact']]) {
+    createNavigationControlsDomain({ currentEngineMeta: () => meta, isProviderMode: () => meta.engine === 'openai' }).openContextPopover();
+    const label = page.document.querySelector('.ctx-compact-model option').textContent;
+    closePopover();
+    assert.equal(label, t(key), meta.engine);
   }
 });
 

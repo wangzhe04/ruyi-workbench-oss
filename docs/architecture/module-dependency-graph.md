@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 198 | 6144 | 6234 | 1388 | 66 | 0 | 1 |
+| 198 | 6144 | 6235 | 1388 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -183,7 +183,7 @@
 | 165 | `13t-steward-schedule.js` | transport | 41 | 81 | 14 |
 | 166 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
 | 167 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
-| 168 | `13cc-claude-code-use.js` | unclassified | 2 | 45 | 9 |
+| 168 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
 | 169 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
 | 170 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 171 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
@@ -1219,7 +1219,7 @@
 | `13cc-claude-code-use.js` | `01f-agent-cli-types.js` | backward | `agentCliRetired`, `isClaudeCodeRoute` |
 | `13cc-claude-code-use.js` | `02-session-store.js` | backward | `SESSION_STORAGE_VERSION`, `changeSessionHead`, `invalidateSessionIndex`, `readSessionBodyFile`, `readSessionHeadText`, `rememberLastUsedEngineRouteInConfig`, `sessionBodyAbsentAsEmpty`, `sessionBodyPaths`, `tellThreadChoices`, `withSessionMutateLock` |
 | `13cc-claude-code-use.js` | `02d-session-overrides.js` | backward | `sessionEngineRouteOverrides` |
-| `13cc-claude-code-use.js` | `02e-session-engine-route.js` | backward | `claudeCodeAnswered`, `retiredTypeOf`, `sessionEngineRouteFromConfig` |
+| `13cc-claude-code-use.js` | `02e-session-engine-route.js` | backward | `claudeCodeAnswered`, `inferSessionEngineRoute`, `retiredTypeOf`, `sessionEngineRouteFromConfig` |
 | `13cc-claude-code-use.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13cc-claude-code-use.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardChatCapableProvider` |
 | `13cc-claude-code-use.js` | `08-agent-runs.js` | backward | `mapPool` |

@@ -554,8 +554,9 @@ function openContextPopover() {
     // Provider); every explicitly configured Provider/Ollama model is available in both.
     const compactLabel = el('label', 'ctx-compact-model-label muted', t('ctx.compact.label'));
     const compactSelect = el('select', 'ctx-compact-model');
+    const meta = currentEngineMeta();
     const defaultName = isProviderMode() ? t('ctx.compact.defaultProvider')
-      : t(agentCliMeta(currentEngineMeta().agentCliType).compactDefaultLabelKey);
+      : t(meta.engine === 'claude' ? agentCliMeta(meta.agentCliType).compactDefaultLabelKey : 'modelChoice.noCompact');
     const selectedProvider = String(state.config?.compactProviderId || '');
     const selectedModel = String(state.config?.compactModel || '');
     bindModelSelect(compactSelect, {

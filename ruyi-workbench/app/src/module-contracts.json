@@ -42283,7 +42283,15 @@
           "provider": "02e-session-engine-route.js",
           "symbol": "claudeCodeAnswered",
           "kinds": [
+            "call",
             "read"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
           ]
         },
         {
