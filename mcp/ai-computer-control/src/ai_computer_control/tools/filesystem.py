@@ -188,8 +188,7 @@ def read_file(path: str, encoding: str = "utf-8", max_bytes: int = 1_000_000,
     Args:
         path: File path to read.
         encoding: Text encoding (default utf-8). "auto" detects: UTF-8 first, then the system ANSI code page
-            (cp936 on zh-CN). The default also falls back this way so a GBK file never becomes silent mojibake;
-            the encoding used is reported as 'encoding_used' (plus 'encoding_fallback' when a fallback occurred).
+            (cp936 on zh-CN). The default also falls back this way so a GBK file never becomes silent mojibake.
         max_bytes: Maximum bytes to read (default 1MB) — a BYTE budget (binary read then decode), so a UTF-8
             Chinese file (~3 bytes/char) returns at most ~max_bytes/3 characters.
 

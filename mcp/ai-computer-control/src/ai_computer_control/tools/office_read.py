@@ -422,9 +422,6 @@ def excel_read(
 ) -> dict:
     """结构化读取 Excel (.xlsx):二维 data + 表头 + 可选公式/数字格式。
 
-    比 read_document 的粗读(整篇拍平成文本)更适合表格。多 sheet 时缺省返回「各 sheet 概要 + active sheet 的
-    数据」,再用 sheet= 精读某张。
-
     Args:
         path: .xlsx 文件路径。
         sheet: 工作表名;缺省读活动表,并在 sheets 里给出全部表的概要。
@@ -841,7 +838,7 @@ def pdf_read_pages(path: str, pages: str = "1-5", max_chars_per_page: int = 4000
                    max_chars: int = 30000) -> dict:
     """分页读取 PDF:只读你点名的页,避免「50 页 PDF 整读爆上下文」。
 
-    比 read_document(整本拍平成一段文本)更精确:逐页截断、总量有预算,并尽力给出大纲,可先看目录再选页。
+    逐页截断、总量有预算,并尽力给出大纲,可先看目录再选页。
 
     Args:
         path: .pdf 文件路径。

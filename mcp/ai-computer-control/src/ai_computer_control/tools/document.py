@@ -57,7 +57,7 @@ def read_document(path: str, max_chars: int = _READ_DEFAULT_CHARS, offset: int =
         .docx 输出 markdown 风格结构(# 标题、- 列表、| 表格 |)并附 'headings' 大纲;.pptx 每张幻灯片为
         「## Slide N: 标题」+ 文字 + 表格 + 备注。加密/损坏文件 -> error;扫描件 PDF(无文字层) -> ok 且 note 建议 OCR。
         'not_read': 文件里有、但没有读的东西(tracked-changes / charts / comments / embedded-objects …),'note' 用一句话说明。
-        .xlsx 每张表最多 500 行,停在哪、怎么接着读见 'note'/'cut_sheets'。已弃用分支附带 'deprecated'/'successor'。
+        .xlsx: 停在哪、怎么接着读见 'note'/'cut_sheets'。已弃用分支附带 'deprecated'/'successor'。
     """
     from ai_computer_control.tools.office_read import describe_read_error
 
@@ -1387,10 +1387,10 @@ def write_excel(
 ) -> dict:
     """Create a styled Excel file (.xlsx). No beautify pass needed.
 
-    Every cell uses the token body font (微软雅黑, 11pt); the header row (if given) is bold. Number formats by
+    Every cell uses the token body font (微软雅黑, 11pt); a given header row is bold. Number formats by
     heuristic: 千分位 for quantities >999, 百分比 for '%' columns, 货币 for '$'/'¥'/金额/收入/成本… headers;
     numeric-looking strings become real numbers; column widths auto-fit (CJK-aware). Year / phone / postcode / ID
-    columns (年份, 手机号, 邮编, 编号, ID …) get no thousands separator; leading-zero strings stay text. Use
+    columns (年份, 手机号, 邮编, 编号 …) get no thousands separator; leading-zero strings stay text. Use
     excel_beautify for frozen header, zebra, borders, auto-filter.
 
     Args:

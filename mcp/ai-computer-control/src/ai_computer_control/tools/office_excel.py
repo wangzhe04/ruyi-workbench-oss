@@ -84,9 +84,7 @@ def excel_beautify(
     header_row: int = 1,
     allow_protected: bool = False,
 ) -> dict:
-    """美化 .xlsx 会替换原有字体、底色、边框、对齐、列宽和冻结窗格。
-
-    Replaces fonts, fills, borders, alignment, widths and frozen panes in place.
+    """美化 .xlsx: replaces fonts, fills, borders, alignment, widths and frozen panes in place.
     Applies a bold header, striped rows and a filter where available. Keeps existing filters.
 
     Args:
@@ -334,8 +332,8 @@ def excel_chart(
     """Insert a native chart (bar | line | pie | scatter) into an existing .xlsx, coloured from the style palette.
 
     data_range: first row = series names (headers), first column = category axis — EXCEPT 'scatter', where the
-    first column is numeric X and each further column one Y series (true XY chart, solid-circle markers, series
-    not connected; use 'line' to connect).
+    first column is numeric X and each further column one Y series (true XY, markers, not connected; use 'line'
+    to connect).
     Axis titles use the token body font. Default (None): x_title = first column's header; y_title = the series
     header for a single series (empty for several, the legend carries it); '' = none. Pie ignores both.
 
