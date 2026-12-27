@@ -1230,7 +1230,7 @@ export function createChatStreamRuntime(deps = {}) {
   // person has to know it, so the result comes first where it says something else.
   function appendFailure(main, live, evt) {
     const kept = live?.failure, facts = kept && (!kept.began || kept.errorClass === String(evt.errorClass || '')) ? kept : errorSegmentFacts(evt);
-    const card = turnFailureCard(facts, { source: facts.began === false ? 'fallback' : '', turnSummary: live?.changes, providerId: live?.who.providerId, toolCalls: live?.steps.all });
+    const card = turnFailureCard(facts, { source: facts.began === false ? 'fallback' : '', turnSummary: live?.changes, providerId: live?.who.providerId, toolCalls: live?.steps.all, questionOmitted: evt.questionOmitted });
     (live?.narrative || main).append(card || el('div', 'msg-error', facts.text)); if (live) live.errorShown = true;
     maybeScrollToBottom();
   }

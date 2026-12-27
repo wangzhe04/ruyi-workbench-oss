@@ -112,7 +112,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   }
   function takeDueTimes(tasks, ran = () => true) {
     let taken = false;
-    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
+    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; delete state.again; taken = true; }
     return taken;
   }
   // `ran`: only for the tasks with these ids. Returns null if there was nothing to take out, else what puts the file back,

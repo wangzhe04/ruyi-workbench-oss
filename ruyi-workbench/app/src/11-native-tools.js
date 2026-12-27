@@ -145,8 +145,9 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 // stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
 // comes back to be taken out of the ones already told.
 EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
+  const turnOf = row => Number(row.kind === 'component' ? row.work?.turn : row.turnSeq);   // a command, too: a build of turn 1 that fails during turn 2
   const rows = await operation.read({ update: true }), drop = new Set(jobIds), stays = [];   // before any file goes back: a list that cannot be read refuses the rewind
-  if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
+  if (discarded) for (const row of rows) if (drop.has(row.id) && turnOf(row) > 0 && !discarded.has(turnOf(row))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
   await rollback();
@@ -172,7 +173,7 @@ async function completeBackgroundJob(shellId, sess) {
   sess.notified = true;
   if (!fs.existsSync(sessionPath(sess.sessionId))) return;
   const job = {
-    id: sess.jobId, shellId, name: sess.name, sessionId: sess.sessionId,
+    id: sess.jobId, shellId, name: sess.name, sessionId: sess.sessionId, ...(sess.turnSeq ? { turnSeq: sess.turnSeq } : {}),
     status: sess.cancelled ? 'cancelled' : sess.interrupted ? 'interrupted' : sess.timedOut ? 'timed_out' : sess.exitCode === 0 ? 'succeeded' : 'failed',
     exitCode: sess.exitCode, output: shellStripClixml(sess.buf).slice(-6000), truncated: sess.baseOffset > 0 || sess.buf.length > 6000,
     completedAt: nowIso(),
@@ -428,10 +429,6 @@ function powershellMissingOr(result, hint) {
 // (见 shellVisibleTo),修前上限却是全进程共用的 —— 会话 B 被「已达上限 3」拒绝,自己的 shell_list 却是空的、也杀不掉 A 开的。
 // 全局另设一个安全上限(防止多会话 / 多子代理合起来把机器的进程撑爆),它与每会话上限取大者。
 const SHELL_GLOBAL_MAX = 32;
-// -EncodedCommand 把命令按 UTF-16LE 再 Base64,体积约 2.67 倍;Windows 命令行总长上限 32767 字符(Linux 单个参数 128KB 的 E2BIG)。
-// 编码后超过这个值直接给人话,不让 CreateProcess 抛「文件名或扩展名太长」。≈ 12000 字符的命令。
-const SHELL_ENCODED_COMMAND_MAX = 32000;
-
 // Spawn a persistent powershell child. Returns { ok, shellId, name, cwd } or { ok:false, error, hint }.
 // 异步:要等到子进程【真的起来了】(spawn 事件)才回 ok —— 没有 powershell.exe 时 spawn 的 ENOENT 是异步 error 事件,修前回 ok:true 却是个死会话。
 async function shellStart(args, config, ctx = {}) {
@@ -467,6 +464,8 @@ async function shellStart(args, config, ctx = {}) {
   const mode = command ? 'background' : 'interactive';
   const timeoutMs = Math.min(24 * 60 * 60 * 1000, Math.max(1000, Number(args.timeoutMs) || SHELL_IDLE_MS));
   const launchArgs = ['-NoLogo', '-NoProfile'];
+  let scriptFile = '';
+  const dropScript = () => { if (scriptFile) fsp.unlink(scriptFile).catch(() => {}); };
   if (!command) {
     // 交互式 shell:没有脚本可前置,用 -NoExit -Command 先跑一遍 UTF-8 输出编码前导,然后照常读 stdin(2026-10 实测:
     // 提示符与回显的格式与不带它时一致,启动时不多出任何输出)。注意不能用 -EncodedCommand:它会让 PowerShell 往 stderr
@@ -479,17 +478,16 @@ async function shellStart(args, config, ctx = {}) {
   } else {
     // A finite command has an actual completion/exit code; shell_poll.running now describes the job,
     // rather than an interactive prompt that stays alive forever after its command completed.
-    // 第一行前面接 UTF-8 输出编码前导(00-boot PS_UTF8_OUTPUT_PREAMBLE):同一行、不加换行,用户命令的行号不漂。
-    // 不需要像 04 withQuietProgress 那样豁免 param()/using —— 用户命令在 `& { }` 里,不是脚本的第一条语句。
-    // 进度静音:-EncodedCommand 会把进度对象写成 CLIXML(`#< CLIXML <Objs …`)混进 shell_poll 的输出。
-    const script = PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue';$ErrorActionPreference = 'Stop'\n$global:LASTEXITCODE = 0\ntry {\n& {\n" + command
-      + "\n}\nif (-not $?) { exit 1 }\nexit $LASTEXITCODE\n} catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }";
-    const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    if (encoded.length > SHELL_ENCODED_COMMAND_MAX) {
-      return { ok: false, code: 'command_too_long', error: `命令太长(${command.length} 字符),超过命令行长度上限(约 12000 字符)`,
-        hint: '把长脚本用 script_run 执行(代码落成文件再运行,没有这个长度限制),或先 file_write 写成 .ps1 再在 shell_start 里 & 调用它' };
-    }
-    launchArgs.push('-NonInteractive', '-EncodedCommand', encoded);
+    // 与 powershell_run 同一种跑法(04 runPowerShell):带 BOM 的临时脚本,同一个开头(UTF-8 输出、进度静音)、同一个结尾(最后一条原生命令的退出码,
+    // robocopy 复制成功不算失败),只多一条:一步出错就停。修前是 -EncodedCommand 加 Stop:带 2>&1 的命令一有警告就断,robocopy 一律算失败,长命令放不下。
+    scriptFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(5).toString('hex')}.ps1`);
+    try { fs.writeFileSync(scriptFile, '\uFEFF' + ShellScriptHooks.withNativeExitCode(command, true).replace(/^\uFEFF/, ''), 'utf8'); }
+    catch (error) { return { ok: false, error: '命令的临时脚本写不进去: ' + String((error && error.code) || error) }; }
+    const file = Buffer.from(scriptFile, 'utf16le').toString('base64');
+    const header = ShellScriptHooks.backgroundHeader(command, file);
+    if (header) {
+      launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', header + "& ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "'))); if(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}");
+    } else launchArgs.push('-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile);
   }
   let child;
   try {
@@ -499,6 +497,7 @@ async function shellStart(args, config, ctx = {}) {
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
   } catch (e) {
+    dropScript();
     return { ok: false, error: (e && e.message) ? e.message : 'spawn failed' };
   }
   // shell_send 往一个刚关了 stdin 的子进程里写 → 异步 EPIPE 落在 stdin 的 'error' 上(try/catch 接不住),
@@ -507,7 +506,7 @@ async function shellStart(args, config, ctx = {}) {
   const now = Date.now();
   // 135c(线程内后台任务条):记下命令原文供界面显示 —— 先过 04 的 redact(与权限弹窗/审计同一张表),压成一行、裁 200。
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
+  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), turnSeq: Number(ctx?.turnSeq ?? ctx?.session?.turnSeq) || 0, jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
   if (command) shellWorks(sess, ctx, command);
   if (command) {
@@ -535,7 +534,7 @@ async function shellStart(args, config, ctx = {}) {
   const finalize = (code, note) => {
     if (finalized) return;
     finalized = true;
-    shellRests(sess);
+    shellRests(sess); dropScript();
     clearTimeout(deadline);
     if (sess.spawnFailed) return; // 根本没起来的进程不算一次「作业完成」:不弹完成通知、不留死会话(shellStart 已回 ok:false)
     if (exitTimer) { clearTimeout(exitTimer); exitTimer = null; }
@@ -583,7 +582,7 @@ async function shellStart(args, config, ctx = {}) {
     child.once('error', e => resolve(e || new Error('spawn failed')));
   });
   if (spawnErr) {
-    clearTimeout(deadline); shellRests(sess);
+    clearTimeout(deadline); shellRests(sess); dropScript();
     shellSessions.delete(shellId);
     if (spawnErr.code === 'ENOENT') return powershellUnavailable();
     return { ok: false, error: `无法启动 PowerShell:${(spawnErr && spawnErr.message) || spawnErr}` };
@@ -749,11 +748,11 @@ function shellKill(args, ctx) {
 }
 
 // 工具调用等到进程真的没了再答复(最多 3 秒):修前立刻回 ok,紧接着访问那个端口还能通。
-async function shellKillAndWait(args, ctx) {
+async function shellKillAndWait(args, ctx, most = 3000) {
   const sess = shellLookup(String(args.shellId || ''), ctx), child = sess?.running ? sess.child : null;
-  const closed = child ? new Promise(resolve => { child.once('close', () => resolve(true)); setTimeout(resolve, 3000, false).unref?.(); }) : true;
+  const closed = child ? new Promise(resolve => { child.once('close', () => resolve(true)); setTimeout(resolve, most, false).unref?.(); }) : true;
   const out = shellKill(args, ctx);
-  return out.ok && !(await closed) ? { ...out, note: '已发出终止;3 秒内还没看到它完全结束' } : out;
+  return out.ok && !(await closed) ? { ...out, note: `已发出终止;${most / 1000} 秒内还没看到它完全结束` } : out;
 }
 
 function shellList(ctx) {
@@ -811,6 +810,10 @@ EventStreamHooks.backgroundShells = Object.freeze({
   counts: backgroundShellCountsBySession,
   outputTail: sessionShellOutputTail,
   stop: (sessionId, shellId) => shellKill({ shellId }, { sessionId }),
+  // 线程删了,或起它们的那几个回合(turns)撤回了:命令跟着停,等它们真的没了再往下走(最多 10 秒:电脑很忙时停一个要三四秒),也不再留下「已取消」那一行。修前它们接着写文件,
+  // 最长一天;线程删了以后在如意里谁也停不了。
+  stopOf: (sessionId, turns = null) => Promise.all([...shellSessions].filter(([, s]) => s.running && s.sessionId === sessionId && (!turns || turns.has(s.turnSeq)))
+    .map(([shellId, s]) => { s.notified = true; return shellKillAndWait({ shellId }, { sessionId }, 10000); })),
 });
 
 // 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。
@@ -826,11 +829,11 @@ function killAllShellSessions() {
   shellSessions.clear();
 }
 
-// Idle reaper: every 60s, kill sessions untouched for >30min. .unref() so it never keeps the loop alive.
+// Idle reaper: every 60s, kill sessions untouched for >30min. A shell in which a program still works (a training, ssh) is not idle; after a day it goes as well. .unref() so it never keeps the loop alive.
 const shellIdleReaper = setInterval(() => {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.accepting && !WorkDataMaintenanceHooks.accepting()) return;
   const cutoff = Date.now() - SHELL_IDLE_MS;
-  for (const [id, s] of shellSessions) { if (!(s.mode === 'background' && s.running) && s.lastUsedAt < cutoff) { try { shellKill({ shellId: id }); } catch { /* ignore */ } } }
+  for (const [id, s] of shellSessions) { if (s.lastUsedAt < (SharedResources.shellBusy(id) ? cutoff - 24 * 60 * 60 * 1000 : cutoff)) { try { shellKill({ shellId: id }); } catch { /* ignore */ } } }
 }, 60_000);
 shellIdleReaper.unref();
 
@@ -5994,7 +5997,9 @@ async function httpRequest(args = {}, opts = {}) {
     const finish = v => { if (done) return; done = true; if (deadline) clearTimeout(deadline); for (const c of cleanups) c(); if (proxy && v && typeof v === 'object') v.viaProxy = true; resolve(v); };
     const fail = (message, failClass) => {
       const out = { ok: false, error: message, failClass };
-      const hint = failClass === 'other' ? '' : webFetchFailMessage({ failClass }).hint;
+      let hint = failClass === 'other' ? '' : webFetchFailMessage({ failClass }).hint;
+      // 会改东西的请求已经送出去了,只是没等到回音:对方可能照做了。修前叫模型「稍后重试」,全自动时一份报告就寄出两次。
+      if (['timeout', 'reset', 'aborted'].includes(failClass) && !['GET', 'HEAD', 'OPTIONS'].includes(method) && req && req.socket && !req.socket.connecting && !req.socket.secureConnecting && req.socket.bytesWritten > 0) { out.mayHaveArrived = true; hint = '请求已经发出,对方可能已经照做,只是没有回音。先核对结果,不要直接重发'; }
       if (hint) out.hint = hint;
       finish(out);
     };

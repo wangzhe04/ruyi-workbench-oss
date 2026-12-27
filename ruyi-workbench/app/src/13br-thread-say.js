@@ -105,7 +105,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 
-const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending']);
+const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.inject_failed']);   // the last one: Claude Code has answered and is closing, its input is shut already
 // The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
 // (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.
 const SAY_REFUSED = Object.freeze({ propose_required: 'thread.waits_permission', 'steward.queued': 'thread.queued', attachment_channel_unsupported: 'thread.answer_text_only', relay_failed: 'thread.answer_missed' });

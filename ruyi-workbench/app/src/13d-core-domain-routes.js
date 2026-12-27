@@ -1555,8 +1555,8 @@ async function decideIntervention(command = {}) {
     }
   }
 
-  const current = (await readInterventions(missionId).catch(() => []))
-    .find(iv => iv && String(iv.id) === interventionId);
+  const rows = await readInterventions(missionId, { strict: true }).catch(() => null); if (!rows) return interventionCommandFailure('persist_failed', 503, {}, 'the record of this request cannot be read right now; nothing was applied, try again');   // 不是「已经不在等了」:页面留着卡片
+  const current = rows.find(iv => iv && String(iv.id) === interventionId);
   if (!current || String(current.sessionId || missionId) !== missionId) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
   }
