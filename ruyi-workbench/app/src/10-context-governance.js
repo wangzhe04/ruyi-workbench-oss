@@ -5177,7 +5177,7 @@ async function runSessionTurn(input) {
   const settleEntry = {
     promise: new Promise(r => { settleResolve = r; }), startedAt: Date.now(), source, requestMeta: body.requestMeta || null,
     driverRunId, sessionId: session.id, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
-    turnSeqAtStart: Number(session.turnSeq) || 0,
+    turnSeqAtStart: Number(session.turnSeq) || 0, sendId: body.sendId,
     userWords: [...overtaken, ...userWords],
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
@@ -5720,6 +5720,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
       agentTeam: body.agentTeam,

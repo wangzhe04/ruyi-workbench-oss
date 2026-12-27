@@ -222,9 +222,17 @@ const { ok } = runner;
 
     // 框里那时还是 A 的草稿：全选了重写，写的就是给 B 的，A 的草稿留着。
     await fx.waitForEval(`!window.state.streaming ? 1 : null`); await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
-    await fx.evaluate(`(() => { const n = document.getElementById('promptInput'); n.focus(); n.select(); return true; })()`); await type('instead'); await open('B');
+    await fx.evaluate(`(() => { const n = document.getElementById('promptInput'); n.focus(); n.select(); return true; })()`); await type('instead');
+    const typedAt = await fx.evaluate('Date.now()'); await open('B');
     page = await snapshot(); const kept = () => fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[${JSON.stringify(ids.A)}]`);
     ok(page.draft === 'instead' && await kept() === 'own ', `E6 整段换掉再写：给刚点的那条，原来的草稿不丢（${JSON.stringify([page.draft, await kept()])}）`);
+    const begun = await fx.evaluate(`import('/js/composer-drafts.js').then(m => m.draftsOf(document.getElementById('promptInput')).begun('${ids.B}'))`);
+    ok(begun > 0 && begun <= typedAt, 'E6 动笔时间在打开完成之前');
+    await draft(''); await select('A'); holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
+    await fx.evaluate(`(() => { const key = 'wcw.drafts', all = JSON.parse(localStorage.getItem(key) || '{}'); all['${ids.B}'] = 'other window';
+      const newValue = JSON.stringify(all); localStorage.setItem(key, newValue); window.dispatchEvent(new StorageEvent('storage', { key, newValue })); return true; })()`);
+    await open('B');
+    ok((await snapshot()).draft === 'other window' && await kept() === 'own ' && await fx.evaluate(`JSON.parse(localStorage.getItem('wcw.drafts'))['${ids.B}'] === 'other window'`), 'E8 打开期间别的窗口保存的草稿显示出来，也留在盘上');
     // 只贴一个文件、不打字，照样发给刚点的那条。
     await draft(''); await select('A'); sentBefore = streams.length; holdOpen = []; await click('B'); await until(() => holdOpen.length > 0);
     await addFile('only.txt'); await focus(); await enter(); await open('B'); await until(() => streams.length > sentBefore);

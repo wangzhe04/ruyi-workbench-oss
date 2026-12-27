@@ -14,7 +14,7 @@ import { state } from './state.js';
 
 const ELSEWHERE = '/api/steward/arbiter/elsewhere';
 
-export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, filesBack }) {
+export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, filesBack, captureUploads = () => [] }) {
   let seq = 0, drawn = '', asking = '', timer = 0;
   const making = new Map();   // thread -> where a sentence that waits may go. A big repository takes minutes, and another thread can ask for its own meanwhile
   const current = () => state.currentSession?.id || '';
@@ -60,12 +60,12 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
   function waiting() {
     const made = making.get(current());
     if (!made) return null;
-    const said = $('promptInput').value, seen = new Set(state.attachments), coming = Number(state.uploading || 0), mine = made.last = {}, something = Boolean(said.trim() || seen.size || coming);
+    const said = $('promptInput').value, seen = new Set(state.attachments), coming = captureUploads(), mine = made.last = {}, something = Boolean(said.trim() || seen.size || coming.length);
     if (something) toast(t('ownCopy.willSend'));
     return made.done.then(to => {
       if (made.last !== mine) return false;   // pressed again, with more in the box: that one decides and speaks
-      const added = state.attachments.filter(file => !seen.has(file)).length;   // one that was on its way belongs to these words, one that was put there later does not
-      const goes = Boolean(to) && current() === to && $('promptInput').value === said && added <= coming;
+      for (const slot of coming) if (slot.record && !slot.cancelled) seen.add(slot.record);
+      const goes = Boolean(to) && current() === to && $('promptInput').value === said && state.attachments.every(file => seen.has(file));
       if (!goes && something) toast(t('ownCopy.notSent'));
       return goes;
     });

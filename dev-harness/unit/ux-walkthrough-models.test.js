@@ -252,7 +252,7 @@ describe('D 每条线程自己的草稿', () => {
     page.drafts.seen('A', idle); assert.equal(page.input.value, '第一句\n接着写的\n第三句'); assert.equal(page.drafts.begun('A'), 0, '是从前写的'); assert.equal(page.store.has('wcw.flight'), false);
     assert.deepEqual(page.returned, [['A', ['表.xlsx']]]);
     page = reload('第三句'); page.page.id = 'A'; page.drafts.seen('A', idle); page.go('A'); assert.equal(page.input.value, '第一句\n接着写的\n第三句', '线程先读到、框后换上：一句不少');
-    page = reload(); page.go('A'); page.drafts.seen('A', { session: { messages: [{ role: 'user', content: '第一句', turnSeq: 5 }, { role: 'user', content: '接着写的', turnSeq: 5 }] }, resumable: { live: true } });
+    page = reload(); page.go('A'); page.drafts.seen('A', { session: { messages: [{ role: 'user', content: '第一句', turnSeq: 5, attachments: [file] }, { role: 'user', content: '接着写的', turnSeq: 5 }] }, resumable: { live: true } });
     assert.deepEqual([page.input.value, page.store.has('wcw.flight')], ['第三句', false], '两句都在正文里了');
     page = reload(); page.go('A'); page.drafts.seen('A', { session: { messages: [{ role: 'user', content: '第一句', turnSeq: 3 }, { role: 'user', content: '接着写的', turnSeq: 4 }] }, resumable: {} });
     assert.equal(page.input.value, '第一句\n接着写的\n第三句', '从前说过同样的话，不算这一次到了');
@@ -282,6 +282,12 @@ describe('D 每条线程自己的草稿', () => {
     words.loose('A', key); assert.equal(words.seen('A', said([])).back[0].files[0], file, '后来的别的话不算它到了'); words.leave('A', '', 1, [file]); assert.deepEqual([words.seen('A', said([{ name: 'a.png' }])).back, store.size], [[], 0]);
     const mine = { id: 'f1', name: 'image.png' }, other = { id: 'f2', name: 'image.png' }; key = words.leave('A', '', 1, [mine]); words.loose('A', key);
     assert.equal(words.seen('A', said([other])).back[0]?.files[0], mine, '另一扇窗贴的图也叫 image.png：不是这一张，它回到框里');
+    const mixed = words.leave('A', '别的话', 1, [mine]); words.loose('A', mixed);
+    assert.equal(words.seen('A', said([other])).back[0]?.files[0], mine, '文字相同也要核对附件编号');
+    const pair = words.leave('A', '', 1, [mine, other]); words.loose('A', pair);
+    assert.deepEqual(words.seen('A', said([mine])).back[0]?.files, [mine, other], '只对上一个附件还不够');
+    const plain = words.leave('A', '别的话', 1); words.loose('A', plain);
+    assert.deepEqual(words.seen('A', said(null)).back, [], '纯文字可以没有附件列表');
     const part = words.leave('A', '好', 1, []); words.loose('A', part);
     assert.equal(words.seen('A', { session: { messages: [{ role: 'user', content: '好的，跑一下测试', turnSeq: 2 }] }, resumable: {} }).back[0]?.text, '好', '别处说的话里有这一个字：不是这一句');
   });

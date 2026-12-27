@@ -6,7 +6,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
-import { carries } from './words-in-flight.js';
+import { sameFiles } from './words-in-flight.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -24,7 +24,7 @@ function steerDeliverySelect(delivery, btn) {
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use|turn_failed)"|"movedTo":"sess_/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
-function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
+function unsentWords({ t, toast, words, threadId, title, message, files, sentAttachments, key, sendId, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
   const read = () => api('/api/sessions/' + threadId + '?view=transcript');
   const end = async execution => {
     const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: threadId, expectedExecution: execution }) });
@@ -49,10 +49,10 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
       let halt = stop === 'now', arrived = false;
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
         const got = await read().catch(() => null), late = Date.now() >= until, live = got?.resumable?.live === true;
-        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && (message ? String(m.content).trim() === message : carries(m.attachments, files)));
-        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message && (message || carries(row.files, files)));
+        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && (!message || String(m.content).trim() === message) && sameFiles(m.attachments, sentAttachments));
+        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message && sameFiles(row.files, sentAttachments, row.fileIds));
         // 只停带着这句话的那一回合：插进别的回合里的、它自己那一回合已经完了的，都不归这一下停。
-        const its = waits || live && said && !said.steered && Number(said.turnSeq) === Number(got.session.turnSeq);
+        const its = got?.sendId === sendId && got.execution?.driverRunId && (waits || live && said && !said.steered && !said.overtaken && Number(said.turnSeq) === Number(got.session.turnSeq));
         if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live) toast(t('chat.stopTooLate'), 'err'); }
         if (said && !arrived) { arrived = true; words.landed(threadId, key); }
         if (said && !(stop && live && !late)) { renew(got); return; }   // 停下的那一行还没存进去，就等它一起画
@@ -763,7 +763,7 @@ export function createChatStreamRuntime(deps = {}) {
     // 第96波(P4):交办台(Pretender)经 options.attachments 显式注入附件 —— 不经经典托盘,
     // 也不清空/重绘经典托盘(预览壳下它根本未挂载)。
     const sentAttachments = tray ? files.filter(file => state.attachments.includes(file)) : files, ownFiles = options.composerAttachments || (composerDraft == null || tray ? sentAttachments : []);
-    const flightKey = composerDraft != null ? words.fly(turnSessionId, message, state.currentSession.turnSeq, ownFiles) : '';   // 在路上的这句记在本机，线程里有了它才算完
+    const flightKey = composerDraft != null ? words.fly(turnSessionId, message, state.currentSession.turnSeq, ownFiles) : '', sendId = flightKey || Math.random().toString(36).slice(2);
     if (tray || options.composerAttachments) {
       for (const a of ownFiles) revokeAttachmentPreview(a);
       state.attachments = state.attachments.filter(a => !ownFiles.includes(a)); renderAttachments();
@@ -816,7 +816,7 @@ export function createChatStreamRuntime(deps = {}) {
     syncStreamingUi();
     renderSessions();
     const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, message, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, api, halted: () => appendStoppedNote(turnState.main, turnState.live), unknown: text => appendMsgError(turnState.main, turnState.live, text),
-      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following,
+      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, sendId, sentAttachments, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState && !activeTurns.get(turnSessionId).following,
       undo: err => {
         optimisticUserRow.remove(); if (err && privacyFailure(err)) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
         if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
@@ -824,7 +824,7 @@ export function createChatStreamRuntime(deps = {}) {
     const release = holdLine();   // 它自己的那条连接（long-connections.js）：到收尾才还
     let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
     try {
-      const said = await sayToThread({ sessionId: turnSessionId, message, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
+      const said = await sayToThread({ sessionId: turnSessionId, message, sendId, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
@@ -1039,7 +1039,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
     const delivery = $('steerDeliveryMode');
     const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
-    const pendingKey = JSON.stringify([sessionId, mode, rawText, steerAttachmentKey(sentAttachments)]), before = pendingSteers.get(pendingKey);
+    const pendingKey = JSON.stringify([sessionId, rawText, steerAttachmentKey(sentAttachments)]), before = pendingSteers.get(pendingKey);
     if (before) { before.at = press.at; return; }
     pendingSteers.set(pendingKey, press);
     if (composerDraft != null) { announceComposerTaken(); words.sending(sessionId, rawText); }

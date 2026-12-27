@@ -239,7 +239,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), tooLong: () => toast(t('composer.draftTooLong')), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), tooLong: () => toast(t('composer.draftTooLong')), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -812,7 +812,7 @@ const backgroundTray = createBackgroundTray({
   openCrew: () => { const tab = document.getElementById('mainViewTabCanvas'); if (tab) tab.click(); },
 });
 backgroundTray.bindEventStream(eventStream);
-const ownCopy = createOwnCopy({ apiErrText, apiErrorInfo, moved, busy: id => activeTurns.has(id), drafts, filesBack }); ownCopy.start(eventStream);
+const ownCopy = createOwnCopy({ apiErrText, apiErrorInfo, moved, busy: id => activeTurns.has(id), drafts, filesBack, captureUploads }); ownCopy.start(eventStream);
 setTimeout(() => backgroundTray.start(), 1500);
 
 const {

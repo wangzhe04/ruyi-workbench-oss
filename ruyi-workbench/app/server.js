@@ -86097,7 +86097,7 @@ async function runSessionTurn(input) {
   const settleEntry = {
     promise: new Promise(r => { settleResolve = r; }), startedAt: Date.now(), source, requestMeta: body.requestMeta || null,
     driverRunId, sessionId: session.id, phase: 'starting', cancelRequested: false, signal: executionAbort.signal,
-    turnSeqAtStart: Number(session.turnSeq) || 0,
+    turnSeqAtStart: Number(session.turnSeq) || 0, sendId: body.sendId,
     userWords: [...overtaken, ...userWords],
     authority: source === 'scheduler' && typeof body.executionAuthority?.assertCurrent === 'function' && typeof body.executionAuthority?.revalidate === 'function' ? body.executionAuthority : null,
     cancel(reason = 'stopped') {
@@ -86640,6 +86640,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
       agentTeam: body.agentTeam,
@@ -110833,8 +110834,9 @@ function sessionEnvelopeLiveParts(id) {
     : null;
   // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
   const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
-    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
-  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')),
+      ...(said.attachments?.length ? { fileIds: said.attachments.map(file => String(file?.id || '')) } : {}) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, sendId: waiting?.sendId, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
 
 // 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
@@ -111049,7 +111051,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           const count = (n, list) => (Number.isInteger(n) ? n : (Array.isArray(list) ? list.length : 0));
           const historyLength = count(head.providerHistoryCount, head.providerHistory);
           return displayReply({
-            ok: true, view: 'live', execution, executionObservation,
+            ok: true, view: 'live', execution, executionObservation, sendId: liveParts.sendId,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
@@ -111138,7 +111140,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         if (delta) {
           const { providerHistory: _providerHistory, ...sessionHead } = session;
           return displayReply({
-            ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
+            ok: true, execution, executionObservation, sendId: liveParts.sendId, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
             ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
@@ -111147,7 +111149,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      return displayReply({ ok: true, execution, executionObservation, session: displaySession,
+      return displayReply({ ok: true, execution, executionObservation, sendId: liveParts.sendId, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
         resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }

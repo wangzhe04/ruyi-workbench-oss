@@ -90,8 +90,9 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
 
       // S2 在跑
       const quiet = kills(), slow = '慢-' + who;
-      const running = say(id, slow, 'stream');
+      const running = say(id, slow, 'stream', { sendId: 'stream1' });
       await waits(id, 'steer'); await until(() => held.has(slow));   // 模型那边也开始了:从现在起插话排着,不会被第一发带走
+      ok((await read(id)).sendId === 'stream1', `S2 ${who} 回合在跑时可核对发送编号`);
       const file = await upload('说明.txt');
       for (const [i, door] of ['stream', 'run', 'tell'].entries()) {
         const steered = await say(id, `插一句${i}`, door, i === 1 ? { attachments: [file] } : {});

@@ -18,9 +18,14 @@ const some = () => Math.random().toString(36).slice(2, 12);
 // of the rules of protection: both are made anew when the file is back in the tray.
 const kept = files => (files || []).map(({ previewUrl, protectedImage, imageBasePreview, imagePreparationController, imagePreparationGeneration, ...record }) => { try { return JSON.parse(JSON.stringify(record)); } catch { return null; } }).filter(Boolean);
 
-// Sent without a word: it is the message that carries one of its files. Every pasted picture is called image.png, so the name alone counts
-// only where there is no number (`accepted`).
-export const carries = (theirs, ours) => (theirs || []).some(other => ours.some(file => (other.id && file.id ? other.id === file.id : (other.name ?? other) === file.name)));
+// Accepted rows carry parallel names and IDs. Stored rows carry the attachment records.
+export function sameFiles(theirs, ours, ids) {
+  if (!ours?.length) return !theirs?.length;
+  return theirs?.length === ours.length && ours.every((file, i) => {
+    const other = theirs[i], id = ids?.[i] || other?.id;
+    return id || file.id ? id === file.id : (other?.name ?? other) === file.name;
+  });
+}
 
 export function createWordsInFlight({ storage = globalThis.localStorage, tabStorage = globalThis.sessionStorage, now = Date.now } = {}) {
   // held: the rows this page waits for itself, with their files as they are here (with a preview). loosened: it waits no longer.
@@ -62,7 +67,7 @@ export function createWordsInFlight({ storage = globalThis.localStorage, tabStor
     let again = 0;
     if (!rows.length || !answer) return { back, again };
     const there = row => (answer.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > row.seq
-      && (row.text ? String(m.content).trim() === row.text : carries(m.attachments, row.files)));
+      && (!row.text || String(m.content).trim() === row.text) && sameFiles(m.attachments, row.files));
     const busy = answer.view === 'live' || answer.resumable?.live === true || Boolean(answer.relay) || Boolean(answer.accepted?.length);
     const left = rows.filter(row => {
       if (there(row)) { held.delete(row.key); loosened.delete(row.key); return false; }

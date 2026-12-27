@@ -86,6 +86,50 @@ test('the page is reloaded while a thread opens: each thread gets back what was 
   assert.deepEqual([f.input.value, f.disk(), f.boot()], ['own two', { A: 'own two', B: 'earlier\none more' }, 'own two']);
 });
 
+test('a draft saved elsewhere while B opens survives the save of A, with any local addition once', async () => {
+  for (const more of ['', ' here']) {
+    const f = await draftBox(); f.go('A'); type(f.input, 'own'); f.say('ruyi:thread-opening', { id: 'B' });
+    if (more) { type(f.input, 'own' + more); f.drafts.save(); }
+    f.elsewhere({ A: 'own', B: 'elsewhere' }); f.go('B');
+    const expected = more ? 'elsewhere\nhere' : 'elsewhere';
+    assert.deepEqual([f.input.value, f.disk()], [expected, { A: 'own', B: expected }]);
+  }
+});
+
+test('a refusal while B opens is restored in A even after an immediate reload', async () => {
+  const f = await draftBox(); f.go('A'); type(f.input, 'only A');
+  const fx = require('../lib/composer-race-fixture').fixture({ words: { ...f.drafts, back: (id, text, files, key) => f.drafts.back(id, text, key) } });
+  fx.choose('A'); const pending = fx.send(f.input.value); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.input.value, ''); f.say('ruyi:thread-opening', { id: 'B' });
+  fx.streams[0].reject(Object.assign(new Error('refused'), { status: 409 })); await pending;
+  assert.equal(f.storage.map.has('wcw.flight'), false);
+  const reload = await draftBox(f.storage); reload.input.value = f.boot() || ''; reload.go('A');
+  assert.deepEqual([reload.input.value, reload.drafts.draftOf('B')], ['only A', '']);
+});
+
+test('replacing the whole draft while B opens dates the reply from the first keystroke', async t => {
+  const { fixture, deferred } = require('../lib/composer-race-fixture');
+  const { sayToThread, questions } = await page.load('thread-say.js');
+  const { functionBlock } = require('../lib/source-slice'), { PUBLIC } = require('../lib/page-dom');
+  const source = require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'js/interaction-prompts.js'), 'utf8');
+  const queue = [{ id: 'earlier', sessionId: 'B', type: 'question', addedAt: 8000 }], original = { ...questions }, api = page.api;
+  t.after(() => { Object.assign(questions, original); page.api = api; });
+  new Function('questions', 'queue', functionBlock(source, 'shownQuestions') + ';shownQuestions(queue);')(questions, { list: () => queue });
+  let body; page.api = async (_, options) => { body = JSON.parse(options.body); return { channel: 'answer' }; };
+  const f = await draftBox(); f.go('A'); type(f.input, 'own'); f.say('ruyi:thread-opening', { id: 'B' });
+  const opened = deferred(); let waiting = true;
+  const fx = fixture({ words: f.drafts, sayToThread, threadBeingOpened: () => waiting ? opened.promise : null });
+  let now = 9900; t.mock.method(Date, 'now', () => now);
+  f.input.selectionStart = 0; f.input.selectionEnd = f.input.value.length; f.input.dispatchEvent(new Event('beforeinput'));
+  type(f.input, 'y'); now = 10000; type(f.input, 'yes');
+  const pending = fx.send('yes');
+  queue.push({ id: 'later', sessionId: 'B', type: 'question', addedAt: 10100 });
+  now = 11100; f.go('B'); fx.choose('B'); fx.state.sessionRelay = { sessionId: 'B', channel: 'answer', live: true };
+  assert.deepEqual([f.input.value, f.drafts.begun('B')], ['yes', 9900]);
+  waiting = false; opened.resolve(true); await pending;
+  assert.deepEqual([body.sessionId, body.message, body.asked], ['B', 'yes', ['earlier']]);
+});
+
 test('while a thread opens the box still shows the draft of the last one: whoever puts other words in its place writes to the opened one, and the draft stays', async () => {
   const over = (f, text) => { f.input.selectionStart = 0; f.input.selectionEnd = f.input.value.length; f.input.dispatchEvent(new Event('beforeinput')); type(f.input, text); f.input.selectionStart = f.input.selectionEnd = f.input.value.length; };
   const begin = async () => { const f = await draftBox(); f.go('A'); type(f.input, 'draft of A'); f.say('ruyi:thread-opening', { id: 'B' }); return f; };

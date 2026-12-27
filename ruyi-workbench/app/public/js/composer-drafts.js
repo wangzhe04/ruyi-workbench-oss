@@ -70,7 +70,10 @@ export function createComposerDrafts({
     globalThis.addEventListener?.('storage', event => {
       if (event.key !== KEY) return;
       const before = drafts; load(event.newValue);
-      for (const id of creating?.to ? [...unsaved, creating.to] : unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];   // 这边刚打、还没写到盘上的；正在打开的那条，盘上已经带着刚打的字，手上的没有
+      const to = creating?.to;
+      const echoAhead = to && creating.savedAhead && drafts[to] === creating.savedAhead;
+      for (const id of echoAhead ? [...unsaved, to] : unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];
+      if (to && !echoAhead) creating.savedAhead = null;
       for (const [id, text] of Object.entries(before)) if (text.length > MAX_CHARS && drafts[id] === text.slice(0, MAX_CHARS)) drafts[id] = text;   // 盘上只有它的前一段
       const now = String(drafts[owner] || '');
       if (documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000)) return;   // 框空着、也不是刚发出去：没人收下的那句由另一扇窗放回来，这边要看得见
@@ -98,7 +101,10 @@ export function createComposerDrafts({
     if (!unsaved.size) return;
     unsaved.clear();
     const all = ahead ? { ...drafts, [creating.to]: joinTo(creating.to, ahead) } : drafts;
-    try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all, (id, text) => (typeof text === 'string' ? onDisk(id, text) : text))); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
+    try {
+      if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all, (id, text) => (typeof text === 'string' ? onDisk(id, text) : text))); else storage?.removeItem(KEY);
+      if (creating?.to) creating.savedAhead = ahead ? all[creating.to].slice(0, MAX_CHARS) : null;
+    } catch { /* 本机存不下就只在这一页里记着 */ }
   }
   function saveSoon() {
     if (!pause) { save(); return; }
@@ -123,9 +129,10 @@ export function createComposerDrafts({
   let placing = false;
   function put(text, typing = false) {
     input.value = text;
-    placing = !typing;
+    if (creating) Object.assign(creating, { text, first: text, typed: false, replaced: false, begun: undefined });
+    placing = true;
     try { input.dispatchEvent(new Event('input', { bubbles: true })); } finally { placing = false; }
-    if (creating) Object.assign(creating, { text, first: text, typed: false, replaced: false });   // 这不是「接着打的字」：它仍归这条
+    if (!typing) save();
   }
   // 新线程没有建成，或者人先去了别处：框里的字归旧线程。这期间旧线程自己的话变过（没递出去的回来了、右栏里接着写了），排在它前面。
   function rejoin() {
@@ -150,19 +157,24 @@ export function createComposerDrafts({
     return first !== null && box.startsWith(first) ? box.slice(first.length).trimStart() : '';
   }
   const joinTo = (id, words) => { const own = String(drafts[id] || ''); return own + (own ? '\n' : '') + words; };
+  function takeAhead(was, words) {
+    const id = was.to, at = was.begun ?? 0;
+    started.set(id, drafts[id] ? Math.min(started.get(id) ?? 0, at) : at);
+    return joinTo(id, words);
+  }
   // 还没等到它，又去点了别的：那几个字先记到它名下，框里换回原来那条的话。
   function leaveAhead() {
     if (!creating?.to) return;
     const was = creating, words = wordsAhead();
     creating = null;
-    if (words) keep(was.to, joinTo(was.to, words));
+    if (words) keep(was.to, takeAhead(was, words));
     if (words || was.replaced) put(was.text);
   }
   function show(event) {
     const id = String(currentId() || '');
     if (id === owner) return;
     const ahead = creating?.to === id ? wordsAhead() : '';
-    if (ahead) { const was = creating; creating = null; keep(owner, was.text); owner = id; put(joinTo(id, ahead)); return; }
+    if (ahead) { const was = creating; creating = null; keep(owner, was.text); owner = id; put(takeAhead(was, ahead)); return; }
     const from = owner, box = String(input.value || '');
     const made = event?.detail?.created && creating?.owner === from ? creating : null;
     const held = made ? box : rejoin();
@@ -181,8 +193,15 @@ export function createComposerDrafts({
   input.addEventListener('input', () => {
     boxUnsaved = true;
     if (!placing && !input.value) replace();
-    if (!echo) { if (creating) creating.typed = true; else touch(owner, input.value); keep(owner, wordsAhead() || creating?.replaced ? creating.text : input.value, true); }
-    if (placing) save(); else saveSoon();
+    if (!echo) {
+      const ahead = wordsAhead();
+      if (creating) {
+        creating.typed = !placing;
+        creating.begun = ahead ? creating.begun ?? Date.now() : undefined;
+      } else touch(owner, input.value);
+      keep(owner, ahead || creating?.replaced ? creating.text : input.value, true);
+    }
+    if (!placing) saveSoon();
   });
   input.addEventListener('blur', save);
   documentRef.addEventListener('visibilitychange', save);   // 切走、最小化、关窗；下面那两件是关窗时没有这一件的宿主

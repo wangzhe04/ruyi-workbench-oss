@@ -65,7 +65,8 @@ test('a file that is still being uploaded goes along; pressed twice, only the la
   const { state } = await page.load('state.js'), { createOwnCopy } = await page.load('own-copy.js');
   const host = document.getElementById('ownCopyLine'), box = document.getElementById('promptInput'), tray = document.getElementById('toastTray'), answers = [], backed = [];
   page.api = async () => ({ ok: true, ...await answers.shift() });
-  const line = createOwnCopy({ apiErrText: () => '', apiErrorInfo: () => ({}), moved: done => { state.currentSession = { id: done.sessionId, cwd: done.cwd }; }, busy: () => false,
+  const slot = {};
+  const line = createOwnCopy({ captureUploads: () => state.uploading ? [slot] : [], apiErrText: () => '', apiErrorInfo: () => ({}), moved: done => { state.currentSession = { id: done.sessionId, cwd: done.cwd }; }, busy: () => false,
     drafts: { draftOf: () => box.value, write(id, text) { if (id === 'sess_i') box.value = text; } }, filesBack: (id, files) => { backed.push([id, files.map(file => file.id)]); state.attachments.push(...files); } });
   const press = async () => { answers.push({ offer: { holder: { sessionId: 'sess_b', title: 'B' }, talking: true }, place: null }); await line.refresh();
     answers.push({ moved: true, sessionId: 'sess_i', cwd: 'C:/copy' }, { offer: null, place: null }); return host.querySelectorAll('button')[0].onclick(); };
@@ -74,7 +75,7 @@ test('a file that is still being uploaded goes along; pressed twice, only the la
   const made = press(); await new Promise(resolve => setTimeout(resolve, 20));
   const first = line.waiting(); box.value = 'the table, and a list'; const second = line.waiting();
   await new Promise(resolve => setTimeout(resolve, 250)); assert.equal(state.currentSession.id, 'sess_h', 'it waits for the file');
-  state.attachments.push({ id: 'late' }); state.uploading = 0; await made;
+  slot.record = { id: 'late' }; state.attachments.push(slot.record); state.uploading = 0; await made;
   assert.deepEqual([await first, await second], [false, true]); assert.deepEqual(backed, [['sess_i', ['there', 'late']]]);
   assert.equal(said('ownCopy.notSent'), before[1], 'nobody says that it was not sent');
   state.currentSession = { id: 'sess_h', cwd: 'C:/repo' }; state.attachments = []; box.value = ''; const promised = said('ownCopy.willSend');
@@ -83,7 +84,33 @@ test('a file that is still being uploaded goes along; pressed twice, only the la
   // Put into the tray after Enter: nobody has pressed send for it. The words stay with it, and the page says so.
   state.currentSession = { id: 'sess_h', cwd: 'C:/repo' }; state.attachments = [{ id: 'there' }]; state.uploading = 1; box.value = 'the table';
   const last = press(); await new Promise(resolve => setTimeout(resolve, 20)); const held = line.waiting(), told = said('ownCopy.notSent');
-  state.attachments.push({ id: 'on its way' }, { id: 'later' }); state.uploading = 0; await last; assert.equal(await held, false); assert.equal(said('ownCopy.notSent'), told + 1);
+  slot.record = { id: 'on its way' }; state.attachments.push(slot.record, { id: 'later' }); state.uploading = 0; await last; assert.equal(await held, false); assert.equal(said('ownCopy.notSent'), told + 1);
+});
+
+test('replacing a cancelled upload after Enter during copy creation keeps the new file unsent', async () => {
+  const { state } = await page.load('state.js'), { createOwnCopy } = await page.load('own-copy.js'), { createAttachmentTray } = await page.load('attachment-tray.js');
+  const host = page.add('div', 'attachmentTray'), reader = globalThis.FileReader, api = page.api;
+  const tray = createAttachmentTray(), load = [];
+  globalThis.FileReader = class { readAsDataURL() { load.push(() => this.onload()); } };
+  try {
+    state.currentSession = { id: 'original' }; state.attachments = []; document.dispatchEvent(new Event('ruyi:thread-shown'));
+    document.getElementById('promptInput').value = 'see file';
+    let release;
+    page.api = async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (url.endsWith('/upload')) return { ok: true, file: { id: body.name, name: body.name } };
+      if (body.look) return { ok: true, offer: { holder: { title: 'B' } } };
+      return new Promise(done => { release = done; });
+    };
+    const line = createOwnCopy({ captureUploads: tray.captureUploads, busy: () => false, drafts: { draftOf: () => 'see file', write() {} },
+      filesBack: (id, files) => state.attachments.push(...files), moved: done => { state.currentSession = { id: done.sessionId }; } });
+    await line.refresh(); const making = document.getElementById('ownCopyLine').querySelector('button').onclick();
+    const first = tray.uploadFiles([{ name: 'first.txt', size: 3 }]), sent = line.waiting();
+    host.querySelector('.attach-x').onclick(); load.shift()(); await first;
+    const next = tray.uploadFiles([{ name: 'later.txt', size: 3 }]); load.shift()(); await next;
+    release({ ok: true, moved: true, sessionId: 'copy' }); await making;
+    assert.deepEqual([state.attachments.map(f => f.name), await sent], [['later.txt'], false]);
+  } finally { globalThis.FileReader = reader; page.api = api; }
 });
 
 test('a thread that runs by the time the copy is there is not left, and keeps its words', async () => {

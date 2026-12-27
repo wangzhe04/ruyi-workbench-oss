@@ -254,7 +254,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     });
   }
 
-  return Object.freeze({ trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
+  return Object.freeze({ trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup, captureUploads: () => pendingUploads.slice() });
 }
 
 // 发过的图片取回来的地址（blob:）。它占着整张图，浏览器自己不会放：网页开几天，看过的每一张都还在。多于 keep 张时，页面上没有一处摆着的从最早的放起，

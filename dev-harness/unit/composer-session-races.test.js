@@ -105,6 +105,17 @@ test('sent into a running turn, a look at another thread, back, and Enter again 
   assert.deepEqual([fx.calls.length, fx.streams.length], [1, 0]); fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await tick(); assert.equal(fx.nodes.promptInput.value, '');
 });
 
+test('resetting interrupt to queue on a thread switch does not resend the pending sentence', async () => {
+  const fx = fixture(), running = fx.state.sessionRelay;
+  fx.nodes.steerDeliveryMode.value = 'interrupt';
+  const first = fx.send('only once'); await tick();
+  fx.choose('B'); fx.runtime.updateSendBtn(); fx.choose('A'); fx.state.sessionRelay = running; fx.runtime.updateSendBtn();
+  assert.equal(fx.nodes.steerDeliveryMode.value, 'queue');
+  const second = fx.send('only once'); await tick();
+  fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await Promise.all([first, second]);
+  assert.deepEqual(fx.calls.map(c => c.body.mode), ['interrupt']);
+});
+
 test('same-session steer success preserves edits and their saved draft', async () => {
   const fx = fixture();
   const pending = fx.send('  original  ');
@@ -288,7 +299,7 @@ test('the words of a button say that nobody typed them, and are not put into a d
 });
 
 test('no answer at all: the thread itself tells whether the words arrived; if it cannot be read, they are neither lost nor put back twice', async () => {
-  for (const [name, stored, back, landed, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], 1, []], ['not arrived', [], [['A', '给 A 的', [file]]], 0, ['chat.notSent']]]) {
+  for (const [name, stored, back, landed, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1, attachments: [file] }], [], 1, []], ['not arrived', [], [['A', '给 A 的', [file]]], 0, ['chat.notSent']]]) {
     const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
     const pending = fx.send('给 A 的'); await tick(); fx.stored = stored; same(fx.flown.map(row => [row[0], row[1], row[3]]), [['A', '给 A 的', [file]]], 'with its files');
     fx.streams[0].reject(new TypeError('Failed to fetch')); await pending; for (let i = 0; i < 5; i++) await tick();
@@ -301,13 +312,14 @@ test('no answer at all: the thread itself tells whether the words arrived; if it
   same([fx.back, fx.landed, fx.loosened], [[], [], [['A', '给 A 的']]]); same(fx.toasts.map(toast => toast[0]), ['chat.sentChecking']); assert.notEqual(fx.drawn[0].removed, true, 'the sentence stays on the screen');
 });
 
+const ownExecution = fx => ({ sendId: fx.streams[0].body.sendId, execution: { serverInstanceId: 's', driverRunId: 'r' }, resumable: { live: true } });
 test('Stop while the words still wait takes them back, unless they had arrived', async () => {
   for (const arrived of [false, true]) {
     const fx = fixture(); fx.choose('A'); Object.assign(fx.state.currentSession, { turnSeq: 3, messages: [{ role: 'user', content: '早先的', turnSeq: 3 }] });
     const pending = fx.send('给 A 的'); await tick();
     fx.stored = [{ role: 'user', content: '早先的', turnSeq: 3 }, { role: 'user', content: '别处来的一句', turnSeq: 4 }, ...(arrived ? [{ role: 'user', content: '给 A 的', turnSeq: 5 }] : [])];
     let aborted = false; fx.streams[0].signal.addEventListener('abort', () => { aborted = true; fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
-    if (arrived) fx.busy = { resumable: { live: true } };
+    if (arrived) fx.busy = ownExecution(fx);
     await fx.runtime.stopTurn(); assert.equal(aborted, true); assert.deepEqual(fx.calls, [], '还没有回合，没有什么要服务端停'); await pending; for (let i = 0; i < 5; i++) await tick();
     if (arrived) { fx.busy = {}; await new Promise(go => setTimeout(go, 400)); assert.equal(fx.renders, 1); }
     same(fx.back, arrived ? [] : [['A', '给 A 的', []]]);
@@ -317,8 +329,8 @@ test('Stop while the words still wait takes them back, unless they had arrived',
 
 test('while the thread is at work nobody says that the words were not sent: they may be landing at this moment', async () => {
   for (const lands of [true, false]) {
-    const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } };
-    const pending = fx.send('给 A 的'); await tick();
+    const fx = fixture(); fx.choose('A');
+    const pending = fx.send('给 A 的'); await tick(); fx.busy = ownExecution(fx);
     fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     await fx.runtime.stopTurn(); await pending; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.toasts], [[], []], '还在忙:先不下结论');
     if (lands) fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }]; else fx.busy = {};
@@ -337,8 +349,8 @@ test('a thread that waits in the queue takes nothing in: stopped words come back
 test('the server has the words and their turn waits in the queue: Stop ends that turn, and nobody says that they were not sent', async () => {
   for (const ended of [true, false]) {
     const fx = fixture(); fx.choose('A'); fx.receipt = ended ? { ok: true, stopped: true, queuedStopped: true } : { ok: false };
-    fx.busy = { execution: { serverInstanceId: 's', driverRunId: 'r' }, resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
     const pending = fx.send('给 A 的'); await tick(); fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    fx.busy = { ...ownExecution(fx), relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
     await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 8; i++) await tick();
     same([fx.back, fx.landed], [[], []], 'only the memory of the server has them: they are not let go yet'); same(fx.calls, [{ url: '/api/stop', body: { sessionId: 'A', expectedExecution: { serverInstanceId: 's', driverRunId: 'r' } } }]);
     same(fx.toasts.map(toast => toast[0]), [ended ? 'toast.turnStopped' : 'chat.stopTooLate']);
@@ -374,6 +386,22 @@ test('the stream ends and the words were never seen in the thread: this page wai
 });
 
 const abortable = fx => fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+for (const stored of [false, true]) for (const [text, otherId] of [['', 'second'], ['yes', 'second'], ['yes', 'first']]) {
+  test(`Stop leaves a different ${stored ? 'stored' : 'accepted'} send alone (text "${text}", upload ${otherId})`, async () => {
+    const fx = fixture(), mine = { id: 'first', name: 'image.png' };
+    fx.choose('A'); fx.state.attachments = [mine]; const pending = fx.send(text); await tick(); abortable(fx);
+    fx.busy = { resumable: { live: true }, execution: { serverInstanceId: 's', driverRunId: 'other' }, sendId: 'elsewhere' };
+    if (stored) fx.stored = [{ role: 'user', content: text, turnSeq: 1, attachments: [{ ...mine, id: otherId }] }];
+    else Object.assign(fx.busy, { relay: { wait: {} }, accepted: [{ text, files: [mine.name], fileIds: [otherId] }] });
+    await fx.runtime.stopTurn(); await pending; await tick(); fx.busy = {};
+    assert.deepEqual(fx.calls, []);
+    if (otherId !== mine.id) {
+      await new Promise(go => setTimeout(go, 350));
+      same([fx.landed, fx.back], [[], [['A', text, [mine]]]]);
+    }
+  });
+}
+
 test('only a file or a short word was sent, and stopped before the answer came: a turn that somebody else began in the thread is left alone, and the file comes back', async () => {
   // Another window began it: without a file, or with another picture of the same name.
   for (const [ours, theirs] of [['', []], ['', [{ id: 'f2', name: file.name }]], ['run', []]]) {
@@ -385,11 +413,11 @@ test('only a file or a short word was sent, and stopped before the answer came: 
     same([fx.calls, fx.landed], [[], []], 'neither stopped nor taken for this one');
     await new Promise(go => setTimeout(go, 350)); same(fx.back, [['A', ours, [file]]]);
   }
-  // Its own turn is found by the file, in the thread and while it waits there (only names are told then), and ends.
-  for (const own of [{ stored: [{ role: 'user', turnSeq: 1, content: '', attachments: [{ ...file }] }], busy: {} }, { stored: [], busy: { accepted: [{ text: '', files: [file.name] }] } }]) {
+  // Both stored and waiting turns identify the file.
+  for (const own of [{ stored: [{ role: 'user', turnSeq: 1, content: '', attachments: [{ ...file }] }], busy: {} }, { stored: [], busy: { accepted: [{ text: '', files: [file.name], fileIds: [file.id] }] } }]) {
     const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
     const pending = fx.send(''); await tick(); abortable(fx);
-    fx.stored = own.stored; fx.busy = { resumable: { live: true }, execution: { serverInstanceId: 's', driverRunId: 'r' }, ...own.busy };
+    fx.stored = own.stored; fx.busy = { ...ownExecution(fx), ...own.busy };
     await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick();
     same([fx.calls.map(call => call.url), fx.back], [['/api/stop'], []]);
     fx.busy = {}; fx.stored = [{ role: 'user', turnSeq: 1, content: '', attachments: [file] }]; await new Promise(go => setTimeout(go, 350));
@@ -397,7 +425,7 @@ test('only a file or a short word was sent, and stopped before the answer came: 
 });
 
 test('Stop, and the sentence is taken back while the turn still ends: it is not put into the box a second time', async () => {
-  const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
+  const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.busy = ownExecution(fx); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
   await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick(); same(fx.landed, [['A', '给 A 的']]);
   fx.stored = []; fx.busy = {}; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.loosened], [[], []]); same(fx.toasts.map(toast => toast[0]), ['toast.turnStopped']);
 });
