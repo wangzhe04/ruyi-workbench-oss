@@ -1660,7 +1660,7 @@ async function listenOnNextFreePort(server, port, host, why) {
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
-  try { await attempt(); return port; }
+  try { await attempt(); return server.address().port; }
   catch (e) {
     // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
     if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
@@ -1782,7 +1782,7 @@ async function resetOrphanedMissionDrivers() {
 function resolveBindHost(opts) {
   const raw = opts && opts.host;
   const host = typeof raw === 'string' && raw.trim() ? raw.trim() : '127.0.0.1';
-  if (isLoopbackBindHost(host)) return host;
+  if (isLoopbackBindHost(host)) return host.replace(/^\[|\]$/g, '').toLowerCase();
   const flag = opts && opts['allow-remote'];
   const allowed = flag === true || (typeof flag === 'string' && !/^(0|false|off|no)$/i.test(flag.trim()));
   if (allowed) return host;
@@ -1915,7 +1915,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // v1.9 数据管家: boot sweep(fire-and-forget —— 慢盘/清理失败绝不阻塞 boot;结果落审计账 storage_sweep)。
   void storageSweep(config.storagePolicy).catch(() => {});
   void sweepStaleScriptFiles().catch(() => {});   // 走查 W1·F10:script_run 遗留的脚本明文(强杀 / 杀毒占着没删成的)按龄清掉
-  const requestedPort = Number(opts.port || process.env.PORT || DEFAULT_PORT);
+  const requestedPort = Number(opts.port ?? (process.env.PORT || DEFAULT_PORT));
   const host = bindHost;
   if (!isLoopbackBindHost(host)) console.log(`[warn] --allow-remote:正在监听非回环地址 ${host}。非本机对端拿不到页面 token(须自带头 token);请用防火墙限制来源,不要用同机反向代理转发(转发来的请求会被当成本机)。`);
   const server = http.createServer(async (req, res) => {
@@ -1963,7 +1963,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
-  const url = `http://${host}:${port}/`;
+  const url = listenerUrl(host, port);
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
@@ -1978,6 +1978,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  const servingRoot = await ServerOwnership.canonicalRoot(dataRoot()).catch(() => null);
+  ServerOwnership.Hooks.serving = root => root === servingRoot && server.listening && !ServerOwnership.Hooks.dataMoves?.()
+    ? 'holds:' + [process.pid, OVERLAY_ID, host, port].join(':') : '';
   void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No

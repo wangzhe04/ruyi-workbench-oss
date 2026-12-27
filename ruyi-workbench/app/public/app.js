@@ -1196,7 +1196,7 @@ const pageStart = createPageStart({ box: () => $('promptInput'), sendButton: () 
 
 async function boot() {
   await initToken(); // 47c(S1):bootstrap 握手取 token 进 sessionStorage(HTML 不再明文下发);须在任何 api() 前
-  await initI18n('auto'); setNetworkErrorMessage(() => t('net.disconnected')); // 2026-10：网络层失败（Failed to fetch）报人话（组合根 D45 护栏：同一行）
+  await drafts.restore(api); await initI18n('auto'); setNetworkErrorMessage(() => t('net.disconnected')); // 2026-10：网络层失败（Failed to fetch）报人话（组合根 D45 护栏：同一行）
   hydrateIcons(); // UI v3 (§2.15): 把 index.html 静态 chrome 按钮/徽标的 [data-icon] 填充为内联 SVG
   setStreaming(false);
   bindEvents();

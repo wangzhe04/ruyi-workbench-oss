@@ -25,12 +25,13 @@ const closeSettings = () => { settings.classList.add('hidden'); page.fire(settin
 // Esc in app.js: the uppermost window that is not hidden.
 const escape = () => { const top = document.querySelectorAll('.modal-backdrop:not(.hidden)').at(-1); if (top.__cancel) top.__cancel(); else closeSettings(); };
 
-async function guide(answer = { ok: true }, startStep = '', { config = {}, commandLine } = {}) {
+async function guide(answer = { ok: true }, startStep = '', { config = {}, commandLine, status } = {}) {
   const calls = [], state = { sessions: [], playbooks: [], config: { locale: 'zh-CN', permissionMode: 'auto', providers: [], ...config },
     status: { providerPresets: [{ id: 'openai-compatible', label: 'Custom', baseUrl: '', defaultModel: '', models: [] }] } };
   const api = async (url, options) => {
     const body = options?.body ? JSON.parse(options.body) : null;
     calls.push({ url, body });
+    if (url === '/api/status') return status ? status() : { config: state.config };
     if (url === '/api/config') { Object.assign(state.config, body); return { ok: true, config: state.config }; }
     return url === '/api/provider/test' ? typeof answer === 'function' ? answer(body.provider) : answer : { ok: true };
   };
@@ -279,6 +280,59 @@ test('the service the steward used was deleted: something is missing, and the gu
   await atEnd(answers, { ...config, stewardEnabledV1: false });
   await press('ask');
   assert.equal(last().title, READY());
+});
+
+async function submitted(answer, options) {
+  const g = await guide(answer, 'provider', options);
+  page.type(field('key'), 'abcdefghijklmnop');
+  page.type(field('baseurl'), 'http://127.0.0.1:1111');
+  page.type(field('model'), 'typed');
+  return g;
+}
+for (const change of ['edit', 'back', 'close']) test('M3 no protocol retry after ' + change, async () => {
+  const { calls } = await submitted(() => ({ workingApiStyle: 'responses' }));
+  field('test').click();
+  if (change === 'edit') page.type(field('baseurl'), 'http://127.0.0.1:2222');
+  else if (change === 'back') field('back').click();
+  else wizard().__close();
+  await page.wait(20);
+  assert.deepEqual(calls.filter(c => c.url === '/api/provider/test').map(c => c.body.provider.baseUrl), ['http://127.0.0.1:1111']);
+});
+test('M3 stale model list is ignored', async () => {
+  await submitted({ ok: true, models: listed });
+  field('test').click();
+  page.type(field('baseurl'), 'http://127.0.0.1:2222');
+  await page.wait(20);
+  assert.equal(field('model').tagName, 'INPUT');
+  assert.equal(field('test').disabled, false);
+});
+test('M3 save keeps the submitted address during status refresh', async () => {
+  const { state } = await submitted({});
+  field('save').click();
+  page.type(field('baseurl'), 'http://127.0.0.1:2222');
+  await page.wait(20);
+  assert.equal(state.config.providers[0].baseUrl, 'http://127.0.0.1:1111');
+});
+
+for (const action of ['back', 'close', 'replace']) test('a late protocol reply on the last page after ' + action, async () => {
+  const main = service('main', 'talks');
+  const { calls } = await guide({ workingApiStyle: 'responses' }, 'done', {
+    config: { providers: [main], activeProvider: 'main' },
+    status: () => ({ config: { providers: [{ ...main, baseUrl: 'http://127.0.0.1:2222' }] } }),
+  });
+  field('ask').click();
+  if (action === 'back') field('back').click();
+  if (action === 'close') wizard().__close();
+  await page.wait(20);
+  assert.equal(calls.filter(c => c.url === '/api/provider/test').length, 1);
+  assert.equal(calls.some(c => c.body?.providers), false);
+});
+
+test('a failed refresh does not overwrite providers saved elsewhere', async () => {
+  const { calls } = await submitted({}, { status() { throw Error('offline'); } });
+  await press('save');
+  assert.equal(calls.some(c => c.body?.providers), false);
+  assert.equal(field('save').disabled, false);
 });
 
 test('a saved key is offered for the matching address only', async () => {

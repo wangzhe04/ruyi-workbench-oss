@@ -4391,10 +4391,14 @@ async function serveStatic(urlPath, req) {
 // "self-match" that Host, which is why the old self-consistency check let it through). By pinning Host to
 // 127.0.0.1/localhost/[::1] : RUNTIME.port we reject any rebound name outright. Node/CLI callers connect
 // straight to 127.0.0.1:port, so their Host header already matches — no legitimate caller is affected.
+function listenerUrl(host, port) {
+  return 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port + '/';
+}
 function hostAllowed(req) {
   const host = String(req.headers.host || '').toLowerCase();
   const p = RUNTIME.port;
-  return host === `127.0.0.1:${p}` || host === `localhost:${p}` || host === `[::1]:${p}`;
+  if (host === `127.0.0.1:${p}` || host === `localhost:${p}` || host === `[::1]:${p}`) return true;
+  return isLoopbackBindHost(RUNTIME.host) && host === new URL(listenerUrl(RUNTIME.host, p)).host;
 }
 // 安全走查 S13:Host 头是客户端自己写的,挡不住「绑了非回环地址 + 远端把 Host 写成 127.0.0.1:PORT」。
 // 所以再加一层看【TCP 对端地址】(req.socket.remoteAddress,内核给的,改不了):127.0.0.0/8、::1、::ffff:127.x 才算本机。
