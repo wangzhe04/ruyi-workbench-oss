@@ -10,6 +10,7 @@
         "APP_NAME",
         "ASR_MAX_BODY_BYTES",
         "ActivityHooks",
+        "AwakeTime",
         "BOOT_ROOT_PREFERENCE_DIR",
         "BOOT_ROOT_PREFERENCE_ID",
         "BOOT_ROOT_PREFERENCE_KEYS",
@@ -448,6 +449,13 @@
       ],
       "requires": [
         {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "00b-ruyi-names.js",
           "symbol": "canonicalRuyiMcpServerId",
           "kinds": [
@@ -629,6 +637,7 @@
         "claudeProbeCandidates",
         "claudeShimExeFor",
         "claudeUserMcpServers",
+        "cliAnsweredLate",
         "cliPathsProvisionalActive",
         "cliPathsProvisionalScope",
         "cliPathsScopeEntered",
@@ -3293,7 +3302,8 @@
       "layer": "foundation",
       "provides": [
         "attachmentHead",
-        "attachmentWords"
+        "attachmentWords",
+        "transcriptFileOf"
       ],
       "requires": []
     },
@@ -3759,6 +3769,13 @@
         {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-attachment-text.js",
+          "symbol": "transcriptFileOf",
           "kinds": [
             "call"
           ]
@@ -5359,6 +5376,7 @@
         "PROVIDER_TRANSIENT_STATUSES",
         "ProviderMediaHooks",
         "abortableDelay",
+        "patientDispatcher",
         "providerApiBase",
         "providerBaseIsLocalOrLan",
         "providerBaseWithV1",
@@ -7473,6 +7491,13 @@
           "symbol": "appendUsageLedger",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -9878,6 +9903,7 @@
         "AGENT_INSTRUCTION_NATIVE_CLI",
         "AGENT_INSTRUCTION_SCAN_VERSION",
         "CORE_MEMORY_SUMMARY_CAP",
+        "MEMORY_ASKED_RE",
         "MEMORY_DIR_IO_CONCURRENCY",
         "MEMORY_ENTRY_HEADER",
         "MEMORY_ENTRY_STAT",
@@ -12148,6 +12174,7 @@
         "drainSteerQueue",
         "dropPolicyDisabledBridgedTools",
         "estimateToolSchemaTokens",
+        "failoverBackupRefused",
         "failoverConnectReason",
         "failoverStickyBase",
         "fetchOpenAiModels",
@@ -12249,6 +12276,13 @@
           "symbol": "appendUsageLedger",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "AwakeTime",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -15133,6 +15167,7 @@
         "estimateTextTokensMemo",
         "fmtTokensServer",
         "isRegexSpaceCodeUnit",
+        "openQuestionShortened",
         "setEstimateBucketsV1",
         "tokenEstimateMemo",
         "tokenEstimateMemoEntry",
@@ -15140,6 +15175,13 @@
         "tokensFromTextCounts"
       ],
       "requires": [
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "07-autonomy.js",
           "symbol": "estimateToolSchemaTokens",
@@ -15227,6 +15269,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "AGENT_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "AwakeTime",
           "kinds": [
             "read"
           ]
@@ -16719,6 +16768,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "estimateToolSchemaTokens",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "failoverBackupRefused",
           "kinds": [
             "call"
           ]
@@ -19304,6 +19360,13 @@
         },
         {
           "provider": "09d-token-estimation.js",
+          "symbol": "openQuestionShortened",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09d-token-estimation.js",
           "symbol": "tokensFromTextCounts",
           "kinds": [
             "call"
@@ -19943,7 +20006,6 @@
         "SECRET_PLACEHOLDER_RE",
         "SECRET_PREFIX_RE",
         "SHELL_BUF_MAX",
-        "SHELL_ENCODED_COMMAND_MAX",
         "SHELL_GLOBAL_MAX",
         "SHELL_IDLE_MS",
         "SHELL_OUTPUT_DEFAULT_CHARS",
@@ -20650,6 +20712,13 @@
           ]
         },
         {
+          "provider": "04-desktop-shell.js",
+          "symbol": "DesktopShell",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "activeChildren",
           "kinds": [
@@ -21317,6 +21386,7 @@
         "secondFolderCommitHeld",
         "sendKeysEscapeLiteral",
         "sendKeysTypesText",
+        "skillComesFrom",
         "skillImportRecordStore",
         "skillReadProgress",
         "stripLeadingBom",
@@ -27680,6 +27750,13 @@
           ]
         },
         {
+          "provider": "03a-attachment-text.js",
+          "symbol": "transcriptFileOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -29361,6 +29438,7 @@
         "pretenderNotModified",
         "pretenderNoteSourcesScan",
         "pretenderOwnWriteSeq",
+        "pretenderRecentLimit",
         "pretenderRecentSessionIds",
         "pretenderRunSourceAuth",
         "pretenderRunVerify",
@@ -29505,6 +29583,13 @@
         {
           "provider": "01-config.js",
           "symbol": "sessionsDirOwnWriteSeq",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
           "kinds": [
             "read"
           ]
@@ -29708,6 +29793,7 @@
         "STEWARD_ADOPTED_DEDUPE_MS",
         "STEWARD_ADOPTED_QUEUE_MAX",
         "STEWARD_CARRY_MAX_EVENTS",
+        "STEWARD_COMMANDS_HOLD_MS",
         "STEWARD_CURSOR_FILE",
         "STEWARD_CURSOR_HELD_LOOKS",
         "STEWARD_CURSOR_MAX_PENDING",
@@ -31560,6 +31646,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06-provider-engine.js",
           "symbol": "listPlaybooksWithAvailability",
           "kinds": [
@@ -32523,6 +32616,7 @@
         "stewardImplWebFetch",
         "stewardImplWebSearch",
         "stewardIsSecretFilePath",
+        "stewardMemoryFull",
         "stewardNoteDecideAttempt",
         "stewardPendingShown",
         "stewardQuoteInSource",
@@ -40056,6 +40150,8 @@
         "SCHEDULER_FIRES_FILE",
         "SCHEDULER_FIRES_FULL_READ_BYTES",
         "SCHEDULER_FIRES_TAIL_BYTES",
+        "SCHEDULER_NETWORK_WAITS",
+        "SCHEDULER_NOT_REACHED",
         "SCHEDULER_ONTIME_SLACK_MS",
         "SCHEDULER_RUNS_LIMIT_DEFAULT",
         "SCHEDULER_RUNS_LIMIT_MAX",
@@ -40102,6 +40198,7 @@
         "schedulerReadFiresText",
         "schedulerReadRecoveryEntries",
         "schedulerReadTasksFile",
+        "schedulerRealign",
         "schedulerRecordMissedSkip",
         "schedulerRecover",
         "schedulerRecoveryEntries",
@@ -40129,6 +40226,7 @@
         "schedulerTick",
         "schedulerTickMs",
         "schedulerTickNow",
+        "schedulerTryAgain",
         "schedulerTurnOutcome",
         "schedulerTurnTimeoutMs",
         "schedulerUnloggedRun",
@@ -40186,6 +40284,13 @@
           "symbol": "nowIso",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
           ]
         },
         {
