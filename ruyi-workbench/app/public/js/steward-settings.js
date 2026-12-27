@@ -493,15 +493,15 @@ export function createStewardSettingsDomain({
         el('span', 'steward-shield-option-label', t(permissionLabelKey(mode, newTasks()))),
         el('span', 'steward-shield-option-hint', t(permissionHintKey(mode, newTasks()))),
       );
-      option.onclick = () => {
+      option.onclick = () => { if (mode === current && isNextLook()) { closeShield(); return; }   // new look: the line one is on already asks nothing
         // 2026-09-24 用户反馈：切「智能自动」跳去设置页再确认，不直观。改成就地在菜单里确认
         // （与线程 chip 菜单的 showAutoConfirm 同一个模具、同一份五条文案）。
-        if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode) && !(mode === current && isNextLook())) {   // new look: the line one is on already asks nothing
+        if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode)) {
           showShieldConfirm(menu, mode);
           return;
         }
         closeShield();
-        if (mode !== current || !isNextLook()) setDefaultPermission(mode);
+        setDefaultPermission(mode);
       };
       menu.appendChild(option);
     }

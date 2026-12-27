@@ -136,13 +136,13 @@ export function furnishTalk(moves) {
     const n = (acts?.results(session()) || []).reduce((sum, turn) => sum + turn.items.length, 0), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
     const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
-    const stop = $('railStopAllBtn'); if (stop?.closest('.app-topbar')) measured('--look-stop', `${stop.offsetWidth}px`);
+    const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);
   };
   // Shut, as long as nobody has ever said whether it should be open (js/navigation-controls.js keeps what was said).
   const said = () => { try { return globalThis.localStorage?.getItem('wcw.toolsCollapsed') ?? null; } catch { return null; } };
   if (said() === null && !shell.classList.contains('tools-collapsed')) { shell.classList.add('tools-collapsed'); later(() => { if (said() === null) shell.classList.remove('tools-collapsed'); }); }
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
-  const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, $('railStopAllBtn')]) if (node) sizes?.observe(node);
+  const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
   later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });
   if (narrow) listen(narrow, 'change', paintSides);
 
