@@ -5,10 +5,12 @@ tools load but return a clear install hint instead of crashing server startup. "
 pixel-fallback": every located control also returns its center point so callers can click it.
 """
 
+import contextvars
 import sys
+import time
 
 from ai_computer_control.server import mcp
-from ai_computer_control.utils import front, screens
+from ai_computer_control.utils import changes, front, screens, uia_rows
 from ai_computer_control.utils.hands import HANDS, adopt
 
 try:
@@ -38,6 +40,10 @@ _DEFAULT_DEPTH = 8         # default tree depth for ui_find / ui_invoke (kept id
 _CANDIDATE_CAP = 10        # ui_invoke: how many matches it collects to report ambiguity
 _ACTION_TIMEOUT_S = 10     # bound for a single pattern action (Invoke/SetValue/Toggle/...)
 _READ_TIMEOUT_S = 15       # bound for reading properties of the matched controls (after the walk)
+_EYES = 40                 # so many controls that may tell what became of an act are remembered on the walk
+# The words inside these are part of the control itself.
+_WORDED = frozenset({"ButtonControl", "SplitButtonControl", "ListItemControl", "TabItemControl", "MenuItemControl", "TreeItemControl", "DataItemControl",
+                     "CheckBoxControl", "RadioButtonControl", "HyperlinkControl", "ComboBoxControl"})
 
 # A single ctrl.GetChildren() (or Invoke/SetValue/SendKeys) on an unresponsive window is a
 # synchronous COM call with no per-call timeout. SetGlobalSearchTimeout only bounds search ops, not
@@ -55,8 +61,10 @@ def _run_bounded(fn, timeout, *args, **kwargs):
     Returns the fn result, raises any exception fn raised, or returns _TIMEOUT_SENTINEL on timeout.
     COM safety: uiautomation/comtypes need CoInitialize on each worker thread; we do it here so
     tree walks and pattern actions can run on a worker thread (pywin32 is a hard dependency).
+    The thread belongs to the same tool call as the caller: a stop key pressed since the call began ends its waits too.
     """
     holder = {}
+    context = contextvars.copy_context()
 
     def _run():
         co_inited = False
@@ -67,7 +75,7 @@ def _run_bounded(fn, timeout, *args, **kwargs):
                 co_inited = True
             except Exception:
                 pass
-            holder["r"] = fn(*args, **kwargs)
+            holder["r"] = context.run(fn, *args, **kwargs)
         except BaseException as e:  # noqa: BLE001 — Stopped (the person pressed the stop key) is no Exception
             holder["e"] = e
         finally:
@@ -282,8 +290,9 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
     """ONE depth-first walk shared by ui_find and ui_invoke (so invoke never walks twice).
 
     Returns {controls: [live control objects], control_types, nodes_scanned, more, node_cap, depth_cut,
-    skipped_offscreen, skipped_disabled}. `more` = at least one further match exists beyond max_results;
+    skipped_offscreen, skipped_disabled, kinds, telling}. `more` = at least one further match exists beyond max_results;
     `node_cap`/`depth_cut` = the walk was cut short by the node/depth limit (results may be incomplete).
+    `kinds` counts the controls by type, `telling` holds those in which a program usually says what it has done.
     Must run inside _run_bounded by the caller (COM calls on an unresponsive window can hang).
     """
     name_l = name.lower() if name else None
@@ -293,11 +302,13 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
     control_types: set[str] = set()
     st = {"nodes": 0, "more": False, "node_cap": False, "depth_cut": False,
           "offscreen": 0, "disabled": 0}
+    kinds: dict[str, int] = {}
+    telling: list = []
 
     def stop() -> bool:
         return st["more"] or st["node_cap"]
 
-    def walk(ctrl, depth):
+    def walk(ctrl, depth, inside=""):
         if stop():
             return
         if st["nodes"] >= max_nodes:
@@ -308,6 +319,9 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
             tp = (getattr(ctrl, "ControlTypeName", "") or "")
             if tp:
                 control_types.add(tp)
+                kinds[tp] = kinds.get(tp, 0) + 1
+                if len(telling) < _EYES and tp.removesuffix("Control") in uia_rows.TELLING and inside not in _WORDED:
+                    telling.append(ctrl)
             ok = have_selector
             if ok and type_l is not None:
                 ok = type_l in tp.lower()
@@ -327,7 +341,7 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
                 else:
                     controls.append(ctrl)
         except Exception:
-            pass
+            tp = ""
         try:
             kids = ctrl.GetChildren()
         except Exception:
@@ -339,12 +353,13 @@ def _find_controls(root, name=None, control_type=None, automation_id=None, max_r
         for ch in kids:
             if stop():
                 break
-            walk(ch, depth + 1)
+            walk(ch, depth + 1, tp)
 
+    began = time.perf_counter()
     walk(root, 0)
-    return {"controls": controls, "control_types": control_types, "nodes_scanned": st["nodes"],
+    return {"controls": controls, "took": time.perf_counter() - began, "control_types": control_types, "nodes_scanned": st["nodes"],
             "more": st["more"], "node_cap": st["node_cap"], "depth_cut": st["depth_cut"],
-            "skipped_offscreen": st["offscreen"], "skipped_disabled": st["disabled"]}
+            "skipped_offscreen": st["offscreen"], "skipped_disabled": st["disabled"], "kinds": kinds, "telling": telling}
 
 
 def _walk_report(found: dict) -> dict:
@@ -480,14 +495,14 @@ def _confirm_set_value(ctrl, text: str) -> dict:
 def _write_value(ctrl, text: str) -> str:
     """Set a control's value; returns the method used. Runs bounded (see _perform)."""
     try:
-        ctrl.GetValuePattern().SetValue(text)
+        ctrl.GetValuePattern().SetValue(text, waitTime=0)
         return "value_pattern"
     except Exception:
         pass
     # No ValuePattern: prefer a non-keystroke setter (no SendKeys syntax parsing, so
     # braces/parens in JSON/code/paths are not corrupted).
     try:
-        ctrl.GetLegacyIAccessiblePattern().SetValue(text)
+        ctrl.GetLegacyIAccessiblePattern().SetValue(text, waitTime=0)
         return "legacy_accessible"
     except Exception:
         pass
@@ -495,7 +510,7 @@ def _write_value(ctrl, text: str) -> str:
     safe = text.replace("{", "{{}").replace("}", "{}}")
     ctrl.SetFocus()
     with front.kept(_window_of(ctrl)):      # Ctrl+A and the text would replace what stands in the window that happens to be in front
-        ctrl.SendKeys("{Ctrl}a" + safe)
+        ctrl.SendKeys("{Ctrl}a" + safe, waitTime=0)
     return "sendkeys"
 
 
@@ -517,109 +532,198 @@ def _bounded_action(fn, what: str):
     return r, None
 
 
+class Look:
+    """With what an act is watched, and afterwards what was seen. This one is for a control that a walk through the window has found."""
+
+    def __init__(self, ctrl=None, root=None, found=None):
+        self.root, self.found = root, found or {}
+        self.window = int(getattr(root, "NativeWindowHandle", 0) or 0)
+        self.apart = getattr(ctrl, "NativeWindowHandle", 0)
+        self.controls = [ctrl, *self.found.get("telling", ())]
+        self.watch = None
+
+    done = None         # what should become true; None: any change
+    limit = changes.LIMIT_S
+    every = None        # how often `deeper` is asked while nothing was seen; None: only before the answer that nothing changed
+
+    def eyes(self):
+        return [lambda control=control: uia_rows.state(control.Element) for control in self.controls]
+
+    def deeper(self) -> bool:
+        """In a program that draws its controls itself: are there other controls than before? WPF reports nothing when a line is added to a list."""
+        if not self.found or self.found["more"] or self.found["took"] > 1 or len(self.watch.before) > self.found["nodes_scanned"] / 2:
+            return False
+        return _find_controls(self.root)["kinds"] != self.found["kinds"]
+
+
+def _act_and_look(act, what: str, look, done=None, limit=None):
+    """Do it once and come back as soon as something has changed (utils/changes.py). The library's own fixed half second is switched off with
+    waitTime=0 at each call. Returns (result, timeout_error_dict|None); what was seen is in look.watch."""
+    both = [f for f in (done, look.done) if f]
+
+    def work():
+        with changes.Watch(look.window, look.eyes(), look.apart) as look.watch:
+            return look.watch.run(act, both and (lambda: all([f() for f in both])), limit or look.limit, _ACTION_TIMEOUT_S, look.deeper, look.every)
+    # The watch ends by itself; the bound is for a window that does not even answer when it is looked at.
+    result = _run_bounded(work, _ACTION_TIMEOUT_S + min(2, _ACTION_TIMEOUT_S))
+    watch = look.watch
+    if not (watch and (watch.returned or result is not _TIMEOUT_SENTINEL and watch.opened)):
+        return None, {"error": _timeout_note(what)}
+    return None if result is _TIMEOUT_SENTINEL else result, None
+
+
+_NOT_SEEN = (f"No change was seen in the window within {changes.LIMIT_S:g} s. It was done once: the program may need longer, or it had no effect. "
+             "Look before you do it again.")
+
+
+def _told(watch) -> dict:
+    """What the answer of an act says about its effect. Nothing when there was nothing to look at."""
+    if watch is None or watch.changed is None:
+        return {}
+    out = {"changed": watch.changed}
+    if not watch.changed:
+        out["advice"] = _NOT_SEEN
+    if watch.opened:
+        out["opened"] = [front.names(handle) for handle in watch.opened[:3]]
+    if watch.closed:
+        out["closed"] = True
+    return out
+
+
 def _click_center(rect, arrangement):
-    """A click with the mouse on the middle of a control that cannot be invoked. The half second after it is the time a program gets to react."""
+    """A click with the mouse on the middle of a control that cannot be invoked."""
     from ai_computer_control.utils import pointer
-    sent = pointer.click((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2, arrangement=arrangement)
-    if sent["ok"]:
-        HANDS.sleep(0.5)
-    return sent
+    return pointer.click((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2, arrangement=arrangement)
 
 
-def _perform(act: str, ctrl, text: str, info: dict) -> dict:
+def _read(getter):
+    """What it returns, None when it cannot be read."""
+    try:
+        return getter()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _switch(act: str, pattern, how, state, wanted, info: dict, look) -> dict:
+    """toggle and expand: what they change is read from the control itself."""
+    before = _read(lambda: state(pattern))
+    done = (lambda: wanted(before, _read(lambda: state(pattern)))) if before is not None else None
+    _, tmo = _act_and_look(lambda: how(pattern), f"{act.capitalize()}()", look, done)
+    if tmo:
+        return {**tmo, "control": info}
+    out = {"success": True, "action": act, "control": info, **_told(look.watch)}
+    now = _read(lambda: state(pattern)) if done else None
+    if now:
+        out.update(changed=now != before, state=now)
+        if wanted(before, now):      # or it was so already
+            out.pop("advice", None)
+        elif not out["changed"]:
+            out.setdefault("advice", _NOT_SEEN)
+    return out
+
+
+def _perform(act: str, ctrl, text: str, info: dict, look=None) -> dict:
     """Carry out `act` on the resolved control. Every COM action is bounded (a hung window must not
     freeze the server); exceptions propagate to the caller's handler."""
+    look = look or Look(ctrl)
+    HANDS.sleep(0)      # the search took its time: the person may have pressed the stop key meanwhile
     if act in ("invoke", "click"):
-        try:
-            inv, tmo = _bounded_action(lambda: ctrl.GetInvokePattern().Invoke(), "Invoke()")
-            if tmo:
-                # Deliberately NOT falling back to a click here: the invoke may have gone through.
-                return {**tmo, "control": info}
-            # 'verified' means the event was SENT, not that the effect is confirmed.
-            return {"success": True, "action": act, "control": info,
-                    "method": "invoke_pattern", "verified": False}
-        except Exception:
-            # Mouse-Click fallback pixel-clicks the control center; a zero/offscreen
-            # rect makes the click a silent no-op, so re-check before clicking.
-            r = None
-            try:
-                r, rtmo = _bounded_action(lambda: ctrl.BoundingRectangle, "BoundingRectangle read")
-                if rtmo:
-                    return {**rtmo, "control": info}
-            except Exception:
-                r = None
-            # A control on a monitor left of or above the primary has negative coordinates and is as good a target as any.
-            here = screens.now()
-            empty = (r is None or r.right <= r.left or r.bottom <= r.top
-                     or here.screens and not here.holding((r.left, r.top, r.right - r.left, r.bottom - r.top)))
-            if empty:
-                return {"error": "control has empty/offscreen BoundingRectangle; not clicked",
-                        "control": info}
-            sent, tmo = _bounded_action(lambda: _click_center(r, here.number), "Click()")
-            if tmo:
-                return {**tmo, "control": info}
-            if not sent["ok"]:
-                return {**sent, "control": info}
-            return {"success": True, "action": act, "control": info, **({"monitor": sent["monitor"]} if "monitor" in sent else {}),
-                    "method": "mouse_click_fallback", "verified": False}
-    if act == "set_value":
-        sent = HANDS.sent
-        try:
-            method, tmo = _bounded_action(lambda: _write_value(ctrl, text), "set_value")
-        except front.Moved as e:
-            return {**e.answer("only a part of the text was typed into the field." if HANDS.sent > sent else "nothing was typed into the field."), "control": info}
+        pattern, tmo = _bounded_action(lambda: _read(ctrl.GetInvokePattern), "reading the control")
         if tmo:
-            return {**tmo, "control": info}
+            return {"error": "the control did not answer; nothing was done", "control": info}
         try:
-            conf, ctmo = _bounded_action(lambda: _confirm_set_value(ctrl, text), "set_value read-back")
-        except Exception:
-            conf, ctmo = {"confirmed": None, "note": "value set; the read-back failed, so it could not be confirmed"}, None
-        if ctmo:   # the value was written; only the read-back stalled -> unverifiable, not a failure
-            conf = {"confirmed": None, "note": "value set; the read-back timed out, so it could not be confirmed"}
-        if conf["confirmed"] is False:
-            return {"success": False, "error": "set_value not confirmed", "expected": text,
-                    "actual": conf.get("actual"), "read_back_via": conf.get("read_back_via"),
-                    "method": method, "control": info}
-        out = {"success": True, "action": act, "control": info, "method": method,
-               "confirmed": conf["confirmed"], "verified": conf["confirmed"] is True}
-        if conf.get("note"):
-            out["note"] = conf["note"]
-        if conf.get("read_back_via"):
-            out["read_back_via"] = conf["read_back_via"]
-        return out
+            if pattern is None:
+                raise NotImplementedError
+            _, tmo = _act_and_look(lambda: pattern.Invoke(waitTime=0), "Invoke()", look)
+        except Exception as e:  # noqa: BLE001
+            if pattern is None or getattr(e, "hresult", None) in _CANNOT:
+                return _click(act, ctrl, info, look)
+            return {"error": f"the control broke off the press ({type(e).__name__}: {e}). It may have arrived all the same: look before you press it again.",
+                    "control": info}
+        if tmo:
+            # Deliberately NOT falling back to a click here: the invoke may have gone through.
+            return {**tmo, "control": info}
+        # 'verified' means the event was SENT, not that the effect is confirmed; 'changed' tells whether something happened after it.
+        return {"success": True, "action": act, "control": info,
+                "method": "invoke_pattern", "verified": False, **_told(look.watch)}
+    if act == "set_value":
+        return _fill(ctrl, text, info, look)
     if act == "focus":
         _, tmo = _bounded_action(lambda: ctrl.SetFocus(), "SetFocus()")
+        return {**tmo, "control": info} if tmo else {"success": True, "action": act, "control": info}
+    if act in ("toggle", "expand"):
+        pattern, tmo = _bounded_action(ctrl.GetTogglePattern if act == "toggle" else ctrl.GetExpandCollapsePattern, "reading the control")
         if tmo:
-            return {**tmo, "control": info}
-    elif act == "toggle":
-        def _toggle():
-            p = ctrl.GetTogglePattern()
-            if p is None:
-                return False
-            p.Toggle()
-            return True
-        done, tmo = _bounded_action(_toggle, "Toggle()")
-        if tmo:
-            return {**tmo, "control": info}
-        if not done:
-            return {"error": "control does not support toggle", "control": info,
+            return {"error": "the control did not answer; nothing was done", "control": info}
+        if pattern is None:
+            return {"error": f"control does not support {act}", "control": info,
                     "hint": "fall back to clicking 'center' with mouse_click"}
-    elif act == "expand":
-        def _expand():
-            p = ctrl.GetExpandCollapsePattern()
-            if p is None:
-                return False
-            p.Expand()
-            return True
-        done, tmo = _bounded_action(_expand, "Expand()")
+        if act == "toggle":
+            return _switch(act, pattern, lambda p: p.Toggle(waitTime=0), lambda p: ("off", "on", "mixed")[p.ToggleState],
+                           lambda before, now: now not in (None, before), info, look)
+        return _switch(act, pattern, lambda p: p.Expand(waitTime=0), lambda p: ("collapsed", "expanded", "partly expanded", "leaf")[p.ExpandCollapseState],
+                       lambda before, now: now == "expanded", info, look)
+    return {"error": f"unknown action: {act}", "target": info}
+
+
+# What a control answers that has not been pressed because it does not know how: E_NOTIMPL, not supported, not possible for it.
+_CANNOT = frozenset({-2147467263, -2147220988, -2146233079})
+
+
+def _click(act: str, ctrl, info: dict, look) -> dict:
+    """The mouse, for a control that cannot be invoked. A zero/offscreen rect makes the click a silent no-op, so re-check before clicking."""
+    r = None
+    try:
+        r, tmo = _bounded_action(lambda: ctrl.BoundingRectangle, "BoundingRectangle read")
         if tmo:
             return {**tmo, "control": info}
-        if not done:
-            return {"error": "control does not support expand", "control": info,
-                    "hint": "fall back to clicking 'center' with mouse_click"}
-    else:
-        return {"error": f"unknown action: {act}", "target": info}
-    return {"success": True, "action": act, "control": info}
+    except Exception:
+        r = None
+    # A control on a monitor left of or above the primary has negative coordinates and is as good a target as any.
+    here = screens.now()
+    empty = (r is None or r.right <= r.left or r.bottom <= r.top
+             or here.screens and not here.holding((r.left, r.top, r.right - r.left, r.bottom - r.top)))
+    if empty:
+        return {"error": "control has empty/offscreen BoundingRectangle; not clicked",
+                "control": info}
+    sent, tmo = _act_and_look(lambda: _click_center(r, here.number), "Click()", look)
+    if tmo:
+        return {**tmo, "control": info}
+    if not sent["ok"]:
+        return {**sent, "control": info}
+    return {"success": True, "action": act, "control": info, **({"monitor": sent["monitor"]} if "monitor" in sent else {}),
+            "method": "mouse_click_fallback", "verified": False, **_told(look.watch)}
+
+
+def _fill(ctrl, text: str, info: dict, look) -> dict:
+    """set_value: written once, then read back until it stands there."""
+    conf = {"confirmed": None, "note": "value set; the read-back timed out, so it could not be confirmed"}
+    how, began, sent = {}, time.perf_counter(), HANDS.sent
+
+    def there():
+        try:
+            conf.update(note=None, **{**{"actual": None, "read_back_via": None}, **_confirm_set_value(ctrl, text)})
+        except Exception:  # noqa: BLE001
+            conf.update(confirmed=None, note="value set; the read-back failed, so it could not be confirmed")
+        # What cannot be read back cannot be waited for: the program gets the time that it always had.
+        return conf["confirmed"] is True or conf["confirmed"] is None and time.perf_counter() - began > changes.BLIND_S
+
+    try:
+        _, tmo = _act_and_look(lambda: how.update(method=_write_value(ctrl, text)), "set_value", look, there, look.done and look.limit or 1.0)
+    except front.Moved as e:
+        return {**e.answer("only a part of the text was typed into the field." if HANDS.sent > sent else "nothing was typed into the field."), "control": info}
+    if tmo:
+        return {**tmo, "control": info}
+    if conf["confirmed"] is False:
+        return {"success": False, "error": "set_value not confirmed", "expected": text,
+                "actual": conf.get("actual"), "read_back_via": conf.get("read_back_via"),
+                "method": how.get("method"), "control": info}
+    out = {"success": True, "action": "set_value", "control": info, "method": how.get("method"),
+           "confirmed": conf["confirmed"], "verified": conf["confirmed"] is True}
+    for key in ("note", "read_back_via"):
+        if conf.get(key):
+            out[key] = conf[key]
+    return out
 
 
 @mcp.tool(audit=True)
@@ -637,9 +741,10 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         text: value for action="set_value".
         nth: 0-based index into the ordered matches (actionable first).
 
-    Returns dict with 'success' and the acted-on control, or an error (with its center for a pixel fallback).
-    set_value adds 'confirmed' (true / false / null = no readable value, unverifiable). If a timeout error says
-    the action may already have been delivered, check state before retrying.
+    Returns dict with 'success' and the acted-on control, or an error (with its center for a pixel fallback). It comes
+    back as soon as something changed in the window, 'changed' false = nothing was seen within 1.5 s: look before you
+    repeat it. set_value adds 'confirmed' (true / false / null = no readable value, unverifiable). If a timeout error
+    says the action may already have been delivered, check state before retrying.
     """
     if not _AVAILABLE:
         return _unavailable()
@@ -707,7 +812,7 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         extra["truncated"] = True
         extra["truncated_by"] = report["truncated_by"]
     try:
-        out = _perform(action.lower(), ctrl, text, info)
+        out = _perform(action.lower(), ctrl, text, info, Look(ctrl, root, found))
     except Exception as e:  # noqa: BLE001
         return {"error": f"{type(e).__name__}: {e}", "control": info, **extra,
                 "hint": "fall back to clicking 'center' with mouse_click"}

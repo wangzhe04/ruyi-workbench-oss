@@ -108,7 +108,7 @@ class Ctl:
             def Value(_s):
                 return outer.stored
 
-            def SetValue(_s, t):
+            def SetValue(_s, t, waitTime=0.5):
                 if not outer.ignores_set:
                     outer.stored = t
         return P()
@@ -123,7 +123,7 @@ class Ctl:
                     raise RuntimeError("no value")
                 return outer.legacy_store
 
-            def SetValue(_s, t):
+            def SetValue(_s, t, waitTime=0.5):
                 if not outer.ignores_set:
                     outer.legacy_store = t
         return L()
@@ -132,7 +132,7 @@ class Ctl:
         outer = self
 
         class P:
-            def Invoke(_s):
+            def Invoke(_s, waitTime=0.5):
                 outer.invoked += 1
         return P()
 
@@ -261,7 +261,7 @@ def test_uia_find_invoke():
         release = []
 
         class Slow:
-            def Invoke(_s):
+            def Invoke(_s, waitTime=0.5):
                 while not release:
                     time.sleep(0.01)
         hung.GetInvokePattern = lambda: Slow()

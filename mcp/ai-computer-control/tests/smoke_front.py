@@ -364,11 +364,16 @@ def test_real_windows():
 def test_costs():
     print("what it costs")
     desk, fake = desk_and_hands()
-    t = time.perf_counter()
-    out = keyboard.type_text("x" * 50, interval=0.02)
-    took = time.perf_counter() - t
-    check(out["ok"] and 1.1 <= took < 1.45, f"50 letters at 20 ms take as long as before ({took:.2f} s)")
-    check(50 <= desk.asked <= 60, f"one look for each letter ({desk.asked})")
+    with_it, without = [], []
+    for _ in range(4):      # in turns, and the quickest of each: on a busy computer every sleep takes longer now and then
+        t = time.perf_counter()
+        keyboard.pyautogui.typewrite("x" * 25, interval=0.02)
+        without.append(time.perf_counter() - t)
+        t, desk.asked = time.perf_counter(), 0
+        out = keyboard.type_text("x" * 25, interval=0.02)
+        with_it.append(time.perf_counter() - t)
+    check(out["ok"] and min(with_it) < min(without) * 1.2 + 0.1, f"25 letters at 20 ms take as long as without looking ({min(with_it):.2f} s, {min(without):.2f} s)")
+    check(25 <= desk.asked <= 30, f"one look for each letter ({desk.asked})")
     if front:
         real = front.Windows()
         t = time.perf_counter()
