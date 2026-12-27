@@ -67636,7 +67636,8 @@ function schedulerCronNextFireAt(schedParsed, schedFromMs) {
   let year = cursor.getFullYear();
   let month = cursor.getMonth();
   let day = cursor.getDate();
-  let floorHour = cursor.getHours();
+  // 拨快的那天,被跳过的 02:30 顺延成 03:30:钟面已经过了两点,它却还没到。下限往回放一小时,真过了的由下面的 candidate > schedFromMs 挡住。
+  let floorHour = cursor.getHours() - Math.max(0, Math.floor((new Date(year, month, day, 0, 0, -1).getTimezoneOffset() - cursor.getTimezoneOffset()) / 60));
   let floorMinute = cursor.getMinutes();
   for (let scanned = 0; scanned < SCHEDULER_CRON_DAY_SCAN; scanned++) {
     if (schedulerCronDayMatches(schedParsed, year, month, day)) {

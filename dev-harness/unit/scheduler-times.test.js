@@ -7,7 +7,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 时间-')), CLOCK = path.join(root, 'clock.txt');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')),
   { WCW_SCHEDULER_CLOCK_FILE: CLOCK, WCW_SCHEDULER_TICK_MS: '300000' });
-const api = require('../lib/server-internals').loadServerInternals(['paths', 'readConfig', 'sendError', 'schedulerRuntime', 'handleSchedulerApiRoutes', 'startScheduler', 'stopScheduler', 'schedulerTick']);
+const api = require('../lib/server-internals').loadServerInternals(['paths', 'readConfig', 'sendError', 'schedulerRuntime', 'handleSchedulerApiRoutes', 'startScheduler', 'stopScheduler', 'schedulerTick', 'nextFireAt']);
 const LIMIT = { timeout: 120000 }, test = (name, body) => runner.test(name, LIMIT, body);     // only so that a broken program fails here instead of hanging
 const LIST = '/api/scheduler/tasks', RUNS = path.join(api.paths.data, 'scheduler', 'fires-v1.ndjson'), HOUR = 3600000;
 const setClock = time => fs.writeFileSync(CLOCK, String(Date.parse(time))), later = (time, ms) => new Date(Date.parse(time) + ms).toISOString();
@@ -30,6 +30,16 @@ runner.before(async () => {
 runner.after(() => { api.stopScheduler(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
 
 const NEW_YORK = 'America/New_York';
+test('the night in which 02:30 is left out: a cron line of the computer itself still runs at 03:30, as a daily one and one with a zone do', () => {
+  const original = process.env.TZ, cron = { kind: 'cron', expr: '30 2 * * *' }, next = (plan, from) => new Date(api.nextFireAt(plan, Date.parse(from))).toISOString();
+  try {
+    process.env.TZ = NEW_YORK;
+    for (const from of ['2026-03-08T06:59:00Z', '2026-03-08T07:01:00Z', '2026-03-08T07:29:59Z']) for (const plan of [cron, { ...cron, tz: NEW_YORK }, { kind: 'daily', at: '02:30' }])
+      assert.equal(next(plan, from), '2026-03-08T07:30:00.000Z', JSON.stringify(plan) + ' from ' + from);
+    assert.equal(next(cron, '2026-03-08T07:30:00Z'), '2026-03-09T06:30:00.000Z', 'and only once');
+    assert.equal(next({ kind: 'cron', expr: '0,30 2,3 * * *' }, '2026-03-08T06:59:00Z'), '2026-03-08T07:00:00.000Z');
+  } finally { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; }
+});
 const PLANS = [
   ['summer time begins: the night without 02:30 runs once, at 03:30', { kind: 'daily', at: '02:30', tz: NEW_YORK }, '2026-03-07T12:00:00Z',
     ['2026-03-08T07:30:00.000Z', '2026-03-09T06:30:00.000Z', '2026-03-10T06:30:00.000Z', '2026-03-11T06:30:00.000Z', '2026-03-12T06:30:00.000Z']],
