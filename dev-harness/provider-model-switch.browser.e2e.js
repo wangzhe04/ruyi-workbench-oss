@@ -132,6 +132,7 @@ async function main() {
       config: {
         providers,
         activeProvider: 'response-peer',
+        useClaudeCode: true, // the last step goes to Claude Code
         permissionMode: 'bypass',
         semanticRetrievalV1: false,
         stewardEnabledV1: false,

@@ -115,6 +115,10 @@ const HOLDS = `(() => {
 
     /* ── D1 停止自己起的,服务端收尾慢 ── */
     await mode(a, 'plan'); await bench(a); await type(at.bench, '列个计划'); await send(at.bench); ok(Boolean(await until(planWaits)), 'D1a 计划在等批准');
+    await ev(`(document.querySelector('#messages .message:last-child .plan-card-foot .ghost').click(), true)`);
+    const oversized = 'x'.repeat(2000) + ' do not send';
+    await fx.cdp.send('Input.insertText', { text: oversized });
+    ok(await ev(`document.querySelector('#messages .message:last-child .plan-card-note textarea')?.value`) === oversized, 'D1a oversized feedback keeps its last instruction');
     fs.writeFileSync(slowEnd, ''); await hold('read'); await ev('(window.__asked = 0, true)'); await send(at.bench); await idle(); await watch();
     const askedAgain = await until('window.__asked || null'); await sleep(300);   // 停下以后去问过了:服务端还在收尾
     const saved = (await read(a.id)).session.messages.at(-1).role;   // 看盘上的:机器忙时,页面手上的线程可能还没有这一句,最后一条是上一回合的回答

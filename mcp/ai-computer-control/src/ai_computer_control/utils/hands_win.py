@@ -135,11 +135,12 @@ class Windows:
         self._text = ""
 
     # ── events ──
+    # False: Windows has not taken it. For a program with more rights it says nothing (front.Windows.out_of_reach).
     def key(self, vk, scan, flags):
-        self._u.SendInput(1, ctypes.byref(key_input(vk, scan, flags)), ctypes.sizeof(Input))
+        return self._u.SendInput(1, ctypes.byref(key_input(vk, scan, flags)), ctypes.sizeof(Input)) == 1
 
     def mouse(self, flags, dx, dy, data):
-        self._u.SendInput(1, ctypes.byref(mouse_input(flags, dx, dy, data)), ctypes.sizeof(Input))
+        return self._u.SendInput(1, ctypes.byref(mouse_input(flags, dx, dy, data)), ctypes.sizeof(Input)) == 1
 
     def move(self, x, y):
         return self._u.SetCursorPos(x, y)

@@ -209,9 +209,56 @@ test('a damaged slip stops only new notes of this folder, and one choice repairs
   await yes(side, 'join', { project: key(main) }); await save(side, 'drei'); assert.deepEqual(await ids(main), ['auch', 'drei', 'eins']); assert.ok(fs.readdirSync(group(side)).some(name => name.startsWith('folder.json.corrupt')));
 });
 
+test('clear only the project shown, retaining its name and shared folders across a restart', async () => {
+  const { main, side } = await twoProjects(), free = folder('frei');
+  await save(free, 'other'); await save(side, 'all', { scope: 'global' });
+  await yes(side, 'merge', { project: key(main) });
+  const shown = { projectKey: key(main), keepProject: true, expect: 5 };
+  for (const action of ['delete', 'rename']) {
+    const stale = await say(side, action, { ...shown, projectKey: key(side), name: 'Wrong' });
+    assert.deepEqual([stale.errorCode, stale.conflict], ['memory.folder_moved', true]);
+  }
+  await yes(side, 'rename', { projectKey: key(main), name: 'Leipzig' });
+  assert.equal((await say(side, 'delete', { ...shown, expect: 4 })).errorCode, 'memory.project_changed');
+  assert.equal((await yes(side, 'delete', shown)).deleted, 5);
+  restart();
+  const { project, hint } = await api.describeMemoryFolder(side); assert.deepEqual([hint, (await api.describeMemoryFolder(main)).hint], ['', ''], 'an emptied project is no new folder');
+  assert.deepEqual([project.name, project.folders.length, project.count, await ids(main), await ids(free)], ['Leipzig', 2, 0, [], ['other']]);
+  assert.ok((await api.loadMemoryRegistry(main)).some(row => row.id === 'all' && row.scope === 'global'));
+  assert.deepEqual([await used(), await api.readMemoryRelations('project', main)], [[], []]);
+  await save(side, 'neu'); assert.deepEqual(await ids(main), ['neu']);
+});
+test('an emptied folder keeps its name and does not go over to the project of another checkout', async () => {
+  const main = folder('repo'), copy = folder('kopie'); await save(main, 'eins'); await save(copy, 'eigen'); worktree(main, copy, 'kopie'); restart();
+  assert.equal((await api.describeMemoryFolder(copy)).hint, 'merge'); await yes(copy, 'delete', { projectKey: key(copy), expect: 1, keepProject: true }); restart();
+  const now = await api.describeMemoryFolder(copy); assert.deepEqual([now.project.name, now.project.count, now.hint, await ids(copy), await ids(main)], ['kopie', 0, '', [], ['eins']]);
+});
+test('an empty project shows its folders before and after naming it', async () => {
+  const main = folder('eins'), side = folder('zwei');
+  await yes(main, 'rename', { name: 'Buch' });
+  assert.deepEqual((await api.describeMemoryFolder(main)).project.folders.map(row => row.path), [main]);
+  await save(main, 'note'); await yes(side, 'join', { project: key(main) });
+  await yes(side, 'delete', { expect: 1, keepProject: true });
+  assert.equal((await api.describeMemoryFolder(side)).project.folders.length, 2);
+  await yes(main, 'separate', { take: false });
+  await yes(main, 'rename', { name: 'Volume' }); restart();
+  assert.equal((await api.describeMemoryFolder(main)).project.name, 'Volume', 'even before the first note in the separate project');
+  assert.equal((await api.describeMemoryFolder(side)).project.name, 'Buch');
+});
+test('clearing an unnamed project keeps its shared folders and clears late arrivals', async () => {
+  const main = folder('eins'), side = folder('zwei');
+  await save(main, 'note'); await yes(side, 'join', { project: key(main) });
+  fs.writeFileSync(path.join(group(side), 'late.md'), '---\nname: Late\n---\n\nText\n'); restart();
+  assert.equal((await api.describeMemoryFolder(side)).late, 1);
+  await yes(side, 'delete', { expect: 2, keepProject: true }); restart();
+  const now = await api.describeMemoryFolder(main);
+  assert.deepEqual([now.project.count, now.project.folders.length, now.late], [0, 2, 0]);
+});
+
 test('a project is renamed and deleted as a whole: notes, links, use, what the steward kept; the others stay', async () => {
   const { main, side } = await twoProjects(), free = folder('frei'); await save(free, 'bleibt'); await yes(side, 'merge', { project: key(main) }); await yes(side, 'rename', { name: 'Mein  Projekt\n' });
-  assert.equal((await api.describeMemoryFolder(main)).project.name, 'Mein  Projekt'); await api.stewardMutateMemory(store => { for (const [n, cwd] of [side, main, free].entries()) store.entries.push(api.stewardNormalizeMemoryEntry({ id: 's' + n, kind: 'preference', text: 't' + n, state: 'active', scope: api.stewardMemoryScopeOf(cwd) })); return { persist: true }; });
+  const steward = () => api.stewardMemoryScopeLabel(api.stewardMemoryScopeOf(side), { workspaces: [{ path: side }] });
+  assert.equal((await api.describeMemoryFolder(main)).project.name, 'Mein  Projekt'); assert.match(steward(), /「Mein  Projekt」.*「neben」/, 'the steward calls it by the same name'); await api.stewardMutateMemory(store => { for (const [n, cwd] of [side, main, free].entries()) store.entries.push(api.stewardNormalizeMemoryEntry({ id: 's' + n, kind: 'preference', text: 't' + n, state: 'active', scope: api.stewardMemoryScopeOf(cwd) })); return { persist: true }; });
   const wrong = await say(side, 'delete', { expect: 1 }); assert.deepEqual([wrong.errorCode, wrong.errorParams.count], ['memory.project_changed', 5]); assert.equal((await yes(side, 'delete', { expect: 5 })).deleted, 5); restart();
   assert.deepEqual([await ids(main), await ids(side), await ids(free), await used(), await api.readMemoryRelations('project', main)], [[], [], ['bleibt'], [], []]); assert.deepEqual((await api.stewardReadMemoryStore()).entries.map(row => row.id).filter(id => /^s\d$/.test(id)), ['s2']);
   await save(side, 'neu'); assert.deepEqual(await ids(main), [], 'each folder begins for itself');

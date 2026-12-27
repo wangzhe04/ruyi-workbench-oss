@@ -400,7 +400,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, token: RUNTIME.token || '' }));
   }
   if (req.method === 'GET' && pathname === '/api/status') {
-    const config = await readConfig();
+    const sought = Boolean(MigrationHooks.claudeCodeSought?.()), config = await readConfig();   // in this order: a page is told that it is still being looked for (13cc), or gets the answer
     const statusQuery = new URL(req.url, 'http://127.0.0.1').searchParams;
     let conversationConfig = config;
     try {
@@ -445,7 +445,7 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
+      isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
@@ -909,8 +909,8 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/migrate {id, fromKey, cwd} —— 迁移一条项目记忆到当前 cwd 的项目组。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/migrate') {   // 对抗轮 P3: 放行删除约定穿透
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
-    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
+    if (!allowed || moved) return send(res, allowed ? memoryFolderMoved() : json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // the question named the project it goes to
     const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
     return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
@@ -1876,9 +1876,11 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
   if (!accMemoryMigration.ok) logEvent({ kind: 'acc_memory_import_failed', error: accMemoryMigration.error || 'unknown error' });
-  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
-  await syncClaudeCliSettings(config);
-  await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
+  config = await MigrationHooks.whoUsesClaudeCode?.(config) || config;   // 13cc: before anything is written into its folder
+  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup. While it is still being looked for who uses it,
+  // the start goes on and this waits, with the settings as they are then.
+  const intoClaudeFolder = async now => { await syncClaudeCliSettings(now); await syncAgentRolesToClaude(now.defaultWorkspace || os.homedir(), now); }, sought = MigrationHooks.claudeCodeSought?.();
+  if (sought) void sought.then(() => readConfig()).then(intoClaudeFolder).catch(() => {}); else await intoClaudeFolder(config);
   // 122-§2.5:syncMcpServersToClaude／getCapabilities 两处 fire-and-forget
   // 与 MCP 配置预热【整体挪到 listen 之后】(见下方 setImmediate 段)。
   // 病根:它们虽然是 fire-and-forget,函数体在【第一个 await 之前】仍是同步跑的 ——
@@ -2279,7 +2281,7 @@ async function startMcp() {
 
 async function installIntegration() {
   await ensureDirs();
-  const config = await readConfig();
+  const config = { ...await readConfig(), useClaudeCode: true };   // asked for by hand
   const mcpPath = await generateMcpConfig();
   const installer = path.join(externalRoot(), 'resources', 'scripts', 'install-workbench.ps1');
   console.log(`${APP_NAME} integration`);
@@ -2308,7 +2310,7 @@ async function installIntegration() {
   // v1.4.3: full sync — settings.json + agent roles + MCP servers
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
-  await syncMcpServersToClaude(config);
+  await syncMcpServersToClaudeNow(config, () => false);   // The install command explicitly enables this sync.
   console.log('Claude CLI synced: settings+agents+mcp (permissionMode=' + config.permissionMode + ')');
 }
 

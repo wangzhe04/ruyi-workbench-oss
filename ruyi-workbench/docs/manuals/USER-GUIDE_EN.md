@@ -358,7 +358,8 @@ The composer supports attachments, task cards, slash commands, and ordinary natu
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
 Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
 that wait for you come first, then recent ones, and typing a few letters searches the names (and folders) of all
-threads, the actions and the settings pages. To find what was said in a thread, choose the last row, "Search “…” inside
+threads, the actions and the settings pages. A model that you choose here is for the thread you look at, and Ruyi says so; the
+button behind that sentence makes it the one for new tasks, too. To find what was said in a thread, choose the last row, "Search “…” inside
 all threads", or use the search box on the left (it reads the texts from two characters on).
 Switch between simple and expert mode from the gear menu, under "Interface" (also under Settings → General →
 General).
@@ -386,8 +387,14 @@ providers / Speech recognition / Agent CLI / Agent roles), **Tools & integration
 MCP / Add-on components / Skills & templates / Migration center) and **System** (Diagnostics / Storage & data /
 Advanced / Update Center). The "?" on each page opens the matching section of this guide.
 
-Configure either a local Agent CLI path (Claude Code, under Models & Services → Agent CLI) or an
-OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
+**Claude Code** stays available if you already use it in Ruyi. To start using it, open Models & Services → Model assignment
+and turn on "Use Claude Code on this computer". Sign in with a Claude subscription to use it without an API key.
+If Ruyi cannot find the program, enter its path on the "Agent CLI" page.
+Turning the switch off hides Claude Code for new threads. Threads already using it keep it.
+If Ruyi lists roles, settings or connectors below the switch, "Take them out" removes those entries from Claude Code.
+Ruyi saves a copy of the role files in its data folder first.
+
+For everything else configure an OpenAI-compatible provider (Models & Services → Model providers: press "+ Add Provider" and pick a starting point from the
 drop-down beside it: local Ollama, local LM Studio, or the one "custom" entry (OpenAI-compatible / self-hosted). A cloud
 API and an Anthropic-compatible gateway both use "custom": enter the base URL and key the service gave you. The
 protocol drop-down sits right under the Base URL and **follows the address automatically**: `api.anthropic.com`, an
@@ -541,6 +548,8 @@ Workbench memory stores personal practices or project conventions after a draft-
 are retrieved by relevance with global memories by default; a session can pin a selection or disable memory. Active reads respect that selection, exclusions, project scope and expiry. Keep repository-wide shared rules in
 CLAUDE.md and personal habits in workbench memory.
 
+The **Memory** page on the right starts with the current project: its name, how many memories it has and which folders share them. Under **Project actions** you can rename the project, put it together with another one, separate the current folder, or delete all memories of the project (you are first told which project and how many; they cannot be brought back). The other projects are in the closed list **Other projects** at the bottom. You can move their memories to the current project, even if their folder is gone.
+
 Memory is reference material; the current request takes precedence. Superseded entries are marked as historical. If selection or memory changes during an ordinary provider turn, later requests discard the old summary snapshot and use active reads within the current scope or the next turn's preflight. This never saves a new memory automatically. Already sent requests and historical tool results remain intact.
 
 The Usage tab in the right pane (in Simple mode: the **Usage and cost** link at the top of the **AI work** tab) groups tokens and cost by engine, provider, thread, and day. It labels subscription-plan traffic
@@ -575,7 +584,7 @@ Steward lists and details show persistence failures, idle aborts and resource wa
 
 ## 7. FAQ
 
-**No engine is ready.** Configure an Agent CLI path or add a model provider in Settings (section 5); the connection status in the thread header turns green once one works.
+**No engine is ready.** Add a model provider in Settings (section 5), or, with a Claude subscription and no key, use the Claude Code of this computer; the connection status in the thread header turns green once one works.
 
 **Why am I seeing a permission prompt?** Ruyi is asking before a sensitive action. Review the action, scope, and
 reversibility, then approve or reject it. If you ignore it, it **waits without a time limit by default** (the prompt folds
