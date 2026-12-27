@@ -980,7 +980,7 @@ function rememberProviderRejections(url, model, dropped) {
   if (fieldRejections.size > 256) fieldRejections.delete(fieldRejections.keys().next().value);
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
-const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice' };
+const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
@@ -1012,7 +1012,7 @@ const PROVIDER_TOOLS_UNSUPPORTED = [
   new RegExp(`(?:does not|doesn't|do not|don't|cannot|can't|not able to|no)\\s+(?:support|use|accept|handle)(?:\\s+(?:for|the|any|using|use of|native|parameter))*\\s+${PROVIDER_TOOL_WORDS}(?![\\w[.])`, 'i'),
   new RegExp(`(?:^|[^\\w.])${PROVIDER_TOOL_WORDS}\\s*(?:parameter\\s+)?(?:is|are|:)?\\s*(?:(?:currently|yet)\\s+)?(?:not\\s+(?:supported|available|enabled|allowed|permitted|accepted)|unsupported|disabled|unavailable|(?:extra|unknown) (?:inputs?|fields?)\\b)`, 'i'),
   new RegExp(`(?:unsupported|unknown|unrecognized|unexpected)\\s+(?:request\\s+)?(?:parameters?|fields?|arguments?|propert(?:y|ies))(?:\\s+supplied)?\\s*:?\\s*['"\`]?(?:tools|functions)\\b(?![[.])`, 'i'),
-  /不支持\s*(?:使用|调用)?\s*(?:外部)?\s*(?:工具|函数|function|tools?\b)/i, /(?:工具|函数|function[ _-]?call(?:ing)?|tools?)\s*(?:调用)?\s*(?:功能)?\s*(?:暂)?\s*(?:不支持|不可用|未启用|未开启)/i,
+  /不支持\s*(?:使用|调用)?\s*(?:外部)?\s*(?:工具|函数|function|tools?\b)(?!\s*选择)/i, /(?:工具|函数|function[ _-]?call(?:ing)?|tools?)\s*(?:调用)?\s*(?:功能)?\s*(?:暂)?\s*(?:不支持|不可用|未启用|未开启)/i,
   /(?:tool|function)[ _-]?(?:use|call(?:s|ing)?)\b[^.\n]{0,40}\b(?:has not been enabled|unsupported)|no endpoints? found that supports? tool/i,
   /tools? param(?:eter)? requires --jinja|chat template does not (?:contain|have|include|support) (?:an? )?tools?[ -]?/i,
 ];

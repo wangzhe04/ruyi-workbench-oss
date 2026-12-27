@@ -531,9 +531,15 @@ test('400 只去掉点名的字段、工具留着;报文真说不支持工具才
     // 2026-12-22 独立复审:说的是工具、又看不出是哪一件的,这一回合不带工具把话答完(toolsUnclear:明说、不记住),不让整个回合失败。
     assert.deepEqual([r.result.toolsRejected, r.result.toolsUnclear === true, r.fetches.length], [i < 2, i < 2, 1], said);
   }
-  for (const [i, said] of ['registry.ollama.ai/library/gemma:2b does not support tools', 'No endpoints found that support tool use: this model does not support tool use', '{"detail":"tools: Extra inputs are not permitted"}', 'Unsupported parameter: tools', '当前模型不支持工具调用', 'Function calling is not enabled for models/gemma-3'].entries()) {
+  for (const [i, said] of ['registry.ollama.ai/library/gemma:2b does not support tools', 'No endpoints found that support tool use: this model does not support tool use', '{"detail":"tools: Extra inputs are not permitted"}', 'Unsupported parameter: tools', '当前模型不支持工具调用', '该模型不支持 tools 参数', 'Function calling is not enabled for models/gemma-3'].entries()) {
     const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'u' + i }, steps: [{ status: 400, text: said }] });
     assert.equal(r.result.toolsRejected, true, said);
+  }
+  // 拒收的是「由谁来选工具」这一个字段,不是工具:只去掉它
+  for (const [i, said] of ['该模型暂不支持工具选择参数 tool_choice，请移除此参数', '当前模型不支持工具选择'].entries()) {
+    const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'z' + i }, steps: [{ status: 400, text: said }, okChat] });
+    assert.deepEqual([r.result.text, r.result.toolsRejected, r.fetches.length], ['ok', undefined, 2], said);
+    assert.deepEqual([bodyOf(r.fetches[1]).tools.length, 'tool_choice' in bodyOf(r.fetches[1])], [1, false], said);
   }
   // vLLM 没开自动工具解析:先去掉 tool_choice 试一次,还不行才算不支持工具
   const vllm = '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set';
