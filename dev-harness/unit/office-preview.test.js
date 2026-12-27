@@ -166,7 +166,7 @@ test('file pane uses one scoped request, text nodes, scroll focus, refresh and l
   assert.match(box.textContent, /too large/i);
 });
 
-test('one request fills the small card and delivery never opens Office automatically', async () => {
+test('one request opens the preview and delivery never opens Office automatically', async () => {
   const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
   const session = { id: 's1', messages: [{ role: 'assistant', turnSummary: { turnSeq: 1, artifacts: [{ path: 'C:\\data.xlsx', kind: 'xlsx' }] } }] };
   (await page.load('state.js')).state.currentSession = session;
@@ -176,23 +176,25 @@ test('one request fills the small card and delivery never opens Office automatic
   const gallery = (await page.load('artifact-changes.js')).createArtifactChangesDomain(domain);
   await gallery.renderArtifactsGallery();
   assert.equal(reads, 0);
-  const row = page.document.querySelector('.artifact-row');
+  const row = page.document.querySelector('.artifact-row'), preview = page.document.getElementById('artifactPreview');
   row.querySelector('button').click();
   await page.wait(20);
-  assert.match(row.textContent, /row0.*row7/s);
-  assert.doesNotMatch(row.textContent, /row8/);
   assert.equal(reads, 1);
+  assert.match(preview.textContent, /row0.*row8/s, '预览里是整张表');
+  assert.equal(row.querySelector('.artifact-excerpt'), null, '预览开着：行下不再抄一遍');
   sheet.blocks.unshift({ type: 'sheet', name: 'Other', hidden: true, rows: [['hidden row']], merges: [] });
   sheet.blocks[1].rows[0][0] = 'visible row';
   await gallery.renderArtifactsGallery(true);
-  assert.match(row.textContent, /visible row/);
-  assert.doesNotMatch(row.textContent, /hidden row/);
-  assert.match(page.document.getElementById('artifactPreview').textContent, /hidden row/);
+  await page.wait(20);
+  assert.match(preview.textContent, /visible row/);
+  assert.match(preview.textContent, /hidden row/);
+  assert.doesNotMatch(row.textContent, /visible row|hidden row/);
   session.messages[0].turnSummary.artifacts.push({ path: 'C:\\extra.docx', kind: 'docx' });
   sheet.blocks[1].rows[0][0] = 'new row';
   await gallery.renderArtifactsGallery(true);
   await page.wait(20);
-  assert.match(page.document.querySelector('.artifact-excerpt')?.textContent || '', /new row/);
+  assert.match(preview.textContent, /new row/);
+  assert.equal(row.querySelector('.artifact-excerpt'), null);
   assert.equal(reads, 3);
   const requests = [], block = page.add('div', 'testDelivery');
   const { t } = await page.load('i18n.js');
@@ -253,4 +255,69 @@ test('delivery Open asks for a fresh preview when the file changed after viewing
   panel.querySelector('.file-preview-head button').click();
   await page.wait(10);
   assert.equal(opens, 1);
+});
+
+test('the Open button names the program, and the summary is a heading and the first paragraph', async () => {
+  const { setLocale } = await page.load('i18n.js');
+  await setLocale('zh-CN');
+  const box = page.add('div', 'officeOpen'), summaries = [];
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const button = () => box.querySelector('.file-preview-head button');
+  page.api = () => ({ ok: true, kind: 'office', blocks: [
+    { type: 'heading', level: 1, text: '季度报告' },
+    { type: 'table', rows: [['上海', '412455', '+10.4%']], merges: [] },
+    { type: 'paragraph', text: '第三季度收入比上一季度多。' },
+    { type: 'paragraph', text: '第二段不进行下那一小段。' },
+  ] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.docx', { sessionId: 's1', onSummary: text => summaries.push(text) });
+  assert.equal(button().textContent, '用 Word 打开');
+  assert.equal(summaries.at(-1), '季度报告\n第三季度收入比上一季度多。', '标题和第一段；表格里连在一起的三格不进来');
+  page.api = () => ({ ok: true, kind: 'office', blocks: [{ type: 'sheet', name: 'Sales', rows: [['上海', '412455', '+10.4%']], merges: [] }] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.xlsx', { sessionId: 's1', onSummary: text => summaries.push(text) });
+  assert.equal(button().textContent, '用 Excel 打开');
+  assert.equal(summaries.at(-1), '', '表格不给摘要（「上海412455+10.4%」读不成句）');
+  page.api = () => ({ ok: true, kind: 'office', blocks: [{ type: 'slide', number: 1, blocks: [{ type: 'paragraph', text: '一页' }] }] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.pptx', { sessionId: 's1', onSummary: text => summaries.push(text) });
+  assert.equal(button().textContent, '用 PowerPoint 打开');
+  assert.equal(summaries.at(-1), '一页');
+  await setLocale('en-US');
+  await domain.renderFilePreviewInto(box, 'C:\\a.xlsx', { sessionId: 's1' });
+  assert.equal(button().textContent, 'Open in Excel');
+  const openKeys = ['file.office.openWord', 'file.office.openExcel', 'file.office.openPowerPoint'];
+  for (const file of ['ruyi-workbench/app/public/locales/zh-CN.json', 'ruyi-workbench/app/public/locales/en-US.json',
+    'docs/i18n/locales/zh-CN.json', 'docs/i18n/locales/en-US.json']) {
+    const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8'));
+    assert.deepEqual(openKeys.map(key => catalog[key]), file.endsWith('zh-CN.json')
+      ? ['用 Word 打开', '用 Excel 打开', '用 PowerPoint 打开'] : ['Open in Word', 'Open in Excel', 'Open in PowerPoint'], file);
+  }
+});
+
+test('table cells keep the whole text in the title', async () => {
+  const box = page.add('div', 'officeCells');
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  const long = '某'.repeat(60);
+  page.api = () => ({ ok: true, kind: 'office', blocks: [{ type: 'sheet', name: 'Sales', rows: [['2024-01-01', long], ['12.50%', '10.00%']], merges: [] }] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.xlsx', { sessionId: 's1' });
+  assert.deepEqual(box.querySelectorAll('td').map(cell => [cell.textContent, cell.title]),
+    [['2024-01-01', '2024-01-01'], [long, long], ['12.50%', '12.50%'], ['10.00%', '10.00%']], '省略号只切显示，title 里是整段');
+});
+
+test('opening a preview brings it into view, a refresh leaves the place alone', async () => {
+  const box = page.add('div', 'previewScroll'), seen = [];
+  box.scrollIntoView = options => seen.push(options);
+  const domain = (await page.load('file-browser.js')).createFileBrowserDomain();
+  let word = 'first';
+  page.api = () => ({ ok: true, kind: 'office', blocks: [{ type: 'paragraph', text: word }] });
+  await domain.renderFilePreviewInto(box, 'C:\\a.docx', { sessionId: 's1' });
+  assert.deepEqual(seen, [{ block: 'nearest', behavior: 'smooth' }], '打开时带进视线：只挪最近的，不跳到顶');
+  word = 'second';
+  await domain.renewFilePreview(box);
+  assert.equal(box.querySelector('.fp-office').textContent, 'second');
+  assert.equal(seen.length, 1, '重读（renew）不挪人已经滚到的位置');
+  const asked = globalThis.matchMedia;
+  globalThis.matchMedia = query => ({ matches: /prefers-reduced-motion/.test(query), addEventListener() {}, removeEventListener() {} });
+  try {
+    await domain.renderFilePreviewInto(box, 'C:\\b.docx', { sessionId: 's1' });
+    assert.deepEqual(seen.at(-1), { block: 'nearest', behavior: 'auto' }, '不想要动效的人：直接到位');
+  } finally { globalThis.matchMedia = asked; }
 });

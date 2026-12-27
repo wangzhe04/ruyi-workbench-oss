@@ -103,6 +103,11 @@
 .fp-placeholder { padding: 14px 9px; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
 /* v0.9-S4 (C4): richer preview content (image / markdown / csv / html-sandbox) */
 .fp-body-wrap { max-height: 40vh; overflow: auto; }
+/* 3.5 面7乙复核：右栏里的预览就站在清单下面（1440×900 时 y≈540）。高度改成右栏此刻剩下多少：
+   顶栏 46 ＋ 粘在右栏上沿的页签两行 ≈ 83 ＋ 预览自己的间距 8、边框 2 与头两行（文件名一行、提示与按钮一行）≈ 56
+   ＋ 余量 ≈ 210；窗口再矮也留 240px。预览被带进视线后（file-browser.js 的 scrollIntoView），
+   整张预览连底下那条横向滚动条都落在页签下方的屏内。交付卡里那张预览不在右栏，仍按上面的 40vh。 */
+.tool-pane .fp-body-wrap, .steward-side .fp-body-wrap { max-height: max(240px, calc(100vh - 210px)); }
 .fp-office-head { flex-wrap: wrap; gap: 4px 8px; }
 .fp-office-head .fp-name { flex-basis: 100%; }
 .fp-office-head button { flex: none; }
@@ -113,8 +118,13 @@
 .fp-office :is(h1, h2, h3, h4, h5, h6) { font-size: var(--fs-md); color: var(--ink); }
 .fp-office ul { padding-inline-start: 20px; }
 .fp-office table { border-collapse: collapse; margin: 8px 0; }
-.fp-office td { border: 1px solid var(--line); padding: 3px 7px; min-width: 4em; max-width: 18em; vertical-align: top; }
+.fp-office td { border: 1px solid var(--line); padding: 3px 7px; min-width: 4em; max-width: 40ch; vertical-align: top;
+  white-space: nowrap; overflow-wrap: normal; overflow: hidden; text-overflow: ellipsis; }
 .fp-office tr:nth-child(even) { background: var(--panel-2); }
+/* 宽表不在格子里换行：日期、公司名和百分数各占一行（「10.00 / %」不在），一格超过约 40 个字母宽就用省略号截断
+   （整段在 title 里，见 file-browser.js 的 officeTable），表本身在预览里横向滚动（.fp-body-wrap 的 overflow）。
+   滚到表中间时第一行还看得见：粘在预览的上沿，底色必须有，不然字会和滚上来的行叠在一起。 */
+.fp-office tr:first-child td { position: sticky; top: 0; background: var(--panel); }
 .fp-loading { padding: 12px 9px; font-size: var(--fs-sm); color: var(--muted); text-align: center; }
 .fp-image { display: block; max-width: 100%; height: auto; margin: 8px auto; }
 .fp-md { padding: 9px; font-size: var(--fs-md); color: var(--ink-2); }

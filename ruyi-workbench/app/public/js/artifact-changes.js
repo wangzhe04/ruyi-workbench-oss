@@ -296,8 +296,10 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
         sessionId, thread: thread.compose?.(),
         onSummary(text) {
           if (excerpt?.path !== artifact.path || thread.id() !== sessionId) return;
-          excerpt.node.textContent = text;
-          if (text) excerpt.row.appendChild(excerpt.node);
+          // 预览就开在清单下面：开着的时候行下不再抄一遍，收起时才写这一小段（一段正文，没有表格）。
+          const box = previewOf();
+          excerpt.node.textContent = box && !box.classList.contains('hidden') ? '' : text;
+          if (excerpt.node.textContent) excerpt.row.appendChild(excerpt.node);
           else excerpt.node.remove();
         },
       });

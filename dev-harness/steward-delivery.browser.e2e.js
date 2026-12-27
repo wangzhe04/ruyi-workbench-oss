@@ -105,6 +105,15 @@ let fx, sid, fileA, fileB, filePdf, book;
     }
     await fx.evaluate(`document.querySelector(${preview}).querySelector('.file-preview-head button').click(); true`);
     ok(await fx.waitForEval(`window.deliveryOpened?.sessionId===${JSON.stringify(sid)} && window.deliveryOpened?.path.endsWith('销售.xlsx') ? 1 : null`), '打开工作簿沿用来源任务');
+    // 宽表不再把日期、公司名和百分数挤成两三行：一格不换行、约 40 个字母宽以外用省略号（整段在 title 里），
+    // 第一行粘在预览上沿（底色随主题）。这张表里日期和百分号都在，挤不挤一眼看得出。
+    ok(await fx.evaluate(`(() => {
+      const p=document.querySelector(${preview}), cells=[...p.querySelectorAll('td')], long=cells.find(n=>n.textContent.length>20)||cells[0];
+      return getComputedStyle(long).whiteSpace==='nowrap' && getComputedStyle(long).overflowWrap==='normal' &&
+        getComputedStyle(long).textOverflow==='ellipsis' && getComputedStyle(long).maxWidth.endsWith('px') &&
+        long.title===long.textContent && getComputedStyle(cells[0]).position==='sticky' &&
+        getComputedStyle(cells[0]).backgroundColor!=='rgba(0, 0, 0, 0)';
+    })()`), '宽表格子不换行、长的截断且整段在 title 里、第一行粘住并有底色');
     await fx.evaluate('window.fetch=window.deliveryFetch;true');
     await fx.evaluate(`(() => { const original=window.fetch; window.deliveryFetch=original; window.fetch=async function(url,...args){if(String(url).includes('/api/steward/delivery?')&&String(url).includes('&file=0&'))await new Promise(r=>setTimeout(r,250));return original.call(this,url,...args);}; const buttons=document.querySelectorAll(${JSON.stringify(panel + ' .steward-delivery-file-open')});buttons[0].click();buttons[1].click();return true;})()`);
     await sleep(400);

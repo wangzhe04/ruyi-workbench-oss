@@ -12,6 +12,10 @@ import { getLocale, t, tCount } from './i18n.js';
 import { privacyFailure } from './privacy-failure.js';
 
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/i;
+// Office 文件的「打开」钮写明用哪个程序打开（键在四份 locale 的 file.office.open*）。
+const OFFICE_OPEN_KEYS = Object.freeze({ docx: 'file.office.openWord', xlsx: 'file.office.openExcel', pptx: 'file.office.openPowerPoint' });
+// 说了「少动效」的人：预览直接到位，不滑动（与 ask-card.js 一个问法）。
+const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 // 一层目录最多向服务端要多少项。file_list 非递归默认只回 500 项(按名字排序后截断),超过 500 项的目录里
 // 排在后面的子文件夹会整个消失;服务端没有硬上限(只有 maxVisited 兜底),这里放宽到 5000,仍撞顶就在树里明说。
 const DIR_LIST_MAX_FILES = 5000;
@@ -45,6 +49,8 @@ function officeTable({ rows, merges }) {
       const span = spans.get(r + ',' + c);
       if (span === null) return;
       const cell = el('td', '', value ?? t('file.office.unsaved'));
+      // 一格最多约 40 个字母宽，长了用省略号截断（CSS: .fp-office td）：整段放进 title，鼠标停上去看得到全句。
+      if (value) cell.title = value;
       if (span) [cell.rowSpan, cell.colSpan] = span;
       row.appendChild(cell);
     });
@@ -87,10 +93,10 @@ function renderOffice(body, result) {
   omitted('file.office.paragraphs', result.omittedParagraphs);
   omitted('file.office.slides', result.omittedSlides);
   body.appendChild(content);
-  const first = result.blocks.find(block => !block.hidden);
-  if (!first) return '';
-  if (first.rows) return first.rows.slice(0, 8).map(row => row.map(value => (value ?? t('file.office.unsaved')).slice(0, 32)).join('  ').trimEnd()).join('\n');
-  return Array.from(content.children).slice(0, 8).map(node => node.textContent).join('\n').slice(0, 160);
+  // 行下那一小段只取标题和第一段：表格格子里的字连在一起（「上海412455+10.4%」）读不成句子，表格本身在预览里看。
+  const plain = result.blocks.flatMap(block => (block.type === 'slide' ? block.blocks : [block])).filter(block => !block.hidden);
+  const said = [plain.find(block => block.type === 'heading'), plain.find(block => block.type === 'paragraph')].filter(Boolean);
+  return said.map(block => block.text).join('\n').slice(0, 160);
 }
 
 function renderCsvTable(text) {
@@ -364,12 +370,13 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
     box.textContent = '';
     const head = el('div', 'file-preview-head');
     head.append(el('span', 'fp-name', fileBasename(fullPath)));
-    const office = /\.(docx|xlsx|pptx)$/i.test(fullPath);
+    const officeKind = (/\.(docx|xlsx|pptx)$/i.exec(fullPath)?.[1] || '').toLowerCase();
+    const office = officeKind !== '';
     if (office) {
       head.classList.add('fp-office-head');
       head.appendChild(el('span', 'fp-office-note', t('file.office.note')));
     }
-    const open = el('button', 'mini', t('file.open'));
+    const open = el('button', 'mini', t(OFFICE_OPEN_KEYS[officeKind] || 'file.open'));
     open.onclick = options.openFile || (() => runTool('office_open', { path: fullPath }));
     if (options.openFile) open.disabled = true;
     if (options.open !== false) head.appendChild(open);
@@ -457,6 +464,10 @@ function createFilePreviews({ apiErrText, runTool, attachReference, renderMarkdo
       body.appendChild(el('div', 'fp-placeholder', t('file.preview.failed', {
         reason: apiErrText(error),
       })));
+    } finally {
+      // 预览开在清单下面（1440×900 时 y≈540）：开的时候把它带进视线，末尾那条横向滚动条不再落在屏幕外。
+      // 重读（renewFilePreview 递进来的 reload）不挪：人可能已经滚到别处看了。
+      if (!options.reload) box.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
     }
   }
 
