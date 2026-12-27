@@ -424,7 +424,9 @@ class Regression(unittest.TestCase):
             for _ in range(16):
                 if not r["truncated"]:
                     break
-                r = read(str(p), range=r["truncated"]["next_range"])
+                t = r["truncated"]
+                self.assertNotIn("next_range", t)     # one row: only the columns still come
+                r = read(str(p), range=t["next_columns"])
             self.assertEqual(r["headers"][-1], 77)
         with self.subTest("escaped text"):
             ws["A1"], ws["A2"] = "\\" * 18000, "\\" * 18000
@@ -464,16 +466,113 @@ class Regression(unittest.TestCase):
             for _ in range(5):
                 self.assertLess(len(json.dumps(r, ensure_ascii=False)), 24000)
                 parts.append(r["headers"][0])
-                if not r["truncated"]:
+                cursor = r["truncated"].get("next_cell")
+                if not cursor:
                     break
-                cursor = r["truncated"]["next_cell"]
-                self.assertEqual(cursor, {"range": "B1", "cell_offset": sum(map(len, parts))})
+                self.assertEqual(cursor, {"sheet": "Sheet", "range": "B1", "cell_offset": sum(map(len, parts)),
+                                          "resume_range": "B1:C2"})
                 r = read(str(p), **cursor)
-            self.assertIsNone(r["truncated"])
             self.assertEqual("".join(parts), long)
+            self.assertEqual(r["truncated"]["next_columns"], "C1:C1")
+            self.assertEqual(r["truncated"]["next_range"], "B2:C2")
+            self.assertNotIn("next_cell", r["truncated"])
+            self.assertEqual(read(str(p), sheet=r["sheet"], range=r["truncated"]["next_columns"])["headers"], ["right"])
+            rest = read(str(p), sheet=r["sheet"], range=r["truncated"]["next_range"])
+            self.assertEqual(rest["headers"], [1, 2])
+            self.assertIsNone(rest["truncated"])
         for area, offset in [("B1", -1), ("B1", len(long)), ("B1:C2", 1), ("A2", 1)]:
             with self.subTest(area=area, offset=offset):
                 self.assertFalse(read(str(p), range=area, cell_offset=offset)["ok"])
+
+    def test_long_cell_continuation_keeps_its_sheet(self):
+        from openpyxl import Workbook
+        p = self.root / "sheets.xlsx"
+        wb = Workbook()
+        wb.active["B1"] = "主" * 50000
+        wb.create_sheet("Notes")["B1"] = "中" * 50000
+        wb.save(p)
+        read = tools["excel_read"]
+        r = read(str(p), sheet="Notes", range="B1")
+        self.assertTrue(r["ok"], r.get("error"))
+        parts = []
+        for _ in range(4):
+            parts.append(r["headers"][0])
+            cursor = (r["truncated"] or {}).get("next_cell")
+            if not cursor:
+                break
+            self.assertEqual(cursor["sheet"], "Notes")
+            r = read(str(p), **cursor)
+        self.assertEqual("".join(parts), "中" * 50000)
+        self.assertIsNone(r["truncated"])
+
+    def test_quantity_headers_stay_numeric(self):
+        from openpyxl import load_workbook
+        p = self.root / "months.xlsx"
+        out = tools["write_excel"](str(p), [["2026-01", "1200", "350"], ["2026-02", "80", "5"]],
+                                   headers=["月份", "手机销量", "流水笔数"])
+        self.assertTrue(out["ok"], out)
+        ws = load_workbook(p).active
+        self.assertEqual([c.value for c in ws["B"][1:]], [1200, 80])
+        self.assertEqual([c.value for c in ws["C"][1:]], [350, 5])
+
+    def test_identifier_columns_keep_only_what_numbers_lose(self):
+        from openpyxl import load_workbook
+        p = self.root / "codes.xlsx"
+        out = tools["write_excel"](str(p), [["1200", "004", "13800138000", "01E02", "123456789012", "1E10"]],
+                                   headers=["SKU", "编号", "手机号码", "货号", "流水号", "code"])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual([c.value for c in load_workbook(p).active[2]],
+                         [1200, "004", 13800138000, "01E02", "123456789012", "1E10"])
+
+    def test_legacy_table_pipe_message(self):
+        p = self.root / "pipes.docx"
+        r = tools["write_document"](str(p), "TABLE: Item | Note\n| A | x \\| y |")
+        self.assertFalse(r["ok"])
+        self.assertIn("第 2 行", r["error"])
+        self.assertNotIn("escape pipes", r["error"])
+        r = tools["write_document"](str(p), "| Item | Note |\n| --- | --- |\n| A | x | y |")
+        self.assertIn("escape pipes", r["error"])
+
+    def test_batch_confirmation_keeps_its_message(self):
+        from ai_computer_control.tools import batch
+        msg = {"ok": False, "needs_confirm": True, "matches": [{"handle": 11, "title": "报告 2"}],
+               "message": "2 windows match '报告'. Retry with handle=<handle> from 'matches'."}
+        steps = [{"tool": "close_window", "args": {"title": "报告"}}, {"tool": "version_info"}]
+        with patch.object(batch, "_tool_map", return_value={"close_window": object()}), \
+                patch.object(batch, "_invoke", AsyncMock(return_value=msg)):
+            r = asyncio.run(batch._run_batch(steps, "continue", 0))
+        self.assertEqual((r["completed"], r["failed"], len(r["results"])), (0, 1, 1), r)
+        self.assertIn("2 windows match", r["error"])
+        self.assertNotIn("click", r["error"])
+
+    def test_windowless_process_needs_force(self):
+        from ai_computer_control.tools import application as app
+        proc = self.process(41)
+        gui, process = Mock(), Mock()
+        gui.EnumWindows.side_effect = lambda fn, arg: [fn(hwnd, arg) for hwnd in (1, 2)]
+        gui.IsWindowVisible.return_value = False
+        process.GetWindowThreadProcessId.side_effect = lambda hwnd: (9, 40 + hwnd)
+        with patch.object(app.psutil, "Process", return_value=proc), patch.dict(sys.modules, win32gui=gui, win32process=process), \
+                patch.object(app, "os", SimpleNamespace(name="nt", path=os.path)):
+            r = tools["kill_process"](pid=41)
+        gui.PostMessage.assert_not_called()
+        proc.wait.assert_not_called()
+        proc.terminate.assert_not_called()
+        self.assertFalse(r["ok"])
+        self.assertNotIn("needs_confirm", r)
+        self.assertEqual(r["windowless"][0]["pid"], 41)
+        self.assertIn("force=true", r["error"])
+
+    def test_render_samples_replaces_its_own_files(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "render_samples_test", Path(__file__).resolve().parents[1] / "scripts" / "render_samples.py")
+        rs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rs)
+        for make in (rs._docx, rs._xlsx):
+            for _ in range(2):
+                path = make("business", str(self.root))
+                self.assertGreater(os.path.getsize(path), 0)
 
     def test_empty_rows_count_toward_page_size(self):
         from ai_computer_control.tools import office_read

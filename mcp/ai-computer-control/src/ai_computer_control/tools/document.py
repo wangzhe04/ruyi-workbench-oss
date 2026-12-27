@@ -974,7 +974,8 @@ def _add_content_table(doc, headers, rows, tokens, aligns=None):
     n_cols = len(headers)
     for number, row in enumerate(rows, 2):
         if len(row) > n_cols:
-            raise ValueError(f"表格第 {number} 行有 {len(row)} 列，表头仅 {n_cols} 列。 Row {number} exceeds the header. Add headers or escape pipes.")
+            fix = "Add headers or escape pipes." if aligns is not None else "Add headers, or use a '|---|' pipe table to keep a pipe inside a cell."
+            raise ValueError(f"表格第 {number} 行有 {len(row)} 列，表头仅 {n_cols} 列。 Row {number} exceeds the header. {fix}")
     tbl = doc.add_table(rows=1 + len(rows), cols=n_cols)
     tbl.style = "Table Grid"  # gives us a real grid to recolour
     # Repeat the header after a page break and keep each data row together.
@@ -1281,22 +1282,30 @@ def _numeric_value(value):
 
 
 # 标识类列(年份/手机/邮编/编号…):数字长得像数量,但千分位会毁掉它 (2024 -> 2,024, 手机号 13,800,138,000)。
-_IDENT_HEADER_CN = ("编号", "编码", "号码", "手机", "电话", "邮编", "邮政", "代码", "证件",
-                    "身份证", "工号", "学号", "序号", "单号", "订单号", "卡号", "账号", "帐号", "流水",
-                    "条码", "货号", "型号", "传真", "区号")
+# 表头本身要以标识的名字结尾: 「手机销量」「流水笔数」是数量, 不是手机号/流水号。
+_IDENT_HEADER_CN = ("编号", "编码", "号码", "手机号", "电话", "邮编", "邮政", "代码", "证件", "证件号",
+                    "身份证", "身份证号", "工号", "学号", "序号", "单号", "订单号", "卡号", "账号", "帐号",
+                    "流水号", "条码", "货号", "型号", "传真", "区号")
 _IDENT_HEADER_EN = re.compile(
     r"(?:^|[^a-z])(?:id|no|code|zip|postcode|postal|phone|mobile|tel|serial|sku|isbn)(?:$|[^a-z])|^account$",
+    re.I)
+# 数量、金额一类词: 表头里有它就不是标识列 (手机占比, SKU count)。
+_AMOUNT_WORD = re.compile(
+    r"销量|笔数|数量|金额|占比|总额|总数|合计|余额|均价|总价|收入|支出|成本|价格|费用|营收|利润|次数|人数|件数|"
+    r"(?:^|[^a-z])(?:count|total|amount|price|sum|qty|quantity|rate|ratio|percent|average|avg|balance)(?:$|[^a-z])",
     re.I)
 # Year labels and ambiguous suffixes (userid, Paid) alone do not make ordinary amounts text.
 _IDENT_HINT = re.compile(r"^年$|年份|年度|(?:^|[^a-z])year(?:$|[^a-z])|[a-z]id$", re.I)
 _PHONE_RE = re.compile(r"1[3-9]\d{9}")
+# 标识列里也只有写成普通数字会丢东西的才留文字: 前导零、12 位以上、1E10 这样的写法。
+_PLAIN_NUMBER = re.compile(r"[+-]?(?:0|[1-9]\d{0,10})(?:\.\d+)?")
 
 
 def _header_is_identifier(header) -> bool:
     h = str(header or "").strip()
-    if not h:
+    if not h or _AMOUNT_WORD.search(h):
         return False
-    if h == "账户" or any(k in h for k in _IDENT_HEADER_CN):
+    if h == "账户" or any(h.endswith(k) for k in _IDENT_HEADER_CN):
         return True
     return bool(_IDENT_HEADER_EN.search(h) or re.search(r"[a-z](?:ID|Id)$", h))
 
@@ -1492,7 +1501,8 @@ def write_excel(
                     value = checked_text(value, row_idx, col_idx)
                 if isinstance(value, float) and not math.isfinite(value):
                     coerced = str(value)                      # inf / nan have no xlsx representation: keep as text
-                elif col_idx in ident_cols and isinstance(value, str):
+                elif (col_idx in ident_cols and isinstance(value, str) and _numeric_text(value.strip()) is not None
+                      and not _PLAIN_NUMBER.fullmatch(value.strip())):
                     coerced = value
                 elif col_idx in long_ident_cols and isinstance(value, str) and re.fullmatch(r"[+-]?\d{12,}", value.strip()):
                     coerced = value.strip()

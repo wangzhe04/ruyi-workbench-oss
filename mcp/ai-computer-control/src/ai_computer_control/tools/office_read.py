@@ -418,6 +418,7 @@ def excel_read(
     include_formulas: bool = False,
     max_rows: int = 200,
     cell_offset: int = 0,
+    resume_range: str | None = None,
 ) -> dict:
     """结构化读取 Excel (.xlsx):二维 data + 表头 + 可选公式/数字格式。
 
@@ -429,8 +430,8 @@ def excel_read(
         sheet: 工作表名;缺省读活动表,并在 sheets 里给出全部表的概要。
         range: A1 记法区域 ('A1:D50' / 单格 'B2');缺省从 A1 读到数据末尾 (受 max_rows 限)。
         include_formulas: True 时额外回读公式 (如 {'D2':'=SUM(B2:C2)'}),稍慢;缺省只给算好的值。
-        max_rows: 默认最多 200 行。过宽或过长也会分页，按 truncated 里的 next_range 和可选的 next_columns 续读。
-        cell_offset: 单格文本的起始字符位置，从 0 开始。按 truncated.next_cell 的 range 和 cell_offset 续读同一表，拼接 headers[0]。
+        max_rows: 默认最多 200 行。过宽或过长也会分页，按 truncated 里的 next_columns（同一行余下的列）和 next_range（后面的行）续读。
+        cell_offset: 单格文本的起始字符位置，从 0 开始。按 truncated.next_cell 续读同一格（带 sheet、resume_range），拼接 headers[0]。
 
     Returns:
         dict with ok, path, sheet (实际读的表), sheets [{name, rows, cols}], headers (读入的第一行,data 不含它),
@@ -570,7 +571,11 @@ def excel_read(
                     # UTF-8 overcounts CJK. Give this cell the whole page before splitting it.
                     part = _cell_chunk(v)
                     if len(part) < len(v):
-                        next_cell = {"range": f"{_col_letter(col)}{min_row}", "cell_offset": cell_offset + len(part)}
+                        next_cell = {"sheet": active_name, "range": f"{_col_letter(col)}{min_row}", "cell_offset": cell_offset + len(part)}
+                        if resume_range:
+                            next_cell["resume_range"] = resume_range
+                        if include_formulas:
+                            next_cell["include_formulas"] = True
                     v, row_extra = part, _PAGE_CHARS - 6
                 elif cells > _PAGE_CELLS or cells * 6 + extra + row_extra > _PAGE_CHARS:
                     if ridx:
@@ -600,6 +605,8 @@ def excel_read(
         # A later row's width belongs to the continuation, never to this page.
         max_col = min_col + max(width, 1) - 1
         right = max(right, max_col)
+        if next_cell and "resume_range" not in next_cell and (right > min_col or max_row > min_row):
+            next_cell["resume_range"] = f"{_col_letter(min_col)}{min_row}:{_col_letter(right)}{max_row}"
         for r_ in data:            # 各行长短不一: 补齐成矩形
             if len(r_) < width:
                 r_.extend([None] * (width - len(r_)))
@@ -614,16 +621,30 @@ def excel_read(
         body = data[1:] if len(data) > 1 else []
         number_formats = {_col_letter(c): f for c, f in sorted(col_formats.items())}
 
+        later = None   # what the request that carried the long cell still covers, named again once that cell is complete
+        if resume_range and cell_offset and not next_cell:
+            try:
+                r1, c1, r2, c2 = _parse_a1_range(resume_range)
+            except ValueError:
+                r1, c1 = 0, 0
+            if (r1, c1) == (min_row, min_col) and (r2 > r1 or c2 > c1):
+                later = (f"{_col_letter(c1 + 1)}{r1}:{_col_letter(c2)}{r1}" if c1 < c2 else "",
+                         f"{_col_letter(c1)}{r1 + 1}:{_col_letter(c2)}{r2}" if r2 > r1 else "")
+
         truncated = None
-        if more or split_col or next_cell:
+        if more or split_col or next_cell or later:
             next_row = min_row + n_read
             truncated = {"rows_returned": n_read, "rows_total": rows_total,
-                         "next_start_row": next_row if more else min_row}
+                         "next_start_row": next_row if more or later and later[1] else min_row}
             if more:
                 truncated["next_range"] = f"{_col_letter(min_col)}{next_row}:{_col_letter(right)}{max_row}"
             if split_col:
-                remaining = f"{_col_letter(split_col)}{min_row}:{_col_letter(right)}{min_row}"
-                truncated["next_columns" if more else "next_range"] = remaining
+                truncated["next_columns"] = f"{_col_letter(split_col)}{min_row}:{_col_letter(right)}{min_row}"
+            if later:
+                if later[0]:
+                    truncated["next_columns"] = later[0]
+                if later[1]:
+                    truncated["next_range"] = later[1]
             if next_cell:
                 truncated["next_cell"] = next_cell
             follow = " 和 ".join(key for key in ("next_cell", "next_columns", "next_range") if key in truncated)

@@ -363,17 +363,22 @@ def list_processes(name_filter: str | None = None) -> dict:
 
 
 def _request_close(proc):
-    """Windows terminate() kills immediately. Ask visible, unowned windows to close instead."""
+    """Windows terminate() kills immediately. Ask visible, unowned windows to close instead.
+    Returns how many windows were asked; zero means no window can show a save prompt."""
     import win32gui
     import win32process
+    asked = 0
 
     def close(hwnd, _):
+        nonlocal asked
         if (win32gui.IsWindowVisible(hwnd) and win32process.GetWindowThreadProcessId(hwnd)[1] == proc.pid
                 and not win32gui.GetWindow(hwnd, 4) and proc.is_running()):  # GW_OWNER
             win32gui.PostMessage(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+            asked += 1
         return True
 
     win32gui.EnumWindows(close, None)
+    return asked
 
 
 @mcp.tool(audit=True)
@@ -399,14 +404,16 @@ def kill_process(
         dict with 'success'/'killed', plus 'skipped' (critical) and 'needs_confirm' when relevant.
     """
     def _close(targets, skipped):
-        killed, running, pending = [], [], []
+        killed, running, pending, windowless = [], [], [], []
         for proc, info in targets:
             try:
                 if force:
                     proc.kill()
                 elif os.name == "nt":
-                    _request_close(proc)
-                    pending.append((proc, info))
+                    if _request_close(proc):
+                        pending.append((proc, info))
+                    else:
+                        windowless.append(info)
                     continue
                 else:
                     proc.terminate()
@@ -425,10 +432,14 @@ def kill_process(
             except (psutil.TimeoutExpired, psutil.AccessDenied):
                 running.append(info)
         out = {"success": len(killed) == len(targets), "killed": killed, "skipped": skipped}
+        if windowless:
+            out.update(windowless=windowless,
+                       error=f"PID {windowless[0]['pid']} 没有可关闭的窗口，不会弹出保存提示；确认后传 force=true 结束它。 "
+                             "No closable window; pass force=true to end it.")
         if running:
             out.update(running=running, needs_confirm=True,
                        error=f"PID {running[0]['pid']} 未确认退出，请检查保存提示。 Exit unconfirmed. Check for a save prompt.")
-        elif not out["success"]:
+        elif not out["success"] and not windowless:
             out["error"] = "部分程序未能关闭，请查看 skipped。 Check skipped for programs that could not close."
         return out
 

@@ -138,7 +138,7 @@ def _astray(res, ok) -> str | None:
                                          or res.get("arrangement_changed") or "window_changed" in res or res.get("clicked") is False
                                          or not ok and res.get("reached") is False):
         return None
-    return res.get("click_error") or res.get("error") or res.get("warning") or "the click was not made"
+    return res.get("click_error") or res.get("error") or res.get("warning") or res.get("message") or "the step did not complete"
 
 
 def _nothing_there(name, args, res) -> str | None:
