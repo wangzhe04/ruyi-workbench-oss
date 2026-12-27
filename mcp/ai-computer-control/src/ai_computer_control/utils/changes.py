@@ -183,7 +183,7 @@ class Watch:
     back)."""
 
     def __init__(self, window=0, eyes=(), apart=0, earlier=None):
-        self.window, self.apart, self.sent = window, apart, lambda: True
+        self.window, self.apart, self.sent, self.trouble = window, apart, lambda: True, []
         self.pid = front.WINDOWS.process(window) if window else 0
         self.eyes, self._next = [], 0
         end = time.perf_counter() + 4 * EYES_S
@@ -283,7 +283,7 @@ class Watch:
         """Does it, and returns what it returned, or raises what it raised. `done`: this is what should become true; other changes do not end
         the wait. `deeper`: a dearer look, for what the others do not see; it is asked before the answer that nothing has changed, and every
         `every` seconds until then. A call that does not come back because a dialog holds it (`held`) is not waited for. `held` False: a call that no dialog can hold, and without its answer nobody knows whether it was done (the mouse)."""
-        result, trouble, over = [], [], threading.Event()
+        result, trouble, over = [], self.trouble, threading.Event()
         context = contextvars.copy_context()
 
         def work():

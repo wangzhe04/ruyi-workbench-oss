@@ -552,7 +552,7 @@ _WITH_FIELD = frozenset({"ComboBox", "Spinner"})      # the keyboard is in the o
 _FOCUS_S = 0.5              # so long a program may need until the keyboard is in the field
 
 
-def _write_value(ctrl, text: str, sure=lambda: None) -> str:
+def _write_value(ctrl, text: str, sure=lambda *_: None) -> str:
     """Set a control's value; returns the method used. The next way is only tried when the one before cannot have done anything. `sure`: the last look
     at the control (Look.sure), before each way, as it can take a while until the control says that it knows it."""
     kind = (_read(lambda: ctrl.ControlTypeName) or "").removesuffix("Control")
@@ -574,7 +574,7 @@ def _write_value(ctrl, text: str, sure=lambda: None) -> str:
         HANDS.sleep(0.01)
     if not there:
         raise Refused(("another field has the keyboard" if there is False else "nobody says which field has the keyboard") + ", so nothing was typed", hint=_CLICK_AND_TYPE)
-    sure()
+    sure("only the keyboard was put there, nothing was typed")
     # SendKeys fallback: escape braces in the VALUE only, NOT the select-all literal.
     safe = text.replace("{", "{{}").replace("}", "{}}")
     with front.kept(window, sure=lambda: has_keyboard(ctrl, kind)):      # Ctrl+A and the text would replace what stands in the window, or the field, that has the keyboard
@@ -680,12 +680,12 @@ class Look:
         home = _run_bounded(lambda: _window_of(self.control), _STATE_S)
         return 0 if home is _TIMEOUT_SENTINEL else home
 
-    def sure(self):
+    def sure(self, so="nothing was done"):
         """The last look at the control, right before the act. The search, the question what the control can do, and the first look at the window
-        take their time, and meanwhile a list can be sorted and a button get another meaning. Raises Refused."""
+        take their time, and meanwhile a list can be sorted and a button get another meaning. Raises Refused, with `so` in the answer."""
         no = self.meant and self.meant.changed()
         if no:
-            raise Refused(f"{no}; nothing was done. Look again before you go on.")
+            raise Refused(f"{no}; {so}. Look again before you go on.")
 
     def eyes(self):
         def reader(control, before=None):
@@ -717,6 +717,8 @@ def _act_and_look(act, what: str, look, done=None, limit=None, held=True):
     # The watch ends by itself; the bound is for a window that does not even answer when it is looked at.
     result = _run_bounded(work, _ACTION_TIMEOUT_S + min(2, _ACTION_TIMEOUT_S), term=term)
     watch = look.watch
+    if watch and watch.trouble:      # also when the look after it has hung
+        raise watch.trouble[0]
     if not (watch and (watch.returned or result is not _TIMEOUT_SENTINEL and watch.held)):
         return None, {"error": _timeout_note(what) if term.begun else _SILENT}
     return None if result is _TIMEOUT_SENTINEL else result, None
@@ -769,11 +771,11 @@ def _click_center(ctrl, rect, arrangement, meant=None):
 
     def free():
         if window and not front.WINDOWS.enabled(window):
-            return {"ok": False, "error": "a dialog holds this window: it would not take the click; nothing was clicked"}
+            return {"error": "a dialog holds this window: it would not take the click; nothing was clicked"}
         there = front.WINDOWS.under(x, y) if window else 0
         # A list that has dropped down belongs to the window; a dialog of the same program would get the click like any other window.
         if there and there != window and (front.WINDOWS.root(there) != front.WINDOWS.root(window) or front.framed(there)):
-            return {"ok": False, "error": "another window lies over this control and would get the click; nothing was clicked", "in_front": front.names(there),
+            return {"error": "another window lies over this control and would get the click; nothing was clicked", "in_front": front.names(there),
                     "hint": f"focus_window(handle={window}) brings its window to the front; then do it again"}
 
     def sure():
@@ -781,8 +783,9 @@ def _click_center(ctrl, rect, arrangement, meant=None):
         if no:
             return no
         no = meant and meant.changed(clicked=True) or _hit(ctrl, x, y)
-        return no and {"ok": False, "error": f"{no}; nothing was clicked", "hint": "Look at the window. If the place is right all the same, mouse_click clicks on it."}
-    return free() or pointer.click(x, y, arrangement=arrangement, sure=sure)
+        return no and {"error": f"{no}; nothing was clicked", "hint": "Look at the window. If the place is right all the same, mouse_click clicks on it."}
+    no = free()
+    return {"ok": False, **no} if no else pointer.click(x, y, arrangement=arrangement, sure=sure)
 
 
 def at_point(x, y):
@@ -1030,8 +1033,9 @@ def _words_in(line, words_of) -> list:
 
 def _near(found, words_of):
     """In how many lines each name or first words stand (uia_rows.often): of a long list those near the ones that were found, as each is asked for its name."""
-    lines, at = found["lines"], [found["lines"].index(line) for line in found["line_of"] if line]
-    return uia_rows.often(_words_in(one, words_of) for one in (lines[max(0, min(at) - 30):min(at) + 90] if at else ()))
+    lines = found["lines"]
+    near = {at for line in found["line_of"] if line for middle in [lines.index(line)] for at in range(max(0, middle - 15), min(len(lines), middle + 16))}
+    return uia_rows.often(_words_in(lines[at], words_of) for at in near)
 
 
 def _meant(ctrl, info, line, count, words_of):
@@ -1054,14 +1058,16 @@ def _keep_offer(question, offer, offers=_offers):
 
 
 def _place_of(ctrl, line, count, words_of) -> tuple:
-    """By what one of several controls of the same name is known again: what only its line says, or its own number. And all that its line says."""
-    known, said = uia_rows.marks(_words_in(line, words_of), count), [words for _, words in _words_in(line, words_of)]
-    return [words for _, words in known], said, None if known else tuple(_read(lambda: ctrl.GetRuntimeId()) or ())
+    """By what one of several controls of the same name is known again: what its line says, and its own number when others say the same. And all that
+    its line says."""
+    said = _words_in(line, words_of)
+    known = uia_rows.marks(said, count)
+    return [words for _, words in known], [words for _, words in said], None if uia_rows.alone(known, count) else tuple(_read(lambda: ctrl.GetRuntimeId()) or ())
 
 
 def _as_listed(was, now) -> bool:
     """Whether a number of that list still means the same one."""
-    return bool(was) and len(was) == len(now) and all(old[:3] == new[:3] and (any(words in new[4] for words in old[3]) if old[3] else old[5] == new[5]) for old, new in zip(was, now))
+    return bool(was) and len(was) == len(now) and all(old[:3] == new[:3] and all(words in new[4] for words in old[3]) and old[5] in (None, new[5]) for old, new in zip(was, now))
 
 
 @mcp.tool(audit=True)
@@ -1131,11 +1137,11 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         if not (0 <= idx < total):
             return ranked, total, idx, None, [], None, None
         ctrl, _, line = ranked[idx]
-        info = _node(ctrl)
+        info = {key: what for key, what in rows[idx].items() if key not in ("enabled", "offscreen")} if rows else _node(ctrl)      # the one that was compared with the list
         if not (_has(info, "name", name) and _has(info, "type", control_type) and info.get("automation_id", "") == (automation_id or info.get("automation_id", ""))):
             raise Refused("the control has changed while the window was read; nothing was done. Look again before you go on.")
         return (ranked, total, idx, info,
-                [dict(row, nth=i) for i, row in enumerate(rows[:5])] if many else [], _meant(ctrl, info, line, count, words_of), offer)
+                [dict(row, nth=i) for i, row in enumerate(rows)] if many else [], _meant(ctrl, info, line, count, words_of), offer)
     try:
         rd = _run_bounded(_rank_and_describe, _READ_TIMEOUT_S)
     except Refused as e:
@@ -1158,7 +1164,7 @@ def ui_invoke(action: str = "invoke", name: str | None = None, control_type: str
         if found["more"]:
             extra["matched_more"] = True   # capped at _CANDIDATE_CAP: at least this many
         extra["candidates"] = candidates
-        extra["note"] = (f"{total}{'+' if found['more'] else ''} controls matched; acted on nth={idx}. "
+        extra["note"] = (f"{total}{'+' if found['more'] else ''} controls matched; this is nth={idx}. "
                          f"Pass `nth` or tighter selectors (automation_id / control_type) to choose another.")
     if not actionable:
         extra["warning"] = "the chosen control is disabled or offscreen; the action may have no effect"

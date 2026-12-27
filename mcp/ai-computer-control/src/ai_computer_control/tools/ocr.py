@@ -918,6 +918,8 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
         return {"ok": True, "not_found": True, "found": False, "text": text, "clicked": None,
                 **_miss_details(res, text)}
 
+    if nth is not None and nearest_to:
+        return {"ok": False, "found": True, "clicked": None, "error": "give nth or nearest_to, not both; nothing was clicked", "count": len(matches), "candidates": matches}
     listed = _listed.get("question") == (text, region) and _listed["matches"]
     _listed.update(question=(text, region), matches=matches)      # what this answer says, for a number in the next call
     if return_candidates:
@@ -948,13 +950,13 @@ async def ocr_click(text: str, region: str | None = None, lang: str | None = Non
         from ai_computer_control.utils import pointer
         sent = pointer.click_found(*chosen["center"], chosen, picture, arrangement=seen)
         if not sent["ok"]:
-            return {**sent, "clicked": None, "match": chosen}
+            return {**sent, "clicked": None, "match": chosen, "candidates": matches}
         out = {"success": True, "clicked": chosen, "count": len(matches), **({"monitor": sent["monitor"]} if "monitor" in sent else {})}
         if len(matches) > 1:
             out["candidates"] = matches  # surface the alternatives for follow-up disambiguation
         return out
     except Exception as e:  # noqa: BLE001
-        return {"error": str(e), "match": chosen}
+        return {"error": str(e), "match": chosen, "candidates": matches}
 
 
 @mcp.tool(audit=True)

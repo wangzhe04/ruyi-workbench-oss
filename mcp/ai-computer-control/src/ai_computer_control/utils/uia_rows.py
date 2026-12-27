@@ -107,10 +107,16 @@ def often(lines):
 
 
 def marks(line, count):
-    """By what a line of a list is known again: its own name and its first words, whichever no other line has (`count`: often). In some programs all
-    lines have the same name, in others it counts up while they load."""
+    """By what a line of a list is known again: [(element, words)], all of them. `line`: its own name, and its first words if it has any. These are
+    enough when no other line has them (`count`: often), as the name can count up while something loads. The name is never enough when there are
+    first words: in some programs all lines have the same one."""
     known = [(element, words) for element, words in line if words]
-    return [(element, words) for element, words in known if count[words] < 2] or known
+    return known[1:] if len(known) == 2 and count[known[1][1]] < 2 else known
+
+
+def alone(marks, count):
+    """Whether no other line has all this."""
+    return any(count[words] < 2 for _, words in marks)
 
 
 class Meant:
@@ -129,7 +135,7 @@ class Meant:
             kind, ident, name, usable = KINDS.get(get(KIND), "Custom"), get(IDENT) or "", get(NAME) or "", bool(get(ENABLED))
         except Exception as e:  # noqa: BLE001
             return "the control is not there any more" if getattr(e, "hresult", None) in _NOT_THERE else "the control does not say any more what it is"
-        moved = self.line and not any(_words(element) == words for element, words in self.line)
+        moved = any(_words(element) != words for element, words in self.line)
         other = name != self.name and not (self.kind in LINES and self.line and not moved)      # a line that counts up while it loads
         if other or (kind, ident) != (self.kind, self.ident):
             return f"the control has changed meanwhile: it was '{short(self.name, 60) or self.kind}' and is '{short(name, 60) or kind}' now"
@@ -308,12 +314,16 @@ class Offer:
 
     def __init__(self, sheet, rows):
         count = sheet.lines()
-        self.pid, self.rows = sheet.pid, [(row.kind, row.ident, row.name, row.key, [words for _, words in line_of(row, count)]) for row in rows]
+        self.pid, self.rows = sheet.pid, []
+        for row in rows:
+            line = line_of(row, count)
+            self.rows.append((row.kind, row.ident, row.name, None if alone(line, count) else row.key, [words for _, words in line]))
 
     def stands(self, sheet, rows):
         def same(was, row):
             *what, key, line = was
-            return what == [row.kind, row.ident, row.name] and (any(words in line for _, words in _marks_of(row.line)) if line and row.line else key == row.key)
+            now = [words for _, words in _marks_of(row.line)] if row.line else []
+            return what == [row.kind, row.ident, row.name] and all(words in now for words in line) and key in (None, row.key)
         return self.pid == sheet.pid and len(rows) == len(self.rows) and all(map(same, self.rows, rows))
 
 

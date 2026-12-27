@@ -146,12 +146,12 @@ class _Step(uia.Look):
     def home(self):
         return front.WINDOWS.around(self.row.holder or self.window)
 
-    def sure(self):
+    def sure(self, so="nothing was done"):
         if not front.WINDOWS.exists(self.window):
-            raise uia.Refused("the window is not there any more; nothing was done")
+            raise uia.Refused(f"the window is not there any more; {so}")
         if not front.WINDOWS.enabled(self.window):
-            raise uia.Refused("a dialog holds this window now: nothing can be done in it until that one is answered. Nothing was done.")
-        super().sure()
+            raise uia.Refused(f"a dialog holds this window now: nothing can be done in it until that one is answered; {so}")
+        super().sure(so)
 
     def _listed(self, rows):
         """The controls to choose from, with the numbers that the next call can use."""

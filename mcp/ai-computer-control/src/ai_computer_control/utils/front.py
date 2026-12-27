@@ -43,6 +43,7 @@ _INPUT_METHODS = frozenset({"textinputhost.exe", "ctfmon.exe", "chsime.exe", "ch
 _START = frozenset({"startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "searchui.exe"})      # one thing for a person, two programs
 _INPUT_CLASSES = frozenset({"IME", "MSCTFIME UI"})
 _MENU, _NO_KEYBOARD, _ENTER = "#32768", 0x08000000, 0x0D      # WS_EX_NOACTIVATE
+HELD = frozenset({"ctrl", "ctrlleft", "ctrlright", "shift", "shiftleft", "shiftright"})      # held down for the keys after them, in the same window
 MODIFIERS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, *range(0xA0, 0xA6)})
 
 

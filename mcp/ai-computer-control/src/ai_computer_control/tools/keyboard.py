@@ -499,6 +499,8 @@ def key_down(key: str) -> dict:
                 pyautogui.keyDown(k)
         except front.Moved as e:
             return e.answer("the key was not pressed.", key=key)
+        if k in front.HELD:
+            place.stay()
         return place.tell({"ok": True, "key": key, "state": "down"})
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": str(e)}

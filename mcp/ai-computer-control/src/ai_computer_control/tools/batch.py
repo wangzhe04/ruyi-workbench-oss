@@ -20,6 +20,8 @@ _BRINGS = (ACTS | {"wait_for_window", "run_command", "browser_open", "browser_na
 
 
 def _brings(name, args) -> bool:
+    if name in ("key_down", "key_up"):      # Ctrl and Shift are held for the keys after them; with Alt another window may come
+        return str(args.get("key")).strip().lower() not in front.HELD
     if name == "act_and_verify":      # with keys it types like the tools that do nothing else
         return str((args.get("action") or {}).get("type") if isinstance(args.get("action"), dict) else "").lower() not in ("type", "key")
     return name in _BRINGS or name == "ocr_find_text" and bool(args.get("click"))

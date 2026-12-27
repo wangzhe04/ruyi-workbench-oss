@@ -50,8 +50,32 @@ def missed(x, y, at, left_out):
     return {"ok": False, "error": f"cursor did not land on ({x},{y}) (it was at {at['actual_x']},{at['actual_y']}); {left_out}", **at}
 
 
-def _under(x, y):
+def under(x, y):
     return front.WINDOWS.under(x, y) if front.WINDOWS else 0
+
+
+class Elsewhere(Exception):
+    """The button would go down on something else than it was meant for. Nothing was pressed; `answer` says why."""
+
+    def __init__(self, error, **more):
+        super().__init__(error)
+        self.answer = {"ok": False, "error": error, "window_changed": True, **more}      # a batch ends here (batch._astray)
+
+
+def pressing(x, y, meant, sure=None):
+    """Around what puts a button down: right before that it is asked whether the window under the pointer still is `meant`, whether it takes clicks
+    from Ruyi, and what `sure` says (None, or a refusal). Raises Elsewhere."""
+    def look():
+        there = under(x, y)
+        if there != meant:      # a menu that opens under the pointer, a bar that slides in, a window that came just now
+            raise Elsewhere("another window came under the pointer while it moved there; nothing was clicked. Look again: the pointer stands there now.", in_front=front.names(there))
+        if front.WINDOWS and front.WINDOWS.out_of_reach(there):
+            raise Elsewhere("this window belongs to a program with more rights than Ruyi (run as administrator), and Windows lets no click through to it; nothing was clicked. "
+                            "The person has to do this step.", window_changed=False, in_front=front.names(there))
+        no = sure and sure()
+        if no:
+            raise Elsewhere(**no)
+    return HANDS.on_press(look)
 
 
 def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None, sure=None):
@@ -61,25 +85,18 @@ def click(x, y, button="left", clicks=1, interval=0.0, arrangement=None, sure=No
     no = refusal("click", (x, y), arrangement=arrangement)
     if no:
         return no
-    meant = _under(x, y)
+    meant = under(x, y)
     at = go(x, y)
     if not at["reached"]:
         return missed(x, y, at, "nothing was clicked, the click would hit something else")
-    there = _under(x, y)
-    if there != meant:      # a menu that opens under the pointer, a bar that slides in, a window that came just now
-        return {"ok": False, "error": "another window came under the pointer while it moved there; nothing was clicked. Look again: the pointer stands there now.",
-                "window_changed": True, "in_front": front.names(there), **at}
-    if front.WINDOWS and front.WINDOWS.out_of_reach(there):
-        return {"ok": False, "error": "this window belongs to a program with more rights than Ruyi (run as administrator), and Windows lets no click through to it; nothing was "
-                "clicked. The person has to do this step.", "window_changed": False, "in_front": front.names(there), **at}
-    no = sure and sure()
-    if no:
-        return {"window_changed": True, **no, **at}      # a batch ends here (batch._astray)
     for count in range(clicks):
-        if count and _under(x, y) != there:      # the first click has closed a menu or opened a window: the second is not meant for what is there now
-            return {"ok": False, "error": f"another window came under the pointer after click {count} of {clicks}; no more was clicked. Look at it.", "window_changed": True,
-                    "clicks": count, "in_front": front.names(_under(x, y)), **at}
-        pyautogui.click(x=x, y=y, button=button, _pause=count == clicks - 1)
+        try:
+            with pressing(x, y, meant, sure if not count else None):
+                pyautogui.click(x=x, y=y, button=button, _pause=count == clicks - 1)
+        except Elsewhere as e:
+            if count:      # the first click has closed a menu or opened a window: the second is not meant for what is there now
+                e.answer.update(error=f"another window came under the pointer after click {count} of {clicks}; no more was clicked. Look at it.", clicks=count)
+            return {**e.answer, **at}
         if count < clicks - 1:
             HANDS.sleep(interval)
     return {"ok": True, "x": x, "y": y, "button": button, "clicks": clicks, **at, **on(x, y)}

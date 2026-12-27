@@ -379,10 +379,11 @@ class Hands:
                 print(f"[ai-computer-control] could not release {kind}: {e}", file=sys.stderr)
 
     def _release_stuck(self):
-        """What Windows did not take when it was to be released, once more."""
+        """What Windows did not take when it was to be released, once more. Not what a later call holds down meanwhile."""
         if self._stuck:
             with self._lock:
-                stuck, self._stuck, others = self._stuck, {}, set(self._held)
+                others = set(self._held)
+                stuck, self._stuck = {name: how for name, how in self._stuck.items() if name not in others}, {}
                 self._held.update(stuck)
                 self._release(others)
 
@@ -582,7 +583,7 @@ class Hands:
         now = time.monotonic()
         if self._stopped:
             return now - self._since > TOLD_S[self._stopped]
-        return not self._busy and not self._held and now - self._last > AFTER_S
+        return not self._busy and not self._held and not self._stuck and now - self._last > AFTER_S
 
     def _watch(self, chosen):
         lang = chosen["lang"] if chosen["lang"] in _TEXT else "zh" if self.windows.speaks_chinese() else "en"
@@ -602,6 +603,7 @@ class Hands:
                     self._taken.set()
                 self.born  # noqa: B018 — looked up now, so that a press does not wait for it
                 self._show()
+                self._release_stuck()
                 self.windows.watch_input(self._pause and self._acting > 0 and not self._stopped)
                 if self._key and not self._borrowed:
                     self.board.hold(self._me, self._key)
@@ -693,8 +695,8 @@ class Hands:
         if time.monotonic() - self._looked > 0.1:
             self._look()
         self._follow()      # after the look, which may allow an old stop: what was already waiting at the last press is dropped
-        self._release_stuck()
         self.wanted()
+        self._release_stuck()
         if self._stuck:
             raise NotSent("a key or button that Ruyi held down cannot be released: Windows does not take it, so nothing more was sent")
         self.begin()
@@ -711,6 +713,8 @@ class Hands:
         with self._lock:
             self.act()
             if self.windows.key(vk, scan, flags) is False:
+                if up and name in self._held:
+                    self._stuck[name] = self._held.pop(name)
                 self._release((getattr(self._aim, "now", None) or (None, self._held))[1])      # Ctrl does not stay down when the letter after it was not taken
                 raise NotSent("Windows did not take the key, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
@@ -723,9 +727,15 @@ class Hands:
         self._ready()
         if flags & ~0xC001:   # more than a move
             self._wait_for_fingers()
+        pressed = getattr(self._aim, "click", None)
+        if pressed and any(flags & down for down, _ in _BUTTONS):
+            pressed()
         with self._lock:
             self.act()
             if self.windows.mouse(flags, dx, dy, data) is False:
+                for down, up in _BUTTONS:
+                    if flags & up and ("button", down) in self._held:
+                        self._stuck[("button", down)] = self._held.pop(("button", down))
                 raise NotSent("Windows did not take the mouse event, so nothing more was sent (the screen may be locked, or another program blocks input)")
             self.sent += 1
             for down, up in _BUTTONS:
@@ -756,6 +766,15 @@ class Hands:
             yield
         finally:
             self._aim.now = before
+
+    @contextmanager
+    def on_press(self, look):
+        """The same for the mouse: `look` is called right before a button goes down, also after the wait for the person's fingers."""
+        self._aim.click = look
+        try:
+            yield
+        finally:
+            self._aim.click = None
 
     def _look_where(self, vk):
         look, held = getattr(self._aim, "now", None) or (None, None)

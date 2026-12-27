@@ -131,11 +131,16 @@ def mouse_drag(
         refused = pointer.refusal("drag", (start_x, start_y), (end_x, end_y), arrangement=arrangement)
         if refused:
             return refused
+        meant = pointer.under(start_x, start_y)
         at = pointer.go(start_x, start_y)
         if not at["reached"]:
             return pointer.missed(start_x, start_y, at, "not dragging, it would take hold of something else")
         if (start_x, start_y) != (end_x, end_y):   # nothing to drag is no click either
-            pyautogui.mouseDown(button=button)
+            try:
+                with pointer.pressing(start_x, start_y, meant):
+                    pyautogui.mouseDown(button=button)
+            except pointer.Elsewhere as e:
+                return {**e.answer, **at}
             try:
                 at = pointer.go(end_x, end_y, duration=duration)
                 if not at["reached"]:

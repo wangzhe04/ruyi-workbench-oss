@@ -47,6 +47,11 @@ def keys(fake):
     return "".join(chr(row[2]) if not row[1] else {0x11: "^"}.get(row[1], chr(row[1]).lower()) for row in fake.events() if row[0] == "key" and not row[3] & 2)
 
 
+def pressed(fake):
+    """How often a mouse button went down."""
+    return sum(1 for row in fake.events() if row[0] == "mouse" and row[1] & 0x2A)
+
+
 def only_keys(field):
     """A field that can only be filled with the keyboard."""
     field.GetValuePattern = field.GetLegacyIAccessiblePattern = lambda: None
@@ -149,6 +154,7 @@ def test_field_changes():
             if way == "keyboard":
                 field.SetFocus = lambda: (Control.SetFocus(field), other(True))[1]  # noqa: B023
             out = step(pc, "Name", action="set_value", text="secret")
+        check(way != "keyboard" or "nothing was typed" in out["error"], f"the {way} way: the answer does not say that nothing was done, as the keyboard is there now")
         check(out["ok"] is False and not written and not fake.log and "Recipient" in out.get("error", ""), f"the {way} way: nothing is written into the field of another name {written} {keys(fake)!r} ({out.get('error', 'ok')[:60]})")
 
 
@@ -405,6 +411,52 @@ def test_numbers():
         out, _ = timed("invoke", name="Delete", nth=0)
         check(out["ok"] is False and got == ["c.txt"], f"sorted the other way, and all lines have the same name {got}")
     for tool in ("ui_step", "ui_invoke"):
+        ask = lambda pc, nth=None: step(pc, "Delete", nth=nth) if tool == "ui_step" else timed("invoke", name="Delete", nth=nth)[0]  # noqa: B023,E731
+        for what, texts, after in (("the only line", ["invoice.pdf"], ["contract.pdf"]), ("the same first words in two lines", ["File", "File"], None)):
+            fresh()
+            with Program(0, True) as pc:
+                files(pc, *texts)
+                for kid in pc.root.kids:
+                    kid.name = "App.Item"
+                ask(pc, 7), [setattr(kid.kids[1], "pressed", 0) for kid in pc.root.kids]
+                if after:      # the same controls, another file
+                    for kid, name in zip(pc.root.kids, after):
+                        kid.kids[0].name = name
+                else:      # others in their place
+                    files(pc, *texts)
+                    for kid in pc.root.kids:
+                        kid.name = "App.Item"
+                out = ask(pc, 0)
+                check(out["ok"] is False and not any(kid.kids[1].pressed for kid in pc.root.kids), f"{tool}: {what}: another file has the number now ({out.get('error', 'ok')[:60]})")
+        fresh()
+        with Program(0, True) as pc:
+            pc.root.kids += [Control(pc, "Button", "Delete", press=pc.saved) for _ in range(6)]
+            out = ask(pc)
+            check(len(out["candidates"]) == 6, f"{tool}: all numbers that can be used are listed ({len(out['candidates'])})")
+    fresh()
+    with Program(0, True) as pc:
+        draft = Control(pc, "Button", "Delete draft", press=pc.saved)
+        pc.root.kids.append(draft)
+        timed("focus", name="Delete", nth=0)
+        node, reads = uia._node, []
+
+        def between_two_reads(control, **how):
+            row = node(control, **how)
+            if control is draft:
+                reads.append(1)
+                draft.name = "Delete all"
+            return row
+        uia._node = between_two_reads
+        try:
+            out, _ = timed("invoke", name="Delete", nth=0)
+        finally:
+            uia._node = node
+        check(out["ok"] is False and draft.pressed == 0, f"ui_invoke: it gets another name right after it was compared with the list ({draft.pressed}, {out.get('error', 'ok')[:60]})")
+        pc.root.kids.append(Control(pc, "Button", "Delete two"))
+        only_keys(pc.field)
+        out, _ = timed("set_value", name="Delete", text="x")
+        check(out["ok"] is False and "acted on" not in str(out), f"an act that was refused is not called done {out.get('note')}")
+    for tool in ("ui_step", "ui_invoke"):
         fresh()
         with Program(0, True) as pc:
             ask = lambda nth: step(pc, "Idle", nth=nth) if tool == "ui_step" else timed("invoke", name="Idle", nth=nth)[0]  # noqa: B023,E731
@@ -461,7 +513,7 @@ def test_under_the_pointer():
     pointer.go = lambda x, y, **_: (setattr(desk, "at", desk.mail), {"actual_x": x, "actual_y": y, "reached": True})[1]
     try:
         out = mouse.mouse_click(10, 10)
-        check(out["ok"] is False and not HANDS.windows.log and out["in_front"]["title"] == "Inbox", f"mouse_click: another window came under the pointer on its way: no click ({out.get('error', 'ok')[:60]})")
+        check(out["ok"] is False and not pressed(HANDS.windows) and out["in_front"]["title"] == "Inbox", f"mouse_click: another window came under the pointer on its way: no click ({out.get('error', 'ok')[:60]})")
         fake, desk = fresh(), plug()
         pointer.go = lambda x, y, **_: {"actual_x": x, "actual_y": y, "reached": True}
         sends = fake.mouse
@@ -470,6 +522,21 @@ def test_under_the_pointer():
         downs = [row for row in fake.events() if row[0] == "mouse" and row[1] & 2]
         check(out["ok"] is False and len(downs) == 1 and out["clicks"] == 1, f"a double click whose first click brings another window: the second does not go there ({len(downs)}, {out.get('error', 'ok')[:60]})")
         fake.mouse, desk.at = sends, desk.word
+        fake.log.clear()
+        HANDS.begin()
+        begin, HANDS.windows.down = pressed(fake), {CTRL}      # the person's finger is on Ctrl, and meanwhile a window comes
+        threading.Timer(0.3, lambda: setattr(desk, "at", desk.mail)).start()
+        threading.Timer(0.5, HANDS.windows.down.clear).start()
+        out = mouse.mouse_click(10, 10)
+        check(out["ok"] is False and pressed(fake) == begin, f"a window that comes while the click waits for the person's fingers does not get it ({out.get('error', 'ok')[:60]})")
+        desk.at = desk.word
+        threading.Timer(0.0, lambda: None).start()
+        HANDS.windows.down = {CTRL}
+        threading.Timer(0.3, lambda: setattr(desk, "at", desk.mail)).start()
+        threading.Timer(0.5, HANDS.windows.down.clear).start()
+        out = mouse.mouse_drag(10, 10, 50, 50, duration=0)
+        check(out["ok"] is False and pressed(fake) == begin, f"nor does a drag begin in it ({out.get('error', 'ok')[:60]})")
+        desk.at = desk.word
         fake.log.clear()
         out = mouse.mouse_click(10, 10, clicks=2, interval=0.01)
         times = [row[0] for row in fake.log if row[1] == "mouse" and row[2] & 2]
@@ -530,7 +597,12 @@ def test_found_in_a_picture():
         out = asyncio.run(ocr.ocr_click("Delete", nth=0))
         check(out["ok"] is False and not fake.log, "and when it has moved on, its number is not good any more")
         lines[0] = ["Keep c", "Delete b", "Delete d"]
-        shown[0] = now[0] = screen(*lines[0])
+        shown[0], now[0] = screen(*lines[0]), Image.new("RGB", (300, 200), "black")
+        out = asyncio.run(ocr.ocr_click("Delete"))
+        check(out["ok"] is False and len(out.get("candidates", [])) == 2, "a click that is refused lists the places, too")
+        out = asyncio.run(ocr.ocr_click("Delete", nth=5, nearest_to={"x": 1, "y": 1}))
+        check(out["ok"] is False and not fake.log and "not both" in out["error"], "a number and a place at once: nothing is clicked")
+        now[0] = shown[0]
         asyncio.run(ocr.ocr_click("Delete", return_candidates=True))
         out = asyncio.run(ocr.ocr_click("Delete", nth=1))
         check(out["ok"] is True and out["clicked"]["text"].startswith("Delete"), f"a number of the new one is good ({out.get('error', 'ok')[:60]})")
@@ -620,9 +692,16 @@ def test_rows():
         window_of, uia._window_of = uia._window_of, lambda ctrl: 0
         try:
             out = steps(("ui_invoke", {"action": "set_value", "text": "Ada", "name": "Name", "control_type": "Edit"}), ("press_key", {"key": "enter"}))
+            check(pc.field.value == "Ada" and not out["success"] and not fake.log, f"nobody can say in which window the field stands: Enter goes nowhere {keys(fake)!r}")
+            out = steps(("ui_invoke", {"action": "set_value", "text": "Ada", "name": "Name", "control_type": "Edit"}), ("key_down", {"key": "ctrl"}), ("press_key", {"key": "v"}), ("key_up", {"key": "ctrl"}))
+            check(not out["success"] and not fake.log, f"nor Ctrl and V {keys(fake)!r}")
         finally:
             uia._window_of = window_of
-        check(pc.field.value == "Ada" and not out["success"] and not fake.log, f"nobody can say in which window the field stands: Enter goes nowhere {keys(fake)!r}")
+    fake, desk = fresh(), plug()
+    real = fake.key
+    fake.key = lambda *event: (real(*event), len(keys(fake)) == 4 and setattr(desk, "at", desk.mail))[0]
+    out = steps(letters, ("key_down", {"key": "shift"}), ("press_key", {"key": "tab"}))
+    check(out["success"] is False and [row[1] for row in fake.events() if not row[3] & 2] == [0x41, 0x42, 0x43, 0x10], "a window that comes while Shift is held for the next key: that one does not go there")
 
 
 # ------------------------------------------------------------------------------------------ what the answer says
@@ -732,6 +811,13 @@ def test_other_document():
                     looking.set()
                     time.sleep(0.05)
                 return new
+
+        class Late(uia.changes.Watch):
+            def look(self, reports=()):
+                new = super().look(reports)
+                looking.set()
+                time.sleep(0.05)
+                return new
         looking, real = threading.Event(), uia.changes.Watch
 
         def fails():
@@ -744,6 +830,27 @@ def test_other_document():
         finally:
             uia.changes.Watch = real
         check(out["ok"] is False and "broke off" in out.get("error", ""), f"an error that comes during a look is not lost ({out.get('error', 'ok')[:60]})")
+        failed = []
+
+        class Box:      # it fails, and does not say any more how it stands
+            @property
+            def ToggleState(self):  # noqa: N802
+                if failed:
+                    time.sleep(3)
+                return pc.agree.ticked
+
+            def Toggle(self, waitTime=0):  # noqa: N802,N803
+                looking.wait(2)
+                failed.append(1)
+                raise ValueError("no")
+        looking.clear()
+        pc.agree.GetTogglePattern, uia.changes.Watch = Box, Late
+        try:
+            with Limits(act=0.5):
+                out, _ = timed("toggle", name="I agree")
+        finally:
+            uia.changes.Watch = real
+        check(out["ok"] is False and "broke off" in out.get("error", ""), f"nor when the next question to the program hangs ({out.get('error', 'ok')[:60]})")
     fresh()
     with Program() as pc, Limits(act=1.5):
         gate = threading.Event()
@@ -783,6 +890,32 @@ def test_not_taken():
         first = [row[1:4] for row in fake.events()]
         good = keyboard.press_key("b")["ok"] if left != 1 else True
         check(out["ok"] is False and good and [row[3] for row in fake.events() if row[1] == CTRL] == [0, 2], f"{what} {first} {[row[1:4] for row in fake.events()]}")
+    fake = fresh()
+    keyboard.key_down("ctrl")
+    sends, fake.key = fake.key, lambda *event: False
+    up = keyboard.key_up("ctrl")
+    fake.key = sends
+    out = keyboard.press_key("a")
+    check(up["ok"] is False and out["ok"] and [row[1:4:2] for row in fake.events()][:3] == [(CTRL, 0), (CTRL, 2), (0x41, 0)], f"a key-up that is not taken: Ctrl is up before the next key {fake.events()}")
+    fake, gate = fresh(), threading.Event()
+    sends = fake.key
+
+    def holding():
+        HANDS.key(CTRL, 0, 0)
+        gate.wait(5)
+        HANDS.key(0x41, 0, 0)
+    fake.key = lambda vk, scan, flags: False if flags & 2 else sends(vk, scan, flags)
+    uia._run_bounded(holding, 0.2)
+    fake.key = sends
+    n = len(fake.log)
+    HANDS._watcher = None      # the thread that tries it again by itself is not what is asked here
+    HANDS._stuck, stuck = {}, dict(HANDS._stuck)
+    HANDS.key(CTRL, 0, 0)      # a later call holds the same key
+    HANDS._stuck = stuck
+    gate.set()
+    time.sleep(0.3)
+    HANDS._release_stuck()
+    check(stuck and [row[1:4] for row in fake.events()[n:]] == [(CTRL, 0, 0)], f"a worker that was given up does not release it for a later call {fake.events()[n:]}")
     went, pointer.go = pointer.go, lambda x, y, **_: {"actual_x": x, "actual_y": y, "reached": True}
     try:
         fresh(Shut())
@@ -792,7 +925,7 @@ def test_not_taken():
         desk.rows[desk.word]["administrator"] = True
         out = keyboard.type_text("abc", interval=0)
         check(out["ok"] is False and not fake.log and out.get("characters") == 0 and "more rights" in out.get("error", ""), f"a program that runs as administrator: nothing is typed, and the answer says why ({out.get('error', 'ok')[:80]})")
-        check(keyboard.press_key("enter")["ok"] is False and mouse.mouse_click(10, 10)["ok"] is False and not fake.log, "nor pressed or clicked")
+        check(keyboard.press_key("enter")["ok"] is False and mouse.mouse_click(10, 10)["ok"] is False and not keys(fake) and not pressed(fake), "nor pressed or clicked")
         check(keyboard.hotkey("alt+tab")["ok"], "a shortcut of Windows itself still goes out")
     finally:
         pointer.go = went
