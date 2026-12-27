@@ -827,6 +827,13 @@ function clearPendingPermissions(sessionId, message) {
   }
 }
 
+// A choice may carry a picture: the path of a file. It is only noted here; the page reads it through /api/file/preview, which serves
+// nothing outside the folders of the thread, and shows the words alone when it gets no picture.
+function questionPicture(value) {
+  const image = typeof value === 'string' ? value.trim() : '';
+  return image.length <= 1000 && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(image) ? { image } : {};
+}
+
 function normalizeUserQuestions(raw) {
   const source = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.questions) ? raw.questions : [raw]);
   const uniqueId = (value, fallback, seen) => {
@@ -852,6 +859,7 @@ function normalizeUserQuestions(raw) {
         id: optionId,
         label,
         description: String(row.description || '').trim().slice(0, 500),
+        ...questionPicture(row.image),
       };
     }).filter(Boolean);
     const requestedMode = String(q.answerMode || '').trim().toLowerCase();

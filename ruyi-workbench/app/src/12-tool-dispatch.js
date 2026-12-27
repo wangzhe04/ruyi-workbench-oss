@@ -1311,7 +1311,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
       const pointer = ref.pointer;
       if (name === 'todo_write') return /^\/(?:items|todos)\/\d+$/.test(pointer) || /^\/(?:items|todos)\/\d+\/(?:text|content|title|activeForm)$/.test(pointer);
       if (name === 'mission_update') return /^\/(?:goal|title|summary)$/.test(pointer) || /^\/constraints\/\d+$/.test(pointer) || /^\/milestones\/\d+\/(?:title|text|description)$/.test(pointer);
-      if (name === 'request_user_input') return /^\/questions\/\d+\/(?:question|header)$/.test(pointer) || /^\/questions\/\d+\/options\/\d+\/(?:label|description)$/.test(pointer);
+      if (name === 'request_user_input') return /^\/questions\/\d+\/(?:question|header)$/.test(pointer) || /^\/questions\/\d+\/options\/\d+\/(?:label|description|image)$/.test(pointer);
       return adapter.fields.some(field => pointer === '/' + field);
     };
     const check = next => {
