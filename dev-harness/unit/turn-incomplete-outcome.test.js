@@ -28,6 +28,24 @@ const pick = name => api.__eval(`typeof ${name} === 'undefined' ? undefined : ${
 const reasonOf = pick('providerTurnIncompleteReason');
 const turnEffectsApplied = pick('turnEffectsApplied');
 const mayHaveExecuted = pick('schedulerMayHaveExecuted');
+
+test('a budget stop keeps the ordinary outcome and adds no header write to an unwatched chat', async () => {
+  const { TurnEnd, __eval } = loadServerInternals(['TurnEnd'], { withEval: true });
+  const writes = [], id = 'sess_0123456789abcdef';
+  __eval('rows => { updateSessionMeta = async (_, patch) => rows.push(patch.stewardLastTurn); }')(writes);
+  const run = { session: { id, turnSeq: 3, stewardWatch: false }, owner: { turnSeqAtStart: 2 }, body: {},
+    source: 'http', stillOwned: true, result: { ok: true, incompleteReason: 'budget_guard' } };
+  await TurnEnd.outcome(run).write();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(writes, []);
+  run.session.stewardWatch = true;
+  await TurnEnd.outcome({ ...run, source: 'steward' }).write();
+  assert.equal(writes.length, 1);
+  const [last] = writes;
+  assert.deepEqual([last.seq, last.ok, last.aborted, last.errorClass], [3, true, false, '']);
+  assert.equal(api.stewardNormalizeSessionTurn(id, id, { ...run.session, stewardLastTurn: last }, 3).kind, 'done');
+});
+
 const call = (fn, ...args) => { assert.equal(typeof fn, 'function', 'the function under test exists'); return fn(...args); };
 // 与 09 收尾处同一口径:桥接名(serverId__tool)按 bridgedToolTier(按本次入参抬档,未知一律 exec),其余按 nativeToolTier。
 const tierOf = tc => {
@@ -141,6 +159,7 @@ test('steward self-serve never auto-retries a scheduled turn whose actions may a
   assert.equal(api.stewardSelfServePlan(mayRun), null, 'may-have-executed: only the steward turn layer, no automatic 「继续」');
   // 对照:什么都没执行的空回复照旧是可自动重试的失败(修前口径不变)。
   const plain = api.stewardNormalizeSessionTurn(sid, sid, head('empty_reply'), 3);
+  assert.equal(api.stewardNormalizeSessionTurn(sid, sid, head('budget_guard'), 3).kind, 'failed', 'scheduled outcomes keep their own classification');
   assert.equal(api.stewardSelfServePlan(plain)?.intent, 'retry');
   assert.equal(api.stewardSelfServePlan(plain)?.args?.message, '继续');
   // 5 秒窗口合并后 errorClass 取最新、其余进 errorClasses:只要有一条是「可能已经执行」就不自动动手。
