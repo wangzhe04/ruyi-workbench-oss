@@ -145,6 +145,13 @@ def test_no_reason():
     goes_on("the window of an input method", lambda d: setattr(d, "at", d.add("Windows 输入体验", "TextInputHost.exe", 5, cls="Windows.UI.Core.CoreWindow", style=POPUP)))
     goes_on("a popup that never takes the keyboard", lambda d: d.add("New message", "Teams.exe", 30, style=POPUP, extra=0x08000000), there=False)
 
+    def start(desk):      # the first letter in the Start menu of Windows 11 brings the search to the front, which is a program of its own
+        desk.at = desk.add("搜索", "SearchHost.exe", 61, cls="Windows.UI.Core.CoreWindow", style=POPUP)
+    desk, fake = desk_and_hands(1, start)
+    desk.at = menu = desk.add("开始", "StartMenuExperienceHost.exe", 60, cls="Windows.UI.Core.CoreWindow", style=POPUP)
+    out = keyboard.type_text("notepad", interval=0)
+    check(out["ok"] and out["window"]["handle"] == menu and out["then"][0]["process"] == "SearchHost.exe", f"the Start menu and its search ({out.get('error', 'ok')[:60]})")
+
     def away(desk):      # Windows names no window while the keyboard goes from one to the next
         desk.at, real, end = 0, desk.front, time.perf_counter() + 0.05
         desk.front = lambda: (setattr(desk, "at", desk.word) if time.perf_counter() > end else None, real())[1]
@@ -261,6 +268,10 @@ def test_rows_of_steps():
         check(out["success"] is True and len(fake.got.get(desk.mail, [])) == 3, "so is another tool in between")
     finally:
         batch._tool_map = old
+    desk, fake = desk_and_hands()
+    desk.at = 0
+    out = steps(("press_key", {"key": "a"}), ("press_key", {"key": "b"}))
+    check(out["success"] is True and [row["result"]["window"] for row in out["results"]] == [None, None], "without a window in front it presses keys, as before")
     desk, fake = desk_and_hands(3, to_front("mail"))
     steps(letters)
     check(keyboard.press_key("a")["ok"], "the next call has a window of its own")

@@ -7,8 +7,9 @@ front now: the model can look, and go on from there.
 
 What belongs to the remembered window, so that typing goes on
   Another window in front is no mistake when it is one of the same owner (a dialog, whatever process shows it), a menu, a list or a message of
-  the same program, a dialog without an owner that holds the program, or the window of an input method. A popup that never takes the keyboard is
-  never in front, so nobody asks for it. For an instant, while the keyboard goes from one window to the next, no window is in front at all.
+  the same program, a dialog without an owner that holds the program, the window of an input method, or the search that takes over from the Start
+  menu with the first letter. A popup that never takes the keyboard is never in front, so nobody asks for it. For an instant, while the keyboard
+  goes from one window to the next, no window is in front at all.
 What does not
   Every other program, and another document window of the same one: letters for one document are as wrong in the other.
 """
@@ -31,6 +32,7 @@ _CAPTION, _SIZES, _APP = 0x00C00000, 0x00040000 | 0x00020000, 0x00040000
 _SHELL = frozenset({"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW"})      # taskbar and desktop: one process with the Explorer windows
 _FRAME = "ApplicationFrameWindow"                                                         # one process draws these for all apps from the store
 _INPUT_METHODS = frozenset({"textinputhost.exe", "ctfmon.exe", "chsime.exe", "chtime.exe", "imebroker.exe"})
+_START = frozenset({"startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "searchui.exe"})      # one thing for a person, two programs
 _INPUT_CLASSES = frozenset({"IME", "MSCTFIME UI"})
 MODIFIERS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, *range(0xA0, 0xA6)})
 
@@ -145,6 +147,8 @@ def belongs(handle, place):
     program = ntpath.basename(WINDOWS.program(pid)).lower()
     if program in _INPUT_METHODS or kind in _INPUT_CLASSES or WINDOWS.root(handle) == place.root:
         return ""
+    if program in _START and place.names["process"].lower() in _START:
+        return ""
     if pid != place.pid:
         return "same" if program and program == place.names["process"].lower() else "other"
     if kind == "#32770" or WINDOWS.exists(place.handle) and not WINDOWS.enabled(place.handle):      # a message box; a dialog that holds the program
@@ -209,7 +213,7 @@ class Place:
     def stay(self):
         """What was typed cannot have brought another window to the front, so the next keys of the same batch are meant for this one too."""
         row = _row.get()
-        if row is not None:
+        if row is not None and self.handle:
             row["place"] = self
 
 

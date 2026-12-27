@@ -154,7 +154,8 @@ class Watch:
 
     `eyes`: controls that are likely to change, as functions that read their state. `apart`: the handle of the control that is pressed: that it
     looks pressed for a moment is no change. Afterwards: `changed` (True, False, or None when there was nothing to look at), `opened` and
-    `closed` (windows of the program), `frames` before and after, `eyes`, `returned` (False: the act has not come back)."""
+    `closed` (windows of the program), `before` and `after` (Windows.frames), `eyes`, `heard`, `filled` (the content of a field), `elsewhere`
+    (something that is no window for Windows), `returned` (False: the act has not come back)."""
 
     def __init__(self, window=0, eyes=(), apart=0):
         self.window, self.apart = window, apart
@@ -169,7 +170,7 @@ class Watch:
                 break
         self.before = self.after = WINDOWS.frames(window) if window else {}
         self.tops = self.tops_after = WINDOWS.tops(window, self.pid) if window else []
-        self.heard, self.elsewhere, self.returned, self.first, self.latest = [], False, False, None, 0.0
+        self.heard, self.filled, self.elsewhere, self.returned, self.first, self.latest = [], False, False, False, None, 0.0
 
     def __enter__(self):
         self.ears = WINDOWS.ears(self.pid).__enter__() if self.window else None
@@ -191,7 +192,7 @@ class Watch:
     def changed(self):
         if not self.window and not self.eyes:
             return None
-        return bool(self.elsewhere or self.opened or self.before != self.after or [h for h in self.tops if h not in self.tops_after]
+        return bool(self.filled or self.elsewhere or self.opened or self.before != self.after or [h for h in self.tops if h not in self.tops_after]
                     or any(eye.was != eye.now for eye in self.eyes))
 
     def look(self, reports=()):
@@ -201,8 +202,10 @@ class Watch:
             self.heard.append((event, window, child))
             # For a control that is a window the comparison below says more, apart from the content of a field. Others are drawn by the program
             # itself, and only the report tells.
-            if event in (_NAME, _VALUE, _SHOW, _HIDE) and (child or event == _VALUE) and window != self.apart and window in self.after:
-                new = self.elsewhere = True
+            if event in (_NAME, _VALUE, _SHOW, _HIDE) and window != self.apart and window in self.after:
+                self.elsewhere |= bool(child)
+                self.filled |= event == _VALUE
+                new |= bool(child) or event == _VALUE
         if self.window:
             frames, tops = WINDOWS.frames(self.window), WINDOWS.tops(self.window, self.pid)
             new |= frames != self.after or tops != self.tops_after

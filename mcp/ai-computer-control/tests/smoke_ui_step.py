@@ -137,6 +137,8 @@ def test_choice():
         check(step(pc, "Delete", nth=1)["ok"] and [t.pressed for t in twins] == [0, 1, 0], "one is chosen by its number")
         check(step(pc, automation_id="902")["ok"] and twins[2].pressed == 1, "or by its id")
         check(step(pc, "Delete", nth=5)["ok"] is False and sum(t.pressed for t in twins) == 2, "a number that is not there")
+        count = pc.save.pressed
+        check(step(pc, "Save", nth=1)["ok"] is False and pc.save.pressed == count, "also when only one is left: it need not be the one that was meant")
         twins[0].enabled = twins[1].enabled = False
         check(step(pc, "Delete")["ok"] and twins[2].pressed == 2, "those that are switched off do not count")
         twins[2].enabled = False
@@ -205,6 +207,10 @@ def test_values():
         check(out["ok"] and out["confirmed"] is True and out["seen"] and "changed" not in out and step.took < 0.5, f"a field: it holds the text now ({step.took * 1000:.0f} ms)")
         out = step(pc, "I agree")
         check(out["did"] == "toggle" and out["state"] == "on" and out["seen"] and out["changed"] == [{"control": "CheckBox I agree [on]"}], f"pressing a box ticks it {out.get('changed')}")
+        pc.idle.press = lambda: pc.write(pc.field, "")
+        out = step(pc, "Idle")
+        check(out["seen"] and out["changed"] == [{"control": "Edit Name", "was": "Ada"}] and pc.walks == 1, f"a button that empties a field: only the field is asked {out.get('changed')}")
+        pc.idle.press = None
         secret = Control(pc, "Edit", "Password", "9")
         secret.secret = True
         pc.root.kids.append(secret)

@@ -144,8 +144,9 @@ class Sheet:
 
     @property
     def plain(self):
-        """Every control is a window for Windows itself; a title bar and the like do not count."""
-        return sum(1 for row in self.rows.values() if row.handle) >= 0.8 * len(self.rows)
+        """Every control is a window for Windows itself; the title bar does not count."""
+        rows = [row for row in self.rows.values() if row.kind != "TitleBar" and not row.aside]
+        return sum(1 for row in rows if row.handle) >= 0.8 * len(rows) > 0
 
     @property
     def small(self):
@@ -191,8 +192,9 @@ class Sheet:
         new = list(self.rows.values())[count - len(gone):]
         self.patched |= bool(came or went)
         touched = {h for h, row in frames.items() if h in was and row != was[h]} | set(handles)
-        for row in list(self.rows.values()) if touched else ():
-            if row.holder in touched and row not in new:
+        rows = [row for row in self.rows.values() if row.holder in touched and row not in new] if touched else []
+        for row in rows:
+            if row.handle or len(rows) <= 40:      # not each of the thousand lines of a list
                 try:
                     before = row.look()
                 except Gone:

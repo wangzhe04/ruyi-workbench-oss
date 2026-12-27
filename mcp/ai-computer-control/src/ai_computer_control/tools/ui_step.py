@@ -68,7 +68,7 @@ class _Step(uia.Look):
         self.window, self.name, self.ident, self.nth, self.action = window, (name or "").strip().casefold(), ident, nth, action
         self.kind, self.words = (kind or "").strip().casefold().removesuffix("control"), (expect or "").strip()
         self.expect = self.words.casefold()
-        self.sheet = self.row = self.control = None
+        self.sheet = self.row = self.control = self.act = None
         self.changed, self.new, self.gone, self.opened = {}, {}, {}, {}      # by the key of the control; the last one by the handle of the window
         self.looked, self.read_at, self.noticed = [], 0.0, 0
         if self.expect:
@@ -92,8 +92,9 @@ class _Step(uia.Look):
         for fresh in (False, True):
             self.sheet, new = uia_rows.sheet(self.window, fresh or self.nth is not None and self._kept_order())
             rows = self._match()
-            if len(rows) == 1 or rows and self.nth is not None and 0 <= int(self.nth) < len(rows):
-                self.row = rows[int(self.nth) if len(rows) > 1 else 0]
+            at = 0 if self.nth is None and len(rows) == 1 else -1 if self.nth is None else int(self.nth)
+            if 0 <= at < len(rows):
+                self.row = rows[at]
                 try:      # a plain program: Windows has just said that it is there and as it was
                     before = None if new or self.sheet.plain and self.row.handle else self.row.look()
                     if not before or before[0] == self.row.name:
@@ -145,16 +146,20 @@ class _Step(uia.Look):
     # ── the way to act ──
     def way(self):
         """What pressing means for this control: a box is ticked, an item is chosen."""
-        if self.action != "invoke":
+        self.act = self._way()
+        return self.act
+
+    def _way(self):
+        if self.action in ("set_value", "focus"):
             return self.action
         first = {"CheckBox": ("toggle",), "RadioButton": ("select",), "TabItem": ("select",), "ListItem": ("select",), "TreeItem": ("select",)}.get(self.row.kind, ())
-        for act in (*first, "invoke", "toggle", "select", "expand"):
+        for act in (*first, "invoke", "toggle", "select", "expand") if self.action == "invoke" else (self.action,):
             pattern = uia._read(lambda act=act: self.control.GetPattern(_WAYS[act][0]))
             if pattern is not None:
                 setattr(self.control, _WAYS[act][1], lambda: pattern)      # the library knows it only for some kinds of controls
                 return act
-        self.control.GetInvokePattern = lambda: None
-        return "invoke"      # then with the mouse
+        self.control.GetInvokePattern = lambda: None      # then with the mouse
+        return self.action
 
     # ── watching ──
     def eyes(self):
@@ -175,11 +180,13 @@ class _Step(uia.Look):
         self.read_at = time.perf_counter()
         return self._take(self.sheet.renew())
 
-    def _follow(self):
-        """A plain program: what Windows has noted or reported since the last time."""
+    def _follow(self, itself=False):
+        """A plain program: what Windows has noted or reported since the last time. `itself`: the control was filled or ticked, and the report of
+        that may still be on its way."""
         boxes = {row.handle for row in self.sheet.rows.values() if row.kind in ("CheckBox", "RadioButton")}
         reports, self.noticed = self.watch.heard[self.noticed:], len(self.watch.heard)
-        self._take(self.sheet.follow(self.watch.after, {handle for event, handle, _ in reports if event == changes._VALUE or event == changes._STATE and handle in boxes}))
+        touched = {handle for event, handle, _ in reports if event == changes._VALUE or event == changes._STATE and handle in boxes}
+        self._take(self.sheet.follow(self.watch.after, touched | ({self.row.handle} if itself else set())))
 
     def _take(self, found):
         """Adds to what is different since the act: how it was before, and how it is now. True when something came to it."""
@@ -236,7 +243,7 @@ class _Step(uia.Look):
             uia_rows.forget(self.window)
             out["closed"] = True
         elif self.sheet.plain and not (watch.elsewhere and self.sheet.small):
-            self._follow()
+            self._follow(itself=self.act not in ("invoke", "focus"))
         elif self.sheet.small:
             if watch.latest > self.read_at:      # something was noticed after the last reading
                 self.deeper()
