@@ -1587,7 +1587,7 @@ function paintSessionTitle(session = state.currentSession) {
   if (node.textContent !== shown) node.textContent = shown;
   node.title = session ? shown : ''; const id = String(state.currentSession?.id || ''); if (node.dataset && node.dataset.threadId !== id) node.dataset.threadId = id;
 }
-function renderCurrentSession() {
+function renderCurrentSession({ fromTop = false } = {}) {
   const session = state.currentSession;
   state.shownUsage = null;
   if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
@@ -1599,7 +1599,7 @@ function renderCurrentSession() {
   renderMissionBar(session && session.mission); // 第26波b: 会话切换时刷新账本进度条(无账本→隐藏)
   loadAutonomyGrants(); // 第27波: 会话切换时拉取活动授权书(无授权→隐藏抽屉)
   const box = $('messages');
-  const anchor = captureScrollAnchor(box, followsEnd());
+  const anchor = fromTop ? { scrollTop: 0 } : captureScrollAnchor(box, followsEnd());
   const previousLive = box.getAttribute('aria-live') || 'polite';
   box.setAttribute('aria-live', 'off'); // static reconciliation must not make a screen reader replay history
   box.setAttribute('aria-busy', 'true');
@@ -1629,7 +1629,7 @@ function renderCurrentSession() {
   // (repeatable to full). It sits above the first rendered message so earlier turns become reachable — this
   // is what keeps rewind/checkpoint targets on off-screen messages recoverable (click up until they render).
   const heirs = createTranscriptRows(box, session, renderStaticMessage, { running: liveTurnRuns() }), nodes = [];
-  if (heirs.any) keepPlace();
+  if (heirs.any && !fromTop) keepPlace();
   if (start > 0) nodes.push(buildLoadEarlierButton(start, history));
   // EC-D 56/56b: 插话已作为 segment 内嵌在助手回合 narrative 内时,跳过其独立 user 行防重复。
   //   ① 活动 live turn(已内嵌 live;turn 结束 activeTurns.delete 后 liveForSession 空 -> 此条失效);
@@ -1699,17 +1699,14 @@ function buildLoadEarlierButton(start, history) {
   btn.onclick = () => {
     releaseSticky(); if (history) history.start = start - step;
     else state.msgWindowStart = start - step;
-    renderCurrentSession();
-    // Anchor to the top so the newly-revealed batch reads from its start (don't jump to bottom).
-    const box = $('messages');
-    if (box) box.scrollTop = 0;
+    renderCurrentSession({ fromTop: true });
   };
   wrap.appendChild(btn);
   // 「展开全部」— one-click full expand (also the reachable path exercising expandMessageWindowFully, the
   // designated fallback for any future jump-to-message/search flow that must reach an off-screen message).
   const all = el('button', 'load-earlier load-all', t('chat.expandAll'));
   all.type = 'button';
-  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); const box = $('messages'); if (box) box.scrollTop = 0; };
+  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); };
   wrap.appendChild(all);
   return wrap;
 }
@@ -1742,7 +1739,7 @@ function buildSearchHistoryGap(history, remaining) {
 function expandMessageWindowFully() {
   state.msgWindowStart = 0;
   state.searchMessageWindow = null;
-  renderCurrentSession();
+  renderCurrentSession({ fromTop: true });
 }
 // v1.0-S3 (A): 首跑引导触发条件 —— 会话列表为空 && config.recentWorkspaces 为空数组。纯派生状态，无持久化
 // 标记；一旦选了文件夹（recentWorkspaces 非空）或建了会话，条件不再满足，自动回到常规空状态。
