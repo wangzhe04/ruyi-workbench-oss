@@ -110,9 +110,10 @@ function stopHelpers(live, t) {
 // The page folds a turn into the same segments as the server, with the same function (turn-segments.js). Nothing draws them yet.
 // One answer, one fold: a run can have several rounds, and the number on its events (traceId) stands on the answer as well. An event
 // without one is of no engine (the task driver between two rounds) and in no answer. `at`: when it came, also when it is played again.
+// `answers`: the numbers alone. The row keeps them (turn-folds.js carryOver) for as long as it stands there, and not the folds.
 function foldEvent(live, evt, at) {
   if (!live?.folds || !evt.traceId) return;
-  if (!live.folds.has(evt.traceId)) live.folds.set(evt.traceId, createTurnSegmentBuilder());
+  if (!live.folds.has(evt.traceId)) { live.folds.set(evt.traceId, createTurnSegmentBuilder()); live.answers?.add(evt.traceId); }
   const fold = live.folds.get(evt.traceId);
   fold.consume(evt, at);
   if (evt.type === 'result') fold.finalizeAll('', at);
@@ -275,7 +276,7 @@ export function createChatStreamRuntime(deps = {}) {
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
     startLiveTextSegment(live);
-    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.folds; box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
+    row.dataset.turnOf = state.currentSession?.id || ''; row.answers = live.answers = new Set(); box.appendChild(row); scrollMessagesToBottom(); // EC-D 57: 新 turn 开始 -> 恢复跟随最新
     return { live, main };
   }
   // 旧实时壳让位前的收尾:只停它身上的计时器与 rAF,不动 DOM(它已不在屏上)。

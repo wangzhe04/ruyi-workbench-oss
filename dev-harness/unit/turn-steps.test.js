@@ -158,7 +158,7 @@ test('a row that gives way hands over what was open and in sight, and nothing th
 });
 test('each answer of the thread keeps what was opened in it, and gets nothing of another one', async () => {
   const { carryOver } = await two.page.load('turn-folds.js'), rows = [await ran(...of('one', events('twdd'))), await ran(...of('two', events('twdd')))], coming = () => ['one', 'two'].map(traceId => answer('twdd', { traceId }));
-  assert.deepEqual([...rows[1].answers.keys()], ['two']);
+  assert.deepEqual([...rows[1].answers], ['two'], 'the row of a turn that is over keeps the numbers, not what the turn was made of');
   rows[0].querySelector('.tool-group').open = step(rows[0], 1).open = true; let now = coming(); carryOver(rows, now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 'tw(dd)']);
   rows[1].querySelector('.thinking').open = true; now = coming(); carryOver(rows, now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 't!w(dd)']);
   now = [answer('twtwdd', { traceId: 'two' })]; carryOver(rows.slice(1), now); assert.equal(drawn(now[0]), 'twt!w(dd)', 'the old one lacks its beginning');
