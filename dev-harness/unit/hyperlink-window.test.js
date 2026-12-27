@@ -79,6 +79,8 @@ test('a field of the detailed plan counts as well', async () => {
   page.answer = false;
   slip();
   assert.deepEqual([page.questions.length, !!backdrop()], [1, true]);
+  page.answer = true;
+  slip();
 });
 test('nothing written, nothing asked: looking around and searching close as before', async () => {
   await planning();
@@ -131,4 +133,315 @@ test('"Use A" opens A, also when A is on another page than the file that is open
   page.button(t('hl.compare')).click();
   (await until(() => document.querySelector('[data-choice=A]'))).click();
   await until(() => isOpen(45));
+});
+
+test('A new timeline never appends to a name taken before the head check', async () => {
+  const { mountPlace } = await page.load('hyperlink-cards.js');
+  const host = page.add('div'), saves = [];
+  let revision = 4;
+  mountPlace(host, voices[0], { editAllowed: true, signal: new AbortController().signal, query: async (action, args) => {
+    if (action === 'tracks') return { tracks: [{ track: 'main' }] };
+    if (action === 'selected') return { ...voices[1], revision, latestRevision: revision };
+    saves.push(args);
+    return { revision: revision + 1 };
+  } });
+  const wrap = host.firstChild, form = host.querySelector('form'), pick = form.querySelector('select');
+  wrap.open = true;
+  await wrap.ontoggle();
+  const submit = () => form.onsubmit({ preventDefault() {} });
+  page.choose(pick, '');
+  await submit();
+  assert.equal(saves.length, 0);
+  assert.ok(wrap.textContent.includes(t('hl.place.taken', { track: 'main' })));
+  page.choose(pick, 'main');
+  await submit();
+  assert.equal(saves[0].expectedRevision, 4);
+  assert.ok(saves[0].preserveLayers);
+  revision = 0;
+  await submit();
+  assert.equal(saves.length, 1, 'a missing timeline cannot become a new one');
+  page.choose(pick, '');
+  await submit();
+  assert.equal(saves[1].expectedRevision, 0);
+  assert.ok(saves[1].layers);
+  host.remove();
+});
+
+test('typing a new name before the list arrives keeps the request to create, even in a draft', async () => {
+  const { mountPlace } = await page.load('hyperlink-cards.js');
+  const host = page.add('div'), signal = new AbortController().signal;
+  let draft;
+  mountPlace(host, voices[0], { signal, editAllowed: false, draft: value => { draft = value; },
+    query: async action => action === 'tracks' ? { tracks: [{ track: 'main' }] } : { revision: 0, latestRevision: 0 } });
+  const wrap = host.firstChild, form = host.querySelector('form');
+  wrap.open = true;
+  const loading = wrap.ontoggle();
+  page.type(form.querySelector('input'), 'intro');
+  await loading;
+  assert.equal(form.querySelector('select').value, '');
+  await form.onsubmit({ preventDefault() {} });
+  page.button(t('hl.selectDraft'), host).click();
+  assert.equal(draft, t('hl.place.createDraft', { ref: voices[0].ref, track: 'intro' }));
+  host.remove();
+});
+
+async function fileCard(row, info) {
+  const { panel } = await page.load('hyperlink-cards.js');
+  const host = page.add('div');
+  panel.show(host, row, { sessionId: 's1', moduleOf: () => ({ timeline: false }), renaming: () => ({ renames: false }), current: () => true,
+    query: async () => info }, { signal: new AbortController().signal });
+  return host;
+}
+
+test('Show in folder asks Explorer to select the original file', async () => {
+  const path = 'C:/p/声音.wav';
+  const host = await fileCard(voices[0], { path });
+  await host.querySelector('[data-go=folder]').onclick();
+  assert.deepEqual(page.calls.at(-1).body, { sessionId: 's1', path, mode: 'select' });
+  host.remove();
+});
+
+test('a view switch keeps the brief only for this thread and folder until discard or transfer', async () => {
+  const { state } = await page.load('state.js'), session = state.currentSession;
+  page.lens('workbench');
+  page.type(await planning(), wish);
+  page.lens('steward');
+  assert.equal(backdrop(), null);
+  assert.equal(page.questions.length, 0);
+  page.lens('workbench');
+  try {
+    for (const [id, cwd] of [['s2', 'C:/p'], ['s1', 'C:/other']]) {
+      state.currentSession = { ...session, id, cwd };
+      assert.equal((await planning()).value, '');
+      slip();
+    }
+  } finally { state.currentSession = session; }
+  assert.equal((await planning()).value, wish);
+  slip();
+  assert.deepEqual(page.questions, [t('modal.discardConfirm')]);
+  const fresh = await planning();
+  assert.equal(fresh.value, '');
+  page.type(fresh, 'turn left');
+  const input = page.add('textarea', 'promptInput');
+  page.fire(document.querySelector('.hl-ask form'), 'submit');
+  assert.match(input.value, /turn left/);
+  assert.equal((await planning()).value, '');
+  input.remove();
+});
+
+test('putting the short request in the message box keeps a separate detailed plan', async () => {
+  await planning();
+  document.querySelector('[data-mode=single]').click();
+  page.type(await until(() => document.querySelector('[name=query]')), 'kneel');
+  document.querySelector('[data-mode=ask]').click();
+  page.type(document.querySelector('textarea[name=what]'), wish);
+  const input = page.add('textarea', 'promptInput');
+  page.fire(document.querySelector('.hl-ask form'), 'submit');
+  assert.ok(input.value.includes(wish));
+  input.remove();
+  frame = openWindow({});
+  (await until(() => document.querySelector('[data-section=brief]'))).click();
+  await until(() => document.querySelector('.hl-brief'));
+  assert.equal(document.querySelector('[name=query]')?.value, 'kneel');
+  slip();
+});
+
+test('a shared viewer falls back to separate masters and is read once when restored', async context => {
+  const { motionFile, viewFile } = require('../lib/motion-stage-fixture');
+  const { createHash } = require('node:crypto');
+  const { sceneOf, onlyPerformer } = await page.load('hyperlink-look.js');
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex'), frames = 30;
+  const masters = await Promise.all([1, 2].map(x => motionFile({ frames, x })));
+  const shared = await viewFile({ frames, sha256: hash(masters[0]) });
+  shared.characters.push({ ...shared.characters[0], sourceSha256: hash(masters[1]) });
+  const bytes = Buffer.from(JSON.stringify(shared)), view = { ref: lines[3].ref, bytes: bytes.length, sha256: hash(bytes) };
+  const cast = masters.map((file, i) => ({ ...lines[i+1], type: 'motion.clip', frames, joints: 22, fps: 30, bytes: file.length, sha256: hash(file),
+    cast: { ref: lines[0].ref, sha256: lines[0].sha256, count: 2, index: i+1, view } }));
+  let restored = false, reads = 0;
+  context.mock.method(page, 'api', (url, { body }) => {
+    if (url.endsWith('/master')) return new Response(masters[cast.findIndex(r => r.ref === body.ref)], { headers: { 'content-type': 'application/octet-stream' } });
+    if (!restored) return new Response(null, { status: 404 });
+    reads++;
+    return new Response(bytes, { headers: { 'content-type': 'application/json' } });
+  });
+  const load = item => sceneOf(item, 's1', new AbortController().signal);
+  for (const item of cast) assert.equal(onlyPerformer(await load(item), item).characters[0].sourceSha256, item.sha256);
+  restored = true;
+  const [a, b] = await Promise.all(cast.map(load));
+  assert.equal(reads, 1);
+  assert.equal(a, b);
+  assert.equal(a.characters.length, 2);
+});
+
+function capturePoll(context) {
+  const later = global.setTimeout, queue = [];
+  context.mock.method(global, 'setTimeout', (work, ms, ...args) => {
+    if (ms !== 4000) return later(work, ms, ...args);
+    queue.push(work);
+  });
+  return async () => {
+    for (const work of queue.splice(0)) await work();
+    await page.wait();
+  };
+}
+
+for (const listed of [true, false]) test('history checks ' + (listed ? 'a finished job awaiting verification' : 'a running job outside the list'), async context => {
+  const tick = capturePoll(context), row = listed ? voices[0] : voices.at(-1);
+  let ready = false, collected = false;
+  const pending = listed ? { ...row, awaitingVerification: true } : { ...row, state: 'running' };
+  context.mock.method(answers, 'list', () => {
+    collected = ready;
+    return { items: [listed && !ready ? pending : voices[0]], total: 45 };
+  });
+  context.mock.method(answers, 'inspect', () => ({ receipt: collected ? { ...row, artifacts: [row] } : pending }));
+  frame = openWindow({ run: row.run, history: true });
+  await until(() => document.querySelector('.hl-pane .hl-head'));
+  assert.equal(page.button(t('hl.file.openShelf')), null);
+  ready = true;
+  await tick();
+  assert.ok(page.button(t('hl.file.openShelf')), 'verified files did not arrive');
+  const count = asked.length;
+  await tick();
+  assert.equal(asked.length, count);
+});
+
+test('a job pushed off the page still gets its files when selected later', async context => {
+  const tick = capturePoll(context), row = voices[1], pending = { ...row, state: 'running', holdsGpu: true };
+  let pushed = false, ready = false;
+  context.mock.method(answers, 'list', () => ({ items: pushed ? [voices[0]] : [voices[0], pending], total: 45 }));
+  context.mock.method(answers, 'inspect', ({ run }) => ({ receipt: run !== row.run ? voices[0] : ready ? { ...row, artifacts: [row] } : pending }));
+  frame = openWindow({ history: true });
+  await until(() => document.querySelector('.hl-pane .hl-head'));
+  pushed = true;
+  await tick();
+  document.querySelectorAll('.hl-entry')[1].click();
+  await until(() => document.querySelector('.hl-pane .hl-head'));
+  ready = true;
+  await tick();
+  assert.ok(page.button(t('hl.file.openShelf')));
+  assert.equal(document.querySelector('[data-go=release]'), null);
+});
+
+test('Save as on a transcript verifies the recording with its own fingerprint and size', async context => {
+  const bytes = Buffer.from('original audio'), sha256 = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  const row = { ...voices[0], profile: 'asr', type: 'transcript', kind: 'text', bytes: 5 };
+  const info = { ref: row.ref, kind: 'audio', bytes: bytes.length, sha256, name: 'interview.wav' };
+  context.mock.method(page, 'api', () => new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
+  const host = await fileCard(row, info);
+  await host.querySelector('[data-download=file]').onclick();
+  assert.equal(page.calls.findLast(call => call.url.endsWith('/master')).body.sha256, sha256);
+  assert.ok(page.button(t('hl.file.saveRecording'), host));
+  assert.ok(host.textContent.includes(t('hl.file.saved', { name: info.name })));
+  const requests = page.calls.length;
+  info.ref = voices[1].ref;
+  await host.querySelector('[data-download=file]').onclick();
+  assert.equal(page.calls.length, requests);
+  assert.ok(host.textContent.includes(t('hl.file.noSound')));
+  host.remove();
+});
+
+test('a waiting shelf keeps the first search while a job finishes', async context => {
+  const tick = capturePoll(context);
+  context.mock.method(answers, 'modules', () => ({ modules: [{ id: 'motion', available: true }] }));
+  context.mock.method(answers, 'library', ({ limit }) => limit === 1 ? { items: [], total: 1 } :
+    { items: [], total: 0, unfinished: { running: 1, waiting: 0 } });
+  frame = openWindow({});
+  const field = () => document.querySelector('.hl-search input[type=search]');
+  await until(() => document.querySelector('[data-unfinished]'));
+  page.type(field(), 'turn left');
+  await tick();
+  assert.ok(asked.some(a => a.action === 'library' && a.limit === 1));
+  assert.equal(field()?.value, 'turn left');
+  page.fire(field().closest('form'), 'submit');
+  await until(() => document.querySelector('.hl-empty') && field()?.value === 'turn left');
+  const count = asked.length;
+  await tick();
+  assert.equal(asked.length, count, 'a filtered shelf stays still');
+  frame.close();
+});
+
+test('oversized video points to Show in folder and preview-only limits still suggest Save as', async () => {
+  const video = await fileCard({ ...voices[0], kind: 'video', bytes: 129 * 1024 * 1024 });
+  assert.equal(video.querySelector('[data-download=file]').disabled, true);
+  assert.ok(video.querySelector('.hl-media').textContent.includes(t('hl.file.where')), video.textContent);
+  video.remove();
+  const sound = await fileCard({ ...voices[0], kind: 'audio', bytes: 50 * 1024 * 1024 });
+  assert.ok(!sound.querySelector('[data-download=file]').disabled);
+  assert.ok(sound.textContent.includes(t('hl.file.big')));
+  sound.remove();
+});
+
+test('an idea chosen by a button, the example and clear count as written', async () => {
+  try {
+    // An idea chosen by a button.
+    const idea = t('hl.ask.example.chair'), box = await planning();
+    page.button(idea).click();
+    assert.equal(box.value, idea);
+    page.lens('steward');
+    page.lens('workbench');
+    assert.equal((await planning()).value, idea);
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null, 'discarding the brief clears it');
+
+    // The example in the detailed plan.
+    const openPlan = async single => {
+      frame = openWindow({});
+      (await until(() => document.querySelector('[data-section=brief]'))).click();
+      await until(() => document.querySelector('.hl-brief'));
+      if (single) {
+        document.querySelector('[data-mode=single]').click();
+        await until(() => document.querySelector('textarea[name=constraints]'));
+      }
+      return document.querySelector('textarea[name=constraints]');
+    };
+    let json = await openPlan(true);
+    page.button(t('hl.briefExample')).click();
+    const sample = json.value;
+    assert.ok(sample.length > 0);
+    page.lens('steward');
+    page.lens('workbench');
+    json = await openPlan(false);
+    assert.ok(json, 'the detailed plan is kept after a view switch');
+    assert.equal(json.value, sample);
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null);
+
+    // Clear, on a value that did not itself count as written.
+    json = await openPlan(true);
+    json.value = '{"scene":[]}';
+    json.closest('form').dispatchEvent(new page.Event('input'));
+    assert.equal(page.button(t('hl.briefClear')).disabled, false);
+    page.button(t('hl.briefClear')).click();
+    assert.equal(json.value, '');
+    page.lens('steward');
+    page.lens('workbench');
+    json = await openPlan(false);
+    assert.ok(json, 'clear counts as written and keeps the detailed plan');
+    assert.equal(json.value, '');
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null);
+
+    // A timing key added by a button.
+    json = await openPlan(true);
+    const form = json.closest('form'), mode = form.querySelector('[data-time=mode]');
+    mode.value = 'keys';
+    form.dispatchEvent(new page.Event('input'));
+    assert.equal(form.querySelector('.hl-map-keys input').disabled, false);
+    page.button(t('hl.mapAdd')).click();
+    assert.equal(form.querySelectorAll('.hl-map-keys li').length, 2);
+    page.lens('steward');
+    page.lens('workbench');
+    json = await openPlan(false);
+    assert.ok(json, 'a key added by a button counts as written');
+    assert.equal(document.querySelector('[data-time=mode]').value, 'keys');
+    assert.equal(document.querySelectorAll('.hl-map-keys li').length, 2);
+    page.answer = true;
+    slip();
+    assert.equal(backdrop(), null);
+  } finally {
+    if (frame) { frame.unsaved = false; frame.close(); }
+  }
 });

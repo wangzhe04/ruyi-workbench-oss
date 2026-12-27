@@ -181,6 +181,14 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 35eb63e4… 与 bbd2347c…）：css/base.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 fc936bb4… 与 4e27c191…）：css/base.css  = MERGE_HEAD；css/components/tool-pane.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 合并（两边的前值 652c1276… 与 516e4f73…）：css/views/workspace.css = HEAD；css/base.css = MERGE_HEAD；css/components/tool-pane.css = MERGE_HEAD；css/views/hyperlink.css = MERGE_HEAD。合并后的载荷没有重算：下面的值还是合并前 HEAD 的，须按工作区重算 sha256(readLayerPayload()) 后再替换，并照流程做 D51／F3／next-look 的反向验证。
+// 3.5 文件对比（前值 bb3e2cb6…）：views/workspace.css 增加两侧行号、行内标记、折叠按钮、长行滚动和窄栏换行。
+// 仅将该层替回 aa1474b07 即复现前值。
+// 3.5 作品页里在做的、没做成的、名字，和对话里那张卡的小图（前值 4dd0dcb2…）：views/hyperlink.css。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+// 合并（两边的前值 d6780452… 与 99e07241…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 46ede0b0… 与 bbd2347c…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 4cf17ef… 与 516e4f73…）：css/views/workspace.css = HEAD；css/base.css、css/components/tool-pane.css、css/views/hyperlink.css = MERGE_HEAD。两边改的不是同一层，合到一起后统一重钉一次。
+// 上一条合并写了重钉说明但常量仍是前值 516e4f73…：各层即合并结果，无新 CSS 改动，按当前工作区载荷重算重钉为 4f7a36b7…。
+// 合并 claude/w35-collect 入 claude/w35-office（两边的前值 652c1276… 与 4f7a36b7…）：两边的 CSS 改动都保留，css/views/workspace.css 里 Office 预览与卡片摘录、文件对比两段都在。合并后的载荷没有重算：下面仍是合并前 HEAD 的值，须按工作区重算 sha256(readLayerPayload()) 后再替换，并照流程做 D51／F3／next-look 的反向验证。
 const LEGACY_STYLES_SHA256 = '652c12769e1de8c9096a794d40e840c4d70b4346b6acf99b06aad0c090cc8f1b';
 
 function cssSourceFiles() {

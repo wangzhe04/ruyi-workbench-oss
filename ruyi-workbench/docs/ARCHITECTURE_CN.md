@@ -60,7 +60,7 @@ flowchart LR
 
 - `GET /api/status`:状态、配置、MCP 路径、工具列表、模型、数据目录;v0.8-S1 加顶层 `binaries:{rg}`(vendor-bin/rg.exe 探测,file_search 快路径开关;S6 能力矩阵接管——`/api/status` 的 `binaries` 保留向后兼容)。
 - `POST /api/bootstrap`(open 级,host 门挡 DNS rebinding):浏览器获取 token 的唯一通道。浏览器经 POST /api/bootstrap 换取 token 后存 sessionStorage;HTML 不再明文下发 token;index.html 带 CSP meta(`connect-src 'self'`)。本机非浏览器进程也能调用该握手，因此 token 不提供同机进程隔离。
-- `GET /api/capabilities`(v0.8-S6,同源门只读,`?force=1` 清 60s 缓存):能力矩阵 `{network:{online,checkedAt}, provider:{id,vision,reasoning}|null, binaries:{git,rg}, desktopMcp:{present,toolCount,optional:{ocr,uia,cv2,playwright}}, engine}`。network 对 provider baseUrl 或 `config.capabilityProbeUrl` 发 HEAD(3s;任何 HTTP 响应=在线,仅传输层失败=离线;无目标=null 未知);desktopMcp.optional 经桥接调用桌面控制的 `diagnostics` 一次。驱动顶栏能力徽章 + provider 引擎的能力层提示词与 TOOL_REQUIRES 工具过滤。
+- `GET /api/capabilities`(v0.8-S6,同源门只读,`?force=1` 清 60s 缓存):能力矩阵 `{network:{online,checkedAt}, provider:{id,vision,visionBy,reasoning}|null, binaries:{git,rg}, desktopMcp:{present,toolCount,optional:{ocr,uia,cv2,playwright}}, engine}`。network 对 provider baseUrl 或 `config.capabilityProbeUrl` 发 HEAD(3s;任何 HTTP 响应=在线,仅传输层失败=离线;无目标=null 未知);desktopMcp.optional 经桥接调用桌面控制的 `diagnostics` 一次。驱动顶栏能力徽章 + provider 引擎的能力层提示词与 TOOL_REQUIRES 工具过滤。
 - `GET /api/models`:模型发现(代理 `/v1/models` ∪ 内置 ∪ 用过 ∪ 手动)。
 - `GET /api/skills`:离线技能面板数据。
 - `POST /api/config`:保存配置(需 UI token)。
@@ -132,7 +132,7 @@ v0.8-S1 工具增强(纯加法,向后兼容):`file_read` 增行号模式(`lineOf
 - 图片/文档默认 `includeImages:true`；文本文件默认不追踪图片链接。Markdown/HTML 显式传 `includeImages:true` 时读取当前文本窗口中的本地图片链接，每个目标重新检查原生路径权限，远程链接不请求。管家读取只支持文件本身和文档内嵌图片，不跟随文本图片链接。
 - PDF：`pageOffset` 从 1 开始，`pageLimit` 默认/最多 2；`nextPageOffset` 续页。`offset/nextOffset` 是当前页窗口内的文字偏移。Office 内嵌图片/文本链接：`imageOffset` 从 0 开始，`imageLimit` 默认/最多 2，`nextImageOffset` 续图；Office 文字独立用 `offset/nextOffset` 续读。内嵌媒体的来源字段是容器条目名，不代表它在文档中的版面位置。
 - 原生图片与单张嵌入图片最多 4MB，文档最多 50MB；ZIP 条目/累计 XML 预算 8MB/24MB，最多 10000 条目，拒绝 XML 实体声明，解析子进程 30 秒超时且支持取消。PDF 页面图像长边最多 1600 像素。单张图片失败保留 `imageWarnings` 与续读位置。
-- 主回合和子任务复用视觉历史通道：工具回复全部配对完成后追加图片消息，保留最近两张图片，base64 从 JSON 工具文字中移除。`provider.vision:true` 时 Chat/Responses/Anthropic 分别编码为 `image_url`/`input_image`/base64 image；非视觉模型只收文字/元数据与占位。原生 MCP 返回标准 `ImageContent` 块；`tool_invoke_read`、`steward_file_read` 与 `steward_thread_artifact_read` 共享原生读取实现。管家继续保留工作区、凭据文件与 `tainted` 限制。
+- 主回合和子任务复用视觉历史通道：工具回复全部配对完成后追加图片消息，保留最近两张图片，base64 从 JSON 工具文字中移除。`vision` 布尔值控制整家服务能否发图。自动识别（省略 `vision`）按模型看清单、名称、收图记录，再尝试随请求发图。带图请求在输出前失败时，13cc 可去图重试。只有一张 PNG 或 JPEG、服务明说不收图、没有相反证据且去图后得到回答，才在 `data/model-sight.json` 里记下拒收（本机和局域网一天，其余 30 天）。未知模型连续两次拒收普通图片但没说清原因，暂停发图 15 分钟。`provider.vision:true` 时 Chat/Responses/Anthropic 分别编码为 `image_url`/`input_image`/base64 image；非视觉模型只收文字/元数据与占位。原生 MCP 返回标准 `ImageContent` 块；`tool_invoke_read`、`steward_file_read` 与 `steward_thread_artifact_read` 共享原生读取实现。管家继续保留工作区、凭据文件与 `tainted` 限制。
 
 调用示例：`file_read {"path":"scan.png"}`、`file_read {"path":"report.pdf","pageOffset":3,"pageLimit":2}`、`file_read {"path":"report.docx","imageOffset":2}`、`file_read {"path":"notes.md","includeImages":true}`。远程图片可先 `http_download` 到工作区，再用 `file_read` 读取保存路径。
 

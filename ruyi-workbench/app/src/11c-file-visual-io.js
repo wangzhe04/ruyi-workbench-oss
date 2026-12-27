@@ -32,7 +32,7 @@ const FileVisualIo = (() => {
     if (buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP') return 'image/webp';
     return '';
   }
-  async function readBounded(p, cap) {
+  async function readBounded(p, cap, stableSize = false) {
     const fh = await io.open(p, 'r');
     try {
       const st = await fh.stat();
@@ -42,6 +42,7 @@ const FileVisualIo = (() => {
       let n = 0;
       while (n < buf.length) { const r = await fh.read(buf, n, buf.length - n, n); if (!r.bytesRead) break; n += r.bytesRead; }
       if (n > cap) throw Object.assign(new Error(`file exceeds ${cap} bytes`), { code: 'file_too_large' });
+      if (stableSize && (n !== st.size || (await fh.stat()).size !== n)) throw Object.assign(new Error('file changed during read'), { code: 'file_changed' });
       return buf.subarray(0, n);
     } finally { await fh.close(); }
   }
@@ -328,5 +329,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, officePreview, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, readBounded, image, document, officePreview, documentTexts, textOf, roomAhead, forgetTexts, HEADING, SHEET_NAME, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

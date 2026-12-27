@@ -2196,6 +2196,7 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "rebuildSessionHead",
+        "rebuildSessionIndex",
         "reconcileMissionThreads",
         "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
@@ -2287,6 +2288,7 @@
         "sessionIndexMemo",
         "sessionIndexPath",
         "sessionIndexPlainSourceStamp",
+        "sessionIndexRebuild",
         "sessionIndexRebuildScanHook",
         "sessionIndexRebuildsActive",
         "sessionIndexRetireSeq",
@@ -5481,6 +5483,7 @@
         "cacheHintsRejected",
         "chatCompletionText",
         "chatNativeMedia",
+        "chatReplyError",
         "complaintShape",
         "createChatStreamDecoder",
         "createResponsesStreamDecoder",
@@ -5755,6 +5758,58 @@
           "symbol": "normalizeAnthropicUsage",
           "kinds": [
             "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04ib-model-sight.js",
+      "layer": "unclassified",
+      "provides": [
+        "ModelSight",
+        "ModelSightHooks"
+      ],
+      "requires": [
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerBaseIsLocalOrLan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerOutOfCredit",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "fitHash",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireProtocol",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -8374,6 +8429,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13181,6 +13243,13 @@
         },
         {
           "provider": "04-visual-pipeline.js",
+          "symbol": "VisualMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
@@ -13366,6 +13435,13 @@
           "symbol": "retryWithToolDefinitions",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14555,6 +14631,20 @@
           ]
         },
         {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSightHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "05-claude-engine.js",
           "symbol": "resolveProvider",
           "kinds": [
@@ -15398,6 +15488,7 @@
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
         "prepareTurnFolder",
+        "prepareTurnPictures",
         "providerTurnIncompleteReason",
         "refusalOf",
         "releaseRunPins",
@@ -16060,6 +16151,13 @@
         },
         {
           "provider": "04-visual-pipeline.js",
+          "symbol": "VisualMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
@@ -16140,6 +16238,20 @@
           "symbol": "toolsKnownUnsupported",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSightHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -28415,6 +28527,13 @@
           ]
         },
         {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04j-voice-learn.js",
           "symbol": "VoiceLearn",
           "kinds": [
@@ -29369,6 +29488,13 @@
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTitleOverrides",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -43596,6 +43722,202 @@
       ]
     },
     {
+      "file": "13cc-turn-pictures.js",
+      "layer": "unclassified",
+      "provides": [
+        "createPictureSending",
+        "modelSightSaving",
+        "modelSightStore",
+        "pictureNotices",
+        "pictureWordsUntold",
+        "readPictureWords"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "DurableJsonStore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pictureWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "ProviderMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "fitHash",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSight",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04ib-model-sight.js",
+          "symbol": "ModelSightHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "stripUrlUserinfo",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "getPromptPack",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06b-prompt-registry.js",
+          "symbol": "PROMPT_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "isContextOverflowError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorFill",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "IMAGE_OCR_MAX_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "maybeOcrImageAttachment",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13cd-thread-seen.js",
       "layer": "unclassified",
       "provides": [
@@ -44701,6 +45023,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "existsExecutableAsync",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]

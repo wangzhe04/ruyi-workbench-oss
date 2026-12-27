@@ -991,7 +991,7 @@ async function maybeTranscribeAudioAttachment(file) {
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
-//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即由组件「扫描件识字」
+//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前模型【看不了图】(04ib;provider.vision !== true)时,上传即由组件「扫描件识字」
 //      (没有它就经桥接的 ai_computer_control__ocr_image)把图里的文字落 record.ocrText,谁读的落 record.ocrBy;进提示词由 03 buildAttachmentPrompt
 //      打 <attachment kind="image-ocr" untrusted> 围栏,纯文本模型也能拿到图内文字。端点收图(vision=true)时
 //      不 OCR —— 像素随消息直达模型,OCR 是纯开销。
@@ -1081,13 +1081,13 @@ async function pictureConfig(sessionId) {
   return configForSessionEngineRoute(config, head || { engineRoute: newSessionEngineRoute(config) });
 }
 
-async function maybeOcrImageAttachment(file, sessionId = '') {
+async function maybeOcrImageAttachment(file, sessionId = '', refused = false) {   // refused: the service has just said that it takes no pictures (13cc)
   try {
-    if (!file || file.kind !== 'image' || !file.path) return;
+    if (!file || file.kind !== 'image' && !refused || !file.path) return;
     const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
-    if (provider && provider.vision === true) return; // 收图端点:像素直达,不需要 OCR 文本
+    if (provider && provider.vision === true && !refused && !ModelSight.unproven(provider)) return; // 收图端点:像素直达,不需要 OCR 文本;清单和名字都没说它能看的,文字和图一起给(收下了也可能悄悄丢掉)
     const keep = (text, by) => { if (text.trim()) Object.assign(file, pictureWords({ ocrText: text, ocrBy: by }, IMAGE_OCR_MAX_CHARS)); else if (provider) file.ocrBy = 'empty'; };
     if (provider) file.ocrBy = 'nobody';   // 命令行引擎(没有 provider)自己会看图,不说它看不见
     const words = provider ? await readImageWithComponent(file, config) : null;

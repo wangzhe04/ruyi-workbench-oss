@@ -59,6 +59,14 @@ test('a transcript leads to the sound it belongs to', async () => {
   assert.equal((await link.artifactBytes({ ref: kept.artifacts[0].ref, sha256: source.sha256 }, ctx, config, false)).type, 'audio/wav');
   assert.equal(await link.artifactBytes({ ref: kept.artifacts[0].ref, sha256: made.sha256 }, ctx, config, false), null, 'nobody gets other bytes than the digest names');
   assert.equal((await link.inspect({ action: 'list', profile: 'asr' }, ctx, config)).items[0].main.kind, 'text');
+  const webm = Buffer.from('WebM recording'), sound = { ...source, bytes: webm.length, sha256: hash(webm) };
+  const recording = put(path.join(ctx.workingDir, 'interview.webm'), webm);
+  const wire = app.asrHyperlinkReceipt({ schema, profile: 'asr', sources: [sound], artifacts: [made], timeline: receipt.timeline }, webm, text);
+  const ref = (await link.capture(wire, ctx, config, recording)).artifacts[0].ref;
+  const preview = await link.artifactBytes({ ref, sha256: sound.sha256 }, ctx, config, false);
+  assert.equal(preview.type, 'audio/webm');
+  assert.equal((await link.inspect({ action: 'file', ref }, ctx, config)).mime, preview.type);
+  assert.equal(app.HyperLinkFiles.mimeOf('movie.webm'), 'video/webm');
   fs.rmSync(stub);
 });
 
