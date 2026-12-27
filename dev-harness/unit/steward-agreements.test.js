@@ -111,12 +111,13 @@ test('[5] only the person ends what he wanted: by a press, or a hold by a messag
   const id = await unfinished('旧照片归档'), table = await says('以后表格都加合计行'), first = await says('旧照片归档先别动'), hold = await add(first, { kind: 'hold', sessionId: id, quote: '旧照片归档先别动' }), wish = await add(table, { kind: 'wish', quote: '以后表格都加合计行' });
   assert.equal((await end(first, { id: hold.id })).error, 'propose_required', 'the sentence that made it does not end it'); assert.equal((await end(await inboxTurn(), { id: hold.id })).error, 'needs_person', 'nobody there to press');
   const now = await says('旧照片归档可以动了'); assert.equal((await end(now, { id: wish.id })).error, 'propose_required'); assert.equal((await end(now, { id: hold.id })).ended, true);
-  const again = () => app.stewardRunnerRuntime.queue.map(row => row.sessionId).filter(sid => sid === id); for (let i = 0; i < 500 && !again().length; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.deepEqual(again(), [id], 'the thread that stopped in the meantime is looked at again');
+  const recoveries = () => app.stewardRunnerRuntime.queue.filter(row => row.sessionId === id && row.payload?.recovery).map(row => row.payload.agreementId);
+  for (let i = 0; i < 500 && !recoveries().length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(recoveries(), [hold.id], 'the thread that stopped in the meantime is looked at again');
   assert.equal((await add(now, { kind: 'hold', sessionId: id, quote: '旧照片归档先别动' })).error, 'taken_off');
   assert.equal((await page('POST', '/api/steward/agreements/remove', { id: wish.id })).status, 200); assert.equal((await page('POST', '/api/steward/agreements/remove', { id: wish.id })).status, 200, 'twice is once');
   await app.StewardHooks.agreementsDue();
-  assert.deepEqual(again(), [id], 'another write preserves the pending recovery of an ended hold');
+  assert.deepEqual(recoveries(), [hold.id], 'another write preserves the pending recovery of an ended hold');
   await app.stewardNoteHandled(app.stewardNextBatch());
   assert.ok(stored().find(row => row.id === hold.id).toldAt);
   assert.equal((await page('POST', '/api/steward/agreements/remove', { id: 'agr_nothing' })).status, 404);
