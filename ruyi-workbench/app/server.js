@@ -14645,8 +14645,11 @@ async function dropSessionNotesFrom(id, turnSeq) {
   await writeSessionNotes(id, '').catch(error => logEvent({ kind: 'session_notes_not_dropped', sessionId: id, code: String(error?.code || error) }));
 }
 // strict:马上要清空它的调用方(管家的新对话)用 —— 读不了就抛,不当成没有备注。
-async function readSessionNotes(id, { strict = false } = {}) {
-  try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
+async function readSessionNotes(id, { strict = false, rewindGen } = {}) {
+  try {
+    const notes = await readForUpdate(sessionNotesPath(id)) ?? null;
+    return rewindGen !== undefined && (Number(/^<!-- schema:1 .*rewindGen:(\d+) /m.exec(notes)?.[1]) || 0) !== rewindGen ? null : notes;
+  }
   catch (error) { if (strict) throw error; return null; } // 平常:notes 是旁车副本,缺文件、读不了都不是错误
 }
 
@@ -14987,7 +14990,7 @@ function changeSessionHead(sessionId, change) {
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
     return true;
-  }).catch(() => false);
+  }).catch(() => null);
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
@@ -18332,13 +18335,12 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       const p = input.path ? String(input.path) : (r && r.path ? String(r.path) : '');
       if (!p) continue;
       // Skip failed file ops (e.g. file_edit oldText-not-found) — nothing changed, nothing to revert.
-      if (r && r.ok === false) continue;
+      if (r && (r.ok === false || r.op === 'skip' || r.unchanged === true)) continue;
       let op = 'unknown';
       if (name === 'file_edit') op = 'modify';
       else if (name === 'file_delete') op = 'delete';
       else if (name === 'file_write') {
         // 25.5: 幂等跳过(op:'skip')= 未发生任何改动,不进变更清单(与失败 continue 同款语义)。
-        if (r && r.op === 'skip') continue;
         // file_write now echoes op (create/modify) from the journal-aware toolCall; fall back to 'unknown'.
         op = (r && r.op === 'create') ? 'create' : (r && r.op === 'modify') ? 'modify' : 'unknown';
       }
@@ -18438,7 +18440,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
 //   unclear       files there that changed meanwhile without a sign that this turn did it (shownBySecond): on the list, but only one by one
 function noteOthersInFolder(summary, folder, workingDir) {
   const second = folder?.second;
-  if (!folder || !summary.commands && !folder.wrote && !second?.wrote && !second?.unclear) return summary;
+  if (!folder || !summary.commands && !folder.wrote && !folder.unclear && !second?.wrote && !second?.unclear) return summary;
   if (folder.reason === 'concurrent_workspace') summary.withheld = 'shared_folder';
   if (second) {
     const own = path.basename(workingDir) || workingDir, [here, there] = own === second.name ? [workingDir, second.root] : [own, second.name];
@@ -18453,7 +18455,7 @@ function noteOthersInFolder(summary, folder, workingDir) {
   const shown = file => workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? below(workingDir, file) : second && pathWithinRoot(file, second.root) ? second.name + '/' + below(second.root, file) : path.basename(file));
   const some = rows => ({ files: rows.slice(0, 5).map(shown), ...(rows.length > 5 ? { more: rows.length - 5 } : {}) });
   if (files.length) summary.notOurs = some(files);
-  if (second?.unclear) summary.unclear = some(second.unclear);
+  if (folder.unclear || second?.unclear) summary.unclear = some([...(folder.unclear || []), ...(second?.unclear || [])]);
   return summary;
 }
 
@@ -18855,6 +18857,16 @@ async function refuseHeldSession(id) {
   if (typeof id !== 'string' || safeSessionId(id) === null) return;
   if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
 }
+async function restorePreviousBody(file) {
+  const temp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
+  try {
+    await fsp.copyFile(file + '.prevbody', temp, fs.constants.COPYFILE_EXCL);
+    await fsp.rename(temp, file);
+  } catch (error) {
+    if (error.code !== 'EEXIST') await fsp.unlink(temp).catch(() => {});
+    throw storageFailure('storage.read_failed', file, error);
+  }
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, repaired = 0) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -18950,15 +18962,15 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     // (崩溃于「正文重写、头未提交」之间)→ 恢复快照,与磁盘上的旧头重新配对。
     // 注意区分:头计数==正文行数时 prevbody 是「头已提交、清理未完成」的陈旧快照 → 不恢复,随下方清理删掉。
     const pm = bp.messages + '.prevbody', pp = bp.provider + '.prevbody';
-    const hasPrev = await fsp.stat(pm).then(() => true).catch(() => false)
-      && await fsp.stat(pp).then(() => true).catch(() => false);
+    const exists = file => fsp.stat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw storageFailure('storage.read_failed', file, error); });
+    const hasPrev = await exists(pm) && await exists(pp);
     if (hasPrev && (bodyBad() || countsDiffer())) {
       dropSessionBodyState(id);
-      await fsp.rename(pm, bp.messages).catch(() => {});
-      await fsp.rename(pp, bp.provider).catch(() => {});
+      await restorePreviousBody(bp.messages);
+      await restorePreviousBody(bp.provider);
       msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
       prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
-      if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
+      if (unreadable(msg) || unreadable(prov) || bodyBad() || countsDiffer()) throw storageFailure('storage.read_failed', bp.messages);
     }
     let shortEnd = false;
     if (bodyBad() && !backupRecord) {
@@ -19514,8 +19526,8 @@ async function saveSession(session, opts) {
         await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));
       } catch (werr) {
         // 进程内写失败(非崩溃)→ 立即回滚快照,磁盘回到重写前的一致态;bodiesOk=false 由外层标。
-        await fsp.rename(bp.messages + '.prevbody', bp.messages).catch(() => {});
-        await fsp.rename(bp.provider + '.prevbody', bp.provider).catch(() => {});
+        await restorePreviousBody(bp.messages).catch(() => {});
+        await restorePreviousBody(bp.provider).catch(() => {});
         throw werr;
       }
       msgRecord = sessionBodyRecord(msgSer, { canonical: true });
@@ -19681,10 +19693,10 @@ function stampTurnMemoryCheck(session) {
 // 每次重试都是整份重写(saveSession 失败后 bodiesOk=false),前一次写了一半的不会留下两份。
 const SESSION_HELD = { patienceMs: 12000 };
 async function whileSessionHeld(work) {
-  for (let until = Date.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
+  for (let until = performance.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
     try { return await work(); }
     catch (error) {
-      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || Date.now() >= until) throw error;
+      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || performance.now() >= until) throw error;
       await new Promise(resolve => setTimeout(resolve, wait));
     }
   }
@@ -20010,7 +20022,7 @@ function journalJsonStore(sessionId, kind, operation = null, metadata = {}, dire
     keys: operation ? operation.keys : WorkDataStore.requireKeys(),
     chunked: true, maxPlaintextBytes: JOURNAL_ARTIFACT_ENGINEERING_BYTES,
     enabled: operation ? () => operation.enabled : () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: kind === 'index' ? 0 : 3 }),
+    writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: 3 }),
     validateSealedText: plainText => {
     metadata.sealed = true;
     const value = safeJsonParse(plainText, null);
@@ -20247,7 +20259,7 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
     await journalAssertWritable(sessionId, ['index'], operation);
     let nextSeq = journalNextEntrySeq(index, turnSeq); // per-turn autoincrement (hunt2 #6: max+1)
     const results = [];
-    for (const { tool, filePath, op, beforeContent, afterImage, confirmed, unclear } of list) {
+    for (const { tool, filePath, op, beforeContent, afterImage, confirmed, unclear, beforeNative } of list) {
       const entrySeq = nextSeq++;
       let bytes = 0, skipped = false;
       // A new file has no former content. A marker says that even its present version could not be fixed (oversized): not revertible.
@@ -20276,7 +20288,12 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
         const target = await journalTargetOf(row.path, expected).catch(() => null);
         if (target) Object.assign(row, {afterImage:expected}, target);
       }
-      index.push(row);
+      if (beforeNative) {
+        row.beforeNative = true;
+        const at = index.findIndex(e => e.mutationId === beforeNative);
+        if (at < 0) throw journalArtifactFailure('snapshot_changed');
+        index.splice(at, 0, row);
+      } else index.push(row);
       const result = skipped ? {ok:true,skipped:true,entrySeq} : {ok:true,entrySeq};
       const target = confirmed || skipped ? null : await journalWriteTargetWitness(row.path).catch(()=>null);
       Object.defineProperty(result,'receipt',{value:{sessionId,turnSeq:row.turnSeq,entrySeq,tool:row.tool,
@@ -20574,8 +20591,11 @@ const cliCommandText = input => { const said = cliCallArgs(input); return [said.
 function cliWorksInSecond(session, config, { name, input } = {}, by = '') {
   const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
   const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
+  const primary = session.cwd && (stored || text) ? { file: stored ? path.resolve(session.cwd, stored) : session.cwd, from: Date.now() - 1000, to: 0 } : null;
+  if (primary) for (const row of turnRows(session.id)) row.known.push(primary);
   const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), from: 0, to: 0 } : { from: Date.now() - 1000, to: 0, text, by });
   return ({ isError, content } = {}) => {
+    if (primary && !isError) primary.to = Date.now();
     if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over();
     for (const row of secondRows(session.id)) for (const work of row.known) if (!work.to && work.text && work.by === by) work.from = Date.now();
   };
@@ -20883,7 +20903,8 @@ async function workspaceTheirs(sessionId, root) {
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root) {
   try {
     const session = { id: sessionId, cwd }, given = toWrite => SecondFolderHooks.root?.(session, lastGoodConfig, toWrite) || '';
-    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)));
+    const owners = turnRows(sessionId), showsOwn = owners.length ? await shownBySecond(owners, owners[0].root, sessionId) : () => false;
+    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)), showsOwn);
     const now = baseline?.second && given(true), other = now && workspaceBaselinePathKey(now) !== workspaceBaselinePathKey(baseline.second.root) ? { given: { root: now, name: secondFolderName(session, now) } } : {};
     const second = await turnSecondFolder(baseline, session);
     if (!second) return { ...own, ...other };
@@ -20962,10 +20983,12 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       return { recorded: 0, skipped: false, truncated: true, truncatedReason: baseline.truncatedReason, ...wrote };
     }
     const theirs = await workspaceTheirs(sessionId, baseline.root);
-    const existing = (await journalReadIndex(sessionId))
-      .filter(e => e && Number(e.turnSeq) === Number(turnSeq) && e.path)
-      .map(e => workspaceBaselinePathKey(e.path));
-    const existingPaths = new Set(existing);
+    const first = new Map(), changes = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq))?.changes;
+    for (const row of await journalReadIndex(sessionId)) if (row?.path && Number(row.turnSeq) === Number(turnSeq)) {
+      const key = workspaceBaselinePathKey(row.path);
+      if (!first.has(key)) first.set(key, row);
+    }
+    const existingPaths = new Set(first.keys());
     const candidates = new Map();
     let reconcileTruncated = !!(baseline.truncated || baseline.partial);
     let truncatedReason = baseline.truncatedReason || baseline.partial || '';
@@ -21005,26 +21028,36 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       batch.forEach((row, i) => { if (results[i] && results[i].ok) { recorded += 1; existingPaths.add(row.key); } });
     };
     for (const [key, filePath] of candidates) {
-      if (existingPaths.has(key) || !workspaceBaselineIsCodePath(filePath)) continue;
-      const after = baseline.kind === 'tree' && baseline.afterTree?.files.has(key)
+      const native = first.get(key), command = changes?.get(key);
+      if (!workspaceBaselineIsCodePath(filePath) || existingPaths.has(key) && (!native?.mutationId || native.skipped || /^turn_/.test(native.tool))) continue;
+      let after = baseline.kind === 'tree' && baseline.afterTree?.files.has(key)
         ? baseline.afterTree.files.get(key).snapshot
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
+      if (native) {
+        if (native.op === 'create') after = { exists: false };
+        else {
+          const content = await journalReadBefore(sessionId, turnSeq, native.entrySeq).catch(() => null);
+          if (!content) continue;
+          after = { exists: true, content, size: content.length };
+        }
+      }
       if (inSecond && !after.exists && !gone.has(key)) { gone.add(key); candidates.delete(key); candidates.set(key, filePath); continue; }   // looked at once more, at the end
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
       if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
       const place = workspaceBaselinePathKey(await realpathForContainment(filePath).catch(() => filePath));
-      if (existingPaths.has(place) || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
+      if (existingPaths.has(place) && !native || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
       if (theirs(filePath)) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
       found += 1;
-      const shown = await shows(place, after, before);
+      const shown = !inSecond && command && !command.unsureAt && (!native || command.observedAt <= Date.parse(native.ts))
+        || !native && await shows(place, after, before);
       if (inSecond && op === 'create' && shown) moved.add(digest(after.content));
       if (!shown && !(op === 'delete' && moved.has(digest(beforeContent)))) unclear.push(filePath);
-      pending.push({ key, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
+      pending.push({ key, beforeNative: native?.mutationId, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
         confirmed:true, afterImage: Buffer.isBuffer(after.content) ? journalBytesImage(after.content) : undefined });
       pendingBytes += Buffer.isBuffer(beforeContent) ? beforeContent.length : 0;
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
@@ -21141,6 +21174,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
     const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
     if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
+    change.observedAt = Date.now();
     ledger.changes.set(key, change);
     found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
   }
@@ -21162,7 +21196,12 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []), { before });
+    const work = { file: root, from: Date.now(), to: 0 };
+    if (!background) for (const row of turnRows(sessionId)) row.known.push(work);
+    return Object.assign(() => {
+      work.to = Date.now();
+      return collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []);
+    }, { before });
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
@@ -21214,7 +21253,7 @@ async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entry
     journalPreflightIndex(index, operation);
     const seqSet = Array.isArray(entrySeqs) ? new Set(entrySeqs.map(Number)) : null;
     const pathSet = new Set((paths || []).map(p => String(p)));
-    const kept = [];
+    const kept = [], archives = [];
     let dropped = 0;
     for (const e of index) {
       const hit = e && Number(e.turnSeq) === Number(turnSeq)
@@ -21222,17 +21261,16 @@ async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entry
         && (!seqSet || seqSet.has(Number(e.entrySeq)));
       if (hit) {
         dropped += 1;
-        if (!e.skipped && e.op !== 'create') {
-          const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
-          const st = await fsp.stat(gzp).catch(() => null);
-          await fsp.unlink(gzp).catch(() => {});
-          if (st) journalBytesAdjust(-st.size);
-        }
+        if (!e.skipped && e.op !== 'create') archives.push(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`));
         continue;
       }
       kept.push(e);
     }
     if (dropped) await journalWriteIndex(sessionId, kept, operation);
+    for (const file of archives) {
+      const st = await fsp.stat(file).catch(() => null);
+      if (st && await fsp.unlink(file).then(() => true, () => false)) journalBytesAdjust(-st.size);
+    }
     return { ok: true, dropped };
   } catch {
     return { ok: false, reason: 'journal_drop_error' };
@@ -21368,9 +21406,9 @@ async function journalGcContents(sessionId, knownIndex, operation) {
           await journalPruneSealedIndex(sessionId, index, keep, operation);
         }
         else {
-          const kept = [];
+          await journalWriteIndex(sessionId, index.filter(e => keep.has(Number(e.turnSeq))), operation);
           for (const e of index) {
-            if (keep.has(Number(e.turnSeq))) { kept.push(e); continue; }
+            if (keep.has(Number(e.turnSeq))) continue;
             if (!e.skipped && e.op !== 'create') {
               const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
               const st = await fsp.stat(gzp).catch(() => null);
@@ -21378,7 +21416,6 @@ async function journalGcContents(sessionId, knownIndex, operation) {
               if (st) freedBytes += st.size;
             }
           }
-          await journalWriteIndex(sessionId, kept, operation);
         }
       }
     }
@@ -21713,23 +21750,32 @@ async function journalKeepUndone(sessionId, row) {
     return copy;
   }
 }
-async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null) {
+async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null, wholePath = false) {
   return withJournalWriteLock(sessionId, () => withJournalArtifactOperation(scope =>
-    journalRollbackContents(sessionId, turnSeq, entrySeq, scope, preparedBefore, null, reviewedCurrent), operation));
+    journalRollbackContents(sessionId, turnSeq, entrySeq, scope, preparedBefore, null, reviewedCurrent, undefined, wholePath), operation));
 }
-async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set()) {
+async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set(), wholePath = false) {
   const dir = journalDir(sessionId);
   const index = await journalReadIndex(sessionId, operation);
   const tSeq = Number(turnSeq), wholeTurn = entrySeq === undefined || entrySeq === null || entrySeq === '';
   let targets = index.filter(e => e && Number(e.turnSeq) === tSeq);
   if (!wholeTurn) {
     const eSeq = Number(entrySeq);
-    targets = targets.filter(e => Number(e.entrySeq) === eSeq);
+    const selected = targets.find(e => Number(e.entrySeq) === eSeq);
+    targets = wholePath && selected && !reviewedCurrent
+      ? targets.filter(e => e.path === selected.path && (e.beforeNative || Number(e.entrySeq) <= eSeq)) : targets.filter(e => e === selected);
   }
   if (!targets.length) return { ok: false, error: 'no entries' };
   // Reverse order so multiple mutations to the same file unwind to the earliest recorded `before`.
-  targets = targets.slice().sort((a, b) => b.entrySeq - a.entrySeq);
+  targets = targets.slice().sort((a, b) => Number(!!a.beforeNative) - Number(!!b.beforeNative) || b.entrySeq - a.entrySeq);
   const beforeImages = preparedBefore || await journalPreflightMutation(sessionId, index, targets, operation);
+  // A crash leaves no replayable after-image. A fresh comparison is required for an ambiguous file.
+  const pending = new Set(targets), commitFailed = error => {
+    if (sessionHeadIsWorkDataError(error)) throw error;
+    return { ok: false, error: 'journal_write_error', reverted: [], failed: targets.map(e => ({ path: e.path, reason: 'journal_write_error' })) };
+  };
+  try { await journalWriteIndex(sessionId, index.map(e => pending.has(e) ? { ...e, undoPending: true, afterImage: undefined } : e), operation); }
+  catch (error) { return commitFailed(error); }
   // 安全审计 #8:index.json 是盘上的数据,不是可信输入 —— 条目里的 path 会被原样写回(或删掉)。修前不验:谁能改
   // index.json(检查点目录曾是文件工具可写的数据根子树)就能借「回滚」把任意内容落到任意位置。现在每条都按【写】
   // 重过一遍与文件工具同一个闸(三层硬地板 + 受保护数据 + 包含判定;包含判定用读根集合,见 guardFileToolPath
@@ -21779,7 +21825,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: checkpoint path is not absolute' });
         continue;
       }
-      if (wholeTurn && e.unclear || takenAlong(e)) {   // nothing is done here, so there is nothing to check either
+      if ((wholeTurn || wholePath && e.beforeNative) && e.unclear || takenAlong(e)) {   // nothing is done here, so there is nothing to check either
         blockedPaths.add(workspaceBaselinePathKey(await realpathForContainment(e.path)));
         failed.push({ path: e.path, reason: e.unclear ? 'unclear: 看不出是这一轮改的，也可能是用户改的，所以没有动。' : moveKept });   // shownBySecond
         continue;
@@ -21809,6 +21855,10 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       const reviewed = targets.length === 1 && entrySeq != null && snapshot &&
         snapshot.path === e.path && snapshot.op === e.op && snapshot.ts === e.ts &&
         snapshot.beforeSha256 === (e.op === 'create' ? null : beforeImages.get(key));
+      if (e.undoPending && !reviewed && releaseMutation) {
+        const original = e.op === 'create' ? { state: 'missing' } : { state: 'file', sha256: beforeImages.get(key) };
+        if (journalImagesMatch(await journalCurrentFileImage(e.path), original)) { revertedKeys.add(key); continue; }
+      }
       const expected = reviewed ? reviewedCurrent : e.afterImage;
       const targetIdentity = reviewed ? snapshot.physicalTarget : e.physicalTarget;
       const anchor = (reviewed ? snapshot.physicalAnchor : e.physicalAnchor) || '';
@@ -21841,7 +21891,6 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       if (sameSpot && e.op === 'create' && targets.includes(half) && !done.has(half) && contents.get(`${half.turnSeq}-${half.entrySeq}`) === e.afterImage?.sha256) {
         await ensureCurrent();   // only the spelling changed: change it back, the content never leaves its place
         await fsp.rename(e.path, half.path);
-        await fsp.unlink(path.join(dir, `${half.turnSeq}-${half.entrySeq}.gz`)).catch(() => {});
         done.add(half);
         for (const row of [e, half]) {
           reverted.push({ path: row.path, op: row.op, turnSeq: Number(row.turnSeq), entrySeq: Number(row.entrySeq), tool: typeof row.tool === 'string' ? row.tool : '', ts: typeof row.ts === 'string' ? row.ts : '' });
@@ -21871,7 +21920,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         // must be lossless — a crash (power loss / kill) mid-writeFile would TRUNCATE the user's file,
         // which is exactly the harm checkpoints exist to prevent. rename is atomic within a volume, so a
         // crash leaves either the pre-rollback file or the fully-restored one, never a torn write.
-        const tmpRestore = e.path + '.rollback-' + crypto.randomBytes(10).toString('hex');
+        const tmpRestore = path.join(path.dirname(e.path), '.rollback-' + crypto.randomBytes(10).toString('hex'));
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
@@ -21882,7 +21931,6 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
           throw error;
         } finally { await fsp.unlink(tmpRestore).catch(error=>{if(error.code!=='ENOENT') throw error;}); }
         if (anchor) for (const at of made) remade.add(await folderKey(at));
-        await fsp.unlink(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`)).catch(() => {});
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
       reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
@@ -21902,7 +21950,11 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     if (!remade.has(await folderKey(e.physicalAnchor || path.dirname(e.path)))) continue;
     e.physicalTarget = await journalPhysicalTarget(e.path, e.physicalAnchor || '').catch(() => e.physicalTarget);
   }
-  await journalWriteIndex(sessionId, remaining, operation).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; });
+  try { await journalWriteIndex(sessionId, remaining, operation); }
+  catch (error) { return commitFailed(error); }
+  for (const row of targets) if (row.op !== 'create' && isUndone(row)) await fsp.unlink(path.join(dir, `${row.turnSeq}-${row.entrySeq}.gz`)).catch(() => {});
+  const left = new Set(remaining.filter(row => Number(row.turnSeq) === tSeq).map(row => row.path));
+  for (const row of reverted) if (left.has(row.path)) row.partial = true;
   return { ok: reverted.length > 0, reverted, failed };
 }
 
@@ -22165,7 +22217,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
       if (m && m.role === 'assistant' && m.turnSummary && Number(m.turnSummary.turnSeq) === target) {
-        for (let j = i - 1; j >= 0; j--) { if (messages[j] && messages[j].role === 'user') { cutIndex = j; break; } }
+        for (let j = i - 1; j >= 0; j--) { if (messages[j]?.role === 'user') { if (!Number(messages[j].turnSeq)) cutIndex = j; break; } }
         break;
       }
     }
@@ -22174,7 +22226,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     // Fallback B: ordinal — the `target`-th user message (1-based). Only reached for legacy sessions.
     let n = 0;
     for (let i = 0; i < messages.length; i++) {
-      if (messages[i] && messages[i].role === 'user') { n++; if (n === target) { cutIndex = i; break; } }
+      if (messages[i]?.role !== 'user' || ++n !== target) continue;
+      const next = messages.findIndex((m, k) => k > i && m?.role === 'user');
+      if (!messages.slice(i, next < 0 ? messages.length : next).some(m => Number(m?.turnSeq || m?.turnSummary?.turnSeq))) cutIndex = i;
+      break;
     }
   }
   if (cutIndex === -1) return { ok: false, error: 'target turn not found in this session' };
@@ -22190,11 +22245,11 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   for (let i = cutIndex; i < messages.length; i++) {
     const m = messages[i];
     if (!m) continue;
-    if (m.role === 'user' && Number.isFinite(Number(m.turnSeq))) discarded.add(Number(m.turnSeq));
-    if (m.role === 'assistant' && m.turnSummary && Number.isFinite(Number(m.turnSummary.turnSeq))) discarded.add(Number(m.turnSummary.turnSeq));
+    const seq = Number(m.turnSummary?.turnSeq || m.turnSeq);
+    if ((m.role === 'user' || m.role === 'assistant') && Number.isSafeInteger(seq) && seq > 0) discarded.add(seq);
   }
   const curSeq = Number(session.turnSeq) || target;
-  for (let s = target; s <= curSeq; s++) discarded.add(s);
+  if (!discarded.size) for (let s = target; s <= curSeq; s++) discarded.add(s);
 
   // Optional file rollback of the discarded turns, newest→oldest (so multiple writes to a file unwind to
   // the earliest recorded `before` across turns). Aggregate into filesReverted / filesFailed.
@@ -83315,7 +83370,7 @@ function extractSessionNotes(summary) {
 }
 function renderSessionNotesMarkdown(notes, meta) {
   const m = meta && typeof meta === 'object' ? meta : {};
-  const head = `<!-- schema:1 session:${String(m.sessionId || '')} updatedAt:${String(m.updatedAt || '')} turnSeq:${Number.isFinite(m.turnSeq) ? m.turnSeq : 0} -->`;
+  const head = `<!-- schema:1 session:${String(m.sessionId || '')} updatedAt:${String(m.updatedAt || '')} rewindGen:${Number(m.rewindGen) || 0} turnSeq:${Number.isFinite(m.turnSeq) ? m.turnSeq : 0} -->`;
   const parts = ['# Session Notes', '', head, ''];
   const bodies = [notes && notes.decisions, notes && notes.open, notes && notes.files];
   for (let i = 0; i < SESSION_NOTES_TITLES.length; i++) {
@@ -83378,12 +83433,12 @@ function maybeWriteSessionNotes(session, summary, config) {
     // 若照写,下一回合会把已撤回的内容当笔记再注入回来。陈旧就不写,记一条。
     if (sessionObjectIsStale(session)) { logEvent({ kind: 'session_notes_stale_skipped', sessionId: session.id }); return; }
     const nextNotes = extractSessionNotes(summary);
-    const meta = { sessionId: session.id, updatedAt: new Date().toISOString(), turnSeq: session.turnSeq };
+    const meta = { sessionId: session.id, updatedAt: new Date().toISOString(), turnSeq: session.turnSeq, rewindGen: Number(session.rewindGen) || 0 };
     // Merge and write share one completion promise; errors remain non-fatal.
     // 已知限制:read→merge→write 不在 per-session 写链内,依赖「同会话 L2 串行」这一既有事实。
     if (sessionNotesMergeEnabled(config)) {
       return Promise.resolve()
-        .then(() => readSessionNotes(session.id))
+        .then(() => readSessionNotes(session.id, meta))
         .then(prev => writeSessionNotes(session.id, renderSessionNotesMarkdown(mergeSessionNotes(prev, nextNotes), meta)))
         .catch(() => {});
     }
@@ -93868,7 +93923,7 @@ const FileTextIo = (() => {
   // 嗅探:BOM 优先;其次严格 UTF-8;失败且 GB18030 可用且合法 -> gb18030;都不是 -> utf8 宽松(带 warning)。
   // complete=false 表示 buf 只是文件前缀(尾部可能切在多字节序列中间,不算非法)。
   function sniffEncoding(buf, complete) {
-    if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return { encoding: 'utf8', bomLength: 3, bom: true, detected: false };
+    if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return { encoding: 'utf8', bomLength: 3, bom: true, detected: false, lossy: !validIn('utf8', buf, complete) };
     if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return { encoding: 'utf16le', bomLength: 2, bom: true, detected: true };
     if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) return { encoding: 'utf16be', bomLength: 2, bom: true, detected: true };
     const hasNul = buf.subarray(0, NUL_SNIFF_BYTES).indexOf(0) >= 0;
@@ -94204,25 +94259,30 @@ const FileTextIo = (() => {
   async function writeFileAtomic(target, data, opts = {}) {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
-    try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (String(error?.code || '').startsWith('privacy.')) throw error; st = null; }
+    try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data));
-    const inPlace = async () => { await io(target, true, () => fill(target)); };
+    const inPlace = async () => io(target, true, async () => { await opts.check?.(); return fill(target); });
     // 符号链接 / 多硬链接:直接原地写(writeFile 自己会在无权时报 EACCES)。必须在 access 之前 —— 悬空链接的 access 会
     // 跟随链接报 ENOENT(假的 not_found),而原地写正好会经链接把目标创建出来(与改前 writeFile 行为一致)。
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
     // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
-    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links';
+    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
+    if (opts.exclusive && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
     if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
       const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
       const old = await seen();
-      try { await inPlace(); } catch (e) { if (await seen() !== old) e.targetTouched = true; throw e; }
+      try { await inPlace(); } catch (e) {
+        if (await seen() !== old) e.targetTouched = true;
+        else if (opts.check && e.code !== 'workspace_file_changed') await opts.check().catch(() => { e.targetTouched = true; });
+        throw e;
+      }
       return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' };
     }
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
     // 只许整份换时没有原地写兜底,临时名要短:文件名本来就很长的,加长之后会建不出来。
-    const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp');
+    const tmp = nodePath.join(dir, '.ruyi.' + process.pid + '.' + nodeCrypto.randomBytes(8).toString('hex') + '.tmp');
     const cleanTemp = async () => { try { if (typeof opts.cleanup === 'function') await opts.cleanup(tmp, () => nodeFsp.unlink(tmp)); else await nodeFsp.unlink(tmp); } catch { /* owned temporary cleanup is best effort */ } };
     try { await io({ path: tmp, temporaryFor: target }, true, () => fill(tmp)); }
     catch (e) {
@@ -94242,11 +94302,19 @@ const FileTextIo = (() => {
     let lastErr = null;
     for (let attempt = 0; ; attempt += 1) {
       // opts.check:换上去的前一刻再看一眼(目标被别人改过就抛错),重试等的那一会儿也算在内。
-      try { await opts.check?.(); await io([{ path: tmp, temporaryFor: target }, target], true, () => nodeFsp.rename(tmp, target)); return { atomic: true }; }
+      try {
+        await io([{ path: tmp, temporaryFor: target }, target], true, async () => {
+          await opts.check?.();
+          if (opts.exclusive) await opts.exclusive(tmp, target);
+          else await nodeFsp.rename(tmp, target);
+        });
+        if (opts.exclusive) await cleanTemp();
+        return { atomic: true };
+      }
       catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
         lastErr = e;
-        const transient = e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || e.code === 'EEXIST');
+        const transient = e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || !opts.exclusive && e.code === 'EEXIST');
         if (transient && attempt < retries) { await new Promise(r => setTimeout(r, 15 + attempt * 20)); continue; }
         break;
       }
@@ -96529,10 +96597,15 @@ async function withNativeFileChange(ctx, name, paths, work) {
       for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
       if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
         error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
-      const told = storesInFolder(sessionId, mutations), result = await work();   // other conversations in this folder do not take it for their work (02)
+      let intended;
+      const told = storesInFolder(sessionId, mutations), result = await work(image => { intended = image; });
       told(!(result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip'));
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
-      if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
+      if (result?.ok === true && !result.unchanged) for (const file of physical) if (intended || known.get(file) || name === 'file_write') {
+        const stamp = await nativeReadStamp(file);
+        const matches = !intended || journalImagesMatch(await journalCurrentFileImage(file).catch(() => null), intended);
+        if (!matches || known.get(file) || name === 'file_write') rememberNativeRead(reader, file, matches ? stamp : 'refused', true);
+      }
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
         // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
         result.workspaceConflict = true;
@@ -97914,6 +97987,14 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
 }
 // 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
+function fileTextPutOptions(file, original) {
+  return { ...FILE_PUT_WHOLE, io: privacyLocalIo, cleanup: privacyLocalCleanup,
+    exclusive: original?.state === 'missing' ? publishStagedFileExclusive : null,
+    check: async () => {
+      if (!journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), original))
+        throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
+    } };
+}
 // 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
 async function fileToolPutFailed(jctx, tool, p, jr, e) {
   if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
@@ -98116,6 +98197,7 @@ async function fileToolBatch(operation, args, ctx) {
   const files = [], directories = [], roots = [], done = [], notUndoable = [];
   let changedDirectories = 0, entries = 0, checkpointWarn = '';
   const fail = (code, error) => { throw Object.assign(new Error(error), { code }); };
+  const checkStop = () => { if (ctx.stopped?.()) fail('stopped', 'stopped'); };
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
@@ -98193,6 +98275,7 @@ async function fileToolBatch(operation, args, ctx) {
       if (refused) return { ...refused, error: refused.error + '整批都没有动。', partial: false };
     }
     for (const dir of directories) if (dir.to) {
+      checkStop();
       await check(dir.to, true);
       if (!(await privacyLocalIo(dir.to, false, () => fsp.lstat(dir.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))) { await privacyLocalIo(dir.to, true, () => fsp.mkdir(dir.to, { recursive: true }), 'mkdir'); changedDirectories++; }
     }
@@ -98204,6 +98287,7 @@ async function fileToolBatch(operation, args, ctx) {
       try {
         if (chunk.length > 1) await checkpoints.prepare(await prepareRows(chunk));
         for (const file of chunk) {
+          checkStop();
           // Recheck type immediately before the guarded primitive; reject links introduced since preflight.
           if ((await privacyLocalIo(file.from, false, () => fsp.lstat(file.from))).isSymbolicLink() || (file.to && (await privacyLocalIo(file.to, false, () => fsp.lstat(file.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
           const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: args.overwrite }, ctx, checkpoints);
@@ -98216,6 +98300,7 @@ async function fileToolBatch(operation, args, ctx) {
     }
     if (operation !== 'file_copy' && directories.length) await journalRemoveFolders(journal.sessionId, directories.map(dir => dir.from), async () => {
       for (const dir of directories.slice().reverse()) {
+        checkStop();
         await check(dir.from, true);
         if ((await privacyLocalIo(dir.from, false, () => fsp.lstat(dir.from))).isSymbolicLink()) fail('symlink_refused', 'A source directory changed into a symlink.');
         await privacyLocalIo(dir.from, true, () => fsp.rmdir(dir.from)); changedDirectories++;
@@ -98296,6 +98381,7 @@ const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', '
 async function publishStagedFileExclusive(staged, dest, data) {
   try { await fsp.link(staged, dest); return 'link'; }
   catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  if (data === undefined) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
   const handle = await fsp.open(dest, 'wx', 0o600);
   try {
     try { await handle.writeFile(data); } finally { await handle.close(); }
@@ -98753,21 +98839,21 @@ const FILE_TOOL_HANDLERS = {
       }
       const plainText = !legacyEncoding && !binaryFormatHead(String(args.content).slice(0, 12));
       if (plainText && BINARY_FORMAT_EXT.test(p)) return binaryFormatRefusal(p);
-      return withNativeFileChange(ctx, 'file_write', [p], async () => {
+      return withNativeFileChange(ctx, 'file_write', [p], async intended => {
         // v0.8-S4a: checkpoint BEFORE writing. op = create when the file doesn't yet exist (no before to
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
-        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
         // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
         const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
         if (refused) return refused;
         const exists = !!st;
-        let before = null, head = null;
+        let before = null, head = null, largeImage;
         if (exists) {
           try {
             if (st.size <= JOURNAL_MAX_BEFORE_BYTES) { before = await privacyLocalIo(p, false, () => fsp.readFile(p)); head = before; }
-            else { before = { skippedBytes: st.size }; head = await FileTextIo.readHead(p, 65536, privacyLocalIo); }
+            else { before = { skippedBytes: st.size }; largeImage = await journalCurrentFileImage(await realpathForContainment(p)); head = await FileTextIo.readHead(p, 65536, privacyLocalIo); }
           } catch (e) {
             if (e && e.code === 'ENOENT') { before = null; head = null; }
             else { const f = fileToolFsFailure(e, p); if (f) return f; throw e; }
@@ -98847,16 +98933,16 @@ const FILE_TOOL_HANDLERS = {
           }
         }
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null, journalBytesImage(payload));
+        const original = !existed ? { state: 'missing' } : Buffer.isBuffer(before) ? journalBytesImage(before) : largeImage;
+        const image = journalBytesImage(payload); intended?.(image);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null, image);
         // F11:原子写(同目录临时文件 + rename,瞬时锁退避重试);写失败撤掉刚记的检查点,并把 EBUSY/ENOSPC 等变成带 hint 的信封。
         try {
           if (args.createDirs !== false) await privacyLocalIo(path.dirname(p), true, () => fsp.mkdir(path.dirname(p), { recursive: true }), 'mkdir');
-          await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup });
+          await FileTextIo.writeFileAtomic(p, payload, fileTextPutOptions(p, original));
         } catch (e) {
-          const dropped = await fileToolDropPhantom(jctx, 'file_write', p, jr);
-          const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
-          if (f) return f;
-          throw e;
+          const undo = await fileToolPutFailed(jctx, 'file_write', p, jr, e);
+          return fileToolFsFailure(e, p, undo) || { ok: false, code: e.code, error: e.message, path: p, ...undo };
         }
         // b2-P1: 检查点失败/超限时警告式披露(写操作可重放,不中止,但模型应向用户说明不可一键撤销)。
         const afterWarning = await confirmFileCheckpoints([jr]);
@@ -98876,7 +98962,7 @@ const FILE_TOOL_HANDLERS = {
       // hunt2 #9:newText 缺省曾按 '' 处理 = 模型漏传参数就静默删掉 oldText。删除文本请显式传空串。
       if (args.newText == null) return { ok: false, error: 'newText is required', path: p, hint: '要删除 oldText 请显式传 newText:""' };
       const newText = String(args.newText);
-      return withNativeFileChange(ctx, 'file_edit', [p], async () => {
+      return withNativeFileChange(ctx, 'file_edit', [p], async intended => {
         // v0.8-S7 error guidance: distinguish "file doesn't exist" (structured hint) from other read errors.
         // 走查 W1·F8:先 stat 再读 —— 修前整份 readFile 完才判 >50MB(先吃了内存;>2GiB 时 readFile 直接抛裸 ERR_FS_FILE_TOO_LARGE)。
         let stBefore = null;
@@ -98984,14 +99070,12 @@ const FILE_TOOL_HANDLERS = {
         // content already read above; only reached once we know the edit will apply (not the not-found path).
         // hunt2 #2:检查点存读到的原字节(Buffer),不存解码后的串 —— 撤销必须逐字节还原。
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, journalBytesImage(payload));
-        try { await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup }); }
+        const image = journalBytesImage(payload); intended?.(image);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, image);
+        try { await FileTextIo.writeFileAtomic(p, payload, fileTextPutOptions(p, journalBytesImage(rawBytes))); }
         catch (e) {
-          // F11:写失败 -> 撤掉刚记的检查点(否则留一条描述「没发生的改动」的条目),并把锁/磁盘满等变成带 hint 的信封。
-          const dropped = await fileToolDropPhantom(jctx, 'file_edit', p, jr);
-          const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
-          if (f) return f;
-          throw e;
+          const undo = await fileToolPutFailed(jctx, 'file_edit', p, jr, e);
+          return fileToolFsFailure(e, p, undo) || { ok: false, code: e.code, error: e.message, path: p, ...undo };
         }
         const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
@@ -99073,7 +99157,7 @@ const FILE_TOOL_HANDLERS = {
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
-        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -99115,11 +99199,15 @@ const FILE_TOOL_HANDLERS = {
           if (jrTo && Number.isFinite(jrTo.entrySeq)) recordedSeqs.push(jrTo.entrySeq);
           checkpointWarn = journalCheckpointWarn(jrTo);
         }
+        if (toExists && (fromSnapshotMissing || !jrTo?.ok || jrTo.skipped)) {
+          await dropRecorded();
+          return { ok: false, error: checkpointWarn || 'journal_write_error', from, to, checkpointWarn: true };
+        }
         await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
         try {
           if (caseOnly) {
             // 大小写不敏感文件系统上的纯改大小写:经一个临时名中转两步改(直接 rename 在个别驱动 / 同步盘上不会真的改大小写)。
-            const tmp = path.join(path.dirname(from), `.${path.win32.basename(from)}.${process.pid}.${Date.now().toString(36)}.rn`);
+            const tmp = path.join(path.dirname(from), '.ruyi-' + crypto.randomBytes(10).toString('hex') + '.rn');
             await privacyLocalIo([from, { path: tmp, temporaryFor: from }], true, () => fsp.rename(from, tmp));
             try { await privacyLocalIo([{ path: tmp, temporaryFor: from }, to], true, () => fsp.rename(tmp, to)); }
             catch (e2) {
@@ -99127,9 +99215,16 @@ const FILE_TOOL_HANDLERS = {
               catch { return { ok: false, code: e2.code || 'move_interrupted', error: '移动中断，原文件保留在中间路径；检查点已保留。 Move interrupted; the intermediate file and checkpoints were retained.', from, to, intermediatePath: tmp, partial: true, checkpointRetained: true }; }
               throw e2;
             }
+          } else if (!toExists) {
+            await privacyLocalIo([from, to], true, () => publishStagedFileExclusive(from, to));
+            try {
+              const source = await journalCurrentFileImage(from);
+              if (!journalImagesMatch(await journalCurrentFileImage(to), source) || Buffer.isBuffer(fromBefore) && !journalImagesMatch(source, journalBytesImage(fromBefore))) throw Error('workspace_file_changed');
+              await privacyLocalIo(from, true, () => fsp.unlink(from));
+            } catch (error) { return { ok: false, error: error.message, from, to, partial: true, checkpointRetained: !!jrTo }; }
           } else await privacyLocalIo([from, to], true, () => fsp.rename(from, to));
         } catch (e) {
-          if (e && e.code === 'EXDEV') {
+          if (toExists && e && e.code === 'EXDEV') {
             // 跨盘（EXDEV）退化：copy + delete。fs.rename 不能跨卷。
             // hunt2 #5:检查点只在退化也失败时才回滚 —— 修前 drop 在进这个分支之前就跑了,copy+unlink 成功后文件
             // 已经移走、检查点却是 0 条,撤回本轮什么也不做(Windows 上 C:→D: 就是这条路)。
@@ -99169,7 +99264,7 @@ const FILE_TOOL_HANDLERS = {
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
-        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
@@ -99187,7 +99282,7 @@ const FILE_TOOL_HANDLERS = {
             await fsp.copyFile(gf.absPath, file);
             if (await RuyiHyperLink.digestOf(file) !== gf.sha256) throw new Error('来源文件刚刚被改动了');
           };
-          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, exclusive: toExists ? null : publishStagedFileExclusive, cleanup: privacyLocalCleanup,
             io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
           // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。
@@ -103819,7 +103914,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   let scratchpadPrompt = '';
   const refreshNotes = async phase => {
     // Both sidecars must reflect this iteration's completed compaction before the next request.
-    if (sessionNotesInjectEnabled(config)) sessionNotesText = await readSessionNotes(session.id);
+    if (sessionNotesInjectEnabled(config)) sessionNotesText = await readSessionNotes(session.id, { rewindGen: Number(session.rewindGen) || 0 });
     if (!scratchpadOffered) return;
     const entries = await readSessionScratchpad(session.id);
     scratchpadPrompt = buildSessionScratchpadInjectPrompt(entries);
@@ -109547,10 +109642,14 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       : {};
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig,与并发的
     // /api/config 保存互相吞:一次并发就能让刚存的存储策略或刚存的 Provider 其中一份凭空消失)。
-    const saved = (await mutateConfig(async (config) => {
-      config.storagePolicy = { ...(config.storagePolicy || {}), ...src };
-    }, { by: 'you' })).config;
-    return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.storagePolicy) }));
+    const { expectedPolicy = body?.expectedPolicy, ...edits } = src;
+    const saved = await mutateConfig(async (config) => {
+      const current = normalizeStoragePolicy(config.storagePolicy);
+      if (expectedPolicy && Object.keys(edits).some(key => Object.hasOwn(expectedPolicy, key) && expectedPolicy[key] !== current[key])) return { abort: true };
+      config.storagePolicy = { ...(config.storagePolicy || {}), ...edits };
+    }, { by: 'you' });
+    if (!saved.ok) return send(res, apiFailure('storage.policy_changed', {}, 'Settings changed', 409));
+    return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.config.storagePolicy) }));
   }
   if (req.method === 'POST' && pathname === '/api/storage/clean') {
     const body = await readJsonBody(req);
@@ -109589,7 +109688,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       }
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent, body.wholePath === true);
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -109600,7 +109699,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
           filesFailed: Array.isArray(rollback.failed) ? rollback.failed.length : 0,
         },
       });
-      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted).catch(() => {});
+      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted.filter(row => !row.partial)).catch(() => {});
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});
@@ -134171,6 +134270,7 @@ ThreadHooks.seen = async function threadSeen(req, res) {
     if (sessionSaveIsTombstoned(now) || !(Number(now.seenTurnSeq) < seen)) return false;
     now.seenTurnSeq = seen;
   });
+  if (wrote === null) return send(res, apiFailure('session.seen_failed', {}, 'Could not save', 503));
   if (wrote) { markPretenderIndexDirty(id, 'source'); RUYI_EVENTS.emit('thread.state', { sessionId: id }); }   // the line of this thread on other pages
   return send(res, json({ ok: true }));
 };

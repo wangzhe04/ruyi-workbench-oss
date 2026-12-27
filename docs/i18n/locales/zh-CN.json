@@ -1952,6 +1952,8 @@
   "toast.noVisibleThread": "屏幕上没有打开的线程，什么都没做。先点开一条再试。",
   "toast.permPaused": "权限请求已存档暂停,仍在等待你的决定(约 {{p1}} 分钟内有效,超时才回落拒绝)",
   "toast.pickerOpenFail": "无法打开选择器：{{err}}",
+  "changes.revert.reason.notSaved": "没能保存撤销记录，请检查文件。",
+  "storage.policyChanged": "这项设置刚刚改过，请刷新后再试。",
   "toast.policySaveFail": "保存策略失败：{{err}}",
   "toast.policySaved": "保留策略已保存",
   "toast.presetApplied": "已应用预设：{{p1}}{{p2}}，请填入密钥后保存",

@@ -5,7 +5,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const fsp = require('node:fs/promises');   // the same object as in server.js
 const { cleanup, base } = require('../lib/sub-workspace-fixture');
-const api = require('../lib/server-internals').loadServerInternals(['captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex', 'journalDir', 'toolCall', 'DataFolders']);
+const api = require('../lib/server-internals').loadServerInternals(['registerWorkspaceAttribution', 'watchTurnFiles', 'captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex', 'journalDir', 'toolCall', 'DataFolders']);
 test.after(cleanup);
 process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '15000';   // a slow computer is not what is tested here
 
@@ -16,7 +16,13 @@ function thread(files) {
   const write = (name, words) => { fs.mkdirSync(path.dirname(at(name)), { recursive: true }); fs.writeFileSync(at(name), words); };
   fs.mkdirSync(dir); for (const [name, words] of Object.entries(files)) write(name, words);
   return { id, dir, at, write, undone, kept: () => { try { return fs.readdirSync(undone).sort(); } catch { return []; } },
-    async turn(seq, during) { const seen = await api.captureWorkspaceTurnBaseline(dir); await during(); await api.reconcileWorkspaceTurnBaseline(seen, id, seq); },
+    async turn(seq, during) {
+      const leave = api.registerWorkspaceAttribution(id, dir, dir);
+      try {
+        const seen = await api.captureWorkspaceTurnBaseline(dir), end = await api.watchTurnFiles(id, seq, dir);
+        await during(); await end(); await api.reconcileWorkspaceTurnBaseline(seen, id, seq);
+      } finally { leave(); }
+    },
     undo: (seq, entry) => api.journalRollback(id, seq, entry) };
 }
 

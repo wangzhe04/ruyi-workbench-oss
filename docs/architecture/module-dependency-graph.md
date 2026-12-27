@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 6120 | 6152 | 1371 | 66 | 0 | 1 |
+| 197 | 6122 | 6152 | 1371 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -48,7 +48,7 @@
 | 30 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 31 | `02g-command-looks.js` | foundation | 1 | 0 | 0 |
 | 32 | `02h-command-kinds.js` | foundation | 1 | 0 | 0 |
-| 33 | `02-session-store.js` | foundation | 544 | 115 | 24 |
+| 33 | `02-session-store.js` | foundation | 545 | 115 | 24 |
 | 34 | `03a-attachment-text.js` | foundation | 2 | 0 | 0 |
 | 35 | `03-bridge-guard.js` | foundation | 159 | 52 | 10 |
 | 36 | `03a-privacy-gateway.js` | foundation | 1 | 3 | 3 |
@@ -144,7 +144,7 @@
 | 126 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 127 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 128 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 129 | `12-tool-dispatch.js` | tools | 210 | 308 | 35 |
+| 129 | `12-tool-dispatch.js` | tools | 211 | 308 | 35 |
 | 130 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 131 | `12c-turn-prompt.js` | tools | 3 | 60 | 21 |
 | 132 | `12d-turn-send.js` | tools | 3 | 17 | 8 |

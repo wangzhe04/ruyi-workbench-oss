@@ -1741,6 +1741,8 @@ export function createChatRenderPrimitives(deps = {}) {
     const sid = state.currentSession?.id;
     const targetTurnSeq = turnSeqForUserMessage(msg);
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
+    const turnSeq = Number(state.currentSession.turnSeq) || 0, rewindGen = Number(state.currentSession.rewindGen) || 0;
+    const observed = api('/api/sessions/' + encodeURIComponent(sid) + '?view=live').catch(() => null);
     const { turns, fileCount, changed } = rewindImpact(msg), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
@@ -1765,7 +1767,10 @@ export function createChatRenderPrimitives(deps = {}) {
       go.disabled = true; go.textContent = t('chat.rewinding');
       let r;
       try {
-        r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, rollbackFiles: !!(fileBox && fileBox.checked) }) });
+        const snapshot = await observed;
+        if (!snapshot?.executionObservation || snapshot.execution !== null) throw Error(t('toast.rewindStopTurn'));
+        const expectedIdleState = { turnSeq, rewindGen, executionObservation: snapshot.executionObservation };
+        r = await api('/api/session/rewind', { method: 'POST', body: JSON.stringify({ sessionId: sid, targetTurnSeq, guardExecution: true, expectedExecution: null, expectedIdleState, rollbackFiles: !!(fileBox && fileBox.checked) }) });
       } catch (e) {
         // Only the rewind request itself decides success: an error here means nothing was cut.
         go.disabled = false; go.textContent = t('chat.rewind');

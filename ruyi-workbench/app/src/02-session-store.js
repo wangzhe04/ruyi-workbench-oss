@@ -269,8 +269,11 @@ async function dropSessionNotesFrom(id, turnSeq) {
   await writeSessionNotes(id, '').catch(error => logEvent({ kind: 'session_notes_not_dropped', sessionId: id, code: String(error?.code || error) }));
 }
 // strict:马上要清空它的调用方(管家的新对话)用 —— 读不了就抛,不当成没有备注。
-async function readSessionNotes(id, { strict = false } = {}) {
-  try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
+async function readSessionNotes(id, { strict = false, rewindGen } = {}) {
+  try {
+    const notes = await readForUpdate(sessionNotesPath(id)) ?? null;
+    return rewindGen !== undefined && (Number(/^<!-- schema:1 .*rewindGen:(\d+) /m.exec(notes)?.[1]) || 0) !== rewindGen ? null : notes;
+  }
   catch (error) { if (strict) throw error; return null; } // 平常:notes 是旁车副本,缺文件、读不了都不是错误
 }
 
@@ -611,7 +614,7 @@ function changeSessionHead(sessionId, change) {
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
     return true;
-  }).catch(() => false);
+  }).catch(() => null);
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
@@ -3956,13 +3959,12 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
       const p = input.path ? String(input.path) : (r && r.path ? String(r.path) : '');
       if (!p) continue;
       // Skip failed file ops (e.g. file_edit oldText-not-found) — nothing changed, nothing to revert.
-      if (r && r.ok === false) continue;
+      if (r && (r.ok === false || r.op === 'skip' || r.unchanged === true)) continue;
       let op = 'unknown';
       if (name === 'file_edit') op = 'modify';
       else if (name === 'file_delete') op = 'delete';
       else if (name === 'file_write') {
         // 25.5: 幂等跳过(op:'skip')= 未发生任何改动,不进变更清单(与失败 continue 同款语义)。
-        if (r && r.op === 'skip') continue;
         // file_write now echoes op (create/modify) from the journal-aware toolCall; fall back to 'unknown'.
         op = (r && r.op === 'create') ? 'create' : (r && r.op === 'modify') ? 'modify' : 'unknown';
       }
@@ -4062,7 +4064,7 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
 //   unclear       files there that changed meanwhile without a sign that this turn did it (shownBySecond): on the list, but only one by one
 function noteOthersInFolder(summary, folder, workingDir) {
   const second = folder?.second;
-  if (!folder || !summary.commands && !folder.wrote && !second?.wrote && !second?.unclear) return summary;
+  if (!folder || !summary.commands && !folder.wrote && !folder.unclear && !second?.wrote && !second?.unclear) return summary;
   if (folder.reason === 'concurrent_workspace') summary.withheld = 'shared_folder';
   if (second) {
     const own = path.basename(workingDir) || workingDir, [here, there] = own === second.name ? [workingDir, second.root] : [own, second.name];
@@ -4077,7 +4079,7 @@ function noteOthersInFolder(summary, folder, workingDir) {
   const shown = file => workspaceChangeDisplayPath(workingDir && pathWithinRoot(file, workingDir) ? below(workingDir, file) : second && pathWithinRoot(file, second.root) ? second.name + '/' + below(second.root, file) : path.basename(file));
   const some = rows => ({ files: rows.slice(0, 5).map(shown), ...(rows.length > 5 ? { more: rows.length - 5 } : {}) });
   if (files.length) summary.notOurs = some(files);
-  if (second?.unclear) summary.unclear = some(second.unclear);
+  if (folder.unclear || second?.unclear) summary.unclear = some([...(folder.unclear || []), ...(second?.unclear || [])]);
   return summary;
 }
 
@@ -4479,6 +4481,16 @@ async function refuseHeldSession(id) {
   if (typeof id !== 'string' || safeSessionId(id) === null) return;
   if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
 }
+async function restorePreviousBody(file) {
+  const temp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
+  try {
+    await fsp.copyFile(file + '.prevbody', temp, fs.constants.COPYFILE_EXCL);
+    await fsp.rename(temp, file);
+  } catch (error) {
+    if (error.code !== 'EEXIST') await fsp.unlink(temp).catch(() => {});
+    throw storageFailure('storage.read_failed', file, error);
+  }
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, repaired = 0) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -4574,15 +4586,15 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
     // (崩溃于「正文重写、头未提交」之间)→ 恢复快照,与磁盘上的旧头重新配对。
     // 注意区分:头计数==正文行数时 prevbody 是「头已提交、清理未完成」的陈旧快照 → 不恢复,随下方清理删掉。
     const pm = bp.messages + '.prevbody', pp = bp.provider + '.prevbody';
-    const hasPrev = await fsp.stat(pm).then(() => true).catch(() => false)
-      && await fsp.stat(pp).then(() => true).catch(() => false);
+    const exists = file => fsp.stat(file).then(() => true, error => { if (error.code === 'ENOENT') return false; throw storageFailure('storage.read_failed', file, error); });
+    const hasPrev = await exists(pm) && await exists(pp);
     if (hasPrev && (bodyBad() || countsDiffer())) {
       dropSessionBodyState(id);
-      await fsp.rename(pm, bp.messages).catch(() => {});
-      await fsp.rename(pp, bp.provider).catch(() => {});
+      await restorePreviousBody(bp.messages);
+      await restorePreviousBody(bp.provider);
       msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
       prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
-      if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
+      if (unreadable(msg) || unreadable(prov) || bodyBad() || countsDiffer()) throw storageFailure('storage.read_failed', bp.messages);
     }
     let shortEnd = false;
     if (bodyBad() && !backupRecord) {
@@ -5138,8 +5150,8 @@ async function saveSession(session, opts) {
         await atomicWriteJson(bp.provider, await sessionBodyWriteText(bp.provider, provSer, 0));
       } catch (werr) {
         // 进程内写失败(非崩溃)→ 立即回滚快照,磁盘回到重写前的一致态;bodiesOk=false 由外层标。
-        await fsp.rename(bp.messages + '.prevbody', bp.messages).catch(() => {});
-        await fsp.rename(bp.provider + '.prevbody', bp.provider).catch(() => {});
+        await restorePreviousBody(bp.messages).catch(() => {});
+        await restorePreviousBody(bp.provider).catch(() => {});
         throw werr;
       }
       msgRecord = sessionBodyRecord(msgSer, { canonical: true });
@@ -5305,10 +5317,10 @@ function stampTurnMemoryCheck(session) {
 // 每次重试都是整份重写(saveSession 失败后 bodiesOk=false),前一次写了一半的不会留下两份。
 const SESSION_HELD = { patienceMs: 12000 };
 async function whileSessionHeld(work) {
-  for (let until = Date.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
+  for (let until = performance.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
     try { return await work(); }
     catch (error) {
-      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || Date.now() >= until) throw error;
+      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || performance.now() >= until) throw error;
       await new Promise(resolve => setTimeout(resolve, wait));
     }
   }
@@ -5634,7 +5646,7 @@ function journalJsonStore(sessionId, kind, operation = null, metadata = {}, dire
     keys: operation ? operation.keys : WorkDataStore.requireKeys(),
     chunked: true, maxPlaintextBytes: JOURNAL_ARTIFACT_ENGINEERING_BYTES,
     enabled: operation ? () => operation.enabled : () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: kind === 'index' ? 0 : 3 }),
+    writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: 3 }),
     validateSealedText: plainText => {
     metadata.sealed = true;
     const value = safeJsonParse(plainText, null);
@@ -5871,7 +5883,7 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
     await journalAssertWritable(sessionId, ['index'], operation);
     let nextSeq = journalNextEntrySeq(index, turnSeq); // per-turn autoincrement (hunt2 #6: max+1)
     const results = [];
-    for (const { tool, filePath, op, beforeContent, afterImage, confirmed, unclear } of list) {
+    for (const { tool, filePath, op, beforeContent, afterImage, confirmed, unclear, beforeNative } of list) {
       const entrySeq = nextSeq++;
       let bytes = 0, skipped = false;
       // A new file has no former content. A marker says that even its present version could not be fixed (oversized): not revertible.
@@ -5900,7 +5912,12 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
         const target = await journalTargetOf(row.path, expected).catch(() => null);
         if (target) Object.assign(row, {afterImage:expected}, target);
       }
-      index.push(row);
+      if (beforeNative) {
+        row.beforeNative = true;
+        const at = index.findIndex(e => e.mutationId === beforeNative);
+        if (at < 0) throw journalArtifactFailure('snapshot_changed');
+        index.splice(at, 0, row);
+      } else index.push(row);
       const result = skipped ? {ok:true,skipped:true,entrySeq} : {ok:true,entrySeq};
       const target = confirmed || skipped ? null : await journalWriteTargetWitness(row.path).catch(()=>null);
       Object.defineProperty(result,'receipt',{value:{sessionId,turnSeq:row.turnSeq,entrySeq,tool:row.tool,
@@ -6198,8 +6215,11 @@ const cliCommandText = input => { const said = cliCallArgs(input); return [said.
 function cliWorksInSecond(session, config, { name, input } = {}, by = '') {
   const said = cliCallArgs(input), stored = CLI_WRITE_TOOLS.includes(name) && String(said.file_path || said.notebook_path || ''), text = stored ? '' : cliCommandText(input);
   const root = !stored ? !!text && SecondFolderHooks.named?.(session, config, text) : !isNetworkPlace(stored) && SecondFolderHooks.root?.(session, config);
+  const primary = session.cwd && (stored || text) ? { file: stored ? path.resolve(session.cwd, stored) : session.cwd, from: Date.now() - 1000, to: 0 } : null;
+  if (primary) for (const row of turnRows(session.id)) row.known.push(primary);
   const over = root && worksInSecond(session.id, root, stored ? { file: path.resolve(session.cwd || '.', stored), from: 0, to: 0 } : { from: Date.now() - 1000, to: 0, text, by });
   return ({ isError, content } = {}) => {
+    if (primary && !isError) primary.to = Date.now();
     if (over && (!isError || !stored && /^\s*Exit code \d/.test([content].flat().map(part => part?.text ?? part).join('')))) over();
     for (const row of secondRows(session.id)) for (const work of row.known) if (!work.to && work.text && work.by === by) work.from = Date.now();
   };
@@ -6507,7 +6527,8 @@ async function workspaceTheirs(sessionId, root) {
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq, cwd = baseline?.root) {
   try {
     const session = { id: sessionId, cwd }, given = toWrite => SecondFolderHooks.root?.(session, lastGoodConfig, toWrite) || '';
-    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)));
+    const owners = turnRows(sessionId), showsOwn = owners.length ? await shownBySecond(owners, owners[0].root, sessionId) : () => false;
+    const own = await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, () => turnRows(sessionId), baseline?.second?.root || (given(true) ? '' : given(false)), showsOwn);
     const now = baseline?.second && given(true), other = now && workspaceBaselinePathKey(now) !== workspaceBaselinePathKey(baseline.second.root) ? { given: { root: now, name: secondFolderName(session, now) } } : {};
     const second = await turnSecondFolder(baseline, session);
     if (!second) return { ...own, ...other };
@@ -6586,10 +6607,12 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       return { recorded: 0, skipped: false, truncated: true, truncatedReason: baseline.truncatedReason, ...wrote };
     }
     const theirs = await workspaceTheirs(sessionId, baseline.root);
-    const existing = (await journalReadIndex(sessionId))
-      .filter(e => e && Number(e.turnSeq) === Number(turnSeq) && e.path)
-      .map(e => workspaceBaselinePathKey(e.path));
-    const existingPaths = new Set(existing);
+    const first = new Map(), changes = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq))?.changes;
+    for (const row of await journalReadIndex(sessionId)) if (row?.path && Number(row.turnSeq) === Number(turnSeq)) {
+      const key = workspaceBaselinePathKey(row.path);
+      if (!first.has(key)) first.set(key, row);
+    }
+    const existingPaths = new Set(first.keys());
     const candidates = new Map();
     let reconcileTruncated = !!(baseline.truncated || baseline.partial);
     let truncatedReason = baseline.truncatedReason || baseline.partial || '';
@@ -6629,26 +6652,36 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq, rows = (
       batch.forEach((row, i) => { if (results[i] && results[i].ok) { recorded += 1; existingPaths.add(row.key); } });
     };
     for (const [key, filePath] of candidates) {
-      if (existingPaths.has(key) || !workspaceBaselineIsCodePath(filePath)) continue;
-      const after = baseline.kind === 'tree' && baseline.afterTree?.files.has(key)
+      const native = first.get(key), command = changes?.get(key);
+      if (!workspaceBaselineIsCodePath(filePath) || existingPaths.has(key) && (!native?.mutationId || native.skipped || /^turn_/.test(native.tool))) continue;
+      let after = baseline.kind === 'tree' && baseline.afterTree?.files.has(key)
         ? baseline.afterTree.files.get(key).snapshot
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
+      if (native) {
+        if (native.op === 'create') after = { exists: false };
+        else {
+          const content = await journalReadBefore(sessionId, turnSeq, native.entrySeq).catch(() => null);
+          if (!content) continue;
+          after = { exists: true, content, size: content.length };
+        }
+      }
       if (inSecond && !after.exists && !gone.has(key)) { gone.add(key); candidates.delete(key); candidates.set(key, filePath); continue; }   // looked at once more, at the end
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
       if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
       const place = workspaceBaselinePathKey(await realpathForContainment(filePath).catch(() => filePath));
-      if (existingPaths.has(place) || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
+      if (existingPaths.has(place) && !native || otherFolder && pathWithinRoot(place, workspaceBaselinePathKey(otherFolder))) continue;   // on record already, or in the other folder
       if (theirs(filePath)) { notOurs.set(key, filePath); continue; }   // stored by another conversation, whatever else happened to it
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
       found += 1;
-      const shown = await shows(place, after, before);
+      const shown = !inSecond && command && !command.unsureAt && (!native || command.observedAt <= Date.parse(native.ts))
+        || !native && await shows(place, after, before);
       if (inSecond && op === 'create' && shown) moved.add(digest(after.content));
       if (!shown && !(op === 'delete' && moved.has(digest(beforeContent)))) unclear.push(filePath);
-      pending.push({ key, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
+      pending.push({ key, beforeNative: native?.mutationId, tool: 'turn_baseline', filePath, op, beforeContent, unclear: unclear.at(-1) === filePath,
         confirmed:true, afterImage: Buffer.isBuffer(after.content) ? journalBytesImage(after.content) : undefined });
       pendingBytes += Buffer.isBuffer(beforeContent) ? beforeContent.length : 0;
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
@@ -6765,6 +6798,7 @@ async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { 
     const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
     const maybe = unseenWorkInFolder(sessionId, real) || !!await unsure?.(file.path);
     if (maybe || storedByOthers(file.path)) change.unsureAt = Date.now();   // stored by another conversation before: an undo would take that away as well
+    change.observedAt = Date.now();
     ledger.changes.set(key, change);
     found.push({ path: file.path, op: old ? 'modify' : 'create', unsure: maybe });
   }
@@ -6786,7 +6820,12 @@ async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, ba
     }
     const ledger = inAgentWorkspace(root) ? { changes: new Map(), open: true } : turnFileLedger(sessionId, turnSeq);
     if (background && !ledger.open) ledger.open = { root, before };
-    return Object.assign(() => collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []), { before });
+    const work = { file: root, from: Date.now(), to: 0 };
+    if (!background) for (const row of turnRows(sessionId)) row.known.push(work);
+    return Object.assign(() => {
+      work.to = Date.now();
+      return collectTurnFiles(ledger, sessionId, root, before, holdsFolder, { theirs, unsure }).catch(() => []);
+    }, { before });
   } catch { return null; }
 }
 // At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
@@ -6838,7 +6877,7 @@ async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entry
     journalPreflightIndex(index, operation);
     const seqSet = Array.isArray(entrySeqs) ? new Set(entrySeqs.map(Number)) : null;
     const pathSet = new Set((paths || []).map(p => String(p)));
-    const kept = [];
+    const kept = [], archives = [];
     let dropped = 0;
     for (const e of index) {
       const hit = e && Number(e.turnSeq) === Number(turnSeq)
@@ -6846,17 +6885,16 @@ async function journalDropEntriesUnlocked(sessionId, turnSeq, tool, paths, entry
         && (!seqSet || seqSet.has(Number(e.entrySeq)));
       if (hit) {
         dropped += 1;
-        if (!e.skipped && e.op !== 'create') {
-          const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
-          const st = await fsp.stat(gzp).catch(() => null);
-          await fsp.unlink(gzp).catch(() => {});
-          if (st) journalBytesAdjust(-st.size);
-        }
+        if (!e.skipped && e.op !== 'create') archives.push(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`));
         continue;
       }
       kept.push(e);
     }
     if (dropped) await journalWriteIndex(sessionId, kept, operation);
+    for (const file of archives) {
+      const st = await fsp.stat(file).catch(() => null);
+      if (st && await fsp.unlink(file).then(() => true, () => false)) journalBytesAdjust(-st.size);
+    }
     return { ok: true, dropped };
   } catch {
     return { ok: false, reason: 'journal_drop_error' };
@@ -6992,9 +7030,9 @@ async function journalGcContents(sessionId, knownIndex, operation) {
           await journalPruneSealedIndex(sessionId, index, keep, operation);
         }
         else {
-          const kept = [];
+          await journalWriteIndex(sessionId, index.filter(e => keep.has(Number(e.turnSeq))), operation);
           for (const e of index) {
-            if (keep.has(Number(e.turnSeq))) { kept.push(e); continue; }
+            if (keep.has(Number(e.turnSeq))) continue;
             if (!e.skipped && e.op !== 'create') {
               const gzp = path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`);
               const st = await fsp.stat(gzp).catch(() => null);
@@ -7002,7 +7040,6 @@ async function journalGcContents(sessionId, knownIndex, operation) {
               if (st) freedBytes += st.size;
             }
           }
-          await journalWriteIndex(sessionId, kept, operation);
         }
       }
     }
@@ -7337,23 +7374,32 @@ async function journalKeepUndone(sessionId, row) {
     return copy;
   }
 }
-async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null) {
+async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null, wholePath = false) {
   return withJournalWriteLock(sessionId, () => withJournalArtifactOperation(scope =>
-    journalRollbackContents(sessionId, turnSeq, entrySeq, scope, preparedBefore, null, reviewedCurrent), operation));
+    journalRollbackContents(sessionId, turnSeq, entrySeq, scope, preparedBefore, null, reviewedCurrent, undefined, wholePath), operation));
 }
-async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set()) {
+async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, preparedBefore, preparedGuardSession, reviewedCurrent = null, blockedPaths = new Set(), wholePath = false) {
   const dir = journalDir(sessionId);
   const index = await journalReadIndex(sessionId, operation);
   const tSeq = Number(turnSeq), wholeTurn = entrySeq === undefined || entrySeq === null || entrySeq === '';
   let targets = index.filter(e => e && Number(e.turnSeq) === tSeq);
   if (!wholeTurn) {
     const eSeq = Number(entrySeq);
-    targets = targets.filter(e => Number(e.entrySeq) === eSeq);
+    const selected = targets.find(e => Number(e.entrySeq) === eSeq);
+    targets = wholePath && selected && !reviewedCurrent
+      ? targets.filter(e => e.path === selected.path && (e.beforeNative || Number(e.entrySeq) <= eSeq)) : targets.filter(e => e === selected);
   }
   if (!targets.length) return { ok: false, error: 'no entries' };
   // Reverse order so multiple mutations to the same file unwind to the earliest recorded `before`.
-  targets = targets.slice().sort((a, b) => b.entrySeq - a.entrySeq);
+  targets = targets.slice().sort((a, b) => Number(!!a.beforeNative) - Number(!!b.beforeNative) || b.entrySeq - a.entrySeq);
   const beforeImages = preparedBefore || await journalPreflightMutation(sessionId, index, targets, operation);
+  // A crash leaves no replayable after-image. A fresh comparison is required for an ambiguous file.
+  const pending = new Set(targets), commitFailed = error => {
+    if (sessionHeadIsWorkDataError(error)) throw error;
+    return { ok: false, error: 'journal_write_error', reverted: [], failed: targets.map(e => ({ path: e.path, reason: 'journal_write_error' })) };
+  };
+  try { await journalWriteIndex(sessionId, index.map(e => pending.has(e) ? { ...e, undoPending: true, afterImage: undefined } : e), operation); }
+  catch (error) { return commitFailed(error); }
   // 安全审计 #8:index.json 是盘上的数据,不是可信输入 —— 条目里的 path 会被原样写回(或删掉)。修前不验:谁能改
   // index.json(检查点目录曾是文件工具可写的数据根子树)就能借「回滚」把任意内容落到任意位置。现在每条都按【写】
   // 重过一遍与文件工具同一个闸(三层硬地板 + 受保护数据 + 包含判定;包含判定用读根集合,见 guardFileToolPath
@@ -7403,7 +7449,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: checkpoint path is not absolute' });
         continue;
       }
-      if (wholeTurn && e.unclear || takenAlong(e)) {   // nothing is done here, so there is nothing to check either
+      if ((wholeTurn || wholePath && e.beforeNative) && e.unclear || takenAlong(e)) {   // nothing is done here, so there is nothing to check either
         blockedPaths.add(workspaceBaselinePathKey(await realpathForContainment(e.path)));
         failed.push({ path: e.path, reason: e.unclear ? 'unclear: 看不出是这一轮改的，也可能是用户改的，所以没有动。' : moveKept });   // shownBySecond
         continue;
@@ -7433,6 +7479,10 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       const reviewed = targets.length === 1 && entrySeq != null && snapshot &&
         snapshot.path === e.path && snapshot.op === e.op && snapshot.ts === e.ts &&
         snapshot.beforeSha256 === (e.op === 'create' ? null : beforeImages.get(key));
+      if (e.undoPending && !reviewed && releaseMutation) {
+        const original = e.op === 'create' ? { state: 'missing' } : { state: 'file', sha256: beforeImages.get(key) };
+        if (journalImagesMatch(await journalCurrentFileImage(e.path), original)) { revertedKeys.add(key); continue; }
+      }
       const expected = reviewed ? reviewedCurrent : e.afterImage;
       const targetIdentity = reviewed ? snapshot.physicalTarget : e.physicalTarget;
       const anchor = (reviewed ? snapshot.physicalAnchor : e.physicalAnchor) || '';
@@ -7465,7 +7515,6 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       if (sameSpot && e.op === 'create' && targets.includes(half) && !done.has(half) && contents.get(`${half.turnSeq}-${half.entrySeq}`) === e.afterImage?.sha256) {
         await ensureCurrent();   // only the spelling changed: change it back, the content never leaves its place
         await fsp.rename(e.path, half.path);
-        await fsp.unlink(path.join(dir, `${half.turnSeq}-${half.entrySeq}.gz`)).catch(() => {});
         done.add(half);
         for (const row of [e, half]) {
           reverted.push({ path: row.path, op: row.op, turnSeq: Number(row.turnSeq), entrySeq: Number(row.entrySeq), tool: typeof row.tool === 'string' ? row.tool : '', ts: typeof row.ts === 'string' ? row.ts : '' });
@@ -7495,7 +7544,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         // must be lossless — a crash (power loss / kill) mid-writeFile would TRUNCATE the user's file,
         // which is exactly the harm checkpoints exist to prevent. rename is atomic within a volume, so a
         // crash leaves either the pre-rollback file or the fully-restored one, never a torn write.
-        const tmpRestore = e.path + '.rollback-' + crypto.randomBytes(10).toString('hex');
+        const tmpRestore = path.join(path.dirname(e.path), '.rollback-' + crypto.randomBytes(10).toString('hex'));
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
@@ -7506,7 +7555,6 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
           throw error;
         } finally { await fsp.unlink(tmpRestore).catch(error=>{if(error.code!=='ENOENT') throw error;}); }
         if (anchor) for (const at of made) remade.add(await folderKey(at));
-        await fsp.unlink(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`)).catch(() => {});
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
       reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
@@ -7526,7 +7574,11 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     if (!remade.has(await folderKey(e.physicalAnchor || path.dirname(e.path)))) continue;
     e.physicalTarget = await journalPhysicalTarget(e.path, e.physicalAnchor || '').catch(() => e.physicalTarget);
   }
-  await journalWriteIndex(sessionId, remaining, operation).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; });
+  try { await journalWriteIndex(sessionId, remaining, operation); }
+  catch (error) { return commitFailed(error); }
+  for (const row of targets) if (row.op !== 'create' && isUndone(row)) await fsp.unlink(path.join(dir, `${row.turnSeq}-${row.entrySeq}.gz`)).catch(() => {});
+  const left = new Set(remaining.filter(row => Number(row.turnSeq) === tSeq).map(row => row.path));
+  for (const row of reverted) if (left.has(row.path)) row.partial = true;
   return { ok: reverted.length > 0, reverted, failed };
 }
 
@@ -7789,7 +7841,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     for (let i = 0; i < messages.length; i++) {
       const m = messages[i];
       if (m && m.role === 'assistant' && m.turnSummary && Number(m.turnSummary.turnSeq) === target) {
-        for (let j = i - 1; j >= 0; j--) { if (messages[j] && messages[j].role === 'user') { cutIndex = j; break; } }
+        for (let j = i - 1; j >= 0; j--) { if (messages[j]?.role === 'user') { if (!Number(messages[j].turnSeq)) cutIndex = j; break; } }
         break;
       }
     }
@@ -7798,7 +7850,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     // Fallback B: ordinal — the `target`-th user message (1-based). Only reached for legacy sessions.
     let n = 0;
     for (let i = 0; i < messages.length; i++) {
-      if (messages[i] && messages[i].role === 'user') { n++; if (n === target) { cutIndex = i; break; } }
+      if (messages[i]?.role !== 'user' || ++n !== target) continue;
+      const next = messages.findIndex((m, k) => k > i && m?.role === 'user');
+      if (!messages.slice(i, next < 0 ? messages.length : next).some(m => Number(m?.turnSeq || m?.turnSummary?.turnSeq))) cutIndex = i;
+      break;
     }
   }
   if (cutIndex === -1) return { ok: false, error: 'target turn not found in this session' };
@@ -7814,11 +7869,11 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   for (let i = cutIndex; i < messages.length; i++) {
     const m = messages[i];
     if (!m) continue;
-    if (m.role === 'user' && Number.isFinite(Number(m.turnSeq))) discarded.add(Number(m.turnSeq));
-    if (m.role === 'assistant' && m.turnSummary && Number.isFinite(Number(m.turnSummary.turnSeq))) discarded.add(Number(m.turnSummary.turnSeq));
+    const seq = Number(m.turnSummary?.turnSeq || m.turnSeq);
+    if ((m.role === 'user' || m.role === 'assistant') && Number.isSafeInteger(seq) && seq > 0) discarded.add(seq);
   }
   const curSeq = Number(session.turnSeq) || target;
-  for (let s = target; s <= curSeq; s++) discarded.add(s);
+  if (!discarded.size) for (let s = target; s <= curSeq; s++) discarded.add(s);
 
   // Optional file rollback of the discarded turns, newest→oldest (so multiple writes to a file unwind to
   // the earliest recorded `before` across turns). Aggregate into filesReverted / filesFailed.

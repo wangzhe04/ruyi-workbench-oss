@@ -214,8 +214,12 @@ export function createOperationsObservabilityDomain({
   }
   function applyStoragePolicyToForm(policy, { keepTyped = false } = {}) {
     if (!policy) return;
-    for (const { key, box, typed } of policyBoxes()) if (!keepTyped || !typed) box.value = policy[key];
-    shownPolicy = policy; if (!keepTyped) $('storagePolicySaveBtn')?.parentElement.dispatchEvent(new Event('settings:clean', { bubbles: true }));   // settings-unsaved.js
+    const next = { ...policy };
+    for (const { key, box, typed } of policyBoxes()) {
+      if (keepTyped && typed) next[key] = shownPolicy[key];
+      else box.value = policy[key];
+    }
+    shownPolicy = next; if (!keepTyped) $('storagePolicySaveBtn')?.parentElement.dispatchEvent(new Event('settings:clean', { bubbles: true }));
   }
 
   async function loadStorage() {
@@ -291,7 +295,9 @@ export function createOperationsObservabilityDomain({
 
   async function saveStoragePolicy() {
     // An empty box is left out: the server keeps the saved value then. As a number it would be 0: "never clean", for the logs the shortest time.
-    const body = Object.fromEntries(policyBoxes().filter(row => row.value !== '').map(row => [row.key, Number(row.value)]));
+    const edits = policyBoxes().filter(row => row.typed);
+    const body = Object.fromEntries(edits.map(row => [row.key, Number(row.value)]));
+    body.expectedPolicy = Object.fromEntries(edits.map(row => [row.key, shownPolicy[row.key]]));
     try {
       const result = await api('/api/storage/policy', {
         method: 'POST',

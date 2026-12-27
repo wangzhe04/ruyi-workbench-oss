@@ -1,0 +1,156 @@
+'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), fsp = fs.promises, path = require('node:path');
+const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'undo-'));
+Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
+const S = require('../lib/server-internals').loadServerInternals([
+  'paths', 'toolCall', 'journalRollback', 'journalReadIndex', 'buildTurnSummary', 'FileTextIo',
+  'noteOthersInFolder', 'registerWorkspaceAttribution', 'captureTreeWorkspaceBaseline', 'reconcileWorkspaceTurnBaseline', 'watchTurnFiles', 'flushWorkbenchLogs', 'flushSessionIndex'
+]);
+fs.mkdirSync(S.paths.sessions, { recursive: true });
+fs.writeFileSync(S.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: root, desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }));
+test.after(async () => {
+  await S.flushSessionIndex(); await S.flushWorkbenchLogs({ allowFailure: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+});
+
+let seq = 0;
+function setup(text = 'old') {
+  const id = 'sess_files_' + ++seq, cwd = path.join(root, id);
+  fs.mkdirSync(cwd);
+  const a = path.join(cwd, 'a.txt'), b = path.join(cwd, 'b.txt');
+  fs.writeFileSync(a, text);
+  const ctx = { sessionId: id, turnSeq: 1, workingDir: cwd, session: { id, cwd }, config: {} };
+  const call = (tool, args = {}) => S.toolCall(tool, { path: a, from: a, to: b, oldText: 'old', newText: 'new', content: 'new', ...args }, ctx);
+  return { id, cwd, a, b, ctx, call, index: () => S.journalReadIndex(id) };
+}
+const read = file => fs.readFileSync(file, 'utf8');
+const fail = code => { throw Object.assign(Error(code), { code }); };
+function duringCheckpoint(t, id, change) {
+  const rename = fsp.rename;
+  let n = 0;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (to.includes(id) && to.endsWith('index.json')) change(++n);
+    return rename(from, to);
+  });
+}
+for (const tool of ['file_edit', 'file_write']) {
+  test('F1 ' + tool + ' refuses a save during checkpointing', async t => {
+    const { id, call, a, index } = setup();
+    duringCheckpoint(t, id, n => { if (n === 1) fs.writeFileSync(a, 'saved'); });
+    const answer = await call(tool);
+    assert.equal(read(a), 'saved', JSON.stringify(answer));
+    assert.equal(answer.code, 'workspace_file_changed');
+    assert.equal((await index()).length, 0);
+  });
+  test('F2 ' + tool + ' keeps a checkpoint after a partial linked write', async t => {
+    const { a, b, call, index } = setup();
+    fs.linkSync(a, b);
+    const put = fsp.writeFile;
+    t.mock.method(fsp, 'writeFile', async (file, ...args) => {
+      if (file === a) { fs.writeFileSync(a, ''); fail('ENOSPC'); }
+      return put(file, ...args);
+    });
+    const answer = await call(tool);
+    assert.deepEqual([answer.code, answer.partial, answer.checkpointRetained, (await index()).length], ['disk_full', true, true, 1]);
+  });
+}
+for (const tool of ['file_write', 'file_edit']) test('F1 ' + tool + ' does not claim a save after publication', async t => {
+  const { a, call } = setup(), rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => { await rename(from, to); if (to === a) fs.writeFileSync(a, 'someone else'); });
+  await call(tool);
+  t.mock.restoreAll();
+  assert.equal((await call('file_write')).code, 'workspace_file_changed');
+  assert.equal(read(a), 'someone else');
+});
+test('F2 a locked rename cannot fall back to truncation', async t => {
+  const { a, call } = setup(), rename = fsp.rename;
+  t.mock.method(fsp, 'rename', async (from, to) => to === a ? fail('EBUSY') : rename(from, to));
+  const answer = await call('file_edit');
+  assert.equal(read(a), 'old');
+  assert.equal(answer.code, 'locked');
+});
+for (const tool of ['file_copy', 'file_move']) test('F3 ' + tool + ' cannot replace a new arrival', async t => {
+  const { a, b, id, call, index } = setup();
+  duringCheckpoint(t, id, n => { if (n === 1) fs.writeFileSync(b, 'arrival'); });
+  const answer = await call(tool);
+  assert.equal(read(b), 'arrival');
+  assert.ok(!answer.ok && fs.existsSync(a));
+  assert.equal((await index()).length, 0);
+});
+test('F4 unrelated changes in the main folder stay put', async t => {
+  const { id, cwd, a, b } = setup(), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  t.after(S.registerWorkspaceAttribution(id, cwd, cwd));
+  fs.writeFileSync(a, 'user'); fs.writeFileSync(b, 'new');
+  const back = await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  assert.equal(back.recorded, 2);
+  const summary = S.noteOthersInFolder({ commands: 0, filesChanged: [] }, back, cwd);
+  assert.deepEqual(summary.unclear?.files.sort(), ['a.txt', 'b.txt']);
+  const undo = await S.journalRollback(id, 1);
+  assert.equal(undo.reverted.length, 0);
+  assert.deepEqual([read(a), read(b)], ['user', 'new']);
+});
+test('F5 a command then an edit undo to the beginning of the turn', async () => {
+  const { id, cwd, a, call } = setup('start'), baseline = await S.captureTreeWorkspaceBaseline(cwd);
+  const collect = await S.watchTurnFiles(id, 1, cwd);
+  fs.writeFileSync(a, 'old');
+  assert.equal((await collect()).length, 1);
+  assert.equal((await call('file_edit')).ok, true);
+  await S.reconcileWorkspaceTurnBaseline(baseline, id, 1);
+  const undo = await S.journalRollback(id, 1);
+  assert.equal(read(a), 'start', JSON.stringify(undo));
+});
+for (const at of [1, 2]) test('F6 overwrite move requires checkpoint ' + at, async t => {
+  const { a, b, id, call, index } = setup();
+  fs.writeFileSync(b, 'destination');
+  duringCheckpoint(t, id, n => { if (n === at) fail('ENOSPC'); });
+  const answer = await call('file_move', { overwrite: true });
+  assert.equal(read(b), 'destination', JSON.stringify(answer));
+  assert.equal(read(a), 'old');
+  assert.equal(answer.ok, false);
+  assert.equal((await index()).length, 0);
+});
+test('F7 stop between batch items preserves the rest', async () => {
+  const { a, b, call, ctx, index } = setup();
+  fs.writeFileSync(b, 'second'); ctx.stopped = () => !fs.existsSync(a);
+  const answer = await call('file_delete', { paths: [a, b], path: undefined });
+  assert.deepEqual([answer.partial, answer.files, fs.existsSync(b), (await index()).length], [true, 1, true, 1]);
+});
+test('F8 long component uses short temporary names for writes and restores', async t => {
+  const { cwd, call, id } = setup(), file = path.join(cwd, 'a'.repeat(226) + '.txt');
+  fs.writeFileSync(file, 'old');
+  assert.equal((await call('file_edit', { path: file })).ok, true);
+  const undo = await S.journalRollback(id, 1);
+  assert.equal(read(file), 'old', JSON.stringify(undo));
+  assert.equal((await S.FileTextIo.writeFileAtomic(file, 'ok')).atomic, true);
+});
+test('F9 a BOM does not certify malformed UTF-8', async () => {
+  const bytes = Buffer.from('efbbbf6f6c640d0ac4e3bac30d0a', 'hex'), { a, call } = setup(bytes);
+  assert.equal((await call('file_edit')).ok, false);
+  assert.deepEqual(fs.readFileSync(a), bytes);
+});
+test('F10 an identical edit produces no summary entry', async () => {
+  const { a, call } = setup(), result = await call('file_edit', { newText: 'old' });
+  assert.equal(result.unchanged, true);
+  const summary = S.buildTurnSummary(1, [{ name: 'file_edit', input: { path: a }, result }], 'openai', []);
+  assert.deepEqual(summary.filesChanged, []);
+});
+
+test('F1 retry checks again before replacing a newer version', async t => {
+  const { a, call } = setup(), rename = fsp.rename;
+  let attempts = 0;
+  t.mock.method(fsp, 'rename', async (from, to) => {
+    if (to === a && ++attempts === 1) { fs.writeFileSync(a, 'saved after first check'); fail('EBUSY'); }
+    return rename(from, to);
+  });
+  assert.equal((await call('file_edit')).code, 'workspace_file_changed');
+  assert.equal(read(a), 'saved after first check');
+});
+test('F3 a failed destination stat does not mean an empty path', async t => {
+  const { a, b, call } = setup(), stat = fsp.stat;
+  fs.writeFileSync(b, 'there');
+  t.mock.method(fsp, 'stat', async (file, ...args) => file === b ? fail('EIO') : stat(file, ...args));
+  const result = await call('file_move').catch(error => ({ ok: false, code: error.code }));
+  assert.equal(result.ok, false);
+  assert.deepEqual([read(a), read(b)], ['old', 'there']);
+});

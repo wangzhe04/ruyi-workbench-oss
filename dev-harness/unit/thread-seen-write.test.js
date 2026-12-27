@@ -58,3 +58,17 @@ test('taking back a round leaves an earlier one that nobody has looked at as new
     assert.deepEqual([head.turnSeq, head.seenTurnSeq], [4, want], `seen ${seenTurnSeq}, taken back from ${back} on`);
   }
 });
+
+test('S8 a failed seen write can be retried', async t => {
+  const made = await S.openThread({ by: 'user', title: 'seen', cwd: root }), session = await S.loadSession(made.id);
+  Object.assign(session, { turnSeq: 2, seenTurnSeq: 1 }); await S.saveSession(session);
+  const rename = fs.promises.rename;
+  t.mock.method(fs.promises, 'rename', async (a, b) => {
+    if (b.endsWith(made.id + '.json')) throw Object.assign(Error('full'), { code: 'ENOSPC' });
+    return rename(a, b);
+  });
+  assert.equal((await seen(made.id, 2)).status, 503);
+  t.mock.restoreAll();
+  assert.equal((await seen(made.id, 2)).status, 200);
+  assert.equal((await S.readSessionHeadResilient(made.id)).seenTurnSeq, 2);
+});

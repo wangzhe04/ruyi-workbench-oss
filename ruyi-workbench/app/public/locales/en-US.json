@@ -1952,6 +1952,8 @@
   "toast.noVisibleThread": "No thread is open on screen, so nothing was done. Open one and try again.",
   "toast.permPaused": "Permission request archived-paused; still awaiting your decision (valid ~{{p1}} min, falls back to deny on timeout)",
   "toast.pickerOpenFail": "Could not open picker: {{err}}",
+  "changes.revert.reason.notSaved": "Could not save the undo record. Check your files.",
+  "storage.policyChanged": "This setting changed. Refresh and try again.",
   "toast.policySaveFail": "Failed to save policy: {{err}}",
   "toast.policySaved": "Retention policy saved",
   "toast.presetApplied": "Preset applied: {{p1}}{{p2}}",

@@ -176,6 +176,13 @@ async function waitFakeDown() { for (let i = 0; i < 50; i++) { if (!await fakeRe
     const rbD = (await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: delEntry.turnSeq, entrySeq: delEntry.entrySeq }, { 'x-wcw-token': token })).body;
     ok(rbD.ok === true, '(d) rollback of the delete entry ok');
     ok(fs.existsSync(delTarget) && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', '(d) del.txt resurrected with identical content');
+    for (const [oldText, newText] of [['delete-me-content', 'middle'], ['middle', 'final']]) {
+      const edit = await tool(WB_PORT, token, 'file_edit', { sessionId: sid, turnSeq: 5, path: delTarget, oldText, newText });
+      ok(edit.result?.ok === true, 'edit at the same path in turn five');
+    }
+    const latest = (await getJson(WB_PORT, '/api/checkpoints?sessionId=' + sid, { 'x-wcw-token': token })).body.entries.filter(e => e.turnSeq === 5 && e.path === delTarget);
+    const one = await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 5, entrySeq: Math.max(...latest.map(e => e.entrySeq)), wholePath: true }, { 'x-wcw-token': token });
+    ok(one.body.ok && fs.readFileSync(delTarget, 'utf8') === 'delete-me-content', 'one file returns to its state before both edits');
 
     // ============ (e) rollback with NO token → 403 ============
     const noTok = await postJson(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 1 });

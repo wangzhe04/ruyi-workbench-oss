@@ -243,7 +243,7 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     const sid = await seedSession(1);
     const a = path.join(ws, 'x.txt'), b = path.join(ws, 'y.txt');
     fs.writeFileSync(a, 'data');
-    const h = hook('rename', from => path.resolve(String(from)) === a, { throwError: errnoError('EXDEV') });
+    const h = hook('link', from => path.resolve(String(from)) === a, { throwError: errnoError('EXDEV') });
     let r;
     try { r = await srv.toolCall('file_move', { from: a, to: b }, ctxFor(ws, sid, 1)); } finally { h.restore(); }
     assert.equal(r.ok, true);
@@ -262,7 +262,7 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     const p3 = path.join(ws, 'p3.txt'), p4 = path.join(ws, 'p4.txt');
     fs.writeFileSync(from, 'M'); fs.writeFileSync(p3, 'THREE'); fs.writeFileSync(p4, 'FOUR');
     // 子代理 A 的 file_move 记下 seq0/seq1 后卡在 rename;子代理 B 同回合记 seq2/seq3;A 的 rename 失败 → 删 seq0/seq1。
-    const h = hook('rename', f => path.resolve(String(f)) === from, { gate: true, throwError: errnoError('EPERM') });
+    const h = hook('link', f => path.resolve(String(f)) === from, { gate: true, throwError: errnoError('EIO') });
     const moving = srv.toolCall('file_move', { from, to }, ctxFor(ws, sid, 5));
     await h.reached;
     await srv.journalRecord(sid, 5, 'file_write', p3, 'modify', Buffer.from('THREE'));

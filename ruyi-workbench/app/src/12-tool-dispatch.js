@@ -166,10 +166,15 @@ async function withNativeFileChange(ctx, name, paths, work) {
       for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
       if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
         error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
-      const told = storesInFolder(sessionId, mutations), result = await work();   // other conversations in this folder do not take it for their work (02)
+      let intended;
+      const told = storesInFolder(sessionId, mutations), result = await work(image => { intended = image; });
       told(!(result?.ok === false && !result.partial || result?.unchanged || result?.op === 'skip'));
       // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
-      if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
+      if (result?.ok === true && !result.unchanged) for (const file of physical) if (intended || known.get(file) || name === 'file_write') {
+        const stamp = await nativeReadStamp(file);
+        const matches = !intended || journalImagesMatch(await journalCurrentFileImage(file).catch(() => null), intended);
+        if (!matches || known.get(file) || name === 'file_write') rememberNativeRead(reader, file, matches ? stamp : 'refused', true);
+      }
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
         // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
         result.workspaceConflict = true;
@@ -1551,6 +1556,14 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
 }
 // 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
+function fileTextPutOptions(file, original) {
+  return { ...FILE_PUT_WHOLE, io: privacyLocalIo, cleanup: privacyLocalCleanup,
+    exclusive: original?.state === 'missing' ? publishStagedFileExclusive : null,
+    check: async () => {
+      if (!journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), original))
+        throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' });
+    } };
+}
 // 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
 async function fileToolPutFailed(jctx, tool, p, jr, e) {
   if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
@@ -1753,6 +1766,7 @@ async function fileToolBatch(operation, args, ctx) {
   const files = [], directories = [], roots = [], done = [], notUndoable = [];
   let changedDirectories = 0, entries = 0, checkpointWarn = '';
   const fail = (code, error) => { throw Object.assign(new Error(error), { code }); };
+  const checkStop = () => { if (ctx.stopped?.()) fail('stopped', 'stopped'); };
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
@@ -1830,6 +1844,7 @@ async function fileToolBatch(operation, args, ctx) {
       if (refused) return { ...refused, error: refused.error + '整批都没有动。', partial: false };
     }
     for (const dir of directories) if (dir.to) {
+      checkStop();
       await check(dir.to, true);
       if (!(await privacyLocalIo(dir.to, false, () => fsp.lstat(dir.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))) { await privacyLocalIo(dir.to, true, () => fsp.mkdir(dir.to, { recursive: true }), 'mkdir'); changedDirectories++; }
     }
@@ -1841,6 +1856,7 @@ async function fileToolBatch(operation, args, ctx) {
       try {
         if (chunk.length > 1) await checkpoints.prepare(await prepareRows(chunk));
         for (const file of chunk) {
+          checkStop();
           // Recheck type immediately before the guarded primitive; reject links introduced since preflight.
           if ((await privacyLocalIo(file.from, false, () => fsp.lstat(file.from))).isSymbolicLink() || (file.to && (await privacyLocalIo(file.to, false, () => fsp.lstat(file.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
           const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: args.overwrite }, ctx, checkpoints);
@@ -1853,6 +1869,7 @@ async function fileToolBatch(operation, args, ctx) {
     }
     if (operation !== 'file_copy' && directories.length) await journalRemoveFolders(journal.sessionId, directories.map(dir => dir.from), async () => {
       for (const dir of directories.slice().reverse()) {
+        checkStop();
         await check(dir.from, true);
         if ((await privacyLocalIo(dir.from, false, () => fsp.lstat(dir.from))).isSymbolicLink()) fail('symlink_refused', 'A source directory changed into a symlink.');
         await privacyLocalIo(dir.from, true, () => fsp.rmdir(dir.from)); changedDirectories++;
@@ -1933,6 +1950,7 @@ const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', '
 async function publishStagedFileExclusive(staged, dest, data) {
   try { await fsp.link(staged, dest); return 'link'; }
   catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  if (data === undefined) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
   const handle = await fsp.open(dest, 'wx', 0o600);
   try {
     try { await handle.writeFile(data); } finally { await handle.close(); }
@@ -2390,21 +2408,21 @@ const FILE_TOOL_HANDLERS = {
       }
       const plainText = !legacyEncoding && !binaryFormatHead(String(args.content).slice(0, 12));
       if (plainText && BINARY_FORMAT_EXT.test(p)) return binaryFormatRefusal(p);
-      return withNativeFileChange(ctx, 'file_write', [p], async () => {
+      return withNativeFileChange(ctx, 'file_write', [p], async intended => {
         // v0.8-S4a: checkpoint BEFORE writing. op = create when the file doesn't yet exist (no before to
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
-        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
         // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
         const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
         if (refused) return refused;
         const exists = !!st;
-        let before = null, head = null;
+        let before = null, head = null, largeImage;
         if (exists) {
           try {
             if (st.size <= JOURNAL_MAX_BEFORE_BYTES) { before = await privacyLocalIo(p, false, () => fsp.readFile(p)); head = before; }
-            else { before = { skippedBytes: st.size }; head = await FileTextIo.readHead(p, 65536, privacyLocalIo); }
+            else { before = { skippedBytes: st.size }; largeImage = await journalCurrentFileImage(await realpathForContainment(p)); head = await FileTextIo.readHead(p, 65536, privacyLocalIo); }
           } catch (e) {
             if (e && e.code === 'ENOENT') { before = null; head = null; }
             else { const f = fileToolFsFailure(e, p); if (f) return f; throw e; }
@@ -2484,16 +2502,16 @@ const FILE_TOOL_HANDLERS = {
           }
         }
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null, journalBytesImage(payload));
+        const original = !existed ? { state: 'missing' } : Buffer.isBuffer(before) ? journalBytesImage(before) : largeImage;
+        const image = journalBytesImage(payload); intended?.(image);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null, image);
         // F11:原子写(同目录临时文件 + rename,瞬时锁退避重试);写失败撤掉刚记的检查点,并把 EBUSY/ENOSPC 等变成带 hint 的信封。
         try {
           if (args.createDirs !== false) await privacyLocalIo(path.dirname(p), true, () => fsp.mkdir(path.dirname(p), { recursive: true }), 'mkdir');
-          await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup });
+          await FileTextIo.writeFileAtomic(p, payload, fileTextPutOptions(p, original));
         } catch (e) {
-          const dropped = await fileToolDropPhantom(jctx, 'file_write', p, jr);
-          const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
-          if (f) return f;
-          throw e;
+          const undo = await fileToolPutFailed(jctx, 'file_write', p, jr, e);
+          return fileToolFsFailure(e, p, undo) || { ok: false, code: e.code, error: e.message, path: p, ...undo };
         }
         // b2-P1: 检查点失败/超限时警告式披露(写操作可重放,不中止,但模型应向用户说明不可一键撤销)。
         const afterWarning = await confirmFileCheckpoints([jr]);
@@ -2513,7 +2531,7 @@ const FILE_TOOL_HANDLERS = {
       // hunt2 #9:newText 缺省曾按 '' 处理 = 模型漏传参数就静默删掉 oldText。删除文本请显式传空串。
       if (args.newText == null) return { ok: false, error: 'newText is required', path: p, hint: '要删除 oldText 请显式传 newText:""' };
       const newText = String(args.newText);
-      return withNativeFileChange(ctx, 'file_edit', [p], async () => {
+      return withNativeFileChange(ctx, 'file_edit', [p], async intended => {
         // v0.8-S7 error guidance: distinguish "file doesn't exist" (structured hint) from other read errors.
         // 走查 W1·F8:先 stat 再读 —— 修前整份 readFile 完才判 >50MB(先吃了内存;>2GiB 时 readFile 直接抛裸 ERR_FS_FILE_TOO_LARGE)。
         let stBefore = null;
@@ -2621,14 +2639,12 @@ const FILE_TOOL_HANDLERS = {
         // content already read above; only reached once we know the edit will apply (not the not-found path).
         // hunt2 #2:检查点存读到的原字节(Buffer),不存解码后的串 —— 撤销必须逐字节还原。
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, journalBytesImage(payload));
-        try { await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup }); }
+        const image = journalBytesImage(payload); intended?.(image);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, image);
+        try { await FileTextIo.writeFileAtomic(p, payload, fileTextPutOptions(p, journalBytesImage(rawBytes))); }
         catch (e) {
-          // F11:写失败 -> 撤掉刚记的检查点(否则留一条描述「没发生的改动」的条目),并把锁/磁盘满等变成带 hint 的信封。
-          const dropped = await fileToolDropPhantom(jctx, 'file_edit', p, jr);
-          const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
-          if (f) return f;
-          throw e;
+          const undo = await fileToolPutFailed(jctx, 'file_edit', p, jr, e);
+          return fileToolFsFailure(e, p, undo) || { ok: false, code: e.code, error: e.message, path: p, ...undo };
         }
         const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
@@ -2710,7 +2726,7 @@ const FILE_TOOL_HANDLERS = {
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
-        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -2752,11 +2768,15 @@ const FILE_TOOL_HANDLERS = {
           if (jrTo && Number.isFinite(jrTo.entrySeq)) recordedSeqs.push(jrTo.entrySeq);
           checkpointWarn = journalCheckpointWarn(jrTo);
         }
+        if (toExists && (fromSnapshotMissing || !jrTo?.ok || jrTo.skipped)) {
+          await dropRecorded();
+          return { ok: false, error: checkpointWarn || 'journal_write_error', from, to, checkpointWarn: true };
+        }
         await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
         try {
           if (caseOnly) {
             // 大小写不敏感文件系统上的纯改大小写:经一个临时名中转两步改(直接 rename 在个别驱动 / 同步盘上不会真的改大小写)。
-            const tmp = path.join(path.dirname(from), `.${path.win32.basename(from)}.${process.pid}.${Date.now().toString(36)}.rn`);
+            const tmp = path.join(path.dirname(from), '.ruyi-' + crypto.randomBytes(10).toString('hex') + '.rn');
             await privacyLocalIo([from, { path: tmp, temporaryFor: from }], true, () => fsp.rename(from, tmp));
             try { await privacyLocalIo([{ path: tmp, temporaryFor: from }, to], true, () => fsp.rename(tmp, to)); }
             catch (e2) {
@@ -2764,9 +2784,16 @@ const FILE_TOOL_HANDLERS = {
               catch { return { ok: false, code: e2.code || 'move_interrupted', error: '移动中断，原文件保留在中间路径；检查点已保留。 Move interrupted; the intermediate file and checkpoints were retained.', from, to, intermediatePath: tmp, partial: true, checkpointRetained: true }; }
               throw e2;
             }
+          } else if (!toExists) {
+            await privacyLocalIo([from, to], true, () => publishStagedFileExclusive(from, to));
+            try {
+              const source = await journalCurrentFileImage(from);
+              if (!journalImagesMatch(await journalCurrentFileImage(to), source) || Buffer.isBuffer(fromBefore) && !journalImagesMatch(source, journalBytesImage(fromBefore))) throw Error('workspace_file_changed');
+              await privacyLocalIo(from, true, () => fsp.unlink(from));
+            } catch (error) { return { ok: false, error: error.message, from, to, partial: true, checkpointRetained: !!jrTo }; }
           } else await privacyLocalIo([from, to], true, () => fsp.rename(from, to));
         } catch (e) {
-          if (e && e.code === 'EXDEV') {
+          if (toExists && e && e.code === 'EXDEV') {
             // 跨盘（EXDEV）退化：copy + delete。fs.rename 不能跨卷。
             // hunt2 #5:检查点只在退化也失败时才回滚 —— 修前 drop 在进这个分支之前就跑了,copy+unlink 成功后文件
             // 已经移走、检查点却是 0 条,撤回本轮什么也不做(Windows 上 C:→D: 就是这条路)。
@@ -2806,7 +2833,7 @@ const FILE_TOOL_HANDLERS = {
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
-        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
@@ -2824,7 +2851,7 @@ const FILE_TOOL_HANDLERS = {
             await fsp.copyFile(gf.absPath, file);
             if (await RuyiHyperLink.digestOf(file) !== gf.sha256) throw new Error('来源文件刚刚被改动了');
           };
-          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+          await FileTextIo.writeFileAtomic(to, put, { ...FILE_PUT_WHOLE, exclusive: toExists ? null : publishStagedFileExclusive, cleanup: privacyLocalCleanup,
             io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
           // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。

@@ -67,7 +67,7 @@ const FileTextIo = (() => {
   // 嗅探:BOM 优先;其次严格 UTF-8;失败且 GB18030 可用且合法 -> gb18030;都不是 -> utf8 宽松(带 warning)。
   // complete=false 表示 buf 只是文件前缀(尾部可能切在多字节序列中间,不算非法)。
   function sniffEncoding(buf, complete) {
-    if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return { encoding: 'utf8', bomLength: 3, bom: true, detected: false };
+    if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) return { encoding: 'utf8', bomLength: 3, bom: true, detected: false, lossy: !validIn('utf8', buf, complete) };
     if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return { encoding: 'utf16le', bomLength: 2, bom: true, detected: true };
     if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) return { encoding: 'utf16be', bomLength: 2, bom: true, detected: true };
     const hasNul = buf.subarray(0, NUL_SNIFF_BYTES).indexOf(0) >= 0;
@@ -403,25 +403,30 @@ const FileTextIo = (() => {
   async function writeFileAtomic(target, data, opts = {}) {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
-    try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (String(error?.code || '').startsWith('privacy.')) throw error; st = null; }
+    try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data));
-    const inPlace = async () => { await io(target, true, () => fill(target)); };
+    const inPlace = async () => io(target, true, async () => { await opts.check?.(); return fill(target); });
     // 符号链接 / 多硬链接:直接原地写(writeFile 自己会在无权时报 EACCES)。必须在 access 之前 —— 悬空链接的 access 会
     // 跟随链接报 ENOENT(假的 not_found),而原地写正好会经链接把目标创建出来(与改前 writeFile 行为一致)。
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
     // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
-    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links';
+    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links' || !!opts.check || !!opts.exclusive;
+    if (opts.exclusive && st) throw Object.assign(Error('EEXIST'), { code: 'EEXIST' });
     if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
       const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
       const old = await seen();
-      try { await inPlace(); } catch (e) { if (await seen() !== old) e.targetTouched = true; throw e; }
+      try { await inPlace(); } catch (e) {
+        if (await seen() !== old) e.targetTouched = true;
+        else if (opts.check && e.code !== 'workspace_file_changed') await opts.check().catch(() => { e.targetTouched = true; });
+        throw e;
+      }
       return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' };
     }
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
     // 只许整份换时没有原地写兜底,临时名要短:文件名本来就很长的,加长之后会建不出来。
-    const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp');
+    const tmp = nodePath.join(dir, '.ruyi.' + process.pid + '.' + nodeCrypto.randomBytes(8).toString('hex') + '.tmp');
     const cleanTemp = async () => { try { if (typeof opts.cleanup === 'function') await opts.cleanup(tmp, () => nodeFsp.unlink(tmp)); else await nodeFsp.unlink(tmp); } catch { /* owned temporary cleanup is best effort */ } };
     try { await io({ path: tmp, temporaryFor: target }, true, () => fill(tmp)); }
     catch (e) {
@@ -441,11 +446,19 @@ const FileTextIo = (() => {
     let lastErr = null;
     for (let attempt = 0; ; attempt += 1) {
       // opts.check:换上去的前一刻再看一眼(目标被别人改过就抛错),重试等的那一会儿也算在内。
-      try { await opts.check?.(); await io([{ path: tmp, temporaryFor: target }, target], true, () => nodeFsp.rename(tmp, target)); return { atomic: true }; }
+      try {
+        await io([{ path: tmp, temporaryFor: target }, target], true, async () => {
+          await opts.check?.();
+          if (opts.exclusive) await opts.exclusive(tmp, target);
+          else await nodeFsp.rename(tmp, target);
+        });
+        if (opts.exclusive) await cleanTemp();
+        return { atomic: true };
+      }
       catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
         lastErr = e;
-        const transient = e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || e.code === 'EEXIST');
+        const transient = e && (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES' || !opts.exclusive && e.code === 'EEXIST');
         if (transient && attempt < retries) { await new Promise(r => setTimeout(r, 15 + attempt * 20)); continue; }
         break;
       }

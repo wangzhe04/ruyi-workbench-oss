@@ -15,7 +15,9 @@ let page, box, drafts, foot, post, reload, trays, rewindFiles, handBack;
 before(async () => {
   page = await answerPage({
     $: () => box, buildModal: (_title, _body, buttons) => { foot = buttons; return { close() {} }; }, handBack: (...args) => handBack(...args),
-    api: url => (url === '/api/session/rewind' ? post.promise : reload.promise),
+    api: url => url.endsWith('?view=live')
+      ? Promise.resolve({ execution: null, executionObservation: { serverInstanceId: 'test', lastDriverRunId: null, evictionGeneration: 0 } })
+      : (url === '/api/session/rewind' ? post.promise : reload.promise),
   });
   ({ rewoundAttachments: rewindFiles } = await page.load('chat-render-primitives.js'));
 });
