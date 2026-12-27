@@ -125,7 +125,7 @@ ok(missingIds.length === 0,
 // 这些 class 被 e2e 断言或核心渲染路径构建;拆分后聚合源码中仍须出现(构建或引用)。
 // 断言方式:类名字面量在聚合源码中出现(通常来自 el(tag,'cls',..) 或 classList/className)。
 const CRITICAL_CLASSES = [
-  'plan-card',          // handlePlanEvent:计划卡(plan-mode 相关)
+  'plan-card',          // turn-plan.js:计划卡(plan-mode 相关)
   'tool-group',         // 工具调用分组渲染
   'compact-indicator',  // 压缩指示
   'wp-pop',             // 工作文件夹选择小弹层(G6)

@@ -16,25 +16,25 @@ Fully extract the offline package first. Do not run scripts from the ZIP preview
 
     powershell -ExecutionPolicy Bypass -File .\resources\scripts\install-workbench.ps1
 
-Keep the Full ACC archive name short (for example, `Ruyi-v<version>-full.zip`) and extract it to a short location
+The Full package includes Ruyi Computer Control (RCC). Keep the archive name short (for example, `Ruyi-v<version>-full.zip`) and extract it to a short location
 in the user folder such as `%USERPROFILE%\RuyiApp`. Not directly below `C:\`: other users of the computer can
 change files in a new folder there. On a shared computer, use a folder that only administrators or you can change.
 Chromium and WinSDK contain deep paths, and Windows Explorer counts the archive name and temporary directory
-against its legacy extraction limit. Never choose **Skip** for a long-path warning: the ACC integrity check will
+against its legacy extraction limit. Never choose **Skip** for a long-path warning: the RCC integrity check will
 correctly reject an incomplete extraction. The packaging script enforces a conservative Explorer path budget before
 creating a release archive.
 
 When Claude CLI is not on PATH, add its location with the ClaudePath argument. Start the UI with
-Start-Workbench.cmd. Both variants preflight their required files. If Full desktop-control setup fails, the base
+Start-Workbench.cmd. Both variants preflight their required files. If RCC setup fails, the base
 Workbench continues to start and the detailed reason is retained in
 `%LOCALAPPDATA%\Ruyi\logs\acc-install-latest.log`, and the launcher window stays up for 15 seconds after the workbench
-starts (any key closes it sooner) to say that it started without desktop control and where the log is.
+starts (any key closes it sooner) to say that it started without RCC and where the log is.
 
 A Full release must include CPython 3.12, the exact `winsdk==1.0.0b10`
 `cp312-win_amd64` wheel, and an embedded runtime that imports
 `winsdk.windows.media.ocr` plus its imaging, streams, and globalization projections. Packaging, the SHA-256 integrity
 manifest, and target installation independently enforce this contract. A missing requirement prevents the archive
-from being released or activated. After installation, ACC `diagnostics` must report `optional.ocr: true`.
+from being released or activated. After installation, RCC `diagnostics` must report `optional.ocr: true`.
 
 ## Claude CLI and MCP registration
 
@@ -74,5 +74,5 @@ refused with "setup_required"; it needs its own connection, created under Settin
   (a new tab or window), after which Ruyi works through desktop screenshots, UIA, OCR and the keyboard. For
   element-level DOM automation, choose `managed`, `custom` or `cdp` as the browser target under Settings → Tools &
   integrations → Integrations and MCP; the Full package carries the Playwright wheels and Chromium (only `bundled`
-  explicitly uses the isolated Chrome for Testing inside it). The Slim package has no desktop-control component and
+  explicitly uses the isolated Chrome for Testing inside it). The Slim package does not include RCC and
   therefore none of these browser modes.

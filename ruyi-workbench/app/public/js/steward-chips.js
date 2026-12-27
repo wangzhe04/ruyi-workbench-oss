@@ -41,13 +41,13 @@ import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
-import { agentCliMeta, agentCliRetired, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
+import { agentCliMeta, agentCliRetired, agentCliState, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
 import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
 import { isNextLook } from './look.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
-import { STEWARD_CONFIRM_KEYS, STEWARD_PERMISSION_CONFIRM_MODES, permissionConfirmSpec } from './confirm-panel.js';
+import { STEWARD_CONFIRM_KEYS, STEWARD_PERMISSION_CONFIRM_MODES, confirmSays, permissionConfirmSpec } from './confirm-panel.js';
 
 // 复数:口径同 i18n.js 的 tCount(按当前语言的 Intl.PluralRules 在 `${key}.one` / `${key}.other` 里挑),
 // 但文案函数用本模块注入的 t(单测的假壳靠它读 zh 目录)。英文「1 days ago / 1 turns」就是漏了这一步。
@@ -171,6 +171,37 @@ function placeChipMenu(menu) {
     const room = up ? above : below;
     if (height > room && room > 0) menu.style.maxHeight = Math.max(120, Math.floor(room)) + 'px';
   } catch { /* 量不出来就按 CSS 缺省往下展开 —— 与修前一致 */ }
+}
+
+// Going back to what new tasks have is a change of level like any other: when that asks less than the thread does now, and is one of the two that nobody comes to without a question, it is asked about, too.
+// Returns the level to ask about, or ''. The program holds to the same (13d), and wants to be told which level the person saw.
+export function followAsks(session, config) {
+  const wide = STEWARD_PERMISSION_CONFIRM_MODES, level = from => wide.indexOf(String(from?.permissionMode || '')), goes = level(config);
+  return session?.permissionMode && goes > level(session) ? wide[goes] : '';
+}
+// A level for new tasks is the level of every thread without one of its own (01e), and those may be on either kind of engine: Claude Code, or a service of one's own.
+// newTasksSay: what is said beside it wherever it is chosen (the menu below the box, the steward's shield): whom it reaches, and what does not follow at once. Who has no Claude Code does not hear of it.
+// otherKindSays: at "asks before risky steps" the two kinds do different things; the question speaks of the kind new tasks begin with, and this is the sentence about the other one.
+const cliThere = (config, status) => resolveEngineRoute(null, config).engine === 'agent' || agentCliState(config, status, offeredAgentCli(config?.agentCliType)) !== 'missing';
+export const together = sentences => sentences.filter(Boolean).join(getLocale() === 'en-US' ? ' ' : '');
+export const newTasksSay = (config, status) => ['look.rights.everywhere.also', cliThere(config, status) && 'look.rights.everywhere.cli'].filter(Boolean);
+export function otherKindSays(mode, config, status) {
+  if (mode !== 'auto') return '';
+  if (resolveEngineRoute(null, config).engine === 'agent') return chatProviders(config).length ? 'look.rights.everywhere.api' : '';
+  return cliThere(config, status) ? 'look.rights.everywhere.self' : '';
+}
+// He answers a thread's questions when that is allowed (13k stewardAnswerGate); at the two levels that ask least this is said beforehand, and only then.
+export const answers = (session, config) => config?.stewardEnabledV1 === true && config?.stewardAutoActions?.answer === true && session?.stewardWatch !== false;
+// The question of the shield and of Settings: with the sentence about the other kind, in the new look. Stop and the rest stay last.
+export const questionSays = (spec, mode, config, status) => { const keys = confirmSays(spec, answers(null, config)), other = isNextLook() && otherKindSays(mode, config, status); return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys; };
+// "Do not ask again" in any thread, for one kind of tool: such a call is not asked about (09). It holds for a service of one's own; Claude Code asks all the same (13ae). route: of the thread; without one, of any.
+export const saidForGood = (config, route = null) => (route ? route.engine === 'openai' : chatProviders(config).length > 0) && Object.values(config?.toolAllowRules || {}).includes('allow');
+
+// It said no, because the default is another one by now than this window knew: the window knows it from here on, and its menu asks about the right one.
+function learnDefault(state, patch, error) {
+  const { code, params } = apiErrorInfo(error), now = String(params?.permissionMode || '');
+  if (patch.permissionMode !== null || code !== 'permission.confirm_required' || !STEWARD_PERMISSION_MODES.includes(now) || !state?.config) return;
+  state.config.permissionMode = now; rerenderAllQuickSwitchChips(); announceConfigChanged('push');
 }
 
 // New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
@@ -472,6 +503,13 @@ export function stewardVisibleOptions(node, out = []) {
   return out;
 }
 
+// Where a key goes from the field in which one looks for a model: to the first model that was found. The engines above the field, "follow the default" and "make it the default" are
+// no results: Enter took the first line of the whole menu, and that was another engine. Nothing typed: the arrows go to the first line below the field, Enter does nothing.
+function fromSearch(field, enter) {
+  const list = Array.from(field.parentNode?.children || []).find(node => String(node.className || '').split(' ').includes('steward-chip-list')), below = stewardVisibleOptions(list);
+  return String(field.value || '').trim() ? below.find(node => node.dataset.modelId) || null : enter ? null : below[0] || null;
+}
+
 // 菜单要画成什么样，全部在这里算完；渲染那一半只是把它翻译成节点（一处判据，三个宿主同一份）。
 // 入参 options 是「这个端点的全部模型」，顺序即分组顺序（当前 route 的 provider 排在前）。
 export function stewardModelMenuView({
@@ -693,10 +731,13 @@ export function createQuickSwitchChips({
   // ── 唯一的写口：PATCH /api/sessions/:id ────────────────────────────────────────
   // 权限档与引擎路由是【同一个端点、同一种形状】（13d 的 updateSessionMeta 一起处理），所以这里
   // 只有一个函数；抽屉与 117g/117h 都不许自己再写一条。
+  // The answer is about the thread it was asked for: another one may be on the page by then (these chips are used for one after the other), and then neither they nor their host take it
+  // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
+  let changesAsked = 0, changeAnswered = 0;
   async function patchSession(patch) {
-    if (!sessionId) return null;
+    const id = sessionId, turn = ++changesAsked; if (!id) return null;
     try {
-      const response = await api(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      const response = await api(`/api/sessions/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(patch.engineRoute ? { ...patch, engineRouteScope: 'thread' } : patch),
       });
@@ -704,14 +745,14 @@ export function createQuickSwitchChips({
         note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
         return null;
       }
-      session = response.session || session; const first = patch.engineRoute && noteFirstChoice(config(), session.engineRoute);
-      render();
-      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(session.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
-      try { onChanged(session); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ }
-      for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === sessionId) other.adopt(session);
-      return session;
+      const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute);
+      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
+      if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
+      if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
+      for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
+      return saved;
     } catch (error) {
-      note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
+      learnDefault(state, patch, error); note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
     }
   }
@@ -775,12 +816,12 @@ export function createQuickSwitchChips({
     follow.setAttribute('aria-checked', current ? 'false' : 'true');
     follow.dataset.permissionMode = '';
     follow.appendChild(el('span', 'steward-chip-option-label', t('stewardShell.chips.followGlobal')));
-    follow.onclick = () => { closeMenu(); patchSession({ permissionMode: null }); };
+    follow.onclick = () => { const wide = followAsks(session, config()); if (wide) showAutoConfirm(menu, wide, true); else { closeMenu(); patchSession({ permissionMode: null }); } };
     menu.appendChild(follow);
   }
 
   // 二次确认就地展开在菜单里（不另起模态：抽屉本身已是 dialog，模态套模态会把焦点管理搞坏）。
-  function showAutoConfirm(menu, mode) {
+  function showAutoConfirm(menu, mode, follows = false) {
     while (menu.firstChild) menu.removeChild(menu.firstChild);
     const box = el('div', 'steward-chip-confirm');
     // 智能自动与全自动各有一套文案（confirm-panel.js 的 permissionConfirmSpec），不能共用：两档放开的东西不一样。
@@ -788,7 +829,7 @@ export function createQuickSwitchChips({
     box.dataset.permissionMode = mode;
     box.appendChild(el('strong', '', t(spec.titleKey)));
     const list = el('ul');
-    for (const key of spec.listKeys) list.appendChild(el('li', '', t(key)));
+    for (const key of confirmSays(spec, answers(session, config()))) list.appendChild(el('li', '', t(key)));
     box.appendChild(list);
     const actions = el('div', 'steward-chip-confirm-actions');
     const cancel = el('button', 'steward-drawer-btn', t(spec.cancelKey));
@@ -799,7 +840,7 @@ export function createQuickSwitchChips({
     accept.type = 'button';
     accept.dataset.confirm = 'ok';
     // 服务端要 confirm:true 才肯切（13d：否则 409 permission.confirm_required）。这是那道门的界面一半。
-    accept.onclick = () => { closeMenu(); patchSession({ permissionMode: mode, confirm: true }); };
+    accept.onclick = () => { closeMenu(); patchSession(follows ? { permissionMode: null, confirm: true, follows: mode } : { permissionMode: mode, confirm: true }); };
     actions.append(cancel, accept);
     box.appendChild(actions);
     menu.appendChild(box);
@@ -1182,7 +1223,7 @@ export function createQuickSwitchChips({
     const menu = el('div', 'steward-chip-menu');
     menu.setAttribute('role', 'menu');
     menu.dataset.kind = kind;
-    // 117x-M2 键盘：↑↓ 在【看得见的】选项之间移动、Enter 选定（焦点还在搜索框时选第一条）。
+    // 117x-M2 键盘：↑↓ 在【看得见的】选项之间移动、Enter 选定（焦点还在搜索框时选搜到的第一个模型，见 fromSearch）。
     // 挂在菜单本体上、且只挂这一次（菜单节点跨开合复用，挂在每次 build 里会越叠越多）。
     // Esc 不在这里 —— 它走 stewardEscapeStack 那条栈（本文件顶部注释写了为什么是栈），不新开通道。
     menu.onkeydown = event => {
@@ -1191,15 +1232,14 @@ export function createQuickSwitchChips({
       if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
       const items = stewardVisibleOptions(menu);
       if (!items.length) return;
-      const on = doc() ? doc().activeElement : null, at = items.indexOf(on);
-      // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，或停在菜单本身，才替人按第一条。
-      if (on && on.tagName === 'SELECT' || key === 'Enter' && on !== menu && !(on && on.tagName === 'INPUT')) return;
-      if (key === 'Enter') {
-        if (event.preventDefault) event.preventDefault();
-        items[0].click();
+      const on = doc() ? doc().activeElement : null, at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
+      // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
+      if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
+      if (event.preventDefault) event.preventDefault();
+      if (searching) {
+        const found = fromSearch(on, key === 'Enter'); if (found) { if (key === 'Enter') found.click(); else found.focus(); }
         return;
       }
-      if (event.preventDefault) event.preventDefault();
       const next = key === 'ArrowDown'
         ? (at < 0 ? 0 : Math.min(items.length - 1, at + 1))
         : (at <= 0 ? 0 : at - 1);

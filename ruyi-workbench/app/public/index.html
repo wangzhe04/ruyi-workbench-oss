@@ -630,7 +630,7 @@
             <select id="auditSourceFilter" class="mini-select" aria-label="看哪一种记录" data-i18n-attr="aria-label:audit.viewLabel">
               <option value="record" data-i18n="audit.view.record">做过什么</option>
               <option value="workbench" data-i18n="audit.view.technical">技术记录</option>
-              <option value="desktop" data-i18n="audit.view.desktop">桌面组件的操作</option>
+              <option value="desktop" data-i18n="audit.view.desktop">桌面控制（Ruyi Computer Control）的操作</option>
             </select>
             <input id="auditTypeFilter" type="text" class="mini-input" hidden placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" />
           </div>
@@ -1728,8 +1728,8 @@
           <!-- 迁移中心（W2）在运行时往本面板末尾追加 id="migrationCenter" 的区块；扩展组件那一栏落在 #toolboxSettingsHost，在它之前。 -->
           <div class="settings-tab" id="stab-integrations">
             <section class="settings-section" id="settingsSecDesktop" aria-labelledby="settingsSecDesktopHeading">
-              <h4 id="settingsSecDesktopHeading" class="settings-subhead" data-i18n="settings.integrations.desktopTitle">桌面控制</h4>
-              <p class="muted prov-hint" data-i18n="settings.integrations.hint">将桌面控制 MCP（ai-computer-control）接入工作台，可用截图、控窗、OCR 等能力。Claude 引擎由 CLI 自行拉起；原生 Provider 引擎则由工作台内建 MCP 客户端桥接。</p>
+              <h4 id="settingsSecDesktopHeading" class="settings-subhead" data-i18n="settings.integrations.desktopTitle">桌面控制（Ruyi Computer Control）</h4>
+              <p class="muted prov-hint" data-i18n="settings.integrations.hint">接入桌面控制后，AI 可以截图、操作窗口和识别文字。Claude 引擎通过 CLI 启动组件，原生 Provider 引擎通过工作台内置的 MCP 客户端连接。桌面控制原名 ai-computer-control，安装文件夹和 Claude Desktop 中的服务名沿用原名。</p>
               <template data-form="desktopOn"></template>
               <div class="field-block">
                 <label data-i18n="settings.detectionStatus">探测状态</label>

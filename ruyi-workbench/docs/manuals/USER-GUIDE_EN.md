@@ -49,7 +49,7 @@ the local files and actions involved.
 
 ### Workspace
 
-The workspace identifies the materials and output location for a task. File-tool access also depends on permissions and settings: Ask me every step and Edit files without asking normally enforce configured workspace roots; Smart auto, Fully automatic and the outside-workspace setting allow broader access. Scripts, commands and desktop control are not isolated to that folder. **Choosing a folder does not create a sandbox**; check the permission mode and keep your own backups for important material.
+The workspace identifies the materials and output location for a task. File-tool access also depends on permissions and settings: Ask me every step and Edit files without asking normally enforce configured workspace roots; Smart auto, Fully automatic and the outside-workspace setting allow broader access. Scripts, commands and Ruyi Computer Control (RCC) are not isolated to that folder. **Choosing a folder does not create a sandbox**; check the permission mode and keep your own backups for important material.
 
 ### Thread
 
@@ -186,7 +186,7 @@ renamed.
 
 Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads the
 printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
-accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
+accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through RCC, which you enable in
 Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
 success. Scanned PDFs met while reading or searching files in any thread can go to the component, too. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
 **compare figures and names with the original**. The same goes for pictures pasted into the chat:
@@ -250,7 +250,7 @@ rest of this guide describes the old look. In the new one these things stand som
 | The three rows above the conversation: task and thread name, state, the steward's strip, working folder, permission, model, engine, context meter, Chat / Crew | One line: the name of the thread. Press it for its menu: rename, pin, the steward's eye on it, back to the steward, another one in the same task, open or change the folder, crew, export, delete. The state is the word in the left rail; the line speaks up only when the connection is lost |
 | The tool panel button at the upper right, and the seven tabs of the right pane | Two words at the right, **Details** and **Results**; the pane is closed until you press one. Results holds artifacts and changes, Details the rest; **Close** shuts it |
 | Model, engine, reasoning effort, context meter | The first sentence below the box, for example "DeepSeek V3, as usual". Its menu has how long it thinks and the model; **More models and engines** has all of them. Its last line says how much room is left in this thread, and **Tidy up** compacts it |
-| Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first |
+| Permission | The second sentence below the box, for example "Asks every step". Its menu says what each level asks you about; **New tasks, too…** uses it for new tasks from then on; threads without a choice of their own change with it, and you are asked first. **Follow new tasks** takes this thread back, and says which level that is now |
 | The five names of the permission levels: Ask me every step, Edit files without asking, Plan only, Smart auto, Fully automatic | **Asks every step**, **Changes files freely**, **Plan first**, **Asks before risky steps**, **Never asks**; the steward's page and Settings use the same names; the steward itself still says the old ones. A thread on Claude Code says **Claude Code decides** instead of "Asks before risky steps": it judges by itself which steps it takes and does not ask you |
 | Agent team, skills, attach files | The **+** at the left of the box |
 | One button to send and to stop | Two: **Stop** stands left of the microphone, only while something runs; the round arrow sends. What the microphone is doing is written on the upper edge of the box |
@@ -371,7 +371,7 @@ General).
 - The same place has "Let go when I use the mouse or keyboard", off as shipped. Switched on, Ruyi lets go and waits as soon as you move the mouse or press a key while it is acting. The thread does not end; Ruyi says what is left to do. It acts again only after you click "Let it go on" and tell it to.
 - 20 seconds after Ruyi's last action the key belongs to your other programs again. Ruyi knows this one combination only; it neither sees nor stores any other key you press.
 - What has left already cannot be taken back, for example a "Send" that was just clicked.
-- The desktop component has to be updated together with this version of Ruyi; an older component has no stop key.
+- RCC has to be updated together with this version of Ruyi; an older component has no stop key.
 
 ## 5. Settings
 
@@ -594,7 +594,7 @@ unattended scheduled-task prompt is rejected after 30 minutes (configurable).
 Activity tab to see what Ruyi did; each answer also carries a turn-changes card. Operations without a usable
 before-snapshot are explicitly marked as not automatically reversible and are never counted as undone.
 
-**Does Ruyi work offline?** Yes, with an available model: a local model or a reachable intranet model can work without public internet, while a model endpoint that needs public internet cannot answer. File tools, scripts, desktop control, Office work, PDF export and OCR can run locally; individual tasks that access remote services still need a network. Web search reports offline failures, and existing cached material may remain available.
+**Does Ruyi work offline?** Yes, with an available model: a local model or a reachable intranet model can work without public internet, while a model endpoint that needs public internet cannot answer. File tools, scripts, RCC, Office work, PDF export and OCR can run locally; individual tasks that access remote services still need a network. Web search reports offline failures, and existing cached material may remain available.
 
 **A turn failed and an error card appeared.** The card states the reason and the next step, for example a wrong key, used-up
 credit, an unknown model or too many requests. Waiting does not help when the credit is used up: top it up at the provider

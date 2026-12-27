@@ -81,7 +81,7 @@ node dev-harness/<改动相关>.e2e.js             # 单件:末行 ... E2E: ALL 
   PowerShell 会话、`.cmd` 启动器、资源管理器、`C:\` 路径、像素基线;root 身份下「只读文件写不进去」一类断言。
   依赖未随开源仓发布的 `realhist-fixtures/` 的件(`observation-recall-*`、`session-notes` 的 [H] 等)缺夹具时 SKIP、不红。**判断回归要和改动前的同环境基线比**,
   须逐条确认是否属于同一环境限制，不要把新失败自动归为平台问题；最终以 Windows CI(`.github/workflows/e2e.yml` 的 `e2e` job)为准。
-- `mcp/ai-computer-control`(ACC)依赖 pywin32/pyautogui 与真桌面,云端装不上、测不了,改它只能靠 Windows CI。
+- 桌面控制（Ruyi Computer Control）位于 `mcp/ai-computer-control`，依赖 pywin32/pyautogui 与真桌面,云端装不上、测不了,改它只能靠 Windows CI。
 - 发布打包(`package:offline*`、`build:desktop`)是 PowerShell 脚本,只在 Windows 上跑。
 - 本地服务测试还须隔离用户家目录与两个 AppData 位置（`dev-harness/lib/fixture-home.js`）；只设 `RUYI_HOME` 不能隔离全局 CLI 配置。
 - 2026-10-16 已在本实施分支修复同一数据根重复 `serve` 干扰待决的问题：第二实例在恢复前明确拒绝，详见 [63 号验收记录](docs/archive/optimization-plan/63-steward-startup-read-contracts.md)。每个并行测试实例仍须使用独立数据根，除非正在专门验证所有权竞争；源码修复不表示安装包已经发布。

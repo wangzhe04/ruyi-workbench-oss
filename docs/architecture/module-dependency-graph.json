@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 198,
-    "providedSymbols": 6126,
-    "requiredSymbols": 6194,
-    "edges": 1379,
+    "providedSymbols": 6141,
+    "requiredSymbols": 6203,
+    "edges": 1380,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -1841,7 +1841,10 @@
         "createTurnSegmentBuilder",
         "errorSegmentFacts",
         "helperSegmentFacts",
+        "isAgentReceipt",
         "iterationTextGap",
+        "judgeHelperSegment",
+        "noteCrewEvent",
         "settleHelperSegment"
       ],
       "requires": []
@@ -2139,6 +2142,9 @@
         "captureTurnFolders",
         "captureWorkspaceTurnBaseline",
         "changeSessionHead",
+        "choiceClock",
+        "choiceStamps",
+        "choicesAt",
         "claimRewindGeneration",
         "cliCallArgs",
         "cliCommandAllowed",
@@ -2496,6 +2502,7 @@
         "sessionScratchpadChains",
         "sessionScratchpadPath",
         "sessionScratchpadStore",
+        "sessionSeenHighWater",
         "sessionShortEnd",
         "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
@@ -2517,6 +2524,7 @@
         "stewardWatchNoteFrom",
         "stopMissionAgentRuns",
         "storesInFolder",
+        "tellThreadChoices",
         "toolImageSessionTag",
         "toolResultReachedTarget",
         "transitionInterventionState",
@@ -2540,6 +2548,7 @@
         "whileSessionHeld",
         "withJournalArtifactOperation",
         "withJournalWriteLock",
+        "withLiveChoices",
         "withMissionContainerLock",
         "withSessionIndexLock",
         "withSessionMutateLock",
@@ -3076,6 +3085,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "stewardWatchOf",
           "kinds": [
             "call"
           ]
@@ -5004,6 +5020,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "isAgentReceipt",
           "kinds": [
             "call"
           ]
@@ -10196,6 +10219,7 @@
         "deleteMemoryUnlocked",
         "draftMemoryFromSession",
         "draftMemoryFromSessionBound",
+        "dropMemoryLinksOf",
         "dropMemoryRelations",
         "effectiveMemorySelection",
         "eligibleMemoryEntries",
@@ -10247,6 +10271,7 @@
         "memoryItemWriteChains",
         "memoryLibraryWriteGeneration",
         "memoryLinkIds",
+        "memoryLinkRefused",
         "memoryMaintenanceAllowed",
         "memoryMaintenanceRevision",
         "memoryMapLimit",
@@ -10294,6 +10319,7 @@
         "memoryToolLibraryCurrentFast",
         "memoryToolLibrarySnapshot",
         "memoryToolLibraryVersion",
+        "memoryToolRelations",
         "memoryToolSupersededStatus",
         "memoryUnlinkFailedText",
         "memoryUsageFile",
@@ -17160,6 +17186,13 @@
           "symbol": "accumulateRunUsage",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "AGENT_ENVELOPE_ERROR_MAX",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -28437,6 +28470,7 @@
         "clipMissionRunText",
         "decideIntervention",
         "emptyMissionCostBucket",
+        "followNeedsYes",
         "handleAgentRunApiRoutes",
         "handleInterventionApiRoutes",
         "handleMissionsApiRoutes",
@@ -28781,6 +28815,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "choicesAt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "compactInterventionJournal",
           "kinds": [
             "call"
@@ -29096,6 +29137,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "withLiveChoices",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "withSessionMutateLock",
           "kinds": [
             "call"
@@ -29104,6 +29152,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
           "kinds": [
             "call"
           ]
@@ -29127,6 +29182,13 @@
           "symbol": "sessionPermissionModeOverrides",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "settingsPermissionMode",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40200,6 +40262,7 @@
         "EVENT_STREAM_HEARTBEAT_MS",
         "EVENT_STREAM_LIVE_SESSIONS_MAX",
         "EVENT_STREAM_LIVE_THROTTLE_MS",
+        "EVENT_STREAM_RIGHTS",
         "EVENT_STREAM_RING_MAX",
         "EVENT_STREAM_ROW_SIG_MAX",
         "EVENT_STREAM_SUMMARY_MAX",
@@ -40213,6 +40276,7 @@
         "eventStreamOnActiveChildEvent",
         "eventStreamPruneLiveTable",
         "eventStreamPublish",
+        "eventStreamRights",
         "eventStreamRing",
         "eventStreamSeq",
         "eventStreamStateAgain",
@@ -40264,6 +40328,13 @@
           "symbol": "URL",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "lastGoodConfig",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -43182,6 +43253,13 @@
           "symbol": "sessionSaveIsTombstoned",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSeenHighWater",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -52088,7 +52166,8 @@
         "sessionPermissionModeOf",
         "sessionPermissionModeOverrides",
         "sessionWatchOverrides",
-        "settingsPermissionMode"
+        "settingsPermissionMode",
+        "stewardWatchOf"
       ],
       "direction": "backward"
     },
@@ -52634,6 +52713,14 @@
       "symbols": [
         "registerIntervention",
         "settleIntervention"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04-permission-runtime.js",
+      "to": "02c-turn-segments.js",
+      "symbols": [
+        "isAgentReceipt"
       ],
       "direction": "backward"
     },
@@ -56403,6 +56490,7 @@
       "from": "09-workflow.js",
       "to": "08-agent-runs.js",
       "symbols": [
+        "AGENT_ENVELOPE_ERROR_MAX",
         "AGENT_INSTRUCTION_MAX",
         "AGENT_RESULT_ARCHIVE_MAX",
         "accumulateRunUsage",
@@ -62542,7 +62630,8 @@
         "ThreadHooks",
         "changeSessionHead",
         "readSessionHeadResilient",
-        "sessionSaveIsTombstoned"
+        "sessionSaveIsTombstoned",
+        "sessionSeenHighWater"
       ],
       "direction": "backward"
     },
@@ -62659,6 +62748,7 @@
         "buildMissionAcceptanceProjection",
         "bulkDeleteUnpinnedSessions",
         "bumpMissionChangeSeq",
+        "choicesAt",
         "compactInterventionJournal",
         "createMissionContainer",
         "deleteSession",
@@ -62699,6 +62789,7 @@
         "sessionTextPrefix",
         "transitionInterventionState",
         "updateSessionMeta",
+        "withLiveChoices",
         "withSessionMutateLock"
       ],
       "direction": "backward"
@@ -62708,9 +62799,11 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionPermissionModeOverride",
+        "permissionModeStricter",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionPermissionModeOverrides",
+        "settingsPermissionMode",
         "threadConsentMark"
       ],
       "direction": "backward"
@@ -65779,6 +65872,7 @@
       "from": "13r-event-stream.js",
       "to": "01-config.js",
       "symbols": [
+        "lastGoodConfig",
         "safeSessionId",
         "send"
       ],

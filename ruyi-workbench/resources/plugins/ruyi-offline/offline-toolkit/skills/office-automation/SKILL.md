@@ -14,7 +14,7 @@ description: 制作带格式的 PPT、Excel、Word 交付物：版式、图表�
 
 | 需求 | 默认路径 | 超出默认能力时 |
 | --- | --- | --- |
-| 常规演示文稿 | ACC write_pptx | python-pptx/PptxGenJS：原生可编辑图表、母版、自定义图文 |
+| 常规演示文稿 | 桌面控制（Ruyi Computer Control） `write_pptx` | python-pptx/PptxGenJS：原生可编辑图表、母版、自定义图文 |
 | 常规表格 | write_excel → excel_beautify → excel_chart | openpyxl 修改现有文件；XlsxWriter/ExcelJS 新建多表模型 |
 | 报告/方案 | write_document | python-docx/docx 精细排版；docxtpl 填充用户 Word 模板 |
 | PDF | write_pdf；有 Office/LibreOffice 时导出最终 Office 文件 | 单独重排的 PDF 不能充当 Office 文件的真实预览 |

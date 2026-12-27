@@ -36,7 +36,7 @@ Start-Workbench.cmd                      # 便捷启动脚本（内部走上面�
 
 **同一版本内的补丁**走**增量覆盖包（overlay）**，不重装整包；**跨版本升级（如 2.7.0 → 2.8.0）用新的完整包**，见 §7.4 —— 覆盖包的 `minHostVersion` 就是打包时它自己的版本号（`tools/build-overlay.js`），precheck 只接受**恰好是这个版本**的宿主 —— 更老、更新、读不到版本的一律拒（2026-09-19 起；此前只拒更老的，新宿主套旧包等于局部降级）。第 107 波 P1 在真包上实测：2.8.0 的覆盖包对 2.7.0 安装报 `version incompatible`，一个字节不写。
 
-这些部分不在覆盖包里，只随完整包更新：启动器（`Start-Workbench.cmd`／`Ruyi.exe`）、ACC 组件、转换程序（`converter` 文件夹和 `Convert-Encrypted-Data.cmd`；备份页面上的「转成普通数据」和「搬回普通位置」也用它）、随包的 Node 运行时、本地语义模型和它的运行组件（`semantic-runtime`），以及包括本手册在内的文档（`docs`）。
+这些部分不在覆盖包里，只随完整包更新：启动器（`Start-Workbench.cmd`／`Ruyi.exe`）、桌面控制（Ruyi Computer Control）、转换程序（`converter` 文件夹和 `Convert-Encrypted-Data.cmd`；备份页面上的「转成普通数据」和「搬回普通位置」也用它）、随包的 Node 运行时、本地语义模型和它的运行组件（`semantic-runtime`），以及包括本手册在内的文档（`docs`）。
 
 包内结构：`Manage-Overlay.cmd`（薄封装）→ `Manage-Overlay.ps1` → `payload\`（落地文件 + `update-manifest.json`，内含每个文件的 sha256 + `minHostVersion`）。六个动作（第53波 EC-B 起 `precheck`/`audit` 为安全原语）：
 
@@ -399,13 +399,13 @@ foreach ($v in $vars) {
 - 切换时发 `failover` 事件 `{type:'failover', providerId, from, to, reason}` 并落审计日志。
 - **会话内粘住**：某端点成功后记为 sticky，下一轮优先试它；sticky 仅进程内内存、不持久化，进程退出即清。
 
-### 2.3 桌面 MCP（ai-computer-control，ACC v1.9.1）
+### 2.3 桌面控制 v1.10.0
 
-把本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 108 个工具）接进工作台，两条线：
+桌面控制（原名 ai-computer-control）沿用原有的服务 ID 和安装目录。工作台通过两种方式接入本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 109 个工具）。
 
 - **供给 Claude CLI**：生成 `.mcp.json` 时把 `ai-computer-control` 与启用的 `externalMcpServers` 一并写入，CLI 原生调用。
-- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，「设置 → 通用 → 权限与安全」的两个开关下面会说少了哪些，点「重新写入」就补回来。如意只在你点的时候才写，只补这些工具，登记里别的内容不变；登记里有如意不会写的字段（说明有人手改过）时，这一句不出现，要自己改。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。回合跑到一半才关的，如意经标准输入告诉正在跑的 Claude Code（控制消息 `apply_flag_settings`；改权限档用 `set_permission_mode`），从它的下一次工具调用起算；已经起来的命令不会被收走。Claude Code 太旧不认这两条，或者引擎用的是 legacy 模式（标准输入已经关上）时，要到下一回合才算，线程里会说明，要马上停就点「停止」。
-- **停止键**（3.4）：键由桌面组件自己占，只在它动鼠标键盘期间和之后 20 秒；`config.json` 的 `desktopStopKey` 可取 `ctrl-alt-esc`（出厂）、`ctrl-alt-backspace`、`pause`、`off`；`desktopPauseOnPerson`（出厂 `false`）打开后，人动了鼠标或键盘它也停手。组件的数据目录（`%LOCALAPPDATA%\ai-computer-control\data`）里有两个小文件：`hands.json` 是选的设置；`hands-stopped.json` 在，就表示人按过停止键（或动过手）、还没点「让它继续」，用这个目录的桌面组件都不动。如意开着时把它删掉不算放开，一秒内会写回来，要点页面上的「让它继续」。停手期间如意被彻底卸载、不再打开的，要手动删掉 `hands-stopped.json`，别的客户端才能再用这个组件动桌面。
+- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面控制本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，「设置 → 通用 → 权限与安全」的两个开关下面会说少了哪些，点「重新写入」就补回来。如意只在你点的时候才写，只补这些工具，登记里别的内容不变；登记里有如意不会写的字段（说明有人手改过）时，这一句不出现，要自己改。配置中的服务 ID 必须是 `ai-computer-control`，用别的名字自己登记的一份不受影响。回合跑到一半才关的，如意经标准输入告诉正在跑的 Claude Code（控制消息 `apply_flag_settings`；改权限档用 `set_permission_mode`），从它的下一次工具调用起算；已经起来的命令不会被收走。Claude Code 太旧不认这两条，或者引擎用的是 legacy 模式（标准输入已经关上）时，要到下一回合才算，线程里会说明，要马上停就点「停止」。
+- **停止键**（3.4）：键由桌面控制自己占，只在它动鼠标键盘期间和之后 20 秒；`config.json` 的 `desktopStopKey` 可取 `ctrl-alt-esc`（出厂）、`ctrl-alt-backspace`、`pause`、`off`；`desktopPauseOnPerson`（出厂 `false`）打开后，人动了鼠标或键盘它也停手。组件的数据目录（`%LOCALAPPDATA%\ai-computer-control\data`）里有两个小文件：`hands.json` 是选的设置；`hands-stopped.json` 在，就表示人按过停止键（或动过手）、还没点「让它继续」，用这个目录的桌面组件都不动。如意开着时把它删掉不算放开，一秒内会写回来，要点页面上的「让它继续」。停手期间如意被彻底卸载、不再打开的，要手动删掉 `hands-stopped.json`，别的客户端才能再用这个组件动桌面。
 - **供给 Provider 引擎**：开关 `bridgeExternalToolsToProvider` 打开时，同一批工具经**进程内 MCP stdio 客户端**桥接进原生工具循环。
 
 自动探测 `detectDesktopMcp()`：认 `ai-computer-control` 仓库（存在 `src/ai_computer_control/server.py`），优先读 `AI_COMPUTER_CONTROL_HOME`，找到即用 `python -X utf8 -m ai_computer_control.server` 启动。config：`desktopMcp { enabled, command, args, cwd, autodetect }`。
@@ -418,17 +418,17 @@ foreach ($v in $vars) {
 
 硬件加速页面若没有向 UIA 提供 `DocumentControl`，`ui_inspect` / `ui_find` / `observe` 会返回 `accessibilityLimited`，调用方应停止重试 UIA，依次改用 CDP/DOM、OCR 文字坐标、截图/视觉坐标。Direct3D 像素本身没有控件语义；对自绘应用，只有应用实现 AutomationPeer/UIA Provider 才能恢复真正的元素树，否则只能捕获画面后识别。
 
-工作台自身 MCP 新增只读 `mcp_list` 与执行级 `mcp_configure`。仅当用户在对话里明确要求修改工具/MCP 时，AI 才会检查脱敏清单、说明拟改差异、等待执行级权限确认后持久化并刷新连接。清单只返回环境变量名，不返回值；内置 ACC 可改浏览器目标，但不能由该工具替换可执行程序或降低权限等级。
+工作台自身 MCP 新增只读 `mcp_list` 与执行级 `mcp_configure`。仅当用户在对话里明确要求修改工具/MCP 时，AI 才会检查脱敏清单、说明拟改差异、等待执行级权限确认后持久化并刷新连接。清单只返回环境变量名，不返回值；内置桌面控制可改浏览器目标，但不能由该工具替换可执行程序或降低权限等级。
 
-**ACC 传输与工具面（49c/49d）**：ACC server 只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。按场景裁剪 ACC 工具面靠 ACC 进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
+**桌面控制传输与工具面（49c/49d）**：桌面控制服务只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。若要按场景选择工具，可设置桌面控制进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
 
 **MCP 协议版本（3.3 起）**：外部连接器（`stdio` 与 `http`）连接时先按旧办法握手（`initialize`，2025-11-25 及更早）；握手被拒绝才按 MCP 2026-07-28 问一次（`server/discover`），答得上来就按无会话方式连，结果只在这一次连接里有效，不写进配置。能握手的服务照旧。`sse` 只走旧办法。服务只会更新的版本时连接失败，原因里写明两边的版本。新办法下不能订阅单个资源的变化。只有这类服务能在工具调用中途向用户要东西（用户手册第 2 章「连接的服务也会问你」），且只在模型服务商线程里、用户本人在页面上发出的回合中；任务自动推进时自己接着做的回合不算。Claude Code 线程由 CLI 自己连这些连接器，能否使用取决于 CLI。新办法只对照过官方示例服务。
 
 **从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。已经有同名 server id 时，如意先把新旧两条启动命令、会交过去和会丢掉的变量名摆出来问；点了头才替换，你设的开关、停用的工具和时限保持不变，已保存的密钥只在还是同一个文件夹、新条目又没有带来新的或改过的变量时才交给它，否则要重新填写。
 
-**offline wheels 安装**：ACC 支持离线部署——`python installer/build_offline_package.py`（需联网一次）生成含 CPython 3.12 + 全部 wheels + Playwright Chromium 的 zip，目标机解压跑 `install.bat` 即可，无需公网。默认 OCR 调用 Windows.Media.Ocr（`winsdk`），不使用 Tesseract；构建、安装与导入探针都会验证 `winsdk`，且 CPython 3.12 是因为其提供 cp312 wheel。旧安装做 overlay 时先运行 `update.bat --deps`（安装 uiautomation / comtypes / winsdk）再运行 `update.bat --code`。可选依赖缺失时对应工具优雅降级，不崩服务；`write_pdf` 的中文字体按「微软雅黑 → 宋体 → 内置 STSong-Light CID → Helvetica」顺序注册。
+**offline wheels 安装**：桌面控制支持离线部署——`python installer/build_offline_package.py`（需联网一次）生成含 CPython 3.12 + 全部 wheels + Playwright Chromium 的 zip，目标机解压跑 `install.bat` 即可，无需公网。默认 OCR 调用 Windows.Media.Ocr（`winsdk`），不使用 Tesseract；构建、安装与导入探针都会验证 `winsdk`，且 CPython 3.12 是因为其提供 cp312 wheel。旧安装做 overlay 时先运行 `update.bat --deps`（安装 uiautomation / comtypes / winsdk）再运行 `update.bat --code`。可选依赖缺失时对应工具优雅降级，不崩服务；`write_pdf` 的中文字体按「微软雅黑 → 宋体 → 内置 STSong-Light CID → Helvetica」顺序注册。
 
-> 外部 MCP 桥接总开关即 `bridgeExternalToolsToProvider`：关闭时 Provider 引擎只见工作台自身工具。桥接工具的 tier 由 `BRIDGED_TOOL_TIERS` 判定（ACC 只读族 → read，其余默认 exec；`config.bridgedToolTiers` 可覆盖）。
+> 外部 MCP 桥接总开关即 `bridgeExternalToolsToProvider`：关闭时 Provider 引擎只见工作台自身工具。桥接工具的 tier 由 `BRIDGED_TOOL_TIERS` 判定（桌面控制只读族 → read，其余默认 exec；`config.bridgedToolTiers` 可覆盖）。
 
 ### 2.4 计费与用量看板（诚实计费）
 
@@ -473,7 +473,7 @@ foreach ($v in $vars) {
 
 > `git_commit` 特意定为 **exec**（会触发 `.git/hooks` 里的任意代码，绝不下调）。计划模式的批准是**本 turn 闭包标志**，绝不改全局 `config.permissionMode`（防一次批准永久放权）。子代理 tier 还有执行期二次闸：即便被 bypass，read tier 子回合也写不成文件。
 >
-> **子代理工具面（v1.6.1 第22波开放）**：两引擎的 read/edit 级子代理均可**联网检索**——Provider 引擎自带 `web_search`/`web_fetch`（read 级，SSRF 护栏照常），Claude 引擎的 read/edit 白名单含 `WebSearch`/`WebFetch`（内置 Explorer/Reviewer/Verifier 角色的 `claudeTools` 同步含之）。桥接 MCP 工具（含 ACC）在 Provider 引擎按 `BRIDGED_TOOL_TIERS` 分级参与所有层：read 子代理可用桥接只读族（截图/OCR/查找/检查），edit 加 edit 级，exec 全量；`config.bridgedToolTiers` 覆盖仍生效。**不对称安全裁定**：Claude 引擎的 `--mcp-config` 仍仅 exec 级挂载——CLI 的 `--allowed-tools` 在 bypass 许可下不是硬限制，read/edit 提前挂桥接面等于桌面全控泄漏。
+> **子代理工具面（v1.6.1 第22波开放）**：两引擎的 read/edit 级子代理均可**联网检索**——Provider 引擎自带 `web_search`/`web_fetch`（read 级，SSRF 护栏照常），Claude 引擎的 read/edit 白名单含 `WebSearch`/`WebFetch`（内置 Explorer/Reviewer/Verifier 角色的 `claudeTools` 同步含之）。桥接 MCP 工具（含桌面控制）在 Provider 引擎按 `BRIDGED_TOOL_TIERS` 分级参与所有层：read 子代理可用桥接只读族（截图/OCR/查找/检查），edit 加 edit 级，exec 全量；`config.bridgedToolTiers` 覆盖仍生效。**不对称安全裁定**：Claude 引擎的 `--mcp-config` 仍仅 exec 级挂载——CLI 的 `--allowed-tools` 在 bypass 许可下不是硬限制，read/edit 提前挂桥接面等于桌面全控泄漏。
 
 ### 3.2 UI token 门（token bootstrap · 47c）
 
@@ -609,15 +609,15 @@ node dev-harness\<name>.e2e.js      # 判定行形如 "<NAME> E2E: ALL PASS"
 
 - `deepseek-live` / `deepseek-tools`：需真 DeepSeek 密钥，`node dev-harness\deepseek-live.e2e.js <API_KEY> [model]`。
 - `desktop-bridge-live`：需先 `pip install -e ai-computer-control`（真 Python 桌面 MCP）。
-- `desktop-mcp-smoke`：需 `AI_COMPUTER_CONTROL_HOME` 指向 ACC 仓库（无 mcp 库时优雅 SKIP）。
+- `desktop-mcp-smoke`：需 `AI_COMPUTER_CONTROL_HOME` 指向桌面控制仓库（无 mcp 库时优雅 SKIP）。
 - `model-tier-probe.js`：**分级模型实弹评测**（非离线回归）。`node dev-harness\model-tier-probe.js <KEY> <MODEL>`，对同一 agentic 场景组打不同档位模型，量化对比工具调用纪律 / 多步串联 / 抗幻觉 / 并行格式，产出「是否对小模型做针对性优化」的决策依据。密钥只走命令行 + 临时 HOME，finally 清理。
 
-### 5.3 ACC smoke
+### 5.3 桌面控制冒烟测试
 
 ```powershell
 cd ai-computer-control
 pip install -e .                        # 或用 requirements_offline.txt 离线装
-python -X utf8 tests\smoke_registry.py  # 工具注册（108 工具）
+python -X utf8 tests\smoke_registry.py  # 工具注册（109 个工具）
 python -X utf8 tests\smoke_stdio.py     # stdio 两种启动各全量（关键回归）
 python -X utf8 tests\smoke_v13.py       # 语义 / 审计 / 降级
 ```
@@ -636,7 +636,7 @@ python -X utf8 tests\smoke_v13.py       # 语义 / 审计 / 降级
 | **引擎 401** | Claude CLI：检查 `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` 与 `ANTHROPIC_BASE_URL`（或设置里的模型接口 Base / 密钥）。Provider：检查 apiKey 是否有效。注意 **401 不触发端点故障转移**（归因保留），换备用端点无益，应先修密钥。 |
 | **流断线 / failover 提示** | 前端收到 `failover` 事件即说明主端点预首字节不可用、已切备用（连接失败或 502/503/504）。若备用也不通会最终报错。SSE 正文已开始后的中断不会切端点（防重放），需重发本轮。 |
 | **搜索后端不通** | 检查 `searchBackend.type` 与对应的 baseUrl（searxng/custom 必填）/ apiKey（bing/brave 必填，tavily 必填、bocha 可选）。搜索后端是**受信端点不过 SSRF**，但仍需网络可达。断网时 web_fetch 会回落本地 webcache（`fromCache:true`）。 |
-| **PDF 字体 / CID 回退** | `write_pdf`（ACC 工具）在无微软雅黑 / 宋体的机器上会回退到内置 `STSong-Light`（CID，零外部文件，阅读器侧渲染中文），属**预期行为**；返回的 `font` 字段标明实际所用字体。reportlab 缺失则整个 `write_pdf` 优雅降级（不影响其它工具）。 |
+| **PDF 字体 / CID 回退** | `write_pdf`（桌面控制工具）在无微软雅黑 / 宋体的机器上会回退到内置 `STSong-Light`（CID，零外部文件，阅读器侧渲染中文），属**预期行为**；返回的 `font` 字段标明实际所用字体。reportlab 缺失则整个 `write_pdf` 优雅降级（不影响其它工具）。 |
 | **性能 / 大会话** | 长会话渲染 v1.0-S7 已做消息虚拟化 / 分页；上下文接近窗口上限时自动 / 手动压缩（`autoCompactThreshold` 默认 0.85 × `contextWindow`，已有设置保留），压缩前把 providerHistory 快照存 `checkpoints/<sid>/history-*.json.gz`。 |
 | **权限弹窗超时** | 权限 / 提问弹窗**默认不限时**：`permissionTimeoutMs` 与 `questionTimeoutMs` 出厂为 0，一直挂着等你，弹窗收进右下角小窗。设了时限（设置 → 通用 → 权限与安全 →「等你回话的时限」；权限 5–600 秒、提问 1–60 分钟）则到点权限请求按**拒绝**、提问按取消（不替用户放权）。定时任务无人值守时另按 `schedulerAskWaitMinutes`（出厂 30 分钟）到点拒绝。 |
 
