@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6184 | 6350 | 1437 | 66 | 0 | 1 |
+| 202 | 6185 | 6354 | 1437 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -30,7 +30,7 @@
 | 12 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 13 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
 | 14 | `01w-provider-connection.js` | foundation | 3 | 0 | 0 |
-| 15 | `01-config.js` | foundation | 244 | 86 | 15 |
+| 15 | `01-config.js` | foundation | 245 | 86 | 15 |
 | 16 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 17 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 18 | `01p-work-data-store.js` | foundation | 1 | 0 | 0 |
@@ -59,7 +59,7 @@
 | 41 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 42 | `04n-component-tools.js` | foundation | 1 | 0 | 0 |
 | 43 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 44 | `04-permission-runtime.js` | foundation | 264 | 81 | 24 |
+| 44 | `04-permission-runtime.js` | foundation | 264 | 82 | 24 |
 | 45 | `04-desktop-shell.js` | foundation | 1 | 15 | 5 |
 | 46 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 47 | `04h-provider-http.js` | foundation | 31 | 3 | 3 |
@@ -128,7 +128,7 @@
 | 110 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 112 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 113 | `07-autonomy.js` | orchestration | 194 | 182 | 31 |
+| 113 | `07-autonomy.js` | orchestration | 194 | 183 | 31 |
 | 114 | `08-agent-runs.js` | orchestration | 176 | 202 | 32 |
 | 115 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 116 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -177,7 +177,7 @@
 | 159 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 160 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 161 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
-| 162 | `13bw-model-choice.js` | unclassified | 1 | 19 | 7 |
+| 162 | `13bw-model-choice.js` | unclassified | 1 | 21 | 7 |
 | 163 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
 | 164 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 165 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
@@ -305,7 +305,7 @@
 | `04-desktop-shell.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `launchOptions` |
 | `04-desktop-shell.js` | `02g-command-looks.js` | backward | `CommandLooks` |
 | `04-desktop-shell.js` | `04-permission-runtime.js` | backward | `killChildTree` |
-| `04-permission-runtime.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `URL`, `VERSION`, `WorkDataMaintenanceHooks`, `cp`, `crypto`, `dataRoot`, `dataRootLeftAlone`, `decodeTextFileBytes`, `desktopLifetimeBootstrap`, `ensureDirs`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `samePathKey`, `text` |
+| `04-permission-runtime.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `InternalMcpHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `URL`, `VERSION`, `WorkDataMaintenanceHooks`, `cp`, `crypto`, `dataRoot`, `dataRootLeftAlone`, `decodeTextFileBytes`, `desktopLifetimeBootstrap`, `ensureDirs`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `samePathKey`, `text` |
 | `04-permission-runtime.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID`, `isRuyiMcpServerId`, `isToolboxServerId` |
 | `04-permission-runtime.js` | `00c-program-start.js` | backward | `foldersOfConnector`, `missingProgram`, `passedOver`, `programToStart` |
 | `04-permission-runtime.js` | `00d-this-computer.js` | backward | `withoutHomePath` |
@@ -610,7 +610,7 @@
 | `07-autonomy.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `WRITE_PATH_ARGS`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `writeTargetsOfCall` |
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `07-autonomy.js` | `03d-component-words.js` | backward | `ComponentWords` |
-| `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |
+| `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `clearPendingPlans`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |
 | `07-autonomy.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
 | `07-autonomy.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCleanFailure`, `providerConnectionReset`, `providerFetch`, `providerModelPostOnce`, `providerRetryAfterMs`, `providerScrubSecrets`, `providerThrownErrorText`, `withTransientRetry` |
 | `07-autonomy.js` | `04ha-provider-history-fit.js` | backward | `conversationKeys`, `retryVagueRefusal`, `retryWithFittedHistory` |
@@ -1211,7 +1211,7 @@
 | `13bw-model-choice.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `SessionExecutionHooks`, `fs`, `makeId`, `runKeyedChain` |
 | `13bw-model-choice.js` | `01-config.js` | backward | `readConfig`, `sessionPath` |
 | `13bw-model-choice.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession`, `readSessionHeadResilient`, `registerIntervention`, `settleIntervention` |
-| `13bw-model-choice.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute`, `normalizeSessionEngineRoute`, `sessionModelRefusal`, `sessionModelState` |
+| `13bw-model-choice.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `modelChoiceOf`, `normalizeSessionEngineRoute`, `sessionModelRefusal`, `sessionModelState` |
 | `13bw-model-choice.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13bw-model-choice.js` | `13d-core-domain-routes.js` | backward | `interventionCommandFailure` |
 | `13bw-model-choice.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |

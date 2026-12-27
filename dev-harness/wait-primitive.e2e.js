@@ -175,6 +175,10 @@ const evalWaitCondition = new Function('guardWorkspacePath', 'fsp', 'path', 'pro
     ok(r1 && r1.status === 'succeeded', 'H1 timer wait run → succeeded(实 ' + (r1 && r1.status) + ')');
     ok(r1 && r1.nodes[0].status === 'succeeded' && r1.nodes[0].wait && r1.nodes[0].wait.mode === 'timer', 'H1 wait 节点 succeeded + 保留 wait 规格');
 
+    const late = await launch([{ id: 'delay', wait: { mode: 'timer', durationMs: 14500, pollMs: 5000, timeoutMs: 15000 } }]);
+    const elapsed = await pollRun(late.runId, 30000);
+    ok(elapsed?.status === 'succeeded', 'H1 timer succeeds even when the next probe would be late');
+
     // (2) file wait:先启动(文件不存在→waiting),中途建文件→succeeded。
     const target = path.join(WS, 'ready.flag');
     const l2 = await launch([{ id: 'w2', wait: { mode: 'file', path: target, exists: true, pollMs: 500, timeoutMs: 20000 } }]);

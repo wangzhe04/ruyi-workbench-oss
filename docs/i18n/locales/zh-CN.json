@@ -8075,6 +8075,7 @@
   ,"error.code.skillNotFound": "没有找到技能「{{id}}」，它可能已经删掉了。"
   ,"error.code.skillNotYours": "这个技能不是你自己加的，不能在这里删除。"
   ,"error.code.claudeCompactNative": "Claude Code 的线程请用 /compact 压缩，或者先在设置里选一个压缩用的模型。"
+  ,"error.code.claudeCompactAfterSummary": "先给 Claude Code 发一条消息，再用 /compact。"
   ,"error.api.chineseNote": "{{detail}}"
   ,"media.newer": "这个文件刚又写过一次，现在放的还是之前那一份。"
   ,"media.loadNewer": "载入新的"

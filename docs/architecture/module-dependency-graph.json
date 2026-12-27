@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6184,
-    "requiredSymbols": 6350,
+    "providedSymbols": 6185,
+    "requiredSymbols": 6354,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -828,6 +828,7 @@
         "sweepStaleSessionMcpConfigs",
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
+        "syncClaudeCliSettingsNow",
         "syncMcpServersToClaude",
         "syncMcpServersToClaudeNow",
         "tokenMatches",
@@ -4527,6 +4528,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "InternalMcpHooks",
           "kinds": [
             "read"
           ]
@@ -13325,6 +13333,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "bridgedToolFunctionName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "clearPendingPlans",
           "kinds": [
             "call"
           ]
@@ -40167,7 +40182,21 @@
         },
         {
           "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "modelChoiceOf",
           "kinds": [
             "call"
           ]
@@ -53617,6 +53646,7 @@
       "to": "00-boot.js",
       "symbols": [
         "DesktopLifetimeHooks",
+        "InternalMcpHooks",
         "OVERLAY_ID",
         "RUYI_EVENTS",
         "RuyiHyperLink",
@@ -56676,6 +56706,7 @@
         "ToolboxHooks",
         "assertSessionExecutionOwner",
         "bridgedToolFunctionName",
+        "clearPendingPlans",
         "componentUpdateNote",
         "enabledToolboxComponents",
         "killChildTree",
@@ -63599,7 +63630,9 @@
       "from": "13bw-model-choice.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
+        "configForSessionEngineRoute",
         "inferSessionEngineRoute",
+        "modelChoiceOf",
         "normalizeSessionEngineRoute",
         "sessionModelRefusal",
         "sessionModelState"

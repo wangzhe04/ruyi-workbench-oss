@@ -827,6 +827,7 @@ async function runSubAgentCore(opts) {
 // Delegation nodes share the coordinator's real permission channel. Cancel only this request when a
 // node/run stops; clearing every permission for the parent could consume an unrelated later prompt.
 async function requestDelegationPermission(session, config, name, args, tier, onEvent, signal, origin) {
+  if (signal?.aborted) return { behavior: 'deny', message: 'delegation stopped' };
   let requestId = '';
   const decision = requestNativePermission(session.id, name, args, evt => { if (evt.type === 'permission_request') requestId = evt.requestId; onEvent(evt); }, permissionWaitMs(session.id, config, session), tier, undefined, { owner: null, ...origin });
   const cancel = () => {
@@ -1792,6 +1793,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
 }
 
 async function runSubAgent(opts) {
+  opts.ctrl?.signal?.throwIfAborted();
   const workingDir = normalizeCwd(opts.parentSession.cwd, opts.config.defaultWorkspace);
   if (opts.resources?.some(r => String(r).includes('shared:'))) await SharedResources.loadProject(opts.projectRoot || workingDir);   // copies / machine
   const resources = workflowNodeResourceSpecs(opts, workingDir);
@@ -1842,6 +1844,7 @@ async function runSubAgent(opts) {
   try {
     if (opts.engine !== 'claude') {
       lease = await acquire(resources);
+      opts.ctrl?.signal?.throwIfAborted();
       opts.onResourceAcquired?.(resources);
       notify('acquired', resources);
     }
@@ -3596,7 +3599,7 @@ function computeSchedulerStep(nodes, opts) {
   const { inFlightIds = [], concurrency = 1, isTerminal, failureContinues, evalCondition, isWaitNode } = opts || {};
   const index = new Map(nodes.map(n => [n.id, n]));
   const byId = id => index.get(id);
-  const term = n => !!(n && isTerminal(n));
+  const term = n => !!(n && !inFlight.has(n.id) && isTerminal(n));
   const isWait = n => (typeof isWaitNode === 'function') ? !!isWaitNode(n) : false; // 第28e波:wait_for 节点谓词
   const inFlight = new Set(inFlightIds);
   const toBlock = [], toSkip = [];

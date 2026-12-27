@@ -2330,8 +2330,10 @@ function looksLikePlan(text) {
 // requestNativePermission but on the plan channel. Resolves { decision:'approve'|'reject', note? }. The
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
-function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
-  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
+function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, { signal } = {}) {
+  if (signal?.aborted) return Promise.resolve({ decision: 'reject' });
+  const answer = new Promise(resolve => {
+    const cancel = () => clearPendingPlans(sessionId, 'turn stopped', planId);
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
     registerIntervention(sessionId, 'plan', planId, { planSummary: String(markdown || '').slice(0, 500) });
@@ -2339,6 +2341,7 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
     const settle = (decision, opts = {}) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', cancel);
       if (opts.skipInterventionSettle !== true) {
         settleIntervention(sessionId, planId, decision && decision.decision === 'approve' ? 'approved' : 'rejected', { decidedBy: decision && decision.decision === 'approve' ? 'user' : 'auto', note: decision && decision.note ? String(decision.note).slice(0, 500) : '' });
       }
@@ -2360,7 +2363,10 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
     pendingPlans.set(planId, entry);
-  }));
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
+  });
+  return typeof PermissionWaitHooks === 'undefined' ? answer : PermissionWaitHooks.wait(sessionId, answer);
 }
 
 // v1.0-S6 (B): provider endpoint FAILOVER (备用端点故障转移). Strict boundary — we switch endpoints ONLY on a

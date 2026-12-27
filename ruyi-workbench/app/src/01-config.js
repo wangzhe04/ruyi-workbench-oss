@@ -2620,6 +2620,9 @@ async function readUserJsonObjectForMerge(file) {
 const claudeFolderIsOurs = config => config.useClaudeCode === true || config.useClaudeCode !== false && !MigrationHooks.claudeCodeSought?.();
 async function syncClaudeCliSettings(config, takeBack = false) {
   if (!claudeFolderIsOurs(config)) return;
+  return runKeyedChain(claudeMcpSyncChains, 'settings', () => syncClaudeCliSettingsNow(config, takeBack));
+}
+async function syncClaudeCliSettingsNow(config, takeBack) {
   try {
     const claudeDir = path.join(os.homedir(), '.claude');
     const settingsPath = path.join(claudeDir, 'settings.json');
@@ -2672,21 +2675,22 @@ async function syncClaudeCliSettings(config, takeBack = false) {
     } else if (ownsDefaultMode) {
       nextDefaultMode = prevSyncedDefaultMode; nextDefaultModePrior = prevDefaultModePrior;   // 用户没选过档位:不碰,只把已有的权属记录带下去
     }
-    // 2. Model. 第36波(v1.7): 只删【自己写过的】model —— settings.json 是用户自己的配置,工作台未设模型时
-    // 无条件 delete 会把用户手写的 settings.model 一并抹掉(越权接管,与本函数 "MERGE: existing keys are
-    // preserved" 的契约直接冲突)。权属用工作台侧 sidecar(dataRoot, 非用户 ~/.claude)追踪:记住上次同步写入的
-    // 值,仅当 settings.model 仍等于该值时才删除(证明是我们写的);否则原样保留。sidecar 缺失(老版本首次升级)
-    // 时宁可留一次陈旧值也不误删。
-    if (config.model && typeof config.model === 'string') settings.model = config.model;
-    else if (prevSyncedModel && settings.model === prevSyncedModel) delete settings.model;
-    // 3. Thinking budget -> env.MAX_THINKING_TOKENS。与上面的 model 同一条权属纪律:工作台没设预算时,只删【自己写过的】
-    // 那个值(仍等于 sidecar 记的上次同步值才删);用户自己在 settings.json 里手写的 MAX_THINKING_TOKENS 原样保留。
-    // 修前无条件 delete,会把用户手写的值一并抹掉。sidecar 缺这个键(老版本升级)时宁可留一次陈旧值也不误删。
+    // 2–3. 只撤回仍是我们写的值。原值不存在时 prior 不落盘,与原值为 null 区分。
+    const ownsModel = prevSyncedModel !== null && settings.model === prevSyncedModel;
+    const ownsThinking = prevSyncedThinking !== null && settings.env?.MAX_THINKING_TOKENS === prevSyncedThinking;
+    const modelPrior = ownsModel ? sc.modelPrior : settings.model;
+    const maxThinkingTokensPrior = ownsThinking ? sc.maxThinkingTokensPrior : settings.env?.MAX_THINKING_TOKENS;
+    const model = config.model && typeof config.model === 'string' ? config.model : null;
+    if (model) settings.model = model;
+    else if (ownsModel) {
+      if (modelPrior === undefined) delete settings.model;
+      else settings.model = modelPrior;
+    }
     if (config.thinkingBudget) {
       settings.env = { ...(settings.env && typeof settings.env === 'object' ? settings.env : {}), MAX_THINKING_TOKENS: String(config.thinkingBudget) };
-    } else if (prevSyncedThinking !== null && settings.env && typeof settings.env === 'object'
-      && String(settings.env.MAX_THINKING_TOKENS) === prevSyncedThinking) {
-      delete settings.env.MAX_THINKING_TOKENS;
+    } else if (ownsThinking) {
+      if (maxThinkingTokensPrior === undefined) delete settings.env.MAX_THINKING_TOKENS;
+      else settings.env.MAX_THINKING_TOKENS = maxThinkingTokensPrior;
     }
     // 4. Append-system-prompt: intentionally NOT written to settings.json (E2). The official Claude Code
     // settings schema has no top-level `appendSystemPrompt` key, so writing it was a dead config at best and
@@ -2699,8 +2703,9 @@ async function syncClaudeCliSettings(config, takeBack = false) {
     await atomicWriteJson(settingsPath, JSON.stringify(settings, null, 2));   // 25.1 收编
     // 第36波: 记录本次同步的 model 权属(见上方 "2. Model");null 表示本工作台当前无 model 可声明。
     await atomicWriteJson(sidecarPath, JSON.stringify({
-      model: (config.model && typeof config.model === 'string') ? config.model : null,
-      maxThinkingTokens: config.thinkingBudget ? String(config.thinkingBudget) : null,   // 同上,见 "3. Thinking budget"
+      model, modelPrior: model ? modelPrior : undefined,
+      maxThinkingTokens: config.thinkingBudget ? String(config.thinkingBudget) : null,
+      maxThinkingTokensPrior: config.thinkingBudget ? maxThinkingTokensPrior : undefined,
       defaultMode: nextDefaultMode,                                                       // 安全走查 S9:见 "1. Permission mode"
       defaultModePrior: nextDefaultMode !== null ? nextDefaultModePrior : null,
     })).catch(() => {});

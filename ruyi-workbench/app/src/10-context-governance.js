@@ -3486,11 +3486,11 @@ async function agentConversationContextMeta(config, session) {
 // Agent CLIs cannot import an arbitrary external summary into an existing native transcript. The safe
 // universal mapping is a visible reseed boundary: summarize Ruyi's complete display transcript, preserve
 // it in Ruyi, then start the next native CLI session with only that summary as recovery context.
-async function runAgentExternalCompact(sessionId, configOverride, trigger = 'manual', privacyBound = false) {
+async function runAgentExternalCompact(sessionId, configOverride, trigger = 'manual', privacyBound = false, signal) {
   const storedConfig = await readConfig(), config = configOverride || storedConfig;
   // Bind even the disabled policy before loading/formatting a transcript: a later
   // opt-in must refuse the stale request rather than scan already clipped text.
-  if (!privacyBound && typeof PrivacyGateway !== 'undefined') return PrivacyGateway.withPolicy(String(sessionId || ''), () => runAgentExternalCompact(sessionId, configOverride, trigger, true));
+  if (!privacyBound && typeof PrivacyGateway !== 'undefined') return PrivacyGateway.withPolicy(String(sessionId || ''), () => runAgentExternalCompact(sessionId, configOverride, trigger, true, signal));
   let session;
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
@@ -3540,7 +3540,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
   // 128b:同 runProviderCompact —— 摘要是按「此刻这段对话」算的,落盘带 expectGen;期间撤回过、或对话又长了,都不写。
   const baseGen = Number(session.rewindGen) || 0;
   const baseMessages = Array.isArray(session.messages) ? session.messages.length : 0;
-  const sc = await providerSummaryCall(resolved.provider, history, { model: resolved.model, config, auxCtx: { sessionId: String(sessionId || ''), trigger: 'agent_external_manual' } });
+  const sc = await providerSummaryCall(resolved.provider, history, { model: resolved.model, config, signal, auxCtx: { sessionId: String(sessionId || ''), trigger: 'agent_external_manual' } });
   if (!sc.ok) return { ok: false, error: sc.error };
   recordCompactUsage(session, resolved.provider, sc);
   const beforeTokens = lastSessionContextTokens(session) || estimateHistoryTokens(history);
@@ -3549,7 +3549,7 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
   let written;
   try {
     written = await mutateSession(session.id, fresh => {
-      if ((Array.isArray(fresh.messages) ? fresh.messages.length : 0) !== baseMessages) return { abort: 'history_changed' };
+      if (signal?.aborted || (Array.isArray(fresh.messages) ? fresh.messages.length : 0) !== baseMessages) return { abort: 'history_changed' };
       fresh.agentRecoverySummary = sc.summary;
       fresh.agentRecoverySource = {
         providerId: resolved.provider.id,
