@@ -133,15 +133,17 @@ async function tokenFor(port) {
     const PORT = await getFreePort();
     fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true });
     const argvCapture = path.join(HOME, 'argv-capture.json');
+    const stdinCapture = path.join(HOME, 'stdin-capture.txt');
     fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
       configSchema: 7, permissionMode: 'bypass', defaultWorkspace: HOME, providers: [], activeProvider: '',
+      locale: 'en-US', includeWorkbenchMcp: true, memoryIndexCharCapV1: 500,
       desktopMcp: { enabled: false },
       externalMcpServers: [{ id: 'dummy-tool', label: 'Dummy', command: 'node', args: ['-e', 'process.exit(0)'], enabled: true }],
       agentRoleOverrides: [{ id: 'mcp-worker', label: 'MCP Worker', prompt: 'test worker', toolTier: 'exec', mcpServers: ['win-claude-workbench'] }],
     }, null, 2));
     const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT)], {
       cwd: WB, windowsHide: true,
-      env: { ...process.env, RUYI_HOME: HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE, WCW_FAKE_ARGV_CAPTURE: argvCapture },
+      env: { ...process.env, RUYI_HOME: HOME, WCW_FAKE_CLAUDE: FAKE_CLAUDE, WCW_FAKE_ARGV_CAPTURE: argvCapture, WCW_FAKE_STDIN_CAPTURE: stdinCapture },
     });
     try {
       ok(await up(PORT), 'mcp-filter test server starts');
@@ -157,10 +159,15 @@ async function tokenFor(port) {
       const mcpConfig = mcpIdx >= 0 ? JSON.parse(fs.readFileSync(argv3[mcpIdx + 1], 'utf8')) : null;
       ok(!!mcpConfig && Object.keys(mcpConfig.mcpServers || {}).length === 1 && mcpConfig.mcpServers['ruyi'], "role.mcpServers narrows --mcp-config to just the allowed server ('dummy-tool' excluded; the role's pre-3.0 id win-claude-workbench still selects Ruyi's own server, now id ruyi)");
 
-      const readRun = await post(PORT, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [{ id: 'read_node', task: 'say hi', engine: 'claude' }] });
+      const saved = await post(PORT, '/api/memory', { cwd: HOME, memory: { id: 'orbit', scope: 'project', type: 'lesson',
+        name: 'orbit ' + 'n'.repeat(114), description: 'orbit ' + 'd'.repeat(154), body: 'Check orbit settings.' } }, hdr);
+      ok(saved.ok, 'project memory saved for the read node');
+      const readRun = await post(PORT, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [{ id: 'read_node', task: 'check orbit', engine: 'claude' }] });
       ok(readRun.ok === true && readRun.results[0].status === 'succeeded', 'read-tier Claude-engine node still runs successfully');
       const argv4 = JSON.parse(fs.readFileSync(argvCapture, 'utf8'));
       ok(!argv4.includes('--mcp-config'), 'read-tier node gets no --mcp-config at all (bridged MCP is exec-only)');
+      const prompt = fs.readFileSync(stdinCapture, 'utf8');
+      ok(prompt.includes('None of the relevant entries') && !prompt.includes('workbench_memory_list'), 'read node reports omitted memory without recommending a missing MCP tool');
     } finally { kill(wb); await sleep(200); fs.rmSync(HOME, { recursive: true, force: true }); }
   }
 

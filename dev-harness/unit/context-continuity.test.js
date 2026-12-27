@@ -156,6 +156,25 @@ test('an empty memory index cannot recommend a list tool on a request without to
   assert.doesNotMatch(index, /workbench_memory_list/);
 });
 
+test('a read-only Claude workflow cannot recommend a memory tool from the main session', async () => {
+  const s = load('runAgentWorkflow', 'claudeSubagentPermission');
+  const config = { locale: 'en-US', memoryIndexCharCapV1: 500, includeWorkbenchMcp: true, permissionMode: 'default', defaultWorkspace: root };
+  const entry = { id: 'lint', scope: 'project', file: path.join(root, 'lint.md'), name: 'n'.repeat(120), description: 'd'.repeat(160) };
+  let sent;
+  s.__eval(`logEvent = appendAgentRunEvent = () => {}; saveAgentRun = async () => {};
+    agentRunEventsJournal = () => ({ preflight: async () => {} }); getAgentRoleLibrary = async () => [];
+    buildMemoryConflictMap = async () => new Map()`);
+  s.__eval('(entry => { resolveMemoryPreflight = async () => ({ entries: [entry], status: { checked: true, matchCount: 1, projectMatches: 1, candidateCount: 1 } }); })')(entry);
+  s.__eval('(f => { runSubAgent = f; })')(async args => { sent = args; return { ok: true, result: 'done' }; });
+  const result = await s.runAgentWorkflow({ parentSession: { id: 'test', cwd: root }, config, onEvent() {}, maxNodes: 1,
+    nodes: [{ id: 'review', task: 'lint', engine: 'claude', toolTier: 'read', isolation: 'none' }] });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(sent.config.includeWorkbenchMcp, true);
+  assert.equal(s.claudeSubagentPermission(sent.permModeOverride, sent.toolTier).capped, true);
+  assert.match(sent.task, /None of the relevant entries/);
+  assert.doesNotMatch(sent.task, /workbench_memory_list/);
+});
+
 test('the project can change after refresh and before encoding a request', async () => {
   for (const cap of [500, 1000, 16000]) {
     const { s, args, session, turn, memory } = turns();
@@ -199,6 +218,36 @@ for (const tail of [true, false]) test(`the first budget counts converted refere
   await request.refreshNotes('compaction');
   assert.doesNotMatch(request.budget(), /history:v2:/);
   assert.deepEqual(request.budgetRows(), session.providerHistory);
+});
+
+test('shortening converted tool results in place makes room without a summary', async () => {
+  const { s, args, session, turn } = turns();
+  args.config.runtimeObservationReducerV1 = false;
+  let summaries = 0, after;
+  s.__eval("observationSealRawRef = () => 'history:v2:' + 'x'.repeat(140)");
+  s.__eval('(f => { providerSummaryCall = f; })')(async () => { summaries++; return { ok: true, summary }; });
+  const history = session.providerHistory = [user('task'), assistant(RULE), user('check')];
+  for (let i = 0; i < 22; i++) {
+    const id = 'r' + i;
+    history.push({ ...assistant(''), tool_calls: [{ id, type: 'function', function: { name: 'shell', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: id, content: '[Ruyi observation reduced] rawRef=history:1:0123456789abcdef:' + i + ':0123456789abcdef ' + 'word '.repeat(1000) });
+  }
+  history.push(assistant('done'), user('continue'));
+  const first = history[4], { request, send } = await turn(), sys = request.budget();
+  assert.match(request.budgetRows()[4].content, /history:v2:/);
+  const ctx = { ...compaction(history, args.config), sys, budgetRows: request.budgetRows, onLevel1: info => { after = info.after; } };
+  const run = await s.__eval('runAutoCompaction')(ctx);
+  assert.ok(run.before > ctx.budget);
+  assert.equal(history[4], first);
+  assert.match(first.content, /^\[已省略:/);
+  assert.equal(summaries, 0);
+  assert.equal(run.level, 1);
+  assert.ok((run.reseeded || history).some(row => row.content === RULE));
+  const counted = request.budgetRows();
+  assert.equal(counted[4].content, first.content);
+  assert.match(counted.at(-3).content, /history:v2:/);
+  const sent = s.estimateHistoryTokens(await send());
+  assert.ok(sent < ctx.budget && Math.abs(after - sent) < 60, `counted ${after}, sent ${sent}`);
 });
 
 for (const factor of [1, 0.9]) test(`a scratchpad cannot displace pending input in a fitting request (factor ${factor})`, async () => {

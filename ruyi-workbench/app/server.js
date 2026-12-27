@@ -77901,9 +77901,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // 137 集成:Claude 节点跑的是 Claude CLI,它原生读 ~/.claude/CLAUDE.md —— 与主会话同一条去重(W2 迁移中心导入的那份不再重复注入)。
       const nodeMemoryEntries = filterMemoryForNativeCli([...(nodeMemory.coreEntries || []), ...(nodeMemory.entries || [])], node.engine === 'claude' ? 'claude' : '');
       const nodeMemoryConflicts = nodeMemoryEntries.length ? await buildMemoryConflictMap(wfCwd).catch(() => new Map()) : null;
-      // runSubAgentCore 已把核心胶囊放进系统提示，只有 Claude 节点需要在任务正文里带上它。
+      // runSubAgentCore 已把核心胶囊放进系统提示，只有 Claude 节点需要在任务正文里带上它。启动时才确定节点可用的 MCP，不在这里推荐列表工具。
       const memoryInstruction = buildMemoryTurnSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai',
-        config, nodeMemoryConflicts, nodeMemory.status, node.engine === 'claude' ? 'all' : 'related');
+        { ...config, includeWorkbenchMcp: false }, nodeMemoryConflicts, nodeMemory.status, node.engine === 'claude' ? 'all' : 'related');
       const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
       let runHelper = null;
@@ -103535,11 +103535,14 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     const rows = session.providerHistory;
     const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;
     const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);
-    if (prepareBudget) sealed.forEach((row, i) => { if (row !== projected[i]) converted.set(rows[i], row); });
+    if (prepareBudget) sealed.forEach((row, i) => { if (row !== projected[i]) converted.set(rows[i], { sourceContent: rows[i].content, row }); });
     return sealed;
   };
-  // Use converted copies only for counting. New and reseeded rows stay live, and sending always rechecks privacy.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => converted.get(row) || row) : rows;
+  // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
+  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
+    const cached = converted.get(row);
+    return cached && cached.sourceContent === row.content ? cached.row : row;
+  }) : rows;
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;

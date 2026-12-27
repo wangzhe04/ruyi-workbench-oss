@@ -263,11 +263,14 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     const rows = session.providerHistory;
     const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;
     const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);
-    if (prepareBudget) sealed.forEach((row, i) => { if (row !== projected[i]) converted.set(rows[i], row); });
+    if (prepareBudget) sealed.forEach((row, i) => { if (row !== projected[i]) converted.set(rows[i], { sourceContent: rows[i].content, row }); });
     return sealed;
   };
-  // Use converted copies only for counting. New and reseeded rows stay live, and sending always rechecks privacy.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => converted.get(row) || row) : rows;
+  // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
+  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
+    const cached = converted.get(row);
+    return cached && cached.sourceContent === row.content ? cached.row : row;
+  }) : rows;
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;
