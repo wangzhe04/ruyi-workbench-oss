@@ -265,13 +265,14 @@ const prov = { id: '__context_governance_fixture__', model: 'm', contextWindow: 
     const sub = mk();
     const first = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {}, state });
     ok(first === true && state.watermark > 0 && state.watermark < 800, `A(6) 压完记下滞回水位(${state.watermark})`);
-    sub.push({ role: 'user', content: 'Y'.repeat(2200) });            // 超过 800，仍低于 95% 安全线
+    // 用可压缩的回复越过预算线。未读的输入会被保留，即使没有水位，摘要也省不下空间。
+    sub.push({ role: 'assistant', content: 'Y'.repeat(2200) });       // 超过 800，仍低于 95% 安全线
     let ev = 0;
     const second = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => { ev++; }, state });
     ok(second === false && ev === 0, 'A(6) 水位以内不再压(零事件、零摘要调用)');
     const control = mk();
     await maybeCompactSubHistory({ subHistory: control, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
-    control.push({ role: 'user', content: 'Y'.repeat(2200) });
+    control.push({ role: 'assistant', content: 'Y'.repeat(2200) });
     const third = await maybeCompactSubHistory({ subHistory: control, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
     ok(third === true, 'A(6) 对照:不带水位的同一份历史会再压一次');
     sub.at(-1).content = 'Y'.repeat(3000);

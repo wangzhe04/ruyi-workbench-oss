@@ -3485,7 +3485,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolvedEntries || resolveExternalMcpServers(config);
-  const cacheKey = JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)]));   // 过滤表 / 超时 / 头也算目录变化
+  const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
     return bridgedCatalogCache.value;
   }
@@ -3530,7 +3530,7 @@ function resolveExternalMcpServersForTurn(config) {
     .filter(entry => entry.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(entry));
   const memo = lastResolvedDesktopEntry;
   if (memo && memo.sig === desktopEntrySignature(config)) return [memo.entry, ...others];
-  rememberDesktopPendingKey(bridgedCatalogKey(others));
+  rememberDesktopPendingKey(bridgedCatalogKey(others, config));
   return others;
 }
 // 桌面探测在飞时按「桌面组件还没起来」解析出的那几把 key(上限 8)。探测落定后 key 里多出桌面条目 —— 这不是配置变了,而是
@@ -3541,7 +3541,7 @@ function rememberDesktopPendingKey(key) {
   bridgedDesktopPendingKeys.delete(key); bridgedDesktopPendingKeys.add(key);
   while (bridgedDesktopPendingKeys.size > 8) bridgedDesktopPendingKeys.delete(bridgedDesktopPendingKeys.keys().next().value);
 }
-function bridgedCatalogKey(entries) { return JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)])); }
+function bridgedCatalogKey(entries, config) { return JSON.stringify([RuyiHyperLink.enabled(config), ...entries.map(e => [e.id, mcpEntryFingerprint(e)])]); }
 function cachedBridgedCatalog(key) {
   const hit = bridgedCatalogCache.value && bridgedCatalogCache.key === key ? bridgedCatalogCache : bridgedTurnCatalogs.get(key);
   return hit && hit.value ? hit : null;
@@ -3549,7 +3549,7 @@ function cachedBridgedCatalog(key) {
 async function collectBridgedToolsForTurn(config) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolveExternalMcpServersForTurn(config);
-  const cacheKey = bridgedCatalogKey(entries);
+  const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
     // 残缺目录过了 1 s 短缓存(审查 应改 1):缺的那个 MCP 可能已经起来了(起动竞速超时但起动还在进行)。重扫一次、至多等
@@ -3561,7 +3561,7 @@ async function collectBridgedToolsForTurn(config) {
     const done = await Promise.race([rescan, new Promise(resolve => { timer = setTimeout(() => resolve(null), BRIDGED_INCOMPLETE_RESCAN_WAIT_MS); })]).finally(() => clearTimeout(timer));
     if (done) return done;
     rescan.catch(() => null);
-    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
+    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : null;
     // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
     const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
     return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
@@ -3571,12 +3571,12 @@ async function collectBridgedToolsForTurn(config) {
     return cached.value;
   }
   if (entries.some(e => e.id === 'ai-computer-control')) {
-    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)));
+    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
     // 不带桌面条目的那次扫描还在飞(里面有握手挂住的 MCP):同样接着用它此刻已经起来的那几条。
     const carriedInflight = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? bridgedCatalogInflights.get(withoutDesktopKey) : null;
-    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true }); }
+    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true, config }); }
   }
   const promise = collectBridgedTools(config, false, entries);
   const inflight = bridgedCatalogInflights.get(cacheKey) || null;
@@ -3586,7 +3586,7 @@ async function collectBridgedToolsForTurn(config) {
   const settled = await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); })]).finally(() => clearTimeout(timer));
   if (settled) return settled;
   promise.catch(() => null);
-  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : { tools: [], route: {} };
+  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : { tools: [], route: {} };
 }
 // 核对管家首轮与明确的续办指令。只延续未满足的要求，普通追问不重复执行原委托。
 function startThreadResourceUsage(session, message) {
@@ -3663,7 +3663,7 @@ function toolsMeanwhile(entry) {
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
 // `前缀__工具` 调用就会被送到另一个服务器。partial 拼法不重复记撞前缀日志(完整扫描那一次记)。
-function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
+function buildBridgedCatalog(entries, collected, { partial = false, config } = {}) {
   const tools = [];
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
@@ -3693,7 +3693,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
-      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
+      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters, config) : null;
       tools.push({
         type: 'function',
         function: { name: bridgedName, description: shown ? shown.description : t.description || t.name, parameters: shown ? shown.parameters : parameters },
@@ -3729,7 +3729,7 @@ async function collectBridgedToolsScan(config, entries, cacheKey, scanState = { 
     await Promise.race([scan.then(() => { scanDone = true; }), new Promise(res => setTimeout(res, BRIDGED_CATALOG_SCAN_TIMEOUT_MS))]);
   } catch { /* 并行收集失败不阻断 —— 返回已收集部分 */ }
   if (!scanDone) incomplete = true;
-  const value = buildBridgedCatalog(entries, collected);
+  const value = buildBridgedCatalog(entries, collected, { config });
   // 审计 A3:桌面组件(ACC)冷启动可能赶不上 3.5 s 的启动竞速。修前把「缺了它」的目录照常缓存 60 s,首几个回合模型看不到任何桌面
   // 工具、tool_search 也搜不到。现在残缺目录【不缓存】:下一次调用重新扫(慢的那个 start 仍在后台跑,getMcpClient 的
   // 待决互斥保证不会重复起进程;真起不来的有 60 s 失败冷却,重扫是廉价的 null)。

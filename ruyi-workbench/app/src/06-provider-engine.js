@@ -2259,7 +2259,7 @@ async function readProjectGuide(dir, cap, added = false) {
       const stat = await (added ? fsp.lstat(p) : fsp.stat(p));
       if (!stat.isFile()) continue;
       let text = await fsp.readFile(p, 'utf8');
-      if (added && !text.trim()) continue;
+      if (!text.trim()) continue;   // an empty CLAUDE.md does not hide an AGENTS.md
       // F3 (安全·围栏防字面闭合): the caller wraps this content in a FIXED literal fence
       // (<project-memory>…</project-memory>). Untrusted repo content containing a literal
       // `</project-memory>` (or an opening `<project-memory>`) would otherwise close/spoof the fence
@@ -2588,14 +2588,12 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [记忆层]
   const memoryTurnTail = !!(options && options.memoryTurnTail === true);
+  const index = renderMemoryIndex(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
   if (memoryCheck && !memoryTurnTail) {
-    const checkSec = buildMemoryCheckPrompt(memoryCheck, config);
+    const checkSec = buildMemoryCheckPrompt(memoryCheck, config, index.omitted);
     if (checkSec) add('turn', checkSec);
   }
-  if (Array.isArray(memoryEntries) && memoryEntries.length) {
-    const memSec = buildMemoryPromptSection(memoryEntries, 'openai', config, memoryConflicts, memoryTurnTail ? { part: 'core' } : undefined);
-    if (memSec) add('turn', memSec);
-  }
+  if (index.text) add('turn', index.text);
   // [工作台记忆核心能力] — 内置工具是唯一入口；写入永远经过候选卡片与用户确认。
   if (Array.isArray(tools) && tools.some(t => t && t.function && t.function.name === 'workbench_memory_propose')) {
     add('rules', getPromptPack(config && config.locale).memoryCoreGuide({
