@@ -155,6 +155,7 @@ Rules:
 - **Digest**: SHA-256 in lower case. Check the files again before every `done`. If they differ, answer with `state: "failed"` and a `code` that ends in `artifact_changed`.
 - **Checks**: write `reason` as one sentence a person can act on. The user sees it as it is.
 - **Failures**: with `state: "failed"`, put the reason into `error`, in one sentence. `ok` may be `true` or `false`. The records in the panel show it.
+- **Codes of failures** (read from 3.5 on): `cause: {"code", "value", "limit", "unit"}` may stand beside it. `code` is written like the name of a check, `value` and `limit` are finite numbers, `unit` has at most 12 letters. For codes that it knows (`gpu_memory`, `gpu_out_of_memory`, `gpu_busy`, `gpu_queue_full`, `cuda_unavailable`, `disk_full`, `quality_rejected`, `worker_not_started`, `worker_never_started`, `worker_stopped`, `prompt_batch_failed`, `prompt_batch_timeout`) the page has words of its own, and it offers “Try again” where that can help. For any other it shows `error` as before.
 - **Warnings**: an answer may have `warnings`, at most 24 plain sentences of 300 characters. The model sees them as `{"kind":"component","reason":"…"}`. They do not go into the project records.
 - **Name of the component**: `name` is what people see. `nameEn` replaces it in the English interface and may be left out.
 - **Titles**: a file may have a `name` of at most 80 characters, such as the first words of the line. Without one the panel only says “Sound”. A new title does not count as a new file.

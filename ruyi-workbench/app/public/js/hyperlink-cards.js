@@ -9,6 +9,9 @@ import { text, note, heading, button, badge, group, label, progress, feedback, d
   opName, statusText } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes, saveBlob } from './hyperlink-files.js';
 import { conclusions, mountFindings, whose } from './hyperlink-findings.js';
+import { aboutLine, entryNote, nameLine } from './hyperlink-rename.js';
+import { extensionOf, workFile, workTitle } from './work-names.js';
+import { againDraft, canRepeat, causeText } from './work-causes.js';
 
 const kinds=['audio','video','image','text','model','data'];
 const shown={audio:48e6,video:maxArtifactBytes,image:40e6,text:4e6};
@@ -24,8 +27,8 @@ export function kindOf(row) {
 export const lasts=ms=>ms<60000?(ms/1000).toFixed(ms<10000?2:1)+' s':Math.floor(ms/60000)+':'+String(Math.round(ms%60000/1000)).padStart(2,'0');
 export const validFile=row=>runId(row?.run) && refRun(row.ref)===row.run && digest(row.sha256) && ['done','partial'].includes(row.state);
 
-// Without a name of its own a file is called by its kind, and by its place when one job made several.
-const titleOf=row=>{ const at=Number(/:(\d{1,3})$/.exec(row.ref || '')?.[1] || 0); return plain(row.name) || text('kind.'+kindOf(row))+(at?' '+(at+1):''); };
+// Called by the name of the work or of the file. Without one it is called by its kind, and by its place when one job made several.
+const titleOf=row=>{ const at=Number(/:(\d{1,3})$/.exec(row.ref || '')?.[1] || 0); return workTitle(row.work) || plain(row.name) || text('kind.'+kindOf(row))+(at?' '+(at+1):''); };
 const sizeOf=row=>[positive(row.durationMs)?lasts(row.durationMs):positive(row.frames) && positive(row.fps)?lasts(row.frames/row.fps*1000):'',
   positive(row.width) && positive(row.height)?row.width+' × '+row.height:'',positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ');
 const failedChecks=row=>rows(row.checks,24).filter(c=>['failed','invalid'].includes(c?.status)).map(c=>({code:plain(c.name),status:'failed',text:plain(c.reason,300) || text('checkFailed',{name:plain(c.name)})}));
@@ -44,12 +47,14 @@ function told(host,row,{media,draft,most,label}={}) {
 // ---- state: waiting with a place in line, running with its stage, stopped with the reason ----------------------------
 
 export const isPending=row=>['submitting','running','queued','cancelling'].includes(row?.state);
+// Components say in their own words what they are at. The usual ones are told in the language of the page.
+const stageWords={generating:/^(?:text encoding|diffusion|generating|solving|rebuilding|retargeting|baking|preparing)\b/i,loading:/^(?:loading|reading)\b/i,checking:/^(?:checking|measuring|finalizing|publishing)\b/i,exporting:/^exporting\b/i,rendering:/^rendering\b/i};
 export function stateLine(row) {
   if (!isPending(row)) return statusText(row?.state);
   const ahead=row.queue?.ahead, stage=plain(row.stage,40);
   if (row.state==='cancelling') return text('run.stopping');
   if (stage==='queued' || row.state==='queued' || row.queue) return count(ahead)?ahead?text('run.ahead',{n:ahead}):text('run.next'):text('run.waiting');
-  const known=['starting','loading','generating','analyzing','rendering','exporting','checking'].includes(stage)?text('run.stage.'+stage):stage;
+  const word=['starting','loading','generating','analyzing','rendering','exporting','checking'].includes(stage)?stage:Object.keys(stageWords).find(key=>stageWords[key].test(stage)), known=word?text('run.stage.'+word):stage;
   const part=Number.isFinite(row.progress) && row.progress>=0 && row.progress<=1?Math.round(row.progress*100)+'%':'';
   return [text('run.working'),known,part].filter(Boolean).join(' · ');
 }
@@ -67,14 +72,18 @@ export function stateBox(row,{draft,tool}={}) {
     bar.classList.toggle('hl-unknown',!known);
     box.append(bar,note(text('run.leave')));
   } else {
-    const reason=plain(row.reason,300) || failedOf(row)[0];
+    const reason=['failed','unknown'].includes(row.state)?causeText(row):failedOf(row)[0];
     if (reason) box.append(note(reason));
-    else if (row.state==='failed') box.append(note(text('run.noReason')));
   }
   const job=plain(row.jobId,64);
   if (draft && job && (isPending(row) || ['failed','cancelled','unknown','invalid'].includes(row.state))) {
     const key=isPending(row)?'run.askContinue':'run.askWhy';
-    const ask=button(text(key),()=>draft(text(key+'Draft',{job,tool:plain(tool) || 'status'})),isPending(row)?'mini':'primary');
+    if (canRepeat(row)) {
+      const again=button(text('making.again'),()=>draft(againDraft(row,workTitle(row.work) || opName(row))),'primary');
+      again.dataset.draft='again';
+      box.append(again);
+    }
+    const ask=button(text(key),()=>draft(text(key+'Draft',{job,tool:plain(tool) || 'status'})),isPending(row) || canRepeat(row)?'mini':'primary');
     ask.dataset.draft='run';
     box.append(ask);
   }
@@ -212,7 +221,8 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
     try {
       const info=await query('file',{ref:row.ref},signal).catch(()=>null), blob=await masterBlob(sessionId,row,signal);
       if (!alive()) return;
-      const name=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_') || 'Ruyi-'+row.run.slice(0,8);
+      const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
+      const name=workTitle(row.work)?workFile(row.work,extensionOf(own),fallback):own || fallback;
       saveBlob(blob,name);
       status.replaceChildren(note(text('file.saved',{name})));
     } catch (e) {
@@ -299,7 +309,8 @@ function entry(row) {
   const line=el('span','hl-line'), caption=el('strong','',titleOf(row)), parts=[line];
   caption.prepend(el('span','hl-role'));
   line.append(caption,el('span','hl-id',positive(row.durationMs)?lasts(row.durationMs):''));
-  parts.push(el('span','hl-sub',[date(row.updated),positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ')));
+  const said=entryNote(row.work);
+  parts.push(el('span','hl-sub'+(said?' hl-said':''),said || [date(row.updated),positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(statusText('partial'),'warn'));
   if (failedOf(row).length || rows(row.findings,64).some(f=>f?.status==='failed')) parts.push(badge(text('file.flagged'),'warn'));
   return parts;
@@ -308,7 +319,8 @@ function entry(row) {
 function show(pane,row,shell,{signal,editAllowed,choose}) {
   const {sessionId,query,current,draft,openTrack}=shell, module=shell.moduleOf(row.profile), pinned=shell.pinned, ctx={sessionId,signal,current,query,draft,editAllowed,openTrack};
   const head=el('div','hl-head'), summary=el('div'), actions=el('div','hl-tools hl-pinning'), error=el('div','hl-error');
-  summary.append(heading((pinned?(pinned.ref===row.ref?'A':'B')+' · ':'')+titleOf(row)),note([moduleName(module),sizeOf(row),date(row.updated)].filter(Boolean).join(' · ')));
+  const about=aboutLine(row,ref=>choose(ref));
+  summary.append(nameLine(row,titleOf,{...ctx,...shell.renaming(row)},pinned?(pinned.ref===row.ref?'A':'B')+' · ':''),...(about?[about]:[]),note([moduleName(module),sizeOf(row),date(row.updated)].filter(Boolean).join(' · ')));
   const pin=button(text(pinned?'unpin':'pin'),()=>{
     if (signal.aborted) return;
     shell.pinned=pinned?null:{ref:row.ref,sha256:row.sha256,label:titleOf(row)};
