@@ -17,3 +17,5 @@ function attachmentWords(item, most) {
   if (!out.transcript && typeof item.transcribeError === 'string') out.transcribeError = item.transcribeError.slice(0, 60);
   return out;
 }
+// The whole transcript of a long recording stands beside it. The record holds only the beginning.
+const transcriptFileOf = file => file.path + '.transcript.txt';

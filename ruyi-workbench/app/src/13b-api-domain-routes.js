@@ -978,7 +978,10 @@ async function maybeTranscribeAudioAttachment(file) {
     if (result.failure) { file.transcribeError = result.failure.code; return; }
     const said = String(result.text || '');
     file.transcript = attachmentHead(said, 12000);
-    if (said.length > file.transcript.length) file.transcriptChars = said.length;
+    if (said.length > file.transcript.length) {
+      file.transcriptChars = said.length;
+      await fsp.writeFile(transcriptFileOf(file), said, 'utf8').catch(() => {});   // 全文放在录音旁边;没写成时 03 就不提它
+    }
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):

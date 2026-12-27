@@ -2126,7 +2126,7 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-      cut(file.transcript, file.transcriptChars);
+      cut(file.transcript, file.transcriptChars, file.path && fs.existsSync(transcriptFileOf(file)) ? '; the whole of it is in the file ' + transcriptFileOf(file) : '');
     } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。

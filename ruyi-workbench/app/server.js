@@ -23005,6 +23005,8 @@ function attachmentWords(item, most) {
   if (!out.transcript && typeof item.transcribeError === 'string') out.transcribeError = item.transcribeError.slice(0, 60);
   return out;
 }
+// The whole transcript of a long recording stands beside it. The record holds only the beginning.
+const transcriptFileOf = file => file.path + '.transcript.txt';
 
 // ===================================================================================================
 // v1.2-B (本切片灵魂): 机制性防漏 —— 把「新增桥接写族工具时逐个补 BRIDGED_WRITE_PATH_ARGS」从人肉纪律
@@ -25134,7 +25136,7 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-      cut(file.transcript, file.transcriptChars);
+      cut(file.transcript, file.transcriptChars, file.path && fs.existsSync(transcriptFileOf(file)) ? '; the whole of it is in the file ' + transcriptFileOf(file) : '');
     } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。
@@ -110534,7 +110536,10 @@ async function maybeTranscribeAudioAttachment(file) {
     if (result.failure) { file.transcribeError = result.failure.code; return; }
     const said = String(result.text || '');
     file.transcript = attachmentHead(said, 12000);
-    if (said.length > file.transcript.length) file.transcriptChars = said.length;
+    if (said.length > file.transcript.length) {
+      file.transcriptChars = said.length;
+      await fsp.writeFile(transcriptFileOf(file), said, 'utf8').catch(() => {});   // 全文放在录音旁边;没写成时 03 就不提它
+    }
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
