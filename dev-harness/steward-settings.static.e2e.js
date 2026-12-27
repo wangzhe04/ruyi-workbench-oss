@@ -209,7 +209,7 @@ ok(chipsMod.STEWARD_CONFIRM_KEYS === confirmPanelMod.STEWARD_CONFIRM_KEYS
   && confirmPanelMod.permissionConfirmSpec('auto').listKeys === confirmPanelMod.STEWARD_CONFIRM_KEYS
   && !/confirmTitle[\s\S]{0,200}confirm1/.test(settingsCode)
   && !/permission\.bypassConfirm/.test(settingsCode)
-  && (settingsCode.match(/permissionConfirmSpec\(mode\)/g) || []).length === 2,
+  && (settingsCode.match(/permissionConfirmSpec\(mode, judgesItself\(mode, newTasks\(\)\)\)/g) || []).length === 2,
   'B5c 运行时同一性：chips 那份就是 confirm-panel 登记表那个数组（同一个对象），settings 只引用常量、不复制文案');
 // 「要不要二次确认」的判据也只有一份：chips 菜单口与 settings 两处判定（onPermissionChange / toggleShield）
 // 读的是同一个数组对象；判据表达式的形状仍由 K8 与 steward-drawer.static 的 E10 逐字钉着（没放宽）。
@@ -547,7 +547,7 @@ ok(/node\.appendChild\(el\('span', 'steward-icon-label', label\)\);/.test(settin
   'K5 停机键的可及名一个字没变：只给读屏的 .steward-icon-label ＋ title ＋ aria-label 仍是同一句人话');
 ok(/const caret = icon\('caret', 12\);/.test(settingsCode)
   && !/[▾▼⌄∨]/.test(settingsCode) && !/[▾▼]/.test(cssCode)
-  && /paintShieldButton\(btn, permissionIconName\(mode\), t\(permissionLabelKey\(mode\)\)\);/.test(settingsCode),
+  && /paintShieldButton\(btn, permissionIconName\(mode\), t\(permissionLabelKey\(mode, newTasks\(\)\)\)\);/.test(settingsCode),
   'K6 胶囊右边的角标是一枚【图标】不是文字字符 —— 否则盾牌按钮的 textContent 就不再逐字等于档位名（既有 C0b 读的就是它）');
 ok(/\.steward-shield \{[\s\S]{0,400}?border-radius: var\(--r-pill\);/.test(css)
   && /\.steward-shield-label \{/.test(css) && /\.steward-shield-caret \{/.test(css)
