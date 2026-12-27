@@ -85,7 +85,7 @@ window.__mk = async function (opts = {}) {
     sayToThread: async (words, options) => ({ channel: 'turn', stream: await window.fetch('/api/chat/stream', { ...options, body: JSON.stringify(words) }) }), cliMissingCard: () => el('div'),
     compactNarrativeProcessRuns() {}, createTurnActivity: ta.createTurnActivity, describeTurnActivity: ta.describeTurnActivity,
     currentEngineMeta: () => ({ agentCliType: 'claude', engine: 'claude' }), currentWorkspace: () => '', engineLabel: () => 'x',
-    errorCard: () => el('div'), fmtTokens: x => String(x), handleAgentWorkflowEvent() {}, handlePermissionRequest() {}, handlePlanEvent() {},
+    errorCard: () => el('div'), fmtTokens: x => String(x), handlePermissionRequest() {}, handlePlanEvent() {},
     humanizeToolName: x => x, highlightIn() {}, iconTextBtn(b, i, label) { b.textContent = label; }, isProviderMode: () => false, isUntitledTitle: () => false,
     latestUsage: () => null, loadAutonomyGrants() {}, maybeScrollToBottom() {},
     messageShell() { const row = el('div', 'msg assistant'); const main = el('div', 'main'); row.appendChild(main); return { row, main }; },

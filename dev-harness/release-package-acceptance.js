@@ -629,7 +629,7 @@ async function fullInstall(bundle) {
   check(registration.releaseMarker === 'keep' && registration.mcpServers.unrelated.command === 'synthetic-unrelated' && path.resolve(registration.mcpServers['ai-computer-control'].command) === path.resolve(installedPython), 'Full registers installed MCP without losing unrelated local configuration');
   const second = await run(python, ['-I', '-B', '-X', 'utf8', path.join(acc, 'install.py'), '--ensure'], { cwd: acc, env }, 'full-second-ensure', 120000);
   check(/already installed/.test(second) && hash(state) === before, 'Full second ensure is idempotent, not a reinstall');
-  const provenance = "import os, ai_computer_control, ai_computer_control.server as s; import winsdk.windows.media.ocr; assert os.path.commonpath([ai_computer_control.__file__, os.environ['ACC_INSTALL_DIR']]) == os.environ['ACC_INSTALL_DIR']; assert len(s.mcp._tool_manager.list_tools()) == 108; print('installed ACC 108 tools and WinSDK OCR imports verified')";
+  const provenance = "import os, ai_computer_control, ai_computer_control.server as s; import winsdk.windows.media.ocr; assert os.path.commonpath([ai_computer_control.__file__, os.environ['ACC_INSTALL_DIR']]) == os.environ['ACC_INSTALL_DIR']; assert s.VERSION == '1.10.0'; assert len(s.mcp._tool_manager.list_tools()) == 109; print('installed RCC 109 tools and WinSDK OCR imports verified')";
   await run(installedPython, ['-I', '-B', '-X', 'utf8', '-c', provenance], { cwd: scratch, env }, 'full-installed-imports');
   for (const module of ['ai_computer_control.server', 'ai_computer_control']) await installedMcp(installedPython, module, env);
   await run(installedPython, ['-B', '-X', 'utf8', path.join(acc, 'tests/smoke_stdio.py')], { cwd: acc, env }, 'full-real-mcp-stdio', 180000);

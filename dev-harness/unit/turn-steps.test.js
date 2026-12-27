@@ -158,7 +158,7 @@ test('a row that gives way hands over what was open and in sight, and nothing th
 });
 test('each answer of the thread keeps what was opened in it, and gets nothing of another one', async () => {
   const { carryOver } = await two.page.load('turn-folds.js'), rows = [await ran(...of('one', events('twdd'))), await ran(...of('two', events('twdd')))], coming = () => ['one', 'two'].map(traceId => answer('twdd', { traceId }));
-  assert.deepEqual([...rows[1].answers.keys()], ['two']);
+  assert.deepEqual([...rows[1].answers], ['two'], 'the row of a turn that is over keeps the numbers, not what the turn was made of');
   rows[0].querySelector('.tool-group').open = step(rows[0], 1).open = true; let now = coming(); carryOver(rows, now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 'tw(dd)']);
   rows[1].querySelector('.thinking').open = true; now = coming(); carryOver(rows, now); assert.deepEqual(now.map(drawn), ['tw(dd!)!', 't!w(dd)']);
   now = [answer('twtwdd', { traceId: 'two' })]; carryOver(rows.slice(1), now); assert.equal(drawn(now[0]), 'twt!w(dd)', 'the old one lacks its beginning');
@@ -168,6 +168,13 @@ test('a turn of several rounds: the thought and the step stay open in the answer
   const { carryOver } = await two.page.load('turn-folds.js'), round = (traceId, ...ids) => of(traceId, [thinks('a'), ...ids.flatMap(id => [uses(id), gets(id)]), says('w'), { type: 'result', ok: true }]);
   const row = await ran(...round('one', 'a'), ...round('two', 'b')), coming = [answer('tdw', { calls: ['', 'a', ''] }), answer('tdw', { traceId: 'two', calls: ['', 'b', ''] })]; assert.equal(drawn(row), 'tdwtdw');
   row.querySelector('.thinking').open = step(row, 0).open = true; carryOver([row], coming); assert.deepEqual(coming.map(drawn), ['t!d!w', 'tdw']);
+});
+test('the focus on a step that is shut: if the step lies in a fold of the stored answer, the outermost fold that is shut has it, and nothing opens', async () => {
+  const { carryOver } = await two.page.load('turn-folds.js'), run = await two.begin(...of('one', [...events('t'), uses('a')])), head = node => node.querySelector('summary'), row = run.turn.main.closest('.message');
+  head(row.querySelector('.tool-card')).focus(); await run.hear(...of('one', [gets('a'), uses('b'), gets('b'), uses('c'), gets('c'), says('w')])); await run.end(); assert.equal(drawn(row), 'td(dd)w');
+  const over = (signs, calls) => { const fresh = answer(signs, { calls }); document.body.append(fresh); head(step(row, 0)).focus(); carryOver([row], [fresh])(); const at = document.activeElement; fresh.remove(); return [drawn(fresh), at.parentNode.className.split(' ')[0], fresh.contains(at)]; };
+  assert.deepEqual(over('tdddw', ['', 'a', 'b', 'c', '']), ['[t(ddd)]w', 'narrative-process-group', true]);
+  assert.deepEqual(over('tddw', ['', 'a', 'b', '']), ['t(dd)w', 'tool-group', true]); assert.deepEqual(over('tdw', ['', 'a', '']), ['tdw', 'tool-card', true]); document.activeElement?.blur?.();
 });
 test('the steps of a helper are not stored: what was open there opens nothing else, and the steps around it are found', async () => {
   const { carryOver } = await two.page.load('turn-folds.js'), inside = id => [uses(id), gets(id)].map(event => ({ ...event, subagentId: 'h' }));

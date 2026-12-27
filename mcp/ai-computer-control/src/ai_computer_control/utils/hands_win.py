@@ -217,7 +217,7 @@ class Windows:
             if self._label:
                 self._place()
         except Exception as e:  # noqa: BLE001 — the label is a help, the stop key works without it
-            print(f"[ai-computer-control] no label: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"[Ruyi Computer Control] no label: {type(e).__name__}: {e}", file=sys.stderr)
             self.hide()
 
     def hide(self):

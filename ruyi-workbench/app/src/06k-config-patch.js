@@ -82,6 +82,7 @@ async function applyConfigPatch(rawBody, options = {}) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
     const merged = { ...current, ...body, ...chosenModelIn(body, current) };
+    if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
       if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });

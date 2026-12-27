@@ -259,7 +259,7 @@ class Hands:
             try:
                 self._board = Board()
             except OSError as e:   # made by a process with more rights: the file still carries a stop from one process to the others
-                print(f"[ai-computer-control] the stop is not shared with the other processes at once: {e}", file=sys.stderr)
+                print(f"[Ruyi Computer Control] the stop is not shared with the other processes at once: {e}", file=sys.stderr)
                 self._board = Board(None)
         return self._board
 
@@ -348,7 +348,7 @@ class Hands:
             try:
                 (self.windows.key if kind == "key" else self.windows.mouse)(*how)
             except Exception as e:  # noqa: BLE001 — the next one has to be released all the same
-                print(f"[ai-computer-control] could not release {kind}: {e}", file=sys.stderr)
+                print(f"[Ruyi Computer Control] could not release {kind}: {e}", file=sys.stderr)
 
     def _pressed(self):
         """The person pressed the stop key. Runs on the watching thread."""
@@ -396,7 +396,7 @@ class Hands:
                 done = False
                 if waited > 1 and not told:
                     told = True
-                    print(f"[ai-computer-control] could not note the stop, still trying: {e}", file=sys.stderr)
+                    print(f"[Ruyi Computer Control] could not note the stop, still trying: {e}", file=sys.stderr)
             with self._lock:
                 if done and self.stops == stops:
                     self._filed = True
@@ -547,7 +547,7 @@ class Hands:
                 if self._over() and self._end():
                     return
         except Exception as e:  # noqa: BLE001 — without this thread there is no stop key; an event some seconds later tries again
-            print(f"[ai-computer-control] the stop key does not work: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"[Ruyi Computer Control] the stop key does not work: {type(e).__name__}: {e}", file=sys.stderr)
             with self._starting:
                 self._broken = time.monotonic() + 10
                 self._leave()

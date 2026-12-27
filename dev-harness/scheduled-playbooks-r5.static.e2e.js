@@ -68,7 +68,7 @@ async function publicMetadataControls() {
       if (mode.includes('erase')) body = { stewardLastTurn: { seq: mode.startsWith('higher') ? 99 : 2, ok: true } };
       if (mode === 'legacy result forge') body = { stewardLastTurn: { seq: 2, ok: true } };
       if (mode === 'JSON options spoof') { body.external = false; body.internal = true; body.stewardLastTurn.scheduler.state = 'settled'; }
-      Object.assign(c.context, { body: clone(body), id: 'sess_cold' }); const before = await fs.promises.readFile(path.join(f.directory, 'sessions/sess_cold.json'));
+      Object.assign(c.context, { body: clone(body), id: 'sess_cold', followNeedsYes: () => undefined }); const before = await fs.promises.readFile(path.join(f.directory, 'sessions/sess_cold.json'));
       const invoke = () => vm.runInContext('(async()=>{' + line + '\nreturn session;})()', c.context, { timeout: 1000 });
       if (baseline) { await invoke(); assert.notDeepEqual((await c.head()).stewardLastTurn, old); }
       else { await assert.rejects(invoke(), error => error.code === 'SESSION_METADATA_INTERNAL' && error.statusCode === 400); assert.deepEqual(await fs.promises.readFile(path.join(f.directory, 'sessions/sess_cold.json')), before); assert.deepEqual((await c.head()).stewardLastTurn, old); }
@@ -77,7 +77,7 @@ async function publicMetadataControls() {
   }
   if (baseline) return;
   const f = await fixture(); try {
-    const c = await f.cold(), old = clone((await c.head()).stewardLastTurn); c.context.sessionTitleOverrides = new Map(); Object.assign(c.context, { id: 'sess_cold', body: { title: 'Legitimate title', pinned: true } });
+    const c = await f.cold(), old = clone((await c.head()).stewardLastTurn); c.context.sessionTitleOverrides = new Map(); Object.assign(c.context, { id: 'sess_cold', followNeedsYes: () => undefined, body: { title: 'Legitimate title', pinned: true } });
     await vm.runInContext('(async()=>{' + line + '})()', c.context, { timeout: 1000 }); const head = await c.head(); assert.equal(head.title, 'Legitimate title'); assert.equal(head.pinned, true); assert.deepEqual(head.stewardLastTurn, old);
     t.ok(true, 'ordinary public metadata remains editable without altering engine-owned receipt');
   } finally { await f.close(); }

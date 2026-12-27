@@ -214,7 +214,7 @@ def now() -> Arrangement:
         rows = WINDOWS.screens()
     except Exception as e:  # noqa: BLE001 — without the screens the tools work as on a computer that says nothing about them
         if WINDOWS is not None:
-            print(f"[ai-computer-control] cannot read the screens: {type(e).__name__}: {e}", file=sys.stderr)
+            print(f"[Ruyi Computer Control] cannot read the screens: {type(e).__name__}: {e}", file=sys.stderr)
         rows = []
     found, seen = [], set()
     with _lock:

@@ -11,7 +11,7 @@
 | 权限、任务、变更与错误 | `permission.*`、`mission.*`、`changes.*`、`error.*` | `app.js` | 已整理 |
 | 设置、模型、能力与用量 | `settings.*`、`provider.*`、`capability.*`、`usage.*` | `index.html`、`app.js` | 已整理 |
 | 工作流、Agent、文件、审计 | `workflow.*`、`agent.*`、`file.*`、`audit.*` | `app.js` | 已整理 |
-| 低频模态框、全部工具参数、MCP/ACC 结果 | 待审计 | `app.js`、`server.js` | P1/P2 |
+| 低频模态框、全部工具参数、MCP / 桌面控制（Ruyi Computer Control）结果 | 待审计 | `app.js`、`server.js` | P1/P2 |
 | 模型提示词、日志、开发注释、测试描述 | 不进入 UI 资源 | 多处 | 单独流程 |
 
 首批资源是“可见 UI 基线”，而不是对正则命中结果的逐字复制。例外包括代码注释、`PLAN:` 等协议文本、工具名、`read/edit/exec` 档位值、模型输出、文件内容与命令行内容。
