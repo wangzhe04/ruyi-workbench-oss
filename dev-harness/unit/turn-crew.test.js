@@ -78,5 +78,6 @@ test('who does what stands in the card while they work, and their single cards w
   let items = [{ id: 'run', runId: 'run', kind: 'run', name: '两件', status: 'running', helpers: [{ id: 'a', label: '查a', state: 'running' }] }];
   const tray = createBackgroundTray({ el, t, shellMode: () => 'classic', currentSessionId: () => 'sess_runs', api: async () => ({ items }) }); t2.after(() => tray._stopForTests());
   assert.deepEqual(shown(), [[true, true], true, 0]); await tray.refresh(); assert.deepEqual(shown(), [[false, true], false, 1], 'b is not in the list of the run');
-  items = []; await tray.refresh(); assert.deepEqual(shown(), [[true, true], true, 0]); await run.end();
+  await run.hear(helper('c')); assert.equal(inside(card)[2].hidden, true, 'one that begins now does not flash up beside the lines');
+  items = []; await tray.refresh(); assert.deepEqual(shown(), [[true, true, true], true, 0]); await run.end();
 });

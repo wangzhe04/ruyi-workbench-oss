@@ -80,7 +80,7 @@ export function createBackgroundTray({
   el,
   confirmDanger = async () => false,
   currentSessionId = () => '',
-  openCrew = () => {},
+  openCrew = () => {}, keepPlace = () => {},   // keepPlace: before a card in the thread changes its height, for who reads below it (chat-scroll.js)
   toast = () => {},
   toolLabel = name => name,
   shellMode = () => document.documentElement.dataset.shellMode || 'classic',
@@ -282,7 +282,7 @@ export function createBackgroundTray({
   }
   function paintCrewCards() {
     let cards = [];
-    try { cards = doc().querySelectorAll('#messages .crew-card'); } catch { return; }
+    try { cards = doc().querySelectorAll('#messages .crew-card'); } catch { return; } if (cards.length) keepPlace();
     for (const card of cards) {
       const host = card.querySelector(':scope > .subagent-body'), item = items.find(entry => entry.runId && entry.runId === card.dataset.crewRun);   // 卡是 turn-crew.js 画的
       if (item && shellMode() === 'classic') paintHelpers(host, item);

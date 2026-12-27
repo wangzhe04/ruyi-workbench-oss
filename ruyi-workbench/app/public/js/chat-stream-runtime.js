@@ -247,7 +247,7 @@ export function createChatStreamRuntime(deps = {}) {
   const ACTIVE_TURN_EVENT_CAP = 2_000_000;
   // Words and thoughts while they are written, and when a stretch of them is finished: turn-words.js.
   const turnFailureCard = createFailureCard({ errorCard, cliMissingCard, privacyFailure });
-  const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy });
+  const { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew } = createLiveCrew({ el, t, wrapPreWithCopy, keepPlace });
   const compactLast = live => compactNarrativeProcessRuns(live.narrative, { last: true, moving: keepPlace });
   const { startLiveTextSegment, ensureLiveTextSegment, sealLiveTextSegment, scheduleRender, addThought, lookAtThought, endThought, endRound } = createLiveWords({ el, thinkingPanel, settleLiveThinking, compact: compactLast, maybeScrollToBottom, keepPlace,
     writeWords: createWordsWriter({ renderMarkdown, highlightIn }) });

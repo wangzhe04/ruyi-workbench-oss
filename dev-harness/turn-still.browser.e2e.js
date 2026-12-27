@@ -17,6 +17,8 @@ require('./lib/self-isolate-home.js');
 //   T13 with a helper in the turn: a step before it stays open; one of the helper's own, which are not stored, opens no other one
 //   T14 a plan: its words open and shut with the keyboard, before and after it is decided, and his line stays where it is when it folds
 //   T15 a team: a card that he has shut stays shut, words that he has marked in what a helper found stay marked, up to the end of the turn
+//   T16 a team in the background above the line that he reads: helpers begin, one fails and opens, the lines of the tray come and go, the turn
+//      ends, the team ends. His line does not move in any picture
 //   T5 English, a narrow window: the same folds, nothing wider than the window
 // Last line: `TURN STILL BROWSER E2E: ALL PASS`.
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -24,7 +26,8 @@ const { createRunner } = require('./lib/harness');
 const runner = createRunner('TURN STILL BROWSER'), { ok } = runner, q = JSON.stringify;
 
 const FEED = `(() => { const real = window.fetch, enc = new TextEncoder(); let out = null;
-  window.fetch = async (input, init) => { if (window.__real || !String(input && input.url || input).includes('/api/chat/say')) return real.call(window, input, init);
+  window.fetch = async (input, init) => { if (window.__atWork && String(input && input.url || input).endsWith('/background')) return new Response(JSON.stringify({ ok: true, items: window.__atWork }), { headers: { 'content-type': 'application/json' } });
+    if (window.__real || !String(input && input.url || input).includes('/api/chat/say')) return real.call(window, input, init);
     return new Response(new ReadableStream({ start(c) { out = c; window.__turns = (window.__turns || 0) + 1; } }), { headers: { 'content-type': 'application/x-ndjson' } }); };
   const frames = n => new Promise(done => { const next = () => (n-- ? requestAnimationFrame(next) : setTimeout(done, 0)); next(); });
   window.__hear = async (...events) => { for (const event of events) { out.enqueue(enc.encode(JSON.stringify({ traceId: 'r', ...event }) + '\\n')); await frames(1); } await frames(2); return true; };
@@ -144,6 +147,22 @@ async function model(c) {
     await hear(found('h2', { ok: false, result: 'it broke' }), helper('h3'), found('h3'), run1('end', { status: 'partial', succeeded: 2, failed: 1 }), { type: 'tool_result', id: 'crew', content: { ok: true, kind: 'agent_envelope', runId: 'run1', nodes: ['h1', 'h2', 'h3'].map(id => ({ nodeId: id, status: id === 'h2' ? 'failed' : 'succeeded', artifacts: [id + '.md'] })) } }, says('So.')); await over();
     const crewNow = await ev(`({ open: ['h1', 'h2', 'h3'].map(id => ${team}.querySelector('.subagent-card[data-agent-key="' + id + '"]').open), marked: getSelection().toString() === window.__marked && window.__marked.length > 50, team: ${team}.open, says: ${team}.querySelector('.sa-status').textContent })`);
     ok(q(crewNow.open) === '[true,false,false]' && crewNow.marked && crewNow.team, `T15 what he opened is open, what he shut is shut though that helper failed, and his words are marked (got ${q(crewNow)})`); await ev('getSelection().removeAllRanges(), true');
+
+    /* ── T16 ── */
+    const away = { background: true }, tray = items => ev(`(window.__atWork = ${q(items)}, true)`), working = names => [{ id: 'run:run1', runId: 'run1', kind: 'run', name: 'Four', status: 'running', startedAt: new Date().toISOString(), helpers: names.map(id => ({ id, label: 'look at ' + id, status: 'running' })) }];
+    await tray(working([])); await begin(); await hear(uses('crew'), run1('start', { nodeCount: 5, concurrency: 2, ...away }), helper('h1', away), helper('h2', away), { type: 'tool_result', id: 'crew', content: { ok: true, accepted: true, background: true, runId: 'run1', nodes: ['h1', 'h2', 'h3', 'h4', 'h5'] } }, says(long), ...steps('k1'), says(long));
+    await ev(`(() => { document.getElementById('messages').dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true, cancelable: true })); return true; })()`); await sleep(400);
+    const reads = place('Line 12 of the answer'); await ev(`(() => { const box = document.getElementById('messages'); box.scrollTop += ${reads} - box.getBoundingClientRect().top - 60; return true; })()`); await sleep(200);
+    await ev(`(() => { window.__stage = 'before'; window.__stood = []; const look = () => { const at = ${reads}; if (window.__stood.at(-1)?.[1] !== at) window.__stood.push([window.__stage, at]); if (window.__stage !== 'over') requestAnimationFrame(look); }; look(); return true; })()`);
+    const stage = async (name, act) => { await ev(`(window.__stage = ${q(name)}, true)`); await act(); await sleep(150); }, lines = `${team}.querySelectorAll('.bg-helper').length`, heights = [], tall = async () => heights.push(await ev(`Math.round(${team}.getBoundingClientRect().height)`));
+    await tall(); await stage('the lines of the tray', async () => { await tray(working(['h1', 'h2', 'h3', 'h4', 'h5'])); await until(`${lines} === 5 ? 1 : null`); }); await tall();   // the page asks for them when the thread changes, and every three seconds while somebody works
+    await stage('one begins beside the lines', () => hear(helper('h5', away), found('h5', away))); await tall(); const beside = await ev(`${one('h5')}.checkVisibility()`);
+    await stage('the lines go', async () => { await tray([]); await until(`${lines} === 0 ? 1 : null`); }); await tall();
+    await stage('helpers begin', () => hear(found('h1', away), helper('h3', away), helper('h4', away))); await tall();
+    await stage('one fails and opens', () => hear(found('h3', { ok: false, result: 'it broke\\n'.repeat(8), ...away }))); await tall();
+    await stage('the team brings back', () => hear(run1('end', { status: 'partial', succeeded: 4, failed: 1, ...away }), uses('wait'), { type: 'tool_result', id: 'wait', content: { ok: true, runs: [{ ok: false, kind: 'agent_envelope', runId: 'run1', status: 'partial', live: false, nodes: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map(id => ({ nodeId: id, status: id === 'h6' ? 'blocked' : id === 'h1' ? 'failed' : 'succeeded', summary: 'x', error: id === 'h6' ? 'blocked' : id === 'h1' ? 'it did not look\nat all' : undefined, artifacts: [id + '.md'] })) }] } })); await tall();
+    await stage('the turn ends', over); await tall(); await ev(`(window.__stage = 'over', window.__atWork = null, true)`);
+    const stood16 = await ev('window.__stood'), rows16 = stood16.map(([, at]) => at); ok(rows16.every(Number.isFinite) && Math.max(...rows16) - Math.min(...rows16) <= 1 && new Set(heights).size > 4 && !beside, `T16 his line stands still below a team at work (the card was ${heights.join(', ')} high; got ${q(stood16)})`);
 
     /* ── T10, T11 ── */
     require('node:fs').writeFileSync(require('node:path').join(fx.work, 'here.txt'), 'what is in it\n'.repeat(20)); await ev('window.__real = true');

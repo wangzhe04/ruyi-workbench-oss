@@ -72,7 +72,10 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
       for (const [name, on] of [['sa-ok', tone === 'ok'], ['sa-err', tone === 'err'], ['sa-background', tone === 'running']]) d.classList.toggle(name, on);
       if (['running', 'paused'].includes(at)) { if (!note.parentNode) body.prepend(note); } else note.remove();
     }
-    function add(helper) { helpers.push(helper); body.append(helper.d); }
+    function add(helper) {
+      helper.d.hidden = Boolean(body.querySelector(':scope > .bg-helpers'));   // the lines of the tray say who does what: it need not flash up
+      helpers.push(helper); body.append(helper.d);
+    }
     // What the team brought back: the result of the tool that started it. It names what each helper has made, and those that never began.
     function report(envelope, input) {
       const list = Array.isArray(input?.nodes) ? input.nodes : input?.arguments?.nodes, given = new Map((Array.isArray(list) ? list : []).map(node => [String(node?.id || ''), node?.task]));
@@ -135,7 +138,7 @@ export function createStoredCrew(deps) {
 
 // The helpers of a turn that runs, in the row `live`: live.helpers and live.crews, by the number of the helper and of the run.
 export function createLiveCrew(deps) {
-  const { helperCard, crewCard, nodeWords } = createCrewCards(deps), { t } = deps;
+  const { helperCard, crewCard, nodeWords } = createCrewCards(deps), { t, keepPlace = () => {} } = deps;   // keepPlace: before a card changes its height, for who reads below it (chat-scroll.js)
   const PROGRESS = {
     subagent_progress: evt => [evt.noteCode && t('chat.subagent.note.' + evt.noteCode, { chars: Number(evt.chars) || 0, secs: Number(evt.secs) || 0, reason: String(evt.reason || '') }) || evt.note || t('chat.subagent.generating', { chars: Number(evt.chars) || 0 })],
     subagent_no_progress: evt => [t('turnActivity.subagent.stalled', { p1: Number(evt.count) || 0 }), 'warn'],
@@ -145,6 +148,7 @@ export function createLiveCrew(deps) {
   function handleSubagentEvent(evt, live) {
     const id = String(evt.type === 'subagent' ? evt.id || '' : evt.subagentId || ''), helper = live.helpers.get(id);
     if (PROGRESS[evt.type]) { if (['running', 'background'].includes(helper?.facts.status)) helper.say(...PROGRESS[evt.type](evt)); return; }
+    keepPlace();
     if (evt.state === 'start') {
       if (helper) return;
       const facts = { type: 'subagent', toolCallId: id, status: 'running', ...helperSegmentFacts(evt), ...(evt.background === true ? { background: true } : {}) }, team = live.crews.get(facts.workflowId);
@@ -172,6 +176,7 @@ export function createLiveCrew(deps) {
     node_end: (evt, crew) => t('workflow.run.progress', { done: crew.done += 1, total: crew.facts.nodeCount || 0, nodeId: called(crew, evt.nodeId), status: evt.status ? nodeWords(evt.status) : t('workflow.run.endedDefault') }),
   };
   function handleAgentWorkflowEvent(evt, live) {
+    keepPlace();
     const id = String(evt.id || 'workflow'), known = live.crews.get(id), facts = known?.facts || { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 0 };
     noteCrewEvent(facts, evt);
     const crew = known || Object.assign(crewCard(facts), { done: 0 });   // also one that began in an earlier turn and is heard of again: the thread has a card for it
@@ -180,6 +185,7 @@ export function createLiveCrew(deps) {
   }
   // The turn (or one round of it) is over. Nobody works on for it, except in the background, and of that the card of the team tells.
   function endCrew(live) {
+    if (live.helpers.size || live.crews.size) keepPlace();
     for (const helper of live.helpers.values()) {
       if (helper.over) continue;
       helper.over = true;
@@ -189,6 +195,6 @@ export function createLiveCrew(deps) {
     }
     for (const crew of live.crews.values()) if (['running', 'paused'].includes(crew.facts.status)) { crew.facts.status = crew.facts.background ? 'background' : 'cancelled'; crew.show(true); }
   }
-  function reportCrew(live, result, input) { if (isEnvelope(result)) live.crews.get(String(result.runId || ''))?.report(result, input); }
+  function reportCrew(live, result, input) { if (isEnvelope(result)) { keepPlace(); live.crews.get(String(result.runId || ''))?.report(result, input); } }
   return { handleSubagentEvent, handleAgentWorkflowEvent, endCrew, reportCrew };
 }
