@@ -1271,7 +1271,8 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     }
   } catch (e) {
-    if (!fireBase || schedulerIsWorkDataError(e) || e?.code === 'SCHEDULER_OUTCOME_UNCERTAIN') throw e;
+    // 登记没存下(inFlightRunId 已经退回去了):这一次没有开始,也就没有尾可收。下一拍再来。
+    if (!fireBase || task.state.inFlightRunId !== runId || schedulerIsWorkDataError(e) || e?.code === 'SCHEDULER_OUTCOME_UNCERTAIN') throw e;
     outcome = 'failed';
     error = 'dispatch_error: ' + String((e && (e.code || e.message)) || e).slice(0, 380);
     try { logEvent({ kind: 'scheduler_fire_error', taskId: task.id, runId, detail: String((e && e.message) || e).slice(0, 400) }); } catch { /* 观测不反噬 */ }
@@ -1279,8 +1280,10 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
 
   // ── ④ 收尾 ────────────────────────────────────────────────────────────────
   schedulerMaybeCrash('before-reconcile');
-  return schedulerTaskAdmission(async operation => {
+  let saved = null;   // 已经存进任务表的那一次收尾。后面的记账没写成而再来时,不把它算第二遍
+  const close = () => schedulerTaskAdmission(async operation => {
     await schedulerFirePreflight();
+    if (!saved) {
     const finishedMs   = schedulerClockNow();
     const again = schedMode === 'manual' ? 0 : schedulerTryAgain(task, { dueMs: schedDueMs, nowMs: finishedMs, error, worked, sessionId });
     if (refundDailyCounts || again) schedulerRefundRun(task, day);
@@ -1303,13 +1306,16 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     }
     task.updatedAt = new Date(finishedMs).toISOString();
     await schedulerSaveTasks(operation);
+    saved = { finishedMs, again: again ? task.state.again.at : '', tripped, paused };
+    }
+    const { finishedMs, again, tripped, paused } = saved;
     await schedulerAppendFire({
       ...fireBase, phase: 'reconciled', outcome,
       ...(error ? { error } : {}),
       ...(sessionId ? { sessionId } : {}),
       durationMs: Math.max(0, finishedMs - startedMs),
       costTokens,
-      ...(tripped ? { tripped: true } : {}), ...(again ? { again: task.state.again.at } : {}),
+      ...(tripped ? { tripped: true } : {}), ...(again ? { again } : {}),
     });
     schedulerEmitChanged(task.id, 'reconciled', outcome);
     if (tripped || paused) {
@@ -1334,6 +1340,16 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
     if (receipt && error) receipt.error = error;
     return outcome;
   }, 4096);
+  // 任务表这一刻存不了(被备份、杀毒占着,磁盘满):隔一会儿再收尾,越隔越久,直到收成。修前就此放弃,任务一直算「正在跑」,重启之前再也不跑。
+  for (let wait = 250; ; wait = Math.min(wait * 2, 30000)) {
+    try { return await close(); }
+    catch (failure) {
+      const code = String((failure && failure.cause && failure.cause.code) || (failure && failure.code) || '');
+      if (!/^E[A-Z]+$/.test(code)) throw failure;
+      if (wait === 250) logEvent({ kind: 'scheduler_close_waits', taskId: task.id, runId, code });
+      await new Promise(resolve => { const timer = setTimeout(resolve, wait); if (timer.unref) timer.unref(); });
+    }
+  }
 }
 
 // ── tick ────────────────────────────────────────────────────────────────────

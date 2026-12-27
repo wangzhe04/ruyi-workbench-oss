@@ -80,3 +80,18 @@ test('54: no network all morning is one failure, and a run that had used a tool 
   const worked = await task(daily, { ends: [{ ...offline, events: [{ type: 'tool_use', id: 'a', name: 'file_write' }] }] });
   await tick(day(9)); assert.equal(next(worked), day(9, 0, 5)); assert.equal(worked.state.consecutiveFailures, 1);
 });
+
+test('55: the task file is held by a backup in the moment a run ends: the task does not stay "running"', async () => {
+  const read = fsp.readFile; let held = false;
+  fsp.readFile = async function (file, ...rest) { if (held && String(file) === TASKS) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); return read.call(this, file, ...rest); };
+  try {
+    const one = await task(daily, { ends: [{ during: async () => { held = true; } }, {}] });
+    setClock(day(9)); await app.schedulerTick();
+    for (let i = 0; i < 300 && !held; i++) await sleep(10);
+    await sleep(700); assert.ok(held); assert.ok(one.state.inFlightRunId, 'not closed while the file is held');
+    held = false; for (let i = 0; i < 300 && one.state.inFlightRunId; i++) await sleep(10);
+    assert.equal(one.state.inFlightRunId, '', 'closed as soon as the file is free'); assert.equal(one.state.runsToday.count, 1);
+    for (let i = 0; i < 100 && app.schedulerRuntime.inFlightTaskIds.size; i++) await sleep(10);
+    assert.deepEqual(await rows(one), ['succeeded:']); await tick(day(9, 0, 5)); assert.equal(turns.length, 2, 'the next day it runs again');
+  } finally { fsp.readFile = read; }
+});
