@@ -1314,9 +1314,8 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicAuth(raw.anthropicAuth) ? { anthropicAuth: normalizeAnthropicAuth(raw.anthropicAuth) } : {}),
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
-    // v0.8-S6: vision (boolean, default false) — the gate for the v0.9 vision回路 (image parts to the model).
-    // Passed through untouched by sanitizeProvider; surfaced in the capability matrix (provider.vision).
-    vision: raw.vision === true,
+    // A missing choice means automatic. Never persist the current model's inferred answer.
+    ...(ModelSight.choice(raw) === undefined ? {} : { vision: raw.vision === true }),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),
@@ -1743,7 +1742,7 @@ function maskSecrets(config) {
       if (!p || typeof p !== 'object') return p;
       const key = typeof p.apiKey === 'string' ? p.apiKey : '';
       return {
-        ...p, apiKey: maskKey(key), hasKey: key.length > 0,
+        ...p, apiKey: maskKey(key), hasKey: key.length > 0, visionNow: (({ vision, visionBy, model, models }) => ({ vision, by: visionBy, model: model || models?.[0]?.id || '' }))(ModelSight.see(p)),   // for the line under the choice
         // 107-S2(L3):三个 URL 字段过 04 的 safeUrlForDisplay。没有凭据的地址逐字节不变(绝大多数配置),
         // 所以这三行对既有安装是零行为变化;带 `u:p@` 或 `?api_key=` 的才会看到脱敏形。
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
@@ -1811,6 +1810,9 @@ function providersAsGiven(incoming, current) {
       if (own.exact) exactBackups.push(own.address);
       return own.address;
     };
+    // A stale settings card must not undo a switch to text only in another window.
+    const stale = prev?.vision === false && (p.visionNow ? p.visionNow.by !== 'person' || p.visionNow.vision : ModelSight.choice(p) === undefined);
+    if (stale) { p.vision = false; delete p.visionBy; }
     return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
       ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
       connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
@@ -1978,7 +1980,7 @@ function resolveProvider(config, id) {
   return p && p.type === 'openai-compat' ? p : null;
 }
 function activeOpenAiProvider(config) {
-  return resolveProvider(config, config && config.activeProvider);
+  return ModelSight.see(resolveProvider(config, config && config.activeProvider));   // `vision` as its model has it
 }
 
 // 127-114c②/④/⑤:ASR 服务商解析与出站转写【一份事实源】—— ② 的转写路由(13b)、④ 的附件管线(13b)、

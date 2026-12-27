@@ -553,7 +553,9 @@ export function rebaseProvidersDraft(base, draft, next, { serverOwned = () => fa
     if (!fresh) { if (!same(item, was)) out.push(clone(item)); continue; }
     const merged = {};
     for (const key of new Set([...Object.keys(was), ...Object.keys(item), ...Object.keys(fresh)])) {
-      const pick = same(item[key], was[key]) ? fresh[key] : item[key];
+      // A local picture choice and the snapshot checked on save belong together.
+      const edited = key === 'visionNow' ? item.vision !== was.vision : !same(item[key], was[key]);
+      const pick = edited ? item[key] : fresh[key];
       if (pick !== undefined) merged[key] = clone(pick);
     }
     out.push(merged);

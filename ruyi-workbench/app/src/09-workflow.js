@@ -1953,6 +1953,15 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// A local model list can override the name. Check the selected endpoint before building the attachment prompt.
+async function prepareTurnPictures(provider, model, candidates, attachments, session, signal) {
+  if (!VisualPipeline.hasImageAttachment(attachments)) return;
+  const target = candidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
+  await refreshLocalContextProbe(target?.provider || provider, model);
+  const { vision, visionBy } = ModelSight.see(provider, model, target?.chatUrl);
+  Object.assign(provider, { vision, visionBy });
+  if (!vision || ModelSight.unproven(provider)) await VisualMediaHooks.words?.(attachments, session, signal);
+}
 // On admission (10): what comes next there knows whether the folder is silent (02 folderSilent).
 function askTurnFolder(cwd, config, owner) {
   owner.folderWait = { member: ThreadWorkspace.pending(owner.sessionId) };
@@ -2011,7 +2020,7 @@ function createProviderTurnRegistration({ session, config, provider, activeTrace
     session,
     interactive: false, onEvent, kind: 'openai', traceId: activeTraceId, abort: () => { try { if (ctrl) ctrl.abort(); } catch { /* ignore */ } },
     permissionMode: String(config.permissionMode || ''),
-    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
+    steerQueue: [], pendingPictures: new WeakSet([session.providerHistory.at(-1)]), get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
     interruptToolWait: null,
     questionContext: '',
     // The live view and the saved answer share the same ordered segments.
@@ -2059,7 +2068,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -2069,7 +2077,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const base = stripUrlUserinfo(maskUrlQueryCredentials(wire.endpointBase(provider)));
   const chatUrl = wire.completionUrl(provider);
   // Where this request goes. lastUrl: the address that answered last. triedUrl: 最近一发真正打到的端点,「不支持工具」记在它名下。
-  const route = { provider, lastUrl: chatUrl, triedUrl: chatUrl };
+  const route = { provider, lastUrl: chatUrl, triedUrl: chatUrl, get pictures() { return pictures; } };
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, model, session.kind === 'steward' ? 'steward' : 'main'));
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
@@ -2079,6 +2087,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   onEvent = TurnParts.createTurnEvents({ said, activeTraceId, usage, turnSegments, downstreamEvent, current: () => liveTailReg });
   const failoverCandidates = TurnParts.turnEndpoints(provider, wire);
 
+  await prepareTurnPictures(provider, model, failoverCandidates, attachments, session, executionOwner?.signal);
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
@@ -2148,7 +2158,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -2202,6 +2212,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
   const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs, recover }), { touch } = waits;
+  const pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory,
+    media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl?.signal, locale: config.locale });
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
@@ -2422,6 +2434,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
+          if (pictures.retryOverflow(call)) { skipAutoCompactOnce = true; iter--; continue; }
           onEvent({ type: 'stderr', text: '[provider] ' + reason + '且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
         }
         end.ok = false; end.error = call.httpError; break;
@@ -2657,10 +2670,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
             // 历史/hook/指纹仍用完整 resultObj。小结果原样返回(同一引用)。
             shown: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }),
-            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, visionOn ? undefined : 'no-vision') : resultObj,
+            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, provider.vision ? undefined : 'no-vision') : resultObj,
             sizes: [textReadMax, contextWindow],
           });
-          if (visionOn && imgs.length) {
+          if (provider.vision && imgs.length) {
             const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
             pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
           }
@@ -2683,14 +2696,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // note + image_url part(s). Enforce the retained payload budget once as
         // the new batch is appended. Unsent images stay protected. Skipped when
         // aborted (a partial/broken batch must not gain a trailing user message that could dangle).
-        if (!end.aborted && !end.steered && pendingToolImages.length) {
-          const imageBatchStart = session.providerHistory.length;
-          for (const pim of pendingToolImages) {
-            session.providerHistory.push({ role: 'user', content: pim.parts });
-            onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
-          }
-          retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
-        }
+        if (!end.aborted && !end.steered && pendingToolImages.length)
+          retiredImages = pictures.appendToolImages(pendingToolImages, visionHistoryBudget, onEvent);
         await preparedToolMedia.finishBatch(!end.aborted && !end.looped && !end.steered);
         if (end.aborted) break;
         if (end.looped) break;       // v0.8-S7: repeated-call guard tripped → end the turn (self-contained note below)
@@ -2789,7 +2796,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else agentWorkspace?.release();
     clearInterval(watchdog);
     SharedResources.release(turnGroup);
-    await preparedToolMedia.close().catch(error => {
+    pictures.restore(); await preparedToolMedia.close().catch(error => {
       if (end.ok && !end.aborted) { end.ok = false; end.error = error.message; end.failure = { code: error.code }; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: session.id, code: error.code }); } catch { /* preserve turn outcome */ }
     });

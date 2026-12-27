@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 200 | 6175 | 6313 | 1414 | 66 | 0 | 1 |
+| 202 | 6185 | 6354 | 1437 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -65,156 +65,158 @@
 | 47 | `04h-provider-http.js` | foundation | 31 | 3 | 3 |
 | 48 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 49 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
-| 50 | `04i-provider-wire.js` | foundation | 91 | 29 | 3 |
-| 51 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
-| 52 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
-| 53 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
-| 54 | `04ja-hyperlink-modules.js` | unclassified | 2 | 4 | 1 |
-| 55 | `04jb-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
-| 56 | `04jbf-hyperlink-findings.js` | unclassified | 1 | 1 | 1 |
-| 57 | `04jbm-page-sentences.js` | unclassified | 1 | 0 | 0 |
-| 58 | `04jbn-hyperlink-names.js` | unclassified | 1 | 3 | 3 |
-| 59 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
-| 60 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
-| 61 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
-| 62 | `04jf-hyperlink-timeline.js` | unclassified | 1 | 4 | 4 |
-| 63 | `04jg-hyperlink-tickets.js` | unclassified | 1 | 4 | 2 |
-| 64 | `04jh-hyperlink-threads.js` | unclassified | 1 | 0 | 0 |
-| 65 | `04js-motion-policy.js` | unclassified | 1 | 0 | 0 |
-| 66 | `04jsa-motion-timing.js` | unclassified | 1 | 1 | 1 |
-| 67 | `04jss-motion-phases.js` | unclassified | 1 | 2 | 2 |
-| 68 | `04jt-motion-assessment.js` | unclassified | 1 | 3 | 3 |
-| 69 | `04ju-hyperlink-catalog.js` | unclassified | 2 | 10 | 7 |
-| 70 | `04jub-hyperlink-shelf.js` | unclassified | 1 | 6 | 5 |
-| 71 | `04jw-hyperlink-transfer.js` | unclassified | 1 | 2 | 2 |
-| 72 | `04jx-hyperlink-sync.js` | unclassified | 2 | 2 | 2 |
-| 73 | `04jy-motion-evidence.js` | unclassified | 1 | 3 | 3 |
-| 74 | `04jya-motion-intent.js` | unclassified | 1 | 2 | 2 |
-| 75 | `04jyb-motion-coach.js` | unclassified | 1 | 3 | 3 |
-| 76 | `04jyc-motion-set.js` | unclassified | 1 | 3 | 3 |
-| 77 | `04jyd-motion-sequence.js` | unclassified | 1 | 2 | 2 |
-| 78 | `04jye-motion-revision.js` | unclassified | 1 | 5 | 5 |
-| 79 | `04jyf-motion-costs.js` | unclassified | 1 | 1 | 1 |
-| 80 | `04jyg-motion-card.js` | unclassified | 1 | 2 | 2 |
-| 81 | `04jyh-motion-causes.js` | unclassified | 1 | 1 | 1 |
-| 82 | `04jyz-motion-brief.js` | unclassified | 1 | 14 | 13 |
-| 83 | `04jz-hyperlink-plans.js` | unclassified | 2 | 5 | 4 |
-| 84 | `04k-hyperlink.js` | foundation | 0 | 47 | 19 |
-| 85 | `04ka-motion-library.js` | unclassified | 1 | 8 | 7 |
-| 86 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
-| 87 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
-| 88 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
-| 89 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
-| 90 | `05-claude-engine.js` | engine | 94 | 159 | 30 |
-| 91 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
-| 92 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
-| 93 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
-| 94 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
-| 95 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
-| 96 | `06h1-search-words.js` | unclassified | 1 | 0 | 0 |
-| 97 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
-| 98 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
-| 99 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
-| 100 | `06i-steward-core.js` | engine | 238 | 2 | 2 |
-| 101 | `06d-memory-domain.js` | engine | 245 | 83 | 15 |
-| 102 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
-| 103 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
-| 104 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
-| 105 | `06g-resource-leases.js` | engine | 120 | 34 | 7 |
-| 106 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
-| 107 | `06j-scheduler-core.js` | engine | 54 | 0 | 0 |
-| 108 | `06k-config-patch.js` | engine | 4 | 35 | 9 |
-| 109 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
-| 110 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
-| 111 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 112 | `07-autonomy.js` | orchestration | 194 | 181 | 30 |
-| 113 | `08-agent-runs.js` | orchestration | 176 | 200 | 31 |
-| 114 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
-| 115 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
-| 116 | `09-workflow.js` | orchestration | 55 | 255 | 33 |
-| 117 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
-| 118 | `10-context-governance.js` | orchestration | 305 | 165 | 30 |
-| 119 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
-| 120 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
-| 121 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
-| 122 | `11-native-tools.js` | tools | 359 | 80 | 15 |
-| 123 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
-| 124 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
-| 125 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
-| 126 | `11e-media-generation.js` | tools | 1 | 5 | 4 |
-| 127 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
-| 128 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
-| 129 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 130 | `12-tool-dispatch.js` | tools | 211 | 309 | 35 |
-| 131 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 132 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
-| 133 | `12d-turn-send.js` | tools | 8 | 33 | 12 |
-| 134 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
-| 135 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
-| 136 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 137 | `13-http-router.js` | transport | 81 | 291 | 38 |
-| 138 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
-| 139 | `13b-api-domain-routes.js` | transport | 54 | 89 | 16 |
-| 140 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
-| 141 | `13d-core-domain-routes.js` | transport | 47 | 168 | 17 |
-| 142 | `13e-pretender-index.js` | transport | 59 | 44 | 9 |
-| 143 | `13i-steward-inbox.js` | transport | 96 | 44 | 13 |
-| 144 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
-| 145 | `13j-steward-tool-base.js` | transport | 141 | 66 | 18 |
-| 146 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
-| 147 | `13k-steward-threads.js` | transport | 63 | 183 | 25 |
-| 148 | `13l-steward-ops.js` | transport | 69 | 181 | 26 |
-| 149 | `13g-steward.js` | transport | 23 | 85 | 14 |
-| 150 | `13m-steward-runner-base.js` | transport | 60 | 33 | 10 |
-| 151 | `13n-steward-arbiter.js` | transport | 51 | 28 | 7 |
-| 152 | `13o-steward-runner-prompt.js` | transport | 28 | 73 | 19 |
-| 153 | `13p-steward-runner-actions.js` | transport | 52 | 79 | 15 |
-| 154 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
-| 155 | `13q-steward-runner-turn.js` | transport | 85 | 129 | 25 |
-| 156 | `13h-steward-runner.js` | transport | 7 | 62 | 17 |
-| 157 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
-| 158 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
-| 159 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
-| 160 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
-| 161 | `13bw-model-choice.js` | unclassified | 1 | 21 | 7 |
-| 162 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
-| 163 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
-| 164 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
-| 165 | `13r-event-stream.js` | transport | 28 | 25 | 9 |
-| 166 | `13s-scheduler.js` | transport | 97 | 66 | 12 |
-| 167 | `13t-steward-schedule.js` | transport | 43 | 85 | 14 |
-| 168 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
-| 169 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
-| 170 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
-| 171 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
-| 172 | `13by-desktop-hands.js` | unclassified | 1 | 28 | 8 |
-| 173 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
-| 174 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 175 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
-| 176 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
-| 177 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
-| 178 | `13ae-cli-business-services.js` | unclassified | 9 | 86 | 15 |
-| 179 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
-| 180 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
-| 181 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
-| 182 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 14 |
-| 183 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
-| 184 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
-| 185 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
-| 186 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
-| 187 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 188 | `13be-media-image-host.js` | unclassified | 1 | 31 | 15 |
-| 189 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 190 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
-| 191 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
-| 192 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
-| 193 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 194 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
-| 195 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
-| 196 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
-| 197 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
-| 198 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
-| 199 | `14-main.js` | entrypoint | 11 | 622 | 60 |
+| 50 | `04i-provider-wire.js` | foundation | 92 | 29 | 3 |
+| 51 | `04ib-model-sight.js` | unclassified | 2 | 6 | 4 |
+| 52 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
+| 53 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
+| 54 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
+| 55 | `04ja-hyperlink-modules.js` | unclassified | 2 | 4 | 1 |
+| 56 | `04jb-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
+| 57 | `04jbf-hyperlink-findings.js` | unclassified | 1 | 1 | 1 |
+| 58 | `04jbm-page-sentences.js` | unclassified | 1 | 0 | 0 |
+| 59 | `04jbn-hyperlink-names.js` | unclassified | 1 | 3 | 3 |
+| 60 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
+| 61 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
+| 62 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
+| 63 | `04jf-hyperlink-timeline.js` | unclassified | 1 | 4 | 4 |
+| 64 | `04jg-hyperlink-tickets.js` | unclassified | 1 | 4 | 2 |
+| 65 | `04jh-hyperlink-threads.js` | unclassified | 1 | 0 | 0 |
+| 66 | `04js-motion-policy.js` | unclassified | 1 | 0 | 0 |
+| 67 | `04jsa-motion-timing.js` | unclassified | 1 | 1 | 1 |
+| 68 | `04jss-motion-phases.js` | unclassified | 1 | 2 | 2 |
+| 69 | `04jt-motion-assessment.js` | unclassified | 1 | 3 | 3 |
+| 70 | `04ju-hyperlink-catalog.js` | unclassified | 2 | 10 | 7 |
+| 71 | `04jub-hyperlink-shelf.js` | unclassified | 1 | 6 | 5 |
+| 72 | `04jw-hyperlink-transfer.js` | unclassified | 1 | 2 | 2 |
+| 73 | `04jx-hyperlink-sync.js` | unclassified | 2 | 2 | 2 |
+| 74 | `04jy-motion-evidence.js` | unclassified | 1 | 3 | 3 |
+| 75 | `04jya-motion-intent.js` | unclassified | 1 | 2 | 2 |
+| 76 | `04jyb-motion-coach.js` | unclassified | 1 | 3 | 3 |
+| 77 | `04jyc-motion-set.js` | unclassified | 1 | 3 | 3 |
+| 78 | `04jyd-motion-sequence.js` | unclassified | 1 | 2 | 2 |
+| 79 | `04jye-motion-revision.js` | unclassified | 1 | 5 | 5 |
+| 80 | `04jyf-motion-costs.js` | unclassified | 1 | 1 | 1 |
+| 81 | `04jyg-motion-card.js` | unclassified | 1 | 2 | 2 |
+| 82 | `04jyh-motion-causes.js` | unclassified | 1 | 1 | 1 |
+| 83 | `04jyz-motion-brief.js` | unclassified | 1 | 14 | 13 |
+| 84 | `04jz-hyperlink-plans.js` | unclassified | 2 | 5 | 4 |
+| 85 | `04k-hyperlink.js` | foundation | 0 | 47 | 19 |
+| 86 | `04ka-motion-library.js` | unclassified | 1 | 8 | 7 |
+| 87 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
+| 88 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
+| 89 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
+| 90 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
+| 91 | `05-claude-engine.js` | engine | 94 | 160 | 31 |
+| 92 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
+| 93 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
+| 94 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
+| 95 | `06da-memory-folders.js` | unclassified | 32 | 0 | 0 |
+| 96 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
+| 97 | `06h1-search-words.js` | unclassified | 1 | 0 | 0 |
+| 98 | `06h9-semantic-policy.js` | unclassified | 2 | 0 | 0 |
+| 99 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
+| 100 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
+| 101 | `06i-steward-core.js` | engine | 238 | 2 | 2 |
+| 102 | `06d-memory-domain.js` | engine | 245 | 83 | 15 |
+| 103 | `06hc-memory-semantic.js` | unclassified | 6 | 28 | 8 |
+| 104 | `06e-mission-domain.js` | engine | 5 | 15 | 5 |
+| 105 | `06f-autonomy-grants.js` | engine | 25 | 13 | 5 |
+| 106 | `06g-resource-leases.js` | engine | 120 | 34 | 7 |
+| 107 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
+| 108 | `06j-scheduler-core.js` | engine | 54 | 0 | 0 |
+| 109 | `06k-config-patch.js` | engine | 4 | 35 | 9 |
+| 110 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
+| 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
+| 112 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
+| 113 | `07-autonomy.js` | orchestration | 194 | 183 | 31 |
+| 114 | `08-agent-runs.js` | orchestration | 176 | 202 | 32 |
+| 115 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
+| 116 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
+| 117 | `09-workflow.js` | orchestration | 56 | 258 | 34 |
+| 118 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
+| 119 | `10-context-governance.js` | orchestration | 305 | 165 | 30 |
+| 120 | `10b-turn-end.js` | orchestration | 1 | 46 | 9 |
+| 121 | `10c-activity-record.js` | orchestration | 1 | 30 | 12 |
+| 122 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
+| 123 | `11-native-tools.js` | tools | 359 | 80 | 15 |
+| 124 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
+| 125 | `11c-file-visual-io.js` | tools | 1 | 3 | 3 |
+| 126 | `11d-media-inspection.js` | tools | 1 | 7 | 4 |
+| 127 | `11e-media-generation.js` | tools | 1 | 5 | 4 |
+| 128 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
+| 129 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
+| 130 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
+| 131 | `12-tool-dispatch.js` | tools | 211 | 309 | 35 |
+| 132 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
+| 133 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
+| 134 | `12d-turn-send.js` | tools | 8 | 33 | 12 |
+| 135 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
+| 136 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
+| 137 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
+| 138 | `13-http-router.js` | transport | 81 | 291 | 38 |
+| 139 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
+| 140 | `13b-api-domain-routes.js` | transport | 54 | 90 | 17 |
+| 141 | `13c-overlay-routes.js` | transport | 12 | 16 | 4 |
+| 142 | `13d-core-domain-routes.js` | transport | 47 | 168 | 17 |
+| 143 | `13e-pretender-index.js` | transport | 59 | 44 | 9 |
+| 144 | `13i-steward-inbox.js` | transport | 96 | 44 | 13 |
+| 145 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
+| 146 | `13j-steward-tool-base.js` | transport | 141 | 66 | 18 |
+| 147 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
+| 148 | `13k-steward-threads.js` | transport | 63 | 183 | 25 |
+| 149 | `13l-steward-ops.js` | transport | 69 | 181 | 26 |
+| 150 | `13g-steward.js` | transport | 23 | 85 | 14 |
+| 151 | `13m-steward-runner-base.js` | transport | 60 | 33 | 10 |
+| 152 | `13n-steward-arbiter.js` | transport | 51 | 28 | 7 |
+| 153 | `13o-steward-runner-prompt.js` | transport | 28 | 73 | 19 |
+| 154 | `13p-steward-runner-actions.js` | transport | 52 | 79 | 15 |
+| 155 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
+| 156 | `13q-steward-runner-turn.js` | transport | 85 | 129 | 25 |
+| 157 | `13h-steward-runner.js` | transport | 7 | 62 | 17 |
+| 158 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
+| 159 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
+| 160 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
+| 161 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
+| 162 | `13bw-model-choice.js` | unclassified | 1 | 21 | 7 |
+| 163 | `13o1-steward-agreements.js` | unclassified | 74 | 58 | 19 |
+| 164 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
+| 165 | `13h1-steward-away.js` | unclassified | 9 | 14 | 10 |
+| 166 | `13r-event-stream.js` | transport | 28 | 25 | 9 |
+| 167 | `13s-scheduler.js` | transport | 97 | 66 | 12 |
+| 168 | `13t-steward-schedule.js` | transport | 43 | 85 | 14 |
+| 169 | `13u-migration-center.js` | transport | 77 | 52 | 10 |
+| 170 | `13bx-kimi-leftovers.js` | unclassified | 1 | 24 | 5 |
+| 171 | `13cc-claude-code-use.js` | unclassified | 2 | 46 | 9 |
+| 172 | `13bv-provider-check.js` | unclassified | 1 | 23 | 8 |
+| 173 | `13by-desktop-hands.js` | unclassified | 1 | 28 | 8 |
+| 174 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
+| 175 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
+| 176 | `13cc-turn-pictures.js` | unclassified | 6 | 26 | 14 |
+| 177 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
+| 178 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
+| 179 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
+| 180 | `13ae-cli-business-services.js` | unclassified | 9 | 86 | 15 |
+| 181 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
+| 182 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
+| 183 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
+| 184 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 14 |
+| 185 | `13as-session-fulltext-consumers.js` | unclassified | 12 | 31 | 13 |
+| 186 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
+| 187 | `13bb-media-derived-store.js` | unclassified | 1 | 1 | 1 |
+| 188 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
+| 189 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
+| 190 | `13be-media-image-host.js` | unclassified | 1 | 31 | 15 |
+| 191 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
+| 192 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
+| 193 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
+| 194 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
+| 195 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
+| 196 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
+| 197 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
+| 198 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
+| 199 | `13ax-desktop-lifetime.js` | unclassified | 11 | 16 | 9 |
+| 200 | `13bs-document-reading.js` | unclassified | 1 | 19 | 12 |
+| 201 | `14-main.js` | entrypoint | 11 | 622 | 60 |
 
 ## 模块边
 
@@ -341,6 +343,10 @@
 | `04i-provider-wire.js` | `04h-provider-http.js` | backward | `providerCompletionUrl`, `providerRequestHeaders`, `providerServiceUrl`, `providerShownBase`, `providerUploadVideo` |
 | `04i-provider-wire.js` | `04ha-provider-history-fit.js` | backward | `applyConversationFits`, `applyLearnedHistoryFits`, `conversationKeys`, `mergeReasoningDetails`, `provenDrops`, `rememberConversationFits`, `toolCallExtras`, `withoutEmptyRows` |
 | `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `anthropicShownBase`, `applyAnthropicEffort`, `applyAnthropicOutputLimit`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicUsage` |
+| `04ib-model-sight.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
+| `04ib-model-sight.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCallIsTransient`, `providerOutOfCredit` |
+| `04ib-model-sight.js` | `04ha-provider-history-fit.js` | backward | `fitHash` |
+| `04ib-model-sight.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
 | `04j-voice-learn.js` | `04j-hanzi-pinyin.js` | backward | `HanziPinyin` |
 | `04j-voice-learn.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `04ja-hyperlink-modules.js` | `00-boot.js` | backward | `fs`, `os`, `path`, `paths` |
@@ -489,6 +495,7 @@
 | `05-claude-engine.js` | `04h-provider-http.js` | backward | `providerPostJsonOnce`, `providerScrubSecrets`, `providerServiceUrl`, `sendRecording` |
 | `05-claude-engine.js` | `04i-provider-anthropic.js` | backward | `normalizeAnthropicAuth`, `normalizeAnthropicFallbacks`, `normalizeAnthropicThinking` |
 | `05-claude-engine.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerReasoningEffort`, `providerWireProtocol` |
+| `05-claude-engine.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `05-claude-engine.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `05-claude-engine.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
 | `05-claude-engine.js` | `05b-cli-turn-prep.js` | backward | `maybeAutoCompactAgentSession`, `tellWords`, `unheardWords` |
@@ -604,10 +611,11 @@
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `07-autonomy.js` | `03d-component-words.js` | backward | `ComponentWords` |
 | `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `clearPendingPlans`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |
-| `07-autonomy.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
+| `07-autonomy.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
 | `07-autonomy.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCleanFailure`, `providerConnectionReset`, `providerFetch`, `providerModelPostOnce`, `providerRetryAfterMs`, `providerScrubSecrets`, `providerThrownErrorText`, `withTransientRetry` |
 | `07-autonomy.js` | `04ha-provider-history-fit.js` | backward | `conversationKeys`, `retryVagueRefusal`, `retryWithFittedHistory` |
 | `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions` |
+| `07-autonomy.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
 | `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `secondNotesFor`, `toolRequirementsMet` |
 | `07-autonomy.js` | `06i-steward-core.js` | backward | `STEWARD_DATAROOT_CHILD`, `STEWARD_DATAROOT_SEP`, `STEWARD_DATAROOT_STATE`, `STEWARD_DATAROOT_TAIL`, `StewardHooks`, `isStewardToolName`, `stewardAutoAskIndirect`, `stewardAutoAskScanIncomplete`, `stewardAutoAskSensitiveKind`, `stewardExemptHits`, `stewardExemptScanInput`, `stewardPaidSubmissionReason`, `stewardToolPermanentlyExempt` |
@@ -634,6 +642,7 @@
 | `08-agent-runs.js` | `04h-provider-http.js` | backward | `providerBaseWithV1`, `providerCallIsTransient`, `providerOutOfCredit`, `withTransientRetry` |
 | `08-agent-runs.js` | `04ha-provider-history-fit.js` | backward | `fitHash`, `fitHistoryRows` |
 | `08-agent-runs.js` | `04i-provider-wire.js` | backward | `applyProviderReasoningEffort`, `forgetReplayBlocks`, `providerDroppedNotices`, `providerServerSearchCard`, `providerWireProtocol`, `rememberToolsUnsupported`, `toolsKnownUnsupported` |
+| `08-agent-runs.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
 | `08-agent-runs.js` | `05-claude-engine.js` | backward | `resolveProvider` |
 | `08-agent-runs.js` | `06-provider-engine.js` | backward | `TOOL_ITERATION_BUDGETS`, `appendResponseLanguagePolicy`, `buildModelExecutionFacts`, `buildProviderSystemPrompt`, `createToolIterationTracker`, `deleteOwnFile`, `getCapabilities`, `ownFileLast`, `readProjectMemory`, `resolveToolIterationBudget`, `secondFolderOf` |
 | `08-agent-runs.js` | `06g-resource-leases.js` | backward | `acquireResourceLease`, `acquireToolResourceLease`, `holderForPage`, `inferToolResources`, `normalizeAgentResource`, `normalizeAgentResources`, `releaseResourceLease`, `workflowNodeResourceSpecs` |
@@ -661,9 +670,10 @@
 | `09-workflow.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `09-workflow.js` | `03c-model-dispatch-context.js` | backward | `ModelDispatchContext` |
 | `09-workflow.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `UNANSWERED_NOTE`, `activeChildren`, `assertSessionExecutionOwner`, `clearPendingPermissions`, `clearPendingPlans`, `clearPendingQuestions`, `installActiveChildEventFanout`, `lastAssistantEngine`, `logEvent`, `maskUrlQueryCredentials`, `pendingThreadResources`, `redact`, `registerSessionExecutionChild`, `resolveBridge`, `revalidateSessionExecutionPermission`, `sessionBridgedCatalog`, `stopSession` |
-| `09-workflow.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
+| `09-workflow.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
 | `09-workflow.js` | `04h-provider-http.js` | backward | `providerBaseWithV1`, `providerThrownErrorText` |
 | `09-workflow.js` | `04i-provider-wire.js` | backward | `forgetReplayBlocks`, `providerDroppedNotices`, `providerServerSearchCard`, `providerWireContentFiltered`, `providerWireContextExceeded`, `providerWireOutputLimited`, `providerWireProtocol`, `rememberToolsUnsupported`, `toolsKnownUnsupported` |
+| `09-workflow.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
 | `09-workflow.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `memoryPreflightMustPropagate`, `resolveProvider`, `stripUrlUserinfo` |
 | `09-workflow.js` | `06-provider-engine.js` | backward | `buildModelExecutionFacts`, `buildPromptTaskContext`, `repairNodeJsonViaProvider`, `softwareEngineeringTaskProfile` |
 | `09-workflow.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `PROMPT_PACK_VERSION`, `getPromptPack` |
@@ -1082,6 +1092,7 @@
 | `13b-api-domain-routes.js` | `04-permission-runtime.js` | backward | `MCP_COMPAT_MATRIX`, `ToolboxHooks`, `activeChildren`, `buildMcpConnectorInventory`, `collectBridgedTools`, `getBridgedClient`, `hasPendingQuestionForSession`, `invalidateMcpRuntime`, `logEvent`, `mutateMcpConnector`, `pictureWords`, `probeMcpConnector`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `sanitizeFsSegmentName`, `scanMcpSources` |
 | `13b-api-domain-routes.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `13b-api-domain-routes.js` | `04h-provider-http.js` | backward | `sendRecording` |
+| `13b-api-domain-routes.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `13b-api-domain-routes.js` | `04j-voice-learn.js` | backward | `VoiceLearn` |
 | `13b-api-domain-routes.js` | `04j-voice-lexicon.js` | backward | `VoiceLexicon` |
 | `13b-api-domain-routes.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `asrFixMessages`, `asrFixModeOf`, `asrFixSanity`, `maskExternalMcpServerForDisplay`, `mcpFolderReplacement`, `providerFixCompletion`, `resolveAsrFixProvider`, `resolveAsrProvider`, `resolveAsrStreamProvider`, `sanitizeExternalMcpServer`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor`, `voiceLexiconRead`, `voiceLexiconUpdate` |
@@ -1251,6 +1262,20 @@
 | `13cc-claude-code-use.js` | `04-permission-runtime.js` | backward | `logEvent` |
 | `13cc-claude-code-use.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `stewardChatCapableProvider` |
 | `13cc-claude-code-use.js` | `08-agent-runs.js` | backward | `mapPool` |
+| `13cc-turn-pictures.js` | `00-boot.js` | backward | `path`, `paths`, `safeJsonParse` |
+| `13cc-turn-pictures.js` | `01-config.js` | backward | `DurableJsonStore`, `lastGoodConfig` |
+| `13cc-turn-pictures.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
+| `13cc-turn-pictures.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt` |
+| `13cc-turn-pictures.js` | `04-permission-runtime.js` | backward | `logEvent`, `pictureWords`, `redact` |
+| `13cc-turn-pictures.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
+| `13cc-turn-pictures.js` | `04h-provider-http.js` | backward | `ProviderMediaHooks`, `providerCallIsTransient`, `providerScrubSecrets` |
+| `13cc-turn-pictures.js` | `04ha-provider-history-fit.js` | backward | `fitHash` |
+| `13cc-turn-pictures.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
+| `13cc-turn-pictures.js` | `05-claude-engine.js` | backward | `stripUrlUserinfo` |
+| `13cc-turn-pictures.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `getPromptPack` |
+| `13cc-turn-pictures.js` | `10-context-governance.js` | backward | `isContextOverflowError` |
+| `13cc-turn-pictures.js` | `13-http-router.js` | backward | `doctorFill`, `doctorLocaleCatalog` |
+| `13cc-turn-pictures.js` | `13b-api-domain-routes.js` | backward | `IMAGE_OCR_MAX_CHARS`, `maybeOcrImageAttachment` |
 | `13cd-thread-seen.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
 | `13cd-thread-seen.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
 | `13cd-thread-seen.js` | `02-session-store.js` | backward | `ThreadHooks`, `changeSessionHead`, `readSessionHeadResilient`, `sessionSaveIsTombstoned`, `sessionSeenHighWater` |

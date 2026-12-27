@@ -380,7 +380,8 @@ foreach ($v in $vars) {
 | `extraBaseUrls` | 备用端点数组（≤3，故障转移用，见下） |
 | `apiKey` | 密钥（响应中掩码，见 §3） |
 | `model` / `models` | 当前模型 / 可选模型清单 |
-| `vision` / `reasoning` | 视觉回路开关 / 推理链开关 |
+| `vision` | `true` 允许发图，`false` 禁止发图。新服务省略此项时按模型自动识别。已有服务未开启发图的仍为 `false`。识别结果保存在数据目录的 `model-sight.json`。 |
+| `reasoning` | 推理链开关 |
 | `contextWindow` | 上下文窗口大小（触发自动压缩用） |
 | `systemPrompt` | 追加到系统提示词的 provider 层 |
 | `subagentModel` | 子代理专用模型（空 = 同主 model） |

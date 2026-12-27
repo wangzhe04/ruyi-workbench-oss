@@ -906,6 +906,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const chatUrl = wire.completionUrl(provider);
   const role = roleDefinition || null;
   const subModel = String(model || (role && role.models && role.models.openai) || config.subagentPreferredModel || provider.subagentModel || provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
+  provider = ModelSight.see(provider, subModel);
   const execution = Object.freeze(buildModelExecutionFacts(provider, subModel, 'subagent'));
   if (!chatUrl || !subModel || typeof fetch !== 'function') {
     stopInitBeat(); return { ok: false, error: '子代理无法启动:provider 端点或模型未配置', iters: 0, toolCalls: 0 };   // 修前心跳不停:每秒一次、一直重写 run 快照
@@ -1028,6 +1029,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const preparedToolMedia = ToolPreparedMedia.create({ provider, model: subModel, sessionId: parentSession.id, turnSeq: parentSession.turnSeq,
     wire, config, warn: note => onEvent({ type: 'subagent_progress', subagentId, note }),
     headers, endpoint: () => chatUrl, signal: ctrl && ctrl.signal });
+  const pictures = ModelSightHooks.sending({ service: provider, model: subModel, history: () => subHistory, media: preparedToolMedia, url: () => chatUrl, tools: () => tools, signal: ctrl?.signal, locale: config.locale });
   const temp = (provider.temperature !== '' && provider.temperature != null && Number.isFinite(Number(provider.temperature))) ? Number(provider.temperature) : undefined;
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
@@ -1042,11 +1044,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...privacyHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...pictures.view(privacyHistory, chatUrl)], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
     // Keep the assigned task as the user request. This view changes neither
     // paired tool results nor durable history and cannot grant new tool rights.
     if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
-    if (includePreparedMedia) preparedToolMedia.append(messages);
+    if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
       cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
@@ -1327,7 +1329,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         signal: ctrl && ctrl.signal,
         backoffMs: (n, c) => Math.max(rateLimited(c) && !(c.retryAfterMs > 0) ? Math.min(30000, 1000 * 2 ** n) * (0.85 + Math.random() * 0.3) : Math.min(2000, 250 * n), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
         onRetry: c => { if (rateLimited(c)) onEvent({ type: 'subagent_progress', subagentId, note: '服务商限流(429),等一会再试' }); },
-        attempt: callModel,
+        attempt: () => pictures(callModel),
         classify: (c, { retries }) => {
           if (!mediaEndpoint && c.toolsRejected && useTools && !toolsRetried) {
             toolsRetried = true; useTools = false; toolless = true; if (!c.toolsUnclear) rememberToolsUnsupported(chatUrl, subModel);
@@ -1410,6 +1412,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             subOk = true; subErr = '';
             iter--; continue;
           }
+          if (!forced.level && pictures.retryOverflow(call)) { skipAutoCompactOnce = true; subOk = true; subErr = ''; iter--; continue; }
           if (forced.level === 1) { // L2 失败但 L1 有斩获,试最后一次;下一迭代跳过自动压缩(几秒前 L2 刚失败过)
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', subagentId, beforeTokens: estNow, afterTokens: estimateRequest() });
             skipAutoCompactOnce = true;
@@ -1685,7 +1688,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             sizes: [textReadMax, contextWindow],
           });
           if (imgs.length && provider.vision === true) {
-            subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
+            subToolImages.push({ parts: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
               ...await VisualPipeline.modelImageParts(imgs)] });
           }
           preparedToolMedia.queue(resultObj, toolReply);
@@ -1694,11 +1697,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         }
         await preparedToolMedia.finishBatch(subOk && !(ctrl && ctrl.signal && ctrl.signal.aborted));
         if (!subOk) break;
-        if (!(ctrl && ctrl.signal && ctrl.signal.aborted)) {
-          const imageBatchStart = subHistory.length;
-          subHistory.push(...subToolImages);
-          if (subToolImages.length) VisualPipeline.pruneOldImages(subHistory, imageBatchStart, providerVisionHistoryBudgetBytes(provider));
-        }
+        if (!ctrl?.signal?.aborted && subToolImages.length)
+          pictures.appendToolImages(subToolImages, providerVisionHistoryBudgetBytes(provider));
         const previousLimit = iterations.limit;
         if (iterations.extend(iter + 1)) {
           onEvent({ type: 'adaptive_tool_budget', subagentId, previousLimit, nextLimit: iterations.limit, hardLimit: budgetPolicy.hardLimit });
@@ -1748,7 +1748,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   } catch (e) {
     subOk = false; subErr = (e && e.message) ? e.message : String(e);
   } finally {
-    await preparedToolMedia.close().catch(error => {
+    pictures.restore(); await preparedToolMedia.close().catch(error => {
       if (subOk) { subOk = false; subErr = error.message; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: parentSession.id, subagentId, code: error.code }); } catch { /* preserve node outcome */ }
     });

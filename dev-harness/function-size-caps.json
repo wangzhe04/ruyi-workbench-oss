@@ -1,7 +1,7 @@
 {
   "_comment": "超过 300 行的函数，只减不增。说明见 function-size.js。",
   "functions": {
-    "public/js/provider-settings.js#createProviderSettingsDomain": 2327,
+    "public/js/provider-settings.js#createProviderSettingsDomain": 2326,
     "public/js/steward-conversation.js#createStewardConversation": 1750,
     "public/js/session-experience.js#createSessionExperienceDomain": 1663,
     "public/js/steward-board.js#createStewardBoard": 1480,
@@ -23,7 +23,7 @@
     "public/js/onboarding-wizard.js#openOnboardingWizard": 709,
     "src/01-config.js#normalizeConfig": 704,
     "src/05-claude-engine.js#runClaudeTurn": 688,
-    "src/09-workflow.js#runOpenAiTurn": 643,
+    "src/09-workflow.js#runOpenAiTurn": 641,
     "public/js/motion-stage.js#mountStage": 637,
     "src/04jyz-motion-brief.js#create": 628,
     "public/js/prompt-queue.js#createPromptQueue": 509,
@@ -35,7 +35,7 @@
     "public/js/hyperlink-project.js#mountProject": 423,
     "public/js/steward-shell.js#createStewardShellDomain": 395,
     "public/js/settings-skills.js#createSettingsSkillsDomain": 387,
-    "public/js/provider-settings.js#providerCard": 384,
+    "public/js/provider-settings.js#providerCard": 383,
     "public/js/settings-operations.js#createSettingsOperationsDomain": 369,
     "public/js/motion-stage-gl.js#createRenderer": 368,
     "src/04jyz-motion-brief.js#decide": 360,
