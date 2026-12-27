@@ -73,6 +73,17 @@ test('a link that has lost one of its notes takes no place, and stays in the fil
   assert.equal(rows().length, 1024); assert.equal((await api.proposeMemoryRelation({ ...link, type: 'supports' }, cwd)).ok, false, 'now there are 512 again');
 });
 
+test('no link is confirmed to a memory that is gone, however late the card is or whatever is deleted beside it', async () => {
+  write([{ id: 'rel_loose', type: 'supports', from: 'first', to: 'never-there', scope: 'project', confirmed: false }]);
+  assert.equal((await api.confirmMemoryRelation('rel_loose', cwd)).ok, false); assert.equal(rows()[0].confirmed, false);
+  for (let i = 0; i < 6; i++) {
+    write([]); assert.equal((await api.saveMemory({ id: 'beside', scope: 'project', name: 'beside', body: 'x', type: 'reference' }, cwd)).ok, true);
+    const card = async () => { const made = await api.proposeMemoryRelation({ ...link, to: 'beside' }, cwd); return made.ok ? api.confirmMemoryRelation(made.relation.id, cwd) : made; };
+    const [said] = await Promise.all([card(), new Promise(go => setTimeout(go, i * 3)).then(() => api.deleteMemory('beside', 'project', cwd))]);
+    assert.deepEqual(rows().filter(row => row.confirmed), [], `round ${i}: ${JSON.stringify(said)}`);
+  }
+});
+
 test('whoever deletes a memory deletes its links with it; the others stay', async () => {
   assert.equal((await api.saveMemory({ id: 'goes', scope: 'project', name: 'goes', body: 'old', type: 'reference' }, cwd)).ok, true);
   const stays = { id: 'rel_stay', ...link, confirmed: true };

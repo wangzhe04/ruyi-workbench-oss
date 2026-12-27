@@ -61360,7 +61360,8 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (scope !== 'global') await settleMemoryFolder(cwd);
-  const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
+  const own = scope === 'global' ? cwd : memoryGroup(memoryProjectKey(cwd));   // the project of now: while this works, the folder may go to another one that has a note with this name
+  const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(own);
   const file = path.join(dir, safe + '.md');
   try { await fsp.access(file); } catch { return { ok: false, error: 'memory not found' }; }
   // 修前 .catch(() => {}) 把 unlink 失败吞掉、照样回 ok:true —— Windows 上文件被占用(EBUSY)/只读(EPERM)/无权限(EACCES)时,
@@ -61373,9 +61374,9 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
     if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
-  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
+  await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + memoryProjectKey(own) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
   // Its links go with it: left behind, they would tie a later memory of the same id. A file of links that cannot be written (sealed, held) does not hold the memory.
-  const relationsDropped = await dropMemoryLinksOf(safe, scope, cwd).catch(() => 0);
+  const relationsDropped = await dropMemoryLinksOf(safe, scope, own).catch(() => 0);
   return { ok: true, deleted: safe, scope, relationsDropped };
 }
 
@@ -62102,7 +62103,7 @@ function memoryToolSupersededStatus(entry, marks, eligible) {
 async function memoryToolRelations(entry, eligible, cwd) {
   const allowed = new Set(eligible.map(memoryRetrievalKey)), other = row => (row.from === entry.id ? row.to : row.to === entry.id ? row.from : '');
   const links = (await readableMemoryRelations(entry.scope, cwd)).filter(row => row.confirmed === true && allowed.has(entry.scope + ':' + other(row)));
-  return links.length ? { relations: links.slice(0, 40).map(({ id, type, from, to }) => ({ id, type, from, to })), ...(links.length > 40 ? { relationsTotal: links.length } : {}) } : {};
+  return links.length ? { relations: links.map(({ id, type, from, to }) => ({ id, type, from, to })) } : {};
 }
 
 async function proposeWorkbenchMemory(args, ctx) {
@@ -62688,7 +62689,7 @@ async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
     await dropMemoryRelations(memoryGroup(targetKey), links.added).catch(() => {});
     return { ok: false, error: memoryUnlinkFailedText(held) };
   }
-  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file, point to nothing and take no place (memoryLinksFull)
+  await dropMemoryRelations(memoryGroup(fromKey), links.moved).catch(() => {});   // left behind they stay in the file, point to nothing and take no place (memoryLinkRefused)
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -63660,20 +63661,21 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
   if (!reg.has(from) || !reg.has(to)) return { ok: false, error: 'from 或 to 在目标 scope 内不存在(拒绝跨 scope 建边)' };
   return updateMemoryRelations(scope, cwd, all => addMemoryRelation(all, { ...r, type, from, to, scope }, cwd, opts));
 }
+// Why this link cannot be written or confirmed now, or ''. Asked inside of the chain of the file: a note that is deleted takes its links along there, so none is made after that.
 // The limit counts the confirmed links between two notes that are there. The others cannot be cleared by anybody: a row that nobody confirmed is shown nowhere, and one that
-// has lost a note binds nothing (its other end may have gone to another project first; then it waits here for this one). By the names of the files: a note that cannot be read is there.
-const MEMORY_LINKS_FULL = `该 scope 关系边已达上限 ${MEMORY_RELATION_CAP}，请先撤销不再需要的关系，或删掉过时的记忆`;
-async function memoryLinksFull(all, scope, cwd) {
-  const confirmed = all.filter(x => x.confirmed === true);
-  if (confirmed.length < MEMORY_RELATION_CAP) return false;
+// has lost a note binds nothing (its other end may have gone to another project first; then it waits here for this one). By the names of the files: a note that cannot be read is
+// there. Notes that move to another project bring their links along, past the limit as well: to lose one or to refuse the move would be worse.
+async function memoryLinkRefused(all, link, scope, cwd) {
   const names = await fsp.readdir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd)).catch(() => null), here = new Set(names?.filter(name => /\.md$/i.test(name)).map(name => name.slice(0, -3)));
-  return !names || confirmed.filter(x => here.has(x.from) && here.has(x.to)).length >= MEMORY_RELATION_CAP;
+  const tied = row => !names || here.has(row.from) && here.has(row.to);
+  if (!tied(link)) return 'from 或 to 在目标 scope 内已经不在了';
+  return all.filter(x => x.confirmed === true && tied(x)).length >= MEMORY_RELATION_CAP ? `该 scope 关系边已达上限 ${MEMORY_RELATION_CAP}，请先撤销不再需要的关系，或删掉过时的记忆` : '';
 }
 async function addMemoryRelation(all, r, cwd, opts) {
   const { type, from, to, scope } = r;
   const dup = all.find(x => x.from === from && x.to === to && x.type === type);
   if (dup) return { ok: false, error: dup.confirmed ? '同形关系已确认,无需重复' : '同形关系已处于 pending', relation: dup };
-  if (await memoryLinksFull(all, scope, cwd)) return { ok: false, error: MEMORY_LINKS_FULL };
+  const refused = await memoryLinkRefused(all, r, scope, cwd); if (refused) return { ok: false, error: refused };
   const id = makeId('rel'); // 117q-B2(P2-15):统一走 makeId
   const evidenceRefRaw = SKILL_ID_RE.test(String(r.evidenceRef || '')) ? String(r.evidenceRef).slice(0, 256) : '';
   // R4-S2: 自动提议路径传 opts.evidenceCatalog(= run.evidence)时,校验 evidenceRef 是否为该 run 真实 eventId。
@@ -63721,7 +63723,7 @@ async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   return changeMemoryRelation(id, cwd, async (all, idx, scope) => {
     if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
-    if (await memoryLinksFull(all, scope, cwd)) return { ok: false, error: MEMORY_LINKS_FULL };   // here, too: it may have waited since 3.4, or beside another card
+    const refused = await memoryLinkRefused(all, all[idx], scope, cwd); if (refused) return { ok: false, error: refused };   // here, too: it may have waited since 3.4, or beside another card
     all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
     await writeMemoryRelations(scope, cwd, all);
     try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
