@@ -272,21 +272,15 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   assert.deepEqual([document.querySelector('#messages .live-turn'), now4.map(node => node.open), inSight(now4[1]), document.querySelector('#messages .thinking').open, document.activeElement === now4[1].querySelector('summary')], [null, [false, true, false, false], true, false, true]);
 });
 
-test('the thread is drawn anew while a turn runs elsewhere: a thought that is open in its row opens none in the answer before it', async () => {
-  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), thought = [{ id: '1', type: 'thinking', text: '想' }], head = { id: 'sess_both', title: 'both', turnSeq: 2, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: thought }] };
-  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_both') ? { ok: true, session: head, resumable: { live: true }, liveTurn: { segments: thought, toolCalls: [] } } : { ok: true });
-  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), kept = () => document.querySelector('#messages [data-message-key].assistant');
-  await domain.openSession('sess_both'); await tick(6); const before = kept(); document.querySelector('#messages .live-turn .thinking').open = true;
-  two.state.currentSession.messages[1] = { ...head.messages[1], segments: [...thought, { id: '2', type: 'text', text: '好' }] }; domain.renderCurrentSession();
-  assert.notEqual(kept(), before, 'the answer was drawn anew'); assert.equal(kept().querySelector('.thinking').open, false);
-});
-
-// A thread whose turn runs elsewhere and is seen as snapshots: they come from the same function as on the server.
+// A thread whose turn runs elsewhere and is seen as snapshots: they come from the same function as on the server. The one before it ends
+// first: a page asks for its thread again every three seconds, and would draw into the next one.
+let snapshotsOver = async () => {};
 async function asSnapshots(id, ...events) {
+  await snapshotsOver(); let live = true;
   const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), builder = two.app.createTurnSegmentBuilder(), head = { id, title: 'far', turnSeq: 1, messages: [] };
-  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/' + id) ? { ok: true, session: head, resumable: { live: true }, liveTurn: JSON.parse(JSON.stringify(builder.liveSnapshot())) } : { ok: true });
+  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/' + id) ? { ok: true, session: head, resumable: { live }, ...(live ? { liveTurn: JSON.parse(JSON.stringify(builder.liveSnapshot())) } : {}) } : { ok: true });
   const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), hear = more => { for (const event of more) builder.consume(event, 0); };
-  hear(events); await domain.openSession(id); await tick(6);
+  hear(events); await domain.openSession(id); await tick(6); snapshotsOver = async () => { snapshotsOver = async () => {}; live = false; await domain.pushLiveTurn(id); await tick(4); assert.equal(document.querySelector('#messages .live-turn'), null); };
   return { $: selector => document.querySelector('#messages .live-turn ' + selector), seen: async (...more) => { hear(more); await domain.pushLiveTurn(id); await tick(4); } };
 }
 
@@ -295,13 +289,13 @@ test('seen as snapshots, a very long answer goes on, and so does the count of th
   const { $, seen } = await asSnapshots('sess_long', task(1), says(Array.from({ length: 3000 }, (_, i) => String(i)).join(' '))), words = () => $('.bubble').textContent, count = () => $('.narrative-mission').textContent;
   assert.equal(words().length, 12000, 'only its end comes'); await seen(says(' und weiter')); assert.deepEqual([words().length, words().slice(-15)], [12000, '2999 und weiter']);
   await seen(says('.')); assert.ok(words().endsWith(' und weiter.')); const kept = $('.bubble'); await seen(); assert.equal($('.bubble'), kept, 'nothing new, nothing drawn');
-  assert.ok(count().includes(t('narrative.missionProgress', { done: 1, total: 3 }))); await seen(task(2)); assert.ok(count().includes(t('narrative.missionProgress', { done: 2, total: 3 })), count());
+  assert.ok(count().includes(t('narrative.missionProgress', { done: 1, total: 3 }))); await seen(task(2)); assert.ok(count().includes(t('narrative.missionProgress', { done: 2, total: 3 })), count()); await snapshotsOver();
 });
 
 test('seen as snapshots, the focus stays at its step while the row is drawn anew', async () => {
   const { $, seen } = await asSnapshots('sess_focus', thinks('想'), uses('a')), at = () => [document.activeElement.parentNode?.className?.split(' ')[0], !!$('.turn-narrative')?.contains(document.activeElement)]; $('.tool-card summary').focus();
   await seen(gets('a')); assert.deepEqual(at(), ['tool-card', true]); await seen(uses('b'), gets('b')); assert.deepEqual([...at(), $('.tool-group').open], ['tool-group', true, false], 'it lies in a fold now, that has it');
-  $('.thinking summary').focus(); await seen(says('好')); assert.deepEqual(at(), ['thinking', true]); document.activeElement.blur(); await seen(says('。')); assert.equal(at()[1], false, 'nobody had it');
+  $('.thinking summary').focus(); await seen(says('好')); assert.deepEqual(at(), ['thinking', true]); document.activeElement.blur(); await seen(says('。')); assert.equal(at()[1], false, 'nobody had it'); await snapshotsOver();
 });
 
 test('seen as snapshots, what the person has opened or has the focus in is found again by what it is, not by its place', async () => {
@@ -311,14 +305,23 @@ test('seen as snapshots, what the person has opened or has the focus in is found
   cards('.tool-card')[0].querySelector('.tc-detail').append(Object.assign(document.createElement('button'), { className: 'mine' })); $('.mine').focus(); await seen(says('好')); assert.equal(focused(), $('.tool-card summary'), 'from a button in the step to the step');
   ({ $, seen } = await asSnapshots('sess_folds', uses('x', 'x'), uses('y', 'y'), says('一'), uses('p'), gets('p'), uses('q'), gets('q'))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(gets('x'), gets('y'));
   assert.deepEqual([[...cards('.tool-group')].map(node => node.open), focused() === cards('.tool-group')[1].querySelector('summary')], [[false, true], true], 'a fold that comes before it is another one');
-  ({ $, seen } = await asSnapshots('sess_helpers', helper('one'), helper('two'))); $('.subagent-card').open = true; $('.subagent-card summary').focus(); await seen({ type: 'subagent', id: 'one', state: 'end', ok: true, result: 'y' });
+  ({ $, seen } = await asSnapshots('sess_helpers', helper('one'), helper('two'))); $('.subagent-card summary').click(); $('.subagent-card').open = true; $('.subagent-card summary').focus(); await seen({ type: 'subagent', id: 'one', state: 'end', ok: true, result: 'y' });
   assert.deepEqual([[...cards('.subagent-card')].map(node => node.open), cards('.subagent-card')[1].contains(focused())], [[true, false], false], 'the first one is done, and what was at it is not at the second one');
   ({ $, seen } = await asSnapshots('sess_thoughts', thinks('一'), says('x'.repeat(12000)), thinks('二'), says('y'.repeat(11000)))); assert.equal(cards('.thinking').length, 2); cards('.thinking')[0].open = true; cards('.thinking')[0].querySelector('summary').focus(); await seen(says('y'.repeat(2500)));
   assert.deepEqual([...cards('.thinking')].map(node => [node.querySelector('.think-body').textContent, node.open, node.contains(focused())]), [['二', false, false]], 'the first thought is not sent any more: no other one takes its place');
   const steps = (from, to) => Array.from({ length: to - from }, (_, i) => [uses('n' + (from + i)), gets('n' + (from + i))]).flat();
   ({ $, seen } = await asSnapshots('sess_many', ...steps(0, 199))); $('.tool-group').open = true; $('.tool-group summary').focus(); await seen(...steps(199, 203));
   assert.deepEqual([$('.tool-card').dataset.step, $('.tool-group').open, focused() === $('.tool-group summary')], ['n3', true, true], 'a fold whose first steps are not sent any more is still the same one');
-  ({ $, seen } = await asSnapshots('sess_alike', uses('x:y'), gets('x:y', 'no', true), uses('x-y'), gets('x-y', 'no', true))); $('.tool-card').open = true; await seen(says('好')); assert.deepEqual([...cards('.tool-card')].map(node => node.open), [true, false], 'calls whose names look alike');
+  ({ $, seen } = await asSnapshots('sess_alike', uses('x:y'), gets('x:y', 'no', true), uses('x-y'), gets('x-y', 'no', true))); $('.tool-card').open = true; await seen(says('好')); assert.deepEqual([...cards('.tool-card')].map(node => node.open), [true, false], 'calls whose names look alike'); await snapshotsOver();
+});
+
+test('the thread is drawn anew while a turn runs elsewhere: a thought that is open in its row opens none in the answer before it', async () => {
+  const { createSessionExperienceDomain } = await two.page.load('session-experience.js'), thought = [{ id: '1', type: 'thinking', text: '想' }], head = { id: 'sess_both', title: 'both', turnSeq: 2, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: '', turnSeq: 1, segments: thought }] };
+  two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_both') ? { ok: true, session: head, resumable: { live: true }, liveTurn: { segments: thought, toolCalls: [] } } : { ok: true });
+  const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, messageShell: two.messageShell, highlightIn() {} }), kept = () => document.querySelector('#messages [data-message-key].assistant');
+  await domain.openSession('sess_both'); await tick(6); const before = kept(); document.querySelector('#messages .live-turn .thinking').open = true;
+  two.state.currentSession.messages[1] = { ...head.messages[1], segments: [...thought, { id: '2', type: 'text', text: '好' }] }; domain.renderCurrentSession();
+  assert.notEqual(kept(), before, 'the answer was drawn anew'); assert.equal(kept().querySelector('.thinking').open, false);
 });
 
 test('at the end the rows get what belongs to the thread, whoever answered and however it ended', async () => {
