@@ -579,7 +579,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (nodes.some(n => n && n.status === 'waiting_resource')) { runtime.lastActivityAt = Date.now(); return; }
     const executing = nodes.filter(n => n && n.status === 'running');
     if (executing.length && executing.every(n => runtime.permissionWaits.has(n.id))) { runtime.lastActivityAt = Date.now(); return; }
-    if (Date.now() - runtime.lastActivityAt > idleLimitMs) {
+    if (AwakeTime.since(runtime.lastActivityAt) > idleLimitMs) {
       idleAborted = true; run.idleAborted = true;
       onEvent({ type: 'stderr', text: `[watchdog] agent workflow idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
       if (localCtrl) localCtrl.abort();
@@ -637,7 +637,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         if (!nctrl || nctrl.signal.aborted || runtime.permissionWaits.has(node.id)) continue;
         const lastAct = Number(node.lastActivityAt) || 0;
         if (lastAct <= 0) continue; // A3-fix: 节点时钟尚未设置(节点 running 后、runNode 内初始化完成前的 await 间隙),跳过不判 idle —— 避免 now-0(epoch)巨大误杀新派发节点
-        if (now - lastAct > nodeIdleLimitMs) {
+        if (AwakeTime.since(lastAct) > nodeIdleLimitMs) {
           node.idleAborted = true;
           try { nctrl.abort('node_idle_timeout'); } catch { /* already aborted — treat as aborted */ }
           recordAgentNodeProgress(run, node, { type: 'subagent_idle_aborted', text: `节点空闲超时(>${Math.round(nodeIdleLimitMs / 1000)}s 无进展),已中止该节点` });
@@ -906,7 +906,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (terminal(node)) dropNodeMail(node.id);
           };
           // 超时判定每轮都跑(墙钟,不受节流影响)。
-          if (Date.now() - started > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
+          if (AwakeTime.since(started) > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
           // 对抗轮 P3:per-node pollMs 节流 —— 条件探测频率与循环唤醒解耦(否则与活跃/循环节点共调度时 url 会被超频外呼)。
           // 首次(lastWaitPollAt 未设)立即探;之后每 pollMs 一次,不论循环被别的节点唤醒多频繁。
           if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000)) return;
@@ -1398,7 +1398,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const resourceSlot = resourcePool.admit();
       if (!resourceSlot) break;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
-      delete node.noProgressAborted;
+      delete node.noProgressAborted; delete node.idleAborted;
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
@@ -1960,6 +1960,56 @@ async function prepareTurnPictures(provider, model, candidates, attachments, ses
   Object.assign(provider, { vision, visionBy });
   if (!vision || ModelSight.unproven(provider)) await VisualMediaHooks.words?.(attachments, session, signal);
 }
+// On admission (10): what comes next there knows whether the folder is silent (02 folderSilent).
+function askTurnFolder(cwd, config, owner) {
+  owner.folderWait = { member: ThreadWorkspace.pending(owner.sessionId) };
+  return folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), owner.signal, owner.folderWait);
+}
+// A CLI can write without tool leases. Check again after queuing, before attribution and the undo scan.
+async function claimCliFolder(cwd, config, owner) {
+  const dir = normalizeCwd(cwd, config.defaultWorkspace), check = {};
+  const answered = await folderAnswers(dir, owner.signal, check);
+  let physical = answered && check.probe.physical;
+  if (answered && check.probe.missing) {   // The CLI can create a folder below an existing junction.
+    const root = await answerInTime(resolveContainmentPath(dir), null);
+    if (root?.resolved) physical = root.path;
+  }
+  assertSessionExecutionOwner(owner.sessionId, owner);
+  if (!physical || owner.claimFolder?.(physical) === false) throw Error(doctorLocaleCatalog(config.locale)['error.code.cliFolderUnavailable'] || 'workspace_file_busy');
+}
+// Recheck after queuing. An empty projectDir skips project context until the next turn. Tools can recover during this turn.
+async function prepareTurnFolder(session, cwd, config, owner) {
+  const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
+  const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
+  const wait = owner?.folderWait || {};
+  const pending = wait.member && wait.key === workspaceBaselinePathKey(workingDir) ? wait.member : ThreadWorkspace.pending(session.id);
+  if (owner) delete owner.folderWait;   // a later round has its own allowance
+  const wasSilent = folderSilent(workingDir), answers = await folderAnswers(workingDir, owner?.signal, wait);
+  assertSessionExecutionOwner(session.id, owner);   // it may have been stopped meanwhile
+  const claim = physical => owner?.claimFolder?.(physical) !== false;
+  const verified = answers && (wait.probe?.physical ? claim(wait.probe.physical) : !wasSilent);
+  const workspaceMember = verified && ThreadWorkspace.membership(session, workingDir);
+  if (!verified || pending && workspaceMember !== pending) {
+    // No synchronous membership check on a silent drive. Keep its receipts, but withhold notices and folder work until verified.
+    let ready = false;
+    const recover = async signal => {
+      if (ready) return true;
+      const check = {};
+      if (!await folderAnswers(workingDir, signal, check) || !check.probe?.physical || !claim(check.probe.physical)) return false;
+      ready = ThreadWorkspace.membership(session, workingDir) === pending;
+      return ready;
+    };
+    const silent = !answers && session.kind !== 'steward', pack = getPromptPack(config.locale);
+    const reason = verified ? 'turn.folderGroupChanged' : wait.probe?.physical ? 'turn.folderBusy' : 'turn.folderUnverified';
+    const folderNotice = session.kind === 'steward' ? null : silent ? pack.slowFolder : pack.skippedFolder(doctorLocaleCatalog(config.locale)[reason]);
+    return { workingDir, workspaceScope, projectDir: '', silent, folderNotice, inGit: true, workspaceMember: pending, recover };
+  }
+  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
+  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
+  const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
+  const inGit = await answerInTime(gitAbove(workingDir), true);
+  return { workingDir, workspaceScope, projectDir: workingDir, inGit, workspaceMember };
+}
 // Keep the live session available to skill edits and steering until this turn ends.
 function createProviderTurnRegistration({ session, config, provider, activeTraceId, onEvent, visionHistoryBudget, turnSegments }) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -2012,13 +2062,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
-  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
-  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
-  const gitAbove = async dir => !!await fsp.stat(path.join(dir, '.git')).catch(() => null) || dir !== path.dirname(dir) && gitAbove(path.dirname(dir));
-  const inGit = await answerInTime(gitAbove(workingDir), true);
-  const workspaceMember = await ThreadWorkspace.membership(session, workingDir);
-  const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
+  const { workingDir, projectDir, folderNotice, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
@@ -2046,7 +2090,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
-  const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
+  const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt: folderNotice ? fullPrompt + '\n\n' + folderNotice.model : fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
   try { input.reverts(await journalRevertNoticesPeek(session.id)); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; }
   const { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages } = input.history();
   let retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
@@ -2094,7 +2138,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
 
-  const prep = TurnParts.prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent });
+  const prep = TurnParts.prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, onEvent: projectDir ? onEvent : () => {} });
   const initialCaps = await prep.capsPending;
   const enabledSkillEntries = await prep.skills(initialCaps);
   const agentRoles = await prep.agentRolesPending;
@@ -2109,7 +2153,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // Kept OUT of providerHistory on purpose — Responses wants web_search_call echoed as-is (server restores
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
   const serverToolItems = [];
-  const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
+  const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
   const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
@@ -2134,7 +2178,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
 
   // WCW_TURN_IDLE_MS is a test seam; normalized config remains the production source of truth.
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
-  const watchdog = TurnParts.watchTurnIdle(session, reg, end, idleLimitMs, onEvent);
+  // watchTurnIdle subtracts lastEventAt from wall time. Exclude sleep only for that check and keep the live pause flags.
+  const watchdog = TurnParts.watchTurnIdle(session, Object.create(reg, { lastEventAt: { get: () => Date.now() - AwakeTime.since(reg.lastEventAt) } }), end, idleLimitMs, onEvent);
 
   // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
@@ -2164,7 +2209,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
   };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs, recover }), { touch } = waits;
   const pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory,
     media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl?.signal, locale: config.locale });
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
@@ -2179,6 +2224,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (noToolsToldRoutes.size > 500) noToolsToldRoutes.delete(noToolsToldRoutes.values().next().value);
     notice(toolsUnavailableNotice(config && config.locale, unclear));
   };
+  if (folderNotice) { said.text += folderNotice.person; onEvent({ type: 'assistant_delta', text: folderNotice.person }); }
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -2200,22 +2246,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const isProviderPlanMode = planMode; // stable snapshot for the gate (config isn't mutated, but read once)
   const gate = TurnParts.createToolGate({ session, config, reg, bridgedRoute });
   const helpers = TurnParts.createTurnHelpers({ session, config, provider, model, executionOwner, ctrl, reg, agentRoles, bridgedRoute, delegationPlan, toolCalls, resourceUsage, turnGroup, isStewardTurn, isProviderPlanMode,
-    planApproved: () => planApproved, effectivePermissionModeNow: gate.modeNow, onEvent, onNestedEvent, touch });
+    planApproved: () => planApproved, effectivePermissionModeNow: gate.modeNow, onEvent, onNestedEvent, touch, recover });
 
   // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const folderNews = folderNewsOfTurn(session, () => ThreadWorkspace.hear(session, workingDir)), recordSteersAtHardStop = async save => {
+  const folderNews = folderNewsOfTurn(session, () => projectDir ? ThreadWorkspace.hear(session, workingDir) : null), recordSteersAtHardStop = async save => {
     const n = await drainSteerQueue(reg, session, onEvent, save);
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
   const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool: catalog.promoteProxiedNativeTool });
-  const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
+    gate, waits, recover, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool: catalog.promoteProxiedNativeTool });
+  const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember: projectDir ? workspaceMember : null, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
     files: () => parentFiles, onEvent, touch, separateNextIterationText });
 
   arguments[0].brokeOff = null;
   try {
-    agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
+    agentWorkspace = joinAgentWorkspace(session, projectDir ? await realpathForContainment(workingDir) : workingDir);
     parentFiles = agentWorkspace.files('parent');
     workspaceFiles = parentWorkspaceReceipts(parentFiles, ThreadWorkspace.fileReceipts(workspaceMember), workspaceScope);
     // Only the trusted first launch carries this plan. Later messages/boot never reconstruct it from
@@ -2606,7 +2652,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (stoppedMeanwhile()) break;
             continue; // agent orchestration done — skip generic tool dispatch
           }
-          ({ result: resultObj, args } = await runGatedCall(tc, args, { textReadMax, contextWindow, early }));
+          // Check the folder before the permission prompt resolves a write target, ahead of the tool lease.
+          if (recover && !isStewardTurn && !delegationPlan && writePathTargets(tc.name, args, WRITE_PATH_ARGS).length
+              && gate.allows(nativeToolTier(tc.name), tc.name, args) === 'ask' && !await recover(ctrl.signal)) {
+            resultObj = { ok: false, code: 'workspace_file_busy', error: 'workspace_file_busy' };
+          } else ({ result: resultObj, args } = await runGatedCall(tc, args, { textReadMax, contextWindow, early }));
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
           remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
@@ -2806,7 +2856,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     clearPendingPlans(session.id, 'turn ended'); // v0.9-S5: settle any lingering plan promise (defensive)
   }
 
-  const finalText = said.text.trim();
+  const finalText = said.text.trim(), declined = /^Anthropic refusal\b/.test(end.error) && session.providerHistory.findLast(row => row?.role === 'user');
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
@@ -2836,7 +2886,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownTodos: true, ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
 }

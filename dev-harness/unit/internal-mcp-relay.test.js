@@ -31,7 +31,8 @@ function fixture(extra={}){
  const tool=extra.toolCall||(async(name,args,ctx)=>{state.calls.push({name,args,ctx});state.ctx=ctx;if(state.onCall)return state.onCall(name,args,ctx);return{ok:true,name,args};});context.toolCall=tool;
  context.cliTodoService=undefined;
  vm.createContext(context);
- vm.runInContext(functionBlock(read('04-permission-runtime.js'),'assertSessionExecutionOwner'),context);
+ const runtime=read('04-permission-runtime.js');
+ vm.runInContext(constBlock(runtime,'PermissionWaitHooks')+'\n'+functionBlock(runtime,'assertSessionExecutionOwner'),context);
  vm.runInContext(read('13ae-cli-business-services.js'),context);
  const relay=vm.runInContext(read('13af-internal-mcp-relay.js')+'\nInternalMcpRelay;',context);context.InternalMcpRelay=relay;
  const acquire=()=>{const grant=relay.create({session:state.session,executionOwner:owner,config:state.config,packs:['files']}),reg={child:child(),kind:'claude',state:'running',exited:false,session:state.session,executionOwner:owner,onEvent:event=>state.events.push(event)};children.set('sid',reg);relay.bind(grant,reg,owner);return{grant,reg,token:grant.definition.env.RUYI_INTERNAL_MCP_CAP};};
@@ -467,4 +468,12 @@ test('generated MCP writes read the latest settings in order after a delayed pro
  await Promise.all([first, second]); assert.deepEqual(writes, ['old','new']);
  version = 'bad'; await assert.rejects(generate(), /test write/);
  version = 'fixed'; await generate(); assert.deepEqual(writes, ['old','new','fixed']); assert.deepEqual(log, ['mcp_config_generation_failed']);
+});
+
+// 165 point 77: a component converts for twelve minutes. The turn of Claude Code hears nothing meanwhile, and its watchdog ended it after ten.
+test('a tool of Ruyi that works for long keeps the turn of Claude Code alive, until it has answered', async () => {
+ const f=fixture(),{token,reg}=f.acquire();let during=null;
+ f.state.onCall=async()=>{reg.lastEventAt=1;for(const timer of f.state.timers.filter(row=>!row.cleared))timer.fn();during=reg.lastEventAt;return{ok:true};};
+ const res=await f.request(token,rpc('file_read',{path:'a'}));assert.equal(last(res).result.isError,false,JSON.stringify(last(res)));
+ assert.ok(during>1,'a sign of life while it works');reg.lastEventAt=1;for(const timer of f.state.timers.filter(row=>!row.cleared))timer.fn();assert.equal(reg.lastEventAt,1,'and none afterwards');
 });

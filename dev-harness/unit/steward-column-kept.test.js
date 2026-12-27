@@ -31,12 +31,13 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
   const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
   // Bound in the order of app.js.
-  const shell = createStewardShellDomain({ api, state, eventStream, t: key => key, applyShellMode: mode => mode });
+  const applied = [];
+  const shell = createStewardShellDomain({ api, state, eventStream, t: key => key, applyShellMode: mode => { applied.push(mode); return mode; } });
   createAppFrame({ applyShellMode: mode => mode }).bindAppFrame();
   shell.bindStewardShell();
   await tick(20);
   const $ = id => document.getElementById(id), column = () => [shell.drawer.isOpen(), localStorage.getItem('wcw.stewardSideCollapsed')];
-  world = { shell, heard, $, rows, state };
+  world = { shell, heard, $, rows, state, applied };
   if (!shell.drawer.isOpen()) { await shell.drawer.openThread('sess_A'); await tick(20); }
   assert.deepEqual(column(), [true, null]);
   const esc = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -224,4 +225,23 @@ test('a turn that was never sent has its card after a reload too, with a next st
   const card = turnFailureCard({ type: 'error', text: '[Fake 请求失败] role library locked', errorClass: 'launch_error' }, { providerId: 'p' });
   assert.equal(card?.dataset.kind, 'launch'); assert.match(card.textContent, /role library locked/); assert.doesNotMatch(card.textContent, /请求失败/);
   assert.equal(card.querySelectorAll('.error-card-actions button').length, 1);
+});
+
+test('Settings keeps this window’s view until the steward is enabled again', () => {
+  const { shell, state, applied } = world;
+  document.documentElement.setAttribute('data-shell-mode', 'classic');
+  localStorage.setItem('wcw.shellMode', 'classic');
+  shell.syncStewardShellAvailability();
+  applied.length = 0;
+  localStorage.setItem('wcw.shellMode', 'steward'); // another window
+  assert.equal(shell.syncStewardShellAvailability(), 'classic');
+  assert.deepEqual(applied, []);
+  state.config.stewardEnabledV1 = false;
+  localStorage.setItem('wcw.shellMode', 'classic');
+  shell.syncStewardShellAvailability();
+  state.config.stewardEnabledV1 = true;
+  localStorage.setItem('wcw.shellMode', 'steward');
+  shell.syncStewardShellAvailability();
+  shell.syncStewardShellAvailability(); // while the transition is queued
+  assert.deepEqual(applied, ['steward']);
 });

@@ -507,7 +507,7 @@ const ok = (condition, label) => {
 
     // H2 恢复位那句话只写不清 → 进得去就擦掉。
     ok(/const clearStatusText = \(\) => \{/.test(shell) && /clearStatusText\(\);/.test(shell)
-      && /if \(canEnterSteward\(\)\) \{\s*\n\s*clearStatusText\(\);/.test(shell),
+      && /available = canEnterSteward\(\);\s*\n\s*if \(available\) \{\s*\n\s*clearStatusText\(\);/.test(shell),
       'H2 准入通过就擦掉「管家还没打开，已回到经典布局」（它是 role=status aria-live，留着就是一句会被念出来的假话）');
 
     ok(composer.includes('return picked;') && composer.includes('if (target) await conversation.handOff('), 'H3 手选直递');

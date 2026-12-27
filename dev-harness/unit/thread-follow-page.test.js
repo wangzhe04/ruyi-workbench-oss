@@ -47,6 +47,40 @@ test('whoever reads further up stays there; at the end the turn is followed agai
   f.follow.look('A', true); await tick(); f.net.all[1].send(HEAD, LIVE); await tick(); assert.deepEqual(f.did, ['place', 'render', 'mount', 'stay'], 'back from a hidden window');
 });
 
+test('identical interjections with different files keep the right place while the transcript loads', async () => {
+  const waiting = id => ({ text: 'read', files: [{ id, name: 'doc.txt' }] });
+  const f = await page(); let go;
+  f.hold = new Promise(resolve => { go = resolve; });
+  f.follow.look('A', true); await tick();
+  f.net.all[0].send({ ...HEAD, waiting: [waiting('a'), waiting('b')] }, LIVE, { type: 'steered', text: 'read', attachments: waiting('b').files });
+  await tick();
+  f.own = [{ ...waiting('c'), ts: Date.now() + 5 }]; go(); await tick();
+  assert.deepEqual(f.shown, [waiting('a'), f.own[0]]);
+  f.net.all[0].end(); await tick();
+});
+
+test('an unreadable attachment leaves only the delivered text when the waiting entry is unambiguous', async () => {
+  const a = { text: 'read', files: [{ id: 'a', name: 'image.png' }] }, b = { text: 'read', files: [{ id: 'b', name: 'image.png' }] };
+  const plain = { text: 'read', files: [] }, delivered = { type: 'steered', text: 'read' };
+  async function remaining(waiting, ...events) {
+    const f = await page(); let go;
+    f.hold = new Promise(resolve => { go = resolve; });
+    f.follow.look('A', true); await tick();
+    f.net.all[0].send({ ...HEAD, waiting }, LIVE, ...events); await tick();
+    go(); await tick();
+    assert.deepEqual(f.drawn, events.map(() => ['A', 'read']));
+    f.net.all[0].end(); await tick();
+    return f.shown || [];
+  }
+  assert.deepEqual(await remaining([a], delivered), []);
+  assert.deepEqual(await remaining([a, plain], delivered), [a]);
+  assert.deepEqual(await remaining([a, b], delivered), [a, b]);
+  assert.deepEqual(await remaining([a, b], delivered, delivered), []);
+  assert.deepEqual(await remaining([a, b, { ...a, text: 'other' }], delivered, delivered), [{ ...a, text: 'other' }]);
+  assert.deepEqual(await remaining([a, b], delivered, { ...delivered, attachments: b.files }), []);
+  assert.deepEqual(await remaining([a], { ...delivered, attachments: b.files }), [a]);
+});
+
 test('sentences that were added and are not read yet stand there again; one that was read meanwhile does not stand there as waiting', async () => {
   const waits = [{ text: 'And the table?', files: [] }, { text: 'Same words.', files: [] }, { text: 'Same words.', files: [] }], read = value => ({ type: 'steered', text: value });
   const f = await page(); f.shown = []; f.follow.look('A', true); await tick();

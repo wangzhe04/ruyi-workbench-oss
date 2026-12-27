@@ -36,7 +36,7 @@ async function fixture(t, transform = value => value) {
       if (chains === journalChains && ++journalAdmissions === 2) rewindQueued.resolve();
       return originalChain(chains, key, work);
     },
-    withJournalArtifactOperation: (work, operation) => work(operation || {}), journalDir: () => f.root,
+    journalDir: () => f.root,
     journalReadIndex: async () => index.slice(),
     dropSessionNotesFrom: async () => {}, journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
     journalReadBefore: async (id, turnSeq, entrySeq) => before.get(turnSeq + '-' + entrySeq),
@@ -74,11 +74,11 @@ async function fixture(t, transform = value => value) {
     state: () => ({ saved, index, loads, fileEffects }) };
 }
 async function runConcurrent(t, transform) {
-  const x = await fixture(t, transform); x.f.state.enabled = true;
+  const x = await fixture(t, transform);
   await x.f.api.persistBackgroundJob({ id: 'receipt', sessionId: x.session.id, kind: 'agent', status: 'succeeded', output: 'completed' });
   const ordinary = x.api.journalRollback(x.session.id, 1); ordinary.catch(() => {});
   await bounded(x.loadEntered.promise, 'ordinary rollback did not reach its guarded session read');
-  const rewind = x.api.rewindSessionArtifactContents(x.session.id, 2, true, { guarded: true }, {}, { registered: null, observedExecution: null }); rewind.catch(() => {});
+  const rewind = x.api.rewindSessionArtifactContents(x.session.id, 2, true, { guarded: true }, { registered: null, observedExecution: null }); rewind.catch(() => {});
   try { await bounded(x.rewindQueued.promise, 'rewind did not join the journal owner'); }
   finally { x.resumeLoad.resolve(); }
   const results = await bounded(Promise.all([ordinary, rewind]), 'journal and receipt owners did not drain');
@@ -93,7 +93,6 @@ test('normal rollback and rewind use J then ledger, restore both real files and 
   assert.equal(x.state().loads, 3, 'rewind borrows its loaded guard view inside the ledger owner');
   assert.deepEqual(x.state().saved.messages.map(row => row.content), ['first', 'first result']);
   assert.equal((await x.f.api.readBackgroundJobs(x.session.id)).length, 0);
-  assert.equal(x.f.state.acquires, x.f.state.releases);
 });
 test('negative control detects a normal J to ledger versus rewind ledger to J inversion without hanging CI', async t => {
   const transform = code => {
@@ -102,8 +101,8 @@ test('negative control detects a normal J to ledger versus rewind ledger to J in
     code = code.replace(outer, 'await (async () => {');
     const end = '\n  });\n\n  session.messages = messages.slice(0, cutIndex);';
     assert.ok(code.includes(end)); code = code.replace(end, '\n  })();\n\n  session.messages = messages.slice(0, cutIndex);');
-    const direct = 'const r = await journalRollbackContents(sessionId, s, undefined, operation, preparedBefore, session, null, blockedPaths);';
-    assert.ok(code.includes(direct)); return code.replace(direct, 'const r = await journalRollback(sessionId, s, undefined, operation, preparedBefore);');
+    const direct = 'const r = await journalRollbackContents(sessionId, s, undefined, preparedBefore, session, null, blockedPaths);';
+    assert.ok(code.includes(direct)); return code.replace(direct, 'const r = await journalRollback(sessionId, s);');
   };
   await assert.rejects(runConcurrent(t, transform), { code: 'FIXTURE_OWNER_DEADLOCK', message:'journal and receipt owners did not drain' });
 });

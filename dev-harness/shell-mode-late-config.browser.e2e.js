@@ -420,6 +420,11 @@ try {
   ok(afterB.active === 'promptInput', `B5 焦点没被抢走（实得 ${afterB.active}）—— 作废的意图不许落焦到 stewardShell`);
   ok(Math.abs(afterB.scrollTop - steady.scrollTop) <= 2,
     `B6 对话区滚动位置纹丝不动（前 ${steady.scrollTop} → 后 ${afterB.scrollTop}，差 ≤2 px；scrollHeight ${steady.scrollHeight}→${afterB.scrollHeight}）`);
+  await cdp.evaluate(`localStorage.setItem('${SHELL_MODE_KEY}', 'steward'); document.getElementById('openSettingsBtn').click()`);
+  ok(Boolean(await waitForEval(cdp, `!document.getElementById('settingsModal').classList.contains('hidden')`, 300)), 'C1 设置已打开');
+  await sleep(SETTLE_MS);
+  const afterSettings = await cdp.evaluate(SCENE);
+  ok(afterSettings.mode === 'classic' && afterSettings.stored === 'steward', 'C2 另一个窗口选了管家，本窗口打开设置仍是工作台');
 } catch (error) {
   fail += 1;
   console.log('FAIL 未预期异常: ' + (error && error.message ? error.message : String(error)));
