@@ -621,7 +621,7 @@ const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
   head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
 });
 // 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
-const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); });
+const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); applySessionEffort(head); });
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -2209,6 +2209,10 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // (两者都只是 session.title),不记这一笔的话「线程改名后不再被摘要覆盖」这条需求无法实现。
   if (typeof patch.title === 'string') { session.title = patch.title.slice(0, 200); session.titleSource = 'user'; if (patch.titleSource !== 'steward') sessionTitleOverrides.set(id, { title: session.title, titleSource: 'user' }); }
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
+  if (validThreadEffort(patch.threadEffort)) {
+    sessionEffortOverrides.set(id, patch.threadEffort);
+    session.threadEffort = patch.threadEffort;
+  }
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
     if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
@@ -2392,7 +2396,7 @@ const SESSION_META_DEFER_TIMEOUT_MS = 180000; // 回合真楔死时的兜底:超
 // 会把宽档重新写回去,等着的请求随即被放行(2026-12-22 独立复审)。
 function sessionMetaPatchNow(id, patch) {
   const now = { ...patch };
-  for (const [key, live] of [['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
+  for (const [key, live] of [['threadEffort', sessionEffortOverrides], ['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
     if (Object.prototype.hasOwnProperty.call(now, key) && live.has(id)) now[key] = live.get(id);
   }
   if (now.engineRoute && sessionEngineRouteOverrides.has(id)) {
@@ -2425,14 +2429,14 @@ const SESSION_META_STALE_REPLAYS = 2;
 let choiceClock = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
-  if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: session.threadEffort ?? null, stewardWatch: stewardWatchOf(session) ?? null });
 }
 // While a turn runs the file still says what was before an earlier change of the same turn (loadSession lays only the level and the desktop over it).
 function withLiveChoices(session) {
   const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
-  return Object.assign(session, route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
+  return Object.assign(applySessionEffort(session), route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
 }
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
@@ -2486,7 +2490,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
   ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);   // it holds from now on
-  if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
+  if ('permissionMode' in p || 'desktopTools' in p || 'threadEffort' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -2671,6 +2675,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionTitleOverrides.delete(id);
   sessionEngineRouteOverrides.delete(id);
   sessionEngineRouteScopeOverrides.delete(id);
+  sessionEffortOverrides.delete(id);
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
   sessionWatchOverrides.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
@@ -4692,6 +4697,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
   // 覆盖表没有本会话条目(= 绝大多数情况,含全部存量会话)时这一行是零操作,不置 changed、不触发回写。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   // 71b: 惰性清理残留 pending 叙事段(见 healStalePendingSegments 头注)。竞态防护:活回合(activeChildren)
   // 或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)内跳过 —— 此时磁盘 pending 可能是活段,
@@ -5021,6 +5027,7 @@ async function saveSession(session, opts) {
   // 写回「没有该字段」的样子。在这里重新盖一次,谁后写都不会丢(见 sessionPermissionModeOverrides 头注)。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
   sessionStampSeenRound(session, opts && opts.executionOwner);
@@ -5503,6 +5510,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
     ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
   if (!session.titleSource) delete session.titleSource;
+  if (config.newLook && session.origin === 'user' && !initialMessages.length && validThreadEffort(config.lastThreadEffort)) session.threadEffort = config.lastThreadEffort;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。

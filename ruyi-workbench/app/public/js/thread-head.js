@@ -94,7 +94,7 @@ export function createThreadHead({
   // lastSaid: what was said last about a thread, by an answer or by the program (heard); also of one that is not on the page, which may come back to it while an answer is on its way.
   // A copy of the thread that was read before that and arrives a moment after it does not bring the old choices back. While a turn runs a change does not move updatedAt (02 keeps it until the turn is over), so equal counts as older; and only for as long as an answer can be on its way.
   // Answers and news carry the number of their change (choicesAt, 02): what comes late, from either side, does not undo what was done later in another window.
-  const CHOICES = ['permissionMode', 'engineRoute', 'stewardWatch'], LATE_MS = 15000;
+  const CHOICES = ['permissionMode', 'engineRoute', 'stewardWatch', 'threadEffort'], LATE_MS = 15000;
   const lastSaid = new Map(); let fed = null;
   const put = (session, from) => { for (const key of CHOICES) if (from[key] == null) delete session[key]; else session[key] = from[key]; return session; };
   const choicesOf = session => JSON.stringify(CHOICES.map(key => session?.[key] ?? null));
@@ -107,9 +107,14 @@ export function createThreadHead({
   // The choices of a thread were changed (thread.choices, 13r), maybe in another window. A menu that shows the old ones does not stay open.
   function heard(frame) {
     if (!frame?.sessionId) return false;
-    const before = choicesOf(state?.currentSession);
+    const before = choicesOf(state?.currentSession), effort = state?.currentSession?.threadEffort;
     if (!adoptSession({ ...frame, id: frame.sessionId })) return false;
-    if (choicesOf(state.currentSession) !== before) { chips.closeMenu(); render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ } }
+    if (choicesOf(state.currentSession) !== before) {
+      // The echo of a press can arrive before its PATCH answer. Let that press finish and restore focus.
+      const saving = byId('threadChips')?.querySelector('.look-seg[aria-busy="true"]');
+      if (!saving || choicesOf({ ...state.currentSession, threadEffort: effort }) !== before) chips.closeMenu();
+      render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ }
+    }
     return true;
   }
   // The settings were saved, maybe in another window: what a thread without choices of its own goes by, and whether the steward may say yes (config.written, 13r).
@@ -120,7 +125,7 @@ export function createThreadHead({
     const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules'].includes(key)); if (rightsToo) chips.closeMenu();
     render(); announceConfigChanged(rightsToo ? 'push' : 'model'); return true;   // push: what stands open about the rights elsewhere is written anew (steward-settings.js)
   }
-  const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,
+  const said = createQuietChoices({ t, state, api, toast, openSettings, room: usedRoom,
     tidy: () => byId('compactBtn')?.click(), showRoom: () => byId('contextMeter')?.click(), runs: () => byId('talkStopBtn')?.hidden === false,
     late: () => byId('turnActivityBar')?.dataset.rights || '', cliRuns: () => ({ cli: true, openai: false })[byId('turnActivityBar')?.dataset.engine] ?? null, waived: () => byId('threadConsent')?.hidden === false || Boolean(byId('autonomyBarList')?.querySelector('.autonomy-grant')) });
   const chips = createQuickSwitchChips({

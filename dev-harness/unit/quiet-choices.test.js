@@ -103,7 +103,7 @@ test('the new look asks for no setting the program does not have', () => {
 async function open(config = {}, session = {}, extra = {}) {
   const { createQuietChoices } = await page.load('quiet-choices.js'), did = [];
   const state = { currentSession: extra.current || null, config: { ...FRESH, permissionMode: 'default', activeProvider: 'p', providers: [{ id: 'p', label: 'DeepSeek', baseUrl: 'https://api.example.com', model: 'm1', reasoningEffort: '' }, { id: 'q', label: 'Local', baseUrl: 'http://127.0.0.1:11434', model: 'm9' }], ...config } };
-  const thread = { id: 's', ...session }, said = createQuietChoices({ t, state, saveEffort: (route, effort) => { did.push(['effort', route.providerId, effort]); return true; }, openSettings: tab => did.push(['settings', tab]), api: async (url, options) => { did.push(['saved', url, JSON.parse(options.body)]); return { config: state.config }; }, toast: words => did.push(['toast', words]), tidy: () => did.push(['tidy']), showRoom: () => did.push(['room']), ...extra });
+  const thread = { id: 's', ...session }, said = createQuietChoices({ t, state, openSettings: tab => did.push(['settings', tab]), api: async (url, options) => { did.push(['saved', url, JSON.parse(options.body)]); return { config: state.config }; }, toast: words => did.push(['toast', words]), tidy: () => did.push(['tidy']), showRoom: () => did.push(['room']), ...extra });
   const say = page.add('div', '', 'look-say'), wrap = page.document.createElement('div'), menu = page.document.createElement('div'); say.append(wrap); wrap.append(menu);
   const options = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'].map(id => ({ id, label: id, group: 'p', groupLabel: 'DeepSeek' })).concat([{ id: 'm9', label: 'm9', group: 'q', groupLabel: 'Local' }]);
   const own = { session: () => thread, options: () => options, usage: () => [], pick: route => did.push(['pick', route.providerId, route.model]), patch: patch => did.push(['patch', patch]), close: () => did.push(['close']), place() {}, old: kind => did.push(['old', kind]), focus() {}, again: () => did.push(['again']), adopt() {}, sorry() {} };
@@ -223,8 +223,8 @@ test('the menu of the model: at most twelve things to press; everything else sta
   const own = await open(); assert.equal(own.say('model'), 'm1，照常想');
   own.draw('model');
   assert.ok(own.buttons() <= 12, `${own.buttons()} buttons`); assert.ok(own.text().length <= 130, `${own.text().length} characters`);
-  assert.ok(own.text().includes('用 DeepSeek 的对话一起改') && own.text().includes(zh['look.model.usual']));
-  own.press('仔细想'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['effort', 'p', 'high'], ['again']]);
+  assert.ok(own.text().includes(zh['look.think.scope']) && own.text().includes(zh['look.model.usual']));
+  own.press('仔细想'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['patch', { threadEffort: 'high' }], ['again']]);
   own.draw('model'); own.press('m2'); assert.deepEqual(own.did.splice(0), [['pick', 'p', 'm2']]);
   own.draw('model'); own.press('整理一下'); assert.deepEqual(own.did.splice(0), [['close'], ['tidy']]);
   own.draw('model'); own.press('这个对话还很宽裕'); assert.deepEqual(own.did.splice(0), [['close'], ['room']]);
@@ -235,6 +235,20 @@ test('the menu of the model: at most twelve things to press; everything else sta
   const full = await open({}, {}, { room: () => 71 }); full.draw('model'); assert.ok(full.text().includes(t('ctx.plain.used', { pct: 71 })));
   const local = await open({ activeProvider: 'q' }); local.draw('model'); assert.ok(local.text().includes(zh['look.model.usual'])); const away = await open({}, { engineRoute: { engine: 'openai', providerId: 'q', model: 'm9' } }); away.draw('model'); assert.ok(away.text().includes(zh['look.model.here'])); assert.ok(!/钱|free/.test(zh['look.model.here'] + en['look.model.here']), 'a gateway on this computer can pass on to a model that costs money');
   const none = await open({}, { engineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' } }); assert.equal(none.say('model'), null); assert.equal(none.draw('model'), false, 'nobody answers this thread: the page of today says what to do');
+});
+
+test('an explicit model default wins over service settings and exact choices follow the thread across models', async () => {
+  const { effortForThread } = await page.load('thread-effort.js');
+  const config = { providers: [{ id: 'p', model: 'm1', reasoningEffort: 'max' }], claudeThinkingEffort: 'medium' };
+  const service = { engine: 'openai', providerId: 'p' }, cli = { engine: 'agent', agentCliType: 'claude' };
+  for (const [thread, api, program] of [[{}, 'max', 'medium'], [{ threadEffort: '' }, '', ''], [{ threadEffort: 'minimal' }, 'minimal', 'low'], [{ threadEffort: 'xhigh' }, 'xhigh', 'xhigh'], [{ threadEffort: 'wrong' }, 'max', 'medium']]) {
+    assert.equal(effortForThread(thread, service, config).current, api);
+    assert.equal(effortForThread(thread, cli, config).current, program);
+  }
+  const running = await open(config, { threadEffort: '' }, { runs: () => true });
+  running.draw('model');
+  assert.ok(running.text().includes(zh['look.think.scopeNext']));
+  assert.equal(running.say('model'), 'm1，照常想');
 });
 
 test('three words for eight settings; a setting that is none of the three is named', async () => {

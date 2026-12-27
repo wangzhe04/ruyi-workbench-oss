@@ -731,7 +731,7 @@ export function createQuickSwitchChips({
   // The answer is about the thread it was asked for: another one may be on the page by then (these chips are used for one after the other), and then neither they nor their host take it
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
   let changesAsked = 0, changeAnswered = 0;
-  async function patchSession(patch) {
+  async function patchSession(patch, receipt = '') {
     const id = sessionId, turn = ++changesAsked; if (!id) return null;
     try {
       const response = await api(`/api/sessions/${encodeURIComponent(id)}`, {
@@ -743,7 +743,7 @@ export function createQuickSwitchChips({
         return null;
       }
       const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute);
-      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
+      note(receipt || (patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed')));
       if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
       if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
@@ -1089,7 +1089,7 @@ export function createQuickSwitchChips({
     //    就整段不出现 —— 抽屉与左栏看板密度的那两份菜单一个字没变。ctx 里多带一个 redraw：
     //    刷新换的是【候选来源】，重画在原菜单上进行，不关菜单（用户走查①）。
     if (modelMenuExtras && typeof modelMenuExtras.appendTail === 'function') {
-      try { modelMenuExtras.appendTail(menu, { route, sessionId: session?.id, close: () => closeMenu(), redraw: () => { if (redrawModelMenu) redrawModelMenu(); } }); }
+      try { modelMenuExtras.appendTail(menu, { route, sessionId: session?.id, effort: quiet()?.effort?.(own), close: () => closeMenu(), redraw: () => { if (redrawModelMenu) redrawModelMenu(); } }); }
       catch { /* 尾巴画不出来不该把整张菜单拖垮 */ }
     }
     // 用量晚到【一律不重画】这张已经开着的菜单（128f-⑤，Brief §4.2 第 21 条）。「常用」那几行插在列表顶部，

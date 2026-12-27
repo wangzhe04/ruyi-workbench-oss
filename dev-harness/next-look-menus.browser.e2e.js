@@ -19,7 +19,9 @@ const { ok } = t;
 (async () => {
   let fx = null;
   try {
-    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-menus-', config: { newLook: true, permissionMode: 'default' } });
+    const sent = [];
+    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-menus-', config: { newLook: true, permissionMode: 'default' },
+      observeRequest: body => { if (body.stream) sent.push(body.reasoning_effort ?? 'omitted'); } });
     fx = page.fx; const { ids, press, wait } = page, on = body => fx.evaluate(`(() => { const $ = id => document.getElementById(id); ${body} })()`);
     const go = async title => { await press(title); await fx.waitForEval(`window.state.currentSession?.id === '${ids[title]}' || null`, 200); await sleep(300); };
     const open = async kind => { await fx.evaluate(`document.querySelector('.look-say [data-chip="${kind}"]').click(), true`); await fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60); };
@@ -33,8 +35,12 @@ const { ok } = t;
     /* ═════ K the keyboard ═════ */
     await go('旧事一'); const route = JSON.stringify((await thread('旧事一')).engineRoute || null);
     await open('model'); const there = await reach(zh['look.think.careful'], true); await fx.enter();
-    const thought = await wait(async () => (await config()).providers?.some(one => one.reasoningEffort === 'high'), 50); await sleep(300);
+    const thought = await wait(async () => (await thread('旧事一')).threadEffort === 'high', 50); await sleep(300);
     ok(there && thought && JSON.stringify((await thread('旧事一')).engineRoute || null) === route, `K1 Enter on 仔细想: it thinks longer, and the thread keeps its model (${JSON.stringify((await thread('旧事一')).engineRoute || null)})`);
+    ok(await on(`return document.activeElement.dataset.think === 'careful' && document.activeElement.getAttribute('aria-pressed') === 'true'`), 'K1a the selected button keeps the keyboard');
+    const create = async () => (await fx.request('POST', '/api/sessions', { title: '新任务', cwd: fx.work })).json.session;
+    const next = await create();
+    ok(next.threadEffort === 'high' && (await thread('旧事二')).threadEffort === undefined && !(await config()).providers[0].reasoningEffort, 'K1b new tasks inherit the choice, existing threads and the service stay as they were');
     await fx.escape(); await on(`window.tidied = 0; $('compactBtn').addEventListener('click', event => { window.tidied++; event.stopImmediatePropagation(); }, { capture: true }); return 1`);
     await open('model'); const tidy = await reach(zh['look.room.tidy']); await fx.enter(); await sleep(400);
     ok(tidy && await on(`return window.tidied === 1 && document.querySelector('.look-say [data-kind="model"]').hidden`) && JSON.stringify((await thread('旧事一')).engineRoute || null) === route, 'K2 Enter on 整理一下: it tidies up, once, and nothing else has changed');
@@ -111,10 +117,28 @@ const { ok } = t;
     await eye(false); await on(`$('promptInput').focus(); return 1`); await fx.cdp.send('Input.insertText', { text: '写到一半的话' }); await eye(true);
     ok(await on(`return $('promptInput').value`) === '写到一半的话' && !JSON.stringify(await thread('旧事一')).includes('写到一半的话'), 'W1 the steward keeps an eye on it, and what one has written stays where it is');
 
+    /* Exact levels, another window and the actual request on each thread. */
+    await open('model');
+    const exact = await on(`document.querySelector('.look-say [data-chip-action="all"]').click();
+      const select = document.querySelector('.look-say .mc-effort-select'), before = select.value;
+      select.focus(); select.value = 'minimal'; select.dispatchEvent(new Event('change', { bubbles: true })); return before`);
+    ok(exact === 'high' && await wait(async () => (await thread('旧事一')).threadEffort === 'minimal') &&
+      await until('model', zh['look.think.quick']) && await on(`return document.activeElement.dataset.chip === 'model'`), 'E1 the exact setting starts at high and can be changed here alone');
+    const ask = async sessionId => {
+      sent.length = 0;
+      await fx.request('POST', '/api/chat/stream', { sessionId, message: '说一句', cwd: fx.work }, 60000);
+      return sent[0];
+    };
+    ok(await ask(ids['旧事一']) === 'minimal' && await ask(next.id) === 'high', 'E2 the same service receives two different efforts');
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { threadEffort: '' });
+    ok(await until('model', zh['look.think.usual']) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { threadEffort: 'high' });
+
     /* the page of today */
     await fx.request('POST', '/api/config', { newLook: false }); await fx.reload(); await sleep(1000);
     const old = await on(`$('stewardShieldBtn').click(); const list = [...document.querySelectorAll('#stewardShieldMenu .steward-shield-option-label')].map(node => node.textContent).join(), more = $('stewardShieldMenu').querySelectorAll('.look-note').length; return { look: document.documentElement.getAttribute('data-look'), list, more }`);
     ok(old.look === null && !old.more && old.list === ['default', 'acceptEdits', 'plan', 'auto', 'bypass'].map(mode => zh[`stewardShell.permission.${mode}.label`]).join(), `O1 the page of today keeps its names and its menu (${old.list})`);
+    ok((await create()).threadEffort === undefined && await ask(ids['旧事一']) === 'omitted', 'O2 the classic look follows the service again');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

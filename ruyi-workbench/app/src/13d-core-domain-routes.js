@@ -487,6 +487,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
+      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+        if (current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+        current.lastThreadEffort = body.threadEffort;
+      });
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {

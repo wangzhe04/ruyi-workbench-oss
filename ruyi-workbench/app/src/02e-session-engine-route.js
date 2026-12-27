@@ -90,6 +90,14 @@ function sessionModelRefusal(config, session) {
 }
 const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].includes(error && error.code);
 
+// Snapshot once per turn. Only the main request reads this choice. Helpers keep their own provider and policy.
+function threadTurnEffort(config, session, provider) {
+  if (!config.newLook) return undefined;
+  const effort = applySessionEffort(session).threadEffort;
+  if (!validThreadEffort(effort)) return undefined;
+  return provider || CLAUDE_THINKING_EFFORTS.includes(effort) ? effort : 'low';
+}
+
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
   if (route === undefined) return config;

@@ -113,6 +113,23 @@ test('a turn of Claude Code that does not go by the new level yet: the sentence 
   one.state.currentSession = { ...a, updatedAt: at(3) }; one.thread.render(); turn.reset(); turn.start(); turn.consume({ type: 'process', state: 'running', pid: null, engine: 'openai' }); sayRights(bar, turn.snapshot()); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']), 'and the other way round');
 });
 
+test('the effort echo can precede the answer, a change elsewhere can follow it', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  const save = one.change().at(-1);
+  assert.deepEqual(save.body, { threadEffort: 'high' });
+  const echo = { sessionId: a.id, choicesAt: 8, engineRoute: byApi, threadEffort: 'high' };
+  one.heard(echo);
+  await save.answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 8 });
+  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.equal(one.menu('model').hidden, false);
+  assert.equal(one.menu('model').querySelector('[data-think="careful"]').getAttribute('aria-pressed'), 'true');
+  one.heard({ ...echo, choicesAt: 9, threadEffort: '' }); one.heard(echo);
+  assert.equal(one.menu('model').hidden, true);
+  assert.equal(a.threadEffort, '');
+  assert.ok(one.says('model').includes(zh['look.think.usual']));
+});
+
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {
   const told = name => program.eventStreamRing.filter(frame => frame.event === name).map(frame => frame.data), made = await program.createSession({ title: 'x', cwd: root }), id = made.id;
   await program.updateSessionMeta(id, { title: 'y' }); assert.deepEqual(told('thread.choices'), [], 'a new name is no choice');
@@ -122,7 +139,8 @@ test('the program tells every window what holds from now on, also while a turn r
   program.activeChildren.set(id, { session: { id } });
   try {
     // Two changes in the same turn: neither the news nor the answer brings back what the file still says.
-    await program.updateSessionMeta(id, { engineRoute: byOther }); await program.updateSessionMeta(id, { stewardWatch: true }); const answer = await program.updateSessionMeta(id, { permissionMode: 'acceptEdits' }), both = told('thread.choices').at(-1);
+    await program.updateSessionMeta(id, { engineRoute: byOther }); await program.updateSessionMeta(id, { threadEffort: 'max' }); await program.updateSessionMeta(id, { stewardWatch: true }); const answer = await program.updateSessionMeta(id, { permissionMode: 'acceptEdits' }), both = told('thread.choices').at(-1);
+    for (const one of [answer, both]) assert.equal(one.threadEffort, 'max');
     for (const one of [answer, both]) assert.deepEqual([one.permissionMode, one.engineRoute, one.stewardWatch], ['acceptEdits', byOther, true]);
     const stamps = told('thread.choices').map(frame => frame.choicesAt); assert.deepEqual(stamps, [...new Set(stamps)].sort((x, y) => x - y)); assert.equal(program.choicesAt(answer), both.choicesAt, 'the answer carries the number of its own change'); assert.ok(both.choicesAt >= Date.now() - 60000, 'and goes on counting upwards after a start');
     await program.updateSessionMeta(id, { permissionMode: null, stewardWatch: false }); const last = told('thread.choices').at(-1); assert.deepEqual([last.permissionMode, last.stewardWatch], [null, false]); } finally { program.activeChildren.delete(id); }

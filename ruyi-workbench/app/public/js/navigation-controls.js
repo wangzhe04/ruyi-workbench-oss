@@ -454,12 +454,17 @@ function appendEffortControl(container, close) {
   const providerMode = isProviderMode();
   const provider = activeProvider();
   if (providerMode && !provider || modelStateOf(state.currentSession, state.config) !== 'ready') return;
-  const control = el('label', 'mc-effort-control');
-  control.appendChild(el('span', 'mc-effort-label', t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort')));
-  const select = el('select', 'mc-effort-select');
   const values = providerMode
     ? PROVIDER_REASONING_EFFORTS_UI
     : agentCliMeta(offeredAgentCli(state.config?.agentCliType)).thinkingEfforts;
+  const current = providerMode ? String(provider.reasoningEffort || '') : String(state.config?.claudeThinkingEffort || '');
+  appendEffortSelect(container, close, { providerMode, values, current, provider });
+}
+function appendEffortSelect(container, close, { providerMode, values, current, provider, save, scope }) {
+  const control = el('label', 'mc-effort-control');
+  const label = t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort');
+  control.appendChild(el('span', 'mc-effort-label', scope ? label + ' · ' + scope : label));
+  const select = el('select', 'mc-effort-select');
   const keyOf = value => (providerMode ? `provider.reasoningEffort.${value || 'default'}` : `thinkingEffort.${value || 'default'}`);
   for (const value of values) {
     const option = el('option');
@@ -467,14 +472,14 @@ function appendEffortControl(container, close) {
     option.textContent = t(keyOf(value));
     select.appendChild(option);
   }
-  const current = providerMode ? String(provider.reasoningEffort || '') : String(state.config?.claudeThinkingEffort || '');
   select.value = values.includes(current) ? current : '';
   select.onchange = async () => {
     select.disabled = true;
-    const saved = providerMode
+    const saved = save ? await save(select.value) : providerMode
       ? await setProviderReasoningEffort(provider.id, select.value)
       : await setClaudeThinkingEffort(select.value);
-    if (saved) close(); else select.disabled = false;
+    if (saved) { if (select.parentNode?.parentNode === container) close(); }
+    else { select.disabled = false; if (save) { select.value = current; select.focus(); } }
   };
   control.appendChild(select);
   container.appendChild(control);
@@ -490,7 +495,7 @@ function chipMenuAction(labelKey, action, onClick) {
   button.onclick = onClick;
   return button;
 }
-const modelMenuExtras = Object.freeze({ setEffort: (route, effort) => (route.engine === 'openai' ? setProviderReasoningEffort(route.providerId, effort) : setClaudeThinkingEffort(effort)),   // new look (3.5)
+const modelMenuExtras = Object.freeze({
   // 「×」的判据按【这张菜单自己的路由】分岔（宿主 chips 把 route 递进来）：
   //   · 命令行引擎那一组 —— 只有用户自己加的条目（extraModels ∪ knownModels）可删，代理发现的条目
   //     是端点真实清单、不是用户数据（第 44 波那条口径，一字未改）；
@@ -507,8 +512,9 @@ const modelMenuExtras = Object.freeze({ setEffort: (route, effort) => (route.eng
   },
   appendTail: (menu, ctx) => {
     const close = (ctx && typeof ctx.close === 'function') ? ctx.close : () => {};
+    if (ctx?.effort === undefined) appendEffortControl(menu, close);
+    else if (ctx.effort) appendEffortSelect(menu, close, ctx.effort);
     const redraw = () => { if (ctx && typeof ctx.redraw === 'function') ctx.redraw(); };
-    appendEffortControl(menu, close);
     // 用户走查①：「刷新模型列表」不该把选择界面关掉 —— 关完还得重开一次才能切到刚刷出来的那个模型。
     // 现在：数据刷完就地重画这张菜单（新出现的行当场可点），期间把这一行禁用，防连点发两发请求。
     menu.appendChild(chipMenuAction('modelMenu.refreshModels', 'refreshModels', async event => {

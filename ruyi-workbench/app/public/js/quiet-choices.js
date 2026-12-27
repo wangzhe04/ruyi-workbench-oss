@@ -5,13 +5,12 @@ import { getLocale } from './i18n.js';
 import { answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
+import { effortForThread, THINK, thinkOf } from './thread-effort.js';
+export { THINK, thinkOf };
 
 // The two sentences under the box of the new look (3.5 面6), and the menu behind each: which model and how long it thinks; what it asks about.
 // They are the choices of js/steward-chips.js in other words: the same buttons, the same way to save. What is written here is only what they say and what the menus hold.
 // Every sentence about the rights was held against the program (07 nativeToolGate, 06i stewardExemptDelegationVerdict, 13l, 05 buildArgs); unit/quiet-choices.test.js asks the program again.
-export const THINK = Object.freeze({ quick: 'low', usual: '', careful: 'high' });           // what is set when somebody presses one of the three
-const NEAR = Object.freeze({ none: 'quick', minimal: 'quick', low: 'quick', '': 'usual', medium: 'usual', high: 'careful', xhigh: 'careful', max: 'careful' });
-export const thinkOf = effort => NEAR[String(effort || '')] || 'usual';
 export const LEVELS = Object.freeze(['plan', 'default', 'acceptEdits', 'auto', 'bypass']);
 const ASKED = Object.freeze(['auto', 'bypass']);      // nobody comes to these two without a question (01e PERMISSION_MODES_REQUIRING_CONFIRM)
 const ROWS = 5;                                       // so many models are in sight; the others stand behind one line
@@ -27,12 +26,22 @@ export const levelOf = (session, config) => { const mode = String(session?.permi
 export const shortName = (name, most = 24) => { const all = [...String(name || '')]; return all.length <= most ? all.join('') : `${all.slice(0, most - 9).join('')}…${all.slice(-8).join('')}`; };
 const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(String(provider?.baseUrl || '')).hostname); } catch { return false; } };
 
-export function createQuietChoices({ t, state, saveEffort = () => null, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
+export function createQuietChoices({ t, state, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
   const config = () => state?.config || {}, rights = (session, what) => t(`look.rights.${itself(session, config()) && OWN[what] || what}`);
   // Who is at work now is not always who answers the next turn (cliRuns; null: nobody has said).
   const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== (resolveEngineRoute(session, config()).engine === 'agent');
   const providerOf = route => (config().providers || []).find(one => one?.id === route.providerId) || null;
-  const effortOf = route => (route.engine === 'openai' ? providerOf(route)?.reasoningEffort : config().claudeThinkingEffort) || '';
+  function effort(own) {
+    const session = own.session(), route = resolveEngineRoute(session, config());
+    if (modelStateOf(session, config()) !== 'ready') return null;
+    const choice = effortForThread(session, route, config());
+    const save = value => {
+      const key = choice.providerMode ? 'provider.reasoningEffort' : 'thinkingEffort';
+      const receipt = t(runs() ? 'modelMenu.effortChangedNextTurn' : 'modelMenu.effortChanged', { effort: t(`${key}.${value || 'default'}`) });
+      return own.patch({ threadEffort: value }, receipt);
+    };
+    return { ...choice, save, scope: t(runs() ? 'look.think.scopeNext' : 'look.think.scope') };
+  }
   const engineName = route => (route.engine === 'openai' ? String(providerOf(route)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
   const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
   const heading = (words, aside) => { const node = el('h4', 'look-head'); node.append(el('span', '', words), el('span', 'look-aside', aside)); return node; };
@@ -53,20 +62,28 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
     }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
     const route = resolveEngineRoute(session, config()), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
-    return t('look.model.sentence', { model: shortName(name), think: t(`look.think.${thinkOf(effortOf(route))}`) }).replace(/, (\w)/, (all, first) => ', ' + first.toLowerCase());
+    return t('look.model.sentence', { model: shortName(name), think: t(`look.think.${thinkOf(effortForThread(session, route, config()).current)}`) }).replace(/, (\w)/, (all, first) => ', ' + first.toLowerCase());
   }
 
   /* how long it thinks, which model, how much room is left */
   function modelMenu(menu, own) {
-    const session = own.session(), route = resolveEngineRoute(session, config()), now = effortOf(route), chosen = thinkOf(now);
-    const title = heading(t('look.think.title'), t('look.think.scope', { name: engineName(route) })), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
+    const session = own.session(), route = resolveEngineRoute(session, config()), { current: now, save, scope } = effort(own), chosen = thinkOf(now);
+    const title = heading(t('look.think.title'), scope), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
     three.setAttribute('role', 'group'); three.setAttribute('aria-labelledby', title.id); three.title = t('modelMenu.effortRebillHint');
     for (const [name, effort] of Object.entries(THINK)) {
-      const one = button('', t(`look.think.${name}`), async () => { for (const other of three.children) other.disabled = true; if (await saveEffort(route, effort) !== false) own.again(); else for (const other of three.children) other.disabled = false; });
+      const one = button('', t(`look.think.${name}`), async () => {
+        if (three.hasAttribute('aria-busy')) return;
+        three.setAttribute('aria-busy', 'true');
+        const saved = await save(effort);
+        three.removeAttribute('aria-busy');
+        if (saved && three.parentNode === menu) own.again();
+      });
       one.setAttribute('aria-pressed', String(name === chosen)); one.dataset.think = name; three.append(one);
     }
     const exact = now !== THINK[chosen] ? ' ' + t('look.think.exact', { value: t(route.engine === 'openai' ? `provider.reasoningEffort.${now}` : `thinkingEffort.${now}`) }) : '';
-    menu.append(title, three, el('p', 'look-note', t(`look.think.${chosen}.hint`) + exact), heading(t('look.model.title'), t(runs() ? 'look.model.scopeNext' : 'look.model.scope')));
+    const note = el('p', 'look-note', t(`look.think.${chosen}.hint`) + exact); note.id = 'lookThinkNote';
+    three.setAttribute('aria-describedby', note.id);
+    menu.append(title, three, note, heading(t('look.model.title'), t(runs() ? 'look.model.scopeNext' : 'look.model.scope')));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
     const usual = resolveEngineRoute(null, config()), all = own.options(route).filter(one => one.id && (!looksNonTextModel(one.id) || one.id === route.model)), key = one => one.group + '\n' + one.id;
     const last = stewardModelMenuView({ options: all, usage: own.usage() }).recent, seen = new Set([...all.filter(is(route)), ...all.filter(is(usual)), ...last, ...all].map(key).filter((name, i, list) => list.indexOf(name) === i).slice(0, ROWS));
@@ -142,5 +159,5 @@ export function createQuietChoices({ t, state, saveEffort = () => null, openSett
     if (kind === 'permission') rightsMenu(node, own); else if (kind === 'model' && modelStateOf(own.session(), config()) === 'ready') modelMenu(node, own); else return false;
     return true;
   }
-  return Object.freeze({ value, menu });
+  return Object.freeze({ value, menu, effort });
 }

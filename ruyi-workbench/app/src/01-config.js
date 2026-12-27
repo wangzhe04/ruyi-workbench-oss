@@ -44,7 +44,7 @@ function defaultConfig() {
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
     // ({engine:'openai',providerId,model} | {engine:'agent',agentCliType,model});没有记录时是 null。
-    lastUsedEngineRoute: null,
+    lastUsedEngineRoute: null, lastThreadEffort: null,
     claudePath: detectClaudePath(),
     defaultWorkspace: os.homedir(),
     // 2026-10 拍板:出厂档是「智能自动」。只管没有存过档的新配置 —— 老用户 config.json 里已有的档原样保留;

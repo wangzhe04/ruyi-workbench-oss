@@ -99,6 +99,14 @@ async function configAtCall(config, session = null) {
   return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
 }
 
+// Missing follows the service. An explicit empty string requests the model default.
+const sessionEffortOverrides = new Map();
+const validThreadEffort = value => CLAUDE_THINKING_EFFORTS.includes(value) || value === 'none' || value === 'minimal';
+function applySessionEffort(session) {
+  if (sessionEffortOverrides.has(session.id)) session.threadEffort = sessionEffortOverrides.get(session.id);
+  return session;
+}
+
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
 // 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
 // 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
