@@ -7,6 +7,9 @@ require('./lib/self-isolate-home.js');
 //   C the steward view: a line pressed shows the thread on the right, and the line says at once that it was seen
 //   D finished while it stands open: seen in both views; finished behind one's back: news; one write for each round that is seen, none for a redraw
 //   E the word is kept: after a reload; the thread keeps its time and its place; the route takes it only from the page, and never beyond the last round
+//   F the workbench with the crew instead of the talk: nothing is seen there; back on the talk it is
+//   G finished while the settings lie over the talk: seen when they are closed
+//   H a thread that the steward himself puts on the right is not seen until the person touches it
 const fs = require('fs');
 const path = require('path');
 const { CdpClient, request, sleep } = require('./lib/browser-fixture');
@@ -92,6 +95,35 @@ const { ok } = t;
     ok((await head('旧事二')).seenTurnSeq === 2, 'E4 never beyond the last round');
     await seen({ sessionId: ids['旧事二'], turnSeq: 0 });
     ok((await head('旧事二')).seenTurnSeq === 2, 'E5 and never back');
+    /* ═════ F the crew instead of the talk ═════ */
+    const click = (view, selector) => view.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(), true`);
+    const round = async title => { const was = (await head(title)).turnSeq || 0; await run(title, 'late'); await until(async () => (await head(title)).turnSeq === was + 1); await sleep(1200); return was + 1; };
+    const seenAt = async title => (await head(title)).seenTurnSeq;
+    await lens(fx, 'classic'); await lens(fx, 'steward'); await listed(two);
+    await press(two, '旧事一'); await until(() => two.evaluate(`window.state.currentSession?.id === '${ids['旧事一']}'`));
+    ok(await until(async () => await seenAt('旧事一') === (await head('旧事一')).turnSeq), 'F0 the thread stands in the workbench window and is seen');
+    await click(two, '#mainViewTabCanvas');
+    let at = await round('旧事一');
+    ok(await seenAt('旧事一') === at - 1 && (await bold(two)).includes('旧事一'), `F1 finished while the crew stands there instead of the talk: news (${await bold(two)})`);
+    await press(two, '旧事一'); await sleep(900);
+    ok(await seenAt('旧事一') === at - 1, 'F2 pressing its line does not bring the talk there: still news');
+    await click(two, '.wb-mv-tab[data-main-view="chat"]');
+    ok(await until(async () => await seenAt('旧事一') === at), 'F3 back on the talk: seen');
+
+    /* ═════ G under the settings ═════ */
+    await click(two, '#openSettingsBtn'); await until(() => two.evaluate(`Boolean(document.querySelector('#settingsModal:not(.hidden)'))`));
+    at = await round('旧事一');
+    ok(await seenAt('旧事一') === at - 1, 'G1 finished while the settings lie over the talk: not seen');
+    await click(two, '#settingsModal [data-close-modal]');
+    ok(await until(async () => await seenAt('旧事一') === at && !(await bold(two)).includes('旧事一')), `G2 they are closed: seen, and the line says no more that it is done (${await bold(two)})`);
+
+    /* ═════ H put there by the steward ═════ */
+    await fx.evaluate(`document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${ids['检查']}', auto: true } })), true`);
+    await until(() => fx.evaluate(`document.getElementById('stewardDrawer').checkVisibility({ visibilityProperty: true })`));
+    await run('检查', '说一句'); await sleep(1500);
+    ok(await seenAt('检查') === 0 && (await bold(fx)).includes('检查'), `H1 on the right because the steward put it there: still news (${await bold(fx)})`);
+    await fx.evaluate(`['pointerdown', 'pointerup'].forEach(kind => document.getElementById('stewardDrawer').dispatchEvent(new PointerEvent(kind, { bubbles: true }))), true`);
+    ok(await until(async () => await seenAt('检查') === 1 && !(await bold(fx)).includes('检查')), `H2 the person touches it: seen (${await bold(fx)})`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (two) two.close(); if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

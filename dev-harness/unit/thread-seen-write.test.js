@@ -4,7 +4,7 @@
 const { test, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-seen-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')), { RUYI_DISABLE_SEMANTIC: '1', WCW_TEST_NO_NET_ANCHORS: '1' });
-const S = require('../lib/server-internals').loadServerInternals(['ThreadHooks', 'openThread', 'saveSession', 'loadSession', 'readSessionHeadResilient', 'flushWorkbenchLogs', 'RUNTIME']);
+const S = require('../lib/server-internals').loadServerInternals(['ThreadHooks', 'openThread', 'saveSession', 'loadSession', 'readSessionHeadResilient', 'flushWorkbenchLogs', 'RUNTIME', 'rewindSession']);
 after(async () => { await S.flushWorkbenchLogs?.(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const { Readable } = require('node:stream');
 async function seen(id, turnSeq) {
@@ -31,4 +31,18 @@ test('writing it takes the head and nothing else of the thread', async () => {
   try { assert.equal((await seen(made.id, 2)).status, 200); } finally { Object.assign(fs.promises, { readFile, open }); }
   assert.equal(Number((await S.readSessionHeadResilient(made.id)).seenTurnSeq), 2);
   assert.deepEqual([...new Set(read)].filter(name => /\.(messages|provider)\./.test(name)), [], 'the talk was read: ' + read.join(', '));
+});
+
+test('a round that was taken back is no news: the thread does not go on saying that it is done', async () => {
+  const made = await S.openThread({ by: 'user', title: 'taken back', cwd: root }), session = await S.loadSession(made.id);
+  const at = i => new Date(1e12 + i).toISOString();
+  Object.assign(session, { turnSeq: 2, seenTurnSeq: 1, messages: [1, 2].flatMap(turnSeq => [{ role: 'user', content: 'q' + turnSeq, turnSeq, createdAt: at(turnSeq * 2) }, { role: 'assistant', content: 'a' + turnSeq, turnSeq, createdAt: at(turnSeq * 2 + 1) }]) }); await S.saveSession(session);
+  const back = await S.rewindSession(made.id, 2, false); assert.equal(back.ok, true, JSON.stringify(back).slice(0, 200));
+  const head = await S.readSessionHeadResilient(made.id);
+  assert.deepEqual([head.turnSeq, head.seenTurnSeq], [2, 2]);
+  // A thread from before stays without the word.
+  const old = await S.openThread({ by: 'user', title: 'from before', cwd: root }), plain = await S.loadSession(old.id);
+  Object.assign(plain, { turnSeq: 1, messages: [{ role: 'user', content: 'q', turnSeq: 1, createdAt: at(1) }] }); delete plain.seenTurnSeq; await S.saveSession(plain);
+  assert.equal((await S.rewindSession(old.id, 1, false)).ok, true);
+  assert.equal((await S.readSessionHeadResilient(old.id)).seenTurnSeq, undefined);
 });

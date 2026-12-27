@@ -125,7 +125,7 @@ test('seen: what the server did not take is asked again with the next list', asy
 });
 
 // The page of the list without a page: the few nodes that the foot needs, and one line for each thread.
-async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '' }) {
+async function quietRail(t, { rows, next = true, calls = {}, visible = true, looking = () => '', more }) {
   const posted = [];
   const { createQuietRail, createSeen } = await load();
   const nodes = {}, node = (id = '') => ({ id, hidden: true, disabled: false, textContent: '', contains: () => false, focus() {}, setAttribute() {}, checkVisibility: () => visible });
@@ -135,7 +135,7 @@ async function quietRail(t, { rows, next = true, calls = {}, visible = true, loo
   const page = { look: next, hidden: false, activeElement: null, documentElement: { getAttribute: () => (page.look ? 'next' : null) }, querySelector: () => (covered.modal ? {} : null) };
   globalThis.document = page; t.after(() => { globalThis.document = before; });
   const rail = createQuietRail({ el: () => node(), t: (key, params = {}) => (zh[key] || key).replace(/\{\{(\w+)\}\}/g, (all, name) => params[name] ?? ''), byId: id => nodes[id] || null, line: () => ['', { nodes: [] }], reconcile() {},
-    stateOf: row => row.state, agoOf: () => '', looking, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
+    stateOf: row => row.state, agoOf: () => '', looking, more, note: text => told.push(text), toast: text => toasts.push(text), repaint: () => painted.push(1), calls, seen: createSeen({ post: async (id, round) => { posted.push([id, round]); return { ok: true }; } }) });
   rail.foot(rows);
   return { rail, nodes, told, toasts, painted, page, covered, posted };
 }
@@ -193,4 +193,55 @@ test('stop all: the steward first, then what stands in line, so that nothing sta
   assert.ok(asked.some(([what, id]) => what === 'run' && id === 'crew') && asked.some(([what, id]) => what === 'drive' && id === 'auto'));
   assert.equal(result.steward, 'stopped');
   assert.equal(result.stopped, 4); assert.deepEqual(result.left.map(row => row.sessionId), ['bad']);
+});
+
+// The page's own nodes for what stands in front of the person: #messages of the workbench, the drawer on the right of the steward view.
+function frontPage({ steward = false, chat = true } = {}) {
+  const is = { steward, chat, open: 'a', pinned: 'a', drawer: true }, inside = {};
+  const nodes = { messages: { checkVisibility: () => is.chat }, stewardDrawer: { checkVisibility: () => is.drawer, contains: node => node === inside } };
+  const options = { byId: id => nodes[id] || null, isStewardMode: () => is.steward, selected: () => 'w', pinned: () => is.pinned, drawer: { isOpen: () => true, currentSessionId: () => is.open } };
+  return { is, inside, options };
+}
+
+test('seen: the workbench with the crew instead of the talk shows no conversation, and pressing a line there shows none either', async () => {
+  const { createFront } = await load();
+  const { is, options } = frontPage(), front = createFront(options);
+  assert.equal(front.shown(), 'w'); assert.equal(front.away(), false);
+  is.chat = false; assert.equal(front.shown(), ''); assert.equal(front.away(), true);
+  is.steward = true; assert.equal(front.away(), false, 'in the view of the steward a pressed line shows the thread on the right');
+});
+
+test('seen: a thread that the steward himself puts on the right is not one that the person opened, until he touches it', async () => {
+  const { createFront } = await load();
+  const { is, inside, options } = frontPage({ steward: true }), front = createFront(options);
+  const put = (id, auto) => { front.put(id, auto); is.pinned = is.open = id; };
+  assert.equal(front.shown(), 'a');
+  put('b', true); assert.equal(front.shown(), '');
+  put('b', true); assert.equal(front.shown(), '', 'his next round changes nothing about that');
+  front.touch({}); assert.equal(front.shown(), '', 'a touch somewhere else');
+  front.touch(inside); assert.equal(front.shown(), 'b');
+  put('b', true); assert.equal(front.shown(), 'b', 'it stays the person\'s thread');
+  put('c', true); put('c', false); assert.equal(front.shown(), 'c', 'the person pressed it');
+  is.drawer = false; assert.equal(front.shown(), '', 'the right side is shut');
+  is.drawer = true; is.open = 'x'; assert.equal(front.shown(), '', 'one that the page chose by itself');
+});
+
+test('seen: a thread that was found by search and stands outside the rows of the list is noted like the others', async t => {
+  const old = { sessionId: 'old', state: 'done', turnSeq: 3, seenTurnSeq: 2 }, found = [];
+  const { rail, posted } = await quietRail(t, { rows: [], looking: () => 'old', more: () => found });
+  assert.equal(rail.look(), false); found.push(old); assert.equal(rail.look(), true); await later();
+  assert.deepEqual(posted, [['old', 3]]);
+});
+
+test('seen: after a press of the pointer or of a key one looks again, so that what was closed or left does not leave the line saying "done"', async t => {
+  const done = { sessionId: 'd', state: 'done', turnSeq: 3, seenTurnSeq: 2 };
+  const { rail, covered, posted, painted } = await quietRail(t, { rows: [done], looking: () => 'd' });
+  const heard = {}, touched = [];
+  rail.watch({ addEventListener: (kind, run, capture) => { assert.equal(capture, true, kind); (heard[kind] ||= []).push(run); } }, target => touched.push(target));
+  const press = async kinds => { for (const kind of kinds) for (const run of heard[kind] || []) run({ target: kind }); await later(); };
+  covered.modal = true; rail.look(); await press(['pointerdown', 'pointerup', 'click']); assert.equal(painted.length, 0, 'the window still lies over the talk');
+  covered.modal = false; await press(['click']); assert.equal(painted.length, 1); assert.deepEqual(posted, [['d', 3]]);
+  await press(['keydown', 'keyup']); assert.equal(painted.length, 1, 'nothing new, nothing drawn');
+  assert.deepEqual(touched, ['pointerdown', 'keydown']);
+  for (const kind of ['pointerup', 'keyup']) assert.ok(heard[kind]?.length, kind);
 });

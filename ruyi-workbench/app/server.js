@@ -22259,6 +22259,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   session.providerHistory = [];
   session.providerHistoryCursor = 0;
   // turnSeq NOT rewound (monotonic journal key); todos KEPT (rewind ≠ abandon task list).
+  if (session.seenTurnSeq !== undefined) session.seenTurnSeq = Number(session.turnSeq) || 0;   // 3.5: what the person took back is no news to them
   session.claudeSessionId = null; // stale --resume context must not splice removed history back in
   // The summary for a command-line engine: only one from before the first sentence that goes has nothing of it.
   if (!(String(session.agentRecoverySource?.createdAt || '\uffff') < String(messages[cutIndex].createdAt || ''))) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }

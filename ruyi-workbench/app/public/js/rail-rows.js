@@ -79,6 +79,27 @@ export function createSeen({ post = async () => null } = {}) {
   };
 }
 
+/* ═════ what stands in front of the person ═════ */
+// Which thread's conversation is drawn and is the person's own choice. Workbench: the current one, as long as the talk itself is there (the tab of the crew
+// takes its place). View of the steward: the one on the right that the person opened; what the steward puts there himself counts from the first time the person
+// touches it. selected, pinned: the thread that the list marks as current, and the one that is held on the right.
+export function createFront({ byId, isStewardMode, selected, pinned, drawer }) {
+  let his = '';   // put there by the steward, not touched by the person yet
+  const drawn = id => Boolean(byId(id)?.checkVisibility?.({ visibilityProperty: true }));
+  const away = () => !isStewardMode() && !drawn('messages');
+  return Object.freeze({
+    away,   // pressing a line now would not bring its talk in front of the person
+    shown() {
+      if (!isStewardMode()) return away() ? '' : String(selected() || '');
+      const id = drawer?.isOpen?.() ? String(drawer.currentSessionId() || '') : '';
+      return id && id === pinned() && id !== his && drawn('stewardDrawer') ? id : '';
+    },
+    // A thread is about to be held on the right. auto: the steward's own doing. What the person holds there already stays his.
+    put(id, auto = false) { if (!auto) his = ''; else if (String(id) !== pinned()) his = String(id); },
+    touch(target) { if (his && byId('stewardDrawer')?.contains?.(target)) his = ''; },
+  });
+}
+
 /* ═════ stop all ═════ */
 // The steward first, for he may be about to begin something; then what stands in line, else it begins when another one stops.
 // stopSteward → '' he had nothing to do | 'stopped' | 'left'
@@ -99,7 +120,7 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive, stopStewa
 
 /* ═════ the page ═════ */
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
-export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null }) {
+export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
   let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
   const known = seen || createSeen({ post: calls.seen }), rests = row => !['needs_you', 'running'].includes(stateOf(row));
   // The board (the wide list with all facts and buttons) stays as it was: by state.
@@ -174,13 +195,23 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
 
   /* ───── seen: the conversation of a thread stands in front of the person ───── */
   // The window is in sight, nothing lies over the talk, and looking() names the thread whose conversation is shown (none: ''). A thread that still works or
-  // asks is not at the end of its round. → true when a line has to be drawn again.
+  // asks is not at the end of its round. more(): rows that the list has beside its own (found by search). → true when a line has to be drawn again.
   function look(rows = rowsNow) {
     rowsNow = rows;
     const doc = globalThis.document;
     if (!doc || doc.hidden || doc.querySelector?.('.modal-backdrop:not(.hidden)') || byId('appFrame')?.classList.contains('rail-open')) return false;
     const shown = String(looking() || '');
-    return shown ? known.mark(rows.find(row => String(row.sessionId) === shown && rests(row))) : false;
+    if (!shown) return false;
+    const is = row => String(row.sessionId) === shown;
+    return known.mark([rows.find(is) || more().find(is)].find(row => row && rests(row)));
+  }
+  // A window, the sheet or another tab may have gone from over the talk, or the person has just touched the thread on the right: one look after what a press
+  // of the pointer or of a key has done. touch(target): told at once, while the press begins.
+  let soon = false;
+  function watch(doc, touch = () => {}) {
+    const again = () => { if (soon) return; soon = true; setTimeout(() => { soon = false; if (look()) repaint(); }, 0); };
+    for (const kind of ['pointerdown', 'keydown']) doc.addEventListener(kind, event => touch(event.target), true);
+    for (const kind of ['pointerup', 'click', 'keyup']) doc.addEventListener(kind, again, true);
   }
 
   /* ───── the foot: how many run, and the one word that stops them ───── */
@@ -219,7 +250,7 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   }
 
   return Object.freeze({
-    on, dress, paint, look, foot, steward, stopAll,
+    on, dress, paint, look, watch, foot, steward, stopAll,
     // Somebody pressed the line: the conversation is about to stand in front of him (both views open it), and the line says so at once.
     opened(row) { if (isNextLook() && told && !stopping) tell(''); if (row && !globalThis.document?.hidden && rests(row) && known.mark(row)) repaint(); },
     again() { sections = new Map(); },   // another look, another language: every part is made anew, the places stay
