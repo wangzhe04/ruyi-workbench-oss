@@ -13737,6 +13737,7 @@
         "TASK_RUNS_RE",
         "TASK_WRITES_RE",
         "accumulateRunUsage",
+        "accumulateSubAgentUsage",
         "agentEnvelopeArtifacts",
         "agentMessageReceipt",
         "agentNodeFailure",

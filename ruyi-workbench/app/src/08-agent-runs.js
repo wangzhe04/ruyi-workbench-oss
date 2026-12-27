@@ -899,6 +899,19 @@ function agentPeerBrief(nodes, node) {
     + shared.map(([id, files]) => `\n你和 ${id} 的任务都要写 ${files.slice(0, 3).join('、')}。只加上或改动你自己那一段,写之前重读一遍,留住对方写的;不用为此发消息。`).join('');
 }
 
+function accumulateSubAgentUsage(subUsage, u, partialOutput) {
+  if (!u || typeof u !== 'object') return;
+  const inTok = Number(u.prompt_tokens ?? u.input_tokens) || 0;
+  const said = Number(u.completion_tokens ?? u.output_tokens) || 0;
+  const cut = partialOutput != null;
+  const outTok = cut ? Math.max(said, Math.round(estimateContentTokens(partialOutput))) : said;
+  subUsage.in += inTok;
+  subUsage.out += outTok;
+  subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u));
+  subUsage.calls += 1;
+  subUsage.estimated ||= cut;
+}
+
 async function runSubAgentCoreBody({ parentSession, provider, config, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, depth, ctrl, permModeOverride, resourceGroup, resourceSlot, roleDefinition, getSteer, steerReminder, proposeTask, sendToAgent, getMail, hasPendingInbox, closeInbox, teamRoster, teamBrief, poolPolicy, originTurnAgentCap, onToolsReady, onBudgetTripped, runId, interactivePermissions, onPermissionWait, workspaceFiles, projectRoot, subWorkspace }, lifecycle) {
   const started = Date.now();
   setEstimateBucketsV1(estimateBucketsEnabled(config)); // 105e: 子代理入口刷新分桶镜像(同 runOpenAiTurn)
@@ -1127,12 +1140,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // Mirrors the parent markUsage's E4 alias handling (prompt_tokens|input_tokens / completion_tokens|output_tokens)
   // and accumulates across every API call in the sub-turn. `calls` records whether ANY real usage frame arrived.
   const subUsage = { in: 0, out: 0, cachedIn: 0, calls: 0, estimated: false };
-  const markUsage = (u, cut, args = '') => {
-    if (!u || typeof u !== 'object') return;
-    const inTok = Number(u.prompt_tokens != null ? u.prompt_tokens : u.input_tokens) || 0;
-    const said = Number(u.completion_tokens != null ? u.completion_tokens : u.output_tokens) || 0, outTok = cut ? Math.max(said, Math.round(estimateContentTokens(stepThinking + stepText + args))) : said;
-    subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1; subUsage.estimated ||= Boolean(cut);
-  };
+  const markUsage = (u, cut, args = '') =>
+    accumulateSubAgentUsage(subUsage, u, cut ? stepThinking + stepText + args : null);
   let resultText = '';
   // 交付的是结论,不是一路上说的话(「现在开始读目录 hr。已读 01–03…」):信封的摘要从开头截,旁白在前,结论就被截掉了。
   // 所以记下结论从哪儿起:最后一轮有正文的那段;若它只是报告写完后的一句收尾(短),就从那份报告(一轮够长的正文)起。
