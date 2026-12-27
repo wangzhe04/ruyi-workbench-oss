@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6144,
-    "requiredSymbols": 6202,
-    "edges": 1395,
+    "providedSymbols": 6147,
+    "requiredSymbols": 6216,
+    "edges": 1400,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -15536,7 +15536,6 @@
         "endUnprepared",
         "isParallelNativeRead",
         "launchPersistedAgentRun",
-        "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
         "moveRunToService",
@@ -15548,7 +15547,6 @@
         "planFailedNodeRetry",
         "providerTurnIncompleteReason",
         "refusalOf",
-        "refuseIfTightened",
         "releaseRunPins",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -15562,9 +15560,7 @@
         "runServiceRemoved",
         "settleWaitEnvelopes",
         "syncProviderHistoryFromDisplay",
-        "toolSwitchedOffNow",
         "toolsUnavailableNotice",
-        "unattendedPause",
         "unmarkAgentEnvelopeDelivered",
         "unwrapProxiedControlCall",
         "waitAgentsMaxMs",
@@ -15854,20 +15850,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "applyMissionUpdate",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "bridgedWriteRelativePathArg",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "captureTurnFolders",
           "kinds": [
             "call"
@@ -15897,20 +15879,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "mutateSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "normalizeMetaToolArgs",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "normalizeTodoItems",
           "kinds": [
             "call"
           ]
@@ -16008,20 +15976,6 @@
         },
         {
           "provider": "02d-session-overrides.js",
-          "symbol": "configAtCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "configWithModeNow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
           "symbol": "helperLaunch",
           "kinds": [
             "call"
@@ -16030,20 +15984,6 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "helperPermissionMode",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "permissionModeBasisOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02d-session-overrides.js",
-          "symbol": "permissionModeNow",
           "kinds": [
             "call"
           ]
@@ -16113,20 +16053,6 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "bridgedOfficeScriptGate",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "bridgedReadPathGate",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
           "kinds": [
             "call"
@@ -16148,28 +16074,7 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "journalBridgedWrite",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "openWebAddress",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "preflightWriteBoundary",
           "kinds": [
             "call"
           ]
@@ -16232,13 +16137,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "bridgedServerUnavailableMessage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "clearPendingPermissions",
           "kinds": [
             "call"
@@ -16267,20 +16165,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "connectorQuestions",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "getBridgedClient",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "hasPendingPermissionForSession",
           "kinds": [
             "call"
@@ -16296,13 +16180,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "installActiveChildEventFanout",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "keptToolArrives",
           "kinds": [
             "call"
           ]
@@ -16351,20 +16228,6 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "permissionWaitMs",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "recordThreadResource",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
           "symbol": "redact",
           "kinds": [
             "call"
@@ -16373,13 +16236,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "registerSessionExecutionChild",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "requestUserQuestion",
           "kinds": [
             "call"
           ]
@@ -16449,13 +16305,6 @@
         },
         {
           "provider": "04h-provider-http.js",
-          "symbol": "providerCallIsTransient",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
           "symbol": "providerOutOfCredit",
           "kinds": [
             "call"
@@ -16464,13 +16313,6 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerThrownErrorText",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04h-provider-http.js",
-          "symbol": "withTransientRetry",
           "kinds": [
             "call"
           ]
@@ -16736,20 +16578,6 @@
           ]
         },
         {
-          "provider": "06f-autonomy-grants.js",
-          "symbol": "consumeGrant",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "acquireToolResourceLease",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "06g-resource-leases.js",
           "symbol": "answerInTime",
           "kinds": [
@@ -16794,13 +16622,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "preferWorkflowResource",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "releaseResourceLease",
           "kinds": [
             "call"
           ]
@@ -16996,13 +16817,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "askAboutCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "bridgedToolTier",
           "kinds": [
             "call"
@@ -17011,20 +16825,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "callNotAllowed",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "callQuestion",
           "kinds": [
             "call"
           ]
@@ -17136,21 +16936,7 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "nativeToolGate",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "nativeToolTier",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "openAiStreamOnce",
           "kinds": [
             "call"
           ]
@@ -17185,13 +16971,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "requestNativePermission",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "requestPlanApproval",
           "kinds": [
             "call"
@@ -17207,27 +16986,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "sanitizeToolSchemaNames",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolDisabledByPolicy",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolDisabledResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "webPayloadReason",
           "kinds": [
             "call"
           ]
@@ -17536,13 +17294,6 @@
         },
         {
           "provider": "08-agent-runs.js",
-          "symbol": "providerToolLease",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "08-agent-runs.js",
           "symbol": "purgeNodeEvidence",
           "kinds": [
             "call"
@@ -17845,13 +17596,6 @@
         {
           "provider": "12-tool-dispatch.js",
           "symbol": "toolFailureResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "12-tool-dispatch.js",
-          "symbol": "validateNativeToolArgs",
           "kinds": [
             "call"
           ]
@@ -24921,8 +24665,9 @@
       "file": "12d-turn-send.js",
       "order": 133,
       "layer": "tools",
-      "note": "3.5 回2: the parts of a provider turn around a call of the model: what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
+      "note": "3.5 回2, 回5: the parts of a provider turn around a call of the model: sending it (createTurnSender), what it has used (createTurnUsage) and what the turn writes down about itself (createTurnStatistics); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
+        "createTurnSender",
         "createTurnStatistics",
         "createTurnUsage",
         "toolSchemaNamesSentBySession"
@@ -24957,6 +24702,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "ThreadWorkspace",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -24973,6 +24725,27 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveBridge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerCallIsTransient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "withTransientRetry",
           "kinds": [
             "call"
           ]
@@ -25000,7 +24773,35 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "drainSteerQueue",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "failoverStickyBase",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "hasInterruptingSteer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "nativeToolTier",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "openAiStreamOnce",
           "kinds": [
             "call"
           ]
@@ -25053,10 +24854,16 @@
       "file": "12e-turn-tools.js",
       "order": 134,
       "layer": "tools",
-      "note": "3.5 回3: the parts of a provider turn around its tools: waiting for them (createToolWaits) and the helpers that it sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
+      "note": "3.5 回3, 回5: the parts of a provider turn around its tools: whether a call may run (createToolGate), running it (createGatedCall), waiting for it (createToolWaits) and the helpers that the turn sends out (createTurnHelpers); bound to TurnParts (09), so nobody names this file and it stays outside the ring of modules",
       "provides": [
+        "createGatedCall",
+        "createToolGate",
         "createToolWaits",
-        "createTurnHelpers"
+        "createTurnHelpers",
+        "leaseAside",
+        "refuseIfTightened",
+        "toolSwitchedOffNow",
+        "unattendedPause"
       ],
       "requires": [
         {
@@ -25082,6 +24889,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SharedResources",
           "kinds": [
             "read"
@@ -25090,6 +24904,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "SubWorkspaceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
           ]
@@ -25138,7 +24959,56 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "applyMissionUpdate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "bridgedWriteRelativePathArg",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "normalizeMetaToolArgs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "normalizeTodoItems",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configAtCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "configWithModeNow",
           "kinds": [
             "call"
           ]
@@ -25151,10 +25021,73 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeBasisOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeNow",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "bridgedOfficeScriptGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "bridgedReadPathGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "journalBridgedWrite",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "openWebAddress",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "preflightWriteBoundary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -25166,6 +25099,34 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "bridgedServerUnavailableMessage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "connectorQuestions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "getBridgedClient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "keptToolArrives",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -25173,7 +25134,42 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "permissionWaitMs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "recordThreadResource",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "requestUserQuestion",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveBridge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "revalidateSessionExecutionPermission",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06f-autonomy-grants.js",
+          "symbol": "consumeGrant",
           "kinds": [
             "call"
           ]
@@ -25187,7 +25183,21 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "inferToolResources",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "releaseResourceLease",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "isStewardToolName",
           "kinds": [
             "call"
           ]
@@ -25204,6 +25214,34 @@
           "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "askAboutCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "bridgedToolTier",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "callNotAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "callQuestion",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25230,6 +25268,41 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "nativeToolGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolTier",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "requestNativePermission",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "toolDisabledByPolicy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "toolDisabledResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "webPayloadReason",
           "kinds": [
             "call"
           ]
@@ -25314,6 +25387,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "planNodeProviders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "providerToolLease",
           "kinds": [
             "call"
           ]
@@ -25433,6 +25513,27 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "toolResultBudgetChars",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "toolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "toolFailureResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "validateNativeToolArgs",
           "kinds": [
             "call"
           ]
@@ -56179,15 +56280,11 @@
       "from": "09-workflow.js",
       "to": "02-session-store.js",
       "symbols": [
-        "applyMissionUpdate",
-        "bridgedWriteRelativePathArg",
         "captureTurnFolders",
         "journalRevertNoticesAck",
         "journalRevertNoticesPeek",
         "loadSession",
         "mutateSession",
-        "normalizeMetaToolArgs",
-        "normalizeTodoItems",
         "providerHistoryToolCalls",
         "recordMissionBudgetTrippedChange",
         "recordMissionStalledChange",
@@ -56215,12 +56312,8 @@
       "from": "09-workflow.js",
       "to": "02d-session-overrides.js",
       "symbols": [
-        "configAtCall",
-        "configWithModeNow",
         "helperLaunch",
         "helperPermissionMode",
-        "permissionModeBasisOf",
-        "permissionModeNow",
         "sessionDesktopToolsOf",
         "threadPermissionModeNow"
       ],
@@ -56251,15 +56344,10 @@
       "from": "09-workflow.js",
       "to": "03-bridge-guard.js",
       "symbols": [
-        "bridgedOfficeScriptGate",
-        "bridgedReadPathGate",
         "buildAttachmentPrompt",
         "buildDeliveryRevisionPrompt",
         "cwdWarning",
-        "journalBridgedWrite",
         "normalizeCwd",
-        "openWebAddress",
-        "preflightWriteBoundary",
         "privacyMapBounded",
         "realpathForContainment",
         "stewardAssignmentReceipt"
@@ -56291,27 +56379,20 @@
         "activeChildren",
         "appendLiveTail",
         "assertSessionExecutionOwner",
-        "bridgedServerUnavailableMessage",
         "clearPendingPermissions",
         "clearPendingPlans",
         "clearPendingQuestions",
         "collectBridgedToolsForTurn",
-        "connectorQuestions",
-        "getBridgedClient",
         "hasPendingPermissionForSession",
         "hasPendingQuestionForSession",
         "installActiveChildEventFanout",
-        "keptToolArrives",
         "lastAssistantEngine",
         "logEvent",
         "maskUrlQueryCredentials",
         "otherTurnsInFolder",
         "pendingThreadResources",
-        "permissionWaitMs",
-        "recordThreadResource",
         "redact",
         "registerSessionExecutionChild",
-        "requestUserQuestion",
         "resolveBridge",
         "revalidateSessionExecutionPermission",
         "sessionBridgedCatalog",
@@ -56334,10 +56415,8 @@
       "to": "04h-provider-http.js",
       "symbols": [
         "providerBaseWithV1",
-        "providerCallIsTransient",
         "providerOutOfCredit",
-        "providerThrownErrorText",
-        "withTransientRetry"
+        "providerThrownErrorText"
       ],
       "direction": "backward"
     },
@@ -56436,17 +56515,8 @@
     },
     {
       "from": "09-workflow.js",
-      "to": "06f-autonomy-grants.js",
-      "symbols": [
-        "consumeGrant"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "09-workflow.js",
       "to": "06g-resource-leases.js",
       "symbols": [
-        "acquireToolResourceLease",
         "answerInTime",
         "createWorkflowResourcePool",
         "inferToolResources",
@@ -56454,7 +56524,6 @@
         "normalizeAgentResources",
         "parentWorkspaceReceipts",
         "preferWorkflowResource",
-        "releaseResourceLease",
         "remapAgentResources"
       ],
       "direction": "backward"
@@ -56523,11 +56592,8 @@
         "POOL_MAX_TOTAL",
         "actionTargetMeta",
         "activeAgentRuns",
-        "askAboutCall",
         "bridgedToolTier",
         "buildOpenAiTools",
-        "callNotAllowed",
-        "callQuestion",
         "claudeSubAgentTurnBudget",
         "cleanupAgentWorktree",
         "compareToolRetrievalShadow",
@@ -56540,17 +56606,11 @@
         "getAgentRoleLibrary",
         "hasInterruptingSteer",
         "looksLikePlan",
-        "nativeToolGate",
         "nativeToolTier",
-        "openAiStreamOnce",
         "readAgentRunSnapshot",
-        "requestNativePermission",
         "requestPlanApproval",
         "resumeInFlight",
-        "sanitizeToolSchemaNames",
-        "toolDisabledByPolicy",
-        "toolDisabledResult",
-        "webPayloadReason"
+        "sanitizeToolSchemaNames"
       ],
       "direction": "backward"
     },
@@ -56601,7 +56661,6 @@
         "propagateAssignments",
         "providerListsModel",
         "providerName",
-        "providerToolLease",
         "purgeNodeEvidence",
         "readAgentRunRecord",
         "recordAgentNodeProgress",
@@ -56673,8 +56732,7 @@
       "symbols": [
         "resolveEnabledSkillEntries",
         "toolCall",
-        "toolFailureResult",
-        "validateNativeToolArgs"
+        "toolFailureResult"
       ],
       "direction": "forward"
     },
@@ -58747,6 +58805,7 @@
       "from": "12d-turn-send.js",
       "to": "00-boot.js",
       "symbols": [
+        "ThreadWorkspace",
         "cachedInputTokensFromUsage",
         "computeProviderCost",
         "crypto",
@@ -58773,6 +58832,23 @@
     },
     {
       "from": "12d-turn-send.js",
+      "to": "04-visual-pipeline.js",
+      "symbols": [
+        "VisualPipeline"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
+      "to": "04h-provider-http.js",
+      "symbols": [
+        "providerCallIsTransient",
+        "withTransientRetry"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
       "to": "06c-agent-loop-hooks.js",
       "symbols": [
         "AgentLoopHooks"
@@ -58785,7 +58861,11 @@
       "symbols": [
         "bridgedToolTier",
         "classifyRuntimeToolFailure",
-        "nativeToolTier"
+        "drainSteerQueue",
+        "failoverStickyBase",
+        "hasInterruptingSteer",
+        "nativeToolTier",
+        "openAiStreamOnce"
       ],
       "direction": "backward"
     },
@@ -58821,8 +58901,10 @@
       "to": "00-boot.js",
       "symbols": [
         "EventStreamHooks",
+        "RuyiHyperLink",
         "SharedResources",
         "SubWorkspaceHooks",
+        "TOOL_TIER_RANK",
         "makeId",
         "nowIso"
       ],
@@ -58852,7 +58934,12 @@
       "from": "12e-turn-tools.js",
       "to": "02-session-store.js",
       "symbols": [
-        "loadSession"
+        "applyMissionUpdate",
+        "bridgedWriteRelativePathArg",
+        "loadSession",
+        "normalizeMetaToolArgs",
+        "normalizeTodoItems",
+        "saveSession"
       ],
       "direction": "backward"
     },
@@ -58860,7 +58947,12 @@
       "from": "12e-turn-tools.js",
       "to": "02d-session-overrides.js",
       "symbols": [
-        "helperLaunch"
+        "configAtCall",
+        "configWithModeNow",
+        "helperLaunch",
+        "permissionModeBasisOf",
+        "permissionModeNow",
+        "sessionDesktopToolsOf"
       ],
       "direction": "backward"
     },
@@ -58868,7 +58960,20 @@
       "from": "12e-turn-tools.js",
       "to": "03-bridge-guard.js",
       "symbols": [
-        "normalizeCwd"
+        "bridgedOfficeScriptGate",
+        "bridgedReadPathGate",
+        "journalBridgedWrite",
+        "normalizeCwd",
+        "openWebAddress",
+        "preflightWriteBoundary"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12e-turn-tools.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
       ],
       "direction": "backward"
     },
@@ -58877,8 +58982,24 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "activeChildren",
+        "bridgedServerUnavailableMessage",
+        "connectorQuestions",
+        "getBridgedClient",
+        "keptToolArrives",
         "logEvent",
+        "permissionWaitMs",
+        "recordThreadResource",
+        "requestUserQuestion",
+        "resolveBridge",
         "revalidateSessionExecutionPermission"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12e-turn-tools.js",
+      "to": "06f-autonomy-grants.js",
+      "symbols": [
+        "consumeGrant"
       ],
       "direction": "backward"
     },
@@ -58887,7 +59008,16 @@
       "to": "06g-resource-leases.js",
       "symbols": [
         "acquireToolResourceLease",
+        "inferToolResources",
         "releaseResourceLease"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12e-turn-tools.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "isStewardToolName"
       ],
       "direction": "backward"
     },
@@ -58899,8 +59029,17 @@
         "CROSS_SESSION_MAIL_MAX",
         "MAIL_TEXT_MAX",
         "activeAgentRuns",
+        "askAboutCall",
+        "bridgedToolTier",
+        "callNotAllowed",
+        "callQuestion",
         "hasInterruptingSteer",
-        "nativeToolGate"
+        "nativeToolGate",
+        "nativeToolTier",
+        "requestNativePermission",
+        "toolDisabledByPolicy",
+        "toolDisabledResult",
+        "webPayloadReason"
       ],
       "direction": "backward"
     },
@@ -58920,6 +59059,7 @@
         "orchestrateTierProblem",
         "ownAgentMessageReceipt",
         "planNodeProviders",
+        "providerToolLease",
         "readAgentRunRecord",
         "resolveOrchestrateFollowup",
         "resolveOrchestrateNodes",
@@ -58951,6 +59091,16 @@
       "to": "10-context-governance.js",
       "symbols": [
         "toolResultBudgetChars"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12e-turn-tools.js",
+      "to": "12-tool-dispatch.js",
+      "symbols": [
+        "toolCall",
+        "toolFailureResult",
+        "validateNativeToolArgs"
       ],
       "direction": "backward"
     },
@@ -67706,7 +67856,6 @@
     "09-workflow.js->06b-prompt-registry.js",
     "09-workflow.js->06c-agent-loop-hooks.js",
     "09-workflow.js->06d-memory-domain.js",
-    "09-workflow.js->06f-autonomy-grants.js",
     "09-workflow.js->06g-resource-leases.js",
     "09-workflow.js->07-autonomy.js",
     "09-workflow.js->08-agent-runs.js",

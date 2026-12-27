@@ -48,6 +48,7 @@ function accRegisteredToolNames() {
 test('[G1] 名单里的每个名字都是 ACC 真实注册的工具;三族互不相交', () => {
   const real = accRegisteredToolNames();
   assert.equal(real.size, 109, `ACC 工具总数变了(got ${real.size}):先核对能力总闸名单要不要跟着增删`);
+  assert.equal(require('../../facts.json').accTools, real.size, 'facts.json 的 accTools 应与桌面工具总数一致');
   const all = [...F.command, ...F.desktop, ...F.dispatcher];
   assert.equal(new Set(all).size, all.length, '名单里有重复名字');
   assert.equal(all.length, 56);
