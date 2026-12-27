@@ -472,6 +472,31 @@ test('preturn waits for a concurrent failed payload PATCH and sends only the com
   assert.equal((await running).outcome, 'succeeded'); assert.equal(receivedText, originalText); assert.equal(task.payload.text, originalText);
 });
 
+for (const kind of ['prompt', 'steward', 'playbook']) test('spring clock rollback consumes one scheduled ' + kind, { timeout: 30000 }, async t => {
+  const original = process.env.TZ, due = Date.parse('2026-03-08T07:30Z');
+  t.after(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
+  process.env.TZ = 'America/New_York';
+  const f = fixture();
+  f.context.__clockNow = due - 3600000;
+  const task = kind === 'playbook' ? await createScheduledPlaybook(f) : await f.prepare(false, 'prompt');
+  if (kind === 'steward') task.target.steward = true;
+  const patch = await f.call('PATCH', '/api/scheduler/tasks/' + task.id, { schedule: { kind: 'cron', expr: '30 2 * * *' } });
+  assert.equal(Date.parse(patch.task.nextRunAt), due);
+  let checks = 0;
+  f.SchedulerHooks.stewardLook = async ({ starting }) => { await starting(); checks++; return { outcome: 'succeeded' }; };
+  f.state.onAppendFire = row => { if (row.phase === 'dispatched') f.context.__clockNow = due - 30000; };
+  for (let pass = 0; pass < 2; pass++) {
+    f.context.__clockNow = due;
+    await f.schedulerTick();
+    while (f.runtime.inFlightTaskIds.size && !t.signal.aborted) await new Promise(resolve => setImmediate(resolve));
+    if (pass === 0) assert.equal(f.context.__clockNow, due - 30000);
+  }
+  assert.deepEqual([checks, f.state.turns], kind === 'steward' ? [1, 0] : [0, 1]);
+  assert.equal(task.state.nextFireAt, '2026-03-09T06:30:00.000Z');
+  const fires = (await f.schedulerReadFireRows()).filter(row => row.phase === 'reconciled');
+  assert.deepEqual(Array.from(fires, row => [row.dueAt, row.outcome]), [[new Date(due).toISOString(), 'succeeded']]);
+});
+
 for (const kind of ['once', 'daily', 'rename']) test('clock rollback during a prompt preserves the next run after PATCH: ' + kind, async () => {
   const f = fixture(), task = await f.prepare(false, 'prompt'), url = '/api/scheduler/tasks/' + task.id;
   const date = '2026-10-24', due = Date.parse(date + 'T10:00Z'), earlier = date + 'T09:55:00.000Z';
