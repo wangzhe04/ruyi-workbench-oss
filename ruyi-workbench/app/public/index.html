@@ -1307,7 +1307,7 @@
               <p class="field-help muted" data-i18n="settings.steward.auto.answerHint">答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。</p>
               <!-- 127 波 2-quater B2（45 号文 §2-quater.2）：管家代批。独立顶层键 stewardExemptDelegationV1（forbidden 档，管家自己改不了），不进 stewardAutoActions（那一格是 confirm 档）。 -->
               <label class="check"><input type="checkbox" id="cfgStewardExemptDelegation" /> <span data-i18n="settings.steward.auto.exemptDelegation">允许管家按规则代批部分请求</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">仅限无人查看、允许跟进的「智能自动」线程，每小时最多 20 次，Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。</p>
             </section>
 
             <!-- ④ 节奏与上下文（W6：原「模型与预算」—— 模型搬去「模型分配」、花费／回合／并发搬去「用量与限额」之后，留下的是管家自己的节奏）。 -->
@@ -1645,7 +1645,7 @@
           <!-- W6：服务商卡片仍是草稿 ＋ 显式保存（地址、密钥、模型清单要一起改完才有意义）；保存键从弹窗页脚挪到卡片正下方， -->
           <!-- 有没存的改动时亮起。别处（线程头、电量表、管家、模型分配）同时改了同一份 providers，保存前会先三方合并，不回滚。 -->
           <div class="settings-tab" id="stab-providers">
-            <p class="muted prov-hint" data-i18n="settings.providers.hint">这里管每家服务商的地址、密钥和模型清单；谁用哪个模型在「模型分配」里选。密钥只保存在本机 config.json。</p>
+            <p class="muted prov-hint" data-i18n="settings.providers.hint">在这里设置服务商地址、密钥和模型清单，在「模型分配」里选模型。密钥保存在本机，测试和请求时可能发往所填地址。</p>
             <div id="providersList" class="providers-list"></div>
             <div class="prov-add">
               <select id="providerPresetSelect"></select>

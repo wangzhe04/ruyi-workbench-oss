@@ -385,7 +385,7 @@ async function stewardMemoryPanelEdit(body) {
   return stewardMutateMemory(async store => {
     const entry = store.entries.find(e => e.id === id);
     if (!entry) return { persist: false, result: stewardFail('not_found', `memory ${stewardSanitizeText(id)} not found`) };
-    if (version && String(entry.updatedAt || '') !== version) {
+    if (body.version != null && String(entry.updatedAt || '') !== version) {
       return { persist: false, result: stewardFail('version_conflict', 'this entry changed since you loaded it; reload the panel and edit again', { version: entry.updatedAt }) };
     }
     entry.text = text;
@@ -418,26 +418,18 @@ async function stewardMemoryPanelRestore(idArg) {
 
 // 清空:confirm 必须【逐字】等于 'clear'(同 DELETE /api/skills 的「输入 id 才解锁」摩擦)。
 async function stewardMemoryPanelClear(confirm, id, version) {
-  if (confirm === 'delete' && typeof id === 'string' && id) {
-    await stewardPreflightDecision();
-    return stewardMutateMemory(async store => {
-      const index = store.entries.findIndex(entry => entry.id === id);
-      if (index < 0) return { persist: false, result: stewardFail('not_found', 'memory not found') };
-      if (store.entries[index].updatedAt !== version) return { persist: false, result: stewardFail('version_conflict', 'memory changed') };
-      store.entries.splice(index, 1);
-      stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed: 1, id }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
-      return { persist: true, result: { ok: true, removed: 1 } };
-    });
-  }
-  if (id != null) return stewardFail('invalid_request', 'unexpected id');
-  if (String(confirm) !== 'clear') return stewardFail('invalid_request', "confirm must be exactly 'clear'");
+  const single = confirm === 'delete' && typeof id === 'string' && id && typeof version === 'string';
+  if (!single && (confirm !== 'clear' || id !== undefined || version !== undefined)) return stewardFail('invalid_request', 'invalid memory confirmation');
   await stewardPreflightDecision();
-  return stewardMutateMemory(async store => {
-    const removed = store.entries.length;
-    store.entries = [];
-    stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
+  const result = await stewardMutateMemory(async store => {
+    const index = single ? store.entries.findIndex(entry => entry.id === id) : 0;
+    if (index < 0) return { persist: false, result: stewardFail('not_found', 'memory not found') };
+    if (single && store.entries[index].updatedAt !== version) return { persist: false, result: stewardFail('version_conflict', 'memory changed') };
+    const removed = store.entries.splice(index, single ? 1 : store.entries.length).length;
     return { persist: true, result: { ok: true, removed } };
   });
+  if (result.ok) stewardAppendDecision({ tool: 'steward_memory_panel_clear', args: { removed: result.removed, id }, targetSessionId: '', permissionMode: '', mayAct: 'user', undoRef: null, basis: {} });
+  return result;
 }
 
 

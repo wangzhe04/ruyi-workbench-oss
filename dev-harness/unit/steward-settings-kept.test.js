@@ -196,6 +196,9 @@ test('a change that was refused keeps the words of the person', async () => {
   const sent = [];
   page.answers['/api/steward/memory/edit'] = body => { sent.push(body); return { ok: true, entry: { id: 'm1', text: body.text, updatedAt: 'v10' } }; };
   boxes()[0].focus(); boxes()[0].blur(); await tick();
+  assert.equal(sent.length, 0, 'focus alone cannot overwrite the other edit');
+  assert.match(first.parentNode.textContent, /written elsewhere/);
+  await press(t('settings.steward.memory.replace'), first.parentNode);
   assert.deepEqual([sent[0].text, sent[0].version], ['my words', 'v9'], 'and can be saved over the other version');
 });
 

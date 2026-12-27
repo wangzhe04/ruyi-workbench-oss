@@ -46,6 +46,13 @@ async function memoryFolderMovedNow(error, at, shown, reload) {
   await reload();
   return now?.project?.key ? t('memory.folder.movedSaveAgain', { name: now.project.label }) : '';
 }
+function appendMemoryPolicy(list, memoryLimitValue) {
+  const core = memoryLimitValue('coreItemMax', 'coreMemoryMaxItemsV1', 200) > 0 && memoryLimitValue('coreCharBudget', 'coreMemoryCharBudgetV1', 16000) > 0;
+  list.appendChild(el('div', 'memory-hint muted', t(core ? 'memory.coreOn' : 'memory.coreOff')));
+  const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
+  list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
+}
+
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -773,12 +780,7 @@ function renderMemoryList() {
   list.appendChild(actions);
   if (!session) list.appendChild(el('div', 'muted', t('memory.needSessionHint')));
   const explicit = session && session.memoriesExplicit === true;
-  if (session && !explicit) {
-    const core = memoryLimitValue('coreItemMax', 'coreMemoryMaxItemsV1', 200) > 0 && memoryLimitValue('coreCharBudget', 'coreMemoryCharBudgetV1', 16000) > 0;
-    list.appendChild(el('div', 'memory-hint muted', t(core ? 'memory.coreOn' : 'memory.coreOff')));
-    const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
-    list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
-  }
+  if (session && !explicit) appendMemoryPolicy(list, memoryLimitValue);
   if (session && explicit) list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint', { count: memoryFixedMax() }) : t('memory.sessionDisabledHint')));
   const enabled = enabledMemoryKeySet();
   const globals = (memoryRegistry || []).filter(e => e.scope === 'global');

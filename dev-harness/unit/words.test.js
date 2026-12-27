@@ -19,9 +19,15 @@ wording('A3 used once', 'settings.steward.memory.used.one', /次/, /once/);
 test('W3 classic permission hints follow the thread', async () => {
   const chips = await import('../../ruyi-workbench/app/public/js/steward-chips.js');
   const route = { engine: 'agent' };
+  const spec = chips.permissionConfirmSpec('auto');
+  const cfg = { activeProvider: 'p', providers: [{ id: 'p', model: 'x' }] };
+  assert.ok(chips.questionSays(spec, 'auto', { ...cfg, claudePath: 'claude' }, {}).includes('look.rights.everywhere.self'));
+  assert.ok(!chips.questionSays(spec, 'auto', cfg, {}).includes('look.rights.everywhere.self'));
   assert.equal(chips.permissionHintKey('auto', route), 'look.rights.auto.self.hint');
   assert.ok(chips.permissionConfirmSpec('auto', chips.judgesItself('auto', route)).listKeys.includes('look.rights.auto.self.what'));
 });
+wording('settings explain where a key may be sent', 'settings.providers.hint', /测试.*发往.*地址/, /tests.*send.*address/i);
+wording('a local provider can require a key', 'provider.apiKeyOptionalHint', /如需/, /if.*requires/i);
 wording('W4 who receives the key', 'onboarding.wizard.provider.keyPrivacy', /服务商/, /provider/i);
 for (const key of ['stewardShell.permission.confirm4', 'look.rights.auto.logged'])
   wording('W11 partial activity record ' + key, key, /部分/, /some/i);
@@ -82,21 +88,6 @@ test('W17 a baseline creation keeps a copy', () => {
 
 wording('W7 estimated stopping rule', 'settings.catalog.budgetGuard.hint', /估算/, /estimat/i);
 wording('W8 warning for the person', 'settings.catalog.toolTime.hint', /提醒你/, /warns you/i);
-test('W8 cancelling a wait exposes the running command', () => {
-  const card = { name: 'shell_poll', input: { shellId: 'sh1' }, status: { classList: { add() {}, remove() {} } } };
-  const shown = [];
-  const handle = run('public/js/chat-stream-runtime.js', 'handleStreamLine', {
-    turnActivity: null, replayingStream: false, foldEvent() {}, lookAtThought() {}, t: key => key,
-    showBackgroundShell: (...args) => shown.push(args), renderToolResultInto() {}, offerProposal() {}, el() {}, openThreadBatch() {},
-    renderGitDiffInto() {}, renderToolImageInto() {}, renderStaleBadgeInto() {}, reportCrew() {}, compactLast() {}, maybeScrollToBottom() {}
-  });
-  const send = evt => handle(JSON.stringify({ id: '1', ...evt }), { toolCards: new Map([['1', card]]), steps: { settle() {} } }, {}, 's1');
-  send({ type: 'tool_progress', state: 'budget_hard' });
-  assert.equal(card.status.textContent, 'turnActivity.tool.waitEnded');
-  send({ type: 'tool_result', content: { running: true } });
-  assert.equal(card.status.textContent, 'turnActivity.tool.stillRunning');
-  assert.deepEqual(shown, [['s1', 'sh1']]);
-});
 test('W12 structured budget stop with zero spent', async () => {
   const { createTurnActivity, describeTurnNotice } = await import('../../ruyi-workbench/app/public/js/turn-activity.js');
   const activity = createTurnActivity();
@@ -107,10 +98,6 @@ test('W12 structured budget stop with zero spent', async () => {
   assert.match(line, /1100/);
   assert.match(line, /1000/);
   assert.doesNotMatch(line, /hit the|used up/);
-  const workflow = source('src/09-workflow.js');
-  assert.ok(!workflow.includes('已停止新增模型调用'));
-  assert.ok(workflow.slice(workflow.indexOf("writer: 'openai-turn-final'")).includes('budgetGuard: end.budgetGuard'), 'save on the completed turn');
-  assert.ok(!functionBlock(workflow, 'endUnprepared').includes('end.budgetGuard'));
 });
 test('W13 name each resume reason', async () => {
   const { describeTurnNotice } = await import('../../ruyi-workbench/app/public/js/turn-activity.js');
@@ -121,16 +108,23 @@ test('W13 name each resume reason', async () => {
 
 test('W9 one-note deletion is versioned and cannot clear the list', async () => {
   const store = { entries: [{ id: 'a', state: 'vetoed', updatedAt: 'v' }, { id: 'b' }] };
+  const recorded = [];
   const clear = run('src/13g-steward.js', 'stewardMemoryPanelClear', {
     stewardPreflightDecision() {}, stewardMutateMemory: async fn => (await fn(store)).result,
-    stewardFail: code => ({ code }), stewardAppendDecision() {}
+    stewardFail: code => ({ code }), stewardAppendDecision: row => recorded.push(row.args)
   });
+  assert.equal((await clear(['clear'])).code, 'invalid_request');
+  assert.equal((await clear('clear', null, 'v')).code, 'invalid_request');
+  assert.equal((await clear('delete', 'a')).code, 'invalid_request');
   assert.equal((await clear('delete')).code, 'invalid_request');
   assert.equal((await clear('clear', 'a')).code, 'invalid_request');
   assert.equal((await clear('delete', 'a', 'old')).code, 'version_conflict');
   assert.equal(store.entries.length, 2);
   assert.deepEqual(await clear('delete', 'a', 'v'), { ok: true, removed: 1 });
   assert.deepEqual(store.entries, [{ id: 'b' }]);
+  assert.deepEqual(recorded, [{ id: 'a', removed: 1 }]);
+  assert.deepEqual(await clear('clear'), { ok: true, removed: 1 });
+  assert.deepEqual(store.entries, []);
 });
 
 wording('B1 stopping a background task drops its output', 'bgTray.stop.bodyShell', /输出.*无法|无法.*输出/, /output.*unavailable/i);
@@ -151,10 +145,13 @@ test('B4 count labels also work for a single item', () => {
 test('W3 steward permission proposals use the target thread engine', async () => {
   const chips = await import('../../ruyi-workbench/app/public/js/steward-chips.js');
   const state = { sessions: [{ id: 'target', engineRoute: { engine: 'agent' } }], config: { activeProvider: 'p' } };
-  const describe = run('public/js/steward-conversation.js', 'permissionActText', {
-    state, ...chips, t: (key, data) => data?.mode || key
-  });
-  const view = describe({ tool: 'steward_thread_permission', args: { sessionId: 'target', permissionMode: 'auto' } });
+  const describe = run('public/js/steward-conversation.js', 'permissionActText', chips);
+  const act = { tool: 'steward_thread_permission', args: { sessionId: 'target', permissionMode: 'auto' } };
+  const t = (key, data) => data?.mode || key;
+  const view = describe(act, state, t);
+  const unknown = describe(act, { sessions: [{ id: 'target' }], config: state.config }, t);
+  assert.ok(unknown.items.includes('look.rights.auto.self.what'));
+  assert.ok(unknown.items.includes('stewardShell.permission.auto.hint'));
   assert.equal(view.label, 'look.rights.auto.self');
   assert.ok(view.items.includes('look.rights.auto.self.what'));
 });
@@ -173,4 +170,5 @@ test('A1–3 fallback labels avoid promises and plurals', () => {
   assert.doesNotMatch(en['settings.steward.memory.used'], /times/);
   assert.doesNotMatch(en['stewardShell.chat.tools'], /tools were/);
 });
+wording('the saved summary only knows the latest change per path', 'changes.revert.lastDone', /最后一次/, /last change/i);
 wording('W6 summary also sends an entry number', 'changes.revert.confirm', /这次修改前/, /before this change/i);

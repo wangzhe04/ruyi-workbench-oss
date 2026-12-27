@@ -149,7 +149,7 @@ function normalizeCapText(raw) {
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
     finally { await A.cleanup(); }
   }
-  { // C: 开关开+预算 60(小于首次调用估算)→ 首发即停:0 次模型调用 + note + tripped 事件。
+  { // C: 开关开+预算 60(小于首次调用估算)→ 首发即停:0 次模型调用 + tripped 事件。
     const C = await launchStack('c', { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 }, {});
     ok(C.healthy, 'E0c workbench C listening on :' + C.WB_PORT);
     try {
@@ -170,9 +170,8 @@ function normalizeCapText(raw) {
       ok(resC.incompleteReason === 'budget_guard' && resC.effectsApplied === undefined, 'E9b 触顶的回合带 incompleteReason:budget_guard、无 effectsApplied(实得 ' + JSON.stringify({ incompleteReason: resC.incompleteReason, effectsApplied: resC.effectsApplied }) + ')');
       const logs = await C.waitLog(l => l.kind === 'budget_guard_trip', 3000);
       ok(logs.length === 1 && logs[0].budget === 60, 'E10 触顶落脱敏审计账(恰好一条)');
-      const sid = ev.find(e => e.type === 'session')?.session?.id;
       ok(sid && trip?.reserveEstimate > 60 && logs[0]?.sessionId === sid && logs[0].reserveEstimate === trip.reserveEstimate
-        && note.includes(String(trip.reserveEstimate)) && note.includes('发消息继续'), 'E10a 首发被拦时提示、事件和审计记录的估算一致');
+        && guard?.reserveEstimate === logs[0].reserveEstimate, 'E10a 首发被拦时提示、事件和审计记录的估算一致');
       ok(await setSwitches(C, { budgetGuardTurnTokensV1: 10000000 }), 'E10b 调高回合预算');
       const next = sid && await postStream(C.WB_PORT, { sessionId: sid, message: '继续' });
       ok(next && next.some(e => e.type === 'result' && e.ok && !e.incompleteReason) && C.capCount() > 0, 'E10c 在原线程发消息后重新调用模型并正常结束');

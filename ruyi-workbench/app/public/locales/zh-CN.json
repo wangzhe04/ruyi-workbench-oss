@@ -788,16 +788,16 @@
   "onboarding.wizard.provider.advanced": "高级：接口地址与模型",
   "onboarding.wizard.provider.apiKey": "API Key",
   "onboarding.wizard.provider.apiKeyPlaceholder": "粘贴你的 API Key",
-  "onboarding.wizard.provider.apiKeyOptionalPlaceholder": "本机模型不用填，留空就行",
-  "onboarding.wizard.provider.keyOptionalNote": "密钥可留空。填写后保存在本机，测试和使用时会发往所填地址。",
-  "onboarding.wizard.provider.noKeyNeeded": "不需要 API Key",
+  "onboarding.wizard.provider.apiKeyOptionalPlaceholder": "可留空",
+  "onboarding.wizard.provider.keyOptionalNote": "可留空。密钥保存在本机，测试和请求时可能发往所填地址。",
+  "onboarding.wizard.provider.noKeyNeeded": "密钥可选",
   "onboarding.wizard.provider.localDown.ollama": "连不上 Ollama。请检查地址和端口，并确认服务已启动。",
   "onboarding.wizard.provider.localDown.lmstudio": "连不上 LM Studio。请检查地址和端口，并确认服务已启动。",
   "onboarding.wizard.provider.localDown.readManual": "看手册这一节",
   "onboarding.wizard.provider.localNeedModel": "先点一下「测试连接」，让如意看看你本机有哪些模型，选一个再保存。",
   "onboarding.wizard.provider.baseUrl": "接口地址（Base URL）",
   "onboarding.wizard.provider.hint": "先填密钥；接口地址和模型名在「高级」里确认——选了预设的会自动带出，「自定义」要自己填。",
-  "onboarding.wizard.provider.keyPrivacy": "密钥保存在本机。测试和使用时会发给所选服务商。",
+  "onboarding.wizard.provider.keyPrivacy": "测试时就可能把密钥发给所填地址的服务商。保存后，密钥会存在本机供请求使用。",
   "onboarding.wizard.provider.localHint": "本地服务通常不需要密钥，留空即可；请确认下面的地址就是你本机服务的地址。",
   "onboarding.wizard.provider.model": "模型",
   "onboarding.wizard.provider.modelPlaceholder": "填模型名（预设自带的会自动填入）",
@@ -1023,8 +1023,8 @@
   "playbook.create.saving": "保存中…",
   "provider.advanced": "高级（系统提示 / 采样温度）",
   "provider.apiKey": "API 密钥",
-  "provider.apiKeyOptionalPlaceholder": "本机模型不用填，留空就行",
-  "provider.apiKeyOptionalHint": "本机模型不需要 API Key，留空即可。",
+  "provider.apiKeyOptionalPlaceholder": "可留空",
+  "provider.apiKeyOptionalHint": "本机服务如需密钥，请在这里填写。",
   "provider.autoDetect": "自动检测",
   "provider.configureApiKey": "配置 API 密钥",
   "provider.contextAutoHint": "留空自动检测，也可输入 128K、3.5M 等数值，范围为 8,000 至 10,000,000。切换到此引擎后可查看生效值与来源。",
@@ -1607,7 +1607,7 @@
   "settings.providers.dirty": "服务商卡片有改动还没保存。",
   "settings.providers.clean": "卡片改完点这里保存；其余设置改了就生效。",
   "settings.providers.saved": "服务商已保存",
-  "settings.providers.hint": "这里管每家服务商的地址、密钥和模型清单；谁用哪个模型在「模型分配」里选。密钥只保存在本机 config.json。",
+  "settings.providers.hint": "在这里设置服务商地址、密钥和模型清单，在「模型分配」里选模型。密钥保存在本机，测试和请求时可能发往所填地址。",
   "settings.resumeAgentCli": "自动续接 Agent CLI 会话",
   "settings.saveHint": "普通设置改后即时保存；服务商和隐私设置需点击各自的保存按钮。",
   "settings.search.bing": "Bing 搜索 API",
@@ -5467,7 +5467,7 @@
   ,"turnActivity.part.step": "第 {{p1}} 次工具调用"
   ,"turnActivity.part.silence": "已 {{p1}} 没有新输出"
   ,"turnActivity.notice.budgetWarning": "本回合已用 {{p1}} token，接近预算 {{p2}}"
-  ,"turnActivity.notice.budgetTripped": "已用 {{p1}} 个 token，下次输入预计 {{p3}} 个。合计超过 {{p2}}，已暂停。"
+  ,"turnActivity.notice.budgetTripped": "已用 {{p1}} 个 token，下次输入预计 {{p3}} 个。合计超过 {{p2}}，已暂停。可缩短输入或调高预算再试。"
   ,"turnActivity.notice.toolBudget": "工具步数上限从 {{p1}} 提到 {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} 在原地打转，已第 {{p2}}/{{p3}} 次纠偏"
   ,"turnActivity.notice.failover": "主线路失败，已切到 {{p1}}"
@@ -5587,7 +5587,7 @@
   ,"stewardShell.chat.undoCountdown": "撤回 {{seconds}}"
   ,"stewardShell.chat.switchTarget": "换一条"
   ,"stewardShell.chat.undone": "已撤回"
-  ,"stewardShell.chat.undoneFilesKept": "已撤回；改过的文件留着，在工作台看得到。"
+  ,"stewardShell.chat.undoneFilesKept": "消息已撤回，未撤销文件改动。"
   ,"stewardShell.chat.whoInstead": "那递给谁？"
   ,"stewardShell.chat.opened": "打开了「{{title}}」"
   ,"stewardShell.chat.fromThread": "来自线程「{{title}}」"
@@ -5832,7 +5832,7 @@
   ,"stewardShell.permission.plan.label": "只做计划"
   ,"stewardShell.permission.plan.hint": "只出计划不动手；如意也只提议。"
   ,"stewardShell.permission.auto.label": "智能自动"
-  ,"stewardShell.permission.auto.hint": "可自行改文件、跑命令，管家可按规则代批部分请求。付费生成仍要你确认。"
+  ,"stewardShell.permission.auto.hint": "用服务商模型时，可改文件、跑命令。管家可代批部分请求，如意的付费生成仍要你确认。"
   ,"stewardShell.permission.confirmTitle": "要把它切成智能自动吗？"
   ,"stewardShell.permission.confirm1": "它可以在你不在的时候改文件、跑命令。"
   ,"stewardShell.permission.confirm2": "管家可能替你回答它的问题。"
@@ -5888,7 +5888,7 @@
   ,"settings.steward.auto.answer": "你不在时，管家可以替你回答线程的提问"
   ,"settings.steward.auto.answerHint": "答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。"
   ,"settings.steward.auto.exemptDelegation": "允许管家按规则代批部分请求"
-  ,"settings.steward.auto.exemptDelegationHint": "仅限无人查看、允许跟进的「智能自动」线程，每小时最多 20 次，Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
+  ,"settings.steward.auto.exemptDelegationHint": "仅限无人查看、未关闭跟进的「智能自动」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
   ,"settings.steward.group.rhythmHint": "管家多久看一次、记多长的对话。它用哪个模型在「模型分配」里选，花费与回合上限在「用量与限额」里。"
   ,"settings.steward.providerId": "管家用的服务商"
@@ -8327,12 +8327,12 @@
   ,"onboarding.wizard.done.cli.steward": "管家用不了命令行工具，要另外接一个模型。"
   ,"onboarding.wizard.done.unchecked.title": "都存好了，还没试过能不能答话"
   ,"onboarding.wizard.done.unchecked.text": "待测试的模型有 {{models}}。"
-  ,"onboarding.wizard.done.ask": "问 {{model}} 一句"
+  ,"onboarding.wizard.done.ask": "问 {{provider}} 的 {{model}} 一句"
   ,"onboarding.wizard.done.asking": "正在等回答…"
   ,"onboarding.wizard.done.askCost": "服务商可能收费。"
   ,"onboarding.wizard.done.change": "回去改"
-  ,"onboarding.wizard.done.slow": "连上了，但 {{model}} 等了 15 秒还没答完，现在还不能说它可以用。过一会儿再问一次。"
-  ,"onboarding.wizard.done.noAnswer": "连上了，但没有收到 {{model}} 的回答，现在还不能说它可以用。回去看看模型名和地址对不对。"
+  ,"onboarding.wizard.done.slow": "已连接，{{model}} 在 15 秒内没答完。可以稍后再试。"
+  ,"onboarding.wizard.done.noAnswer": "已连接，{{model}} 没有回答。请检查模型名和地址。"
   ,"onboarding.wizard.completed.missing": "引导走完了，还差一个模型。接上之前如意答不了话。"
   ,"onboarding.wizard.completed.unchecked": "引导走完了。能不能答话还没试过，发第一句话就知道。"
   ,"onboarding.wizard.done.silent.title": "试过了，没有收到回答"
@@ -8744,7 +8744,7 @@
   ,"look.rights.does": "直接做"
   ,"look.rights.does.what": "改文件、跑命令，做完告诉你"
   ,"look.rights.nods": "替你点头"
-  ,"look.rights.nods.what": "你没看时可代批删除、装卸、关程序、外发。读过网页不代批外发。"
+  ,"look.rights.nods.what": "离开时可代批删除、装卸、关程序、外发。读过网页不代批外发。"
   ,"look.rights.waits": "认出来就等你"
   ,"look.rights.waits.what": "关机、改注册表和计划任务、花钱的生成"
   ,"look.rights.waits.all": "用命令删东西、装卸软件、按名字关程序、往外发、关机、改注册表和计划任务、花钱的生成"
@@ -8757,7 +8757,7 @@
   ,"look.rights.everywhere": "新任务也这样…"
   ,"look.rights.everywhere.also": "没有单独定过的对话也跟着变，正在跑的从下一步起。"
   ,"look.rights.everywhere.cli": "Claude Code 正在跑的那一轮例外：可能照旧到跑完，也可能把该问你的直接拒绝。"
-  ,"look.rights.everywhere.self": "用 Claude Code 的对话，由它自己判断，不来问你；只有花钱的生成还会问。"
+  ,"look.rights.everywhere.self": "Claude Code 自行判断，不问你或管家。如意的付费生成仍要你确认。"
   ,"look.rights.everywhere.api": "用别的模型的对话，认得出的危险命令会先停下来。"
   ,"look.rights.running.cli": "正在跑的这一轮可能照旧到跑完，也可能把该问你的直接拒绝。"
   ,"look.rights.running.other": "模型换了，上面写的从下一轮起算。"
@@ -8784,7 +8784,7 @@
   ,"look.rights.bypass.does": "它会直接改文件、跑命令、对外发送，一步都不问你。"
   ,"look.rights.bypass.floor": "付款、关机格式化、改系统设置、发邮件，也不停下来等你。"
   ,"look.rights.bypass.undo": "活动记录只列出部分操作。部分文件改动可撤销，已发出的内容和桌面操作撤不回。"
-  ,"look.rights.nodsHint": "仅限无人查看、允许跟进的「危险的才问」线程，每小时最多 20 次，Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
+  ,"look.rights.nodsHint": "仅限无人查看、未关闭跟进的「危险的才问」线程，每小时共 20 次。Claude Code 自行判断。付款、关机、格式化、改注册表和发邮件不代批，读过网页后也不代批推送或外发。"
   ,"look.level.outside": "选一个文件夹作为 AI 的工作区，它在这里面干活。「危险的才问」和「什么都不问」时，它也能改别处的文件。"
   ,"look.level.workspaces": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，「危险的才问」时不会用文件工具去改，桌面控制（Ruyi Computer Control）也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。「什么都不问」、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。"
   ,"look.level.bridge": "转交 Claude Code 权限请求（危险的才问、什么都不问除外）"
@@ -8941,5 +8941,11 @@
   ,"look.ask.notTold": "无法确认送达。原文还在输入框里。"
   ,"look.knock.reminder": "提醒"
   ,"look.ask.ownShort": "或者写你的回答"
-  ,"look.ask.insteadShort": "或者说怎么改"
+  ,"look.ask.insteadShort": "或者说怎么改",
+  "settings.steward.memory.changed": "这条记忆已变更。当前内容为“{{text}}”。",
+  "settings.steward.memory.replace": "用我的内容覆盖",
+  "stewardShell.chat.undoIncomplete": "消息已撤回，部分文件未能恢复。",
+  "onboarding.wizard.provider.savedKey": "留空会沿用这个地址已保存的密钥。",
+  "changes.revert.lastDone": "最后一次改动已撤销",
+  "changes.revert.summaryDone": "所列文件的最后一次改动已撤销"
 }

@@ -148,6 +148,10 @@ function missionRest(mission) {
   return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
 }
 
+function searchNoticeText({ key, params }) {
+  return params?.count > 0 && ['session.searchStopped', 'session.searchHalfway'].includes(key) ? tCount(key, params.count) : t(key, params);
+}
+
 export function createSessionExperienceDomain({
   openChangeDiff = null,
   rememberMessagesStamp = () => {}, wordsSeen = () => {}, headSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // headSeen：手里换了一份线程，线程头与框下面那两句跟着重画（thread-head.js）。 follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
@@ -223,8 +227,7 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
   t,
   toast,
   apiErrText,
-  getLocale, setLocale, tCount,
-  autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
+  getLocale, setLocale, tCount, autoSelf: () => judgesItself('auto', resolveEngineRoute(null, state.config)),
   commandLine: () => { const { label, pathKey, detectedKey } = agentCliMeta(offeredAgentCli(state.config?.agentCliType)); return { label, path: state.config?.[pathKey] || state.status?.[detectedKey] || '' }; },
   providerDraftFromPreset,
   normalizeProviderDraftEndpoint,
@@ -288,8 +291,7 @@ function renderSessions(opts) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
     const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item =>
-      item.params?.count > 0 && ['session.searchStopped', 'session.searchHalfway'].includes(item.key) ? tCount(item.key, item.params.count) : t(item.key, item.params)) : [];
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(searchNoticeText) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
@@ -755,7 +757,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     undoAll.onclick = async () => { if (!await confirmDanger(revertTurnOptions(files))) return; rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); };
     head.append(undoAll);
   } else if (allReverted) {
-    head.append(el('span', 'ts-undo-all done', t('changes.revert.done')));
+    head.append(el('span', 'ts-undo-all done', t('changes.revert.summaryDone')));
   }
   card.append(head);
   const body = el('div', 'turn-summary-body');
@@ -809,7 +811,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
     if (f.reverted) {
       row.classList.add('reverted');
-      actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
+      actions.append(el('span', 'ts-undo done', t('changes.revert.lastDone')));
     } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
       if (openChangeDiff && isTextishPath(f.path)) {
         const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
@@ -1013,10 +1015,10 @@ function markSummaryRowsReverted(card, reverted) {
       appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId);
     }
     const undo = row.querySelector('button.ts-undo');
-    if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.done')));
+    if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.lastDone')));
   }
   const all = card.querySelector('button.ts-undo-all');
-  if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t('changes.revert.done')));
+  if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t('changes.revert.summaryDone')));
 }
 function revertFailureReason(reason) {
   if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');

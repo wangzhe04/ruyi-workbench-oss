@@ -228,23 +228,28 @@ test('after a question without an answer the page and the words on leaving say s
   await press('save');
   assert.equal(neverReady().title, t('onboarding.wizard.done.unchecked.title'));
 });
-test('the address speaks another protocol: the guide takes over what the server found out, stores it and asks once more', async () => {
-  const speaks = provider => (provider.apiStyle === 'anthropic' ? answers(provider) : { ok: false, code: 'provider.test_wrong_protocol', error: 'change the protocol above', workingApiStyle: 'anthropic' });
-  const other = service('other', 'x');
-  const { state, calls } = await atEnd(speaks, { providers: [other, service('main', 'talks')], activeProvider: 'main', stewardModel: 'second' });
-  await press('ask');
-  assert.match(field('ask').textContent, /second/);
-  await press('ask');
-  assert.deepEqual([last().title, last().status], [READY(), '']);
-  assert.deepEqual(state.config.providers, [other, { ...service('main', 'talks'), apiStyle: 'anthropic' }], 'stored, and nothing else touched');
-  assert.deepEqual(calls.filter(call => call.url === '/api/provider/test').map(call => [call.body.provider.model, call.body.provider.apiStyle]),
-    [['talks', undefined], ['talks', 'anthropic'], ['second', 'anthropic']]);
-  // It does not help: once more, not for ever.
+test('only the connection test can retry a protocol suggested by the server', async () => {
+  const speaks = provider => provider.apiStyle === 'anthropic' ? answers(provider) : { ok: false, error: 'wrong protocol', workingApiStyle: 'anthropic' };
+  const connection = await setUp(speaks, 'talks');
+  assert.equal(connection.state.config.providers[0].apiStyle, 'anthropic');
+  assert.equal(last().title, READY());
   wizard().__close();
-  const stubborn = await atEnd(() => ({ ok: false, error: 'still wrong', workingApiStyle: 'responses' }), { providers: [service('main', 'talks')], activeProvider: 'main' });
+  const { calls, state } = await atEnd(speaks, { providers: [service('main', 'talks')], activeProvider: 'main' });
   await press('ask');
-  assert.ok(neverReady().status.includes('still wrong'));
-  assert.equal(stubborn.calls.filter(call => call.url === '/api/provider/test').length, 2);
+  assert.ok(neverReady().status.includes('wrong protocol'));
+  assert.equal(calls.filter(call => call.url === '/api/provider/test').length, 1);
+  assert.equal(state.config.providers[0].apiStyle, undefined);
+});
+
+test('when a different provider takes over the button must change before the question goes out', async () => {
+  const { calls, state } = await atEnd(answers, { providers: [service('first', 'same'), service('other', 'same')], activeProvider: 'first' });
+  assert.match(field('ask').textContent, /first/);
+  state.config.activeProvider = 'other';
+  await press('ask');
+  assert.equal(calls.filter(call => call.url === '/api/provider/test').length, 0);
+  assert.match(field('ask').textContent, /other/);
+  await press('ask');
+  assert.equal(calls.find(call => call.url === '/api/provider/test').body.single, true);
 });
 test('the service the steward used was deleted: something is missing, and the guide leads to where it is chosen', async () => {
   const config = { providers: [service('main', 'talks')], activeProvider: 'main', stewardProviderId: 'gone', stewardModel: 'old' };
@@ -274,6 +279,17 @@ test('the service the steward used was deleted: something is missing, and the gu
   await atEnd(answers, { ...config, stewardEnabledV1: false });
   await press('ask');
   assert.equal(last().title, READY());
+});
+
+test('a saved key is offered for the matching address only', async () => {
+  const { calls } = await guide(answers, 'provider', { config: { providers: [service('openai-compatible', 'talks', { baseUrl: 'https://host.example/Team' })] } });
+  const hint = () => document.querySelectorAll('.onboard-wiz-note').find(node => node.textContent === t('onboarding.wizard.provider.savedKey'));
+  page.type(field('baseurl'), 'https://host.example/team');
+  assert.equal(hint().hidden, true);
+  page.type(field('baseurl'), 'https://HOST.example/Team/');
+  assert.equal(hint().hidden, false);
+  await press('test');
+  assert.equal(calls.find(call => call.url === '/api/provider/test').body.provider.apiKey, '••••');
 });
 
 test('W5 one click asks only the named model', async () => {

@@ -121,6 +121,31 @@ export function sayRights(bar, snapshot) {
   bar.dataset.rights = late; document.dispatchEvent(new CustomEvent('ruyi:turn-rights'));
 }
 
+function updateToolProgress(card, evt, t) {
+  const seconds = Number(evt.elapsedMs) / 1000;
+  // 服务端计时是权威的:标签页被后台节流时本地 setInterval 会停,心跳到达即纠正。
+  if (card.dur && Number.isFinite(seconds)) card.dur.textContent = `· ${seconds.toFixed(0)}s`;
+  if (evt.state === 'budget_soft' && card.status) {
+    card.status.textContent = t('turnActivity.tool.budgetSoft', { p1: Math.round(Number(evt.warnMs) / 1000) || 0 });
+    card.status.classList.remove('ok', 'err'); card.status.classList.add('warn');
+  } else if (evt.state === 'budget_hard' && card.status) {
+    card.waitEnded = card.name === 'shell_poll';
+    card.status.textContent = t(card.waitEnded ? 'turnActivity.tool.waitEnded' : 'turnActivity.tool.budgetHard', { p1: Math.round(Number(evt.deadlineMs) / 1000) || 0 });
+    card.status.classList.remove('ok', 'warn'); card.status.classList.add('err');
+  }
+}
+
+function finishToolStatus(card, evt, t) {
+  const failed = evt.content?.quality_gate === 'fail';
+  const waited = card.waitEnded && !evt.isError && typeof evt.content?.running === 'boolean';
+  const outcome = waited ? (evt.content.running ? 'turnActivity.tool.stillRunning' : 'turnActivity.tool.commandEnded') : 'status.done';
+  card.status.textContent = t(failed ? 'hl.qualityFail' : evt.isError ? 'status.error' : outcome);
+  for (const node of [card.status, card.statusbar]) if (node) {
+    node.classList.remove('running', 'ok', 'err', 'warn');
+    node.classList.add(evt.isError || failed ? 'err' : 'ok');
+  }
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
     $, api, apiErrText,
@@ -1331,18 +1356,7 @@ export function createChatStreamRuntime(deps = {}) {
         // 112b: 长工具心跳。此前整族落进 default 被丢弃 —— 一条十分钟的命令在卡片上只有一个本地秒表
         // 在走,时间预算的软警告/硬终态用户完全看不到。这里把服务端的权威计时与预算状态画上去。
         const card = live.toolCards.get(evt.id);
-        if (!card) break;
-        const seconds = Number(evt.elapsedMs) / 1000;
-        // 服务端计时是权威的:标签页被后台节流时本地 setInterval 会停,心跳到达即纠正。
-        if (card.dur && Number.isFinite(seconds)) card.dur.textContent = `· ${seconds.toFixed(0)}s`;
-        if (evt.state === 'budget_soft' && card.status) {
-          card.status.textContent = t('turnActivity.tool.budgetSoft', { p1: Math.round(Number(evt.warnMs) / 1000) || 0 });
-          card.status.classList.remove('ok', 'err'); card.status.classList.add('warn');
-        } else if (evt.state === 'budget_hard' && card.status) {
-          card.waitEnded = card.name === 'shell_poll';
-          card.status.textContent = t(card.waitEnded ? 'turnActivity.tool.waitEnded' : 'turnActivity.tool.budgetHard', { p1: Math.round(Number(evt.deadlineMs) / 1000) || 0 });
-          card.status.classList.remove('ok', 'warn'); card.status.classList.add('err');
-        }
+        if (card) updateToolProgress(card, evt, t);
         break;
       }
       case 'tool_result': {
@@ -1360,15 +1374,8 @@ export function createChatStreamRuntime(deps = {}) {
           // 不判 isError:web_fetch 回落缓存时【回的是 ok:true】—— 那正是这一刀要说破的事。
           renderStaleBadgeInto(card.staleHost, card.name, evt.content);
           reportCrew(live, evt.content, card.input);
-          const qualityFailed = evt.content?.quality_gate==='fail';
-          card.status.textContent = qualityFailed ? t('hl.qualityFail') : evt.isError ? t('status.error') : t('status.done');
-          if (card.waitEnded && !evt.isError && typeof evt.content?.running === 'boolean') {
-            card.status.textContent = t(evt.content.running ? 'turnActivity.tool.stillRunning' : 'turnActivity.tool.commandEnded');
-            if (evt.content.running && !replayingStream) showBackgroundShell(streamSessionId, card.input?.shellId);
-          }
-          card.status.classList.remove('ok', 'err', 'warn'); card.status.classList.add(evt.isError || qualityFailed ? 'err' : 'ok');
-          // Status bar: running → ok/err.
-          if (card.statusbar) { card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add(evt.isError || qualityFailed ? 'err' : 'ok'); }
+          finishToolStatus(card, evt, t);
+          if (card.waitEnded && !evt.isError && evt.content?.running === true && !replayingStream) showBackgroundShell(streamSessionId, card.input?.shellId);
           // Duration: performance.now() delta since tool_use, shown as "· 1.2s".
           // 重放:用两条事件各自的到达时刻取差;没有时间戳(老形状)就不写,宁可空也不写一个恒为 0.0s 的假耗时。
           if (card.dur && card.t0 != null) {

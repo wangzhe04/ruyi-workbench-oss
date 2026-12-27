@@ -289,7 +289,7 @@
   "chat.rewindFileCheck": " Also try to revert file changes ({{fileCount}})",
   "chat.rewindModalTitle": "Rewind conversation",
   "chat.rewindToast": "Rewound. Messages deleted ({{removed}})",
-  "chat.rewindToastFailed": " · {{failed}} could not revert",
+  "chat.rewindToastFailed": " · could not revert {{failed}}",
   "chat.rewindToastFiles": " · files restored ({{reverted}})",
   "chat.rewindFilesLost.one": "{{count}} file cannot be brought fully back to how it was before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
   "chat.rewindFilesLost.other": "{{count}} files cannot be brought fully back to how they were before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
@@ -788,16 +788,16 @@
   "onboarding.wizard.provider.advanced": "Advanced: base URL and model",
   "onboarding.wizard.provider.apiKey": "API key",
   "onboarding.wizard.provider.apiKeyPlaceholder": "Paste your API key",
-  "onboarding.wizard.provider.apiKeyOptionalPlaceholder": "Not needed for a local model - leave it blank",
-  "onboarding.wizard.provider.keyOptionalNote": "The key is optional. If supplied, it’s stored locally and sent to the address you enter for tests and requests.",
-  "onboarding.wizard.provider.noKeyNeeded": "No API key needed",
+  "onboarding.wizard.provider.apiKeyOptionalPlaceholder": "Optional",
+  "onboarding.wizard.provider.keyOptionalNote": "Optional. Keys are saved locally. Tests and requests can send them to this address.",
+  "onboarding.wizard.provider.noKeyNeeded": "Key optional",
   "onboarding.wizard.provider.localDown.ollama": "Couldn’t reach Ollama. Check the address and port and make sure the service is running.",
   "onboarding.wizard.provider.localDown.lmstudio": "Couldn’t reach LM Studio. Check the address and port and make sure the service is running.",
   "onboarding.wizard.provider.localDown.readManual": "Read this manual section",
   "onboarding.wizard.provider.localNeedModel": "Press Test connection first so Ruyi can list the models on this computer, then pick one and save.",
   "onboarding.wizard.provider.baseUrl": "Base URL",
   "onboarding.wizard.provider.hint": "Enter the key first. Confirm the base URL and model name under Advanced: a preset fills them in, but Custom needs both typed by hand.",
-  "onboarding.wizard.provider.keyPrivacy": "The key is stored locally. Tests and requests send it to the selected provider.",
+  "onboarding.wizard.provider.keyPrivacy": "Testing can send the key to the provider at the address you enter. Saving keeps it on this device for requests.",
   "onboarding.wizard.provider.localHint": "A local service usually needs no key, so leave it empty. Confirm that the address below is your local service.",
   "onboarding.wizard.provider.model": "Model",
   "onboarding.wizard.provider.modelPlaceholder": "Model name (a preset fills this in for you)",
@@ -1023,8 +1023,8 @@
   "playbook.create.saving": "Saving…",
   "provider.advanced": "Advanced (system prompt / temperature)",
   "provider.apiKey": "API key",
-  "provider.apiKeyOptionalPlaceholder": "Not needed for a local model - leave it blank",
-  "provider.apiKeyOptionalHint": "A local model needs no API key; leave this blank.",
+  "provider.apiKeyOptionalPlaceholder": "Optional",
+  "provider.apiKeyOptionalHint": "Enter a key if your local service requires one.",
   "provider.autoDetect": "Auto-detect",
   "provider.configureApiKey": "Configure API key",
   "provider.contextAutoHint": "Leave blank for automatic detection or enter 8,000 to 10,000,000 tokens, such as 128K or 3.5M. Switch to this engine to see the active value and source.",
@@ -1607,7 +1607,7 @@
   "settings.providers.dirty": "Provider cards have unsaved changes.",
   "settings.providers.clean": "Save here after editing the cards; every other setting saves instantly.",
   "settings.providers.saved": "Providers saved",
-  "settings.providers.hint": "Endpoints, keys and model lists for each provider. Which model does what is chosen under Model assignment. Keys are stored only in local config.json.",
+  "settings.providers.hint": "Set provider addresses, keys and model lists here. Choose models under Model assignment. Keys are saved locally. Tests and requests can send them to the configured address.",
   "settings.resumeAgentCli": "Automatically resume Agent CLI sessions",
   "settings.saveHint": "Ordinary settings save immediately. Provider and privacy settings require their own Save buttons.",
   "settings.search.bing": "Bing Search API",
@@ -5467,7 +5467,7 @@
   ,"turnActivity.part.step": "tool call #{{p1}}"
   ,"turnActivity.part.silence": "no output for {{p1}}"
   ,"turnActivity.notice.budgetWarning": "This turn used {{p1}} tokens, close to the {{p2}} budget"
-  ,"turnActivity.notice.budgetTripped": "Token use ({{p1}}) plus the next estimated input ({{p3}}) exceeds {{p2}}. Requests paused."
+  ,"turnActivity.notice.budgetTripped": "Reported use ({{p1}} tokens) plus estimated input ({{p3}}) exceeds {{p2}}. Shorten the input or raise the budget and retry."
   ,"turnActivity.notice.toolBudget": "Tool-step limit raised from {{p1}} to {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} is looping; correction {{p2}}/{{p3}} injected"
   ,"turnActivity.notice.failover": "Primary endpoint failed, switched to {{p1}}"
@@ -5587,7 +5587,7 @@
   ,"stewardShell.chat.undoCountdown": "Undo {{seconds}}"
   ,"stewardShell.chat.switchTarget": "Hand to another"
   ,"stewardShell.chat.undone": "Undone"
-  ,"stewardShell.chat.undoneFilesKept": "Undone; the file changes are kept and visible in the Workbench."
+  ,"stewardShell.chat.undoneFilesKept": "Message withdrawn. No file changes were reverted."
   ,"stewardShell.chat.whoInstead": "Who should get it instead?"
   ,"stewardShell.chat.opened": "Opened “{{title}}”"
   ,"stewardShell.chat.fromThread": "From thread “{{title}}”"
@@ -5832,7 +5832,7 @@
   ,"stewardShell.permission.plan.label": "Plan only"
   ,"stewardShell.permission.plan.hint": "It only writes a plan and touches nothing; Ruyi only proposes too."
   ,"stewardShell.permission.auto.label": "Smart auto"
-  ,"stewardShell.permission.auto.hint": "It can edit files and run commands, and the steward may approve some requests. Paid generation still needs your confirmation."
+  ,"stewardShell.permission.auto.hint": "Provider models can edit files and run commands. The steward may approve some requests. Paid generation in Ruyi still needs your confirmation."
   ,"stewardShell.permission.confirmTitle": "Switch this thread to smart auto?"
   ,"stewardShell.permission.confirm1": "It can change files and run commands while you are away."
   ,"stewardShell.permission.confirm2": "The steward may answer its questions for you."
@@ -5888,7 +5888,7 @@
   ,"settings.steward.auto.answer": "Answer a thread's question for you while you are away"
   ,"settings.steward.auto.answerHint": "When the answer is in the steward’s memory or in your brief, it uses your words. When the question is only how to do something, the steward decides and tells the thread that it was its own call. Questions about money, deletion, sending things out, accounts or passwords always come to you. Every answer is in the activity log."
   ,"settings.steward.auto.exemptDelegation": "Let the steward approve some requests under its rules"
-  ,"settings.steward.auto.exemptDelegationHint": "Up to 20 approvals per hour for unattended “Smart auto” threads the steward follows, excluding Claude Code. No payments, shutdowns, formatting, registry edits or email, and no pushes or sends after reading web content."
+  ,"settings.steward.auto.exemptDelegationHint": "Up to 20 approvals per hour across unattended Smart auto threads unless follow-up is off. Claude Code decides separately. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
   ,"settings.steward.group.rhythm": "Pace & context"
   ,"settings.steward.group.rhythmHint": "How often the steward looks, and how much conversation it keeps in mind. Its model is chosen under Model assignment; spending and turn caps live under Usage & limits."
   ,"settings.steward.providerId": "Provider for the steward"
@@ -6030,7 +6030,7 @@
   ,"settings.steward.memory.sourceDetail": "From thread {{sessionId}}, turn {{seq}}"
   ,"settings.steward.memory.editLabel": "Edit this line"
   ,"settings.steward.memory.editDone": "Updated."
-  ,"settings.steward.memory.veto": "Veto"
+  ,"settings.steward.memory.veto": "Reject"
   ,"settings.steward.memory.vetoDone": "Rejected. The steward may still send the text to the model to tell it what to avoid."
   ,"settings.steward.memory.restore": "Restore"
   ,"settings.steward.memory.restoreDone": "Restored."
@@ -8327,12 +8327,12 @@
   ,"onboarding.wizard.done.cli.steward": "The steward cannot use a command line tool. It needs a model as well."
   ,"onboarding.wizard.done.unchecked.title": "Everything is saved. Whether it can answer has not been tried yet"
   ,"onboarding.wizard.done.unchecked.text": "Models to test — {{models}}."
-  ,"onboarding.wizard.done.ask": "Ask {{model}} one short question"
+  ,"onboarding.wizard.done.ask": "Ask {{model}} at {{provider}} one question"
   ,"onboarding.wizard.done.asking": "Waiting for the answer…"
   ,"onboarding.wizard.done.askCost": "The provider may charge for this."
   ,"onboarding.wizard.done.change": "Go back and change it"
-  ,"onboarding.wizard.done.slow": "Connected, but {{model}} had not finished answering after 15 seconds, so it is not certain that it works. Ask again in a while."
-  ,"onboarding.wizard.done.noAnswer": "Connected, but no answer came from {{model}}, so it is not certain that it works. Go back and check the model name and the address."
+  ,"onboarding.wizard.done.slow": "Connected, but {{model}} didn’t finish within 15 seconds. Try again later."
+  ,"onboarding.wizard.done.noAnswer": "Connected, but {{model}} didn’t answer. Check the model name and address."
   ,"onboarding.wizard.completed.missing": "The guide is finished, but a model is still missing. Ruyi cannot answer until one is connected."
   ,"onboarding.wizard.completed.unchecked": "The guide is finished. Whether it can answer has not been tried, your first message will show it."
   ,"onboarding.wizard.done.silent.title": "Tried, but no answer came"
@@ -8744,7 +8744,7 @@
   ,"look.rights.does": "Just does"
   ,"look.rights.does.what": "changing files, commands; tells you after"
   ,"look.rights.nods": "Yes for you"
-  ,"look.rights.nods.what": "While away, you can delegate deletions, installs, closing apps or sends. No pushes or sends after reading web content."
+  ,"look.rights.nods.what": "The steward can approve some deletions, installs, app closures and sends while you’re away. No pushes or sends after reading web content."
   ,"look.rights.waits": "Waits, if recognised"
   ,"look.rights.waits.what": "shutting down, the registry, scheduled tasks, generating that costs money"
   ,"look.rights.waits.all": "deleting by a command, installing, closing programs by name, sending, shutting down, the registry, scheduled tasks, generating that costs money"
@@ -8757,7 +8757,7 @@
   ,"look.rights.everywhere": "New tasks, too…"
   ,"look.rights.everywhere.also": "Threads without a choice of their own change with it, running ones from their next step."
   ,"look.rights.everywhere.cli": "Except a turn Claude Code is in the middle of: it may go on as before to its end, or refuse what it should ask you about."
-  ,"look.rights.everywhere.self": "Threads on Claude Code do not ask you: it decides by itself. Only generating that costs money still waits for you."
+  ,"look.rights.everywhere.self": "Claude Code decides without asking you or the steward. Paid generation in Ruyi still needs your confirmation."
   ,"look.rights.everywhere.api": "Threads on other models stop first at commands they recognise as risky."
   ,"look.rights.running.cli": "The turn that is running may go on as before to its end, or refuse what it should ask you about."
   ,"look.rights.running.other": "You have chosen another model: what stands above holds from the next turn."
@@ -8784,7 +8784,7 @@
   ,"look.rights.bypass.does": "It changes files, runs commands and sends things out without asking you once."
   ,"look.rights.bypass.floor": "Payments, shutting down or formatting, system settings and e-mail do not wait for you either."
   ,"look.rights.bypass.undo": "Activity shows only some actions. Some file changes can be undone, but sends and desktop actions cannot."
-  ,"look.rights.nodsHint": "Up to 20 approvals per hour for unattended “Asks before risky steps” threads the steward follows, excluding Claude Code. No payments, shutdowns, formatting, registry edits or email, and no pushes or sends after reading web content."
+  ,"look.rights.nodsHint": "Up to 20 approvals per hour across unattended “Asks before risky steps” threads unless follow-up is off. Claude Code decides separately. No payments, shutdowns, formatting, registry edits or email. No pushes or sends after reading web content."
   ,"look.level.outside": "Choose a folder as the AI workspace; this is where it works. At “Asks before risky steps” and “Never asks” it can also change files elsewhere."
   ,"look.level.workspaces": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. At “Asks before risky steps”, file tools do not change a folder whose Write is off, nor does Ruyi Computer Control, but a thread that itself works in that folder still can. At “Asks every step” and “Changes files freely”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Changes files freely” changes it without a question. “Never asks”, terminal commands, other connectors and Claude Code's own tools are not limited by Write."
   ,"look.level.bridge": "Forward Claude Code permission requests except at “Asks before risky steps” and “Never asks”"
@@ -8941,5 +8941,11 @@
   ,"look.ask.notTold": "Delivery could not be confirmed. Your message is still in the box."
   ,"look.knock.reminder": "Reminder"
   ,"look.ask.ownShort": "Or your answer"
-  ,"look.ask.insteadShort": "What instead?"
+  ,"look.ask.insteadShort": "What instead?",
+  "settings.steward.memory.changed": "This note changed. The saved text is “{{text}}”.",
+  "settings.steward.memory.replace": "Replace with my edit",
+  "stewardShell.chat.undoIncomplete": "Message withdrawn. Some files could not be fully restored.",
+  "onboarding.wizard.provider.savedKey": "Leave this blank to reuse the key saved for this address.",
+  "changes.revert.lastDone": "Last change reverted",
+  "changes.revert.summaryDone": "Last change reverted for each file with an undo record"
 }

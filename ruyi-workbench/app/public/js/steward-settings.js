@@ -150,6 +150,75 @@ function limitsNeedSteward(fields, enabled) {
     const only = node.parentElement.querySelector('[data-i18n="settings.limits.stewardOnly"]'); if (only) only.hidden = enabled;
   }
 }
+function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMemory, deleteMemory }) {
+  const item = el('div', 'steward-memory-item');
+  item.dataset.memoryId = String(entry.id || '');
+  item.dataset.state = String(entry.state || 'active');
+  const text = el('textarea', 'steward-memory-text');
+  text.value = String(entry.text || '');
+  text.rows = 2;
+  text.dataset.version = String(entry.updatedAt || '');
+  text.setAttribute('aria-label', t('settings.steward.memory.editLabel'));
+  text.addEventListener('blur', () => {
+    const next = text.value.trim();
+    if (text.dataset.conflict || text.dataset.saving) return;
+    if (!next || next === entry.text) {
+      text.value = entry.text;
+      text.removeAttribute('aria-invalid');
+      item.querySelector('.field-error')?.remove();
+      return;
+    }
+    editMemory(entry, next, text);
+  });
+  item.appendChild(text);
+
+  const meta = el('div', 'steward-memory-meta');
+  if (entry.isNew === true) meta.appendChild(el('span', 'steward-memory-new', t('settings.steward.memory.new')));
+  // 126-M02：过期条目**照常列在面板上**（时效是过滤不是删除），只是带一枚标 —— 用户看得见
+  // 「它到期了」，仍可否决。判据是服务端算好的 expired，
+  // 前端不自己解析日期（与 isNew 同一个模具：可见层不造第二套判据）。
+  if (entry.expired === true) {
+    const badge = el('span', 'steward-memory-expired', t('settings.steward.memory.expired'));
+    badge.title = t('settings.steward.memory.expiredHint', { at: String(entry.expiresAt || '') });
+    meta.appendChild(badge);
+  }
+  meta.appendChild(el('span', '', t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) })));
+  meta.appendChild(el('span', '', tCount('settings.steward.memory.used', Number(entry.useCount || 0))));
+  if (entry.basis === 'activity') meta.appendChild(el('span', '', t('settings.steward.memory.inferred')));
+  // 来源悬停（§8.7「使用可解释」）：会话与 seq 走 title，不占版面。
+  const source = el('span', '', t('settings.steward.memory.source'));
+  const id = entry.sourceSessionId;
+  const thread = state?.sessions?.find(row => row.id === id);
+  source.title = id === 'user_panel' ? t('settings.steward.memory.manual')
+    : id && entry.sourceSeq > 0 ? t('settings.steward.memory.sourceDetail', { sessionId: threadShownTitle(thread, id), seq: entry.sourceSeq })
+    : t('settings.steward.memory.unknown');
+  if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
+  meta.appendChild(source);
+  if (String(entry.state) === 'vetoed') {
+    meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.restore'), () => restoreMemory(entry)));
+  } else {
+    meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.veto'), () => vetoMemory(entry)));
+  }
+  const remove = button('steward-memory-btn', t('settings.steward.memory.delete'), async () => {
+    if (!remove.dataset.confirm) {
+      remove.dataset.confirm = 'yes';
+      remove.textContent = t('settings.steward.memory.deleteSure');
+      return;
+    }
+    remove.disabled = true;
+    await deleteMemory(entry, remove.closest('.steward-memory-item'));
+    remove.disabled = false;
+  });
+  remove.addEventListener('blur', () => {
+    delete remove.dataset.confirm;
+    remove.textContent = t('settings.steward.memory.delete');
+  });
+  meta.appendChild(remove);
+  item.appendChild(meta);
+  return item;
+}
+
+
 export function createStewardSettingsDomain({
   // 117j UX-F1：总开关关掉的那一刻，如果用户正站在管家壳里，必须【立刻】回经典。修前只把配置写了，
   // 壳还留在原地，而状态行已经说「已回到经典」—— 说的和看到的不是一回事。壳的准入判定单点在
@@ -526,72 +595,18 @@ export function createStewardSettingsDomain({
 
   /* ═══════════════ ⑤ 记忆面板（§4「面板」）═══════════════ */
 
-  function memoryItem(entry) {
-    const item = el('div', 'steward-memory-item');
-    item.dataset.memoryId = String(entry.id || '');
-    item.dataset.state = String(entry.state || 'active');
-    const text = el('textarea', 'steward-memory-text');
-    text.value = String(entry.text || '');
-    text.rows = 2;
-    text.dataset.version = String(entry.updatedAt || '');
-    text.setAttribute('aria-label', t('settings.steward.memory.editLabel'));
-    text.addEventListener('blur', () => {
-      const next = text.value.trim();
-      if (!next || next === String(entry.text || '')) return;
-      editMemory(entry, next, text);
-    });
-    item.appendChild(text);
-
-    const meta = el('div', 'steward-memory-meta');
-    if (entry.isNew === true) meta.appendChild(el('span', 'steward-memory-new', t('settings.steward.memory.new')));
-    // 126-M02：过期条目**照常列在面板上**（时效是过滤不是删除），只是带一枚标 —— 用户看得见
-    // 「它到期了」，仍可否决。判据是服务端算好的 expired，
-    // 前端不自己解析日期（与 isNew 同一个模具：可见层不造第二套判据）。
-    if (entry.expired === true) {
-      const badge = el('span', 'steward-memory-expired', t('settings.steward.memory.expired'));
-      badge.title = t('settings.steward.memory.expiredHint', { at: String(entry.expiresAt || '') });
-      meta.appendChild(badge);
-    }
-    meta.appendChild(el('span', '', t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) })));
-    meta.appendChild(el('span', '', tCount('settings.steward.memory.used', Number(entry.useCount || 0))));
-    if (entry.basis === 'activity') meta.appendChild(el('span', '', t('settings.steward.memory.inferred')));
-    // 来源悬停（§8.7「使用可解释」）：会话与 seq 走 title，不占版面。
-    const source = el('span', '', t('settings.steward.memory.source'));
-    const id = entry.sourceSessionId;
-    const thread = state?.sessions?.find(row => row.id === id);
-    source.title = id === 'user_panel' ? t('settings.steward.memory.manual')
-      : id && entry.sourceSeq > 0 ? t('settings.steward.memory.sourceDetail', { sessionId: threadShownTitle(thread, id), seq: entry.sourceSeq })
-      : t('settings.steward.memory.unknown');
-    if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
-    meta.appendChild(source);
-    if (String(entry.state) === 'vetoed') {
-      meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.restore'), () => restoreMemory(entry)));
-    } else {
-      meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.veto'), () => vetoMemory(entry)));
-    }
-    const remove = button('steward-memory-btn', t('settings.steward.memory.delete'), async () => {
-      if (!remove.dataset.confirm) {
-        remove.dataset.confirm = 'yes';
-        remove.textContent = t('settings.steward.memory.deleteSure');
-        return;
-      }
-      if (await call('/api/steward/memory/clear', { method: 'POST', body: JSON.stringify({ confirm: 'delete', id: entry.id, version: entry.updatedAt }) })) {
-        const row = remove.closest('.steward-memory-item'), group = row?.parentNode;
-        if (!group?.isConnected) return;
-        const kind = group.dataset.kind, groups = lastMemoryPayload.groups;
-        groups[kind] = groups[kind].filter(note => note.id !== entry.id);
-        row.remove();
-        if (!groups[kind].length) group.remove();
-        if (!Object.values(groups).some(rows => rows.length)) renderMemory(lastMemoryPayload);
-      }
-    });
-    remove.addEventListener('blur', () => {
-      delete remove.dataset.confirm;
-      remove.textContent = t('settings.steward.memory.delete');
-    });
-    meta.appendChild(remove);
-    item.appendChild(meta);
-    return item;
+  const memoryItem = entry => memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMemory, deleteMemory });
+  async function deleteMemory(entry, row) {
+    const body = JSON.stringify({ confirm: 'delete', id: entry.id, version: entry.updatedAt });
+    if (!await call('/api/steward/memory/clear', { method: 'POST', body })) return;
+    settingsEventStream?.publishLocal?.('steward.memory.changed', {});
+    const group = row?.parentNode;
+    if (!group?.isConnected) return;
+    const rows = lastMemoryPayload.groups[group.dataset.kind];
+    rows.splice(rows.indexOf(entry), 1);
+    row.remove();
+    if (!rows.length) group.remove();
+    if (!Object.values(lastMemoryPayload.groups).some(list => list.length)) renderMemory(lastMemoryPayload);
   }
 
   function renderMemory(payload) {
@@ -631,36 +646,42 @@ export function createStewardSettingsDomain({
     return payload;
   }
 
-  async function editMemory(entry, text, box) {
+  async function editMemory(entry, text, box, version = entry.updatedAt) {
+    const item = box.parentNode;
     let conflict = false;
-    box.parentNode.querySelector('.field-error')?.remove();
+    box.dataset.saving = 'yes';
+    delete box.dataset.conflict;
+    item.querySelector('.field-error')?.remove();
     const response = await call('/api/steward/memory/edit', {
-      method: 'POST',
-      body: JSON.stringify({ id: entry.id, text, version: String(entry.updatedAt || '') }),
+      method: 'POST', body: JSON.stringify({ id: entry.id, text, version }),
     }, (message, error) => {
       conflict = apiErrorInfo(error).code === 'version_conflict';
       box.setAttribute('aria-invalid', 'true');
-      box.parentNode.lastElementChild.appendChild(el('span', 'field-error', message));
+      item.lastElementChild.appendChild(el('span', 'field-error', message));
     });
+    delete box.dataset.saving;
+    if (!item.isConnected) return;
     if (!response) {
-      if (!conflict) return null;
+      if (!conflict) return;
+      box.dataset.conflict = 'yes';
       const payload = await call('/api/steward/memory');
       const current = Object.values(payload?.groups || {}).flat().find(row => row.id === entry.id);
-      if (current) {
-        Object.assign(entry, current);
-        box.dataset.version = String(entry.updatedAt || '');
+      if (current && item.isConnected) {
+        const warning = item.querySelector('.field-error');
+        warning.textContent = t('settings.steward.memory.changed', { text: current.text });
+        warning.appendChild(button('steward-memory-btn', t('settings.steward.memory.replace'), () =>
+          editMemory(entry, box.value.trim(), box, current.updatedAt)));
       }
-      return null;
+      return;
     }
     box.removeAttribute('aria-invalid');
     note(t('settings.steward.memory.editDone'));
-    // 只换这一条：整块重画会把他接着点进去的那一条连光标带刚打的字一起拆掉。
     Object.assign(entry, response.entry);
     box.dataset.version = String(entry.updatedAt || '');
-    if (doc().activeElement !== box) box.value = String(entry.text || '');
-    const meta = box.parentNode.lastElementChild;
+    if (box.value.trim() !== text && doc().activeElement !== box && box.value.trim()) return editMemory(entry, box.value.trim(), box);
+    if (doc().activeElement !== box) box.value = entry.text;
+    const meta = item.lastElementChild;
     if (!meta.contains(doc().activeElement)) meta.replaceWith(memoryItem(entry).lastElementChild);
-    return response;
   }
   async function vetoMemory(entry) {
     if (!await call('/api/steward/memory/veto', { method: 'POST', body: JSON.stringify({ id: entry.id }) })) return null;

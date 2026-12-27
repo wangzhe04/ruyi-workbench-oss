@@ -86,6 +86,31 @@ const STEWARD_ACT_NAMES = Object.freeze({
 });
 const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: 'stewardShell.acts.switch.scheduler', stewardEnabledV1: 'stewardShell.acts.switch.steward', semanticRetrievalV1: 'stewardShell.acts.switch.semantic', bridgeExternalToolsToProvider: 'stewardShell.acts.switch.connectors' });
 const HAN = /\p{Script=Han}/u, speaksPage = (text, t) => !HAN.test(text) || HAN.test(t('stewardShell.chat.errNoReason'));
+// 改线程权限的那几枚：服务端给的是中文，这里按真正要执行的参数写成界面的语言。认不出就用服务端那句。
+function permissionActText(act, state, t) {
+  const args = act && act.tool === 'steward_thread_permission' && act.args ? act.args : null, caps = (args && args.capabilities) || {};
+  if (!args) return null;
+  const id = args.sessionId || act.sessionId;
+  const target = id && (state?.currentSession?.id === id ? state.currentSession : state?.sessions?.find(row => row.id === id));
+  const route = target?.engineRoute && resolveEngineRoute(target, state.config);
+  const mode = args.permissionMode ? permissionLabelKey(args.permissionMode === 'bypassPermissions' ? 'bypass' : args.permissionMode, route) : '';
+  if (args.permissionMode && !mode) return null;
+  const words = { mode: mode ? t(mode) : '', title: String(act.about || '') }, rows = [];   // 每行 [按钮上的说法, 确认面板里的说法]
+  if (caps.watch === true) rows.push([t('stewardShell.acts.permission.watch'), t('stewardShell.acts.permission.watchLine')]);
+  if (caps.watch === false) rows.push([t('stewardShell.acts.permission.unwatch'), t('stewardShell.acts.permission.unwatchLine')]);
+  if (caps.desktop === true) rows.push([t('stewardShell.acts.permission.desktop'), t('stewardShell.acts.permission.desktopLine')]);
+  if (mode) rows.push([t('stewardShell.acts.permission.mode', words), t('stewardShell.acts.permission.modeLine', words)]);
+  if (!rows.length) return null;
+  const items = rows.map(row => row[1]);
+  if (words.title) items.unshift(t('stewardShell.acts.permission.task', words));
+  if (args.permissionMode === 'auto') {
+    if (!route || route.engine === 'openai') items.push(t('stewardShell.permission.auto.hint'));
+    if (!route || judgesItself('auto', route)) items.push(t('look.rights.auto.self.what'));
+  }
+  if (['bypass', 'bypassPermissions'].includes(args.permissionMode)) items.push(t('stewardShell.permission.bypassConfirm2'));
+  return { label: rows[0][0], items };
+}
+
 // 改设置的按钮与确认清单：值是服务端遮过密钥的那一份（confirmRows，13o）。
 function settingActText(act, t) {
   const rows = act && act.tool === 'steward_config_set' && Array.isArray(act.confirmRows) ? act.confirmRows : [];
@@ -1269,23 +1294,7 @@ export function createStewardConversation({
     for (const old of Object.keys(all).sort().slice(0, -PRESSED_REPLIES_MAX)) delete all[old];
     try { globalThis.localStorage.setItem(PRESSED_ACTS_KEY, JSON.stringify(all)); } catch { pressedLost = true; }
   }
-  // 改线程权限的那几枚：服务端给的是中文，这里按真正要执行的参数写成界面的语言。认不出就用服务端那句。
-  function permissionActText(act) {
-    const args = act && act.tool === 'steward_thread_permission' && act.args ? act.args : null, caps = (args && args.capabilities) || {};
-    if (!args) return null;
-    const target = state?.sessions?.find(row => row.id === (args.sessionId || act.sessionId));
-    const route = target && resolveEngineRoute(target, state.config);
-    const mode = args.permissionMode ? permissionLabelKey(args.permissionMode === 'bypassPermissions' ? 'bypass' : args.permissionMode, route) : '';
-    if (args.permissionMode && !mode) return null;
-    const words = { mode: mode ? t(mode) : '', title: String(act.about || '') }, rows = [];   // 每行 [按钮上的说法, 确认面板里的说法]
-    if (caps.watch === true) rows.push([t('stewardShell.acts.permission.watch'), t('stewardShell.acts.permission.watchLine')]);
-    if (caps.watch === false) rows.push([t('stewardShell.acts.permission.unwatch'), t('stewardShell.acts.permission.unwatchLine')]);
-    if (caps.desktop === true) rows.push([t('stewardShell.acts.permission.desktop'), t('stewardShell.acts.permission.desktopLine')]);
-    if (mode) rows.push([t('stewardShell.acts.permission.mode', words), t('stewardShell.acts.permission.modeLine', words)]);
-    if (!rows.length) return null;
-    return { label: rows[0][0], items: [...(words.title ? [t('stewardShell.acts.permission.task', words)] : []), ...rows.map(row => row[1]), ...(judgesItself(args.permissionMode, route) ? [t('look.rights.auto.self.what')] : [])] };
-  }
-  const actLabel = act => { const own = permissionActText(act); return own ? own.label : serverActText(act, t); };
+  const actLabel = act => { const own = permissionActText(act, state, t); return own ? own.label : serverActText(act, t); };
   function renderActs(row, acts, onSettled, shown = () => true) {
     const said = Array.isArray(acts) ? acts : [], list = said.filter(shown).slice(0, STEWARD_ACTS_MAX);
     if (!row || !list.length) return null;
@@ -1382,7 +1391,7 @@ export function createStewardConversation({
     // 先置灰再问：面板开着的时候这一枚不该还能再按出第二张面板；取消后恢复可点（用户可以再想想）。
     if (btn) btn.disabled = true;
     // act.confirm === 'decide' 的（放行一步、替用户答一道题）一律先问，服务端没给明细也问。
-    const fields = decideFields(act), items = (act.confirmItems?.length && (permissionActText(act) || settingActText(act, t))?.items) || act.confirmItems;
+    const fields = decideFields(act), items = (act.confirmItems?.length && (permissionActText(act, state, t) || settingActText(act, t))?.items) || act.confirmItems;
     if (act.confirm === 'decide' || (Array.isArray(items) && items.length)) {
       const agreed = await confirmDanger({ name: act.confirm !== 'decide' ? 'stewardActConfirm' : act.args?.action === 'answer' || act.tool === 'steward_thread_continue' ? 'stewardAnswerConfirm' : 'stewardDecideConfirm', fields, listItems: items });
       if (!agreed) { if (btn) btn.disabled = false; return; }
@@ -2329,7 +2338,7 @@ export function createStewardConversation({
     const backend = String((row && row.label) || '').trim();
     if (backend && speaksPage(backend, t)) return backend;
     const key = STEWARD_TOOL_LABEL_KEYS[String((row && row.tool) || '')];
-    return backend && (permissionActText(row)?.label || serverReceiptText(row, t)) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
+    return backend && (permissionActText(row, state, t)?.label || serverReceiptText(row, t)) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
   }
 
   // ── §8.12 递话：Enter 直接递给线程，不经管家回合 ─────────────────────────────
@@ -2589,7 +2598,7 @@ export function createStewardConversation({
   // One guarded request owns stop, settlement and rewind, so a new execution cannot enter between them.
   async function undoHandOff({ sessionId, undoRef, actsRow, attempt }) {
     const sid = String(sessionId || '');
-    let filesReverted = 0;
+    let outcome;
     const target = handOffRewindTarget(undoRef);
     if (!target) return false;   // 没有锚点:连 stop 都不发(不能停掉用户自己那一回合)
     if (!Object.prototype.hasOwnProperty.call(undoRef, 'execution')) {
@@ -2607,14 +2616,16 @@ export function createStewardConversation({
           || t('stewardShell.chat.errGeneric', { error: stewardReason(rewound && rewound.error, t) }));
         return false;
       }
-      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted);
+      outcome = rewound.filesFailed?.length || rewound.filesNotRestored?.length ? 'stewardShell.chat.undoIncomplete'
+        : rewound.filesReverted?.length ? 'stewardShell.chat.undone' : 'stewardShell.chat.undoneFilesKept';
+      toastKeptCopies(rewound.filesReverted);
     } catch (error) {
       showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardReason(error, t) }));
       return false;
     }
     // 引擎没有检查点时 rewind 只回消息不回文件——如实标注，不假装全撤了（§8.1 原则 2「诚实优先」）。
     // F5b 第三态：整行按钮退成一句安静的「✓ 已撤回」（设计稿「图标集」画板第二行末格）。
-    settleRow(actsRow, filesReverted > 0 ? t('stewardShell.chat.undone') : t('stewardShell.chat.undoneFilesKept'), 'done');
+    settleRow(actsRow, t(outcome), 'done');
     // 递给别人的就是这句：连同附件回到框里，不用重打。框里正写着别的，它就等那份发走再来，也不问递给谁 —— 那张列表改的是框里那份的去处。
     if (!giveBack({ text: attempt.text, attachments: attempt.attachments.map(file => ({ ...file })) })) { composerNote(t('stewardShell.chat.handOffDraftBusy')); return true; }
     appendSteward(t('stewardShell.chat.whoInstead'), '');

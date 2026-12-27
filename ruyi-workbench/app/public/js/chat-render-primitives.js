@@ -404,6 +404,30 @@ export function rewoundAttachments(messages, msg, turnSeq) {
   return given.flatMap(sentAttachments);
 }
 
+// Count distinct turns and revertible files at/after the cut point, for the confirm modal.
+// changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
+function rewindImpact(msgs, msg, target) {
+  const matches = m => m?.role === 'user' && Number(m.turnSeq) === target;
+  const first = msgs.find(m => matches(m) && !m.meta?.imported) || msgs.find(matches) || msg;
+  const idx = msgs.indexOf(first);
+  const turns = new Set(), group = [], filePaths = new Set(), changed = new Map();
+  if (idx >= 0) {
+    for (let i = idx; i < msgs.length; i++) {
+      const m = msgs[i];
+      if (!m) continue;
+      if (m.role === 'user') {
+        turns.add(m.turnSeq == null ? m : Number(m.turnSeq));
+        if (m === first || matches(m)) group.push(m);
+      }
+      if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
+        for (const f of m.turnSummary.filesChanged) { if (f?.revertible && !f.reverted && !f.unclear && f.path) filePaths.add(pathKey(f.path)); }
+        changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => pathKey(f.path)));
+      }
+    }
+  }
+  return { turns: turns.size, group, fileCount: filePaths.size, changed };
+}
+
 export function createChatRenderPrimitives(deps = {}) {
   const {
     $,
@@ -1692,32 +1716,6 @@ export function createChatRenderPrimitives(deps = {}) {
     let n = 0; for (const m of msgs) { if (m && m.role === 'user') { n++; if (m === msg) return n; } }
     return null;
   }
-  // Count distinct turns and revertible files at/after the cut point, for the confirm modal.
-  // changed: turnSeq → what that round changed and nobody took back yet (the checkpoints of older rounds may be gone).
-  function rewindImpact(msg) {
-    const session = state.currentSession;
-    const msgs = (session && session.messages) || [];
-    const target = turnSeqForUserMessage(msg);
-    const matches = m => m?.role === 'user' && Number(m.turnSeq) === target;
-    const first = msgs.find(m => matches(m) && !m.meta?.imported) || msgs.find(matches) || msg;
-    const idx = msgs.indexOf(first);
-    const turns = new Set(), group = [], filePaths = new Set(), changed = new Map();
-    if (idx >= 0) {
-      for (let i = idx; i < msgs.length; i++) {
-        const m = msgs[i];
-        if (!m) continue;
-        if (m.role === 'user') {
-          turns.add(m.turnSeq == null ? m : Number(m.turnSeq));
-          if (m === first || matches(m)) group.push(m);
-        }
-        if (m.role === 'assistant' && m.turnSummary && Array.isArray(m.turnSummary.filesChanged)) {
-          for (const f of m.turnSummary.filesChanged) { if (f?.revertible && !f.reverted && !f.unclear && f.path) filePaths.add(pathKey(f.path)); }
-          changed.set(Number(m.turnSummary.turnSeq), m.turnSummary.filesChanged.filter(f => f?.path && !f.reverted).map(f => pathKey(f.path)));
-        }
-      }
-    }
-    return { turns: turns.size, group, fileCount: filePaths.size, changed };
-  }
   // Post-rewind refresh. The truncation is already durable when this runs, so every step is
   // best-effort: a failed reload must still leave the truthful "rewound" toast on screen. The 2026-10
   // report ("rewind shows a failure but the messages are gone") came from one shared try/catch that
@@ -1750,7 +1748,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const sid = state.currentSession?.id;
     const targetTurnSeq = turnSeqForUserMessage(msg);
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
-    const { turns, group, fileCount, changed } = rewindImpact(msg), files = rewoundAttachments(group, msg, targetTurnSeq);
+    const { turns, group, fileCount, changed } = rewindImpact(state.currentSession.messages, msg, targetTurnSeq), files = rewoundAttachments(group, group[0] || msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
     const preview = el('div', 'rewind-preview'); preview.textContent = group.map(row => (row.content || '').slice(0, 300)).join('\n\n');
@@ -1793,7 +1791,7 @@ export function createChatRenderPrimitives(deps = {}) {
       await refreshAfterRewind(sid);
       const reverted = restoredFileCount(r.filesReverted, [...(r.filesFailed || []), ...(r.filesNotRestored || [])]);
       const failed = restoredFileCount(r.filesFailed);
-      const lost = restoredFileCount(r.filesNotRestored);
+      const lost = restoredFileCount(r.filesNotRestored, r.filesFailed);
       let m = tCount('chat.rewindToast', r.removedTurns || 0, { removed: r.removedTurns || 0 });
       if (reverted) m += tCount('chat.rewindToastFiles', reverted, { reverted });
       if (failed) m += t('chat.rewindToastFailed', { failed });

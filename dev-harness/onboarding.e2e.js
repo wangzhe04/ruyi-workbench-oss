@@ -61,6 +61,11 @@ const configNow = async () => (await request('GET', '/api/status')).json.config;
 // 而这条正是首跑最高频故障 : 用一个本地桩把它钉住,不改共享夹具。
 function unauthorizedStub(port) {
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/missing/')) {
+      if (req.method === 'POST') server.completions = (server.completions || 0) + 1;
+      res.writeHead(404);
+      return res.end();
+    }
     res.writeHead(401, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: { message: 'invalid api key', type: 'invalid_request_error' } }));
   });
@@ -147,6 +152,10 @@ function unauthorizedStub(port) {
       single: true, provider: { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'sk-test-key-value', model: 'fake-model' },
     });
     ok(single.json?.probe === 'completion' && single.json.model === 'fake-model', '⑥ 单次测试只问选中的模型');
+    const missing = await request('POST', '/api/provider/test', {
+      single: true, provider: { id: 'missing', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + DENY_PORT + '/missing/v1', model: 'x' },
+    });
+    ok(missing.json?.ok === false && denyServer.completions === 1, '⑥ 单次测试遇到 404 不再尝试其他协议');
     const denied = await request('POST', '/api/provider/test', {
       provider: { id: 'deny', label: 'Deny', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + DENY_PORT, apiKey: 'sk-wrong-key-value', model: 'x' },
     });
