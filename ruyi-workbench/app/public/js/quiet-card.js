@@ -33,6 +33,8 @@ import { apiErrorInfo, NETWORK_ERROR_CODE } from './net.js';   // 走查 S-10：
 
 export const QUIET_CARD_MERGE_WINDOW_MS = 5 * 60 * 1000; // §4.3：5 分钟同线程同类合并成一张
 export const QUIET_CARD_HOST_ID = 'quietCardHost';
+// In the new look (3.5) the cards have no corner of their own: js/look-knock.js hears of them and gives them its line. act(key, 'go' | 'later' | 'close').
+export const cardNews = { hear: () => {} };
 // done 永不出卡（§4.3 明说）；服务端的在场门②本来就不会给 done 打 quiet:true，这里再挡一次
 // 双保险——反向验证（拔掉这道过滤）在 quiet-card.browser.e2e.js 里钉。
 // 123-M2（37 号文 §3.5）：第五类 reminder —— 定时任务到点／错过跳过／连败熔断。它与前四类的
@@ -124,6 +126,24 @@ export function quietCardSnoozeSchedule(atMs) {
   };
 }
 
+function reminderBody(entry, minutes, title, now, t) {
+  return JSON.stringify({
+    title: t('quietCard.snooze.title', { title }),
+    schedule: quietCardSnoozeSchedule(now + minutes * 60000),
+    payload: {
+      kind: 'reminder',
+      text: t('quietCard.snooze.text', { minutes, ask: quietCardHeadline(entry.kind, entry.frame?.ask) || title }),
+      sourceRef: { inboxSeq: Number(entry.frame?.inboxSeq) || 0, sessionId: entry.sessionId, kind: entry.kind },
+    },
+  });
+}
+
+// The line shows the full message.
+function newsOf(cards, { later, go, remove, name }) {
+  const act = (key, what) => { const entry = cards.get(key); if (!entry) return; if (what === 'later') { later(entry); return; } if (what === 'go' && entry.sessionId) go(entry); remove(key); };
+  return () => cardNews.hear([...cards.values()].map(({ key, sessionId, kind, updatedAt, frame }) => ({ key, sessionId, kind, since: updatedAt, says: String(frame?.ask || '').trim(), name: name(sessionId) })), act);
+}
+
 export function createQuietCard({
   t = key => key,
   state = null,
@@ -168,12 +188,13 @@ export function createQuietCard({
     return notificationApi && typeof notificationApi.permission === 'string' ? notificationApi.permission : 'unsupported';
   }
 
+  const tell = newsOf(cards, { later: entry => { void snooze(entry); }, go: entry => { void openSession(entry.sessionId); }, remove: key => { removeCard(key); }, name: id => String(missionRowOf(id)?.title || '') || t('quietCard.fallbackTitle') });
   function removeCard(key) {
     const entry = cards.get(key);
     if (!entry) return false;
     try { entry.node.remove(); } catch { /* 已经不在树上 */ }
     cards.delete(key);
-    notified.delete(key);
+    notified.delete(key); tell();
     return true;
   }
 
@@ -208,7 +229,7 @@ export function createQuietCard({
   function onThreadRemoved(frame) {
     onThreadGone(frame);
     const sid = String((frame && frame.sessionId) || '');
-    for (const entry of cards.values()) if (sid && entry.sessionId === sid) { entry.sessionId = ''; renderInto(entry); }
+    for (const entry of cards.values()) if (sid && entry.sessionId === sid) { entry.sessionId = ''; renderInto(entry); tell(); }
   }
 
   function dismissStale() {
@@ -283,31 +304,22 @@ export function createQuietCard({
   // 建一条 now + N 分钟 的 once reminder，sourceRef 指回它是从哪一行收件箱来的。
   // 正文整句在【这里】拼（i18n 在客户端做，服务端只把 payload.text 原样当那句事实印出来）。
   async function snooze(entry) {
+    if (entry.snoozing) return false;
+    entry.snoozing = true;
     const minutes = Math.max(1, Math.min(1440, Math.round(Number(snoozeMinutesOf()) || QUIET_CARD_SNOOZE_MINUTES_DEFAULT)));
     const frame = entry.frame || {};
     const row = missionRowOf(entry.sessionId) || {};
     const title = String(row.missionTitle || row.title || '').trim() || t('quietCard.fallbackTitle');
-    const ask = quietCardHeadline(entry.kind, frame.ask) || title;
     let response = null;
     try {
-      response = await api(QUIET_CARD_SNOOZE_PATH, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: t('quietCard.snooze.title', { title }),
-          schedule: quietCardSnoozeSchedule(now() + minutes * 60000),
-          payload: {
-            kind: 'reminder',
-            text: t('quietCard.snooze.text', { minutes, ask }),
-            sourceRef: { inboxSeq: Number(frame.inboxSeq) || 0, sessionId: entry.sessionId, kind: entry.kind },
-          },
-        }),
-      });
+      response = await api(QUIET_CARD_SNOOZE_PATH, { method: 'POST', body: reminderBody(entry, minutes, title, now(), t) });
     } catch { response = null; }
+    finally { entry.snoozing = false; }
     if (!response || response.ok !== true) {
       notifyFailure(t('quietCard.snooze.failed'));
       return false;
     }
-    removeCard(entry.key);
+    if (cards.get(entry.key)?.frame === frame) removeCard(entry.key);
     return true;
   }
 
@@ -381,8 +393,7 @@ export function createQuietCard({
       existing.count += 1;
       existing.updatedAt = nowMs;
       existing.frame = frame;
-      renderInto(existing);
-      toFront(existing.node);
+      renderInto(existing); toFront(existing.node); tell();
       return existing;
     }
     if (existing) removeCard(key);
@@ -390,7 +401,7 @@ export function createQuietCard({
     buildCard(entry);
     renderInto(entry);
     cards.set(key, entry);
-    toFront(entry.node);
+    toFront(entry.node); tell();
     maybeNotify(entry);
     return entry;
   }

@@ -357,9 +357,8 @@ async function runClaudeTurn({
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
     { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
   ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
-  // 本条消息的记忆检索结果:回执,稍后(记忆段)再把相关记忆索引接在它后面 —— 都随每条消息变化,所以走每回合信封(turnMemoryEnvelope),
-  // 不进按 hash 去重的稳定索引(#10)。这个名字沿用。
-  let memoryTurnCheck = buildMemoryCheckPrompt(memoryPreflight.status, config);
+  // 回执和相关索引一起进每回合信封。索引不可用时只发回执。
+  let memoryTurnCheck;
   // cmd8191 防线: 先把与 append/agents 无关的尾部参数(tailArgs)全部定下来,才能精确核算整行剩余预算。
   // (就是原来跟在 append 块后面的 --resume / --add-dir / extraClaudeArgs,内容不变,仅提前收集、最后统一 push。)
   const tailArgs = [];
@@ -517,8 +516,7 @@ async function runClaudeTurn({
       // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
       const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
       if (memSec) indexSecs.push(memSec);
-      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related' });
-      if (relatedSec) memoryTurnCheck = memoryTurnCheck ? memoryTurnCheck + '\n' + relatedSec : relatedSec;
+      memoryTurnCheck = buildMemoryTurnSection(memEntries, 'claude', config, memoryConflicts, memoryPreflight.status);
     } catch { /* 记忆注入绝不可阻断回合 */ }
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
     // 让 Claude 引擎在长任务里同样知道整体目标与进度。fits-or-drop(同记忆契约,免破坏闭合围栏);% ! 全角中和;
@@ -576,6 +574,7 @@ async function runClaudeTurn({
       session.injectedIndexHash = indexPayloadHash;
     }
   }
+  memoryTurnCheck ??= buildMemoryCheckPrompt(memoryPreflight.status, config, true);
   const currentUserEnvelope = `<current_user_message>\n${basePrompt}\n</current_user_message>`;
   // 回执 + 相关记忆索引(memoryTurnCheck)都是「本条消息」的检索结果,放在 current_user_message 前面、与它同一个信封;斜杠命令回合不拼(命令必须占首 token)。
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
@@ -709,7 +708,7 @@ async function runClaudeTurn({
     if (reg.exited || reg.pausePending) return; // 第27f波:存档暂停期间豁免看门狗——否则 idle 会在 TTL 内先杀子进程,决定窗口被截断
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
-    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+    if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
@@ -2124,16 +2123,10 @@ const voiceLexiconStore = WorkDataStore.createJson({
   onCorrupt(error) {
     try { logEvent({ kind: 'voice_lexicon_corrupt', error: String(error && error.message || error).slice(0, 200) }); } catch { /* 诊断永不阻断 */ }
   },
-  // M3-2d: 工作数据加密（开关关时与旧 DurableJsonStore 逐字节一致）。键集经 01p 的延迟绑定钩子拿，
-  // 免得本模块静态依赖 02、把 01o 拖进依赖环。
-  purpose: 'user-config', scopeId: 'global', recordId: 'voice-lexicon',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
-  quarantine: true,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  quarantine: true });
 const voiceLexiconChains = new Map();
-// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与加密记录读不出来（缺钥/认证失败/开关不可知）。
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与密文。
 // 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
 const voiceLexiconFailureIsWorkData = error => {
   const code = String((error && error.code) || '');

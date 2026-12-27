@@ -1282,7 +1282,7 @@ export function createStewardDrawer({
     // 以为要打完字才算数（真机上那两枚「允许／拒绝」就是这么被当成背景的）。
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
-    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
+    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete), isNextLook()].join('|');
     if (signature !== askSignature && (kind === 'permission' || askSignature)) press.changed();
     askSignature = signature;
     // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
@@ -1291,7 +1291,7 @@ export function createStewardDrawer({
     askPainted = key; clear(options);
     for (const reply of replies) {
       // 屏上没写全就不给「允许」：换成「看详情」，打开工作台那一个弹窗。
-      if (reply.kind === 'permission' && reply.behavior === 'allow' && !(view && view.complete)) {
+      if (reply.kind === 'permission' && reply.behavior === 'allow' && (isNextLook() || !view?.complete)) {
         const details = Object.assign(el('button', 'steward-drawer-reply', t('promptQueue.row.details')), { type: 'button' });
         details.dataset.replyKind = 'details';
         const raw = request && { type: 'permission', sessionId, title: request.title, requestedAt: Date.parse(request.requestedAt) || 0, deadlineAt: Number(request.deadlineAt) || 0, payload: { ...request, requestId: reply.interventionId } };
@@ -1359,13 +1359,14 @@ export function createStewardDrawer({
   // 读屏也先念出问的是什么。3.2 起不再直接落在「允许」上：焦点由重画交付，时刻不是用户挑的（开机约 6 秒后那一拍就会），
   // 一下冲着别处去的回车就批了。
   // 不加任何计时器（本件契约是抽屉零 setTimeout）：renderAll 已经把卡片画完了才轮到这里。
+  // seat: the new look (3.5) draws what it asks in a piece of its own (ask-seats.js).
   function focusAsk() {
-    const section = byId('stewardDrawerAsk');
+    const seat = doc()?.querySelector?.('.look-asked[data-at="side"]'), section = seat || byId('stewardDrawerAsk');
     if (!section || section.hidden) return false;
     try { if (typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'nearest' }); }
     catch { /* 老浏览器不支持 options 形参，滚不动不影响下面的聚焦 */ }
-    const input = byId('stewardDrawerAskInput');
-    const answer = byId('stewardDrawerAskAnswer');
+    const input = seat ? seat.querySelector('[data-focus="own"]') : byId('stewardDrawerAskInput');
+    const answer = seat ? null : byId('stewardDrawerAskAnswer');
     const target = (input && !(answer && answer.hidden)) ? input : section;
     if (target === section) section.tabIndex = -1;
     if (typeof target.focus !== 'function') return false;

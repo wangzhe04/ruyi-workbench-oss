@@ -41,10 +41,7 @@ function migrationSerial(fn) {
 function migrationLogStore(id) {
   if (!/^[0-9TZ-]+$/.test(String(id || ''))) throw Object.assign(new Error('work_data_store.binding'), { code: 'work_data_store.binding', apiCode: 'work_data_store.binding', statusCode: 503 });
   return WorkDataStore.createText({
-    file: () => path.join(migrationDir(), id + '.json'), purpose: 'migration', schema: MIGRATION_LOG_SCHEMA,
-    scopeId: 'global', recordId: 'migration-log:' + id, chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    enabled: () => false,
-    writeJson: atomicWriteJson,
+    file: () => path.join(migrationDir(), id + '.json'), passReadError: true, writeJson: atomicWriteJson,
   });
 }
 async function writeMigrationLog(log) { await migrationLogStore(log.id).write(JSON.stringify(log, null, 2)); }

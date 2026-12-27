@@ -34,7 +34,7 @@
 //                            firedAt, mode, sourceRef? }。写一行收件箱 reminder(「一句事实,不需要回答」)。
 //   · onSchedulerNotice(row) —— 需要让用户知道、但不是 reminder 的三件事:
 //                            row.kind ∈ 'skipped'(错过且不补) | 'tripped'(连败熔断) | 'needs_you'
-//                            | 'unknown'(崩溃后结果未知) | 'day_full' / 'day_full_all'(今天跑满了,每天一条,带 limit);另带 taskId/title/occurrenceKey/mode/at。
+//                            | 'unknown'(崩溃后结果未知) | 'day_full' / 'day_full_all'(今天跑满了,每天一条,带 limit) | 'asked'(用户让现在跑、管家先答了「已经开始」的那一次,带 outcome;13t 自己发);另带 taskId/title/occurrenceKey/mode/at。
 //   · prepareThread(row)  —— 127 波 2-ter(45 号文 §2-quinquies):prompt 载荷【新开】线程时,13s 在
 //                            createSession 之后、saveSession 之前调一次。row = { session, task, config }。
 //                            填充方(13t)只改内存里的两份对象:① task.target.tier 非空 → 经管家那一条
@@ -50,6 +50,7 @@
 //                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
 //   · notRun(fromMs, toMs) —— 170-9:这段时间里哪几条任务没有照常跑、各几次,和一天之内还要触发几条(13h1 拼「你不在的时候」)。
 //   · comesAgainSoon(taskId) —— 170-8:这条任务一小时之内还会再来吗。管家据此认「定时巡检」(13p stewardIsRound)。
+//   · triesAgain(head)    —— 这条线程的上一回合是定时任务起的、没连上网,任务过几分钟自己会再来吗(13s 填充)。会:13i 先不报,13p 不替它发「继续」。
 //   · stewardLook(row)    —— 170-10:target.steward 的任务到点,由管家自己看一眼,不开线程。row = { task, live, occurrenceKey, mode, starting, undone, wanted, onEvent };
 //                            starting() 要在真正叫醒管家之前等它做完(13s 记 dispatched);那一次没成、又什么都没做,就等 undone()(13s 记回「还没开始」);等着的时候用户来要了,就等 wanted()(13s 记下有人在等,重启后接着看、看完答他)。填充方(13t)回 { outcome, error }。
 //                            13s 直接调它,不经 schedulerNotify:抛出来的照任务出错记。
@@ -74,6 +75,8 @@ const SCHEDULER_FIRE_MODES = Object.freeze(['ontime', 'late', 'manual']);
 const SCHEDULER_PHASES = Object.freeze(['registered', 'dispatched', 'running', 'reconciled']);
 // 收尾行的两个原因码(outcome 都是 skipped):登记了没来得及开始、如意就关掉了;等管家选线程时用户把它撤了(暂停 / 删除 / 关掉调度器)。
 const SCHEDULER_NOT_STARTED = 'not_started', SCHEDULER_WITHDRAWN = 'withdrawn';
+// 第三个(也是 skipped):没跑成、过几分钟再来的那一次,再来时线程里已经有人接着做了(管家、用户自己)。不跑第二遍,也不算没跑。
+const SCHEDULER_CARRIED_ON = 'carried_on';
 const SCHEDULER_OUTCOMES = Object.freeze(['succeeded', 'failed', 'needs_you', 'skipped', 'unknown']);
 // needs_you 的第二种原因(第一种是等你批准 permission_denied):回合没有正常收尾(09 result.incompleteReason),
 // 但此前已经成功执行过有副作用的操作(09 result.effectsApplied)。错误码 = 本前缀 + 原因,例如 may_have_executed:empty_reply;
@@ -283,27 +286,28 @@ function schedulerCronDayMatches(schedParsed, schedYear, schedMonth, schedDay) {
 const SCHEDULER_CRON_DAY_SCAN = 366 * 5;   // 五年扫不到 = 这条 cron 永远不会再触发(如 0 0 30 2 *)
 function schedulerCronNextFireAt(schedParsed, schedFromMs) {
   const cursor = new Date(schedFromMs);
-  cursor.setSeconds(0, 0);
-  cursor.setMinutes(cursor.getMinutes() + 1);   // 严格「之后」:同一分钟内不重复触发
-  let year = cursor.getFullYear();
-  let month = cursor.getMonth();
-  let day = cursor.getDate();
-  let floorHour = cursor.getHours();
-  let floorMinute = cursor.getMinutes();
+  // 前一天的 23:59 可能被顺延到今天，仍按原日期匹配星期和日号。
+  if (schedulerLocalMs(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1, 23, 59) > schedFromMs) cursor.setDate(cursor.getDate() - 1);
+  let year = cursor.getFullYear(), month = cursor.getMonth(), day = cursor.getDate(), earliest = Infinity;
   for (let scanned = 0; scanned < SCHEDULER_CRON_DAY_SCAN; scanned++) {
     if (schedulerCronDayMatches(schedParsed, year, month, day)) {
+      // 拨快时跳过的时刻会顺延，钟面顺序可能颠倒。只在这天比较全天候选的实际时间。
+      const gap = new Date(year, month, day, 0, 0, -1).getTimezoneOffset() > new Date(year, month, day + 1, 0, 0, -1).getTimezoneOffset();
+      const floorHour = gap || scanned ? 0 : cursor.getHours(), floorMinute = gap || scanned ? 0 : cursor.getMinutes();
       for (const hour of schedParsed.hour) {
         if (hour < floorHour) continue;
         for (const minute of schedParsed.minute) {
           if (hour === floorHour && minute < floorMinute) continue;
           const candidate = schedulerLocalMs(year, month, day, hour, minute);
-          if (candidate > schedFromMs) return candidate;
+          if (candidate <= schedFromMs) continue;
+          earliest = Math.min(earliest, candidate);
+          if (!gap) return earliest;
         }
       }
     }
     const nextDay = new Date(year, month, day + 1, 0, 0, 0, 0);
+    if (earliest <= nextDay.getTime()) return earliest;
     year = nextDay.getFullYear(); month = nextDay.getMonth(); day = nextDay.getDate();
-    floorHour = 0; floorMinute = 0;
   }
   return null;
 }
@@ -330,23 +334,12 @@ function nextFireAt(schedPlanRaw, schedFromMs) {
     const ms = schedulerLocalMs(date.year, date.month, date.day, time.hour, time.minute);
     return ms > from ? ms : null;      // 过期的 once 不再触发(37 号文 §3.1)
   }
-  if (kind === 'daily') {
-    // 走三天而不是两天:秋季重复的那一小时里,「今天那一刻」可能仍 <= from,得让位给明天。
-    for (let offset = 0; offset <= 2; offset++) {
+  if (kind === 'daily' || kind === 'weekly') {
+    const weekly = kind === 'weekly', days = weekly && Array.isArray(plan.days) ? plan.days.map(Number) : [];
+    // 昨天的最后一小时可能顺延到今天，周计划也按顺延前的星期匹配。
+    for (let offset = -1; offset <= (weekly ? 8 : 2); offset++) {
+      if (weekly && !days.includes((base.getDay() + offset + 7) % 7)) continue;
       const ms = schedulerLocalMs(base.getFullYear(), base.getMonth(), base.getDate() + offset, time.hour, time.minute);
-      if (ms > from) return ms;
-    }
-    return null;
-  }
-  if (kind === 'weekly') {
-    const days = Array.isArray(plan.days)
-      ? [...new Set(plan.days.map(Number).filter(value => Number.isInteger(value) && value >= 0 && value <= 6))]
-      : [];
-    if (!days.length) return null;
-    for (let offset = 0; offset <= 8; offset++) {
-      const probe = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset, 0, 0, 0, 0);
-      if (!days.includes(probe.getDay())) continue;
-      const ms = schedulerLocalMs(probe.getFullYear(), probe.getMonth(), probe.getDate(), time.hour, time.minute);
       if (ms > from) return ms;
     }
     return null;
@@ -410,7 +403,9 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
     if (parsed ? !parsed.ok : !clock) return null;
     const once = schedPlan.kind === 'once' ? schedulerParseYmd(schedPlan.date) : null;
     if (schedPlan.kind === 'once' && !once) return null;
-    for (let index = 0; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
+    // A gap can shift yesterday's last hour past midnight. Compare it with today's first runs.
+    let nextCandidate = null;
+    for (let index = once ? 0 : -1; index < (once ? 1 : SCHEDULER_CRON_DAY_SCAN); index++) {
       const date = once ? new Date(Date.UTC(once.year, once.month, once.day)) : new Date(Date.UTC(parts.year, parts.month - 1, parts.day + index));
       const year = date.getUTCFullYear(), month = date.getUTCMonth(), day = date.getUTCDate();
       const kind = schedPlan.kind;
@@ -419,18 +414,18 @@ function schedulerZonedNextFireAt(schedPlan, schedFrom) {
       if (kind === 'monthly' && day !== Math.min(schedPlan.dayOfMonth, schedulerDaysInMonth(year, month))) continue;
       if (parsed && !schedulerCronDayMatches(parsed, year, month, day)) continue;
       if (!['once', 'daily', 'weekly', 'monthly', 'cron'].includes(kind)) return null;
-      const offsets = new Set();
+      const offsets = new Set(), nextMidnight = date.getTime() + 86400000;
       for (const delta of [-36, -12, 0, 12, 36]) offsets.add(schedulerZoneOffset(date.getTime() + delta * 3600000, schedPlan.tz, formatter));
-      let nextCandidate = null;
+      if (nextMidnight - Math.min(...offsets) <= schedFrom) continue;
       for (const hour of (parsed ? parsed.hour : [clock.hour])) for (const minute of (parsed ? parsed.minute : [clock.minute])) {
         const candidate = schedulerZoneWallMs(date, hour, minute, schedPlan.tz, formatter, offsets);
         // Gap-forward conversion can reorder wall candidates (including a
         // non-hour gap). Select by epoch after converting the whole bounded day.
         if (candidate != null && candidate > schedFrom && (nextCandidate == null || candidate < nextCandidate)) nextCandidate = candidate;
       }
-      if (nextCandidate != null) return nextCandidate;
-      if (kind === 'once' && schedPlan.date <= date.toISOString().slice(0, 10)) return null;
+      if (nextCandidate != null && nextCandidate <= nextMidnight - Math.max(...offsets)) return nextCandidate;
     }
+    return nextCandidate;
   } catch { /* invalid zone or calendar */ }
   return null;
 }
@@ -459,7 +454,8 @@ function missedOccurrence(schedTaskRaw, schedNowMs) {
   const policy = (task.policy && typeof task.policy === 'object') ? task.policy : SCHEDULER_DEFAULT_POLICY;
   const graceRaw = Number(policy.graceMinutes);
   const graceMinutes = Number.isFinite(graceRaw) ? graceRaw : SCHEDULER_DEFAULT_POLICY.graceMinutes;
-  const withinGrace = (now - dueMs) <= graceMinutes * 60000;
+  const original = state.again?.at === state.nextFireAt ? state.again.dueMs : dueMs;
+  const withinGrace = now - original <= graceMinutes * 60000;
   return {
     dueMs,
     occurrenceKey: occurrenceKey(task.id, dueMs),
@@ -716,6 +712,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
       count: schedulerClampInt(rawState.runsToday && rawState.runsToday.count, 0, 100000, 0),
       ...(rawState.runsToday && rawState.runsToday.told === true ? { told: true } : {}),   // 今天已经说过「到上限了」
     },
+    ...(Number.isFinite(Date.parse(rawState.again?.at)) && Number.isFinite(rawState.again.dueMs) ? { again: { ...rawState.again } } : {}),   // 没跑成、过几分钟再来的那一次(13s schedulerTryAgain)
   };
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:
   // 它可能只是想改标题,把一条跑完的 once 连带删掉不是用户的意思。

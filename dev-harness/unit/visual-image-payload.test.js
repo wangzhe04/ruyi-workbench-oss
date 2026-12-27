@@ -85,11 +85,26 @@ test('[M] 图片附件 MIME:字节魔数优先,扩展名兜底', async () => {
   assert.equal(await mimeOf(write('shot.png', JPEG)), 'image/jpeg', '.png 却是 JPEG 字节 → image/jpeg(修前按扩展名发 image/png,Anthropic 400)');
   assert.equal(await mimeOf(write('photo.jpg', PNG)), 'image/png', '.jpg 却是 PNG 字节 → image/png');
   assert.equal(await mimeOf(write('real.png', PNG)), 'image/png', '名实相符不变');
-  assert.equal(await mimeOf(write('anim.gif', Buffer.alloc(64, 9))), 'image/gif', '认不出魔数:回落扩展名');
+  // 165 号文 62 点:服务商一定不收的字节不发(修前按扩展名发出去,回 400,而且它留在历史里,这条线程从此每句话都是 400)。
+  for (const [name, bytes] of [['anim.gif', Buffer.alloc(64, 9)], ['empty.png', Buffer.alloc(0)], ['iphone.jpg', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(64)])]]) {
+    const parts = await VisualPipeline.buildUserContentParts('hi', [write(name, bytes)]);
+    assert.deepEqual(parts.map(p => p.type), ['text'], name); assert.ok(parts[0].text.includes(name) && /PNG/.test(parts[0].text), parts[0].text);
+  }
   // sendPath(上传时压缩出的派生件)的 mime 跟实际发送的文件走
   const orig = write('big.png', PNG);
   const derived = write('big.sent.jpg', JPEG);
   assert.equal(await mimeOf({ ...orig, sendPath: derived.path }), 'image/jpeg', '派生件按它自己的字节');
+});
+
+test('[M2] 165 号文 62 点:BMP 转成 PNG 再发;历史里已经躺着的那一张也一样,线程重新能用', { skip: process.platform !== 'win32' }, async () => {
+  const bmp = Buffer.alloc(54 + 2 * 8); bmp.write('BM'); bmp.writeUInt32LE(bmp.length, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14); bmp.writeInt32LE(2, 18); bmp.writeInt32LE(2, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28); bmp.fill(200, 54);
+  const file = path.join(root, 'paint.bmp'); fs.writeFileSync(file, bmp);
+  const of = part => { const bytes = Buffer.from(part.image_url.url.split(',')[1], 'base64'); return [part.image_url.url.split(';')[0], VisualPipeline.imageSizeFromBuffer(bytes)]; };
+  const parts = await VisualPipeline.buildUserContentParts('hi', [{ name: 'paint.bmp', path: file }]); assert.deepEqual(of(parts[1]), ['data:image/png', { width: 2, height: 2 }]);
+  const inline = (mime, bytes) => ({ type: 'image_url', image_url: { url: `data:${mime};base64,${bytes.toString('base64')}` } });
+  const history = [{ role: 'user', content: [{ type: 'text', text: 'old' }, inline('image/bmp', bmp), inline('image/png', Buffer.alloc(0)), inline('image/jpeg', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(64)])), inline('image/png', PNG)] }];
+  await VisualPipeline.fitRetainedImages(history); const [, first, ...rest] = history[0].content;
+  assert.deepEqual(of(first), ['data:image/png', { width: 2, height: 2 }]); assert.deepEqual(rest.map(part => part.type), ['text', 'text', 'image_url']); assert.deepEqual(rest[2], inline('image/png', PNG));
 });
 
 test('visual history pressure removes only enough old inline bytes and preserves a new batch', () => {

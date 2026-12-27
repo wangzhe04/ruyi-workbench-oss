@@ -5,14 +5,15 @@
 //   [R3] 写在正文 <think> 里的思考,下一次请求照原样带回去。
 //   [R5] 被顶掉的那句由接替的回合补进对话,撤回时两句一起还给用户。
 //   [R4] 手动压缩在写摘要时,叫醒重试等一等;删掉的连接器重启后不再列在工具目录里。
-const { test, after } = require('node:test');
+const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs'), http = require('http'), os = require('os'), path = require('path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-protocol-review-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), root));
-const S = require('../lib/server-internals').loadServerInternals(['openAiStreamOnce', 'PROVIDER_WIRE_PROTOCOLS', 'providerDroppedNotices', 'conformingToolSchema', 'updateSessionMeta', 'saveSession', 'requestNativePermission',
+const S = require('../lib/server-internals').loadServerInternals(['readConfig', 'openAiStreamOnce', 'PROVIDER_WIRE_PROTOCOLS', 'providerDroppedNotices', 'conformingToolSchema', 'updateSessionMeta', 'saveSession', 'requestNativePermission',
   'nativeToolGate', 'liveSessionPermissionMode', 'turnSettlers', 'activeChildren', 'agentWakeRetries', 'providerCompactInFlight', 'retryAgentWake', 'createToolLoadingState', 'defaultConfig', 'clearPendingPermissions', 'rewindSession', 'loadSession'],
   { transform: source => { const limit = 'const SESSION_META_DEFER_TIMEOUT_MS = 180000;'; assert.ok(source.includes(limit)); return source.replace(limit, limit.replace('180000', '300')); } });
+before(() => S.readConfig());   // as at every start: the settings are read before the first chat is written
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const seen = []; let reply = () => null;
 const server = http.createServer((req, res) => {

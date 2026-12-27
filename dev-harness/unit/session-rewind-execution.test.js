@@ -35,9 +35,8 @@ function fixture(overrides = {}) {
     loadSession: async () => { calls.push(['load']); return structuredClone(session); },
     saveSession: async value => { calls.push(['save', value.messages.map(m => m.content)]); },
     readConfig: async () => ({ workDataEncryptionV1: false }),
-    WorkDataStore: { acquireSnapshot: () => { throw new Error('OFF rewind must not unlock'); } },
-    // This suite controls execution/admission interleavings. Persistence crypto
-    // and its no-mutation preflights are exercised by journal-work-data tests.
+    // This suite controls execution/admission interleavings. What has to be readable
+    // before anything is changed is exercised by checkpoint-files.test.js.
     journalRevertLogRead: async () => [], journalAssertWritable: async () => {},
     journalReadIndexForWrite: async () => [], journalPreflightMutation: async () => new Map(), dropSessionNotesFrom: async () => {},
     logEvent: () => {}, setTimeout, clearTimeout,
@@ -53,7 +52,7 @@ function fixture(overrides = {}) {
   // 150 P6:撤回后的摘要经 02 的 sessionAutoSummary(隐私安全截断)重算;沙箱里没有 PrivacyCore,走裸 slice。
   vm.runInContext(functionBlock(read('src/00-boot.js'), 'runKeyedChain') + '\n' + guarded + '\n'
     + constBlock(store, 'SESSION_AUTO_SUMMARY_CHARS') + '\n' + ['sessionTextPrefix', 'sessionAutoSummary'].map(name => functionBlock(store, name)).join('\n') + '\n'
-    + ['withJournalWriteLock', 'withJournalArtifactOperation', 'rewindSessionContents', 'rewindSessionArtifactContents'].map(name => functionBlock(store, name)).join('\n') + '\nthis.rewind = rewindSession;', ctx);
+    + ['withJournalWriteLock', 'rewindSessionContents', 'rewindSessionArtifactContents'].map(name => functionBlock(store, name)).join('\n') + '\nthis.rewind = rewindSession;', ctx);
   return { ctx, calls, session, rewind: ctx.rewind, blocked: () => ctx.SessionExecutionHooks.admissionBlocked('s') };
 }
 
@@ -119,7 +118,8 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
   });
   f.ctx.sessionSaveIsTombstoned = () => false;   // 02: this thread is not deleted
   f.ctx.SessionExecutionHooks.planAtStart = () => '';   // 10b: the plan as it stood, asked for before the admission
-  vm.runInContext(functionBlock(read('src/10-context-governance.js'), 'runSessionTurn') + '\nthis.startTurn = runSessionTurn;', f.ctx);
+  const source = read('src/10-context-governance.js');
+  vm.runInContext(functionBlock(source, 'checkTurnTarget') + '\n' + functionBlock(source, 'runSessionTurn') + '\nthis.startTurn = runSessionTurn;', f.ctx);
   await assert.rejects(f.ctx.startTurn({ sessionId: 's', source: 'steward' }), error => error.code === 'SESSION_EXECUTION_LOCKED');
   assert.equal(registered, 0, 'no new driver identity or grant binding occurs');
   assert.equal(f.ctx.turnSettlers.size, 0);

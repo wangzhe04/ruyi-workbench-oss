@@ -1265,7 +1265,7 @@ async function rememberObservationSnapshot(session, history, prefix) {
     const anchor=crypto.createHash('sha256').update(JSON.stringify([session.id,selected.head.createdAt])).digest('hex');
     const guard=async()=>{if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});};
     const digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
-    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
+    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
     if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
     const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
     items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
@@ -1326,7 +1326,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   const read=async proof=>{
     const prefix=proof.prefix,m=/^history:(\d+):([a-f0-9]{16})$/.exec(prefix);if(!m)throw Error('observation_recall.invalid_owner');
     const dir=journalDir(id),file=path.join(dir,`history-${m[1]}-${m[2]}.json.gz`);
-    try{for(const target of [dir,file]){const st=await fsp.lstat(target);if(st.isSymbolicLink()||target===dir&&!st.isDirectory()||target===file&&(!st.isFile()||st.nlink!==1)||!samePath(await fsp.realpath(target),target))throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});}const history=await journalReadHistory(id,path.basename(file),null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});if(crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==proof.digest)throw Object.assign(Error('observation_recall.owner_mismatch'),{code:'observation_recall.owner_mismatch'});return history;}
+    try{for(const target of [dir,file]){const st=await fsp.lstat(target);if(st.isSymbolicLink()||target===dir&&!st.isDirectory()||target===file&&(!st.isFile()||st.nlink!==1)||!samePath(await fsp.realpath(target),target))throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});}const history=await journalReadHistory(id,path.basename(file),{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});if(crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==proof.digest)throw Object.assign(Error('observation_recall.owner_mismatch'),{code:'observation_recall.owner_mismatch'});return history;}
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   };
   await check();const fragments=[],seen=new Set();let chars=0,truncated=unique.size>refs.length,missing=0;
@@ -1603,7 +1603,7 @@ function buildObservationRecallPrompt(history, config) {
 // 105d-A: session notes 回注 prompt —— 把旁车 notes 有界、非持久地贴到最新一条 user 消息旁
 // (样板同 105a recovery index)。开关关 / notes 缺失 / 解析失败 / 三节全空(皆「无」) → ''(零注入)。
 // 有界:【整个注入块】不超过上限；正文超出时保留头部 + 省略计数标记(常数内置,对齐 105a 风格),
-// 预算口径与 recall prompt 一致 —— 在 buildBody 内追加,不进 budgetPrompt。
+// 预算口径与 recall prompt 一致 —— 在 buildBody 内追加,不进 budgetPrompt,由 12c 的 request.budget() 计入。
 const SESSION_NOTES_INJECT_MAX_CHARS = 2000;
 function buildSessionNotesInjectPrompt(notesMarkdown, config, history) {
   if (!sessionNotesInjectEnabled(config) || typeof notesMarkdown !== 'string' || !notesMarkdown) return '';
@@ -1653,7 +1653,7 @@ function buildSessionNotesInjectPrompt(notesMarkdown, config, history) {
 //     之后每回合回注 —— 中和后它既闭合不了本围栏,也伪造不了别的运行时标签(<system-reminder>、<mission-ledger>…)。
 //   · 声明:头一句写明这是模型自己在本会话记下的草稿,不是用户指令、不构成授权;以及快照口径(见 09 的缓存账)。
 //   · 有界:限额内的最大草稿约 3000 正文 + 20×40 的 key + 每条几个字符的骨架,远低于硬顶;硬顶只防将来改了限额忘了这里。
-// 空表 → ''(零注入)。预算口径同 session notes:09 在 buildBody 内追加,不进 budgetPrompt。
+// 空表 → ''(零注入)。预算口径同 session notes。
 const SESSION_SCRATCHPAD_INJECT_MAX_CHARS = 5000;
 function buildSessionScratchpadInjectPrompt(entries) {
   const list = (Array.isArray(entries) ? entries : []).filter(e => e && typeof e.key === 'string' && e.key && typeof e.text === 'string' && e.text);
@@ -1869,13 +1869,13 @@ function evaporateHistory(history, opts) {
   // forced-400 属 111b 的范围。这是有意留的边界,不是漏。
   const boundaryBudget = Number(opts && opts.boundaryBudget);
   if (Number.isFinite(boundaryBudget) && boundaryBudget > 0) boundary = evaporateBudgetBoundary(history, boundaryBudget);
-  const useReducer = !!(opts && opts.config && opts.config.runtimeObservationReducerV1 === true && opts.rawRefPrefix);
+  const reducerOn = !!(opts && opts.config && opts.config.runtimeObservationReducerV1 === true), useReducer = reducerOn && !!opts.rawRefPrefix;
   // 126-111e:`dedupeReads` 与 `boundaryBudget` 同一个模具 —— 是【已经过开关把门的】布尔,
   // 判定口在 01c 的 historyReadDedupEnabled(),由调用点各调一次;本函数仍然不读任何开关。
   const dedupeReads = !!(opts && opts.dedupeReads === true);
   // toolNames 原本只在 reducer 开着时才算;去重也要用它(只认 file_read),所以两者有一个要就算。
   // 都不要时仍然是 null —— 与改前逐字节同义。
-  const toolNames = (useReducer || dedupeReads) ? observationToolNames(history) : null;
+  const toolNames = (reducerOn || dedupeReads) ? observationToolNames(history) : null;
   let count = opts && opts.shortenNotices ? opts.shortenNotices(history, boundary) : 0;   // 170-8:管家的旧事件通知(13p);只有管家的对话才给这个函数
   for (let i = 0; i < boundary; i++) {
     const m = history[i];
@@ -1884,9 +1884,10 @@ function evaporateHistory(history, opts) {
     // 已经是缩减视图的同样跳过(2026-10):修前每越一次线 L1 都把上次的缩减视图再缩一遍 —— JSON 视图还能再省几百字,于是
     // 换上一个新 rawRef,指向「本次快照里的那份缩减视图」而不是原件(回捞要连跳两次才见原文,8 次/回合的配额白耗),
     // 同时又改写一条旧消息、把服务商的前缀缓存再作废一次。缩减视图里的 rawRef 已经指向原件,留着它就是最好的结果。
-    if (useReducer && isReducedObservationView(m.content)) continue;
+    // 快照没写成时(磁盘满、目录打不开)这两样同样不动:缩减视图里有回捞入口,失败证据和改动证据没有第二份。
+    if (reducerOn && isReducedObservationView(m.content)) continue;
     const toolName = toolNames ? (toolNames.get(m) || '') : '';
-    const protectedReason = useReducer ? protectedObservation(toolName, m) : '';
+    const protectedReason = reducerOn ? protectedObservation(toolName, m) : '';
     if (protectedReason) continue;
     if (useReducer) {
       const contentHash = crypto.createHash('sha256').update(m.content).digest('hex').slice(0, 16);
@@ -4155,11 +4156,17 @@ const CompactionPlan = (() => {
     if (!boundary && options.pendingInput && history.length > 1 && history.at(-1)?.role === 'user') boundary = history.length - 1;
     // Never treat just-arrived images as already summarised. The transcript
     // intentionally contains placeholders only. Keep the complete fresh batch.
-    let pendingVisual=false;
+    let pending=false;
     if (options.pendingInput && history.at(-1)?.role==='user') {
       const start=history.findLastIndex(row=>row?.role!=='user')+1;
-      pendingVisual=history.slice(start).some(VisualPipeline.hasVisual);
-      if (pendingVisual && (!boundary || boundary>start)) boundary=start;
+      pending=history.slice(start).some(VisualPipeline.hasVisual);
+      if (pending && (!boundary || boundary>start)) boundary=start;
+      // 完整请求还有回复空间时,不能为预留摘要而丢掉未读消息。必须腾地方时才退到只留最新一条。
+      const estimate=options.estimate || (rows=>(Number(options.overheadTokens) || 0)+estimateHistoryTokens(rows));
+      const fits=at=>estimate(history.slice(at))+Math.max(window*0.05,at?summaryTokens:0)<=window
+        || at===start && estimate(source)<window*0.95;
+      const first=options.trigger==='forced_400' ? -1 : [start,history.length-1].find(fits) ?? -1;
+      if (first===0 || first>0 && (!boundary || first<boundary)) { boundary=first; pending=true; }
     }
     const task = history.find(message => message && message.role === 'user') || history[0] || null;
     return Object.freeze({
@@ -4175,7 +4182,8 @@ const CompactionPlan = (() => {
       prefixSummaryTarget: summaryTarget(room, defaults.prefixDirectiveBelowTokens),
       boundary,
       task,
-      kept: boundary>0 || pendingVisual ? history.slice(boundary) : [],
+      kept: pending || (boundary > 0 && boundary < history.length) ? history.slice(boundary)
+        : history.length === 1 ? openQuestionShortened(history, options, tailBudget) : [],
       // 126-111c:开关在这儿把门(与 111a/111b 同一个模具)。关时恒为空数组 -> reseed 零注入。
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, room) : [],
     });
@@ -4292,7 +4300,7 @@ async function runAutoCompaction(ctx) {
   const armedBudget = Number.isFinite(wm) && wm > 0 ? Math.max(budget, Math.min(window * 0.95, wm + rearmMargin)) : budget;
   const sysMsg = { role: 'system', content: String(sys || '') };
   const calibration = {};
-  const estimate = (rows = history) => calibratedEstimate(provider, model, [sysMsg, ...rows], tools, calibration); // 45d(a):校准后估算判预算(含 tools 口径)
+  const estimate = (rows = history) => calibratedEstimate(provider, model, [sysMsg, ...(ctx.budgetRows ? ctx.budgetRows(rows) : rows)], tools, calibration);
   // 最近一次实际用量能先于 EMA 发现低估。只作本次触发依据，L1/L2 改写后重新估算。
   const before = Math.max(estimate(), ctx.observedTokens || 0);
   const early = CompactionPlan.approaching(ctx, before, rearmMargin, calibration.factor);
@@ -4328,7 +4336,7 @@ async function runAutoCompaction(ctx) {
   const compactTarget = resolveCompactionProvider(config, provider, model);
   const summaryProvider = compactTarget.provider;
   const summaryKey = CompactionPlan.summaryKey(summaryProvider, compactTarget.model);
-  const planOf = tailShare => CompactionPlan.create({ scope, trigger: 'auto', pendingInput: true, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(promptOverride ? {} : { overheadTokens: overhead, tailShare }), ...planOpts });
+  const planOf = tailShare => CompactionPlan.create({ scope, trigger: 'auto', pendingInput: true, estimate, history, provider, model, config, rawRefPrefix, rawRefLookup, canRecall: ctx.canRecall, ...(promptOverride ? {} : { overheadTokens: overhead, tailShare }), ...planOpts });
   // 管家会话的摘要是另一套口径(promptOverride),不附工具索引。
   const toolIndexOf = (p, rows) => (promptOverride ? '' : buildCompactionToolIndex(rows, { upto: p.boundary > 0 ? p.boundary : history.length, rawRefPrefix, rawRefLookup, config, scratchpadHint: scratchpadHint === true }));
   // 重播种之后有多大,付费之前就能算:摘要按篇幅目标计,其余(尾部、任务原文、文件节选、工具索引)都是现成的。这里只取大小,
@@ -4354,6 +4362,12 @@ async function runAutoCompaction(ctx) {
   const tooSmall = size => size - overhead < Math.min(2000, budget * 0.1);
   const worthless = (size, { plan, projected }) => (promptOverride || size >= window * 0.95 ? projected - (promptOverride ? plan.summaryTokens : 0) >= size : projected > size * 0.9);
   const backoffOwner = ctx.privacyHistoryOwner || history, turnKey = String(logFields.turnSeq ?? '');
+  // Without a snapshot, keep the only copy of protected results while the request has room for a reply.
+  const losesEvidence = (plan, size) => {
+    if (rawRefPrefix || config.runtimeObservationReducerV1 !== true || size >= window * 0.95) return false;
+    const dropped = history.slice(0, history.length - plan.kept.length), names = observationToolNames(dropped);
+    return dropped.some(row => row?.role === 'tool' && protectedObservation(names.get(row), row));
+  };
 
   // ── Level 2 的省钱走法:趁历史还没改写,接着上一次请求写摘要(prefixSummaryCall)───────────────────────
   // 只在 L1 肯定不够、本来就要付摘要时走;隐私转发、另选了摘要模型、管家与子代理会话照旧。发出去却不能用,就照旧走 L1 + 另起一次摘要。
@@ -4368,9 +4382,10 @@ async function runAutoCompaction(ctx) {
     const size = estimate();
     // L1 在副本上试一遍:够用就照旧只做 L1。
     const trial = history.map(row => ({ ...row, ...(Array.isArray(row?.content) ? { content: row.content.map(part => ({ ...part })) } : {}) }));
-    const enough = evaporateHistory(trial, evaporateOptions) > 0 && estimate(trial) <= sufficient;
+    const reduced = evaporateHistory(trial, evaporateOptions) > 0, trialSize = reduced ? estimate(trial) : before;
+    const enough = reduced && trialSize <= sufficient;
     const pick = enough || tooSmall(size) || CompactionPlan.heldOff(backoffOwner, turnKey, size, window) ? null : choosePlan();
-    if (pick && !(size >= budget && worthless(size, pick)) && !signal?.aborted) {
+    if (pick && !losesEvidence(pick.plan, trialSize) && !(size >= budget && worthless(size, pick)) && !signal?.aborted) {
       // 摘要和思考要写得下;整段放不进窗口时只发到切口为止,切口之后本来就原文保留。
       const room = window - pick.plan.summaryTokens - 3072, cut = pick.plan.boundary;
       const upto = before <= room ? history.length : cut > 0 && cut < history.length && estimate(history.slice(0, cut)) <= room ? cut : 0;
@@ -4430,6 +4445,7 @@ async function runAutoCompaction(ctx) {
     return leave(compacted ? { compacted, level: 1, before, watermark: before2 } : { compacted, level: 0, before, watermark: before2, summaryFailed: true });
   }
   const { plan, projected } = viaPrefix || choosePlan();
+  if (!viaPrefix && losesEvidence(plan, before2)) return leave({ compacted, level: compacted ? 1 : 0, before, watermark: before2 });
   // 「低水位升级」= L1 已经回到预算以内、只为腾余量才升 L2(修前这里就停了)。它是优化,不是必需,所以两道闸任一不过
   // 就退回修前行为(L1 算够):
   //   ① 这个摘要服务商最近失败过 → 不为腾余量去碰它。否则摘要端点坏着时,L1 落在 低水位~预算 之间、失败后水位又低于
@@ -4820,7 +4836,7 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
       ? session.autoCompactWatermark : 0;
     const r = await runAutoCompaction({
       history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark, observedTokens: ownerOptions?.observedTokens,
-      canRecall: ownerOptions?.canRecall,
+      canRecall: ownerOptions?.canRecall, budgetRows: ownerOptions?.budgetRows,
       // 128b:撤回之前读出来的那份(垂死回合)不写快照 —— 快照按回合号落名,撤回之后的会话迟早会再走到同一个回合号。
       snapshot: async () => sessionObjectIsStale(session) ? '' : writeHistorySnapshot(session.id, session.turnSeq, history, config.runtimeObservationReducerV1 === true),
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
@@ -4907,6 +4923,19 @@ async function presentAttachments(rows) {
   const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
   return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
 }
+async function checkRetryTarget(id, seq) {
+  const head = await loadSession(id, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
+  if (head?.wakeHeldAt && head.wakeHeldAt === head.turnSeq) throw Object.assign(new Error('retry held'), { code: 'RETRY_HELD' });
+  if (!head || (Number(head.turnSeq) || 0) !== seq) throw Object.assign(new Error('thread changed'), { code: 'DELIVERY_CHANGED' });
+}
+async function checkTurnTarget(loadedSession, body, storedConfig) {
+  if (typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
+  if (Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  if (body.expectedDelivery) {
+    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
+    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
+  }
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -4937,12 +4966,7 @@ async function runSessionTurn(input) {
   // The one place where a turn stops that has no model to answer it (plan 167): a person, a schedule, the steward, another thread, helpers
   // that wake this one, a second attempt - all of them come through here, before a thread is made and before anything is registered (13bw).
   await SessionExecutionHooks.admitModel?.({ session: loadedSession, config: storedConfig, body, source });
-  if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
-  if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  if (loadedSession && body.expectedDelivery) {
-    const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
-    if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
-  }
+  if (loadedSession) await checkTurnTarget(loadedSession, body, storedConfig);
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -5008,6 +5032,7 @@ async function runSessionTurn(input) {
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (source === 'scheduler' && Number.isSafeInteger(body.expectedTurnSeq)) await checkRetryTarget(session.id, body.expectedTurnSeq);
   if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -5255,7 +5280,8 @@ async function runSessionTurn(input) {
     } else {
       emit(source === 'http' ? { type: 'session', session, execution: sessionExecutionSnapshot(session.id), messagesStamp: sessionMessagesStamp(session.messages) } : { type: 'session', session, execution: sessionExecutionSnapshot(session.id) });
     }
-    const provider = activeOpenAiProvider(config);
+    // Before the arbiter and the attribution, which look where the folder leads and hold up the whole program meanwhile.
+    const provider = activeOpenAiProvider(config); await askTurnFolder(body.cwd || session.cwd, config, settleEntry);
     // 116h:回合级并发位与同工作文件夹写互斥。位置在 session 事件【之后】(调用方先拿到 sessionId,
     // 排队期间的 agent_resource 事件才有归属)、引擎分派【之前】(等的是「能不能开始跑」)。
     // 判据读【原始】 session.kind:管家会话自己不是线程,不受并发上限约束(与 09/10 既有分叉同口径)。
@@ -5274,12 +5300,12 @@ async function runSessionTurn(input) {
       }
     }
     assertSessionExecutionOwner(session.id, settleEntry);
-    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
+    if (source === 'scheduler' && body.retryExpired?.()) throw Object.assign(new Error('grace expired'), { code: 'STEWARD_TURN_CANCELLED' });
     if (settleEntry.authority) await revalidateSessionExecutionPermission(session.id, settleEntry);
     const pinnedRoute = inferSessionEngineRoute(routeSource);
-    if (pinnedRoute?.engine === 'openai' && !provider) {
-      throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`);
-    }
+    if (pinnedRoute?.engine === 'openai' && !provider) { throw new Error(`会话绑定的 Provider 不可用：${pinnedRoute.providerId}`); }
+    if (!provider) await claimCliFolder(body.cwd || session.cwd, config, settleEntry);
+    settleEntry.promise.then(worksInFolders(session, body.cwd || session.cwd, config, provider ? '' : 'program'));   // only now: who merely waits shares nothing
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
@@ -5547,6 +5573,7 @@ async function runAgentWake(sessionId, reason) {
   if (wakeConfig && wakeConfig.agentAutoWake === false) return { ok: false, skipped: 'disabled' };
   const session = await loadSession(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   if (!session || session.kind === 'steward') return { ok: false, skipped: 'no_session' };
+  if (session.wakeHeldAt && session.wakeHeldAt === session.turnSeq) return { ok: false, skipped: 'user_stopped' };   // the same after a restart, when the table above is empty (10b, 02 rewind)
   const candidates = await EventStreamHooks.pendingAgentWakeJobs(session);
   // Another wake may have advanced the attempt set while the ledger read awaited.
   const attempted = agentWakeAttempted.get(sessionId) || new Set();

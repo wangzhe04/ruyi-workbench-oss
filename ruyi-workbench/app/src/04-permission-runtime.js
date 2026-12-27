@@ -129,86 +129,21 @@ function rememberAuditLogFailure(file, error) {
   const failure = auditLogError(error);
   // Diagnostics are bounded independently of the Writable's row backlog. An
   // overflow remains fail-closed until restart; it never drops or caps writes.
-  if (auditLogFailures.has(file) || auditLogFailures.size < 64) {
-    // A later unavailable policy must not turn an unacknowledged IO failure into
-    // a recoverable policy-only refusal. Only a successful append clears IO loss.
-    const previous = auditLogFailures.get(file);
-    if (!previous || previous.code === 'work_data_journal.switch_unavailable'
-      || failure.code !== 'work_data_journal.switch_unavailable') auditLogFailures.set(file, failure);
-  }
+  if (auditLogFailures.has(file) || auditLogFailures.size < 64) auditLogFailures.set(file, failure);
   else auditLogFailureOverflow = failure;
   try { process.stderr.write(failure.code + '\n'); } catch { /* diagnostics only */ }
 }
 function pendingAuditLogFailure() { return auditLogFailureOverflow || auditLogFailures.values().next().value; }
-async function auditLogEnabled() {
-  // Logging must not enter readConfig's recovery/migration writer. Its diagnostic
-  // can run while another reader is restoring .prev, or between successive reads.
-  // Read the committed bytes only; unknown or changing policy refuses the write.
-  const hooks = typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks : {};
-  const vaultStamp = () => hooks.stateStamp ? hooks.stateStamp() : Promise.resolve('');
-  const importPending = async () => {
-    try { await fsp.lstat(path.join(paths.data, 'credential-import-v1.json')); return true; }
-    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
-  };
-  const unavailable = () => { throw auditLogError({ code: 'work_data_audit.switch_unavailable' }); };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    let mutating, writing;
-    do {
-      // A mutator can log before writeConfig creates its physical write chain.
-      // Wait through its publication as well: configEmitWritten invalidates the
-      // generation after the physical write completes. logEvent never awaits
-      // this logger, and configuration mutators must not await an audit flush.
-      mutating = configMutateChain; await mutating.catch(() => {});
-      writing = configWriteChain; await writing.catch(() => {});
-    } while (mutating !== configMutateChain || writing !== configWriteChain);
-    const generation = configReadGeneration;
-    if (configDegraded || await importPending()) unavailable();
-    const beforeVault = await vaultStamp();
-    const raw = safeJsonParse(await fsp.readFile(paths.config, 'utf8'), null);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length
-      || Object.hasOwn(raw, 'workDataEncryptionV1') && typeof raw.workDataEncryptionV1 !== 'boolean'
-        && !(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.())) unavailable();
-    // Share the existing defaults and privacy validation without hydrating secrets,
-    // applying migrations to disk, configuring policy, or repairing config/backup.
-    const config = normalizeConfig(raw).config;
-    const afterVault = await vaultStamp(), pending = await importPending();
-    if (configDegraded || config.privacyPolicyRecoveryRequiredV1 === true || pending || beforeVault !== afterVault) unavailable();
-    // Only an observed configuration owner/revision change permits another read.
-    // Corrupt policy, an import journal or a changed vault never becomes OFF.
-    if (generation !== configReadGeneration || mutating !== configMutateChain || writing !== configWriteChain) continue;
-    return config.workDataEncryptionV1 === true;
-  }
-  unavailable();
-}
 
 function workbenchAuditJournal(file) {
   const match = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(path.basename(file));
   if (!match || path.dirname(file) !== paths.logs) throw auditLogError({ code: 'work_data_audit.scope_invalid' });
-  return WorkDataJournals.create({ file, context: { kind: 'audit-log', sessionId: match[1] },
-    enabled: auditLogEnabled, writeJson: atomicWriteJson,
-    validateSealedLine: plain => { const row = safeJsonParse(plain, null); return !!row && typeof row === 'object' && !Array.isArray(row); } });
-}
-async function recoverWorkbenchAudit(journal) {
-  if (!journal.recoveryPending()) return;
-  // Audit has no action/seq projection to replay. Only this full domain reader may
-  // validate the retained stream and acknowledge its current authenticated proof.
-  const rebuilt = await journal.readWindow(0, 0, () => {});
-  await journal.acknowledgeRecovery(rebuilt.recoveryTicket);
+  return WorkDataJournals.create({ file });
 }
 async function writeWorkbenchLogChunks(entries) {
   for (let index = 0; index < entries.length;) {
     const entry = entries[index].chunk;
     if (entry.barrier) {
-      // Only refusals already observed when this read queued its barrier qualify.
-      // Revalidate the same file against current policy and authenticate its full
-      // journal without appending, replaying a lost row, or acknowledging recovery.
-      for (const [file, failure] of entry.policyFailures) {
-        if (auditLogFailures.get(file) !== failure) continue;
-        try {
-          await workbenchAuditJournal(file).preflight();
-          if (auditLogFailures.get(file) === failure) auditLogFailures.delete(file);
-        } catch { /* unknown policy, unsafe journal and key failures stay closed */ }
-      }
       entry.finish(pendingAuditLogFailure()); index++; continue;
     }
     const file = path.join(paths.logs, `workbench-${entry.day}.ndjson`), rows = [];
@@ -217,15 +152,12 @@ async function writeWorkbenchLogChunks(entries) {
       const next = entries[index].chunk;
       if (next.barrier || next.day !== entry.day) break;
       const size = Buffer.byteLength(next.line, 'utf8');
-      // One existing oversized record remains legal, especially ordinary OFF.
+      // One row that is larger than a batch is written by itself.
       if (rows.length && bytes + size > AUDIT_LOG_BATCH_BYTES) break;
       rows.push(next.line.slice(0, -1)); bytes += size; index++;
     }
     try {
-      const journal = workbenchAuditJournal(file);
-      await recoverWorkbenchAudit(journal);
-      await journal.append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
-      // Success includes fresh full classification/authentication of this file.
+      await workbenchAuditJournal(file).append(rows, () => fsp.appendFile(file, rows.join('\n') + '\n'));
       auditLogFailures.delete(file);
     } catch (error) {
       rememberAuditLogFailure(file, error);
@@ -235,8 +167,8 @@ async function writeWorkbenchLogChunks(entries) {
 function workbenchLogStream() {
   if (!logStream) {
     // Node's Writable owns the only backlog, as the old WriteStream did. Callers
-    // still ignore backpressure: this preserves OFF loss/cap semantics, not a hard
-    // RAM bound. Codec work is limited per batch; no second promise/row queue.
+    // still ignore backpressure: this keeps what is lost and what is capped as it
+    // was, it is no hard RAM bound. No second promise/row queue.
     logStream = new (require('node:stream').Writable)({ objectMode: true,
       write(chunk, encoding, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks([{ chunk }])).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); },
       writev(entries, callback) { auditLogContext.run(true, () => writeWorkbenchLogChunks(entries)).then(() => callback(), error => { rememberAuditLogFailure('', error); callback(); }); }
@@ -261,8 +193,7 @@ async function flushWorkbenchLogs({ allowFailure = false } = {}) {
     const finish = failure => { if (auditLogFlush === pending) auditLogFlush = null; resolve(failure); };
     // Resolve at the barrier itself, even when Node passes later chunks in the
     // same _writev invocation. Those later writes cannot delay this read forever.
-    const policyFailures = [...auditLogFailures].filter(([file, failure]) => file && failure.code === 'work_data_journal.switch_unavailable');
-    logStream.write({ barrier: true, finish, policyFailures });
+    logStream.write({ barrier: true, finish });
   }
   const failure = await pending.promise;
   if (failure && !allowFailure) throw failure;
@@ -588,7 +519,7 @@ const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, time
 //                  (真模型实测 37 s),要么说「留给你」并立刻通知(13q 的 steward.deferred);留给用户的
 //                  那一件要真的等得到人,120 s 就过期的话「留给你」是一句空话(45 号文 §9.6.5 (b):120.015 s 超时拒)。
 // **只改「等多久」,不改「等到了怎么判」**:到时照旧是拒(fail-closed),与定时任务那张表同一条子集律。
-const PermissionWaitHooks = {};
+const PermissionWaitHooks = { wait: (sessionId, answer) => answer };
 // 2026-09-24「不限时」:配置 0(新默认)= 一直等。落到定时器上用一个【有限】的大数 —— setTimeout 超过
 // 2^31-1 ms 会当场触发(等于立刻拒),而 CLI 子进程那一侧(12)还要在它上面 +10 s 当 HTTP 预算,所以留足余量。
 // 界面按 PROMPT_DEADLINE_HORIZON_MS 判「这是不是一个真截止时刻」:超过一周的一律不显示倒计时。
@@ -827,6 +758,12 @@ function clearPendingPermissions(sessionId, message) {
   }
 }
 
+// Keep the optional path. The file preview route checks access when the page asks for the picture.
+function questionPicture(value) {
+  const image = typeof value === 'string' ? value.trim() : '';
+  return image.length <= 1000 && /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(image) ? { image } : {};
+}
+
 function normalizeUserQuestions(raw) {
   const source = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.questions) ? raw.questions : [raw]);
   const uniqueId = (value, fallback, seen) => {
@@ -852,6 +789,7 @@ function normalizeUserQuestions(raw) {
         id: optionId,
         label,
         description: String(row.description || '').trim().slice(0, 500),
+        ...questionPicture(row.image),
       };
     }).filter(Boolean);
     const requestedMode = String(q.answerMode || '').trim().toLowerCase();
@@ -1045,10 +983,10 @@ function mcpAddressShown(client) {
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
-  return new Promise(resolve => {
+  return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const id = registerUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, answer => { resolve(answer); return true; }, context, origin);
     if (!id) resolve({ ok: false, answers: [], content: '', error: 'no valid questions' });
-  });
+  }));
 }
 
 // Heartbeat extension: the open question modal calls this periodically so a user composing a long
@@ -1954,8 +1892,8 @@ class McpStdioClient {
         // process tree as the safety backstop so an interrupted write cannot continue as a zombie.
         let ended = true;
         try { ended = await this.retire(e); } catch { /* already dead */ }
-        return { ok: false, error: ended ? '工具已因用户插话中断；桥接进程树已终止，模型将立即处理新指令'
-          : '工具已因用户插话中断；已通知它取消。该进程还有别的会话在用，等它们完成后再终止，这次操作可能仍在执行', steerInterrupted: true };
+        return { ok: false, error: ended ? '工具做到一半被打断了(用户按了停止，或插了话)，它的进程已经结束。请求已经发给它，可能已经办成：先核对，不要直接重做'
+          : '工具做到一半被打断了(用户按了停止，或插了话)，已通知它取消。该进程还有别的会话在用，这次操作可能仍在执行，也可能已经办成：先核对，不要直接重做', steerInterrupted: true };
       }
       return { ok: false, error: m };
     } finally {
@@ -2110,6 +2048,7 @@ class McpHttpClient {
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
+    if (!options.wire && this._opening) await mcpUnlessStopped(this._opening, options.signal);
     const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
     const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
@@ -2129,15 +2068,18 @@ class McpHttpClient {
     for (const item of msgs) if (item && item.id == null && item.method) ManagedMcp.notify(this, item.method, item.params);
     const nobodys = msgs.find(m => m && m.id == null && m.method == null && m.error);   // refused before the server had read our id
     const mine = msgs.find(m => m && m.id === id && m.method == null) || (wire.stateless ? nobodys : undefined);
-    if (!mine && !wire.stateless && !options.wire && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
+    if (!mine && !wire.stateless && !options.wire && numbered && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
       // 服务端会话失效(对端重启 / 会话过期:规范要求回 404,客户端须不带旧 Mcp-Session-Id 重新 initialize)。
       // 修前客户端既不重握手也不标 dead,之后每一次调用都 404,直到进程重启。现在就地重握手后重发一次
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
-        const before = this._sessionId;
-        this._sessionId = null;
-        try { await mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal); }
-        catch (e) { if (e.mcpAborted) { this._sessionId = before; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        // 几次调用同时撞上:头一次去重新握手,别的等它。修前别的一看编号已经清掉,就当成「没有回答」报错。
+        if (!this._opening && this._sessionId === numbered) {
+          this._sessionId = null;
+          this._opening = mcpOpen(this, mcpStartupRpcMs(this, 10000))
+            .catch(e => { this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + (e?.message || e)); })
+            .finally(() => { this._opening = null; });
+        }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();
@@ -2381,8 +2323,8 @@ class McpHttpClient {
       if (e && e.mcpAborted) {
         const shared = this.wire.stateless || this._calls > 1;   // new way: only this one connection was closed, that is the message
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
-        return { ok: false, error: shared ? '工具已因用户插话中断；已通知远程服务取消，模型将立即处理新指令'
-          : '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
+        return { ok: false, error: shared ? '工具做到一半被打断了(用户按了停止，或插了话)，已通知远程服务取消。请求已经发出去，可能已经办成：先核对，不要直接重做'
+          : '工具做到一半被打断了(用户按了停止，或插了话)，远程连接已重置。请求已经发出去，可能已经办成：先核对，不要直接重做', steerInterrupted: true };
       }
       if (e && e.mcpTimeout) {
         // 远程无进程树可杀 —— 断连接 + 下次调用惰性重建(sse 流 / session 重新握手)。
@@ -3391,7 +3333,7 @@ function sanitizeServerId(id) { return String(id || '').replace(/[^A-Za-z0-9_]/g
 function mcpShortHash(text) { return crypto.createHash('sha1').update(String(text), 'utf8').digest('hex').slice(0, 6); }
 function bridgedToolFunctionName(prefix, toolName) {
   const raw = `${prefix}__${String(toolName).replace(/[^A-Za-z0-9_-]/g, '_')}`;
-  if (raw.length <= 64) return raw;
+  if (raw.length <= 64 && !/[^\x00-\x7f]/.test(toolName)) return raw;   // 中文名的「查询」「删除」都成了「__」:也补哈希,不然后一个从清单里消失
   return raw.slice(0, 57) + '_' + mcpShortHash(`${prefix}__${toolName}`);
 }
 
@@ -3554,7 +3496,7 @@ const BRIDGED_CATALOG_SCAN_TIMEOUT_MS = 8000;
 async function collectBridgedTools(config, force = false, resolvedEntries = null) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolvedEntries || resolveExternalMcpServers(config);
-  const cacheKey = JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)]));   // 过滤表 / 超时 / 头也算目录变化
+  const cacheKey = bridgedCatalogKey(entries, config);
   if (!force && bridgedCatalogCache.value && bridgedCatalogCache.key === cacheKey && Date.now() < bridgedCatalogCache.expiresAt) {
     return bridgedCatalogCache.value;
   }
@@ -3599,7 +3541,7 @@ function resolveExternalMcpServersForTurn(config) {
     .filter(entry => entry.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(entry));
   const memo = lastResolvedDesktopEntry;
   if (memo && memo.sig === desktopEntrySignature(config)) return [memo.entry, ...others];
-  rememberDesktopPendingKey(bridgedCatalogKey(others));
+  rememberDesktopPendingKey(bridgedCatalogKey(others, config));
   return others;
 }
 // 桌面探测在飞时按「桌面组件还没起来」解析出的那几把 key(上限 8)。探测落定后 key 里多出桌面条目 —— 这不是配置变了,而是
@@ -3610,7 +3552,7 @@ function rememberDesktopPendingKey(key) {
   bridgedDesktopPendingKeys.delete(key); bridgedDesktopPendingKeys.add(key);
   while (bridgedDesktopPendingKeys.size > 8) bridgedDesktopPendingKeys.delete(bridgedDesktopPendingKeys.keys().next().value);
 }
-function bridgedCatalogKey(entries) { return JSON.stringify(entries.map(e => [e.id, mcpEntryFingerprint(e)])); }
+function bridgedCatalogKey(entries, config) { return JSON.stringify([RuyiHyperLink.enabled(config), ...entries.map(e => [e.id, mcpEntryFingerprint(e)])]); }
 function cachedBridgedCatalog(key) {
   const hit = bridgedCatalogCache.value && bridgedCatalogCache.key === key ? bridgedCatalogCache : bridgedTurnCatalogs.get(key);
   return hit && hit.value ? hit : null;
@@ -3618,7 +3560,7 @@ function cachedBridgedCatalog(key) {
 async function collectBridgedToolsForTurn(config) {
   if (!config || config.bridgeExternalToolsToProvider === false) return { tools: [], route: {} };
   const entries = resolveExternalMcpServersForTurn(config);
-  const cacheKey = bridgedCatalogKey(entries);
+  const cacheKey = bridgedCatalogKey(entries, config);
   const cached = cachedBridgedCatalog(cacheKey);
   if (cached && cached.incomplete && Date.now() >= cached.expiresAt) {
     // 残缺目录过了 1 s 短缓存(审查 应改 1):缺的那个 MCP 可能已经起来了(起动竞速超时但起动还在进行)。重扫一次、至多等
@@ -3630,7 +3572,7 @@ async function collectBridgedToolsForTurn(config) {
     const done = await Promise.race([rescan, new Promise(resolve => { timer = setTimeout(() => resolve(null), BRIDGED_INCOMPLETE_RESCAN_WAIT_MS); })]).finally(() => clearTimeout(timer));
     if (done) return done;
     rescan.catch(() => null);
-    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : null;
+    const partial = inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : null;
     // 数的是活着的工具。旧目录里有留着的清单时,一样多也用新的:那个组件这会儿可能已经来了,也可能起不来了。
     const live = catalog => Object.values(catalog.route).filter(target => !target.kept).length, before = live(cached.value);
     return partial && (live(partial) > before || live(partial) === before && before < cached.value.tools.length) ? partial : cached.value;
@@ -3640,12 +3582,12 @@ async function collectBridgedToolsForTurn(config) {
     return cached.value;
   }
   if (entries.some(e => e.id === 'ai-computer-control')) {
-    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)));
+    const withoutDesktopKey = bridgedCatalogKey(entries.filter(e => e.id !== 'ai-computer-control' && !isEquivalentDesktopAccServer(e)), config);
     const carried = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? cachedBridgedCatalog(withoutDesktopKey) : null;
     if (carried) { void collectBridgedTools(config, false, entries).catch(() => null); return carried.value; }
     // 不带桌面条目的那次扫描还在飞(里面有握手挂住的 MCP):同样接着用它此刻已经起来的那几条。
     const carriedInflight = bridgedDesktopPendingKeys.has(withoutDesktopKey) ? bridgedCatalogInflights.get(withoutDesktopKey) : null;
-    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true }); }
+    if (carriedInflight) { void collectBridgedTools(config, false, entries).catch(() => null); return buildBridgedCatalog(carriedInflight.entries, carriedInflight.scanState.collected, { partial: true, config }); }
   }
   const promise = collectBridgedTools(config, false, entries);
   const inflight = bridgedCatalogInflights.get(cacheKey) || null;
@@ -3655,7 +3597,7 @@ async function collectBridgedToolsForTurn(config) {
   const settled = await Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(null), waitMs); })]).finally(() => clearTimeout(timer));
   if (settled) return settled;
   promise.catch(() => null);
-  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true }) : { tools: [], route: {} };
+  return inflight ? buildBridgedCatalog(inflight.entries, inflight.scanState.collected, { partial: true, config }) : { tools: [], route: {} };
 }
 // 核对管家首轮与明确的续办指令。只延续未满足的要求，普通追问不重复执行原委托。
 function startThreadResourceUsage(session, message) {
@@ -3732,7 +3674,7 @@ function toolsMeanwhile(entry) {
 // 前缀分配:起不来的条目(null)不占前缀(修前口径);拼「已起来的部分」时(partial),还在握手的条目(undefined)【先占住】
 // 它的前缀 —— 否则排在后面、id 归一后撞前缀的条目这一回合拿到裸前缀,下一回合原主人起来又把裸前缀拿回去,历史里的
 // `前缀__工具` 调用就会被送到另一个服务器。partial 拼法不重复记撞前缀日志(完整扫描那一次记)。
-function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
+function buildBridgedCatalog(entries, collected, { partial = false, config } = {}) {
   const tools = [];
   const route = {};
   const prefixOwner = new Map();   // 前缀 -> 占用它的 serverId
@@ -3762,7 +3704,7 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}), ...(item.kept ? { kept: true } : {}) };
       const parameters = conformingToolSchema(t.inputSchema);
       // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
-      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
+      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters, config) : null;
       tools.push({
         type: 'function',
         function: { name: bridgedName, description: shown ? shown.description : t.description || t.name, parameters: shown ? shown.parameters : parameters },
@@ -3798,7 +3740,7 @@ async function collectBridgedToolsScan(config, entries, cacheKey, scanState = { 
     await Promise.race([scan.then(() => { scanDone = true; }), new Promise(res => setTimeout(res, BRIDGED_CATALOG_SCAN_TIMEOUT_MS))]);
   } catch { /* 并行收集失败不阻断 —— 返回已收集部分 */ }
   if (!scanDone) incomplete = true;
-  const value = buildBridgedCatalog(entries, collected);
+  const value = buildBridgedCatalog(entries, collected, { config });
   // 审计 A3:桌面组件(ACC)冷启动可能赶不上 3.5 s 的启动竞速。修前把「缺了它」的目录照常缓存 60 s,首几个回合模型看不到任何桌面
   // 工具、tool_search 也搜不到。现在残缺目录【不缓存】:下一次调用重新扫(慢的那个 start 仍在后台跑,getMcpClient 的
   // 待决互斥保证不会重复起进程;真起不来的有 60 s 失败冷却,重扫是廉价的 null)。
@@ -4064,6 +4006,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
       if (!item.enabled) { item.health = { id: item.id, status: 'disabled', probedAt: new Date().toISOString() }; continue; }
       const realEntry = resolvedById.get(item.id);
       if (!realEntry) { item.health = { id: item.id, status: 'disabled', probedAt: new Date().toISOString() }; continue; }
+      mcpClientFailures.delete(item.id);   // 用户要它再试一次:不拿一分钟前的失败当答案
       item.health = await probeMcpConnector(realEntry, { timeoutMs: probeTimeoutMs });
     }
   }

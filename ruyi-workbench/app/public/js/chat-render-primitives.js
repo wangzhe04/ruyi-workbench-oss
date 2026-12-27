@@ -251,12 +251,13 @@ export function moduleSummary(result, t) {
   return [t('hl.state.'+link.state), ...(files ? [t('hl.card.files',{n:files})] : [])];
 }
 
-// Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some.
+// Puts the conclusions of a finished job under its card. Their code is only fetched for an answer that has some, and with it
+// the words of the page for those of the motion engine.
 function withConclusions(host, link) {
   if (Array.isArray(link?.findings) && link.findings.length) {
     const told = document.createElement('div');
     host.appendChild(told);
-    import('./hyperlink-findings.js').then(m => m.mountAnswer(told, link)).catch(() => {});
+    Promise.all([import('./hyperlink-findings.js'), link.profile === 'motion' ? import('./hyperlink-sayings.js') : null]).then(([m, words]) => m.mountAnswer(told, link, words ? f => words.saying(f) : undefined)).catch(() => {});
   }
   return link;
 }

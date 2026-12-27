@@ -11,7 +11,7 @@
 //        powershell_run / script_run(PowerShell)/ shell_start(后台命令 + 交互式 shell_send)四条路径都断言。
 //   [E6] 前导的形状(跨平台、不起进程):withQuietProgress 把它放在 $ProgressPreference 之前、同一行、不换行(报错行号不漂);
 //        用 UTF8Encoding($false) 而不是带 BOM 的 [Text.Encoding]::UTF8;豁免脚本(param / using / #requires / [CmdletBinding])两样都不加;
-//        shell_start 的 -EncodedCommand 脚本头与交互式 -NoExit -Command 都带它,且不改用户命令的行号。
+//        shell_start 的临时脚本与交互式 -NoExit -Command 都带它,且不改用户命令的行号。
 //   [E7] 豁免只看脚本首部(2026-12 移植 0c8604d3 A 片):空白 / BOM / <# #> 块注释 / # 行注释 / #requires 之后的第一个 token
 //        才决定是不是 param / using;函数体、字符串、帮助正文里的 param 不再让整个脚本丢掉 UTF-8 前导。块注释按 PowerShell
 //        的口径【不嵌套】(第一个 #> 就结束)。首 token 为 [ 时沿用旧判据,另认「一串 [属性] 后紧跟 param(」(可同一行,
@@ -46,7 +46,7 @@ function load() {
 const { decodeConsoleText, createConsoleLineDecoder, shellInputForPowerShell } = load();
 const loadQuietProgress = () => vm.runInNewContext([
   constBlock(source, 'PS_UTF8_OUTPUT_PREAMBLE'),
-  functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
+  functionBlock(readSrcFile('04-desktop-shell.js'), 'scriptStart'), functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
   '({ PS_UTF8_OUTPUT_PREAMBLE, withQuietProgress })',
 ].join('\n'));
 
@@ -112,7 +112,7 @@ test('[E4] 接线:runProcess、shell 会话、覆盖包都走按行解码', () =
 test('[E6] 前导的形状:同一行放在 $ProgressPreference 之前;无 BOM 编码;豁免脚本不加;shell_start 两种形态都带', () => {
   const code = [
     constBlock(source, 'PS_UTF8_OUTPUT_PREAMBLE'),
-    functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
+    functionBlock(readSrcFile('04-desktop-shell.js'), 'scriptStart'), functionBlock(readSrcFile('04-desktop-shell.js'), 'withQuietProgress'),
     '({ PS_UTF8_OUTPUT_PREAMBLE, withQuietProgress })',
   ].join('\n');
   const { PS_UTF8_OUTPUT_PREAMBLE: pre, withQuietProgress } = vm.runInNewContext(code);
@@ -132,9 +132,10 @@ test('[E6] 前导的形状:同一行放在 $ProgressPreference 之前;无 BOM �
     assert.equal(withQuietProgress(exempt), exempt, '第一条语句必须是 param/using/#requires/[CmdletBinding] 的脚本一个字都不能动');
   }
 
-  // shell_start:后台命令的 -EncodedCommand 脚本头 / 交互式的 -NoExit -Command 都带前导。
+  // shell_start:后台命令与 powershell_run 同一种跑法(临时脚本,开头结尾都由 withNativeExitCode 加);交互式的 -NoExit -Command 自己带前导。
   const shell = functionBlock(readSrcFile('11-native-tools.js'), 'shellStart');
-  assert.match(shell, /const script = PS_UTF8_OUTPUT_PREAMBLE \+ "\$ProgressPreference='SilentlyContinue';\$ErrorActionPreference = 'Stop'\\n/, '后台命令:前导接在第一行同一行,不加换行;进度静音,否则 CLIXML 混进输出');
+  assert.match(shell, /ShellScriptHooks\.withNativeExitCode\(command, true\)/); assert.match(shell, /'-ExecutionPolicy', 'Bypass', '-File', scriptFile/);
+  assert.ok(!/EncodedCommand', encoded/.test(shell), '后台命令不再走 -EncodedCommand:它会把警告写成 CLIXML,又装不下长命令');
   assert.match(shell, /launchArgs\.push\('-NoExit', '-Command', PS_UTF8_OUTPUT_PREAMBLE\)/, '交互式:-NoExit -Command 前导');
   assert.match(shell, /launchArgs\.push\('-NonInteractive'\)/, '管道输入绕过 PSReadLine,交给 ConsoleHost 执行');
   assert.ok(!/-NoExit['"],\s*['"]-EncodedCommand/.test(shell), '交互式不能用 -EncodedCommand(会往 stderr 写 CLIXML 进度对象)');
