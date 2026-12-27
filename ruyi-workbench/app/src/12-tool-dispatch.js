@@ -4706,7 +4706,7 @@ function desktopControlState(config, { detectionPending = false } = {}) {
 const DESKTOP_CONTROL_DETAILS = Object.freeze({
   ready: 'ready: desktop tools bridged',
   disabled: 'disabled: desktopMcp is switched off in config',
-  'not-installed': 'not-installed: ai-computer-control component not found',
+  'not-installed': 'not-installed: Ruyi Computer Control not found',
   'python-missing': 'python-missing: component present but no usable python runtime',
   preparing: 'preparing: bridge configured, capability probe has not run yet',
   unreachable: 'unreachable: bridge configured but no tool was bridged',

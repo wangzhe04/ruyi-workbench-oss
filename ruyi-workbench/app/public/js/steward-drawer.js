@@ -7,6 +7,7 @@ import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, val
 import { apiErrorInfo } from './net.js';
 import { isNextLook } from './look.js';
 import { namedQuestion } from './direct-question.js';
+import { roundsHeld } from './thread-opening.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 import { motionTitle } from './motion-card.js';
@@ -584,7 +585,7 @@ export function createStewardDrawer({
 } = {}) {
   let sessionId = '';
   let pendingAskFocus = '', titleFocusFor = '';
-  let session = null;             // GET /api/sessions/:id 的 session
+  let session = null, drawnTalk = null;   // GET /api/sessions/:id 的 session；画上屏的是哪一份（左栏据此说「看过了」，rail-rows.js）
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
   let drawerReadGeneration = 0, threadReadSeq = 0, missionReadSeq = 0;
@@ -1721,7 +1722,7 @@ export function createStewardDrawer({
     renderActivity();
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
-    pages.sync(); memory.sync();
+    pages.sync(); memory.sync(); drawnTalk = session && { turnSeq: roundsHeld(session, resumable) };
     if (held) keepPlace(held);
   }
 
@@ -2422,7 +2423,7 @@ export function createStewardDrawer({
     closeDrawer,
     isOpen,
     // 117h「现在这一件」与 117g 顶栏复用：当前线程与 chip 控件本体（同一份数据，不复制状态）。
-    currentSessionId: () => sessionId,
+    currentSessionId: () => sessionId, drawnTalk: () => drawnTalk,
     staysPut, yields,   // stayRule，在文件上方
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。

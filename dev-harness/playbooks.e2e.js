@@ -416,7 +416,7 @@ const DRAFT_JSON = JSON.stringify({
         if (r === 'network') {
           if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
         } else if (r === 'desktopMcp') {
-          if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '需要桌面控制(未检测到 ai-computer-control)'; }
+          if (!caps || !caps.desktopMcp || !caps.desktopMcp.present) { missingCaps.push('desktopMcp'); if (!reason) reason = '未检测到桌面控制（Ruyi Computer Control）'; }
         } else if (r === 'vision') {
           if (!caps || !caps.provider || caps.provider.vision !== true) { missingCaps.push('vision'); if (!reason) reason = '需要视觉模型(当前引擎未开启视觉)'; }
         }
