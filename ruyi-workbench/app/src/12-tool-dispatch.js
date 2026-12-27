@@ -4991,7 +4991,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
   if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
   // P2-2: 来源锁定 —— 启用时记录了 source,若注册表现解析出的来源不一致(换 cwd 后被项目技能顶替等)→ 明确拒绝。
-  if (wantSource && entry.source !== wantSource) {
+  if (wantSource && !skillComesFrom(entry, wantSource)) {
     return { ok: false, id, error: `技能 ${id} 来源已变化(启用时为 ${wantSource},现为 ${entry.source || '未知'}),已暂停;请在技能库重新启用该技能。` };
   }
   const dir = path.resolve(entry.dir);
@@ -5207,6 +5207,8 @@ function effectiveSkillSelection(session, config) {
   return out;
 }
 
+// 「复制到如意」之后,原来启用的那一项指的就是这份副本:它记着自己从哪里来。修前技能库还显示开着,模型却再也拿不到它。
+const skillComesFrom = (entry, source) => entry.source === source || entry.source === 'user' && entry.copiedFrom === source;
 async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMismatch) {
   const enabled = effectiveSkillSelection(session, config);
   if (!enabled.length) return [];
@@ -5226,7 +5228,7 @@ async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMi
       if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
       continue;
     }
-    if (source ? e.source !== source : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
+    if (source ? !skillComesFrom(e, source) : e.source === 'project' || e.source === 'second-folder') { // 来源被调包,或没记来源的条目撞上项目技能 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }

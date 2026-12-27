@@ -39,7 +39,7 @@ function fixture(options = {}) {
       return result;
     } };
   } };
-  const context = vm.createContext({ ActivityHooks: require('../lib/activity-silent'), require, Buffer, console, crypto, fs, fsp: testFs, path,
+  const context = vm.createContext({ ActivityHooks: require('../lib/activity-silent'), require, Buffer, console, crypto, fs, fsp: testFs, path, os: require('node:os'),
     setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, process: { env: {} },
     safeJsonParse: (text, fallback = null) => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return fallback; } },
     WorkDataStore: fx.store, WorkDataJournals: observedJournals, paths: { data: dir }, atomicWriteJson: async (file, data, options) => { if (state.failSaves && String(file).endsWith('tasks-v1.json')) throw Object.assign(Error('synthetic disk full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(file, data, options); },
@@ -335,7 +335,7 @@ for (const kind of ['prompt', 'steward', 'playbook']) test('spring clock rollbac
   process.env.TZ = 'America/New_York';
   const f = fixture();
   f.context.__clockNow = due - 3600000;
-  const task = kind === 'playbook' ? await createScheduledPlaybook(f) : await f.prepare(false, 'prompt');
+  const task = kind === 'playbook' ? await createScheduledPlaybook(f) : await f.prepare('prompt');
   if (kind === 'steward') task.target.steward = true;
   const patch = await f.call('PATCH', '/api/scheduler/tasks/' + task.id, { schedule: { kind: 'cron', expr: '30 2 * * *' } });
   assert.equal(Date.parse(patch.task.nextRunAt), due);
@@ -355,7 +355,7 @@ for (const kind of ['prompt', 'steward', 'playbook']) test('spring clock rollbac
 });
 
 for (const kind of ['once', 'daily', 'rename', 'cron', 'same due']) test('clock rollback during a prompt preserves the next run after PATCH: ' + kind, async () => {
-  const f = fixture(), task = await f.prepare(false, 'prompt'), url = '/api/scheduler/tasks/' + task.id;
+  const f = fixture(), task = await f.prepare('prompt'), url = '/api/scheduler/tasks/' + task.id;
   const date = '2026-10-24', due = Date.parse(date + 'T10:00Z'), earlier = date + 'T09:55:00.000Z';
   const plan = (kind, at) => ({ kind, at, tz: 'UTC', ...(kind === 'once' ? { date } : {}) });
   await f.call('PATCH', url, { schedule: plan('daily', '10:00') });
