@@ -285,15 +285,13 @@ const unaskedIsOver = (value, config) => !!(value && value.network && value.netw
 async function getCapabilities(config, force) {
   config = config || await readConfig();
   const now = Date.now();
-  if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
+  if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return capabilitiesWithConfigFacts(_capCache.value, config);
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
   // 缓存有效期内直接命中;探测中则复用;探测完成后清空(下次冷调用重新探测,不跨周期复用 stale Promise)。
-  if (!force && _capInflight) return _capInflight;
+  if (!force && _capInflight) return capabilitiesWithConfigFacts(await _capInflight, config);
   const partial = { local: null, network: undefined, desktop: undefined };
   _capInflightPartial = partial;
   const mine = _capInflight = (async () => {
-  const provider = activeOpenAiProvider(config);
-  const engine = provider ? 'openai' : 'claude';
   // v1.1-W1a (T2): probe a MULTI-target list — [capabilityProbeUrl?]+[provider baseUrl?]+固定国内锚点
   // (baidu/cn.bing). ANY one answering → online:true. A single flaky endpoint can no longer fake a global
   // 60s offline reading. null = unknown only when there is literally nothing to probe.
@@ -315,14 +313,14 @@ async function getCapabilities(config, force) {
     }));
   partial.local.then(v => { partial.localValue = v; }, () => {});
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
-
+  const provider = activeOpenAiProvider(config);
   const value = {
     network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
     desktopMcp: desktop,
-    engine,
+    engine: provider ? 'openai' : 'claude',
   };
   // 有目标可探、却量出「未知」（探测撞上了同步阻塞）⇒ 只缓存几秒，下一次调用重新探；其余照旧 60 s。
   // Start the TTL when the complete result is published; slow probes must not consume it.

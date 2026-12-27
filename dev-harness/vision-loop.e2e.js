@@ -65,7 +65,7 @@ function streamChat(port, payload) {
     req.on('error', reject); req.on('timeout', () => { req.destroy(); reject(new Error('stream timeout')); }); req.write(data); req.end();
   });
 }
-// vision boolean (a person's yes or no; what Ruyi finds out by itself: unit/model-sight.test.js) + whether to bridge fake-mcp (desktop tools) + extra fake env; single active provider.
+// vision boolean + whether to bridge fake-mcp (desktop tools) + extra fake env; single active provider.
 // 127-114c②: asr=true 追加 asrProviderId/asrModel(指向同一个 fake —— 它的 ASR 桩无条件在)。
 function writeConfig(vision, bridgeMcp, asr, providerExtra) {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
@@ -78,7 +78,7 @@ function writeConfig(vision, bridgeMcp, asr, providerExtra) {
     // providerExtra:v1.9 场景 (g) 给 provider 塞 apiStyle:'responses' 等字段。
     // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底;full 工具表 + 桥接的桌面工具 + 视觉规程本身就 ≈31K 估算
     // token,第一回合就会越线触发自动压缩、先发一发摘要请求。本件钉的是视觉回路,显式给 1M(修前远端兜底的同一数值)。
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], vision: !!vision, visionOff: !vision, contextWindow: 1000000, ...(providerExtra || {}) }],
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], vision: !!vision, contextWindow: 1000000, ...(providerExtra || {}) }],
     activeProvider: 'fake',
     ...(asr ? { asrProviderId: 'fake', asrModel: 'fake-asr-v1' } : {}),
   }, null, 2));

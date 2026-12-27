@@ -312,7 +312,7 @@ test('main and subagent tool loops send pixels after tool replies; non-vision ne
   } });
   try {
     for (const vision of [true, false]) {
-      const provider = { id: 'fake', baseUrl: fake.url, model: 'fake-model', ...(vision ? { vision } : { visionOff: true }) };   // a person's yes, a person's no
+      const provider = { id: 'fake', baseUrl: fake.url, model: 'fake-model', vision };
       const cfg = { ...config, providers: [provider], activeProvider: 'fake' };
       fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify(cfg));
       const session = await srv.createSession({ title: 'pixels', cwd: ws });

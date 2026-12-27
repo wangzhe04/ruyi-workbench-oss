@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 199,
-    "providedSymbols": 6142,
-    "requiredSymbols": 6195,
-    "edges": 1392,
+    "providedSymbols": 6144,
+    "requiredSymbols": 6201,
+    "edges": 1394,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -5720,6 +5720,7 @@
         "cacheHintsRejected",
         "chatCompletionText",
         "chatNativeMedia",
+        "chatReplyError",
         "complaintShape",
         "createChatStreamDecoder",
         "createResponsesStreamDecoder",
@@ -6001,7 +6002,7 @@
       "file": "04ib-model-sight.js",
       "order": 54,
       "layer": "unclassified",
-      "note": "3.5: can this model look at pictures? A person's choice, else what the service refused, what its list of models says, the known families by name, or one try (ModelSight.see gives the service as a model has it). Needs only 04h, 04ha, 04i and 01w; 13cc fills ModelSightHooks",
+      "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc.",
       "provides": [
         "ModelSight",
         "ModelSightHooks"
@@ -42973,11 +42974,12 @@
       "file": "13cc-turn-pictures.js",
       "order": 173,
       "layer": "unclassified",
-      "note": "3.5: a picture that the service refuses: the message goes out again with the words that are in it, one line says it, and it is kept for this address and model (data/model-sight.json). Fills ModelSightHooks (04ib)",
+      "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json).",
       "provides": [
         "createPictureSending",
         "modelSightSaving",
         "modelSightStore",
+        "pictureNotices",
         "pictureWordsUntold",
         "readPictureWords"
       ],
@@ -43012,9 +43014,16 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "mutateConfig",
+          "symbol": "lastGoodConfig",
           "kinds": [
-            "call"
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -43067,6 +43076,20 @@
           ]
         },
         {
+          "provider": "04h-provider-http.js",
+          "symbol": "ProviderMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
           "kinds": [
@@ -43106,6 +43129,27 @@
           "symbol": "isContextOverflowError",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorFill",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "IMAGE_OCR_MAX_CHARS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -62550,7 +62594,15 @@
       "to": "01-config.js",
       "symbols": [
         "DurableJsonStore",
-        "mutateConfig"
+        "lastGoodConfig"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-turn-pictures.js",
+      "to": "01w-provider-connection.js",
+      "symbols": [
+        "ProviderConnection"
       ],
       "direction": "backward"
     },
@@ -62585,7 +62637,9 @@
       "from": "13cc-turn-pictures.js",
       "to": "04h-provider-http.js",
       "symbols": [
-        "providerCallIsTransient"
+        "ProviderMediaHooks",
+        "providerCallIsTransient",
+        "providerScrubSecrets"
       ],
       "direction": "backward"
     },
@@ -62625,8 +62679,18 @@
     },
     {
       "from": "13cc-turn-pictures.js",
+      "to": "13-http-router.js",
+      "symbols": [
+        "doctorFill",
+        "doctorLocaleCatalog"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13cc-turn-pictures.js",
       "to": "13b-api-domain-routes.js",
       "symbols": [
+        "IMAGE_OCR_MAX_CHARS",
         "maybeOcrImageAttachment"
       ],
       "direction": "backward"

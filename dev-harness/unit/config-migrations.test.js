@@ -139,10 +139,22 @@ test('[C] 金样:迁移相关输出逐项钉死', () => {
   }
 });
 
-test('[E] to:15: a service without the vision tick is marked once; a tick, a no and a file without a number are not', () => {
+test('[E] existing providers keep the image gate across saves and a downgrade', () => {
   const service = more => ({ id: 'p', type: 'openai-compat', baseUrl: 'https://x.test/v1', model: 'm', ...more });
-  const marked = (configSchema, more) => { const first = normalizeConfig({ ...(configSchema ? { configSchema } : {}), providers: [service(more)] }), again = normalizeConfig(clone(first.persisted)); assert.equal(again.changed, false); assert.equal(again.config.providers[0].visionWasOff, first.config.providers[0].visionWasOff); return first.config.providers[0].visionWasOff; };
-  assert.deepEqual([marked(14, { vision: false }), marked(13, { vision: false }), marked(14, { vision: true }), marked(14, { vision: false, visionOff: true }), marked(15, { vision: false }), marked(0, { vision: false })], [true, true, undefined, undefined, undefined, undefined]);
+  const saved = (configSchema, more) => {
+    const first = normalizeConfig({ configSchema, providers: [service(more)] }), again = normalizeConfig(clone(first.persisted));
+    assert.equal(again.changed, false);
+    assert.deepEqual(again.config.providers, first.config.providers);
+    return first.persisted.providers[0].vision;
+  };
+  for (const schema of [undefined, 13, 14, CONFIG_SCHEMA]) {
+    for (const vision of [true, false]) assert.equal(saved(schema, { vision }), vision);
+    assert.equal(saved(schema, {}), schema === CONFIG_SCHEMA ? undefined : false);
+  }
+  for (const vision of [true, false, undefined]) {
+    const stored = saved(CONFIG_SCHEMA, vision === undefined ? {} : { vision });
+    assert.equal(saved(14, { vision: stored === true }), vision === true);
+  }
   assert.equal(normalizeConfig({ configSchema: 14 }).config.providers.length, 0, 'no services: nothing happens');
 });
 

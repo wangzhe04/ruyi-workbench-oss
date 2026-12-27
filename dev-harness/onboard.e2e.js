@@ -5,7 +5,7 @@
 // 静态断言（读源文件）:
 //   ① index.html 有 data-stab="network" 页签 + searchBackend 表单控件（type/baseUrl/apiKey）。
 //   ② app.js 含首跑引导渲染函数（buildFirstRunState / isFirstRun）+ 触发条件读 recentWorkspaces/会话空；
-//      且含 provider vision 三态选择的构建代码（p.vision / p.visionOff 读写）。
+//      且含 provider vision 三态选择的构建代码（p.vision 读写）。
 //   ③ styles.css 首跑引导区样式只用令牌（.onboard-drop 无 #hex / rgba() 字面量；hover/dragging 走 --accent）。
 //
 // 动态断言（临时 HOME 起服务）:
@@ -99,8 +99,8 @@ function between(hay, startNeedle, endNeedle) {
   // 拖放引导区点击走文件夹选择。v1.0.2 (G6):顶栏入口改为小弹层(浏览 + 粘贴路径兜底),引导区保持一键直开
   // → 调 pickWorkspaceNative()(原 pickWorkspace 的原生选择器部分拆出);两个名字都算达标。
   ok(/buildOnboardDropZone[\s\S]{0,600}pickWorkspace(?:Native)?\(\)/.test(appjs), '② 拖放引导区点击调文件夹选择(pickWorkspace/pickWorkspaceNative)');
-  // provider vision 的三态选择（3.5：自动 / 能 / 不能）：读写 p.vision 与 p.visionOff。
-  ok(/p\.vision\s*=/.test(appjs) && /p\.vision \? 'on' : p\.visionOff \? 'off' : 'auto'/.test(appjs), '② provider 卡片含 vision 三态选择（读写 p.vision / p.visionOff）');
+  // provider vision 取值为缺省、true、false。
+  ok(/delete p\.vision/.test(appjs) && /p\.vision\s*=\s*pick\.value === 'on'/.test(appjs), '② provider 卡片含 vision 三态选择（读写 p.vision）');
   const zhLocale = fs.readFileSync(path.join(PUB, 'locales', 'zh-CN.json'), 'utf8');
   ok(/t\(['"]provider\.vision['"]\)/.test(appjs) && /支持视觉/.test(zhLocale), '② vision 开关使用 i18n 且中文文案「支持视觉」存在');
 

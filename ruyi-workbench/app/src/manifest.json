@@ -220,7 +220,7 @@
     },
     {
       "file": "04ib-model-sight.js",
-      "note": "3.5: can this model look at pictures? A person's choice, else what the service refused, what its list of models says, the known families by name, or one try (ModelSight.see gives the service as a model has it). Needs only 04h, 04ha, 04i and 01w; 13cc fills ModelSightHooks"
+      "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc."
     },
     {
       "file": "04j-hanzi-pinyin.js",
@@ -695,7 +695,7 @@
     },
     {
       "file": "13cc-turn-pictures.js",
-      "note": "3.5: a picture that the service refuses: the message goes out again with the words that are in it, one line says it, and it is kept for this address and model (data/model-sight.json). Fills ModelSightHooks (04ib)"
+      "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json)."
     },
     {
       "file": "13cd-thread-seen.js",

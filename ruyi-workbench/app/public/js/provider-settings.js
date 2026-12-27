@@ -161,17 +161,16 @@ async function importMcpAsked(send, confirmed = '', id = '') {
 }
 const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
 const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
-// 3.5: can the models of this service look at pictures? Without a choice the server finds it out for each model (04ib). Under the choice
-// stands what it knows about the model that is chosen here (visionNow in the settings that it sends).
+// visionNow describes the selected model. Only the service-wide choice is saved.
 function visionChoice(p) {
   const box = el('label', 'prov-cap-field prov-effort prov-vision'), pick = el('select'), note = el('p', 'field-help muted prov-cap-hint');
   for (const mode of ['auto', 'on', 'off']) { const one = el('option', '', t('provider.media.' + mode)); one.value = mode; pick.append(one); }
-  pick.value = p.vision ? 'on' : p.visionOff ? 'off' : 'auto';
+  pick.value = p.vision === undefined ? 'auto' : p.vision ? 'on' : 'off';
   box.say = () => {
     const now = p.visionNow || {}, model = p.model || providerModels(p)[0]?.id || '', known = model && now.model === model && now.by !== 'person';
-    note.textContent = pick.value !== 'auto' ? '' : (known ? t(`provider.vision.now.${now.by}.${now.vision ? 'yes' : 'no'}`, { model }) + ' ' : '') + t('provider.vision.auto');
+    note.textContent = pick.value === 'off' ? t('provider.vision.off') : pick.value === 'on' ? '' : (known ? t(`provider.vision.now.${now.by}.${now.vision ? 'yes' : 'no'}`, { model }) + ' ' : '') + t('provider.vision.auto');
   };
-  pick.onchange = () => { p.vision = pick.value === 'on'; if (pick.value === 'off') p.visionOff = true; else delete p.visionOff; box.say(); };
+  pick.onchange = () => { if (pick.value === 'auto') delete p.vision; else p.vision = pick.value === 'on'; box.say(); };
   box.append(el('span', 'prov-cap-caption', t('provider.vision')), pick, note); box.say();
   return box;
 }

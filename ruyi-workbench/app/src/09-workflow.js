@@ -2207,7 +2207,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], get vision() { return provider.vision === true; }, visionHistoryBudget,
+    steerQueue: [], get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -3504,7 +3504,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else agentWorkspace?.release();
     clearInterval(watchdog);
     SharedResources.release(turnGroup);
-    await preparedToolMedia.close().catch(error => {
+    pictures.restore(); await preparedToolMedia.close().catch(error => {
       if (end.ok && !end.aborted) { end.ok = false; end.error = error.message; end.failure = { code: error.code }; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: session.id, code: error.code }); } catch { /* preserve turn outcome */ }
     });

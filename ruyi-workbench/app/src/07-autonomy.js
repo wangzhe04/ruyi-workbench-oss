@@ -2724,7 +2724,10 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
-      if (save && reg.vision === false) await VisualMediaHooks.words?.(attachments, session);
+      if (save && (reg.vision === false || reg.readWords)) {
+        try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
+        catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
+      }
       const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;

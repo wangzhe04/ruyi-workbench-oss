@@ -115,7 +115,7 @@ async function main() {
       { label: 'image size cap', args: { path: 'large.bmp', as: 'image' }, refusal: 'file_too_large' },
       { label: 'non-vision model', args: { path: 'screenshot.bmp', as: 'image' }, vision: false, refusal: 'privacy.media_not_supported' },
     ]) {
-      await app.mutateConfig(config => { config.providers[0].vision = plan.vision !== false; config.providers[0].visionOff = plan.vision === false; });
+      await app.mutateConfig(config => { config.providers[0].vision = plan.vision !== false; });
       const session = await app.createSession({ title: plan.label, cwd: workspace });
       const events = [], before = fake.requests.length; iteration = 0;
       const { result } = await app.runSessionTurn({ sessionId: session.id, cwd: workspace, source: 'http',

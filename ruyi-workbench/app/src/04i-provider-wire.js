@@ -312,6 +312,10 @@ function leadingThinkSplitter() {
     return { think, said: '' };
   };
 }
+function chatReplyError(reply) {
+  const base = reply?.base_resp;
+  return reply?.error || (Number(base?.status_code) > 0 && !reply.choices?.length ? { code: base.status_code, message: base.status_msg } : null);
+}
 function decodeChatCompletion(j) {
   const ch = j && j.choices && j.choices[0];
   const msg = ch && ch.message;
@@ -328,7 +332,7 @@ function decodeChatCompletion(j) {
   // 200 回体里装着错误:顶层 {error}(网关额度用尽 / 上游出错常这样回,没有 choices)、choices[0].error、finish_reason:'error'(OpenRouter 等)。
   // 与流式解码器同一口径:没有任何正文 / 工具调用时,或 finish_reason 明说 error 时才算失败(有 choices 且有内容的回体里夹一个 error 字段不算)。
   const finishErr = String(ch && ch.finish_reason || '').toLowerCase() === 'error';
-  const errObj = (j && j.error) || (ch && ch.error) || (finishErr ? { type: 'error', message: 'finish_reason=error' } : null);
+  const errObj = chatReplyError(j) || (ch && ch.error) || (finishErr ? { type: 'error', message: 'finish_reason=error' } : null);
   const failureText = errObj && ((!outText.trim() && !toolCalls.length) || finishErr) ? providerWireStreamErrorText(errObj, false, 'Provider error') : '';
   return providerWireDecoded(j, { text: outText, reasoning, toolCalls, finishReason: failureText ? 'error' : refusal ? 'content_filter' : (ch && ch.finish_reason), incomplete: providerWireIncomplete(j, false), failureText, ...(split.think && !declared ? { reasoningInline: true } : {}),
     ...replayExtras(mergeReasoningDetails([], msg && msg.reasoning_details), msg && msg.extra_content) });
@@ -388,7 +392,8 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (evt.usage) lastUsage = evt.usage;
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
-      if (evt.error && !evt.choices?.length) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
+      const error = chatReplyError(evt);
+      if (error && !evt.choices?.length) { streamError = providerWireStreamErrorText(error, emitted); return true; }
       const ch = evt.choices && evt.choices[0];
       if (!ch) return false;
       if (ch.finish_reason) finishReason = ch.finish_reason;

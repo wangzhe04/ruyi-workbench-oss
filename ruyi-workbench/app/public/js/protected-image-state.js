@@ -18,7 +18,7 @@ export function imagePolicyStamp() {
       'credentialEncryptionV1','workDataEncryptionV1','modelsApiKey','modelsApiBase','activeProvider']),
     searchBackend:pick(config.searchBackend,['apiKey','baseUrl']),
     providers:(config.providers||[]).map(provider=>pick(provider,
-      ['id','type','enabled','baseUrl','audioBaseUrl','extraBaseUrls','apiKey','extraHeaders','apiStyle','model','vision','visionOff','anthropicAuth','anthropicFallbacks'])),
+      ['id','type','enabled','baseUrl','audioBaseUrl','extraBaseUrls','apiKey','extraHeaders','apiStyle','model','vision','anthropicAuth','anthropicFallbacks'])),
     externalMcpServers:(config.externalMcpServers||[]).map(server=>pick(server,['url','env','headers','args']))
   });
 }

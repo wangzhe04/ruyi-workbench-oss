@@ -1,21 +1,10 @@
 // ===== 04ib: can this model look at pictures? =====
-// A person may say it for a service (`vision`: yes, `visionOff`: no), and that stays. For whoever says nothing Ruyi finds it out. That
-// answer belongs to the model, not to the service. The first of these that knows something decides:
-//   refused   this service has said that this model takes no pictures
-//   held      it did not take the last two pictures and said nothing clear: none for a quarter of an hour
-//   service   its own list of models says what the model takes
-//   name      the family is known (FAMILIES)
-//   taken     a picture was sent before, and it was not refused
-//   unknown   nobody knows. The picture is sent, and the answer is remembered; 13cc sends the message again when it is a no.
-// Everybody who asks reads `vision` in the copy that see() makes (05 activeOpenAiProvider, 08 for the model of a helper).
-// Needs only 04h, 04ha, 04i and 01w. What is remembered is kept by 13cc, which fills ModelSightHooks.
+// A saved boolean controls the whole service. In automatic mode each turn gets a copy for its model.
+// 13cc stores the observations and handles picture retries.
 const ModelSightHooks = {};   // rows(): { [key]: { list, refused, taken } }, save(), sending()
 const ModelSight = (() => {
   const DAY = 24 * 60 * 60 * 1000;
-  // [name, takes pictures, why, the day it was entered]. The first line that fits decides. The name is written in small letters and
-  // without the maker in front of it (`qwen/…`, `us.anthropic.…`). A line begins where the name begins, so that `my-gpt-4o` or `gpt-4ok` fit
-  // none: a name that is not here is not guessed at. A wrong yes costs one refused request, a wrong no hides the pictures: enter a
-  // no only for a family that is sure to be text only.
+  // First match on the lowercase name without a vendor prefix. Only mark known text-only families false.
   const E = '(?=$|[-:@_.])';
   const FAMILIES = [
     [`(?:^|.*[-_.])(?:embed(?:ding)?s?|rerank(?:er)?|asr|whisper|transcribe|tts|speech|realtime|audio|moderation)\\d*${E}`, false, 'made for search or for speech', '2026-12-27'],
@@ -71,21 +60,21 @@ const ModelSight = (() => {
   }
 
   // A refusal that means every picture, not this one: a picture that is too large or damaged says nothing about the model.
-  const THING = '(?:images?|pictures?|vision|visual|multi-?modal|image_url|input_image)(?![\\w/])(?!\\s*(?:formats?|types?|sizes?|files?|urls?|larger|bigger|over|above|of type|with)\\b)';
+  const THING = '(?:images?|pictures?|vision|visual|multi-?modal|image_url|input_image)';
+  const END = '(?=\\s*(?:$|[.!?"，。]|(?:by|for|on) (?:this|the) model\\b))';
   const REFUSES = [
-    new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}`, 'i'),
-    new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)`, 'i'),
-    new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}|${THING}\\s+inputs?\\b)`, 'i'),
+    new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}(?:\\s+inputs?)?${END}`, 'i'),
+    new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)${END}`, 'i'),
+    new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}['"\`]?|${THING}\\s+inputs?)${END}`, 'i'),
     /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|only supported by certain models|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
-    /(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)(?:(?!该|这)[^。\n]){0,8}(?:图片|图像|视觉|多模态)(?!(?:的)?(?:格式|大小|尺寸|类型))|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)/,
+    /(?:(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)\s*(?:图片|图像|视觉|多模态)(?:输入|理解|能力)?|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)模型)(?=\s*(?:$|[，。！,.!"]))/,
   ];
   const refuses = said => REFUSES.some(one => one.test(String(said || '')));
-  // The kinds of the pictures in a request: ['image/png', …].
-  const pictures = body => (body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : []).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
+  // Anthropic can also nest images in a tool result.
+  const pictures = body => [].concat(body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : [])
+    .flatMap(part => part?.type === 'tool_result' ? part.content : part).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
     .map(part => /^data:([\w/.+-]+)/.exec(part.image_url?.url || part.image_url || '')?.[1] || part.source?.media_type || ''));
-  // What a failure before the first output says about the pictures that were in the request. The words above are only a hint; 13cc tries
-  // it without them, and only an answer proves that they were it. 'said': it takes none. 'maybe': it gave another reason or none.
-  // 'broken': out of order or cut off, which may pass by itself. '': key, money or too many requests, or a person's yes that is not contradicted.
+  // Classify failures before any output. A text-only retry must succeed before recording a refusal.
   function refusal(call, service) {
     const said = String(call?.httpError || call?.transportError || '');
     if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[12]|429)\b/.test(said) || providerOutOfCredit(said)) return '';
@@ -102,36 +91,35 @@ const ModelSight = (() => {
     const all = rows(), id = key(url, model), was = all[id] || {};
     if (!url || !model || Object.keys(change).every(one => was[one] === change[one])) return;
     delete all[id]; all[id] = { ...was, ...change };
-    ModelSightHooks.save?.();
+    ModelSightHooks.save?.(all);
   }
   function find(service, model) {
     const id = key(urlOf(service), model), row = rows()[id] || {}, known = family(model);
-    // A program on this computer or in its network can be started again with other settings under the same name: ask it again tomorrow.
+    if (typeof row.list === 'boolean') return [row.list, 'service'];
+    if (known) return [known.sees, 'name'];
+    if (row.taken) return [true, 'taken'];
     if (row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
-    if (typeof row.list === 'boolean' || known) return typeof row.list === 'boolean' ? [row.list, 'service'] : [known.sees, 'name'];
     const doubt = doubts.get(id);
-    return row.taken ? [true, 'taken'] : doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
+    return doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
   }
+  const choice = p => (p.visionBy && p.visionBy !== 'person') || (p.vision === undefined && !p.visionOff) ? undefined : p.vision === true;
   // The service as this model has it. A copy: a turn writes into its own `vision` when the service refuses a picture.
   function see(service, model) {
     if (!service) return service;
     const name = String(model || service.model || service.models?.[0]?.id || service.models?.[0] || '').trim();
-    const own = service.vision === true && (!service.visionBy || service.visionBy === 'person') ? true : service.visionOff === true ? false : null;
-    const [vision, visionBy] = own === null ? find(service, name) : [own, 'person'];
+    const own = choice(service);
+    const [vision, visionBy] = own === undefined ? find(service, name) : [own, 'person'];
     return { ...service, vision, visionBy };
   }
-  // The service refused pictures and has answered without them. Says whether that is about the model: yes when it said so of one ordinary
-  // picture, and neither its list nor the name nor a picture that it took says otherwise. Else it may be about these pictures (too many,
-  // too large, a kind it does not know, what they show), and the next one goes out again; the second refusal in a row stops that for a while.
+  // Only one ordinary picture can give evidence about an unknown model. Two ambiguous refusals pause attempts briefly.
   function noteRefused(url, model, said, kinds) {
     const id = key(url, model), row = rows()[id] || {}, sees = row.list ?? (family(model)?.sees || row.taken === true);
-    if (sees || kinds.length > 1) return false;
-    const sure = said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind));
-    if (sure) keep(url, model, { refused: Date.now() }); else if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
+    if (sees || kinds.length !== 1 || !/^image\/(?:png|jpe?g)$/i.test(kinds[0])) return false;
+    if (said) keep(url, model, { refused: Date.now() }); else doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
     if (doubts.size > 256) doubts.delete(doubts.keys().next().value);
-    return sure;
+    return said;
   }
-  return Object.freeze({ FAMILIES, family, listed, see, refuses, pictures, refusal, noteRefused,
+  return Object.freeze({ FAMILIES, family, listed, choice, see, refuses, pictures, refusal, noteRefused,
     // Neither the list nor the name says that it sees: also a service that takes a picture may drop it without a word.
     unproven: service => ['unknown', 'taken'].includes(service?.visionBy),
     noteList: (service, model, sees) => { if (typeof sees === 'boolean') keep(urlOf(service), model, { list: sees }); },

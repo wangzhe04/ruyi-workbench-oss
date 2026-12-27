@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 6142 | 6195 | 1392 | 66 | 0 | 1 |
+| 199 | 6144 | 6201 | 1394 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -68,7 +68,7 @@
 | 50 | `04h-provider-http.js` | foundation | 30 | 3 | 3 |
 | 51 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 52 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
-| 53 | `04i-provider-wire.js` | foundation | 90 | 29 | 3 |
+| 53 | `04i-provider-wire.js` | foundation | 91 | 29 | 3 |
 | 54 | `04ib-model-sight.js` | unclassified | 2 | 6 | 4 |
 | 55 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 56 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
@@ -188,7 +188,7 @@
 | 170 | `13by-desktop-hands.js` | unclassified | 1 | 24 | 8 |
 | 171 | `13bz-computer-awake.js` | unclassified | 1 | 22 | 12 |
 | 172 | `13ca-second-folder.js` | unclassified | 2 | 23 | 9 |
-| 173 | `13cc-turn-pictures.js` | unclassified | 5 | 19 | 11 |
+| 173 | `13cc-turn-pictures.js` | unclassified | 6 | 25 | 13 |
 | 174 | `13cd-thread-seen.js` | unclassified | 1 | 18 | 6 |
 | 175 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 176 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
@@ -1218,16 +1218,18 @@
 | `13ca-second-folder.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13ca-second-folder.js` | `13j-steward-tool-base.js` | backward | `stewardSpeaksEnglish` |
 | `13cc-turn-pictures.js` | `00-boot.js` | backward | `path`, `paths`, `safeJsonParse` |
-| `13cc-turn-pictures.js` | `01-config.js` | backward | `DurableJsonStore`, `mutateConfig` |
+| `13cc-turn-pictures.js` | `01-config.js` | backward | `DurableJsonStore`, `lastGoodConfig` |
+| `13cc-turn-pictures.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
 | `13cc-turn-pictures.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt` |
 | `13cc-turn-pictures.js` | `04-permission-runtime.js` | backward | `logEvent`, `pictureWords`, `redact` |
 | `13cc-turn-pictures.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
-| `13cc-turn-pictures.js` | `04h-provider-http.js` | backward | `providerCallIsTransient` |
+| `13cc-turn-pictures.js` | `04h-provider-http.js` | backward | `ProviderMediaHooks`, `providerCallIsTransient`, `providerScrubSecrets` |
 | `13cc-turn-pictures.js` | `04ib-model-sight.js` | backward | `ModelSight`, `ModelSightHooks` |
 | `13cc-turn-pictures.js` | `05-claude-engine.js` | backward | `stripUrlUserinfo` |
 | `13cc-turn-pictures.js` | `06b-prompt-registry.js` | backward | `PROMPT_EN`, `getPromptPack` |
 | `13cc-turn-pictures.js` | `10-context-governance.js` | backward | `isContextOverflowError` |
-| `13cc-turn-pictures.js` | `13b-api-domain-routes.js` | backward | `maybeOcrImageAttachment` |
+| `13cc-turn-pictures.js` | `13-http-router.js` | backward | `doctorFill`, `doctorLocaleCatalog` |
+| `13cc-turn-pictures.js` | `13b-api-domain-routes.js` | backward | `IMAGE_OCR_MAX_CHARS`, `maybeOcrImageAttachment` |
 | `13cd-thread-seen.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
 | `13cd-thread-seen.js` | `01-config.js` | backward | `readJsonBody`, `safeSessionId`, `send`, `tokenOk` |
 | `13cd-thread-seen.js` | `02-session-store.js` | backward | `ThreadHooks`, `changeSessionHead`, `readSessionHeadResilient`, `sessionSaveIsTombstoned`, `sessionSeenHighWater` |

@@ -5602,6 +5602,7 @@
         "cacheHintsRejected",
         "chatCompletionText",
         "chatNativeMedia",
+        "chatReplyError",
         "complaintShape",
         "createChatStreamDecoder",
         "createResponsesStreamDecoder",
@@ -42620,6 +42621,7 @@
         "createPictureSending",
         "modelSightSaving",
         "modelSightStore",
+        "pictureNotices",
         "pictureWordsUntold",
         "readPictureWords"
       ],
@@ -42654,9 +42656,16 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "mutateConfig",
+          "symbol": "lastGoodConfig",
           "kinds": [
-            "call"
+            "read"
+          ]
+        },
+        {
+          "provider": "01w-provider-connection.js",
+          "symbol": "ProviderConnection",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -42709,6 +42718,20 @@
           ]
         },
         {
+          "provider": "04h-provider-http.js",
+          "symbol": "ProviderMediaHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "providerScrubSecrets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04ib-model-sight.js",
           "symbol": "ModelSight",
           "kinds": [
@@ -42748,6 +42771,27 @@
           "symbol": "isContextOverflowError",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorFill",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "doctorLocaleCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13b-api-domain-routes.js",
+          "symbol": "IMAGE_OCR_MAX_CHARS",
+          "kinds": [
+            "read"
           ]
         },
         {

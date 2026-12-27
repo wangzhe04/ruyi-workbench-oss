@@ -5980,12 +5980,11 @@ const CONFIG_MIGRATIONS = Object.freeze([
   }),
   Object.freeze({
     to: 15,
-    // 3.5: whether a model can look at pictures is found out (04ib). Until 3.4 a service without the tick got only the words in a picture, and
-    // a deliberate no looks like a box that was never touched: the first answer after a picture went there says it (13cc). Reads: providers.
-    apply(config, ctx) {
-      const unticked = config.providers.filter(one => ctx.fromSchema > 0 && !one.vision && !one.visionOff);   // no number: not written by an older Ruyi
-      for (const one of unticked) one.visionWasOff = true;
-      return unticked.length > 0;
+    // Keep the existing text-only default for saved providers. Reads: providers.
+    apply(config) {
+      const missing = config.providers.filter(p => p.vision === undefined);
+      for (const p of missing) p.vision = false;
+      return missing.length > 0;
     },
   }),
 ]);
@@ -35107,7 +35106,7 @@ async function providerCleanReply(response, headers) {
 // The same for a failure that comes inside of an answer (HTTP 200 with an error in it, whole or as one event of a stream).
 // Answers are not touched, and the object itself comes back when nothing of the service was in it.
 function providerCleanFailure(payload, headers) {
-  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error') && ProviderConnection.serviceOf(headers);
+  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error' || Number(payload.base_resp?.status_code) > 0) && ProviderConnection.serviceOf(headers);
   if (!service) return payload;
   try { const said = JSON.stringify(payload), clean = providerScrubSecrets(said, service); return clean === said ? payload : JSON.parse(clean); }
   catch { return { type: 'error', error: { message: 'the service reported an error' } }; }
@@ -35149,6 +35148,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     // Encoding and the preceding async storage borrow cannot leave stale authority.
     if (media) media.assert();
     if (assertRequest) assertRequest();
+    ProviderMediaHooks.assertPictures?.(prepared, headers);
     try {
       if (media?.submit) media.submit();
       if (dispatch) dispatch.assert(dispatchFence);
@@ -36774,6 +36774,10 @@ function leadingThinkSplitter() {
     return { think, said: '' };
   };
 }
+function chatReplyError(reply) {
+  const base = reply?.base_resp;
+  return reply?.error || (Number(base?.status_code) > 0 && !reply.choices?.length ? { code: base.status_code, message: base.status_msg } : null);
+}
 function decodeChatCompletion(j) {
   const ch = j && j.choices && j.choices[0];
   const msg = ch && ch.message;
@@ -36790,7 +36794,7 @@ function decodeChatCompletion(j) {
   // 200 回体里装着错误:顶层 {error}(网关额度用尽 / 上游出错常这样回,没有 choices)、choices[0].error、finish_reason:'error'(OpenRouter 等)。
   // 与流式解码器同一口径:没有任何正文 / 工具调用时,或 finish_reason 明说 error 时才算失败(有 choices 且有内容的回体里夹一个 error 字段不算)。
   const finishErr = String(ch && ch.finish_reason || '').toLowerCase() === 'error';
-  const errObj = (j && j.error) || (ch && ch.error) || (finishErr ? { type: 'error', message: 'finish_reason=error' } : null);
+  const errObj = chatReplyError(j) || (ch && ch.error) || (finishErr ? { type: 'error', message: 'finish_reason=error' } : null);
   const failureText = errObj && ((!outText.trim() && !toolCalls.length) || finishErr) ? providerWireStreamErrorText(errObj, false, 'Provider error') : '';
   return providerWireDecoded(j, { text: outText, reasoning, toolCalls, finishReason: failureText ? 'error' : refusal ? 'content_filter' : (ch && ch.finish_reason), incomplete: providerWireIncomplete(j, false), failureText, ...(split.think && !declared ? { reasoningInline: true } : {}),
     ...replayExtras(mergeReasoningDetails([], msg && msg.reasoning_details), msg && msg.extra_content) });
@@ -36850,7 +36854,8 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       if (evt.usage) lastUsage = evt.usage;
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
-      if (evt.error && !evt.choices?.length) { streamError = providerWireStreamErrorText(evt.error, emitted); return true; }
+      const error = chatReplyError(evt);
+      if (error && !evt.choices?.length) { streamError = providerWireStreamErrorText(error, emitted); return true; }
       const ch = evt.choices && evt.choices[0];
       if (!ch) return false;
       if (ch.finish_reason) finishReason = ch.finish_reason;
@@ -37728,23 +37733,12 @@ function providerWireProtocolForBody(body) {
 }
 
 // ===== 04ib: can this model look at pictures? =====
-// A person may say it for a service (`vision`: yes, `visionOff`: no), and that stays. For whoever says nothing Ruyi finds it out. That
-// answer belongs to the model, not to the service. The first of these that knows something decides:
-//   refused   this service has said that this model takes no pictures
-//   held      it did not take the last two pictures and said nothing clear: none for a quarter of an hour
-//   service   its own list of models says what the model takes
-//   name      the family is known (FAMILIES)
-//   taken     a picture was sent before, and it was not refused
-//   unknown   nobody knows. The picture is sent, and the answer is remembered; 13cc sends the message again when it is a no.
-// Everybody who asks reads `vision` in the copy that see() makes (05 activeOpenAiProvider, 08 for the model of a helper).
-// Needs only 04h, 04ha, 04i and 01w. What is remembered is kept by 13cc, which fills ModelSightHooks.
+// A saved boolean controls the whole service. In automatic mode each turn gets a copy for its model.
+// 13cc stores the observations and handles picture retries.
 const ModelSightHooks = {};   // rows(): { [key]: { list, refused, taken } }, save(), sending()
 const ModelSight = (() => {
   const DAY = 24 * 60 * 60 * 1000;
-  // [name, takes pictures, why, the day it was entered]. The first line that fits decides. The name is written in small letters and
-  // without the maker in front of it (`qwen/…`, `us.anthropic.…`). A line begins where the name begins, so that `my-gpt-4o` or `gpt-4ok` fit
-  // none: a name that is not here is not guessed at. A wrong yes costs one refused request, a wrong no hides the pictures: enter a
-  // no only for a family that is sure to be text only.
+  // First match on the lowercase name without a vendor prefix. Only mark known text-only families false.
   const E = '(?=$|[-:@_.])';
   const FAMILIES = [
     [`(?:^|.*[-_.])(?:embed(?:ding)?s?|rerank(?:er)?|asr|whisper|transcribe|tts|speech|realtime|audio|moderation)\\d*${E}`, false, 'made for search or for speech', '2026-12-27'],
@@ -37800,21 +37794,21 @@ const ModelSight = (() => {
   }
 
   // A refusal that means every picture, not this one: a picture that is too large or damaged says nothing about the model.
-  const THING = '(?:images?|pictures?|vision|visual|multi-?modal|image_url|input_image)(?![\\w/])(?!\\s*(?:formats?|types?|sizes?|files?|urls?|larger|bigger|over|above|of type|with)\\b)';
+  const THING = '(?:images?|pictures?|vision|visual|multi-?modal|image_url|input_image)';
+  const END = '(?=\\s*(?:$|[.!?"，。]|(?:by|for|on) (?:this|the) model\\b))';
   const REFUSES = [
-    new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}`, 'i'),
-    new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)`, 'i'),
-    new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}|${THING}\\s+inputs?\\b)`, 'i'),
+    new RegExp(`(?:\\bnot|n't|cannot)\\s+(?:currently\\s+|yet\\s+)?(?:support|accept|allow|take)\\w*\\s+(?:(?:any|the|native)\\s+)?${THING}(?:\\s+inputs?)?${END}`, 'i'),
+    new RegExp(`\\b${THING}['"\`]?\\s+(?:(?:inputs?|contents?|understanding|parts?|blocks?)\\s+)?(?:(?:is|are)\\s+)?(?:currently\\s+)?(?:not\\s+(?:currently\\s+)?(?:supported|enabled|available|accepted|allowed|permitted)|unsupported|disabled)${END}`, 'i'),
+    new RegExp(`\\bunsupported\\s+(?:content(?:\\s+(?:types?|parts?))?\\s*:?\\s*['"\`]?${THING}['"\`]?|${THING}\\s+inputs?)${END}`, 'i'),
     /(?:unknown variant|invalid (?:content )?(?:value|type):?|input tag)\s*['"`]?(?:image_url|input_image|image)['"`]|only supported by certain models|not a (?:vlm\b|vision|multi-?modal)|text[- ]only (?:model|prompt)|at most 0 images?|no endpoints? found that supports? image|\bmmproj\b/i,
-    /(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)(?:(?!该|这)[^。\n]){0,8}(?:图片|图像|视觉|多模态)(?!(?:的)?(?:格式|大小|尺寸|类型))|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)/,
+    /(?:(?:不|未|无法|没有)\s*(?:支持|接受|开通|启用|具备)\s*(?:图片|图像|视觉|多模态)(?:输入|理解|能力)?|(?:(?:图片|图像)(?:输入|理解)|视觉(?:输入|理解|能力)?|多模态(?:输入|能力)?)(?:暂)?(?:不支持|不可用|未开通|未启用)|不是(?:多模态|视觉)模型)(?=\s*(?:$|[，。！,.!"]))/,
   ];
   const refuses = said => REFUSES.some(one => one.test(String(said || '')));
-  // The kinds of the pictures in a request: ['image/png', …].
-  const pictures = body => (body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : []).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
+  // Anthropic can also nest images in a tool result.
+  const pictures = body => [].concat(body?.messages || body?.input || []).flatMap(row => (Array.isArray(row?.content) ? row.content : [])
+    .flatMap(part => part?.type === 'tool_result' ? part.content : part).filter(part => ['image_url', 'input_image', 'image'].includes(part?.type))
     .map(part => /^data:([\w/.+-]+)/.exec(part.image_url?.url || part.image_url || '')?.[1] || part.source?.media_type || ''));
-  // What a failure before the first output says about the pictures that were in the request. The words above are only a hint; 13cc tries
-  // it without them, and only an answer proves that they were it. 'said': it takes none. 'maybe': it gave another reason or none.
-  // 'broken': out of order or cut off, which may pass by itself. '': key, money or too many requests, or a person's yes that is not contradicted.
+  // Classify failures before any output. A text-only retry must succeed before recording a refusal.
   function refusal(call, service) {
     const said = String(call?.httpError || call?.transportError || '');
     if (!said || call.text || call.reasoning || call.toolCalls?.length || /^\s*HTTP (?:40[12]|429)\b/.test(said) || providerOutOfCredit(said)) return '';
@@ -37831,36 +37825,35 @@ const ModelSight = (() => {
     const all = rows(), id = key(url, model), was = all[id] || {};
     if (!url || !model || Object.keys(change).every(one => was[one] === change[one])) return;
     delete all[id]; all[id] = { ...was, ...change };
-    ModelSightHooks.save?.();
+    ModelSightHooks.save?.(all);
   }
   function find(service, model) {
     const id = key(urlOf(service), model), row = rows()[id] || {}, known = family(model);
-    // A program on this computer or in its network can be started again with other settings under the same name: ask it again tomorrow.
+    if (typeof row.list === 'boolean') return [row.list, 'service'];
+    if (known) return [known.sees, 'name'];
+    if (row.taken) return [true, 'taken'];
     if (row.refused > Date.now() - (providerBaseIsLocalOrLan(service.baseUrl) ? 1 : 30) * DAY) return [false, 'refused'];
-    if (typeof row.list === 'boolean' || known) return typeof row.list === 'boolean' ? [row.list, 'service'] : [known.sees, 'name'];
     const doubt = doubts.get(id);
-    return row.taken ? [true, 'taken'] : doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
+    return doubt?.again && doubt.at > Date.now() - WHILE ? [false, 'held'] : [true, 'unknown'];
   }
+  const choice = p => (p.visionBy && p.visionBy !== 'person') || (p.vision === undefined && !p.visionOff) ? undefined : p.vision === true;
   // The service as this model has it. A copy: a turn writes into its own `vision` when the service refuses a picture.
   function see(service, model) {
     if (!service) return service;
     const name = String(model || service.model || service.models?.[0]?.id || service.models?.[0] || '').trim();
-    const own = service.vision === true && (!service.visionBy || service.visionBy === 'person') ? true : service.visionOff === true ? false : null;
-    const [vision, visionBy] = own === null ? find(service, name) : [own, 'person'];
+    const own = choice(service);
+    const [vision, visionBy] = own === undefined ? find(service, name) : [own, 'person'];
     return { ...service, vision, visionBy };
   }
-  // The service refused pictures and has answered without them. Says whether that is about the model: yes when it said so of one ordinary
-  // picture, and neither its list nor the name nor a picture that it took says otherwise. Else it may be about these pictures (too many,
-  // too large, a kind it does not know, what they show), and the next one goes out again; the second refusal in a row stops that for a while.
+  // Only one ordinary picture can give evidence about an unknown model. Two ambiguous refusals pause attempts briefly.
   function noteRefused(url, model, said, kinds) {
     const id = key(url, model), row = rows()[id] || {}, sees = row.list ?? (family(model)?.sees || row.taken === true);
-    if (sees || kinds.length > 1) return false;
-    const sure = said && kinds.every(kind => !kind || /png|jpe?g/i.test(kind));
-    if (sure) keep(url, model, { refused: Date.now() }); else if (kinds.length) doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
+    if (sees || kinds.length !== 1 || !/^image\/(?:png|jpe?g)$/i.test(kinds[0])) return false;
+    if (said) keep(url, model, { refused: Date.now() }); else doubts.set(id, { at: Date.now(), again: doubts.get(id)?.at > Date.now() - WHILE });
     if (doubts.size > 256) doubts.delete(doubts.keys().next().value);
-    return sure;
+    return said;
   }
-  return Object.freeze({ FAMILIES, family, listed, see, refuses, pictures, refusal, noteRefused,
+  return Object.freeze({ FAMILIES, family, listed, choice, see, refuses, pictures, refusal, noteRefused,
     // Neither the list nor the name says that it sees: also a service that takes a picture may drop it without a word.
     unproven: service => ['unknown', 'taken'].includes(service?.visionBy),
     noteList: (service, model, sees) => { if (typeof sees === 'boolean') keep(urlOf(service), model, { list: sees }); },
@@ -50709,11 +50702,8 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicAuth(raw.anthropicAuth) ? { anthropicAuth: normalizeAnthropicAuth(raw.anthropicAuth) } : {}),
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
-    // v0.8-S6: vision — a person's yes for the v0.9 vision回路 (image parts to the model); visionOff: a person's no. Neither = automatic
-    // (3.5): 04ib finds it out for each model. Until 3.4 every service was written with vision:false, so that alone is nobody's choice;
-    // visionWasOff: it was so when 3.5 began (01, step 15), and no answer has said yet that pictures go there now (13cc).
-    vision: raw.vision === true && (!raw.visionBy || raw.visionBy === 'person'),   // visionBy: a copy made by ModelSight.see, whose answer is not a choice
-    ...(raw.visionOff === true && raw.vision !== true ? { visionOff: true } : raw.visionWasOff === true && (raw.vision !== true || raw.visionBy) ? { visionWasOff: true } : {}),
+    // A missing choice means automatic. Never persist the current model's inferred answer.
+    ...(ModelSight.choice(raw) === undefined ? {} : { vision: raw.vision === true }),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),
@@ -51208,6 +51198,9 @@ function providersAsGiven(incoming, current) {
       if (own.exact) exactBackups.push(own.address);
       return own.address;
     };
+    // A stale settings card must not undo a switch to text only in another window.
+    const stale = prev?.vision === false && (p.visionNow ? p.visionNow.by !== 'person' || p.visionNow.vision : ModelSight.choice(p) === undefined);
+    if (stale) { p.vision = false; delete p.visionBy; }
     return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
       ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
       connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
@@ -52233,15 +52226,13 @@ const unaskedIsOver = (value, config) => !!(value && value.network && value.netw
 async function getCapabilities(config, force) {
   config = config || await readConfig();
   const now = Date.now();
-  if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
+  if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return capabilitiesWithConfigFacts(_capCache.value, config);
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
   // 缓存有效期内直接命中;探测中则复用;探测完成后清空(下次冷调用重新探测,不跨周期复用 stale Promise)。
-  if (!force && _capInflight) return _capInflight;
+  if (!force && _capInflight) return capabilitiesWithConfigFacts(await _capInflight, config);
   const partial = { local: null, network: undefined, desktop: undefined };
   _capInflightPartial = partial;
   const mine = _capInflight = (async () => {
-  const provider = activeOpenAiProvider(config);
-  const engine = provider ? 'openai' : 'claude';
   // v1.1-W1a (T2): probe a MULTI-target list — [capabilityProbeUrl?]+[provider baseUrl?]+固定国内锚点
   // (baidu/cn.bing). ANY one answering → online:true. A single flaky endpoint can no longer fake a global
   // 60s offline reading. null = unknown only when there is literally nothing to probe.
@@ -52263,14 +52254,14 @@ async function getCapabilities(config, force) {
     }));
   partial.local.then(v => { partial.localValue = v; }, () => {});
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
-
+  const provider = activeOpenAiProvider(config);
   const value = {
     network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
     desktopMcp: desktop,
-    engine,
+    engine: provider ? 'openai' : 'claude',
   };
   // 有目标可探、却量出「未知」（探测撞上了同步阻塞）⇒ 只缓存几秒，下一次调用重新探；其余照旧 60 s。
   // Start the TTL when the complete result is published; slow probes must not consume it.
@@ -71911,7 +71902,10 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
       if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
-      if (save && reg.vision === false) await VisualMediaHooks.words?.(attachments, session);
+      if (save && (reg.vision === false || reg.readWords)) {
+        try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
+        catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
+      }
       const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
@@ -74469,7 +74463,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   } catch (e) {
     subOk = false; subErr = (e && e.message) ? e.message : String(e);
   } finally {
-    await preparedToolMedia.close().catch(error => {
+    pictures.restore(); await preparedToolMedia.close().catch(error => {
       if (subOk) { subOk = false; subErr = error.message; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: parentSession.id, subagentId, code: error.code }); } catch { /* preserve node outcome */ }
     });
@@ -79160,7 +79154,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
-    steerQueue: [], get vision() { return provider.vision === true; }, visionHistoryBudget,
+    steerQueue: [], get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
     // Installed only while an interruptible tool is running. /api/steer invokes it after enqueueing the
     // instruction, allowing the current tool reply to settle as an explicit interruption and the next model
     // iteration to consume the steer immediately. Quiet/non-interruptible tools still get liveness heartbeats.
@@ -80457,7 +80451,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else agentWorkspace?.release();
     clearInterval(watchdog);
     SharedResources.release(turnGroup);
-    await preparedToolMedia.close().catch(error => {
+    pictures.restore(); await preparedToolMedia.close().catch(error => {
       if (end.ok && !end.aborted) { end.ok = false; end.error = error.message; end.failure = { code: error.code }; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: session.id, code: error.code }); } catch { /* preserve turn outcome */ }
     });
@@ -134396,9 +134390,13 @@ ThreadHooks.secondFolder = async function secondFolder(req, res) {
   } finally { secondFolderWindow = false; }
 };
 
-// 3.5: a picture goes to a model that may not take one (04ib ModelSight). When the service refuses it, in whatever words, the same message
-// goes out once more, without the picture and with the words that are in it: what a model gets that is known not to see. Nobody has to
-// press anything again, and one line in the answer says it. Fills ModelSightHooks (04ib); nobody calls this file by name.
+// Retry a rejected image request with the text from its attachments. 04ib owns the capability decision.
+// A turn can outlive the settings it started with. Check the last published choice just before dispatch.
+ProviderMediaHooks.assertPictures = (body, headers) => {
+  const id = ProviderConnection.serviceOf(headers)?.id;
+  if (id && lastGoodConfig?.providers?.some(p => p.id === id && p.vision === false) && ModelSight.pictures(body).length)
+    throw Object.assign(Error('privacy.policy_changed'), { code: 'privacy.policy_changed' });
+};
 const modelSightStore = DurableJsonStore.create({
   id: 'model-sight', file: () => path.join(paths.data, 'model-sight.json'), schemaVersion: 1, quarantine: false,   // damaged: found out anew
   defaultValue: () => ({ schema: 1, models: {} }),
@@ -134409,100 +134407,97 @@ const modelSightStore = DurableJsonStore.create({
 let modelSightSaving = null;   // a list of models can bring hundreds of answers at once: they are written together
 Object.assign(ModelSightHooks, {
   rows: () => modelSightStore.readSync().models,   // held by another program: as if nothing were known
-  save: () => { modelSightSaving ||= setImmediate(() => { modelSightSaving = null; modelSightStore.write(modelSightStore.readSync()).catch(() => { /* found out again after the next start */ }); }); },
+  save: models => { modelSightSaving ||= setImmediate(() => {
+    modelSightSaving = null;
+    const state = modelSightStore.readSync();
+    if (state.models === models) modelSightStore.write(state).catch(() => {});   // never write a temporary default from a failed read
+  }); },
 });
 
-// The words in pictures that a model cannot see, read now where the upload has not done it: it did not know then which model would get
-// them, or that this one takes none. Whoever stops the turn does not wait for the end of it.
+// OCR can finish after Stop. Only copy the result into the attachment while the turn is active.
 const pictureWordsUntold = new WeakSet();   // read here, so the page has not shown who read them: the answer says it
 async function readPictureWords(files, session, signal, touch = () => {}) {
   const pictures = (Array.isArray(files) ? files : []).filter(file => VisualPipeline.hasImageAttachment([file]));
   for (const file of pictures) {
     if (file.ocrBy || file.ocrError) continue;
-    const words = maybeOcrImageAttachment(file, session.id, true);
-    await (signal ? Promise.race([words, new Promise(stop => (signal.aborted ? stop() : signal.addEventListener('abort', stop, { once: true })))]) : words);
-    if (signal?.aborted) throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
-    if (session.kind === 'steward') Object.assign(file, pictureWords(file, 4000));   // as many as 13h lets through for him
+    signal?.throwIfAborted();
+    const copy = { ...file }, words = maybeOcrImageAttachment(copy, session.id, true);
+    let stop;
+    try { await (signal ? Promise.race([words, new Promise(resolve => signal.addEventListener('abort', stop = resolve, { once: true }))]) : words); }
+    finally { signal?.removeEventListener('abort', stop); }
+    signal?.throwIfAborted();
+    Object.assign(file, pictureWords(copy, session.kind === 'steward' ? 4000 : IMAGE_OCR_MAX_CHARS));
     pictureWordsUntold.add(file); touch();
   }
   return pictures;
 }
 VisualMediaHooks.words = readPictureWords;
 
-// service:   the turn's own copy; the whole turn goes by its `vision`
-// history(): the rows that are sent. session: its messages of this turn get the words that were read (a helper has none)
-// media:     what tools have prepared (10 ToolPreparedMedia). url(): the address that was asked last. tools(): what the model may call
-// Gives back send(request): asks, and asks again without pictures if they may be why it failed.
+const pictureNotices = {};
+// service is the turn's private copy. A retry changes its image gate.
 function createPictureSending({ service, model, session, history, media, url, tools, touch = () => {}, signal, locale }) {
   const en = getPromptPack(locale) === PROMPT_EN;
-  // The pictures of the person in this turn: the words in them are read now, and stand in the row where they would have stood.
   const ofThisTurn = () => (session?.messages || []).filter(m => m.role === 'user' && m.turnSeq === session.turnSeq && Array.isArray(m.attachments));
   async function readWords(rows) {
     const files = [];
     for (const message of ofThisTurn()) {
-      const before = buildAttachmentPrompt(message.attachments), mine = await readPictureWords(message.attachments, session, signal, touch);
-      files.push(...mine);
-      const row = mine.length && rows.find(one => one.content.includes(before));
-      if (row) row.content = row.content.replace(before, () => buildAttachmentPrompt(message.attachments));
+      if (!VisualPipeline.hasImageAttachment(message.attachments)) continue;
+      const before = buildAttachmentPrompt(message.attachments), row = rows.find(one => typeof one.content === 'string' && one.content.includes(before));
+      if (!row) continue;
+      files.push(...await readPictureWords(message.attachments, session, signal, touch));
+      row.content = row.content.replace(before, () => buildAttachmentPrompt(message.attachments));
     }
     return files;
   }
-  // Why the model did not get them. Only `blind` says something about the model.
-  const WHY = en ? { blind: 'This model cannot look at pictures.', off: 'Pictures are switched off for this service in the settings.', held: 'The service refused pictures a short while ago, so none are sent for now.', now: 'The service did not accept the message with the picture, so it was answered without it.' }
-    : { blind: '这个模型看不了图。', off: '设置里关掉了给这家服务发图。', held: '这家服务刚才没有接受图片,所以暂时不发图。', now: '服务没有接受带图的消息,这次是去掉图以后回答的。' };
   // In its own words, short and in one line. The text is cut already (07), so the end of the JSON can be missing.
   function reason(call) {
     const said = String(call.httpError || call.transportError), own = /"(?:message|msg|detail|status_msg)"\s*:\s*"((?:[^"\\]|\\.)+)/.exec(said)?.[1];
-    return redact(stripUrlUserinfo(own ? safeJsonParse(`"${own}"`, own) : said)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const clean = providerScrubSecrets(own ? safeJsonParse(`"${own}"`, own) : said, service);
+    return redact(stripUrlUserinfo(clean)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
   }
   function tell(call, files, why, refused) {
     const read = files.filter(file => file.ocrText), by = name => read.some(file => file.ocrBy === name), none = files.length - read.length;
-    const who = [by('scan-text') && (en ? 'the component Scan text' : '组件「扫描件识字」'), by('windows') && 'Windows'].filter(Boolean).join(en ? ' and ' : '和');
-    const words = read.length ? (en ? ` ${who} read the words in the picture for the model; please check figures and names.${none ? ` In ${none} of the pictures no words were read.` : ''}` : `图里的文字由${who}读出来交给了模型,数字和人名请核对。${none ? `有 ${none} 张没有读到文字。` : ''}`)
-      : files.length ? (en ? ' No words were read in the picture, so the model does not know what it shows.' : '图里也没有读到文字,所以模型不知道图上是什么。') : why === 'now' ? '' : en ? ' It did not get them.' : '图没有给它。';
+    const lang = en ? 'en-US' : 'zh-CN', catalog = pictureNotices[lang] ||= Object.fromEntries(Object.entries(doctorLocaleCatalog(lang)).filter(([key]) => key.startsWith('provider.vision.notice.')));
+    const line = (key, params) => doctorFill(catalog['provider.vision.notice.' + key], params);
+    const reader = by('scan-text') ? line(by('windows') ? 'both' : 'scan') : 'Windows';
+    const value = [line(why), read.length ? line('reader', { reader }) : files.length && line('none'),
+      read.length && none && line('partial', { count: none }), refused && line('reason', { reason: reason(refused) })].filter(Boolean).join(en ? ' ' : '');
     for (const file of files) pictureWordsUntold.delete(file);
-    say(call, WHY[why] + words + (refused ? (en ? ' The service said: ' : '服务的说法:') + reason(refused) : ''));
-  }
-  const say = (call, value) => { call.dropped = [...(call.dropped || []), { field: 'pictures', value: `[${value}]` }]; };
-  // Until 3.4 a service without the tick got only the words in a picture (01, step 15). Nobody can tell whether that was meant, so the
-  // first answer after a picture went there says it.
-  async function sayNew(call) {
-    if (!service.visionWasOff) return call;
-    const name = service.label || service.id; service.visionWasOff = false;
-    say(call, en ? `The picture itself was sent to ${name}. Until 3.4 only the words in it were. If you do not want that, set Vision support of this service to Disabled: Settings → Models & Services → Model providers.` : `图片本身已经发给「${name}」。3.4 及以前只发图里的文字。不想这样,就在 设置 → 模型与服务 → 模型服务商 里把这家服务的「支持视觉」改成「关闭」。`);
-    if (session) await mutateConfig(config => { const own = config.providers.find(one => one.id === service.id); if (!own?.visionWasOff) return { abort: true }; delete own.visionWasOff; }).catch(() => { /* it is said once more */ });
-    return call;
+    call.dropped = [...(call.dropped || []), { field: 'pictures', value: `[${value}]` }];
   }
   const failed = call => Boolean(call.httpError || call.transportError), tooLong = call => call.contextOverflow || isContextOverflowError(call.httpError);
+  const answered = call => call.text?.trim() || call.toolCalls?.length;
   const putBack = rows => { for (const [row, content] of rows) row.content = content; };
   let broken = 0, long = 0, open = null;   // open: the pictures were taken out, and no answer has come yet
+  function restore() {
+    if (!open) return;
+    putBack(open.were); service.vision = true; open = null;
+  }
   function taken(call) {
     broken = 0;
-    if (!call.text && !call.toolCalls?.length) return call;   // an empty answer says nothing about the picture
-    ModelSight.noteTaken(service, url(), model);
-    return sayNew(call);
+    if (answered(call)) ModelSight.noteTaken(service, url(), model);
+    return call;
   }
   function settle(call) {
     const { why, said, at, were, files, refused, first } = open, lost = failed(call);
     // Something else is wrong now, and the turn deals with it: it asks once more, as things stand.
     if (lost && (call.toolsRejected || why !== 'long' && tooLong(call) || why !== 'broken' && providerCallIsTransient(call))) return call;
+    if (lost || !answered(call)) { restore(); return answered(call) || call.reasoning ? call : first; }
     open = null;
-    if (lost && why === 'said') return call;
-    if (lost) { putBack(were); service.vision = true; return first; }   // it was not the pictures
     const sure = ModelSight.noteRefused(at, model, said, why === 'long' ? [] : refused.pictures || ModelSight.pictures({ messages: were.map(([, content]) => ({ content })) }));
     // Pictures of earlier turns: for a model that takes none they go out as text (12c textOnlyHistory), and one that sees gets them
     // again. Where that is not sure they stay out, or every message in this conversation would be refused first.
     if (sure) putBack(were.filter(([, , old]) => old));
     service.visionBy = sure ? 'refused' : 'held';
-    tell(call, files, sure ? 'blind' : 'now', sure ? null : refused);
-    return sayNew(call);
+    tell(call, files, sure ? 'unsupported' : 'now', sure ? null : refused);
+    return call;
   }
-  return async request => {
+  const send = async request => {
     const first = await request(); let call = first, at = url();
     if (open) return settle(call);
     if (!service.vision) {
       const untold = failed(call) ? [] : ofThisTurn().flatMap(m => m.attachments).filter(file => pictureWordsUntold.has(file));
-      if (untold.length) tell(call, untold, { person: 'off', held: 'held' }[service.visionBy] || 'blind');
+      if (untold.length) tell(call, untold, { person: 'off', held: 'held' }[service.visionBy] || 'unsupported');
       return call;
     }
     const prepared = Boolean(media?.endpoint()), rows = history().filter(VisualPipeline.hasVisual);
@@ -134512,14 +134507,15 @@ function createPictureSending({ service, model, session, history, media, url, to
     // prepared pictures: they go out once).
     const why = !tooLong(call) ? ModelSight.refusal(call, service) : service.visionBy === 'person' || call.text || call.reasoning || call.toolCalls?.length || history().length > 1 && !long++ ? '' : 'long';
     if (!why || why === 'broken' && ++broken !== (prepared ? 1 : 2)) return call;
-    logEvent({ kind: 'pictures_refused', sessionId: session?.id, provider: service.id, model, why, error: String(call.httpError || call.transportError).slice(0, 200) });
+    logEvent({ kind: 'pictures_refused', sessionId: session?.id, provider: service.id, model, why });
     const from = VisualPipeline.turnStart(history()), were = rows.map(row => [row, row.content, history().indexOf(row) < from]);
     try {
       if (rows.length > 1 && !prepared) {   // a model that sees may take only so many: the last ones alone
         VisualPipeline.compactMedia(rows, rows.length - 1);
         call = await request(); at = url();
-        if (!failed(call)) return taken(call);
+        if (!failed(call) && answered(call)) return taken(call);
         putBack(were);
+        if (!ModelSight.refusal(call, service) || tooLong(call)) return call;
       }
       const mine = rows.filter((row, i) => !were[i][2]), said = ModelSight.refusal(call, service) === 'said';
       VisualPipeline.compactMedia(rows.slice(0, rows.length - mine.length), rows.length - mine.length);
@@ -134532,9 +134528,10 @@ function createPictureSending({ service, model, session, history, media, url, to
       if (end && tools?.().some(one => /(?:ocr_find_text|ui_find)$/.test(one?.function?.name))) end.content += '\n' + getPromptPack(locale).desktop.text;
       open = { why, said, at, were, files, refused: call, first };
       call = await request();
-    } catch (error) { putBack(were); throw error; }   // stopped: nothing is proven, and the next message tries it again
+    } catch (error) { putBack(were); service.vision = true; open = null; throw error; }
     return settle(call);
   };
+  return Object.assign(send, { restore });
 }
 ModelSightHooks.sending = createPictureSending;
 

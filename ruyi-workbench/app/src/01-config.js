@@ -830,12 +830,11 @@ const CONFIG_MIGRATIONS = Object.freeze([
   }),
   Object.freeze({
     to: 15,
-    // 3.5: whether a model can look at pictures is found out (04ib). Until 3.4 a service without the tick got only the words in a picture, and
-    // a deliberate no looks like a box that was never touched: the first answer after a picture went there says it (13cc). Reads: providers.
-    apply(config, ctx) {
-      const unticked = config.providers.filter(one => ctx.fromSchema > 0 && !one.vision && !one.visionOff);   // no number: not written by an older Ruyi
-      for (const one of unticked) one.visionWasOff = true;
-      return unticked.length > 0;
+    // Keep the existing text-only default for saved providers. Reads: providers.
+    apply(config) {
+      const missing = config.providers.filter(p => p.vision === undefined);
+      for (const p of missing) p.vision = false;
+      return missing.length > 0;
     },
   }),
 ]);

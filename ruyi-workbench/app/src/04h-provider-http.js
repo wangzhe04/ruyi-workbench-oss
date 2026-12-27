@@ -106,7 +106,7 @@ async function providerCleanReply(response, headers) {
 // The same for a failure that comes inside of an answer (HTTP 200 with an error in it, whole or as one event of a stream).
 // Answers are not touched, and the object itself comes back when nothing of the service was in it.
 function providerCleanFailure(payload, headers) {
-  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error') && ProviderConnection.serviceOf(headers);
+  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error' || Number(payload.base_resp?.status_code) > 0) && ProviderConnection.serviceOf(headers);
   if (!service) return payload;
   try { const said = JSON.stringify(payload), clean = providerScrubSecrets(said, service); return clean === said ? payload : JSON.parse(clean); }
   catch { return { type: 'error', error: { message: 'the service reported an error' } }; }
@@ -148,6 +148,7 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     // Encoding and the preceding async storage borrow cannot leave stale authority.
     if (media) media.assert();
     if (assertRequest) assertRequest();
+    ProviderMediaHooks.assertPictures?.(prepared, headers);
     try {
       if (media?.submit) media.submit();
       if (dispatch) dispatch.assert(dispatchFence);

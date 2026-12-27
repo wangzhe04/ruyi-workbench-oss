@@ -122,7 +122,7 @@ function seedConfig(home, extra) {
     configSchema: 6, version: '1.0.0', permissionMode: 'bypass',
     includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, discoverModelsFromProxy: false,
     stewardEnabledV1: false, schedulerEnabledV1: false,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake Model' }], visionOff: true }],   // 看不了图:⑦ 的双缺失夹具靠它
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake Model' }] }],
     activeProvider: 'fake',
     // capabilityProbeUrl at a DEAD port → getCapabilities.network.online === false (deterministic offline).
     capabilityProbeUrl: 'http://127.0.0.1:' + DEAD_PORT,

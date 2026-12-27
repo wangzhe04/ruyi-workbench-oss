@@ -152,7 +152,7 @@ function systemOf(body) {
     ok(caps && caps.binaries && typeof caps.binaries.rg === 'boolean', 'binaries.rg is boolean (vendor/PATH probe) (' + JSON.stringify(caps && caps.binaries) + ')');
     ok(caps && typeof caps.binaries.git === 'boolean', 'binaries.git is a boolean');
     ok(caps && caps.engine === 'openai', 'engine==="openai"');
-    ok(caps && caps.provider && caps.provider.id === 'fake' && caps.provider.vision === true && caps.provider.visionBy === 'unknown', 'provider {id:fake}: nobody said whether its model sees, so the first picture will show it');
+    ok(caps && caps.provider && caps.provider.id === 'fake' && caps.provider.vision === false, 'provider {id:fake, vision:false} (default vision gate)');
     const fakeMcpSource = fs.readFileSync(path.join(HERE, 'fake-mcp.js'), 'utf8');
     const fakeToolsBlock = (fakeMcpSource.match(/const TOOLS = \[([\s\S]*?)\n\];/) || [])[1] || '';
     const fakeToolCount = (fakeToolsBlock.match(/\{ name:/g) || []).length;

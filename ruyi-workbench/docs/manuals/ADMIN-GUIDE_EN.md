@@ -425,7 +425,7 @@ Provider fields (normalized by `sanitizeProvider`):
 | `extraBaseUrls` | Backup endpoints (≤ 3, for failover, below) |
 | `apiKey` | Key (masked in responses, section 7) |
 | `model` / `models` | Current model / model list |
-| `vision` / `visionOff` | Can the models look at pictures: `vision:true` = yes, `visionOff:true` = no; neither = automatic, found out for each model (the service's list of models, the name, one try; the result is kept in `model-sight.json` in the data folder; stop Ruyi and delete it to start anew). A `vision:false` written by 3.4 counts as automatic; the update marks it with `visionWasOff:true`, the first answer after a picture went to that service says so, and the mark goes |
+| `vision` | `true` allows pictures and `false` blocks them. Omit the field on a new service for automatic detection per model. Existing services with pictures disabled keep `false`. Ruyi stores its findings in `model-sight.json` in the data folder. |
 | `reasoning` | Reasoning-chain switch |
 | `contextWindow` | Context window size (used by automatic compaction) |
 | `systemPrompt` | Provider-layer addition to the system prompt |
