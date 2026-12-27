@@ -19,7 +19,7 @@ const WHO = { task: '查资料', roleLabel: '研究员', model: 'm1' };
 const helper = (id, more = {}) => ({ type: 'subagent', id, state: 'start', toolTier: 'read', agentKey: 'n1', runId: 'run', ...WHO, ...more });
 const helped = (id, more = {}) => ({ type: 'subagent', id, state: 'end', ok: true, resultChars: 2, agentKey: 'n1', runId: 'run', ...WHO, ...more });
 const allowed = (id, ...before) => [uses(id, 'file_write'), { type: 'permission_request', requestId: 'p' + id, toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'p' + id, behavior: 'allow' }, ...before, gets(id)];
-const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', nodeCount: 1, concurrency: 1, ...more });
+const crew = (state, more = {}) => ({ type: 'agent_workflow', state, id: 'run', ...(state === 'start' ? { nodeCount: 1, concurrency: 1 } : {}), ...more });
 const ledger = done => ({ type: 'mission', mission: { id: 'm', goal: 'g', milestones: [{ status: 'done' }, { status: done ? 'done' : 'open' }] } });
 const NATIVE = { native: true, engine: 'claude', model: undefined, agentKey: undefined, toolTier: '', runId: undefined }, KIMI = { native: true, engine: 'kimi', agentKey: undefined, toolTier: undefined, runId: undefined };
 const refused = (text, errorClass, error, result) => [[], { refused: { text, errorClass, error, result } }];
@@ -53,6 +53,10 @@ const TURNS = {
   'a helper of Claude Code': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: '结论' }), says('好')], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: '结论', resultChars: 2 }] }],
   'a team of helpers': [[uses('o', 'orchestrate_agents'), crew('start'), helper('s'), helped('s', { result: '结论' }), crew('end', { status: 'succeeded', succeeded: 1, failed: 0 }),
     gets('o', { ok: true, kind: 'agent_envelope', runId: 'run', nodes: [{ nodeId: 'n1', status: 'succeeded', role: '研究员', summary: '结论' }] }), says('好')]],
+  'a team that is stopped at work': [[uses('o', 'orchestrate_agents'), crew('start', { nodeCount: 2 }), helper('s'), helped('s', { result: '结论' }), helper('w', { agentKey: 'n2' }), STOP], { end: 'stop' }],
+  'a team of which one fails and one never begins': [[uses('o', 'orchestrate_agents'), crew('start', { nodeCount: 3 }), helper('s'), helped('s', { result: '结论' }), helper('w', { agentKey: 'n2', task: '写' }), helped('w', { agentKey: 'n2', ok: false, result: '网断了' }), crew('end', { status: 'partial', succeeded: 1, failed: 2 }),
+    gets('o', { ok: true, kind: 'agent_envelope', runId: 'run', nodes: [{ nodeId: 'n1', status: 'succeeded', role: '研究员', summary: '结', artifacts: ['a.md'] }, { nodeId: 'n2', status: 'failed', error: '网断了' }, { nodeId: 'n3', status: 'blocked', role: '校对', error: '前面的没做完' }] }), says('好')]],
+  'a team that works while the turn goes on': [[uses('o', 'orchestrate_agents'), crew('start', { background: true, nodeCount: 2 }), gets('o', { ok: true, accepted: true, runId: 'run' }), thinks('一'), helper('s', { background: true }), thinks('二'), uses('a'), gets('a'), helped('s', { background: true, result: '结论' }), helper('w', { background: true, agentKey: 'n2' }), uses('b'), gets('b'), crew('node_end', { background: true, nodeId: 'n1', status: 'succeeded' }), says('先走了')]],
   'an agent of Claude Code that was only started': [[helper('s', NATIVE), helped('s', { ...NATIVE, result: 'Async agent launched successfully.', resultChars: 34 })], { nativeAgents: [{ toolUseId: 's', ok: true, task: '查资料', roleLabel: '研究员', result: 'Async agent launched successfully.', resultChars: 34 }] }],
   'an agent of Claude Code that was cut off': [[helper('s', NATIVE), helped('s', { ...NATIVE, ok: false, interrupted: true, resultChars: 0 })], { nativeAgents: [{ toolUseId: 's', ok: false, interrupted: true, task: '查资料', roleLabel: '研究员', result: '', resultChars: 0 }] }],
   'a team in the background': [[uses('o', 'orchestrate_agents'), crew('start', { background: true }), gets('o', { ok: true, accepted: true, runId: 'run' }), helper('s', { background: true }), says('先走了')]],
@@ -75,12 +79,9 @@ const KNOWN = {
   'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
   'compaction in the middle of an answer': ['the note belongs into the status bar', ['- bubble: 前半句', '- msg-note: 🗜 自动压缩已完成：9K → 3K', '- bubble: 后半句', '+ bubble: 前半句后半句']],
   'a helper': ['for good: the single tools of a helper are not kept', ['-   tool file_read [完成] · 1.2s -> ok']],
-  'a team of helpers': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手已完成 · 成功 1 / 失败 0', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1', '-   sa-result: 子任务结论结论复制⋯仅本次复制明文',
-    '+ narrative-state-card: 助手分头做 · 1 个助手完成', '+   subagent-card: 🤖研究员完成', '+     sa-result: 代理摘要结论']],
-  'a team in the background': ['one card for a team', ['- subagent-card: 🕸️助手分头做 · 1 个助手后台运行 · 并行 1 · 本回合不等待', '-   workflow-note: 按先后顺序做，后面的等前面的做完。', '- subagent-card: 🤖子任务：查资料后台运行中 · 完成后自动送达信封 · 研究员 · m1', '+ narrative-state-card: 助手分头做 · 1 个助手后台运行']],
   'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 7;
+const MOST = 5;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
@@ -99,13 +100,12 @@ test('every turn: at its end and drawn from the thread', async t => {
 
 // Nobody tells the stored message how such a helper went on. So it says nothing about it that will be untrue tomorrow.
 test('a helper in the background: once its turn is over the card of the team stands for it, unless it had come to its end', async () => {
-  const cards = lines => lines.filter(line => line.startsWith('subagent-card')), team = [uses('o', 'orchestrate_agents'), crew('start', { background: true, nodeCount: 2 }), gets('o', { ok: true, accepted: true, runId: 'run' })];
+  const cards = lines => lines.filter(line => /^ *subagent-card/.test(line)), team = [uses('o', 'orchestrate_agents'), crew('start', { background: true, nodeCount: 2 }), gets('o', { ok: true, accepted: true, runId: 'run' })];
   const away = { background: true }, { stored, message } = await two.turn([...team, helper('s', away), helper('w', { ...away, agentKey: 'n2' }), helped('s', { ...away, result: '结论' }), says('先走了')]);
-  assert.deepEqual(cards(stored), ['subagent-card: 🤖子任务：查资料✓ 完成 · 2 字结论 · 研究员 · m1']);
-  assert.ok(stored.some(line => line.startsWith('narrative-state-card: 助手分头做')), stored.join('\n'));
+  assert.deepEqual(cards(stored), ['subagent-card (open): 🕸️助手分头做 · 2 个助手后台运行', '  subagent-card: 🤖查资料✓ 完成 · 2 字结论 · 研究员 · m1']);
   // While the turn runs, a page that comes to it later still sees both at work.
   const running = { ...message, segments: message.segments.map(row => (row.status === 'background' ? { ...row, status: 'running' } : row)) };
-  assert.equal(cards(two.drawStored(running, { readonly: true, running: true })).length, 2);
+  assert.equal(cards(two.drawStored(running, { readonly: true, running: true })).length, 3);
   const kimi = await two.turn([helper('s', KIMI), { ...helper('s', KIMI), state: 'background' }, STOP], { end: 'stop' });
   assert.deepEqual([cards(kimi.stored), cards(kimi.live)], Array(2).fill(['subagent-card: 🤖子任务：查资料已转到后台 · 这里没有收到结果 · 研究员 · m1']));
 });

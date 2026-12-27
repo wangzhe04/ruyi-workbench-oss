@@ -198,19 +198,18 @@
 .plan-card-foot { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .plan-card.decided { padding: 8px 12px; }
 
-/* v0.9-S6: nested 子代理 (sub-agent) card — a collapsed <details> with an accent left bar; its body holds the
-   sub-turn's own (indented) tool cards, routed by subagentId. Head shows 🤖 子任务：<task> + a status that ends
-   ✓/✗ + a short conclusion summary. */
+/* A helper, and a team with the cards of its helpers in it (js/turn-crew.js): a <details> with an accent left bar. The body of a helper
+   holds its own steps while it works, and what it came to. */
 .subagent-card[hidden] { display: none; }
 .subagent-card { margin-top: 8px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent) 4%, var(--panel)); }
 .subagent-head { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: var(--fs-md); }
 .subagent-head::-webkit-details-marker { display: none; }
 .subagent-head .sa-icon { flex: none; }
-.subagent-head .sa-title { font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subagent-head :is(.sa-title, .crew-title) { font-weight: 600; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 第三波 M1：状态句原先 flex:none，而标题有 overflow:hidden 能缩到 0 —— 390 下状态（250–313px）把标题挤成 0 宽、自己被屏幕边缘切掉。
    状态可以省略，标题优先；再窄就整行折到第二行。 */
 .subagent-head { flex-wrap: wrap; }
-.subagent-head .sa-title { flex: 1 1 8em; min-width: 6em; }
+.subagent-head :is(.sa-title, .crew-title) { flex: 1 1 8em; min-width: 6em; }
 .subagent-head .sa-status { margin-left: auto; flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
 .subagent-head .sa-status.ok { color: var(--accent); }
 .subagent-head .sa-status.err { color: var(--danger-fg); }

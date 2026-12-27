@@ -282,18 +282,16 @@ export function createBackgroundTray({
   }
   function paintCrewCards() {
     let cards = [];
-    try { cards = doc().querySelectorAll('#messages .narrative-workflow[data-segment-key], #messages .subagent-card[data-crew-run]'); } catch { return; }
+    try { cards = doc().querySelectorAll('#messages .crew-card'); } catch { return; }
     for (const card of cards) {
-      // 刷新后／别处起的回合是叙事卡，自己刚发出去的那一轮是实时卡（interaction-prompts.js），人看到的是同一份。
-      const live = card.dataset.crewRun, host = live ? card.querySelector(':scope > .subagent-body') : card;
-      const item = items.find(entry => entry.runId && entry.runId === (live || card.dataset.segmentKey));
+      const host = card.querySelector(':scope > .subagent-body'), item = items.find(entry => entry.runId && entry.runId === card.dataset.crewRun);   // 卡是 turn-crew.js 画的
       if (item && shellMode() === 'classic') paintHelpers(host, item);
       else host.querySelector(':scope > .bg-helpers')?.remove();
       const note = host.querySelector(':scope > .workflow-note');
       if (note) note.hidden = Boolean(host.querySelector(':scope > .bg-helpers'));
       // 这张卡已经一人一行说着在做什么：同一批人的单张卡先收起来，免得两处各说各的。这一轮跑完再露出来（细节在里面）。
       const told = new Set(item && host.querySelector(':scope > .bg-helpers') ? (item.helpers || []).map(helper => String(helper.id || '')) : []);
-      for (const one of live ? card.parentElement.querySelectorAll(':scope > .subagent-card[data-agent-key]') : []) one.hidden = told.has(one.dataset.agentKey);
+      for (const one of host.querySelectorAll(':scope > .subagent-card[data-agent-key]')) one.hidden = told.has(one.dataset.agentKey);
     }
   }
 

@@ -18,13 +18,9 @@ import { createPlanCard, createStatePill, remarkOf } from './turn-plan.js';
 import { unnamedPrivacyFailure } from './privacy-failure.js';
 import { folderNoteLine } from './folder-wait.js';
 
-// 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），工作流说节点数，账本说进度。
+// 卡头上「·」后面那一小段：权限说工具（动作任务说它的标题），账本说进度。
 function narrativeDetail(type, segment, asked, { t, humanizeToolName }) {
   if (type === 'permission') return asked?.title || (segment.toolName ? humanizeToolName(segment.toolName) : '');
-  if (type === 'workflow') {
-    const total = Number(segment.nodeCount) || 0;
-    return total ? t('narrative.workflowNodes', { count: total }) : '';
-  }
   if (type === 'mission') {
     const total = Number(segment.total) || 0;
     return total ? t('narrative.missionProgress', { done: Number(segment.completed) || 0, total }) : (segment.goal || '');
@@ -64,7 +60,7 @@ export function createChatStaticRenderer(deps = {}) {
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn });   // the same function as while the turn ran (turn-words.js)
   const narrativeStatePill = createStatePill({ el, t }), planCard = createPlanCard({ el, t, renderMarkdown, highlightIn });
 
-  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy, narrativeSemanticCard: (...args) => narrativeSemanticCard(...args) }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
+  const { storedCrew, recordCard } = createStoredCrew({ el, t, wrapPreWithCopy }), { compactNarrativeProcessRuns } = createStretchRecords({ el, t, tCount, icon });
 
   // 第54波 EC-D: render one persisted ordered narrative for both engines. `segments` is additive; old
   // sessions keep the legacy content -> toolCalls -> turnSummary path below without guessed chronology.
@@ -94,10 +90,9 @@ export function createChatStaticRenderer(deps = {}) {
     const type = String(segment.type || 'note');
     const settledPermission = type === 'permission' && ['allowed', 'approved'].includes(String(segment.status || ''));
     const card = el('div', `narrative-state-card narrative-${type}${settledPermission ? ' is-settled' : ''}`);
-    card.dataset.segmentKey = String(segment.requestId || segment.workflowId || segment.missionId || segment.id || '');
+    card.dataset.segmentKey = String(segment.requestId || segment.missionId || segment.id || '');
     const titleKey = {
       permission: 'narrative.permission',
-      workflow: 'narrative.workflow',
       mission: 'narrative.mission',
     }[type] || 'narrative.event';
     const asked = type === 'permission' && segment.job ? describePermission(segment, { t, tCount }) : null;   // 动作任务：说它的标题，不说工具名

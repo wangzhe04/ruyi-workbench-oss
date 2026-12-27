@@ -24,7 +24,7 @@ const LATER = 1240;
 const WHO = { engine: 'openai', providerId: 'fake', providerLabel: 'Fake', model: 'm1' };
 
 // What a drawing says, one line for each thing in it, indented by its depth.
-const BOXES = '.tool-group, .narrative-process-group, .subagent-card, .subagent-body, .tool-group-body, .narrative-process-body, .narrative-workflow';
+const BOXES = '.tool-group, .narrative-process-group, .subagent-card, .subagent-body, .tool-group-body, .narrative-process-body';
 const words = node => (node ? node.textContent.replace(/\s+/g, ' ').trim() : '');
 function outline(host, depth = 0) {
   return host.children.flatMap(node => {
@@ -37,7 +37,7 @@ function outline(host, depth = 0) {
     if (!node.matches(BOXES)) return [`${pad}${name}: ${words(node).slice(0, 160)}`];
     const inside = outline(node, node.matches('.tool-group-body, .narrative-process-body, .subagent-body') ? depth : depth + 1);
     if (node.matches('.tool-group-body, .narrative-process-body, .subagent-body')) return inside;
-    return [`${pad}${name}: ${words(node.querySelector('summary, .narrative-state-head'))}`, ...inside];
+    return [`${pad}${name}: ${words(node.querySelector('summary'))}`, ...inside];
   });
 }
 // How the steps of a row are put together, in short: d done, e failed, c stopped, r still running, (…) a fold of steps, […] the record of
