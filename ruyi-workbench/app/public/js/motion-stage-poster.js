@@ -13,7 +13,7 @@ const linear=hex=>[1,3,5].map(i=>(parseInt(hex.slice(i,i+2),16)/255)**2.2);
 const plain=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
 // The figure in ink, what came before it in a pale tone, on a tile of its own: a picture drawn for one theme stays readable
 // when the page changes to the other one.
-const tones={light:{ink:linear('#3d4a66'),pale:plain('#8ea0c4'),tile:'#f3f6fb'},dark:{ink:linear('#dfe5f2'),pale:plain('#7886a8'),tile:'#1c2130'}};
+const tones={light:{ink:linear('#3d4a66'),pale:plain('#8ea0c4'),limb:plain('#6a7ca6'),tile:'#f3f6fb'},dark:{ink:linear('#dfe5f2'),pale:plain('#7886a8'),limb:plain('#93a2c6'),tile:'#1c2130'}};
 
 export function createPoster() {
   if (!canDraw()) return null;
@@ -48,7 +48,7 @@ export function createPoster() {
       const behind=(frame,strength,limb=null)=>{
         const extra=earlier.paint(take,frame,{...shown,things:false});
         for (const figure of extra.figures) {
-          pane.figures.push({...figure,mesh:limb?limbMesh(figure.mesh,limb):figure.mesh,bones:figure.bones.slice(),ghost:strength,tint:tone.pale});
+          pane.figures.push({...figure,mesh:limb?limbMesh(figure.mesh,limb):figure.mesh,bones:figure.bones.slice(),ghost:strength,tint:limb?tone.limb:tone.pale});
         }
         earlier.close(extra);
         // Only the ends of a single limb matter for the framing.
@@ -64,7 +64,14 @@ export function createPoster() {
       // The middle of what is seen, on the line through the figures of the chosen moment.
       const middle=[0,1].map(k=>(pane.low[k]+pane.high[k])/2), shift=(low+high)/2-(middle[0]*right[0]+middle[1]*right[2]);
       const target=[middle[0]+right[0]*shift,take.ground+top/2,middle[1]+right[2]*shift];
-      const eye=orbitEye({target,yaw:plan.yaw,pitch,distance:fitDistance({tall:Math.max(top/2+.04*size,.9*size),wide:(high-low)/2+.2*size},lens,width/height,pitch)});
+      // What stands nearer to the eye than the middle looks larger, so it needs more room than its own size.
+      const half=Math.tan(lens*Math.PI/360), ahead=[Math.sin(plan.yaw),Math.cos(plan.yaw)];
+      let distance=fitDistance({tall:Math.max(top/2+.04*size,.9*size),wide:(high-low)/2+.2*size},lens,width/height,pitch);
+      for (const q of points) {
+        const near=(q[0]-target[0])*ahead[0]+(q[2]-target[2])*ahead[1], aside=(q[0]-target[0])*right[0]+(q[2]-target[2])*right[2];
+        distance=Math.max(distance,near+(Math.abs(aside)+.14*size)/(half*width/height),near+(Math.abs(q[1]-target[1])+.12*size)/half);
+      }
+      const eye=orbitEye({target,yaw:plan.yaw,pitch,distance});
       const matrix=multiply(perspective(lens,width/height,.05,100),lookAt(eye,target));
       renderer.draw(width,height,[{...pane,viewport:[0,0,width,height],look,camera:{eye,matrix},lineWidth:2,
         focus:{center:[middle[0],take.ground+.6,middle[1]],radius:1.8*Math.max(1,size)},ground:{y:take.ground-.003,center:[target[0],target[2]],radius:6,grid:false,near:pane.near}}]);

@@ -129,7 +129,8 @@ export function coverPlan(take) {
   }
   if (!tip) return plan;
   const where=f=>jointAt(person.person,frames,f,joints[tip],[0,0,0]), list=[];
-  for (const [far,strength] of [[.2,.7],[.42,.45]]) {
+  // Stronger than a whole figure: a limb is a small, thin thing on a picture of this size.
+  for (const [far,strength] of [[.2,1],[.42,.7]]) {
     const g=before(where,frame,far*size,from);
     if (g>=0 && !list.some(e=>e.frame===g)) list.push({frame:g,strength});
   }
