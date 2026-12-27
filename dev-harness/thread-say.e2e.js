@@ -107,6 +107,7 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       ok(q(note('busy long', shape(long))) === q([400, 'thread.words_too_long']) && long.json.error.params.maxChars === 32000 && q(note('busy many', shape(many))) === q([400, 'thread.files_unusable']), `S2 ${who} 太长、附件太多:各有各的话(got ${q([long.json, many.json])})`);
       held.get(slow)(); await running;
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
+      ok(worked.messages.some(m => m.role === 'user' && m.content === slow && m.sendId === 'stream1'), `S2 ${who} 回合结束后仍能核对发送编号`);
       ok(kills() === quiet && steeredRows.length === more && steeredRows.some(m => (m.attachments || []).some(a => a.name === '说明.txt')) && !texts(worked).includes(refusedText), `S2 ${who} 回合没被顶掉,收下的每一句都在、附件跟着,没收的那句不在(got ${q(steeredRows.map(m => [m.content, (m.attachments || []).length]))})`);
       note('steered', steeredRows.map(m => [m.content, (m.attachments || []).map(a => a.name)]));
 

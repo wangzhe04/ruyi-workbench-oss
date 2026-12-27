@@ -98,7 +98,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
-  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, sendId: said.sendId, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;

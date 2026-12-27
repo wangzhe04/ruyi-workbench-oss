@@ -386,6 +386,69 @@ test('the stream ends and the words were never seen in the thread: this page wai
 });
 
 const abortable = fx => fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+test('Stop leaves an identical send with a different ID alone and keeps our flight until resolved', async () => {
+  for (const stored of [true, false]) {
+    const fx = fixture(); fx.choose('A');
+    const pending = fx.send('yes'); await tick(); abortable(fx);
+    fx.busy = { ...ownExecution(fx), sendId: 'elsewhere' };
+    if (stored) fx.stored = [{ role: 'user', content: 'yes', turnSeq: 1 }];
+    else fx.busy.accepted = [{ text: 'yes', files: [] }];
+    await fx.runtime.stopTurn(); await pending; await tick();
+    const during = [fx.calls.length, fx.landed.length, fx.toasts.length];
+    fx.busy = {}; fx.stored = [{ role: 'user', content: 'yes', turnSeq: 1, sendId: 'elsewhere' }];
+    await new Promise(go => setTimeout(go, 350));
+    same(during, [0, 0, 0]); same([fx.landed, fx.back], [[], [['A', 'yes', []]]]);
+  }
+});
+
+test('a live send ID and a stored send ID distinguish identical words on reload', async () => {
+  const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
+  const words = createWordsInFlight({ storage: null, tabStorage: null });
+  const key = words.leave('A', 'yes', 0); words.loose('A', key);
+  const other = { role: 'user', content: 'yes', turnSeq: 1 }, session = { turnSeq: 1, messages: [other] };
+  words.seen('A', { session, sendId: 'elsewhere', resumable: { live: true } });
+  assert.ok(words.open('A'));
+  words.seen('A', { session: { messages: [other] }, sendId: 'elsewhere', resumable: { live: true } });
+  assert.ok(words.open('A'));
+  other.sendId = 'elsewhere';
+  assert.deepEqual(words.seen('A', { session }).back, [{ text: 'yes', files: [] }]);
+  const mine = words.leave('A', 'yes', 0); words.loose('A', mine);
+  session.messages.push({ ...other, turnSeq: 2, sendId: mine });
+  assert.deepEqual(words.seen('A', { session }).back, []);
+});
+
+test('a queued instruction with an expired attachment returns only the file after reload or a lost response', async () => {
+  const { functionBlock } = require('../lib/source-slice');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/07-autonomy.js'), 'utf8');
+  const drain = vm.runInNewContext('(' + functionBlock(source, 'drainSteerQueue') + ')', {
+    buildAttachmentPrompt() { throw new Error('expired'); }, nowIso: () => '', logEvent() {},
+  });
+  const text = 'do work once', image = { id: 'image1', name: 'protected.png' };
+  const session = { id: 'A', turnSeq: 1, messages: [], providerHistory: [] };
+  await drain({ steerQueue: [{ text, attachments: [image] }] }, session, () => {}, false);
+  assert.ok(session.providerHistory[0].content.includes(text)); assert.equal(session.messages[0].content, text);
+  assert.equal(session.messages[0].attachments, undefined);
+  const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
+  const data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
+  const load = () => createWordsInFlight({ storage, tabStorage: storage });
+  load().leave('A', text, 0, [image]);
+  const restored = load().seen('A', { session }).back;
+  assert.deepEqual(restored.map(row => [row.text, row.files]), [['', [image]]]);
+  assert.equal(load().open('A'), false);
+  load().leave('A', text, 0, [{ ...image, id: 'other' }]);
+  assert.equal(load().seen('A', { session }).back[0].text, text);
+  const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
+  const returned = [], input = Object.assign(new EventTarget(), { value: '' });
+  const drafts = createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
+    cameBack: (...args) => returned.push(args) });
+  drafts.show();
+  const fx = fixture({ words: { ...drafts, back: (id, text, files, key) => drafts.back(id, text, key) } });
+  fx.choose('A'); fx.state.attachments = [image];
+  const pending = fx.send(text); await tick(); fx.stored = session.messages;
+  fx.streams[0].reject(new TypeError('lost')); await pending; await tick();
+  same([input.value, returned, load().open('A')], ['', [['A', [image], true]], false]);
+});
+
 for (const stored of [false, true]) for (const [text, otherId] of [['', 'second'], ['yes', 'second'], ['yes', 'first']]) {
   test(`Stop leaves a different ${stored ? 'stored' : 'accepted'} send alone (text "${text}", upload ${otherId})`, async () => {
     const fx = fixture(), mine = { id: 'first', name: 'image.png' };

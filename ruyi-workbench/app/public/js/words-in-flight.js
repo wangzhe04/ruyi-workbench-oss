@@ -27,6 +27,18 @@ export function sameFiles(theirs, ours, ids) {
   });
 }
 
+// The live ID belongs to the current turn's opening message, never to a steer or an earlier turn.
+export function delivery(answer, { seq, key, text, files }) {
+  return answer?.session?.messages?.find(m => {
+    if (m.role !== 'user' || !(Number(m.turnSeq) > seq) || text && String(m.content).trim() !== text) return false;
+    const current = !m.steered && !m.overtaken && (answer.session.turnSeq == null || Number(m.turnSeq) === Number(answer.session.turnSeq));
+    const sent = m.sendId || (current && !answer.accepted?.length && answer.sendId);
+    if (sent && sent !== key) return false;
+    const failed = m.failedAttachmentIds;
+    return failed?.length ? sameFiles(failed, files, failed) : sameFiles(m.attachments, files);
+  });
+}
+
 export function createWordsInFlight({ storage = globalThis.localStorage, tabStorage = globalThis.sessionStorage, now = Date.now } = {}) {
   // held: the rows this page waits for itself, with their files as they are here (with a preview). loosened: it waits no longer.
   // stored: those that this computer could keep.
@@ -66,11 +78,13 @@ export function createWordsInFlight({ storage = globalThis.localStorage, tabStor
     const all = read(), rows = all[id] || [], back = [];
     let again = 0;
     if (!rows.length || !answer) return { back, again };
-    const there = row => (answer.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > row.seq
-      && (!row.text || String(m.content).trim() === row.text) && sameFiles(m.attachments, row.files));
     const busy = answer.view === 'live' || answer.resumable?.live === true || Boolean(answer.relay) || Boolean(answer.accepted?.length);
     const left = rows.filter(row => {
-      if (there(row)) { held.delete(row.key); loosened.delete(row.key); return false; }
+      const said = delivery(answer, row);
+      if (said) {
+        if (said.failedAttachmentIds?.length) back.push({ text: '', files: row.files, partial: true });
+        held.delete(row.key); loosened.delete(row.key); return false;
+      }
       if (busy || held.has(row.key)) return true;
       const wait = row.page === page || row.tab === tab ? 0 : row.at + OTHERS_MS - now();
       if (wait > 0) { again = Math.max(again, wait); return true; }

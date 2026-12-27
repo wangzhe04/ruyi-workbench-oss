@@ -2114,7 +2114,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // {origin:'inbox'})。不传时这条 push 与搬家前逐字节等价。它必须【落盘】而不是只留内存 ——
   // steward_memory_write 的来源校验靠它确定性地拒绝「把系统事件当成用户本人说的话记下来」,
   // 重启后那条校验仍要成立。
-  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.messages.push({ role: 'user', content: message, sendId: driverAuto ? undefined : executionOwner?.sendId, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
   session.providerHistoryCursor = session.messages.length;
   // v0.9-S7 视觉回路: when THIS provider has vision开 AND the turn carries an image attachment, the user
   // message's providerHistory content is a PARTS array [{text},{image_url}…] (the estimator is parts-aware

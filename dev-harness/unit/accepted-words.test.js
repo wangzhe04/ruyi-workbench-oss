@@ -47,6 +47,7 @@ test('stopped while the turn waits for a place: the sentence stands in the threa
   assert.equal(stop(id).queuedStopped, true); await run; await quiet(id);
   assert.deepEqual(await rows(id), [['user', '等位时说的', 1], ['assistant', '', 1, 'stopped']]);
   const kept = await s.loadSession(id); assert.equal(kept.messages[0].attachments[0].name, '说明.txt'); assert.equal(kept.turnSeq, 1);
+  assert.equal(kept.messages[0].sendId, 'first');
   assert.equal(run.events.at(-1).aborted, true); assert.equal((await read(id)).accepted, undefined);
   await free();
   // The next answer knows them, and they can be taken back.

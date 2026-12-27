@@ -6,7 +6,7 @@ import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
-import { sameFiles } from './words-in-flight.js';
+import { delivery, sameFiles } from './words-in-flight.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -49,11 +49,13 @@ function unsentWords({ t, toast, words, threadId, title, message, files, sentAtt
       let halt = stop === 'now', arrived = false;
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
         const got = await read().catch(() => null), late = Date.now() >= until, live = got?.resumable?.live === true;
-        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && (!message || String(m.content).trim() === message) && sameFiles(m.attachments, sentAttachments));
-        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message && sameFiles(row.files, sentAttachments, row.fileIds));
+        const said = delivery(got, { seq: turnSeq, key: sendId, text: message, files: sentAttachments });
+        const other = got?.sendId && got.sendId !== sendId;
+        const waits = !other && !said && (got?.accepted || []).some(row => String(row.text).trim() === message && sameFiles(row.files, sentAttachments, row.fileIds));
+        if (said?.failedAttachmentIds?.length) { words.seen(threadId, got); renew(got); return; }
         // 只停带着这句话的那一回合：插进别的回合里的、它自己那一回合已经完了的，都不归这一下停。
         const its = got?.sendId === sendId && got.execution?.driverRunId && (waits || live && said && !said.steered && !said.overtaken && Number(said.turnSeq) === Number(got.session.turnSeq));
-        if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live) toast(t('chat.stopTooLate'), 'err'); }
+        if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live && !other) toast(t('chat.stopTooLate'), 'err'); }
         if (said && !arrived) { arrived = true; words.landed(threadId, key); }
         if (said && !(stop && live && !late)) { renew(got); return; }   // 停下的那一行还没存进去，就等它一起画
         if (arrived && !said) return;   // 刚刚还在：人按了撤回，那句话已经由撤回放回框里

@@ -14,16 +14,66 @@ const type = (input, text) => { input.value = text; input.dispatchEvent(new Even
 const memory = () => { const map = new Map(); return { map, writes: 0, getItem: key => map.get(key) ?? null, setItem(key, value) { this.writes += 1; map.set(key, value); }, removeItem(key) { this.writes += 1; map.delete(key); } }; };
 after(() => { setImmediate(() => process.exit()); });
 
-async function draftBox(storage = memory(), tooLong) {
+async function draftBox(storage = memory(), tooLong, tabStorage = null) {
   const { createComposerDrafts } = await page.load('composer-drafts.js');
   const listeners = new Map(), was = globalThis.addEventListener;
   globalThis.addEventListener = (name, run) => { listeners.set(name, run); };
   const doc = document.createElement('div'), input = box(), now = { id: '' };
-  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage: null, documentRef: doc }); } finally { globalThis.addEventListener = was; }
+  let drafts; try { drafts = createComposerDrafts({ input, currentId: () => now.id, storage, tooLong, tabStorage, documentRef: doc }); } finally { globalThis.addEventListener = was; }
   const say = (name, detail) => doc.dispatchEvent(Object.assign(new Event(name), { detail }));
   return { drafts, input, storage, say, window: name => listeners.get(name)?.(),  elsewhere: value => listeners.get('storage')({ key: 'wcw.drafts', newValue: JSON.stringify(value) }),
-    go: id => { now.id = id; say('ruyi:thread-shown', {}); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
+    go: (id, created = false) => { now.id = id; say('ruyi:thread-shown', { created }); }, disk: () => JSON.parse(storage.map.get('wcw.drafts') || '{}'), boot: () => storage.map.get('wcw.draft') ?? null };
 }
+
+async function reload(f, tab) {
+  const next = await draftBox(f.storage, undefined, tab);
+  const { createPageStart } = await page.load('page-start.js');
+  createPageStart({ box: () => next.input, storage: f.storage, resize() {}, keepers: next.drafts.keepers, takeBox: next.drafts.takeBox }).takeOver();
+  return next;
+}
+
+test('reload during New keeps A intact and offers the pending text once in the next new thread', async () => {
+  const tab = memory(), f = await draftBox(memory(), undefined, tab);
+  f.go('A'); type(f.input, 'original'); f.say('ruyi:thread-creating'); type(f.input, 'replacement'); f.window('pagehide');
+  const after = await reload(f, tab); after.go('A');
+  assert.deepEqual([after.input.value, after.disk().A], ['original', 'original']);
+  after.say('ruyi:thread-creating'); after.go('B', true);
+  assert.deepEqual([after.input.value, after.disk()], ['replacement', { A: 'original', B: 'replacement' }]);
+  const again = await reload(after, tab); again.go('B'); again.say('ruyi:thread-creating'); again.go('C', true);
+  assert.equal(again.input.value, '');
+});
+
+test('another window edits the published addition while B is opening', async () => {
+  for (const [earlier, local] of [['', ''], ['before\n', ' today']]) {
+    const a = await draftBox(), b = await draftBox(a.storage);
+    b.go('B'); a.go('A'); type(a.input, 'own'); if (earlier) a.drafts.write('B', earlier.trim());
+    a.say('ruyi:thread-opening', { id: 'B' }); type(a.input, 'own review'); a.drafts.save();
+    b.elsewhere(a.disk()); assert.equal(b.input.value, earlier + 'review');
+    type(b.input, b.input.value + ' it'); b.drafts.save(); a.elsewhere(b.disk());
+    if (local) { type(a.input, a.input.value + local); a.drafts.save(); a.elsewhere(a.disk()); }
+    a.go('B');
+    const expected = earlier + 'review it' + local;
+    assert.deepEqual([a.input.value, a.disk().B], [expected, expected]);
+  }
+});
+
+test('undoing a replacement while B opens leaves only subsequent typing for Enter', async () => {
+  const { fixture, deferred } = require('../lib/composer-race-fixture');
+  for (const more of [' for B', '']) {
+    const f = await draftBox(), opened = deferred(), sent = []; let waiting = true;
+    const fx = fixture({ words: f.drafts, threadBeingOpened: () => waiting ? opened.promise : null,
+      sayToThread: async body => { sent.push(body.message); return { channel: 'steer' }; } });
+    f.go('A'); type(f.input, 'A only'); f.say('ruyi:thread-opening', { id: 'B' });
+    f.input.selectionStart = 0; f.input.selectionEnd = f.input.value.length; f.input.dispatchEvent(new Event('beforeinput'));
+    type(f.input, 'replacement'); f.drafts.save();
+    f.input.value = 'A only'; f.input.dispatchEvent(Object.assign(new Event('input'), { inputType: 'historyUndo' }));
+    if (more) type(f.input, f.input.value + more);
+    const pending = fx.send(f.input.value); f.go('B'); fx.choose('B'); fx.nodes.promptInput.value = f.input.value;
+    waiting = false; opened.resolve(true); await pending;
+    assert.deepEqual([sent, f.drafts.draftOf('A')], [more ? ['for B'] : [], 'A only']);
+    if (!more) assert.equal(f.input.value, '');
+  }
+});
 
 test('a key writes nothing to the disk; closing the window a tenth of a second later loses nothing', async () => {
   const f = await draftBox();
@@ -143,15 +193,24 @@ test('while a thread opens the box still shows the draft of the last one: whoeve
   f = await begin(); type(f.input, 'Draft of A'); f.go('B'); assert.deepEqual([f.input.value, f.drafts.draftOf('A')], ['', 'Draft of A'], 'a word corrected: still that draft');
 });
 
-test('a very long paste stays whole while the page is open; the disk has the first part, and that is said once', async () => {
-  let told = 0; const text = 'x'.repeat(100000) + 'THE END', f = await draftBox(memory(), () => { told += 1; });
-  f.go('A'); type(f.input, text); f.window('pagehide'); assert.deepEqual([f.disk().A.length, f.boot().length, told], [100000, 100000, 1]);
+test('a very long paste survives reload and the thread copy ends at a character boundary', async () => {
+  let told = 0; const text = 'x'.repeat(99999) + '🌍THE END', f = await draftBox(memory(), () => { told += 1; });
+  f.go('A'); type(f.input, text); f.window('pagehide'); assert.deepEqual([f.disk().A.length, f.boot().length, told], [99999, text.length, 1]);
   f.go('B'); f.go('A'); assert.ok(f.input.value === text, 'whole after another thread');
   f.go('B'); f.elsewhere({ A: f.disk().A, B: 'other' }); f.go('A'); assert.ok(f.input.value === text, 'whole after another window has written');
   type(f.input, text + '!'); f.drafts.save(); assert.equal(told, 1);
   f.drafts.sending('A', text + '!'); f.drafts.gone('A', text + '!'); assert.deepEqual([f.input.value, f.disk()], ['', { B: 'other' }]);
   type(f.input, text); f.drafts.save(); assert.equal(told, 2, 'the next one is another draft');
-  const after = await draftBox(f.storage); after.input.value = f.boot(); after.go('A'); assert.equal(after.input.value, 'x'.repeat(100000), 'after a reload: once');
+  const after = await reload(f); after.go('A'); assert.ok(after.input.value === text, 'after a reload: once');
+  const other = await reload(f); other.go('B'); assert.equal(other.input.value, 'other');
+});
+
+test('a long active draft before any thread survives startup, with a safe fallback when full', async () => {
+  const text = 'x'.repeat(99999) + '🌍THE END', f = await draftBox();
+  type(f.input, text); f.window('pagehide'); assert.ok((await reload(f)).input.value === text);
+  const write = f.storage.setItem;
+  f.storage.setItem = function (key, value) { if (value.length > 100000) throw new Error('quota'); write.call(this, key, value); };
+  type(f.input, text + '!'); f.window('pagehide'); assert.ok(f.boot() === 'x'.repeat(99999));
 });
 
 test('the height is measured when a line came or went, not at every key; one function for the three boxes', async () => {
