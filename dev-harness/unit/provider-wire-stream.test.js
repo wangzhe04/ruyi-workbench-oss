@@ -677,6 +677,9 @@ test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSO
   assert.equal(srv.providerCallIsTransient(cut.result), false, '已经吐过字:不重放');
   const thought = await runCase({ body: CHAT_BODY, steps: [{ sse: sse({ choices: [{ delta: { reasoning_content: '想' } }] }, { error: { type: 'rate_limit_exceeded', message: 'slow' } }) }] });
   assert.equal(srv.providerCallIsTransient(thought.result), false, '思考已经显示:不重放');
+  // A search by the service only reads. It broke before the first word, so the request goes out again by itself; a turn that ends there would search again, too.
+  const searched = await runCase({ body: RESP_BODY, steps: [{ sse: sse(...['added', 'done'].map(state => ({ type: 'response.output_item.' + state, item: { type: 'web_search_call', id: 'ws', status: 'completed' } })), { type: 'error', code: 'server_error', message: 'x' }) }] });
+  assert.deepEqual([searched.result.toolCalls.map(call => call.serverSide), srv.providerCallIsTransient(searched.result)], [[true], true]);
   const html = '<!DOCTYPE html><html><body>portal</body></html>';
   for (const step of [{ status: 200, text: html, headers: { 'content-type': 'text/html; charset=utf-8' } }, { status: 200, text: html, headers: { 'content-type': 'text/plain' } }]) {
     const page = await runCase({ body: CHAT_BODY, steps: [step] });
