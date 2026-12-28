@@ -39,6 +39,7 @@ async function main() {
       return textFrames('done');
     }
     if (text.includes('LATE-WRITE')) return toolCallFrames('file_write', { path: 'report.txt', content: 'first' }, 'first');
+    if (text.includes('GROUP-CHANGED')) return toolCallFrames('powershell_run', { command: 'Get-Content report.txt' }, 'look');
     if (text.includes('STOP-AT-CHECK')) return toolCallFrames('file_write', { path: 'cancelled.txt', content: 'never' }, 'cancel');
     if (text.includes('STALE-PEER')) {
       peerReady = true;
@@ -77,6 +78,7 @@ async function main() {
       return result;
     });
     toolCall = async (name, args, ctx) => {
+      if (name === 'powershell_run') throw Error('Unexpected command dispatch');
       if (name === 'file_read') await hooks.beforeRead(args.path);
       if (name === 'file_write' && args.path === 'cancelled.txt') hooks.called();
       return call(name, args, ctx);
@@ -130,6 +132,24 @@ async function main() {
     });
     ok(stopped && !cancelledDispatches && !fs.existsSync(path.join(cwd, 'cancelled.txt')),
       'Stop inside the final permission check prevents the tool from starting');
+    const member = await srv.createSession({ title: 'Group change', cwd }), events = [];
+    ok(srv.__eval('ThreadWorkspace').join(member, 'shared'), 'the thread starts in a workspace group');
+    const restore = srv.__eval(`(() => {
+      const ask = askTurnFolder;
+      askTurnFolder = async (cwd, config, owner) => {
+        const result = await ask(cwd, config, owner);
+        ThreadWorkspace.leave(owner.sessionId);
+        return result;
+      };
+      return () => { askTurnFolder = ask; };
+    })()`);
+    try {
+      await srv.runSessionTurn({ sessionId: member.id, message: 'GROUP-CHANGED', cwd, source: 'http', onEvent: e => events.push(e) });
+      ok(events.some(e => e.type === 'assistant_delta' && /协作组.*变|group membership changed/i.test(e.text)),
+        'the turn explains that workspace group membership changed');
+      ok(events.some(e => e.type === 'tool_result' && e.id === 'look' && e.content?.code === 'workspace_file_busy'),
+        'a command without a lease still waits for verified folder access');
+    } finally { restore(); }
     ok(!srv.resourceLeases.size && !unhandled.length && !fake.errors.length, 'all leases and participants drain without late errors');
   } finally {
     publish.resolve(); proceed.resolve();

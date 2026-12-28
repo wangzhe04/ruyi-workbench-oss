@@ -41,9 +41,8 @@ import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
-import { OFFERED_AGENT_CLI_IDS, agentCliMeta, agentCliState, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
-import { modelStateOf, noteFirstChoice, unroutedRoute } from './model-choice.js';
-import { isNextLook } from './look.js';
+import { agentCliMeta, agentCliRetired, agentCliShown, agentCliState, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
+import { modelStateOf, noteFirstChoice, threadRouteOf, unroutedRoute } from './model-choice.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
 // 【唯一登记表】住在危险操作确认的共用件 js/confirm-panel.js。本模块只从那边取，再 re-export
 // 维持 117d 起的公开面（settings 与经典壳仍从本模块 import 同名导出，拿到的是同一个数组对象）。
@@ -182,18 +181,24 @@ export function followAsks(session, config) {
 // A level for new tasks is the level of every thread without one of its own (01e), and those may be on either kind of engine: Claude Code, or a service of one's own.
 // newTasksSay: what is said beside it wherever it is chosen (the menu below the box, the steward's shield): whom it reaches, and what does not follow at once. Who has no Claude Code does not hear of it.
 // otherKindSays: at "asks before risky steps" the two kinds do different things; the question speaks of the kind new tasks begin with, and this is the sentence about the other one.
-const cliThere = (config, status) => resolveEngineRoute(null, config).engine === 'agent' || agentCliState(config, status, offeredAgentCli(config?.agentCliType)) !== 'missing';
+const hasCliThread = (state, session = state?.currentSession) => activeCliRoute(threadRouteOf(session)) || state?.sessions?.some(row => row.usesClaudeCode);
+const cliThere = (config, state, session) => hasCliThread(state, session)
+  || agentCliShown(config) && (resolveEngineRoute(null, config).engine === 'agent' || agentCliState(config, state?.status, offeredAgentCli(config?.agentCliType)) !== 'missing');
 export const together = sentences => sentences.filter(Boolean).join(getLocale() === 'en-US' ? ' ' : '');
-export const newTasksSay = (config, status) => ['look.rights.everywhere.also', cliThere(config, status) && 'look.rights.everywhere.cli'].filter(Boolean);
-export function otherKindSays(mode, config, status) {
+export const newTasksSay = (config, state, session) => ['look.rights.everywhere.also', cliThere(config, state, session) && 'look.rights.everywhere.cli'].filter(Boolean);
+export function otherKindSays(mode, config, state, session) {
   if (mode !== 'auto') return '';
   if (resolveEngineRoute(null, config).engine === 'agent') return chatProviders(config).length ? 'look.rights.everywhere.api' : '';
-  return cliThere(config, status) ? 'look.rights.everywhere.self' : '';
+  return cliThere(config, state, session) ? 'look.rights.everywhere.self' : '';
 }
 // He answers a thread's questions when that is allowed (13k stewardAnswerGate); at the two levels that ask least this is said beforehand, and only then.
 export const answers = (session, config) => config?.stewardEnabledV1 === true && config?.stewardAutoActions?.answer === true && session?.stewardWatch !== false;
-// The question of the shield and of Settings: with the sentence about the other kind, in the new look. Stop and the rest stay last.
-export const questionSays = (spec, mode, config, status) => { const keys = confirmSays(spec, answers(null, config)), other = isNextLook() && otherKindSays(mode, config, status); return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys; };
+// Keep the exception in both layouts when existing threads use Claude Code.
+export function questionSays(spec, mode, config, state) {
+  const keys = confirmSays(spec, answers(null, config));
+  const other = otherKindSays(mode, config, state);
+  return other ? [...keys.slice(0, -2), other, ...keys.slice(-2)] : keys;
+}
 // "Do not ask again" in any thread, for one kind of tool: such a call is not asked about (09). It holds for a service of one's own; Claude Code asks all the same (13ae). route: of the thread; without one, of any.
 export const saidForGood = (config, route = null) => (route ? route.engine === 'openai' : chatProviders(config).length > 0) && Object.values(config?.toolAllowRules || {}).includes('allow');
 
@@ -204,9 +209,10 @@ function learnDefault(state, patch, error) {
   state.config.permissionMode = now; rerenderAllQuickSwitchChips(); announceConfigChanged('push');
 }
 
-// New look (3.5): at this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
-// and the name, the line below it and the question say so. The page of today and everybody without a route get the texts of today.
-export const judgesItself = (mode, route) => mode === 'auto' && route?.engine === 'agent' && isNextLook();
+// At this level Claude Code judges by itself and asks nobody (05 buildArgs). Whoever knows the engine — of the thread, or the one new tasks begin with — hands its route over,
+// and the name, the line below it and the question say so. Without a route only the general level is known.
+export const activeCliRoute = route => route?.engine === 'agent' && !agentCliRetired(route.agentCliType);
+export const judgesItself = (mode, route) => mode === 'auto' && activeCliRoute(route);
 export function permissionLabelKey(mode, route = null) {
   if (judgesItself(mode, route)) return 'look.rights.auto.self';
   return STEWARD_PERMISSION_MODES.includes(mode) ? `stewardShell.permission.${mode}.label` : '';
@@ -629,6 +635,8 @@ const STEWARD_MODEL_ROW_CLASSES = Object.freeze({
 function redrawChoice(menu, draw) { clear(menu); draw(); menu.querySelector('.look-seg [aria-pressed="true"]')?.focus(); }
 
 const LIVE_CHIPS = new Set();
+// A choice that was made somewhere else on the page (Ctrl+K): the chips of that thread hold a copy of their own and would go on showing the former one.
+export function adoptInAllChips(session) { for (const peer of LIVE_CHIPS) if (session?.id && peer.sessionIdOf() === String(session.id)) peer.adopt(session); }
 export function rerenderAllQuickSwitchChips() {
   for (const peer of LIVE_CHIPS) { try { peer.rerender(); } catch { /* 一份画不出来不该拖住其余 */ } }
   return LIVE_CHIPS.size;
@@ -732,7 +740,7 @@ export function createQuickSwitchChips({
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
   let changesAsked = 0, changeAnswered = 0;
   async function patchSession(patch, receipt = '') {
-    const id = sessionId, turn = ++changesAsked; if (!id) return null;
+    const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
     try {
       const response = await api(`/api/sessions/${encodeURIComponent(id)}`, {
         method: 'PATCH',
@@ -742,7 +750,7 @@ export function createQuickSwitchChips({
         note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
         return null;
       }
-      const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute);
+      const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute, wasNone);
       if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
       if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
       // The head reconciles this answer with newer changes from other windows before we announce it.
@@ -849,8 +857,8 @@ export function createQuickSwitchChips({
 
   // ── 引擎菜单 ──────────────────────────────────────────────────────────────────
   function engineOptions() {
-    // 每个登记的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
-    const options = OFFERED_AGENT_CLI_IDS.map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
+    // 每个能选的命令行引擎一项（登记顺序），key 形如 'agent:<id>'。
+    const options = offeredAgentCliIds(config()).map(id => ({ key: 'agent:' + id, label: agentCliMeta(id).label, route: { engine: 'agent', agentCliType: id, model: '' } }));
     for (const provider of chatProviders(config())) {
       if (!provider || !provider.id) continue;
       options.push({
@@ -867,8 +875,8 @@ export function createQuickSwitchChips({
   }
 
   function buildEngineMenu(menu) {
-    const current = routeKey(resolveEngineRoute(session, config()));
-    for (const option of engineOptions()) {
+    const current = routeKey(resolveEngineRoute(session, config())), options = engineOptions(); if (!options.length) menu.appendChild(el('p', 'steward-chip-option-hint', t('modelChoice.noService')));
+    for (const option of options) {
       const row = el('button', 'steward-chip-option');
       row.type = 'button';
       row.setAttribute('role', 'menuitemradio');
@@ -993,8 +1001,10 @@ export function createQuickSwitchChips({
       defaultModel = routeKey(globalRoute) === routeKey(route) ? String(globalRoute.model || '') : '';
     }
     syncCandidates();
-    if (!options.length && !quiet()) {
-      menu.appendChild(el('p', 'steward-chip-option-hint', t('stewardShell.chips.noModels')));
+    const nothing = route.none && !engineOptions().length;
+    if (!options.length && (nothing || !quiet())) {
+      if (nothing) clear(menu);
+      menu.appendChild(el('p', 'steward-chip-option-hint', t(nothing ? 'modelChoice.noService' : 'stewardShell.chips.noModels')));
       return;
     }
     let filter = '';
@@ -1142,7 +1152,7 @@ export function createQuickSwitchChips({
       if (STEWARD_SWITCH_NOTE_KINDS.includes(kind) && !quiet()) {
         const switchNote = el('p', 'steward-chip-option-hint', t(STEWARD_SWITCH_NOTE_KEY));
         switchNote.dataset.chipNote = 'switch';   // 静态锁与真夹具都按这个属性数「出没出、出了几遍」
-        chip.menu.appendChild(switchNote);
+        if (engineOptions().length || resolveEngineRoute(session, config()).engine !== 'none') chip.menu.appendChild(switchNote);   // where there is nothing to choose from it says nothing
       }
     }, {
       layer: { mount: chip.menu.parentNode, node: chip.menu },

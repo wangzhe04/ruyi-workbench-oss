@@ -8,7 +8,7 @@
 //                                       -> moved, left (held by another program), sealed (cannot be read); both follow by themselves
 //        separate  { take }             this folder gets a project of its own; take: with the notes that were written down here
 //        keep | fresh                   a new folder stands at the old address (or the slip is damaged): go on with the notes | begin with none
-//        rename    { name, project? }   delete { project?, expect }   dismiss (do not ask again here)
+//        rename    { name, project? }   delete { project?, expect, keepProject? (its name and folders stay) }   dismiss (do not ask again here)
 //
 // A crash in the middle of moving: the slip (06da folder.json) is written first and says where everything belongs. As long as a note still
 // lies in the old group the next look at the project moves it on (MemoryFolderHooks.sweep). The same brings in what 3.3 wrote there after
@@ -200,11 +200,11 @@ async function listMemoryProjects() {
   const out = (await Promise.all(keys.map(async key => {
     const notes = await memoryNotesOf(key).catch(() => []), row = memoryFolderRows().get(key) || {};
     const unread = (await memoryNoteIds(key)).length - notes.length + (await memoryNotesOnTheWay(key)).length;   // there, but in no list
-    const folders = await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }));   // no disk is asked here: this runs at every change of thread
-    if (!notes.length && !(unread > 0) && (!row.name || row.virtual)) return null;
+    const folders = (await Promise.all(memoryProjectFolders(key).map(async own => { const place = await memoryGroupPath(own); return place && { key: own, path: place }; }))).filter(Boolean);   // no disk is asked here: this runs at every change of thread
+    if (!notes.length && !(unread > 0) && ((!row.name && folders.length < 2) || (row.virtual && !folders.length))) return null;
     // Named after its own folder; if that one has left, after one that is still there.
-    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders.find(Boolean)?.path || await memoryGroupPath(key) || '';
-    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders: folders.filter(Boolean),
+    const own = memoryProjectOfKey(key) === key && await memoryGroupPath(key), place = own || folders[0]?.path || await memoryGroupPath(key) || '';
+    return { key, name: row.name || path.basename(place) || place || key.slice(0, 8), parent: path.basename(path.dirname(place || '.')), count: notes.length, ...(unread > 0 ? { unread } : {}), folders,
       lastUsedAt: notes.reduce((last, note) => (note.updatedAt > last ? note.updatedAt : last), used.get(key) || '') };
   }))).filter(Boolean);
   // Two projects of the same name are told apart by the folder above, everywhere.
@@ -343,27 +343,36 @@ const memoryFolderActions = {
     const { moved, stay, left, sealed } = body.take === true ? await takeMemoryNotesBack(folder, key) : { moved: [], stay: 0, left: 0 };
     return { ok: true, moved: moved.length, stay, left, ...(sealed ? { sealed } : {}) };
   },
-  async rename({ key, target, body }) {
+  async rename({ cwd, folder, key, target, body }) {
     const name = fmVal(body.name).slice(0, MEMORY_PROJECT_NAME_MAX), project = body.project ? target : key;
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     if (!name) return memoryFolderRefusal('request.field_required', 'name is required', { field: 'name' });
-    await updateMemoryFolder(project, row => { row.name = name; });
+    await updateMemoryFolder(project, row => {
+      row.name = name;
+      if (project === folder && !row.path) row.path = path.resolve(cwd);
+    });
     return { ok: true };
   },
   async delete({ key, target, body }) {
     const project = body.project ? target : key;
     if (!project) return memoryFolderRefusal('memory.project_gone', 'this project no longer exists');
     const groups = [...new Set([project, ...[...memoryFolderRows().keys()].filter(own => memoryProjectOfGroup(own) === project)])];
-    const count = (await Promise.all(groups.map(memoryNoteIds))).flat().length;   // everything that goes: also what cannot be read (unread in the list)
+    const notes = await Promise.all(groups.map(memoryNoteIds)), count = notes.flat().length;   // includes unread notes
     if (body.expect !== count) return { ...memoryFolderRefusal('memory.project_changed', 'the number of notes has changed; look again before deleting', { count }), conflict: true };
     await MemoryFolderHooks.forgetStewardProject?.(own => memoryProjectOfKey(own) === project);
     let left = 0;
-    for (const group of groups) {
-      for (const id of await memoryNoteIds(group)) if (!await unlinkMemoryNote(group, id)) left++;
+    for (const [index, group] of groups.entries()) {
+      for (const id of notes[index]) if (!await unlinkMemoryNote(group, id)) left++;
       if (!left) await removeMemoryRelationFile(group);
     }
     if (left) return { ...memoryFolderRefusal('memory.project_partly_deleted', 'some notes are held by another program', { left }), unlinkFailed: true };
     await mutateMemoryUsageState(entries => { let changed = false; for (const name of Object.keys(entries)) if (groups.some(group => name.startsWith('project:' + group + ':'))) changed = delete entries[name]; return changed; });
+    if (body.keepProject === true) {
+      for (const group of groups) if (memoryFolderRows().get(group)?.late) await updateMemoryFolder(group, row => { row.late = 0; });
+      // Emptied is not new: the line above the input box does not say so, and the folder does not go over to the notes of another checkout by itself.
+      for (const own of memoryProjectFolders(project)) if (!memoryFolderRows().get(own)?.damaged) await updateMemoryFolder(own, row => { row.apart = true; });
+      return { ok: true, deleted: count };
+    }
     // The folders begin anew, each for itself. One that only turned away from its old group (use) keeps its own empty one.
     for (const group of groups) if (memoryFolderRows().has(group)) await updateMemoryFolder(group, row => { Object.assign(row, { into: '', name: row.virtual ? row.name : '', renamed: undefined, late: 0, auto: false, from: '', rest: undefined }); });
     return { ok: true, deleted: count };
@@ -377,6 +386,7 @@ async function changeMemoryFolder(cwd, body) {
   try {
     return await withMemoryFolders(async () => {
       const folder = projectKeyForCwd(cwd), key = memoryProjectOfKey(folder), wanted = String(body.project || '');
+      if (body.projectKey && body.projectKey !== key) return { ...memoryFolderRefusal('memory.folder_moved', 'this folder now uses another project'), conflict: true };
       const target = MEMORY_KEY_RE.test(wanted) && await fsp.stat(memoryGroupDir(wanted)).then(() => true, () => false) ? memoryProjectOfGroup(wanted) : '';
       const result = await memoryFolderActions[action]({ cwd, folder, key, target, body });
       logEvent({ kind: 'memory_folder', action, ok: result.ok, code: result.errorCode, moved: result.moved, deleted: result.deleted });

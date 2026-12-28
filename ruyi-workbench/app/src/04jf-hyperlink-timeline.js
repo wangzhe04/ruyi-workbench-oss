@@ -253,6 +253,7 @@ const HyperLinkTimeline=(()=>{
       if (!module || !delivered(row) || row.legacy || args.run && args.run!==row.run) continue;
       for (const a of row.artifacts||[]) {
         if (!a.sha256 || !module.onShelf(a) && !wanted?.includes(a.ref)) continue;
+        if (!wanted && ctx.recheckProject && Array.isArray(args.pieces) && !args.pieces.slice(0,40).includes(a.ref)) continue;
         const own=work(row,a), text=wanted?'':[row.operation,row.run,row.jobId,a.ref,a.type,a.role,a.name,...HyperLinkNames.findable(own,row,{...a,kind:kindOf(module,a)},ctx.recheckProject && args.titles)].join(' ').toLowerCase();
         if (wanted ? !wanted.includes(a.ref) : !words.every(w=>text.includes(w))) continue;
         // Only the page draws them. A model reads the record of the job.

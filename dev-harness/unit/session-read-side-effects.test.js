@@ -141,6 +141,18 @@ test('[U5] 正文状态表条目有上限;被淘汰的会话再存,并发追加�
 
   const recoveriesBefore = after.stateRecoveries || 0;
   stale.title = 'renamed after eviction';
+  const provider = path.join(sessionsDir, victim.id + '.provider.ndjson');
+  const read = fs.promises.readFile;
+  let failed = 0;
+  try {
+    fs.promises.readFile = async (file, ...args) => {
+      if (file === provider) { failed++; throw Object.assign(Error('read failed'), { code: 'EIO' }); }
+      return read(file, ...args);
+    };
+    await assert.rejects(saveSession(stale), { code: 'storage.read_failed' });
+    assert.equal(failed, 1);
+    assert.equal(JSON.parse(fs.readFileSync(headFile(victim.id))).messageCount, 3);
+  } finally { fs.promises.readFile = read; }
   await saveSession(stale);
   const recovered = stats().stateRecoveries > recoveriesBefore;
   const reread = await loadSession(victim.id);

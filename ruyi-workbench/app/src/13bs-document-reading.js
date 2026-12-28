@@ -160,6 +160,6 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
   const host = { quiet, allowed, read, lastSearch, sealed, full: () => !FileVisualIo.roomAhead(), log: logEvent,
     list: async (asked, folder, signal, job) => open(await inWorkFolder(job?.cwd, () => searchedDocuments(folder, asked, signal)), folder) };
   const start = (more = {}) => { const { want, opened, stop, state } = create({ ...host, ...more }); Object.assign(DocumentReadingHooks, { want, opened, stop, state }); };
-  Object.assign(DocumentReadingHooks, { start });   // 13 calls it when the server listens; a program that is no server reads nothing ahead
+  Object.assign(DocumentReadingHooks, { start, officePreview: FileVisualIo.officePreview });   // 13 calls start when the server listens
   return Object.freeze({ create, host });
 })(require('node:fs/promises'), require('node:os'), require('node:async_hooks'));

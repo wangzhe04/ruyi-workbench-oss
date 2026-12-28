@@ -86,6 +86,12 @@ test('the page: one sentence why, the files of others by name, and the row that 
   const { undoLimits } = await import('../../ruyi-workbench/app/public/js/folder-wait.js'), el = (tag, cls, text) => ({ cls, text });
   const words = lang => { const all = require(`../../ruyi-workbench/app/public/locales/${lang}.json`); return (key, values = {}) => { assert.ok(all[key], key); return all[key].replace(/\{\{(\w+)\}\}/g, (_, name) => values[name]); }; };
   const say = (lang, summary) => undoLimits(summary, { el, t: words(lang) }).map(node => node.text);
+  const partial = { filesChanged: [{ path: 'C:\\work\\data.txt', editOnly: true }, { path: 'other.txt', revertible: true }] };
+  assert.match(say('zh-CN', partial)[0], /data.txt.*如意.*命令/);
+  assert.match(say('en-US', partial)[0], /data.txt.*Ruyi.*command/);
+  assert.ok(!say('en-US', partial)[0].includes('other.txt'));
+  partial.filesChanged[0].partlyReverted = true;
+  assert.match(say('en-US', partial)[0], /data.txt.*restored only.*command/);
   assert.deepEqual(say('zh-CN', { commands: 1 }), ['⚠ 命令/终端操作无法自动撤销'], 'as before');
   assert.deepEqual(say('zh-CN', { commands: 1, withheld: 'shared_folder' }), ['⚠ 别的线程同时也在干活，可能也改了这个文件夹，分不清哪些改动是谁的，所以命令、连接器和桌面操作改的文件不能一键撤销']);
   assert.match(say('en-US', { withheld: 'shared_folder' })[0], /Another thread was at work.*may have changed this folder.*cannot be reverted with one click/);

@@ -75,28 +75,16 @@
       "note": "81-P1: transactional recovery with encrypted rollback journal"
     },
     {
-      "file": "01n-work-data-crypto.js",
-      "note": "M3-1: versioned work-data envelope v2 with purpose-isolated HKDF keys and schema/scope/seq AAD binding; pure module, never creates or persists a key"
-    },
-    {
-      "file": "01o-work-data-keys.js",
-      "note": "M3-2: independent DPAPI-wrapped work-data master key; created only by an explicit enable flow, never by a read or write"
-    },
-    {
-      "file": "01r-work-data-chunks.js",
-      "note": "M3-2: opt-in authenticated manifest and bounded UTF-8 chunks for large managed text records"
-    },
-    {
       "file": "01p-work-data-store.js",
-      "note": "M3-2: managed whole-record store (plain JSON when disabled, WorkDataCrypto v2 container when enabled); the key set and atomic writer are injected by the caller so it stays outside the dependency cycle"
+      "note": "whole-file storage preserves plain bytes, handles damaged files and refuses encrypted data"
     },
     {
       "file": "01q-work-data-records.js",
-      "note": "M3-2: frozen v2 session records and fixed-purpose auxiliary journal rows with authenticated physical ordinals; chunked large rows reuse WorkDataChunks"
+      "note": "detect encrypted rows, including incomplete ones"
     },
     {
       "file": "01s-work-data-journals.js",
-      "note": "M3-2: shared NDJSON file owner for authenticated ordinal scanning, logical windows, short operation leases and failed-append recovery; domain policy and writer chains stay with their owners"
+      "note": "shared NDJSON file owner: whole rows, logical windows, half last rows and failed appends; domain policy and writer chains stay with their owners"
     },
     {
       "file": "01v-data-signs.js",
@@ -217,6 +205,10 @@
     {
       "file": "04i-provider-wire.js",
       "note": "58 号方案批 1: 服务商线协议登记表 PROVIDER_WIRE_PROTOCOLS(chat/responses 的端点、请求头、请求体编码、推理强度、工具、流式/非流式解码、用量归一、落历史字段)与唯一的协议值归一 normalizeProviderApiStyle/providerWireProtocol;Responses 翻译(toResponsesContent/buildResponsesInputItems/toResponsesTools/responsesHistoryWithCompleteToolPairs)自 07、推理强度(PROVIDER_REASONING_EFFORTS/providerReasoningEffort/applyProviderReasoningEffort)自 05 纯搬家;只引用 04h,环内工具经 ProviderWireHooks 由 07 延迟绑定,不进任何环"
+    },
+    {
+      "file": "04ib-model-sight.js",
+      "note": "Per-model image input support from provider settings, model metadata, names and request outcomes. ModelSightHooks connects the decision to 13cc."
     },
     {
       "file": "04j-hanzi-pinyin.js",
@@ -694,6 +686,10 @@
       "note": "plan 167: what Ruyi wrote into ~/.kimi-code/mcp.json until 3.3 is taken back at a start, entry by entry, by the list in the data. Called only through MigrationHooks"
     },
     {
+      "file": "13cc-claude-code-use.js",
+      "note": "3.5 (plan 167): who uses Claude Code here is told apart once, at a start: by the settings, the usage ledger and the answers in the threads. Fills useClaudeCode. Called only through MigrationHooks, no incoming edges"
+    },
+    {
       "file": "13bv-provider-check.js",
       "note": "3.4 (plan 167): POST /api/provider/test (moved out of 13, with codes for every failure, other places for the key at the same address, and a report without secrets) and POST /api/provider/address (what will be asked, what is wrong with the rows); reached through ProviderCheckHooks, no incoming edges"
     },
@@ -708,6 +704,10 @@
     {
       "file": "13ca-second-folder.js",
       "note": "3.4 (plan 171): the route of the page for the second folder of a thread (03ab): the person picks it in the folder window of Windows, makes it read only, takes it away"
+    },
+    {
+      "file": "13cc-turn-pictures.js",
+      "note": "Image dispatch checks, text fallback and observations by endpoint and model (data/model-sight.json)."
     },
     {
       "file": "13cd-thread-seen.js",

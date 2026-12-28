@@ -46,6 +46,8 @@ function normalizeAgentCliType(value, fallback = AGENT_CLI_DEFAULT_TYPE) {
 }
 // Known by name, but never run: nothing may start it, offer it, or put another program in its place.
 function agentCliRetired(value) { return isAgentCliType(value) && AGENT_CLI_TYPES[value].retired === true; }
+// A route as it stands in the settings or in the head of a thread: is it that of Claude Code?
+const isClaudeCodeRoute = route => ['agent', 'claude'].includes(route?.engine) && normalizeAgentCliType(route.agentCliType) === 'claude';
 // The rows a person can choose from.
 function offeredAgentClis() { return Object.values(AGENT_CLI_TYPES).filter(row => !row.retired); }
 // The refusal of a request that names a retired program. The page has the sentence in both languages (api-error-i18n.js).

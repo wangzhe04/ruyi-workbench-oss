@@ -609,7 +609,7 @@ const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}[
 const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
   'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
   'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1',
-  'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
+  'kimi-mcp-sync.json', 'composer-drafts.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
 const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
 const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;
 const STEWARD_DATAROOT_USERS = '(?:uploads|skills|playbooks|webcache|checkpoints|agent-worktrees)(?![\\w.~*?[{-])';
@@ -2829,7 +2829,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
 const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 主端点与模型选择
-  'agentCliType', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
+  'agentCliType', 'useClaudeCode', 'engineMode', 'activeProvider', 'model', 'compactProviderId', 'compactModel', 'modelsApiBase',
   // 子代理端点(§3.5 逐字列出的 subagentPreferred*)
   'subagentPreferredProvider', 'subagentPreferredModel',
   // MCP 连接器启停与浏览器目标(§3.5:经 mcp_configure 同款审批)
@@ -2935,6 +2935,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', '命令行引擎:claude(Kimi Code 已停用,不能选)', 'Command line engine: claude (Kimi Code is retired and cannot be chosen)'],
+  ['useClaudeCode', '新线程能否选择这台电脑上的 Claude Code。已经用它的线程照旧。', 'Offer Claude Code for new threads. Threads already using it keep it.'],
   ['engineMode', '引擎模式:interactive / headless', 'Engine mode: interactive / headless'],
   ['activeProvider', '对话主端点:claude-cli = 命令行引擎,否则 providers[].id;空 = 没人选过', 'Main endpoint: claude-cli = the command line engine, else a providers[].id; empty = nobody chose'],
   ['model', '对话主模型名;空 = 用默认模型', 'Main model; empty = the default model'],

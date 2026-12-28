@@ -287,8 +287,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 豁免规则与静音进度条共用同一条 —— 豁免的脚本两样都不加(仍靠 Node 侧按行解码兜底)。
   // 2026-12(移植 0c8604d3 的 A 片):豁免只看脚本【首部】(空白 / BOM / <# #> 块注释 / # 行注释 / #requires)之后的第一个 token,
   // 不再用「任意行首」的多行正则 —— 函数体里缩进的 `param($x)` 曾让整个脚本丢掉 UTF-8 前导,非 65001 代码页的机器上中文输出成乱码。
-  function withQuietProgress(command) {
-    const text = String(command == null ? '' : command);
+  function scriptStart(text) {
     // 只扫描首部 trivia,不解析 PowerShell 主体:函数 / 字符串 / 帮助正文里的 param 等不是脚本参数块。
     // PowerShell 的 <# #> 块注释【不嵌套】(5.1 实测:`<# a <# b #>` 在第一个 #> 处就结束),这里同口径;
     // 若按嵌套算,`<# a <# b #>\nparam($x)\n#>` 里真正的根 param 会被当成注释正文,前导一加脚本就坏。
@@ -297,17 +296,21 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
       if (/\s/.test(text[at])) { at++; continue; } // 包括首部 BOM,不移动或删除原文。
       if (text.startsWith('<#', at)) {
         const close = text.indexOf('#>', at + 2);
-        if (close < 0) return text; // 未闭合首部注释:无法安全找到首 token。
+        if (close < 0) return text.length; // 未闭合首部注释:无法安全找到首 token。
         at = close + 2;
         continue;
       }
       if (text[at] === '#') {
-        if (/^#requires(?:\s|$)/i.test(text.slice(at, at + 10))) return text;
+        if (/^#requires(?:\s|$)/i.test(text.slice(at, at + 10))) return text.length;
         while (at < text.length && text[at] !== '\r' && text[at] !== '\n') at++;
         continue;
       }
       break;
     }
+    return at;
+  }
+  function withQuietProgress(command) {
+    const text = String(command == null ? '' : command), at = scriptStart(text);
     const first = /(?:param\s*\(|using\s)/iy;
     first.lastIndex = at;
     if (at === text.length || first.test(text)) return text;
@@ -368,19 +371,34 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 只看 $? 和 $LASTEXITCODE 不够 —— 两个值可能来自不同的语句:前面查过的 findstr 留下 1,后面一条静默的 cmdlet 让 $? 变假。
   // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
   // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
-  // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
+  // 前面空一行,免得接到以反引号续行结尾的脚本上。
   // 最后一条语句的命令根本不存在(拼错、没安装)也是失败:退出码 1。报错位置必须在这条语句里 —— 前面 try/catch 处理过的不算。
-  const NATIVE_EXIT = 'if(-not $?){&{try{$x=$Error[0];'
+  const nativeExit = background => (background ? 'if(-not $? -or $global:LASTEXITCODE)' : 'if(-not $?)') + '{&{try{Set-StrictMode -Off;$x=$Error[0];'
     + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
     + '$l=$s[$s.Count-2];if($l -isnot [Management.Automation.Language.TryStatementAst] -and $x.FullyQualifiedErrorId -eq "CommandNotFoundException"){'
     + '$i=$x.InvocationInfo;$b=$l.Extent;if($i.ScriptLineNumber -gt $b.StartLineNumber -or ($i.ScriptLineNumber -eq $b.StartLineNumber -and $i.OffsetInLine -ge $b.StartColumnNumber)){exit 1}};'
-    + '$e=$global:LASTEXITCODE;if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
+    + '$e=$global:LASTEXITCODE;if($e){'
+    // Background output can follow the program. Stop at an explicit status check or the most recent program.
+    + (background ? 'for($j=$s.Count-2;$j -ge 0;$j--){$l=$s[$j];if($l -isnot [Management.Automation.Language.PipelineAst] -and $l.Find({param($v) $v -is [Management.Automation.Language.VariableExpressionAst] -and $v.VariablePath.UserPath -in "LASTEXITCODE","global:LASTEXITCODE","?"},$false)){return};' : '')
+    + (background ? 'if($l -is [Management.Automation.Language.AssignmentStatementAst]){$l=$l.Right};' : '')
+    + 'foreach($c in $l.PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
-    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript"){if($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8){return};exit $e}}'
+    + (background ? '}' : '') + '}}catch{}}}';
   const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;{}'"#\r\n]*\s-(?:fi|fir|firs|first|index)\s/i.test(String(command || ''));
-  function withNativeExitCode(command) {
-    const body = withQuietProgress(command);
-    return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
+  // stop:后台命令(11 shellStart)用 —— 一步出错就停,退出码 1。没有人在看它,照样往下走的话「复制没成;'备份完成'」报成功,「换文件夹没成;删文件」删错地方。
+  // 只管 PowerShell 自己的命令:$ErrorActionPreference='Stop' 会让原生程序的一句警告(带 2>&1 时)也算出错。脚本自己写了出错怎么办的,听它的。
+  const STOP_ON_ERROR = "$PSDefaultParameterValues['*:ErrorAction']='Stop'; ";
+  const backgroundStart = text => '$global:LASTEXITCODE=0; ' + (/^\$(?:(?:local|script|private|global):)?ErrorActionPreference\s*=/i.test(text.slice(scriptStart(text))) ? '' : STOP_ON_ERROR);
+  // Parse the file in the invoking scope. Declarations precede the first executable statement.
+  const backgroundHeader = (text, file) => withQuietProgress(text) === text ? '$global:LASTEXITCODE=0; if(-not (& {'
+    + "$s=[Management.Automation.Language.Parser]::ParseFile([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('" + file + "')),[ref]$null,[ref]$null).EndBlock.Statements[0];"
+    + "$s -is [Management.Automation.Language.AssignmentStatementAst] -and $s.Operator -eq 'Equals' -and $s.Left.VariablePath.UserPath -match '^(?:(?:local|script|private|global):)?ErrorActionPreference$'"
+    + '})){' + STOP_ON_ERROR + '};' + PS_UTF8_OUTPUT_PREAMBLE : '';
+  function withNativeExitCode(command, stop = false) {
+    const text = String(command == null ? '' : command), body = withQuietProgress(text);
+    if (!stop && body === text) return body;
+    return (stop && body !== text ? backgroundStart(text) + body.replace(/^\uFEFF/, '') : body) + '\n\n' + nativeExit(stop);
   }
   // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
   // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。
@@ -662,5 +680,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
     return { ok: true, cancelled: true };
   }
-  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
+  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, backgroundHeader, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);
+ShellScriptHooks.withNativeExitCode = DesktopShell.withNativeExitCode;
+ShellScriptHooks.backgroundHeader = DesktopShell.backgroundHeader;

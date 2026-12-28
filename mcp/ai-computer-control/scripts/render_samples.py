@@ -39,10 +39,17 @@ _FNS = {t.name: t.fn for t in server.mcp._tool_manager.list_tools()}
 STYLES = ["business", "minimal", "vibrant"]
 
 
+def _fresh(path: str) -> str:
+    """write_document / write_excel only create; the sample generator replaces its own output."""
+    if os.path.exists(path):
+        os.remove(path)
+    return path
+
+
 def _docx(style: str, out_dir: str) -> str:
     """封面 + 多级标题 + 正文 + 项目符号 + 内嵌表格 + 页码。"""
     name = tokens.get_style(style)["name"]
-    path = os.path.join(out_dir, f"sample_{style}.docx")
+    path = _fresh(os.path.join(out_dir, f"sample_{style}.docx"))
     content = (
         "# 一、季度经营综述\n"
         "本季度公司整体经营稳中向好，营业收入与利润双双实现同比增长，"
@@ -83,7 +90,7 @@ def _docx(style: str, out_dir: str) -> str:
 
 def _xlsx(style: str, out_dir: str) -> str:
     """write_excel 落笔即样式 → excel_beautify 全美化 → excel_chart 内嵌图表。"""
-    path = os.path.join(out_dir, f"sample_{style}.xlsx")
+    path = _fresh(os.path.join(out_dir, f"sample_{style}.xlsx"))
     headers = ["区域", "销售额", "同比增长", "客户数", "毛利率"]
     data = [
         ["华东区", "1250000", "12%", "1240", "41%"],

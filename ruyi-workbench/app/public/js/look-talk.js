@@ -102,7 +102,7 @@ export function furnishTalk(moves) {
   const full = make('p', 'look-full'), pin = item('look.thread.pin', () => acts.patch(id(), { pinned: !session().pinned }).catch(acts.sorry), 'pin');
   const folder = item('look.thread.openFolder', () => acts.api('/api/open-path', { method: 'POST', body: JSON.stringify({ target: 'workspace', sessionId: id() }) }).catch(acts.sorry), 'folder'), where = make('span', 'look-aside'); folder.append(where);
   const another = item('look.thread.another', () => begin(String(row?.missionId || '')), 'another');
-  const remove = item('look.thread.remove', () => { if (globalThis.confirm(t('session.delete.confirm'))) acts.remove(id()); }, 'remove'); remove.classList.add('is-lost');
+  const remove = item('look.thread.remove', () => { if (globalThis.confirm(t('session.delete.ask', { title: title.textContent.trim() || t('session.untitled') }))) acts.remove(id()); }, 'remove'); remove.classList.add('is-lost');
   menu.append(full, item('look.thread.rename', () => acts.rename(name, session()), 'rename'), pin);
   move($('threadStewardBand'), menu);
   const watch = $('threadStewardWatch'), watched = own(watch.nextElementSibling); later(() => applyTranslations(watched)); set(watch, 'role', 'menuitemcheckbox'); set(watched, 'data-i18n', 'look.thread.watch');

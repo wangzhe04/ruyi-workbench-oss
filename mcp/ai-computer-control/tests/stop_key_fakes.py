@@ -140,6 +140,7 @@ def fresh(fake=None, home=None, **settings):
     if HANDS._watcher:
         HANDS._last = float("-inf")
         HANDS._held.clear()
+        HANDS._stuck.clear()
         HANDS._busy = 0
         HANDS._since = float("-inf")
         HANDS._watcher.join(2)

@@ -367,7 +367,13 @@ const ok = (condition, label) => {
       ok(definers.length === 1 && definers[0] === 'steward-chips.js',
         `F4a 这张表在整个 public/js 里只有一处定义，且就在 steward-chips.js（实测定义方：${definers.join(', ') || '无'}）`);
     }
-    ok(/function toolLabelOf\(row\) \{[\s\S]{0,360}return backend && \(permissionActText\(row\)\?\.label \|\| serverReceiptText\(row, t\)\) \|\| \(key \? String\(t\(key\)\) : backend \|\| String\(\(row && row\.tool\) \|\| ''\)\);/.test(conversation),
+    // 三级回落：后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）。
+    // 段落用 functionBlock 切出来核，不手写跨行切片；permissionActText 带 state/t，按钮才会说页面的语言。
+    const labelFn = functionBlock(conversation, 'toolLabelOf');
+    ok(labelFn.includes("const backend = String((row && row.label) || '').trim();")
+      && labelFn.includes('if (backend && speaksPage(backend, t)) return backend;')
+      && labelFn.includes("const key = STEWARD_TOOL_LABEL_KEYS[String((row && row.tool) || '')];")
+      && labelFn.includes("return backend && (permissionActText(row, state, t)?.label || serverReceiptText(row, t)) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));"),
       'F4b 三级回落：后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
     ok(/tool: toolLabelOf\(row\),/.test(conversation),
       'F4c ※ 浮层那一行读的就是它');
@@ -507,7 +513,7 @@ const ok = (condition, label) => {
 
     // H2 恢复位那句话只写不清 → 进得去就擦掉。
     ok(/const clearStatusText = \(\) => \{/.test(shell) && /clearStatusText\(\);/.test(shell)
-      && /if \(canEnterSteward\(\)\) \{\s*\n\s*clearStatusText\(\);/.test(shell),
+      && /available = canEnterSteward\(\);\s*\n\s*if \(available\) \{\s*\n\s*clearStatusText\(\);/.test(shell),
       'H2 准入通过就擦掉「管家还没打开，已回到经典布局」（它是 role=status aria-live，留着就是一句会被念出来的假话）');
 
     ok(composer.includes('return picked;') && composer.includes('if (target) await conversation.handOff('), 'H3 手选直递');

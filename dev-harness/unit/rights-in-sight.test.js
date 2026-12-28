@@ -86,6 +86,8 @@ test('what another window changes is said here, too: of this thread, and of the 
   one.settings({ rights: { permissionMode: 'auto' } }); assert.ok(!one.open('permission').includes(zh['look.rights.nods.what'])); one.heard({ sessionId: 'a', updatedAt: at(4), permissionMode: null, engineRoute: byApi, stewardWatch: true }); assert.ok(one.open('permission').includes(zh['look.rights.nods.what']));
   one.settings({ rights: { stewardExemptDelegationV1: false } }); assert.ok(!one.open('permission').includes(zh['look.rights.nods.what']) && one.menu('permission').textContent.includes(zh['look.rights.nodsOff']));
   one.settings({ rights: { toolAllowRules: { file_write: 'allow' } } }); assert.ok(one.open('permission').includes(zh['look.rights.waived'])); one.settings({ rights: { toolAllowRules: {} } }); assert.equal(one.menu('permission').hidden, true, 'nor one with the old exceptions'); assert.ok(!one.open('permission').includes(zh['look.rights.waived']));
+  one.open('permission'); one.settings({ rights: { useClaudeCode: false } });
+  assert.equal(one.menu('permission').hidden, true, 'close stale choices when the switch changes in another window');
   one.settings({}); one.settings(null); one.heard(null); assert.ok(says().includes(zh['look.rights.auto.you']));
 });
 
@@ -195,6 +197,7 @@ test('the program tells every window what holds from now on, also while a turn r
     await program.updateSessionMeta(id, { permissionMode: null, stewardWatch: false }); const last = told('thread.choices').at(-1); assert.deepEqual([last.permissionMode, last.stewardWatch], [null, false]); } finally { program.activeChildren.delete(id); }
   await program.mutateConfig(config => { config.permissionMode = 'plan'; config.providers = [{ id: 'p', label: 'P', baseUrl: 'https://api.example.com', apiKey: 'sk-secret-of-the-test', model: 'm1' }]; return config; });
   const { rights } = told('config.written').at(-1), config = await program.readConfig(); assert.equal(rights.permissionMode, 'plan'); assert.ok(!JSON.stringify(told('config.written')).includes('secret'));
+  assert.equal(rights.useClaudeCode, config.useClaudeCode);
   for (const [key, value] of Object.entries(rights)) assert.deepEqual(value, config[key], `${key} is what the settings say`);
   // Going back to the default is judged at the moment it is made, not a moment before: the default may have been changed in between (session-permission-mode.e2e ⑤ has the rest).
   await program.updateSessionMeta(id, { permissionMode: 'default' }); const yes = followNeeds => program.updateSessionMeta(id, { permissionMode: null }, { assertCurrent: followNeeds }), before = program.followNeedsYes({ permissionMode: null });
@@ -222,4 +225,13 @@ test('Settings that are open follow another window: the next switch pressed here
   // A question that is open when its reasons change is not left standing.
   assert.equal(at('cfgStewardPermissionConfirm').hidden, false); page.fire(at('stewardShieldBtn'), 'click'); at('stewardShieldMenu').querySelector('[data-permission-mode="auto"]').click(); assert.ok(at('stewardShieldMenu').textContent.includes(zh['stewardShell.permission.confirm2']));
   state.config.stewardAutoActions = { ...state.config.stewardAutoActions, answer: false }; announceConfigChanged('push'); assert.deepEqual([at('cfgStewardPermissionConfirm').hidden, at('stewardShieldMenu').hidden], [true, true]);
+  state.config.useClaudeCode = false;
+  state.sessions = [{ id: 'other', usesClaudeCode: true, permissionMode: null }];
+  assert.ok(asks('auto').includes(zh['look.rights.everywhere.self']));
+  page.fire(at('stewardShieldBtn'), 'click');
+  assert.ok(at('stewardShieldMenu').textContent.includes(zh['look.rights.everywhere.cli']));
+  at('stewardShieldMenu').querySelector('[data-permission-mode="auto"]').click();
+  assert.ok(at('stewardShieldMenu').textContent.includes(zh['look.rights.everywhere.self']));
+  page.document.documentElement.removeAttribute('data-look');
+  assert.ok(asks('auto').includes(zh['look.rights.everywhere.self']));
 });

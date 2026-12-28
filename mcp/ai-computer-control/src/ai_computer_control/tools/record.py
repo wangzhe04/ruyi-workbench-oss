@@ -245,8 +245,13 @@ def _events_to_steps(events, gap_s: float = _WAIT_GAP_S) -> list[dict]:
                         add({"tool": "press_key", "args": {"key": h[2]}}, h[3], t)
         elif kind == "click":
             flush_text()
+            for h in held:
+                h[1] = True
+                add({"tool": "key_down", "args": {"key": h[2]}}, t)
             add({"tool": "mouse_click",
                  "args": {"x": payload["x"], "y": payload["y"], "button": payload["button"], **_seen_in(payload)}}, t)
+            for h in reversed(held):
+                add({"tool": "key_up", "args": {"key": h[2]}}, t)
         elif kind == "scroll":
             flush_text()
             add({"tool": "scroll_at",

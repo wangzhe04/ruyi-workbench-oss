@@ -22,7 +22,7 @@ function createTurnInput({ session, config, provider, message, fullPrompt, messa
   // The turn number ties the first save to checkpoints, rewind and the summary.
   session.turnSeq = plannedTurnSeq;
   // Rewind finds the first message by turnSeq. Persist inbox provenance so a system event cannot become a memory after restart.
-  session.messages.push({ role: 'user', content: message, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
+  session.messages.push({ role: 'user', content: message, sendId: driverAuto ? undefined : executionOwner?.sendId, attachments: attachments || [], turnSeq: session.turnSeq, traceId: activeTraceId, createdAt: nowIso(), ...(driverAuto ? { source: 'mission-driver' } : {}), ...(messageMeta && typeof messageMeta === 'object' ? { meta: messageMeta } : {}) });
   session.providerHistoryCursor = session.messages.length;
   // A text-only model gets the attachment prompt without the pixels.
   const visionOn = provider && provider.vision === true;
@@ -94,6 +94,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
   const budgetGuardOn = budgetGuardEnabled(config);
   const budgetGuardBudget = budgetGuardTurnTokens(config);
   const budgetGuardWarn = budgetGuardWarnRatio(config);
+  const budgetNotice = {};
   let budgetGuardWarned = false;
   const iterations = createToolIterationTracker(toolBudget);
   const markToolProgress = iterations.record;
@@ -118,8 +119,8 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
       try { logEvent({ kind: 'budget_guard_warn', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, budget: budgetGuardBudget }); } catch { /* never break a turn */ }
     }
     if (bgDecision !== 'trip') return true;
-    notice(`\n\n[预算保护:本回合 token 预算 ${budgetGuardBudget} 已用尽(已用 ${bgSpent},下一调用估算 ${estBeforeCall}),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]`);
-    onEvent({ type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget });
+    budgetNotice.budgetGuard = { state: 'tripped', axis: 'turn_tokens', spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget };
+    onEvent({ type: 'budget_guard', ...budgetNotice.budgetGuard });
     try { logEvent({ kind: 'budget_guard_trip', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, spent: bgSpent, reserveEstimate: estBeforeCall, budget: budgetGuardBudget }); } catch { /* */ }
     // 收件箱只看带 seq 的日志，收不到 SSE 和审计行。02 保证每回合最多一条 budget_tripped。
     if (session.mission) {
@@ -139,7 +140,7 @@ function createTurnBudget({ session, config, message, driverAuto, agentTeam, act
     } catch { /* mission pause must never break the turn */ }
     return false;
   };
-  return { allowRound, allowRequest, markToolProgress };
+  return { allowRound, allowRequest, markToolProgress, budgetNotice };
 }
 
 function prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent }) {

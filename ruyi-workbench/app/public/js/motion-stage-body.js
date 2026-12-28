@@ -81,10 +81,22 @@ const limbBone=(side,name)=>firstLimb+(side==='R'?limb.length:0)+limb.indexOf(na
 const fingerBone=(side,finger,link)=>firstFinger+(side==='R'?15:0)+finger*3+link;
 
 // The bones of one limb, 'armL', 'armR', 'legL', 'legR' or 'head', and a body cut down to the skin those bones lead.
-export function limbMesh(mesh,name) {
+function limbBones(name) {
   const side=name.slice(-1), own=new Set(name==='head'?[B.neck,B.head]
     :(name.startsWith('arm')?['armRoot','arm','fore','wrist','hand']:['thighRoot','thigh','shin','foot','toe']).map(part=>limbBone(side,part)));
   if (name.startsWith('arm')) for (let f=0;f<5;f++) for (let k=0;k<3;k++) own.add(fingerBone(side,f,k));
+  return own;
+}
+export function changeWeights(parts) {
+  const weights=new Float32Array(boneCount);
+  for (const [part,value] of Object.entries(parts)) {
+    const bones=part==='body'?[B.pelvis,B.spineA,B.spineB,B.chest]:limbBones(part);
+    for (const bone of bones) weights[bone]=value;
+  }
+  return weights;
+}
+export function limbMesh(mesh,name) {
+  const own=limbBones(name);
   const faces=[];
   for (let i=0;i<mesh.faces.length;i+=3) {
     const a=mesh.faces[i], b=mesh.faces[i+1], c=mesh.faces[i+2];

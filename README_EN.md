@@ -62,7 +62,7 @@ The feature descriptions and development counts below track the current source a
 3. **Follow the welcome wizard**: language → engine → model provider → steward model → workspace → safety → done. Complete the steps needed for your chosen engine; enter the provider address and model name before testing the connection.
    - **Local models**: install Ollama or LM Studio, pull a model, and choose it in the wizard — no key needed.
    - **Cloud or on-prem endpoints**: enter the Base URL and API key your provider gave you and press "Test connection".
-   - **CLI engines**: if Claude Code is installed, the wizard detects it.
+   - **No key, but a Claude subscription**: install Claude Code, sign in to it once, then open “No key, but a Claude subscription?” at the bottom of the engine step.
 
 You can skip the wizard and reopen it from the top-bar gear menu → **Help → Reopen the setup guide**. Help also contains the manuals and logs; diagnostics are available from **Health · usage** at the bottom of the left rail or **Settings → System → Diagnostics**.
 
@@ -87,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 109 desktop tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional Ruyi Computer Control (RCC) component adds 109 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **727 e2e cases** (720 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 787 unit suites and 33 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **714 e2e cases** (707 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 802 unit suites and 33 RCC smoke tests. Windows CI runs the offline regression, unit tests and the RCC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 

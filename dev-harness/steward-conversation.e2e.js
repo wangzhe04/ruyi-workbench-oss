@@ -703,7 +703,7 @@ try {
     const snapshot = ${FEED};
     return snapshot.says.some(text => text.indexOf(${JSON.stringify(zh['stewardShell.chat.whoInstead'])}) === 0) ? snapshot : null;
   })()`, 600);
-  ok(Boolean(undone) && undone.receipts.some(text => text.startsWith(zh['stewardShell.chat.undone'])),
+  ok(Boolean(undone) && undone.receipts.some(text => text === zh['stewardShell.chat.undoneFilesKept']),
     'G1 撤回落定：灰字「已撤回…」（引擎无检查点时如实标注「改动请看 2.0 视窗」）');
   ok(Boolean(undone), 'G2 撤回后管家追问「那递给谁？」（i18n，不调模型）');
   const picker = await waitForEval(cdp, `(() => {

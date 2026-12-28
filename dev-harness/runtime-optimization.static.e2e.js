@@ -222,8 +222,14 @@ ok(/function projectActionModelView/.test(src) && /ACTION_VIEW_TOOLS = new Set\(
     && outbound.includes("const projected = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, rows) : rows;")
     && outbound.includes('const sealed = await sealObservationHistoryReferences(session.id, projected, observationReferenceCache);')
     && outbound.includes('return sealed;'), 'E3 outbound references are sealed after privacy projection');
+  // 没有视觉的模型不发图:现在这一步在 createPictureSending 的 view() 里 —— 无视觉分支先在 projected 上
+  // 走 VisualPipeline.textOnlyHistory,之后只允许再添一句桌面规则(纯文字),原样 return 回去。
+  const pictures = functionBlock(src, 'createPictureSending');
+  const noSight = bracedBlock(pictures, 'if (!choice.vision)');
   ok(build.includes('const referenceHistory = await outboundReferences();')
-    && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\n\s*const viewHistory = visionOn \? actionHistory : VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(build),
+    && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\r?\n\s*const viewHistory = route\.pictures\?\.view\(actionHistory, cacheEndpoint \|\| route\.lastUrl, summary\) \?\? VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(build)
+    && noSight.includes('const rows = VisualPipeline.textOnlyHistory(projected);')
+    && noSight.includes('return desk && !summary ? deskRule(rows) : rows;'),
     'E3 build applies the action view to outbound history and removes images for a text model');
 }
 ok(/crypto\.createHash\('sha256'\)\.update\(rawArgs\)\.digest\('hex'\) !== entry\.sha256/.test(src), 'E3 sha256 tamper gate on projection');

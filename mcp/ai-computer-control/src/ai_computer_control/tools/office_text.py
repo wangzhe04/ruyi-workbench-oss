@@ -287,16 +287,22 @@ def table_rows(tbl, label=lambda p: "") -> list[list[str]]:
     """Word 表 → 一行行的字。合并的格子只在头一格写字,别的留空;删掉的行(修订)不算。"""
     rows = []
     for tr in blocks(tbl, "tr"):
-        if any(local_name(mark.tag) == "del" for pr in tr if local_name(pr.tag) == "trPr" for mark in pr):
+        props = {local_name(n.tag): n for pr in tr if local_name(pr.tag) == "trPr" for n in pr}
+        if "del" in props:
             continue
-        row = []
+
+        def omitted(key):
+            value = named(props[key], "val") if key in props else None
+            return [""] * (min(int(value), 1000) if (value or "").isdigit() else 0)
+
+        row = omitted("gridBefore")
         for tc in blocks(tr, "tc"):
             pr = {local_name(n.tag): n for part in tc if local_name(part.tag) == "tcPr" for n in part}
             below = "vMerge" in pr and named(pr["vMerge"], "val") in (None, "continue")
             span = named(pr["gridSpan"], "val") if "gridSpan" in pr else None
             row += ["" if below or "cellDel" in pr else cell_text(tc, label)]
             row += [""] * (min(int(span), 1000) - 1 if (span or "").isdigit() else 0)
-        rows.append(row)
+        rows.append(row + omitted("gridAfter"))
     return rows
 
 

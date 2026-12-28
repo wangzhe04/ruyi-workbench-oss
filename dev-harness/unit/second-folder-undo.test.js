@@ -7,7 +7,8 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process');
-const lab = require('../lib/folder-turns').openFolderTurns({ more: ['SecondFolder', 'journalReadIndex', 'worksInFolders'] }), { I, folder, raise, until, turn, there, read, write } = lab;
+const { openFolderTurns, duringCliCall } = require('../lib/folder-turns');
+const lab = openFolderTurns({ more: ['SecondFolder', 'journalReadIndex', 'worksInFolders'] }), { I, folder, raise, until, turn, there, read, write } = lab;
 after(() => { assert.equal(I.resourceLeases.size, 0); assert.equal(I.__eval('workspaceAttributionOwners').size, 0, 'nobody stays registered'); lab.close(); });
 const WINDOWS = { skip: process.platform !== 'win32' && 'PowerShell and the paths of Windows' };
 const NAMES = ['a.js', 'b.js', 'c.js'], fill = dir => { for (const name of NAMES) write(dir, name, 'old'); return dir; }, project = name => fill(folder(name));
@@ -20,7 +21,12 @@ const runs = async (who, name, then) => { const running = who.command(name, then
 const rows = (summary, places) => summary.filesChanged.map(row => [Object.keys(places).find(key => path.dirname(row.path) === places[key]) || path.dirname(row.path), path.basename(row.path), row.op, row.revertible]).sort();
 const undoOne = async (id, summary, name, dir) => (await I.journalRollback(id, 1, summary.filesChanged.find(row => path.basename(row.path) === name && path.dirname(row.path) === dir).entrySeq)).ok;
 // What the stream of Claude Code tells: a call and that it came back. work: what Claude Code does meanwhile.
-const hears = I.__eval('typeof cliWorksInSecond === "function" ? cliWorksInSecond : () => () => {}'), claude = (a, name, input, work = () => {}, back = {}) => { const over = hears(a.session, a.config, { name, input }); work(); over(back); };
+const hears = I.__eval('typeof cliWorksInSecond === "function" ? cliWorksInSecond : () => () => {}');
+async function claude(a, name, input, work, back = {}) {
+  const over = hears(a.session, a.config, { name, input });
+  if (work) await duringCliCall(work);
+  over(back);
+}
 const later = ms => new Promise(go => setTimeout(go, ms)), unclear = summary => (summary.unclear?.files || []).map(file => path.basename(file)).sort();
 const undo = async id => { const { ok, reverted = [], failed = [] } = await I.journalRollback(id, 1); return { ok, back: reverted.length, failed: failed.map(row => path.basename(row.path) + ': ' + row.reason) }; };
 
@@ -130,7 +136,7 @@ test('what the person changes in the second folder while the turn works in its o
   for (const [name, kind, unseen] of [['plain', dir => dir, ''], ['git', commit, ''], ['claude', dir => dir, 'program']]) {
     const own = kind(project('meant-' + name)), more = kind(project('meant-' + name + '-more')), id = 'sess_meant_' + name; let summary;
     await turn(id, own, async a => {
-      if (unseen) { claude(a, 'Edit', { file_path: path.join(own, 'a.js') }, () => write(own, 'a.js', 'new')); claude(a, 'Bash', { command: 'npm test' }); claude(a, 'Read', { file_path: path.join(more, 'b.js') }); persons(more); }
+      if (unseen) { await claude(a, 'Edit', { file_path: path.join(own, 'a.js') }, () => write(own, 'a.js', 'new')); await claude(a, 'Bash', { command: 'npm test' }); await claude(a, 'Read', { file_path: path.join(more, 'b.js') }); persons(more); }
       else { const running = a.command(id, js('a.js')); await until(id, () => there(id)); persons(more); raise(id + '-go'); assert.equal((await running).ok, true); }
       summary = await a.sum();
     }, { second: more, unseen });
@@ -146,7 +152,7 @@ test('a command that names the second folder worked there while it ran: not befo
   const own = project('while'), more = project('while-more'); let summary;
   await turn('sess_while', own, async a => {
     write(more, 'b.js', 'of the person, before'); await later(200);
-    await runs(a, 'while', all(js(path.join(more, 'a.js')), js(path.join(more, 'made.js')))); await later(1200); write(more, 'mine.md', 'of the person, after'); write(more, 'made.js', 'the person went on with it');
+    await runs(a, 'while', all(js(path.join(more, 'a.js')), js(path.join(more, 'made.js')))); await later(100); write(more, 'mine.md', 'of the person, after'); write(more, 'made.js', 'the person went on with it');
     summary = await a.sum();
   }, { second: more });
   assert.deepEqual(unclear(summary), ['b.js', 'made.js', 'mine.md']); assert.equal((await undo('sess_while')).back, 1);
@@ -172,7 +178,7 @@ test('a folder that the person moves into the second one, and an older file copi
     const own = kind(project('brings-' + name)), more = kind(project('brings-' + name + '-more')), from = folder('desk'), id = 'sess_brings_' + name; let summary;
     fs.mkdirSync(path.join(from, 'Client/src'), { recursive: true }); for (const file of ['Client/brief.md', 'Client/src/index.js', 'older.js']) write(from, file, 'of the person: ' + file); await later(300);
     await turn(id, own, async a => {
-      if (unseen) claude(a, 'Bash', { command: `ls "${more.replace(/\\/g, '/')}"` }); else await runs(a, id, `fs.readdirSync(${JSON.stringify(more)})`);
+      if (unseen) await claude(a, 'Bash', { command: `ls "${more.replace(/\\/g, '/')}"` }); else await runs(a, id, `fs.readdirSync(${JSON.stringify(more)})`);
       await later(1200); fs.renameSync(path.join(from, 'Client'), path.join(more, 'Client')); fs.copyFileSync(path.join(from, 'older.js'), path.join(more, 'b.js'));
       if (then) { await later(200); await runs(a, id + '_2', js(path.join(more, 'Client/made.js'))); }   // a command goes on in the folder that the person brought: now its time is the one of the command
       summary = await a.sum();
@@ -205,7 +211,7 @@ test('what the person deletes or renames, or his other Git branch leaves out, st
     await turn(id, own, async a => {
       await runs(a, id, `fs.readdirSync(${JSON.stringify(more)})`);
       if (name === 'tool') assert.equal((await a.call('file_write', { path: path.join(more, 'made.js'), content: 'tool' })).ok, true);
-      if (name === 'claude') claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => saves(more, 'made.js', 'tool'));
+      if (name === 'claude') await claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => saves(more, 'made.js', 'tool'));
       await later(1200); does(more); summary = await a.sum();
     }, { second: more, unseen: name === 'claude' ? 'program' : '' });
     assert.deepEqual(unclear(summary), left, name); await undo(id);
@@ -229,9 +235,16 @@ test('a command changes a file and the person renames its folder: an undo of the
     if (name === 'both') { assert.deepEqual([unclear(summary), failed.length, there('src/page.js'), there('src/other.js'), there('lib/page.js'), there('docs/page.js')], [['page.js'], 1, 'old src', 'other', false, false]); continue; }
     // The turn deleted another file of the same name: that one comes back, and the file in the renamed folder still stays.
     if (name === 'twin') { assert.deepEqual([there('docs/page.js'), there('lib/page.js'), there('lib/other.js')], ['old docs', 'new', 'other']); continue; }
-    assert.deepEqual(unclear(summary), ['other.js', 'other.js', 'page.js'], name); assert.match(failed.filter(row => /^page\.js: move_kept/.test(row)).join(), /./, name + JSON.stringify(failed));
+    // A later rename puts the output at a path the command never named. Both paths need separate confirmation.
+    const after = name === 'after';
+    assert.deepEqual(unclear(summary), after ? ['other.js', 'other.js', 'page.js', 'page.js'] : ['other.js', 'other.js', 'page.js'], name);
+    assert.equal(failed.filter(row => row.startsWith('page.js: unclear')).length, after ? 2 : 1, name);
+    if (!after) assert.ok(failed.some(row => row.startsWith('page.js: move_kept')), name);
     assert.deepEqual([there('src/page.js'), there('lib/page.js'), there('lib/other.js')], [false, 'new', 'other'], name);
-    assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'src')), true); assert.equal((await undo(id)).back, 1); assert.deepEqual([there('src/page.js'), there('lib/page.js')], ['old src', false], name + ': the old place by its own button, then the rest');
+    assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'src')), true);
+    assert.equal((await undo(id)).back, after ? 0 : 1, name);
+    if (after) { assert.equal(there('lib/page.js'), 'new'); assert.equal(await undoOne(id, summary, 'page.js', path.join(more, 'lib')), true); }
+    assert.deepEqual([there('src/page.js'), there('lib/page.js')], ['old src', false], name);
   }
 });
 
@@ -265,26 +278,26 @@ test('a program of shell_start that keeps running is no sign that the turn made 
 });
 
 test('Claude Code asks before a command: what the person wrote before his yes is his own; a command that ran and failed has worked, a refused one has not', async () => {
-  const own = project('asks'), more = project('asks-more'), command = `cd "${more}" && node build.js`, allowed = I.__eval('typeof cliCommandAllowed === "function" ? cliCommandAllowed : () => {}'); let summary;
+  const own = project('asks'), more = project('asks-more'), command = 'edit "' + path.join(more, 'a.js') + '"', allowed = I.__eval('typeof cliCommandAllowed === "function" ? cliCommandAllowed : () => {}'); let summary;
   await turn('sess_asks', own, async a => {
     const over = hears(a.session, a.config, { name: 'Bash', input: { command } }); await later(300); write(more, 'b.js', 'of the person'); write(more, 'mine.md', 'a page of the person'); await later(300);
-    allowed('sess_asks', { command: 'npm test' }); allowed('sess_asks', { command }); write(more, 'a.js', 'new'); over({ content: 'done' }); summary = await a.sum();
+    allowed('sess_asks', { command: 'npm test' }); allowed('sess_asks', { command }); await duringCliCall(() => write(more, 'a.js', 'new')); over({ content: 'done' }); summary = await a.sum();
   }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['b.js', 'mine.md']); await undo('sess_asks'); assert.deepEqual([texts(more), read(more, 'mine.md')], [['old', 'of the person', 'old'], 'a page of the person']);
   for (const [name, content, counts] of [['failed', 'Exit code 1\n1 test failed', true], ['blocks', [{ type: 'text', text: 'Exit code 2' }], true], ['refused', 'The user doesn\'t want to proceed with this tool use. Exit code 1', false], ['edit', 'Exit code 1', false]]) {
     fill(more); const call = name === 'edit' ? ['Edit', { file_path: path.join(more, 'a.js') }] : ['Bash', { command }];
-    await turn('sess_asks_' + name, own, async a => { claude(a, ...call, () => write(more, 'a.js', 'new'), { isError: true, content }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+    await turn('sess_asks_' + name, own, async a => { await claude(a, ...call, () => write(more, 'a.js', 'new'), { isError: true, content }); summary = await a.sum(); }, { second: more, unseen: 'program' });
     assert.deepEqual(unclear(summary), counts ? [] : ['a.js'], name);
   }
 });
 
 test('Claude Code announces several calls at once and runs them one after the other: a later one begins when the one before it came back', async () => {
-  const own = project('queue'), more = project('queue-more'), looks = { name: 'Bash', input: { command: `git -C "${more}" status` } }; let summary;
+  const own = project('queue'), more = project('queue-more'), looks = { name: 'Bash', input: { command: 'edit "' + path.join(more, 'a.js') + '"' } }; let summary;
   await turn('sess_queue', own, async a => {
     const tells = (call, by) => hears(a.session, a.config, call, by), test = tells({ name: 'Bash', input: { command: 'npm test' } }), edit = tells({ name: 'Edit', input: { file_path: path.join(own, 'a.js') } }), first = tells(looks), second = tells(looks);
-    write(more, 'b.js', 'of the person'); await later(300); test({}); edit({}); write(more, 'a.js', 'new'); first({}); second({}); await later(1200);
+    write(more, 'b.js', 'of the person'); await later(300); test({}); edit({}); await duringCliCall(() => write(more, 'a.js', 'new')); first({}); second({}); await later(1200);
     // Another one that runs beside it, a helper for example, says nothing about when this command began.
-    const beside = tells({ name: 'Read', input: { file_path: path.join(own, 'a.js') } }, 'helper'), builds = tells({ name: 'Bash', input: { command: `cd "${more}" && node build.js` } }); await later(1200); write(more, 'c.js', 'new'); await later(300); beside({}); builds({});
+    const beside = tells({ name: 'Read', input: { file_path: path.join(own, 'a.js') } }, 'helper'), builds = tells({ name: 'Bash', input: { command: 'edit "' + path.join(more, 'c.js') + '"' } }); await later(1200); write(more, 'c.js', 'new'); await later(300); beside({}); builds({});
     summary = await a.sum();
   }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['b.js']); await undo('sess_queue'); assert.deepEqual(texts(more), ['old', 'of the person', 'old']);
@@ -298,7 +311,7 @@ test('a command works in the second folder when it begins there, or names it fro
   }
   // In the own folder it is not named by a folder beside it whose name begins the same way.
   const own = project('near'), more = project('near-more'); let summary; fs.mkdirSync(more + '-old');
-  await turn('sess_near', own, async a => { claude(a, 'Bash', { command: `ls ../${path.basename(more)}-old` }); write(more, 'a.js', 'of the person'); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn('sess_near', own, async a => { await claude(a, 'Bash', { command: `ls ../${path.basename(more)}-old` }); write(more, 'a.js', 'of the person'); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['a.js']);
 });
 
@@ -315,16 +328,16 @@ test('two folders whose names begin the same way: the own one beside the second 
   assert.deepEqual(unclear(summary), ['b.js']); await undo('sess_twins'); assert.deepEqual([texts(own), texts(more)], [['old', 'old', 'old'], ['old', 'of the person', 'old']]);
 });
 
-test('Claude Code: a file it stores counts by its name, a command by the folder it names; a call that was refused counts for nothing', async () => {
-  const own = project('told'), more = project('told-more'), id = 'sess_told', bash = path.sep === '/' ? more : '/' + more[0].toLowerCase() + more.slice(2).replace(/\\/g, '/'); let summary;
+test('CLI attribution requires an accepted write to the file', async () => {
+  const own = project('told'), more = project('told-more'), id = 'sess_told'; let summary;
   await turn(id, own, async a => {
     hears(a.session, a.config, { name: 'Bash', input: { command: `rm ${more}/c.js` } });   // the person said no: it never comes back without an error
-    claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => write(more, 'made.js', 'new')); claude(a, 'Edit', { file_path: path.join(more, 'a.js') }, () => write(more, 'a.js', 'new'));
+    await claude(a, 'Write', { file_path: path.join(more, 'made.js') }, () => write(more, 'made.js', 'new')); await claude(a, 'Edit', { file_path: path.join(more, 'a.js') }, () => write(more, 'a.js', 'new'));
     write(more, 'b.js', 'of the person'); await later(1200); write(more, 'a.js', 'the person went on with it'); summary = await a.sum();
   }, { second: more, unseen: 'program' });
   assert.deepEqual(unclear(summary), ['a.js', 'b.js']); assert.equal((await undo(id)).back, 1); assert.deepEqual([texts(more), fs.existsSync(path.join(more, 'made.js'))], [['the person went on with it', 'of the person', 'old'], false]);
   fill(more);
-  await turn(id + '_bash', own, async a => { claude(a, 'Bash', { command: `cd ${bash} && node make.js` }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn(id + '_bash', own, async a => { await claude(a, 'Bash', { command: 'edit a.js; rm b.js', cwd: more }, () => { write(more, 'a.js', 'new'); fs.rmSync(path.join(more, 'b.js')); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual([summary.unclear, summary.filesChanged.length], [undefined, 2]); await undo(id + '_bash'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
 });
 
@@ -360,10 +373,21 @@ test('the own folder on a share that does not answer: nobody asks it where it re
 
 test('Claude Code writes in both folders by itself, and a helper that is Claude Code as well', async () => {
   const own = project('cli'), more = project('cli-more'); let summary;
-  await turn('sess_cli', own, async a => { claude(a, 'Bash', { command: `node build.js ${more}` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
+  await turn('sess_cli', own, async a => { await claude(a, 'Bash', { command: `edit a.js "${more}/a.js"` }, () => { write(own, 'a.js', 'new'); write(more, 'a.js', 'new'); }); summary = await a.sum(); }, { second: more, unseen: 'program' });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'a.js', 'modify', true], ['own', 'a.js', 'modify', true]]); await undo('sess_cli'); assert.deepEqual([texts(own), texts(more)], [['old', 'old', 'old'], ['old', 'old', 'old']]);
-  await turn('sess_cli_helper', own, async a => { const over = I.worksInFolders(a.session, own, a.config, 'program'); claude(a, 'Edit', { file_path: path.join(more, 'b.js') }, () => write(more, 'b.js', 'new')); over(); summary = await a.sum(); }, { second: more });
+  await turn('sess_cli_helper', own, async a => { const over = I.worksInFolders(a.session, own, a.config, 'program'); await claude(a, 'Edit', { file_path: path.join(more, 'b.js') }, () => write(more, 'b.js', 'new')); over(); summary = await a.sum(); }, { second: more });
   assert.deepEqual(rows(summary, { own, more }), [['more', 'b.js', 'modify', true]]); await undo('sess_cli_helper'); assert.deepEqual(texts(more), ['old', 'old', 'old']);
+});
+
+test('folder-wide CLI commands do not claim unrelated changes', async () => {
+  const own = project('wide'), more = project('wide-more'), id = 'sess_wide';
+  await turn(id, own, async a => {
+    await claude(a, 'Bash', { command: `cd "${more}" && node build.js` }, () => write(more, 'saved.md', 'draft'));
+    await claude(a, 'Bash', { command: `git -C "${more}" status` }, () => write(more, 'a.js', 'saved'));
+    assert.deepEqual(unclear(await a.sum()), ['a.js', 'saved.md']);
+  }, { second: more, unseen: 'program' });
+  assert.equal((await undo(id)).back, 0);
+  assert.deepEqual([read(more, 'saved.md'), read(more, 'a.js')], ['draft', 'saved']);
 });
 
 test('a second folder that is gone, leads elsewhere, came in the middle, or was not recorded', async () => {

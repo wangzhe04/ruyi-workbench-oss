@@ -2,7 +2,7 @@
 
 import { agentCliMeta } from './agent-cli-registry.js';
 import { getLocale } from './i18n.js';
-import { answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
+import { activeCliRoute, answers, button, clear, el, followAsks, looksNonTextModel, newTasksSay, otherKindSays, resolveEngineRoute, saidForGood, stewardModelMenuView, together } from './steward-chips.js';
 import { icon } from './icons.js';
 import { modelStateOf } from './model-choice.js';
 import { effortForThread, THINK, thinkOf } from './thread-effort.js';
@@ -16,7 +16,7 @@ const ASKED = Object.freeze(['auto', 'bypass']);      // nobody comes to these t
 const ROWS = 5;                                       // so many models are in sight; the others stand behind one line
 
 // Claude Code is started without a way to ask at 危险的才问 (05 buildArgs): there it judges by itself, and nothing comes to anybody to say yes to. Some sentences are others then.
-const itself = (session, config) => resolveEngineRoute(session, config).engine === 'agent';
+const itself = (session, config) => activeCliRoute(resolveEngineRoute(session, config));
 const OWN = Object.freeze({ auto: 'auto.self', 'auto.you': 'auto.self', 'auto.hint': 'auto.self.hint', 'plan.hint': 'plan.self.hint', 'bypass.ask': 'bypass.self.ask' });
 // The steward says yes in somebody's place only when he is on, when it is allowed in Settings, and when nobody has told him to leave this thread alone.
 const nodding = config => config?.stewardEnabledV1 === true && config?.stewardExemptDelegationV1 === true;
@@ -29,7 +29,7 @@ const here = provider => { try { return ['localhost', '127.0.0.1', '[::1]'].incl
 export function createQuietChoices({ t, state, openSettings = () => {}, api = async () => null, toast = () => {}, tidy = () => {}, room = () => null, showRoom = () => {}, runs = () => false, late = () => '', cliRuns = () => null, waived = () => false }) {
   const config = () => state?.config || {}, rights = (session, what) => t(`look.rights.${itself(session, config()) && OWN[what] || what}`);
   // Who is at work now is not always who answers the next turn (cliRuns; null: nobody has said).
-  const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== (resolveEngineRoute(session, config()).engine === 'agent');
+  const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== itself(session, config());
   const providerOf = id => (config().providers || []).find(one => one?.id === id);
   // An empty model on a service follows its current model. Keep the stored route empty.
   function answering(session) {
@@ -156,7 +156,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     }
     // What the lines above do not say of this moment: what need not be asked again, that Claude Code does not change its level in the middle of a turn for sure, and that they speak of another
     // engine than the one at work.
-    const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? resolveEngineRoute(session, config()).engine === 'agent') && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
+    const besides = together([(saidForGood(config(), resolveEngineRoute(session, config())) || waived()) && t('look.rights.waived'), runs() && (cliRuns() ?? itself(session, config())) && t('look.rights.running.cli'), turnsTo(session) && t('look.rights.running.other')]); if (besides) menu.append(el('p', 'look-note', besides));
     // "Yes for you" has a meaning at one level only, and not for Claude Code: there the line and its way into Settings.
     const nods = level === 'auto' && !itself(session, config()), change = () => { own.close(); openSettings('steward'); field(config().stewardEnabledV1 === true ? 'cfgStewardExemptDelegation' : 'cfgStewardEnabled'); };
     // Back to what new tasks have: always there for a thread that has a level of its own, and it says which level that is now. In one state this
@@ -177,7 +177,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     clear(menu); const about = all ? null : own.session(), says = words => el('p', 'look-ask-more', words), pair = el('div', 'look-pair'), no = button('look-even', t('look.rights.no'), own.close), yes = button('look-even', t(`look.rights.${level === 'bypass' ? level : 'auto'}.yes`), agreed);
     no.dataset.confirm = 'cancel'; yes.dataset.confirm = 'ok'; pair.append(no, yes); menu.classList.add('is-question');
     menu.append(el('p', 'look-ask', t({ all: 'look.rights.askAll', follow: 'look.rights.askFollow' }[how] || 'look.rights.ask', { level: rights(about, level) })), level === 'auto' ? ways(about) : says(rights(about, level === 'bypass' ? 'bypass.ask' : `${level}.hint`)));
-    const more = [...(all ? [otherKindSays(level, config(), state?.status), ...newTasksSay(config(), state?.status)] : []), ASKED.includes(level) && answers(about, config()) && 'look.rights.answers', level === 'auto' && 'look.rights.auto.undo'];
+    const more = [...(all ? [otherKindSays(level, config(), state, own.session()), ...newTasksSay(config(), state, own.session())] : []), ASKED.includes(level) && answers(about, config()) && 'look.rights.answers', level === 'auto' && 'look.rights.auto.undo'];
     if (more.some(Boolean)) menu.append(says(together(more.map(key => key && t(key)))));
     menu.append(pair); own.place(menu); no.focus();
   }

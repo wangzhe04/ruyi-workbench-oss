@@ -268,7 +268,7 @@ writers = {
     "pptx": lambda p: tools["write_pptx"](p, [{"type": "title", "title": "t"}]),
     "png": lambda p: tools["chart_image"](p, "bar", {"labels": ["a"], "series": [{"name": "s", "values": [1]}]}, "t"),
 }
-real_replace = os.replace
+from unittest.mock import patch
 for ext, fn in writers.items():
     target = str(root / f"locked.{ext}")
     Path(target).write_bytes(b"ORIGINAL")
@@ -276,11 +276,8 @@ for ext, fn in writers.items():
     def boom(src, dst, *a, **k):
         raise PermissionError(13, "The process cannot access the file because it is being used by another process", dst)
 
-    os.replace = boom
-    try:
+    with patch.object(os, "replace", boom), patch.object(os, "rename" if os.name == "nt" else "link", boom):
         r = fn(target)
-    finally:
-        os.replace = real_replace
     check(f"{ext}: locked file -> ok:false + code", r.get("ok") is False and r.get("code") == "file_locked", r)
     check(f"{ext}: hint says close the file / pick another path", "关闭" in r.get("error", "") and "Excel" in r.get("error", ""), r.get("error"))
     check(f"{ext}: original bytes untouched, no temp litter",

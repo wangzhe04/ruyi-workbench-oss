@@ -37,7 +37,7 @@ const SIMPLE_TABS = PRO_TABS;
       prefix: 'ruyi-settings-ia-',
       width: 1440,
       height: 900,
-      config: { uiMode: 'pro', credentialEncryptionV1: process.platform === 'win32' },
+      config: { useClaudeCode: true, uiMode: 'pro', credentialEncryptionV1: process.platform === 'win32' },   // who uses Claude Code sees all pages (who does not: claude-code-out-of-sight.browser)
       prepare: async f => {
         const saved = await f.request('POST', '/api/config', {
           activeProvider: 'fake',
