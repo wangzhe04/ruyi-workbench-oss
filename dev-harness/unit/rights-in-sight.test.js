@@ -130,6 +130,22 @@ test('the effort echo can precede the answer, a change elsewhere can follow it',
   assert.ok(one.says('model').includes(zh['look.think.usual']));
 });
 
+test('a failed effort change permits retry, and a competing choice closes the old menu', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
+  one.open('model'); one.press('model', zh['look.think.careful']); one.press('model', zh['look.think.usual']);
+  assert.equal(one.change().length, 1);
+  await one.change()[0].refuse({ code: 'session.invalid_effort' });
+  assert.equal(a.threadEffort, 'low');
+  one.press('model', zh['look.think.careful']);
+  assert.equal(one.change().length, 2);
+  one.heard({ sessionId: a.id, engineRoute: byApi, threadEffort: '', choicesAt: 3 });
+  assert.equal(one.menu('model').hidden, true);
+  one.open('permission');
+  await one.change()[1].answer({ ok: true, choicesAt: 2, session: { ...a, threadEffort: 'high' } });
+  assert.equal(a.threadEffort, '');
+  assert.equal(one.menu('permission').hidden, false);
+});
+
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {
   const told = name => program.eventStreamRing.filter(frame => frame.event === name).map(frame => frame.data), made = await program.createSession({ title: 'x', cwd: root }), id = made.id;
   await program.updateSessionMeta(id, { title: 'y' }); assert.deepEqual(told('thread.choices'), [], 'a new name is no choice');

@@ -94,20 +94,20 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
 
     /* ═════ D widths, night, English ═════ */
     const out = () => on(`return [...document.querySelectorAll('#threadNameBtn, .look-sides button, .composer-box, .look-say button, .look-say .steward-chip-menu, #threadMenu, .app-topbar button')].filter(node => node.checkVisibility()).filter(node => { const r = node.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1; }).map(node => node.id || node.className)`);
-    const checkEffort = async (locale, theme, width) => {
+    const checkEffort = async (locale, theme, width, running = false) => {
       const measure = await on(`const group = document.querySelector('.look-say .look-seg'), title = $(group.getAttribute('aria-labelledby'));
         const menu = group.closest('.steward-chip-menu'), box = menu.getBoundingClientRect(), chip = document.querySelector('.look-say [data-chip="model"]').getBoundingClientRect();
         const choices = [...group.children], nodes = [...title.children, ...choices, $(group.getAttribute('aria-describedby'))];
-        return { width: box.width, gap: chip.top - box.bottom, left: chip.left - box.left, scope: title.lastElementChild.innerText,
+        return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, scope: title.lastElementChild.innerText,
           pressed: choices.filter(el => el.getAttribute('aria-pressed') === 'true').length,
           sizes: choices.map(el => [el.offsetWidth, el.offsetHeight]), names: choices.map(el => el.innerText),
           clear: nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= box.bottom),
           ink: nodes.map(el => getComputedStyle(el).color), ground: getComputedStyle(menu).backgroundColor }`);
       const words = locale === 'zh-CN' ? zh : en;
       const ratio = Math.min(...measure.ink.map(ink => contrast(ink, measure.ground, {}, theme === 'light' ? '#fff' : '#000')));
-      ok(measure.width === Math.min(368, width - 16) && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
+      ok(measure.width === Math.min(368, width - 16) && measure.trigger === 32 && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
         measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 36) && measure.pressed === 1 && ratio >= 4.5 &&
-        measure.scope === words['look.think.scope'] && measure.names.join() === ['quick', 'usual', 'careful'].map(name => words['look.think.' + name]).join(),
+        measure.scope === words[running ? 'look.think.scopeNext' : 'look.think.scope'] && measure.names.join() === ['quick', 'usual', 'careful'].map(name => words['look.think.' + name]).join(),
       `D1a ${width} ${locale} ${theme} effort menu, contrast ${ratio.toFixed(2)} (${JSON.stringify(measure)})`);
     };
     for (const locale of ['zh-CN', 'en-US']) for (const theme of ['light', 'dark']) {
@@ -115,10 +115,26 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
       for (const width of [1440, 1180, 1100, 900, 375]) {
         await fx.resize(width, width > 400 ? 800 : 740); await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`); await sleep(400);
         const wrong = await out();
+        const lane = () => on(`return [...document.querySelectorAll('#messages > .message, #promptInput, #threadChips')].map(node => {
+          const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' ');
+        })`);
+        const closed = await lane();
         for (const kind of ['model', 'permission']) {
           await menuOf(kind); await open(kind); wrong.push(...await out());
           if (kind === 'model') await checkEffort(locale, theme, width);
           await fx.escape();
+          if (kind === 'model') ok(await on(`return document.activeElement.dataset.chip === 'model' && document.activeElement.getAttribute('aria-expanded') === 'false'`), `D1b ${width} Escape returns to the model`);
+        }
+        if (width !== 1100 && theme === 'light') {
+          const opened = await go('lookResultBtn'), beside = await lane();
+          if (width === 1440) {
+            await menuOf('model'); await open('model'); await fx.escape();
+            ok((await side()).startsWith('artifacts,false,true,') && await on(`return document.activeElement.dataset.chip === 'model'`),
+              `D1d ${locale} Escape closes only the model menu and leaves results open`);
+          }
+          await go('lookShutBtn');
+          ok(opened.startsWith('artifacts,') && (width < 1120 || closed.join() === beside.join()) && closed.join() === (await lane()).join(),
+            `D1c ${width} ${locale} the talk stays in place when results open beside it or cover it (${closed} / ${beside})`);
         }
         await on(`$('threadNameBtn').click(); return 1`); await sleep(120); wrong.push(...await out()); await fx.escape();
         const tidy = await on(`const n = $('threadNameBtn').getBoundingClientRect(), s = [...document.querySelectorAll('.look-sides button')].find(node => node.checkVisibility()).getBoundingClientRect(), h = $('threadHead').getBoundingClientRect(); return { high: h.top + h.height, clear: s.left - n.right, wide: document.documentElement.scrollWidth }`);
@@ -137,6 +153,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await on(`$('promptInput').focus(); return 1`); await fx.cdp.send('Input.insertText', { text: 'hang' }); await fx.enter(); await fx.waitForEval(`document.getElementById('talkStopBtn').checkVisibility() && window.state.streaming || null`, 200); await fx.cdp.send('Input.insertText', { text: 'one more' });
     for (const [locale, width] of [['en-US', 375], ['zh-CN', 375], ['zh-CN', 900], ['en-US', 900], ['en-US', 1440]]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => true)`); await fx.resize(width, width > 400 ? 800 : 740); await sleep(300); const now = await crowded();
+      await menuOf('model'); await open('model'); await checkEffort(locale, 'dark', width, true); await fx.escape();
       ok(!now.on.length && !now.out.length && now.reads && (width > 400 || now.gap >= 8) && now.third.includes('steerDeliveryMode'), `D5 ${width} ${locale}, running, with words in the box: nothing lies on anything (${JSON.stringify(now)})`);
     }
     ok(await on(`const mode = $('steerDeliveryMode'); return mode.title === mode.selectedOptions[0].textContent && mode.title.length > 0`), 'D5b the choice that is cut there says all of itself when one points at it');

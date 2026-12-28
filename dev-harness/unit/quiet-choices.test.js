@@ -207,6 +207,16 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   for (const [kind, find] of [['model', '.look-seg button'], ['model', '.look-act'], ['model', '.look-quiet'], ['permission', '.look-act']]) {
     chips.open(kind); for (const one of menu(kind).querySelectorAll(find)) { assert.equal(key(kind, 'Enter', one), false, `${kind} ${find}: the button has the key`); assert.deepEqual(sent, [], `${kind} ${find}: ${one.textContent}`); } chips.closeMenu();
   }
+  chips.open('model');
+  const step = (direction, from, to) => {
+    assert.ok(key('model', direction, menu('model').querySelector(from)));
+    assert.equal(page.document.activeElement.dataset.think, to);
+    assert.deepEqual(sent, []);
+  };
+  step('ArrowUp', '[data-model-id="m1"]', 'careful');
+  step('ArrowRight', '[data-think="careful"]', 'quick');
+  step('ArrowLeft', '[data-think="quick"]', 'careful');
+  chips.closeMenu();
   // The same in the menu with all models: the small x that takes a model away, the group that is folded, the settings with their list.
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const field = menu('model').querySelector('input'), select = page.document.createElement('select'), away = page.document.createElement('button'); menu('model').append(select, away);
   for (const one of [select, away]) assert.equal(key('model', 'Enter', one), false); assert.equal(key('model', 'ArrowDown', select), false, 'a list keeps its arrows'); assert.deepEqual(sent, []);

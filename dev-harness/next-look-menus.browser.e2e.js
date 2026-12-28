@@ -34,7 +34,10 @@ const { ok } = t;
 
     /* ═════ K the keyboard ═════ */
     await go('旧事一'); const route = JSON.stringify((await thread('旧事一')).engineRoute || null);
-    await open('model'); const there = await reach(zh['look.think.careful'], true); await fx.enter();
+    await open('model'); const there = await reach(zh['look.think.careful'], true);
+    await fx.key('ArrowRight', { keyCode: 39 });
+    ok(await on(`return document.activeElement.dataset.think === 'quick' && document.activeElement.getAttribute('aria-pressed') === 'false'`), 'K0 arrows move focus without changing the effort');
+    await fx.key('ArrowLeft', { keyCode: 37 }); await fx.enter();
     const thought = await wait(async () => (await thread('旧事一')).threadEffort === 'high', 50); await sleep(300);
     ok(there && thought && JSON.stringify((await thread('旧事一')).engineRoute || null) === route, `K1 Enter on 仔细想: it thinks longer, and the thread keeps its model (${JSON.stringify((await thread('旧事一')).engineRoute || null)})`);
     ok(await on(`return document.activeElement.dataset.think === 'careful' && document.activeElement.getAttribute('aria-pressed') === 'true'`), 'K1a the selected button keeps the keyboard');
@@ -88,6 +91,34 @@ const { ok } = t;
     ok(nods.includes(zh['look.rights.nods.what']) && !alone.includes(zh['look.rights.nods.what']) && alone.includes(zh['look.rights.waits.all']), 'A3 the steward is told to leave the thread alone: the menu does not say any longer that he says yes');
     await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'default' }); await fx.request('POST', '/api/config', { permissionMode: 'auto', confirm: true }); await until('permission', zh['look.rights.default']);
 
+    /* Exact levels, another window and the actual request on each thread. */
+    await open('model');
+    const exact = await on(`document.querySelector('.look-say [data-chip-action="all"]').click();
+      const select = document.querySelector('.look-say .mc-effort-select'), before = select.value;
+      select.focus(); select.value = 'minimal'; select.dispatchEvent(new Event('change', { bubbles: true })); return before`);
+    ok(exact === 'high' && await wait(async () => (await thread('旧事一')).threadEffort === 'minimal') &&
+      await until('model', zh['look.think.quick']) && await on(`return document.activeElement.dataset.chip === 'model'`), 'E1 the exact setting starts at high and can be changed here alone');
+    const ask = async sessionId => {
+      sent.length = 0;
+      await fx.request('POST', '/api/chat/stream', { sessionId, message: '说一句', cwd: fx.work }, 60000);
+      return sent[0];
+    };
+    ok(await ask(ids['旧事一']) === 'minimal' && await ask(next.id) === 'high', 'E2 the same service receives two different efforts');
+    const address = '/api/sessions/' + ids['旧事一'];
+    const service = reasoningEffort => fx.request('POST', '/api/config', { providerChange: { id: 'fake', fields: { reasoningEffort } } });
+    await service('medium');
+    ok(await ask(ids['旧事二']) === 'medium' && await ask(next.id) === 'high', 'E2a old threads still follow their service, inherited choices stay put');
+    await fx.request('PATCH', address, { threadEffort: '' });
+    ok(await until('model', zh['look.think.usual']) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
+    const bad = await fx.request('PATCH', address, { threadEffort: 'fast' });
+    ok(bad.status === 400 && (await fx.request('GET', address + '?view=head')).json.session.threadEffort === '' &&
+      (await create()).threadEffort === '', 'E4 a bad level cannot replace the explicit default in the head or in a new task');
+    await fx.request('PATCH', address, { threadEffort: 'high' });
+    await fx.request('POST', '/api/config', { newLook: false });
+    ok((await create()).threadEffort === undefined && await ask(ids['旧事一']) === 'medium', 'O2 the classic look follows the service again');
+    await service('');
+    await fx.request('POST', '/api/config', { newLook: true });
+
     /* ═════ S one name for one level ═════ */
     await fx.setLens('steward'); await sleep(500);
     const shield = await on(`$('stewardShieldBtn').click(); const list = [...document.querySelectorAll('#stewardShieldMenu .steward-shield-option-label')].map(node => node.textContent), all = $('stewardShieldMenu').innerText; return { says: $('stewardShieldBtn').innerText.trim(), list, all }`); await fx.escape();
@@ -117,28 +148,10 @@ const { ok } = t;
     await eye(false); await on(`$('promptInput').focus(); return 1`); await fx.cdp.send('Input.insertText', { text: '写到一半的话' }); await eye(true);
     ok(await on(`return $('promptInput').value`) === '写到一半的话' && !JSON.stringify(await thread('旧事一')).includes('写到一半的话'), 'W1 the steward keeps an eye on it, and what one has written stays where it is');
 
-    /* Exact levels, another window and the actual request on each thread. */
-    await open('model');
-    const exact = await on(`document.querySelector('.look-say [data-chip-action="all"]').click();
-      const select = document.querySelector('.look-say .mc-effort-select'), before = select.value;
-      select.focus(); select.value = 'minimal'; select.dispatchEvent(new Event('change', { bubbles: true })); return before`);
-    ok(exact === 'high' && await wait(async () => (await thread('旧事一')).threadEffort === 'minimal') &&
-      await until('model', zh['look.think.quick']) && await on(`return document.activeElement.dataset.chip === 'model'`), 'E1 the exact setting starts at high and can be changed here alone');
-    const ask = async sessionId => {
-      sent.length = 0;
-      await fx.request('POST', '/api/chat/stream', { sessionId, message: '说一句', cwd: fx.work }, 60000);
-      return sent[0];
-    };
-    ok(await ask(ids['旧事一']) === 'minimal' && await ask(next.id) === 'high', 'E2 the same service receives two different efforts');
-    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { threadEffort: '' });
-    ok(await until('model', zh['look.think.usual']) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
-    await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { threadEffort: 'high' });
-
     /* the page of today */
     await fx.request('POST', '/api/config', { newLook: false }); await fx.reload(); await sleep(1000);
     const old = await on(`$('stewardShieldBtn').click(); const list = [...document.querySelectorAll('#stewardShieldMenu .steward-shield-option-label')].map(node => node.textContent).join(), more = $('stewardShieldMenu').querySelectorAll('.look-note').length; return { look: document.documentElement.getAttribute('data-look'), list, more }`);
     ok(old.look === null && !old.more && old.list === ['default', 'acceptEdits', 'plan', 'auto', 'bypass'].map(mode => zh[`stewardShell.permission.${mode}.label`]).join(), `O1 the page of today keeps its names and its menu (${old.list})`);
-    ok((await create()).threadEffort === undefined && await ask(ids['旧事一']) === 'omitted', 'O2 the classic look follows the service again');
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

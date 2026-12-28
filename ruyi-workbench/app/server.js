@@ -3042,6 +3042,7 @@ function mergeAgentRole(base, override, source) {
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
+const CLAUDE_THINKING_EFFORTS = Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']);
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
@@ -5194,7 +5195,7 @@ function defaultConfig() {
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
     // ({engine:'openai',providerId,model} | {engine:'agent',agentCliType,model});没有记录时是 null。
-    lastUsedEngineRoute: null,
+    lastUsedEngineRoute: null, lastThreadEffort: null,
     claudePath: detectClaudePath(),
     defaultWorkspace: os.homedir(),
     // 2026-10 拍板:出厂档是「智能自动」。只管没有存过档的新配置 —— 老用户 config.json 里已有的档原样保留;
@@ -5711,7 +5712,6 @@ function defaultConfig() {
 }
 
 // 架构还债批 3·B: 权限档表(PERMISSION_MODES 等)、resolvePermissionMode 与 Agent 角色归一抽至 01e-permission-modes.js。
-const CLAUDE_THINKING_EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 // Windows Explorer's "Copy as path" includes wrapping quotes. The picker already strips them for new UI
 // input, but older configs can retain both C:\\x and "C:\\x" as distinct recent/favorite entries. Clean at
@@ -13646,6 +13646,14 @@ async function configAtCall(config, session = null) {
   return { ...config, allowCommandTools: on('allowCommandTools'), allowDesktopTools: on('allowDesktopTools'), toolAllowRules: now.toolAllowRules };
 }
 
+// Missing follows the service. An explicit empty string requests the model default.
+const sessionEffortOverrides = new Map();
+function applySessionEffort(session, chosen) {
+  if (chosen !== undefined) sessionEffortOverrides.set(session.id, chosen);
+  if (sessionEffortOverrides.has(session.id)) session.threadEffort = sessionEffortOverrides.get(session.id);
+  return session;
+}
+
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
 // 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
 // 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
@@ -13795,6 +13803,14 @@ function sessionModelRefusal(config, session) {
   return Object.assign(new Error(message), { code, apiCode: code, statusCode: 409, modelState: state, ...(engine ? { apiParams: { engine } } : {}) });
 }
 const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].includes(error && error.code);
+
+const validThreadEffort = value => CLAUDE_THINKING_EFFORTS.includes(value) || value === 'none' || value === 'minimal';
+// Snapshot once per turn. Only the main request reads this choice. Helpers keep their own provider and policy.
+function threadTurnEffort(config, session, provider) {
+  const effort = config.newLook ? session.threadEffort : undefined;
+  if (!validThreadEffort(effort)) return undefined;
+  return provider || CLAUDE_THINKING_EFFORTS.includes(effort) ? effort : 'low';
+}
 
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
@@ -15018,7 +15034,7 @@ const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
   head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
 });
 // 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
-const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); });
+const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); applySessionEffort(head); });
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -16130,6 +16146,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(validThreadEffort(o?.threadEffort) ? { threadEffort: o.threadEffort } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
     // (brief) —— 快路径会把索引条目再喂一次 sessionMeta,只认前者的话这个字段在那一趟就丢了
@@ -16606,6 +16623,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // (两者都只是 session.title),不记这一笔的话「线程改名后不再被摘要覆盖」这条需求无法实现。
   if (typeof patch.title === 'string') { session.title = patch.title.slice(0, 200); session.titleSource = 'user'; if (patch.titleSource !== 'steward') sessionTitleOverrides.set(id, { title: session.title, titleSource: 'user' }); }
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
+  if (validThreadEffort(patch.threadEffort)) applySessionEffort(session, patch.threadEffort);
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
     if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
@@ -16789,7 +16807,7 @@ const SESSION_META_DEFER_TIMEOUT_MS = 180000; // 回合真楔死时的兜底:超
 // 会把宽档重新写回去,等着的请求随即被放行(2026-12-22 独立复审)。
 function sessionMetaPatchNow(id, patch) {
   const now = { ...patch };
-  for (const [key, live] of [['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
+  for (const [key, live] of [['threadEffort', sessionEffortOverrides], ['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
     if (Object.prototype.hasOwnProperty.call(now, key) && live.has(id)) now[key] = live.get(id);
   }
   if (now.engineRoute && sessionEngineRouteOverrides.has(id)) {
@@ -16819,17 +16837,17 @@ function stewardWatchNoteFrom(p) {
 const SESSION_META_STALE_REPLAYS = 2;
 // 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
 // choicesAt numbers the changes, in the news and in the answer to the change (13d): a window knows which came later. It is a time, so that it goes on upwards after a start.
-let choiceClock = 0;
+let choiceClock = 0, lastEffortAt = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
-  if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+  if (validThreadEffort(patch.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
-// While a turn runs the file still says what was before an earlier change of the same turn (loadSession lays only the level and the desktop over it).
 function withLiveChoices(session) {
   const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
-  return Object.assign(session, route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
+  return Object.assign(applySessionEffort(session), route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
 }
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
@@ -16883,7 +16901,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
   ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);   // it holds from now on
-  if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
+  if ('permissionMode' in p || 'desktopTools' in p || 'threadEffort' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -17068,6 +17086,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionTitleOverrides.delete(id);
   sessionEngineRouteOverrides.delete(id);
   sessionEngineRouteScopeOverrides.delete(id);
+  sessionEffortOverrides.delete(id);
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
   sessionWatchOverrides.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
@@ -19089,6 +19108,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
   // 覆盖表没有本会话条目(= 绝大多数情况,含全部存量会话)时这一行是零操作,不置 changed、不触发回写。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   // 71b: 惰性清理残留 pending 叙事段(见 healStalePendingSegments 头注)。竞态防护:活回合(activeChildren)
   // 或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)内跳过 —— 此时磁盘 pending 可能是活段,
@@ -19418,6 +19438,7 @@ async function saveSession(session, opts) {
   // 写回「没有该字段」的样子。在这里重新盖一次,谁后写都不会丢(见 sessionPermissionModeOverrides 头注)。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
   sessionStampSeenRound(session, opts && opts.executionOwner);
@@ -19900,6 +19921,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
     ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
   if (!session.titleSource) delete session.titleSource;
+  if (config.newLook && session.origin === 'user' && !initialMessages.length && validThreadEffort(config.lastThreadEffort)) session.threadEffort = config.lastThreadEffort;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -60862,7 +60884,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
-  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
+  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
 
 // 132b(53 号文 §2.4):每个 free／confirm 键一句人话 [zh, en] —— 单位、范围、改了会怎样。steward_config_get 随值回 help。
@@ -68614,7 +68636,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body, ...chosenModelIn(body, current) };
+    const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort };
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
@@ -79176,7 +79198,7 @@ function createProviderTurnRegistration({ session, config, provider, activeTrace
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
 Object.assign(TurnParts, { createProviderTurnRegistration });
-async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
+async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
@@ -79302,7 +79324,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -85830,6 +85852,7 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
+      const effort = threadTurnEffort(config, applySessionEffort(session), provider);
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       const atts = driverAuto ? [] : attachments;
@@ -85847,8 +85870,8 @@ async function runSessionTurn(input) {
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
-          else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
+          if (provider) await runOpenAiTurn({ session, turnEffort: effort, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config: effort === undefined ? config : { ...config, claudeThinkingEffort: effort }, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
@@ -103499,7 +103522,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -103693,7 +103716,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 route.lastUrl),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || route.lastUrl });
-    applyProviderReasoningEffort(b, provider, wire.id);
+    applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { reasoningEffort: turnEffort }, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
@@ -111686,6 +111709,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
+      if (body && Object.hasOwn(body, 'threadEffort')) {
+        if (!(await readConfig()).newLook) delete body.threadEffort;
+        else if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+      }
       // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
       // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
       //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
@@ -111717,6 +111744,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
+      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+        current.lastThreadEffort = body.threadEffort;
+      });
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
@@ -128372,7 +128403,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
   const title = (stewardSpeaksEnglish(config) ? 'Continues: ' : '接着：') + sessionDisplayTitle(old);
   const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, shape(made) {
-    for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
+    for (const key of ['engineRouteScope', 'threadEffort', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
     made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
     made.relatedSessionId = old.id;

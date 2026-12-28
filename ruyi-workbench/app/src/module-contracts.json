@@ -462,6 +462,7 @@
       "provides": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "agentCliRetiredError",
         "isAgentCliType",
@@ -557,7 +558,6 @@
         "BROWSER_AUTOMATION_MODES",
         "CLAUDEPATH_CACHE_MS",
         "CLAUDE_NPM_EXE_REL",
-        "CLAUDE_THINKING_EFFORTS",
         "CONFIG_BOOKKEEPING_KEYS",
         "CONFIG_CACHE_MIN_AGE_MS",
         "CONFIG_EXPLICIT_KEY_MAX",
@@ -1230,6 +1230,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isAgentCliType",
           "kinds": [
             "call"
@@ -1774,6 +1781,7 @@
         "CONSENT_RUN",
         "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
+        "applySessionEffort",
         "applySessionPermissionModeOverride",
         "cliBehindThread",
         "cliEngineMode",
@@ -1794,6 +1802,7 @@
         "roundRights",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
+        "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
@@ -1857,7 +1866,9 @@
         "sessionModelRefusal",
         "sessionModelState",
         "sessionServiceGone",
-        "unroutedThreadRoute"
+        "threadTurnEffort",
+        "unroutedThreadRoute",
+        "validThreadEffort"
       ],
       "requires": [
         {
@@ -1872,6 +1883,13 @@
           "symbol": "agentCliRetired",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
             "read"
           ]
         },
@@ -2182,6 +2200,7 @@
         "journalWriteTargetWitness",
         "keepSessionRows",
         "kindForPath",
+        "lastEffortAt",
         "lastUsedEngineRouteUsable",
         "listMissionContainerIds",
         "listMissionContainers",
@@ -2898,6 +2917,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
           "kinds": [
             "call"
@@ -2934,6 +2960,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionEffortOverrides",
           "kinds": [
             "read"
           ]
@@ -3011,6 +3044,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]
@@ -18430,6 +18470,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "permissionModeBasisOf",
           "kinds": [
             "call"
@@ -18494,6 +18541,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "threadTurnEffort",
           "kinds": [
             "call"
           ]
@@ -28812,6 +28866,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -28962,6 +29023,13 @@
           "symbol": "journalReadIndex",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lastEffortAt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -29303,6 +29371,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]

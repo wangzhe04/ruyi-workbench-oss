@@ -419,6 +419,7 @@
   "error.api.rewoundDuringWrite": "这条线程在保存期间被撤回过，这次改动没有保存。请再试一次。",
   "error.api.historyChangedDuringCompact": "压缩期间对话又有了新内容，这次压缩没有应用。请稍后再试。",
   "error.api.sessionRequired": "请先选择一条线程",
+  "error.api.invalidEffort": "请选择菜单里的思考强度。",
   "error.api.steerClaudeRequiresInteractive": "当前 Claude 回合不是 interactive 模式，无法插话；请切换后在下一回合使用",
   "error.cliMissing.configureApi": "配置 API 密钥",
   "error.cliMissing.configureCli": "配置 {{engine}} 路径",

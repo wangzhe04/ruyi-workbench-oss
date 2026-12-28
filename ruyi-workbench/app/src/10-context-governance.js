@@ -5298,7 +5298,7 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
-      const effort = threadTurnEffort(config, session, provider);
+      const effort = threadTurnEffort(config, applySessionEffort(session), provider);
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
       const atts = driverAuto ? [] : attachments;

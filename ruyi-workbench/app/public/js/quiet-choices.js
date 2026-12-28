@@ -73,6 +73,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     for (const [name, effort] of Object.entries(THINK)) {
       const one = button('', t(`look.think.${name}`), async () => {
         if (three.hasAttribute('aria-busy')) return;
+        three.dataset.effort = effort;
         three.setAttribute('aria-busy', 'true');
         const saved = await save(effort);
         three.removeAttribute('aria-busy');

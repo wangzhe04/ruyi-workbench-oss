@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6160,
-    "requiredSymbols": 6218,
+    "providedSymbols": 6165,
+    "requiredSymbols": 6228,
     "edges": 1412,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -490,6 +490,7 @@
       "provides": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "agentCliRetiredError",
         "isAgentCliType",
@@ -599,7 +600,6 @@
         "BROWSER_AUTOMATION_MODES",
         "CLAUDEPATH_CACHE_MS",
         "CLAUDE_NPM_EXE_REL",
-        "CLAUDE_THINKING_EFFORTS",
         "CONFIG_BOOKKEEPING_KEYS",
         "CONFIG_CACHE_MIN_AGE_MS",
         "CONFIG_EXPLICIT_KEY_MAX",
@@ -1272,6 +1272,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isAgentCliType",
           "kinds": [
             "call"
@@ -1842,6 +1849,7 @@
         "CONSENT_RUN",
         "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
+        "applySessionEffort",
         "applySessionPermissionModeOverride",
         "cliBehindThread",
         "cliEngineMode",
@@ -1862,6 +1870,7 @@
         "roundRights",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
+        "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
@@ -1927,7 +1936,9 @@
         "sessionModelRefusal",
         "sessionModelState",
         "sessionServiceGone",
-        "unroutedThreadRoute"
+        "threadTurnEffort",
+        "unroutedThreadRoute",
+        "validThreadEffort"
       ],
       "requires": [
         {
@@ -1942,6 +1953,13 @@
           "symbol": "agentCliRetired",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
             "read"
           ]
         },
@@ -2260,6 +2278,7 @@
         "journalWriteTargetWitness",
         "keepSessionRows",
         "kindForPath",
+        "lastEffortAt",
         "lastUsedEngineRouteUsable",
         "listMissionContainerIds",
         "listMissionContainers",
@@ -2976,6 +2995,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
           "kinds": [
             "call"
@@ -3012,6 +3038,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionEffortOverrides",
           "kinds": [
             "read"
           ]
@@ -3089,6 +3122,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]
@@ -18684,6 +18724,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "permissionModeBasisOf",
           "kinds": [
             "call"
@@ -18748,6 +18795,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "threadTurnEffort",
           "kinds": [
             "call"
           ]
@@ -29112,6 +29166,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -29262,6 +29323,13 @@
           "symbol": "journalReadIndex",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lastEffortAt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -29603,6 +29671,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]
@@ -51879,6 +51954,7 @@
       "symbols": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "isAgentCliType",
         "normalizeAgentCliType"
@@ -52314,12 +52390,14 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionDesktopToolsOverride",
+        "applySessionEffort",
         "applySessionPermissionModeOverride",
         "endThreadConsent",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
         "permissionModeStricter",
         "sessionDesktopToolsOverrides",
+        "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
@@ -52337,7 +52415,8 @@
         "inferSessionEngineRoute",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
-        "sessionModelState"
+        "sessionModelState",
+        "validThreadEffort"
       ],
       "direction": "backward"
     },
@@ -52476,6 +52555,7 @@
       "to": "01f-agent-cli-types.js",
       "symbols": [
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "normalizeAgentCliType"
       ],
@@ -57130,6 +57210,7 @@
       "from": "10-context-governance.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "applySessionEffort",
         "permissionModeBasisOf",
         "roundRights",
         "sessionDesktopToolsOf",
@@ -57146,7 +57227,8 @@
         "isModelRefusal",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
-        "sessionModelRefusal"
+        "sessionModelRefusal",
+        "threadTurnEffort"
       ],
       "direction": "backward"
     },
@@ -63101,6 +63183,7 @@
       "from": "13d-core-domain-routes.js",
       "to": "01-config.js",
       "symbols": [
+        "mutateConfig",
         "readConfig",
         "readJsonBody",
         "safeSessionId",
@@ -63156,6 +63239,7 @@
         "detectDanglingTurn",
         "foldTurnSummaries",
         "journalReadIndex",
+        "lastEffortAt",
         "listMissionContainers",
         "listSessions",
         "loadSession",
@@ -63213,7 +63297,8 @@
       "from": "13d-core-domain-routes.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "inferSessionEngineRoute"
+        "inferSessionEngineRoute",
+        "validThreadEffort"
       ],
       "direction": "backward"
     },

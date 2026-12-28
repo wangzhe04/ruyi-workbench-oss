@@ -478,8 +478,10 @@ function appendEffortSelect(container, close, { providerMode, values, current, p
     const saved = save ? await save(select.value) : providerMode
       ? await setProviderReasoningEffort(provider.id, select.value)
       : await setClaudeThinkingEffort(select.value);
-    if (saved) { if (select.parentNode?.parentNode === container) close(); }
-    else { select.disabled = false; if (save) { select.value = current; select.focus(); } }
+    if (save && control.parentNode !== container) return;
+    if (saved) { close(); return; }
+    select.disabled = false;
+    if (save) { select.value = current; select.focus(); }
   };
   control.appendChild(select);
   container.appendChild(control);

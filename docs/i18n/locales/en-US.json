@@ -419,6 +419,7 @@
   "error.api.rewoundDuringWrite": "This thread was rewound while the change was being saved, so the change was not saved. Please try again.",
   "error.api.historyChangedDuringCompact": "The conversation changed while it was being compacted, so the compaction was not applied. Try again shortly.",
   "error.api.sessionRequired": "Choose a thread first",
+  "error.api.invalidEffort": "Choose a thinking effort from the menu.",
   "error.api.steerClaudeRequiresInteractive": "This Claude turn is not interactive and cannot be steered; switch modes for the next turn",
   "error.cliMissing.configureApi": "Configure API key",
   "error.cliMissing.configureCli": "Configure {{engine}} path",
@@ -8708,7 +8709,7 @@
   ,"look.voice.writing": "Writing it down"
   ,"look.think.title": "How long it thinks"
   ,"look.think.scope": "for this chat and new chats"
-  ,"look.think.scopeNext": "from next turn, also for new chats"
+  ,"look.think.scopeNext": "next turn and new chats"
   ,"look.think.quick": "Quicker"
   ,"look.think.usual": "As usual"
   ,"look.think.careful": "Careful"

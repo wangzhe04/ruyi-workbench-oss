@@ -244,7 +244,7 @@
 :root[data-look="next"] .look-say .steward-chip-wrap { min-width: 0; position: static; }
 :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="model"]) { flex: 0 1 auto; max-width: 224px; }
 :root[data-look="next"] .look-say .steward-chip-wrap:has([data-chip="engine"]) { display: none; }
-:root[data-look="next"] .look-say :is(.steward-chip, .look-place) { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 28px; min-height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
+:root[data-look="next"] .look-say :is(.steward-chip, .look-place) { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 32px; min-height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-xs); line-height: 20px; color: var(--muted); }
 :root[data-look="next"] .look-say :is(.steward-chip, .look-place):is(:hover, [aria-expanded="true"]) { background: var(--look-hover); color: var(--ink); }
 :root[data-look="next"] .look-say .steward-chip[aria-expanded="true"] { background: var(--look-on); }
 :root[data-look="next"] .look-say .steward-chip-key { display: none; }
@@ -315,6 +315,8 @@
 :root[data-look="next"] .look-say .is-all .steward-chip-option[aria-checked="true"] { background: var(--panel-2); }
 :root[data-look="next"] .look-say .is-all .steward-chip-search { width: calc(100% - 24px); margin: 4px 12px 8px; }
 :root[data-look="next"] .look-say .is-all :is(.mc-effort-control, .mc-effort-hint) { margin: 0; padding: 4px 12px; }
+:root[data-look="next"] .look-say .is-all .mc-effort-control { flex-direction: column; align-items: stretch; gap: 4px; }
+:root[data-look="next"] .look-say .is-all .mc-effort-select { min-height: 36px; }
 :root[data-look="next"] .cm-item.look-helpers .look-switch { margin-left: auto; }
 
 /* the steward: his last word in full ink, he himself in the margin beside it */

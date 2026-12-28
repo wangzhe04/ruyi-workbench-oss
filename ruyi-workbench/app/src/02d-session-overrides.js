@@ -101,8 +101,8 @@ async function configAtCall(config, session = null) {
 
 // Missing follows the service. An explicit empty string requests the model default.
 const sessionEffortOverrides = new Map();
-const validThreadEffort = value => CLAUDE_THINKING_EFFORTS.includes(value) || value === 'none' || value === 'minimal';
-function applySessionEffort(session) {
+function applySessionEffort(session, chosen) {
+  if (chosen !== undefined) sessionEffortOverrides.set(session.id, chosen);
   if (sessionEffortOverrides.has(session.id)) session.threadEffort = sessionEffortOverrides.get(session.id);
   return session;
 }

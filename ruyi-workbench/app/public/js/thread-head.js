@@ -112,7 +112,7 @@ export function createThreadHead({
     if (choicesOf(state.currentSession) !== before) {
       // The echo of a press can arrive before its PATCH answer. Let that press finish and restore focus.
       const saving = byId('threadChips')?.querySelector('.look-seg[aria-busy="true"]');
-      if (!saving || choicesOf({ ...state.currentSession, threadEffort: effort }) !== before) chips.closeMenu();
+      if (!saving || saving.dataset.effort !== frame.threadEffort || choicesOf({ ...state.currentSession, threadEffort: effort }) !== before) chips.closeMenu();
       render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ }
     }
     return true;

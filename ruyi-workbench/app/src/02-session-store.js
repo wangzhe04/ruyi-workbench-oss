@@ -1733,6 +1733,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(validThreadEffort(o?.threadEffort) ? { threadEffort: o.threadEffort } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
     // (brief) —— 快路径会把索引条目再喂一次 sessionMeta,只认前者的话这个字段在那一趟就丢了
@@ -2209,10 +2210,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // (两者都只是 session.title),不记这一笔的话「线程改名后不再被摘要覆盖」这条需求无法实现。
   if (typeof patch.title === 'string') { session.title = patch.title.slice(0, 200); session.titleSource = 'user'; if (patch.titleSource !== 'steward') sessionTitleOverrides.set(id, { title: session.title, titleSource: 'user' }); }
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
-  if (validThreadEffort(patch.threadEffort)) {
-    sessionEffortOverrides.set(id, patch.threadEffort);
-    session.threadEffort = patch.threadEffort;
-  }
+  if (validThreadEffort(patch.threadEffort)) applySessionEffort(session, patch.threadEffort);
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
     if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
@@ -2426,14 +2424,14 @@ function stewardWatchNoteFrom(p) {
 const SESSION_META_STALE_REPLAYS = 2;
 // 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
 // choicesAt numbers the changes, in the news and in the answer to the change (13d): a window knows which came later. It is a time, so that it goes on upwards after a start.
-let choiceClock = 0;
+let choiceClock = 0, lastEffortAt = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
   if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: session.threadEffort ?? null, stewardWatch: stewardWatchOf(session) ?? null });
+  if (validThreadEffort(patch.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
-// While a turn runs the file still says what was before an earlier change of the same turn (loadSession lays only the level and the desktop over it).
 function withLiveChoices(session) {
   const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
   return Object.assign(applySessionEffort(session), route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });

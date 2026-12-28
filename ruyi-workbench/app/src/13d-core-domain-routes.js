@@ -456,6 +456,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
+      if (body && Object.hasOwn(body, 'threadEffort')) {
+        if (!(await readConfig()).newLook) delete body.threadEffort;
+        else if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+      }
       // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
       // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
       //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
@@ -488,7 +492,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
       if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
-        if (current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
         current.lastThreadEffort = body.threadEffort;
       });
       const patchedConfig = await readConfig();

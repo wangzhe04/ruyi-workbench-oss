@@ -1225,11 +1225,21 @@ export function createQuickSwitchChips({
     // Esc 不在这里 —— 它走 stewardEscapeStack 那条栈（本文件顶部注释写了为什么是栈），不新开通道。
     menu.onkeydown = event => {
       const key = event && event.key;
-      if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
+      const across = key === 'ArrowLeft' || key === 'ArrowRight';
+      if (!across && key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
       if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
+      const on = doc()?.activeElement;
+      if (across && (!on?.dataset?.think || event.altKey || event.metaKey || event.ctrlKey)) return;
+      if (kind === 'model' && key !== 'Enter' && menu.querySelector('.look-seg')) {
+        const buttons = [...menu.querySelectorAll(across ? '.look-seg button' : 'button')].filter(one => !one.disabled && !one.hidden);
+        const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+        event.preventDefault();
+        buttons[(buttons.indexOf(on) + step + buttons.length) % buttons.length]?.focus();
+        return;
+      }
       const items = stewardVisibleOptions(menu);
       if (!items.length) return;
-      const on = doc() ? doc().activeElement : null, at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
+      const at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
       // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
       if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
       if (event.preventDefault) event.preventDefault();
