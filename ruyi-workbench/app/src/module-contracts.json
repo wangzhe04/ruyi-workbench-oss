@@ -5585,13 +5585,6 @@
       ],
       "requires": [
         {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "04h-provider-http.js",
           "symbol": "providerCompletionUrl",
           "kinds": [
@@ -12314,23 +12307,7 @@
         "workspaceNewsBySession",
         "workspaceNewsFor"
       ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "text",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "send",
-          "kinds": [
-            "call",
-            "read"
-          ]
-        }
-      ]
+      "requires": []
     },
     {
       "file": "07-autonomy.js",
@@ -12556,6 +12533,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cachedInputTokensFromUsage",
           "kinds": [
             "read"
           ]

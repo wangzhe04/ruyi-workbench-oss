@@ -137,11 +137,11 @@ function workspaceNewsFor(session) {
     if (workspaceNewsBySession.size > TURN_NOTE_SESSIONS) workspaceNewsBySession.delete(workspaceNewsBySession.keys().next().value);
   }
   return {
-    keep(update, text) {
+    keep: (update, text) => {
       const id = require('node:crypto').randomUUID();
       kept.set(id, { text, assert: update.assert }); pending.set(id, session.providerHistory.at(-1)?.tool_call_id); update.done?.();
     },
-    async send(mediaGuard, send) {
+    send: async (mediaGuard, send) => {
       if (!kept.size) return send(undefined, mediaGuard);
       const history = session.providerHistory, ids = new Set(history.flatMap(folderNewsOf).map(n => n?.workspace));
       for (const [id, news] of kept) if (!ids.has(id)) {

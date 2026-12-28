@@ -8,8 +8,8 @@
 // 加一种协议 = 在 PROVIDER_WIRE_PROTOCOLS 登记一项(成员齐全,unit/provider-wire-protocols.test.js 钉)+ 前端
 // public/js/provider-api-styles.js 加一行(键集合与这里逐一相同,同一件单测钉)。
 //
-// 依赖纪律:本模块只引用 04h(零出边)。要用的 makeId(00)、redact(04-permission-runtime)、配对与参数自愈(02)
-// 都在唯一大 SCC 里,直接引用会把本模块拽进环(module-dependency-graph.static 的 SCC 规模上限 32,已满)。这四样走
+// 依赖纪律:造 ID 与读取缓存命中数(00)、脱敏(04-permission-runtime)、配对与参数自愈(02)
+// 都在同一依赖环里,直接引用会把本模块拽进环。这些工具走
 // ProviderWireHooks 延迟绑定,由 07-autonomy 在顶层一次填好(先例 06j SchedulerHooks、01f cliHost);单文件加载即执行,
 // 早于任何一次调用。局部量一律【不叫 text】(outText / said / out):扫描器按顶层符号名认引用,00-boot 有个 text() 响应助手,
 // 裸标识符 text 会凭空造出一条 04i -> 00-boot 的边、把本模块拖进 SCC(与 06i 同一个坑);对象键 text: 不算引用。
@@ -455,7 +455,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
 
 // 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
 function joinUsage(was, now) {
-  const hit = cachedInputTokensFromUsage(now, null) == null ? cachedInputTokensFromUsage(was, null) : null;
+  const hit = ProviderWireHooks.cachedInputTokensFromUsage(now, null) == null ? ProviderWireHooks.cachedInputTokensFromUsage(was, null) : null;
   return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 
