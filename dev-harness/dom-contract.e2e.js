@@ -51,6 +51,7 @@ const DYNAMIC_ID_ALLOW = new Set([
   'lookProcessBtn',    // look-talk.js makes it in the new look: the course of the work, on the right side
   'stewardAbove',      // look-places.js makes it in the new look: the place above the steward's box for questions and permissions (ask-seats.js)
   'lookShutBtn',       // look-talk.js creates the side panel close button for Esc.
+  'lookSettingsSearch', // look-settings.js creates the search field when Settings opens.
   'threadNameBtn',     // look-talk.js creates the thread menu button that regains focus on narrow screens.
   'steerDeliveryMode', // chat-stream-runtime.js:syncSendButton 里 el('select','steer-delivery-mode') 后 delivery.id='steerDeliveryMode' 动态建,插在发送按钮前(与 turnActivityBar 同模式)
   'setcatToolGates',   // settings-catalog.js:设置目录按 SETTINGS_CATALOG 建出每一节,这是「工具闸门」那一节自己的 id(页面还没建出来时那一行就不出)

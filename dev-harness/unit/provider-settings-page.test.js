@@ -237,6 +237,120 @@ function twoWindows(config, elsewhere) {
   return { saved, sent };
 }
 const A = folder('C:\\work\\A'), B = folder('C:\\work\\B'), C = folder('C:\\work\\C');
+test('a live removal before a focused card cannot redirect its delete action', async () => {
+  const providers = ['a', 'b', 'c', 'd'].map(id => provider(id));
+  const { sent } = twoWindows({ providers }, { providers: providers.slice(1) });
+  const card = cards()[1];
+  card.querySelector('.prov-label').focus();
+  await domain.refreshStatus({ settingsOnly: true });
+  const remove = card.querySelector('.prov-del');
+  remove.focus(); await page.wait(); remove.click();
+  assert.equal(page.questions.at(-1), t('provider.deleteConfirm', { name: 'b' }));
+  await domain.saveSettings();
+  assert.deepEqual(sent[0].providers.map(row => row.id), ['c', 'd']);
+});
+
+test('a removed card keeps words typed after a refresh and untouched removals settle on blur', async () => {
+  const providers = ['a', 'b', 'c'].map(id => provider(id));
+  const { sent } = twoWindows({ providers }, { providers: providers.slice(2) });
+  const label = cards()[1].querySelector('.prov-label');
+  label.focus();
+  await domain.refreshStatus({ settingsOnly: true });
+  page.type(label, 'edited b');
+  label.blur(); await page.wait();
+  const shown = cards().map(card => card.querySelector('.prov-label').value);
+  await domain.saveSettings();
+  assert.deepEqual(sent[0].providers.map(row => row.label), ['edited b', 'c']);
+  assert.deepEqual(shown, ['edited b', 'c']);
+});
+
+test('a deferred refresh on blur keeps unfinished model price rows without saving them', async () => {
+  const providers = ['a', 'b'].map(id => provider(id));
+  const { sent } = twoWindows({ providers }, { providers: [provider('a')] });
+  const add = () => cards()[0].querySelector('.prov-model-pricing-add').click();
+  const rows = () => [...cards()[0].querySelectorAll('.prov-model-price-row')];
+  const vals = () => rows().map(row => [
+    row.querySelector('[data-model-price-model]').value,
+    row.querySelector('[data-model-price-input]').value,
+    row.querySelector('[data-model-price-cached]').value,
+    row.querySelector('[data-model-price-output]').value,
+  ]);
+  add();
+  page.choose(rows()[0].querySelector('[data-model-price-model]'), 'm1');
+  add();
+  page.choose(rows()[1].querySelector('[data-model-price-model]'), '');
+  const priceInput = rows()[1].querySelector('[data-model-price-input]');
+  priceInput.focus();
+  page.type(priceInput, '3.5');
+  await domain.refreshStatus({ settingsOnly: true });
+  priceInput.blur(); await page.wait();
+  assert.equal(cards().length, 1);
+  assert.equal(cards()[0].querySelector('.prov-model-pricing').open, true);
+  assert.deepEqual(vals(), [['m1', '', '', ''], ['', '3.5', '', '']]);
+  assert.equal(state.providersDraft[0].pricing, undefined);
+  await domain.saveSettings();
+  assert.equal(sent[0].providers[0].pricing, undefined);
+  assert.deepEqual(rows(), []);
+});
+
+test('saving before blur uses the latest deferred provider list even if the final read fails', async () => {
+  const providers = ['a', 'b'].map(id => provider(id));
+  const { saved, sent } = twoWindows({ providers }, { providers: [provider('a')] });
+  const label = cards()[1].querySelector('.prov-label');
+  label.focus();
+  await domain.refreshStatus({ settingsOnly: true });
+  saved.providers = [provider('c')];
+  await domain.refreshStatus({ settingsOnly: true });
+  page.type(label, 'edited b');
+  const answer = page.api;
+  page.api = (url, options) => {
+    if (url === '/api/status' && !sent.length) throw new Error('unavailable');
+    return answer(url, options);
+  };
+  await domain.saveSettings();
+  assert.deepEqual(sent[0].providers.map(row => row.label), ['edited b', 'c']);
+});
+
+test('a live refresh keeps the external tool add row and saves against the updated list', async () => {
+  const { sent } = twoWindows({ theme: 'dark' }, { theme: 'light', bridgedToolTiers: { other: 'read' } });
+  const row = document.querySelector('.setcat-tier-add'), name = row.querySelector('input'), tier = row.querySelector('select');
+  name.focus(); page.type(name, 'demo_tool');
+  tier.focus(); page.choose(tier, 'edit');
+  await domain.refreshStatus({ settingsOnly: true });
+  assert.ok(row.isConnected && document.activeElement === tier);
+  tier.blur(); await domain.refreshStatus({ settingsOnly: true });
+  assert.deepEqual([name.value, tier.value, row.isConnected], ['demo_tool', 'edit', true]);
+  row.querySelector('button').click(); await page.wait(20);
+  assert.deepEqual(sent[0].bridgedToolTiers, { other: 'read', demo_tool: 'edit' });
+});
+
+test('returning to the saved theme while a different choice is pending saves the last choice in order', async () => {
+  const { openLookSettings } = await page.load('look-settings.js');
+  const modal = node('settingsModal'), writes = [], pending = Promise.withResolvers();
+  document.documentElement.setAttribute('data-look', 'next');
+  open({ theme: 'dark', locale: 'zh-CN' });
+  page.api = async (url, { body }) => {
+    if (url !== '/api/config') return { ok: true };
+    writes.push(body.theme);
+    if (writes.length === 1) await pending.promise;
+    return { ok: true, config: { ...state.config, ...body } };
+  };
+  openLookSettings(modal, state, () => {});
+  try {
+    modal.querySelector('[data-line="appearance"]').click();
+    for (const theme of ['light', 'dark']) modal.querySelector('.look-settings-choice [data-value="' + theme + '"]').click();
+    await page.wait();
+    assert.deepEqual(writes, ['light']);
+    pending.resolve(); await page.wait(30);
+    assert.deepEqual(writes, ['light', 'dark']);
+    assert.equal(state.config.theme, 'dark');
+  } finally {
+    pending.resolve();
+    page.fire(modal, 'ruyi:modalclosed');
+    document.documentElement.removeAttribute('data-look');
+  }
+});
+
 
 test('choosing a folder keeps the rights and the folders as another window left them', async () => {
   const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [A, folder(B.path, { write: false, note: 'contracts' }), folder('D:\\new', { write: false })] });

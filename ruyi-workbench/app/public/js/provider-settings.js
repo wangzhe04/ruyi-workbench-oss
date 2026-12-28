@@ -1,6 +1,7 @@
 'use strict';
 
 // EC-D：运行时引擎状态、Provider 配置、设置保存与诊断领域。
+import { forgetPricesOfRemoved, forgetUnfinishedPrices, rateValue, readModelPrices, unfinishedPrices } from './model-price-rows.js';
 import { isNextLook } from './look.js';
 import { state } from './state.js';
 import { downloadPrivacyExport } from './privacy-export.js';
@@ -14,7 +15,7 @@ import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, pres
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { createSettingsGate, REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
-import { getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
+import { detectLocale, getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 import { componentWordsParts, keepComponentsPlace, toolboxSaver, withName } from './component-words.js';   // 组件带来的触发词、短规则、只读申请
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -34,7 +35,7 @@ import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiSt
 import { connectionParts, failureActions, forgetConnectionRows, placeText, problemsText, setKeyPlace } from './provider-connection.js';   // 3.4：这家服务怎么连（地址照写、参数、密钥放哪、请求头、备用地址）
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
-import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap, formFields, mountSettingsForms, fillSettingsForms, formStored, formShown } from './settings-catalog.js';
+import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap, formFields, mountSettingsForms, fillSettingsForms, formStored, formShown, bindSettingChange } from './settings-catalog.js';
 import { mountReadAloudSettings } from './read-aloud.js'; import { typedIn } from './settings-unsaved.js';
 
 export function renderPrivacyIndicators(onOpen) {
@@ -219,6 +220,35 @@ function keepCliSearch(state, fresh, writing) {
   paintClaudeCodeStatus({ t, config: state.config, status: state.status });
   return true;
 }
+// 设置 →「集成 / MCP」里桌面组件那一行状态。128f-③ 从 fillSettings 里单拎出来:探测跟进拿到结果后只重画这一行,
+// 不整页回填(fillSettings 会把用户正在改的输入框冲回服务端的值)。
+function renderDesktopMcpStatus() {
+  const dmStat = $('cfgDesktopMcpStatus');
+  if (!dmStat) return;
+  const info = (state.status && state.status.desktopMcp) || null;
+  if (!info || info.enabled === false) dmStat.textContent = t('mcp.notEnabled');
+  else if (info.probing) dmStat.textContent = t('mcp.probing');
+  else if (info.resolved && info.resolved.command) dmStat.textContent = t('mcp.desktopFound') + info.resolved.command + (info.resolved.args && info.resolved.args.length ? ' ' + info.resolved.args.join(' ') : '');
+  else if (info.detected && info.detected.command) dmStat.textContent = t('mcp.probed') + info.detected.command + (info.detected.args && info.detected.args.length ? ' ' + info.detected.args.join(' ') : '');
+  else dmStat.textContent = t('mcp.notFound');
+}
+
+function adoptProvidersInPlace(current, next) {
+  const live = new Map(current.filter(p => p?.id).map(p => [String(p.id), p]));
+  return next.map(p => {
+    const same = p?.id ? live.get(String(p.id)) : null;
+    if (!same || same === p) return p;
+    for (const key of Object.keys(same)) if (!Object.prototype.hasOwnProperty.call(p, key)) delete same[key];
+    Object.assign(same, p);
+    return same;
+  });
+}
+function providersListFocused() {
+  const box = $('providersList');
+  const active = document.activeElement;
+  return Boolean(box && active && active !== document.body && box.contains(active));
+}
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -255,18 +285,6 @@ export function createProviderSettingsDomain({
 } = {}) {
   // app.js 装载时就到这里，语言文件要到 boot() 才读：还没有的文字先空着（i18n 的 setLocale 按 data-i18n 补上），不向 t() 要。
   if (typeof document !== 'undefined' && typeof document.querySelector === 'function') mountSettingsForms({ t: key => (hasTranslation(key) ? t(key) : '') });
-// 设置 →「集成 / MCP」里桌面组件那一行状态。128f-③ 从 fillSettings 里单拎出来:探测跟进拿到结果后只重画这一行,
-// 不整页回填(fillSettings 会把用户正在改的输入框冲回服务端的值)。
-function renderDesktopMcpStatus() {
-  const dmStat = $('cfgDesktopMcpStatus');
-  if (!dmStat) return;
-  const info = (state.status && state.status.desktopMcp) || null;
-  if (!info || info.enabled === false) dmStat.textContent = t('mcp.notEnabled');
-  else if (info.probing) dmStat.textContent = t('mcp.probing');
-  else if (info.resolved && info.resolved.command) dmStat.textContent = t('mcp.desktopFound') + info.resolved.command + (info.resolved.args && info.resolved.args.length ? ' ' + info.resolved.args.join(' ') : '');
-  else if (info.detected && info.detected.command) dmStat.textContent = t('mcp.probed') + info.detected.command + (info.detected.args && info.detected.args.length ? ' ' + info.detected.args.join(' ') : '');
-  else dmStat.textContent = t('mcp.notFound');
-}
 // 128f-③(48 号文 §2-c):服务端在桌面组件的 Python 探测还在飞时不再让 /api/status 等它,而是回 desktopMcp.probing。
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
@@ -303,13 +321,23 @@ function followDesktopMcpProbe() {
 // 下面 fillSettings() 又按旧值重画设置页:主模型下拉被画回上一家,保存回包之后也没人再画(settings-ia S2b
 // 在慢机器上稳定复现:下拉停在 fake、配置里已是 qwen)。在飞期间保留当前 state.config,也不重画设置页 ——
 // 页上此刻显示的就是用户刚选的值,那次保存回包会把 state.config 换成服务端的新值。
-let configWriteSeq = 0, configWritesInFlight = 0;
-function refreshStatus() { return gate.refreshStatus(); }
-async function readStatus() {
-  const seqAtRequest = configWriteSeq, fresh = await api('/api/status');
+let configWriteSeq = 0, configWritesInFlight = 0, statusSeq = 0, appliedStatus = 0;
+const afterWrites = new Set();
+function refreshStatus(options) { return options?.settingsOnly ? readStatus(true) : gate.refreshStatus(); }
+async function readStatus(settingsOnly = false) {
+  const request = ++statusSeq, seqAtRequest = configWriteSeq;
+  const fresh = await api('/api/status', isNextLook() && $('lookSettingsSearch') ? { signal: AbortSignal.timeout(15000) } : {});
+  if (request < appliedStatus) return;
+  if (!fresh?.config || typeof fresh.config !== 'object' || Array.isArray(fresh.config)) throw new Error('Incomplete settings status');
+  appliedStatus = request;
   const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
-  if (writeRaced && state.config && fresh) fresh.config = state.config;
-  state.status = fresh; state.config = state.status.config || {};
+  // A push can be newer than the reply to our own save. Read it again once that reply has landed.
+  if (settingsOnly && writeRaced) {
+    if (configWritesInFlight) await new Promise(done => afterWrites.add(done));
+    return request === appliedStatus ? readStatus(true) : undefined;
+  }
+  if (writeRaced) fresh.config = state.config;
+  state.status = fresh; state.config = fresh.config;
   renderPrivacyIndicators();
   for (const provider of state.config.providers || []) provider.models = providerModels(provider);
   applyTheme(state.config.theme || 'dark');
@@ -324,6 +352,7 @@ async function readStatus() {
   renderStatusLine();
   renderStartNotice(); // 118c: 启动提示条(上次启动失败 / 本次改用端口)
   renderDoctor();
+  if (settingsOnly) return; // A settings write does not require another provider probe.
   refreshModels(); // background: enrich the model list from the proxy without blocking status
   fetchCapabilities(false); // v0.8-S6: refresh the capability badge (cached; one-shot on status refresh)
   followDesktopMcpProbe(); followAgentCliSearch(); // 128f-③: 桌面组件还在探测时有界跟进,拿到结果只重画那两处;命令行程序同理
@@ -808,7 +837,7 @@ async function saveConfigPartial(patch, drawn = {}) {
     toast(t("toast.saveFail", { p1: info.code === 'provider.connection_invalid' ? String(info.params?.label || '') + ' ' + problemsText(info.params?.problems) : apiErrText(e) }), 'err');
     return false;
   } finally {
-    configWritesInFlight -= 1;
+    if (--configWritesInFlight === 0) { for (const done of afterWrites) done(); afterWrites.clear(); }
   }
 }
 
@@ -823,39 +852,27 @@ async function saveConfigPartial(patch, drawn = {}) {
 // model／reasoningEffort／hiddenModels 整份写回去。草稿对象【就地】更新（卡片的输入回调抓着的就是它们），焦点在卡片里时不重画。
 const isToolboxProvider = p => Boolean(p && String(p.id || '').startsWith('toolbox-'));
 const cloneJson = value => JSON.parse(JSON.stringify(value));
-function adoptProvidersInPlace(current, next) {
-  const live = new Map((Array.isArray(current) ? current : []).filter(p => p && p.id).map(p => [String(p.id), p]));
-  return next.map(p => {
-    const same = p && p.id ? live.get(String(p.id)) : null;
-    if (!same || same === p) return p;
-    for (const key of Object.keys(same)) if (!Object.prototype.hasOwnProperty.call(p, key)) delete same[key];
-    Object.assign(same, p);
-    return same;
-  });
-}
+let pendingProviders;
 function seedProvidersDraft(providers) {
+  pendingProviders = null;
+  forgetUnfinishedPrices();
   state.providersDraft = cloneJson(Array.isArray(providers) ? providers : []);
   state.providersDraftBase = cloneJson(Array.isArray(providers) ? providers : []);
   state.providersDraftDirty = false;
 }
-function providersListFocused() {
-  const box = $('providersList');
-  const active = document.activeElement;
-  return Boolean(box && active && active !== document.body && box.contains(active));
-}
-function syncProvidersDraft(nextProviders) {
+function syncProvidersDraft(nextProviders, force = false) {
   if (state.providersDraftSeeded !== true || !Array.isArray(state.providersDraft) || !Array.isArray(nextProviders)) return false;
-  let changed = false;
-  if (state.providersDraftDirty !== true) {
-    changed = canonicalJson(state.providersDraft) !== canonicalJson(nextProviders);
-    if (changed) state.providersDraft = adoptProvidersInPlace(state.providersDraft, cloneJson(nextProviders));
-  } else {
-    const merged = rebaseProvidersDraft(state.providersDraftBase || [], state.providersDraft, nextProviders, { serverOwned: isToolboxProvider });
-    changed = merged.changed;
-    if (changed) state.providersDraft = adoptProvidersInPlace(state.providersDraft, merged.providers);
-  }
+  // Keep the mounted cards and their merge base together. On leaving, a card removed
+  // elsewhere is dropped only if it is still untouched (rebaseProvidersDraft).
+  if (!force && providersListFocused()) { pendingProviders = nextProviders; return false; }
+  pendingProviders = null;
+  const merged = state.providersDraftDirty
+    ? rebaseProvidersDraft(state.providersDraftBase || [], state.providersDraft, nextProviders, { serverOwned: isToolboxProvider }) : null;
+  const changed = merged ? merged.changed : canonicalJson(state.providersDraft) !== canonicalJson(nextProviders);
+  if (changed) state.providersDraft = adoptProvidersInPlace(state.providersDraft, merged?.providers || cloneJson(nextProviders));
+  if (changed) forgetPricesOfRemoved(state.providersDraft);
   state.providersDraftBase = cloneJson(nextProviders);
-  if (changed && !providersListFocused()) renderProviders();
+  if (changed) renderProviders();
   paintProvidersDirty();
   return changed;
 }
@@ -890,6 +907,9 @@ function wireProvidersDraftUi() {
   // 事件委托：卡片会整张重画，监听挂在容器上。只认用户的输入／选择（程序回填下拉不派发事件）。
   box.addEventListener('input', markProvidersDirty);
   box.addEventListener('change', markProvidersDirty);
+  box.addEventListener('blur', () => {
+    if (pendingProviders) setTimeout(() => { if (pendingProviders && !providersListFocused()) syncProvidersDraft(pendingProviders); }, 0);
+  }, true);
   const discard = $('providersDiscardBtn');
   if (discard) discard.onclick = () => discardProvidersDraft();
 }
@@ -1912,7 +1932,6 @@ async function addWorkspace() {
 // 还没保存的输入冲掉。现在除服务商卡片外，每个控件（或必须一起写的一组）一条补丁构造器，改了（change）就存。
 // 补丁构造器的内容原样搬自修前的页脚保存（钳位与缺省值一个没改）；after 是存成功之后要跟着刷的那一面。
 const lineList = id => ($(id) ? $(id).value.split('\n').map(s => s.trim()).filter(Boolean) : []);
-const refreshAfterSave = () => refreshStatus();
 // 走查 W1：最大轮次 / 思考预算是纯文本框，填 abc 会原样落盘并变成 `--max-turns abc` 传给 CLI。留空 = 不限/自适应；
 // 其余必须是正整数 —— 不是就不写盘，toast 说明并把框回填成落盘值。
 function digitsOrEmptyPatch(id, key) {
@@ -1933,14 +1952,14 @@ function claudeEndpointPatch() {
 }
 // 写盘要多做一步的字段；其余按类型直接取控件的值（settings-catalog.js formStored）。
 const SAVE_PATCH = Object.freeze({
-  locale: async () => ({ locale: await setLocale($('cfgLocale').value || 'auto') }),
+  locale: () => ({ locale: $('cfgLocale').value === 'auto' ? detectLocale() : $('cfgLocale').value }),
   maxTurns: () => digitsOrEmptyPatch('cfgMaxTurns', 'maxTurns'),
   thinkingBudget: () => digitsOrEmptyPatch('cfgThinkBudget', 'thinkingBudget'),
 });
 const AFTER_SAVE = Object.freeze({
-  locale: () => fillSettings(),
+  locale: async patch => { await setLocale(patch.locale); fillSettings(); },
   uiMode: patch => applyUiMode(patch.uiMode),   // v0.9-S1 (C1)
-  claudePath: refreshAfterSave,
+  claudePath: refreshStatus,
   discoverModelsFromProxy: () => refreshModels(),
   extraModels: () => refreshModels(),
 });
@@ -1999,7 +2018,7 @@ const INSTANT_SETTINGS = Object.freeze([
       cwd: $('cfgDesktopMcpCwd') ? $('cfgDesktopMcpCwd').value.trim() : '',
       autodetect: true,
     },
-  }), after: refreshAfterSave },
+  }), after: refreshStatus },
   { ids: ['cfgBrowserMode', 'cfgBrowserExecutable', 'cfgBrowserCdpUrl'], patch: () => ({
     browserAutomation: {
       mode: $('cfgBrowserMode') ? $('cfgBrowserMode').value : 'system',
@@ -2028,7 +2047,7 @@ function bindInstantSettings() {
   for (const entry of INSTANT_SETTINGS) {
     for (const id of entry.ids) {
       const node = $(id);
-      if (node) node.addEventListener('change', () => { void saveInstantSetting(entry); });
+      if (node) bindSettingChange(node, () => saveInstantSetting(entry));
     }
   }
 }
@@ -2037,6 +2056,7 @@ async function saveInstantSetting(entry) {
   if (entry.save) return entry.save(entry.patch());
   const patch = await entry.patch(); if (!patch) return false;
   const saved = await saveConfigPartial(patch);
+  if (!saved && patch.locale) $('cfgLocale').value = state.config.locale || 'auto';
   if (saved && typeof entry.after === 'function') {
     try { await entry.after(patch); } catch (error) { console.warn('[settings] after-save failed', error); }
   }
@@ -2060,9 +2080,10 @@ async function saveSettings() {
       const latest = fresh && fresh.config && Array.isArray(fresh.config.providers) ? fresh.config.providers : null;
       if (latest) {
         for (const provider of latest) provider.models = providerModels(provider);
-        syncProvidersDraft(latest);
+        syncProvidersDraft(latest, true);
       }
     } catch { /* 取不到最新值就按手上这份存：服务端仍有缩水备份与掩码闸兜底 */ }
+    if (pendingProviders) syncProvidersDraft(pendingProviders, true);
   }
   // 走查 W1-8：服务商卡没有必填校验 —— 空 Base URL 也能「已保存」，还会进主模型下拉；之后第一条消息才报一句生硬的英文。
   // 与欢迎向导同一个判据（validateBaseUrlShape）：点名第一张不合格的卡、把焦点放到它的地址框，整次保存中止（不写盘）。
@@ -2170,17 +2191,27 @@ function renderProviders() {
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
   list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
 }
+function removeProvider(id) {
+  const index = state.providersDraft.findIndex(row => row.id === id);
+  if (index < 0 || !confirm(t('provider.deleteConfirm', { name: state.providersDraft[index].label || id }))) return;
+  state.providersDraft.splice(index, 1);
+  providerCapOpen.delete(id);
+  forgetConnectionRows(id);
+  forgetUnfinishedPrices(id);
+  markProvidersDirty();
+  if (!syncProvidersDraft(pendingProviders, true)) renderProviders();
+}
 function providerCard(p, idx) {
   const card = el('div', 'prov-card');
   const head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
   const idTag = el('span', 'prov-id', p.id);
   const modChip = el('span', 'prov-modct', tCount('provider.modelCount', providerModels(p).length));
-  const testBtn = el('button', 'file-label', t('provider.testConnection')); testBtn.type = 'button'; testBtn.onclick = () => testProvider(idx, testBtn);
+  const testBtn = el('button', 'file-label', t('provider.testConnection')); testBtn.type = 'button'; testBtn.onclick = () => testProvider(p.id, testBtn);
   const delBtn = el('button', 'file-label prov-del', t('common.delete')); delBtn.type = 'button';
   // A6: deleting a provider also drops its API key — confirm so a misclick can't silently lose it.
   // 对抗轮(reverify A):删卡时清 providerCapOpen 记忆,避免 id 复用时新卡继承旧卡折叠状态。
-  delBtn.onclick = () => { if (!confirm(t('provider.deleteConfirm', { name: p.label || p.id }))) return; state.providersDraft.splice(idx, 1); providerCapOpen.delete(p.id); forgetConnectionRows(p.id); renderProviders(); markProvidersDirty(); };
+  delBtn.onclick = () => removeProvider(p.id);
   head.append(labelIn, idTag, modChip, testBtn, delBtn);
 
   // v1.8.2 重构:把零散的「协议与能力」开关(reasoning / vision / apiStyle / serverWebSearch)从头部收进
@@ -2566,21 +2597,10 @@ function providerCard(p, idx) {
   priceB.append(modelPricing);
 
   const initialModelPrices = Array.isArray(pr.models) ? pr.models.map(row => ({ ...row })) : [];
-  const rateValue = input => {
-    const value = input.value.trim();
-    const number = Number(value);
-    return value !== '' && Number.isFinite(number) ? Math.max(0, number) : null;
-  };
+  const openModelPrices = unfinishedPrices(p.id);
   const syncPricing = () => {
     const inputPrice = rateValue(inI), cachedPrice = rateValue(cachedI), outputPrice = rateValue(outI);
-    const models = [...modelRows.querySelectorAll('.prov-model-price-row')].map(row => {
-      const model = String(row.querySelector('[data-model-price-model]')?.value || '').trim();
-      const inputPerM = rateValue(row.querySelector('[data-model-price-input]'));
-      const cachedInputPerM = rateValue(row.querySelector('[data-model-price-cached]'));
-      const outputPerM = rateValue(row.querySelector('[data-model-price-output]'));
-      if (!model || (inputPerM == null && cachedInputPerM == null && outputPerM == null)) return null;
-      return { model, ...(inputPerM == null ? {} : { inputPerM }), ...(cachedInputPerM == null ? {} : { cachedInputPerM }), ...(outputPerM == null ? {} : { outputPerM }) };
-    }).filter(Boolean);
+    const models = readModelPrices(p.id, modelRows);
     modelSummaryCount.textContent = String(models.length);
     if (inputPrice == null && cachedPrice == null && outputPrice == null && !models.length) { delete p.pricing; return; }
     p.pricing = {
@@ -2603,7 +2623,8 @@ function providerCard(p, idx) {
     remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
-  for (const row of initialModelPrices) appendModelPriceRow(row);
+  for (const row of [...initialModelPrices, ...openModelPrices]) appendModelPriceRow(row);
+  if (openModelPrices.length) modelPricing.open = true;
   addModelPrice.onclick = () => { appendModelPriceRow({ model: p.model || '' }); modelPricing.open = true; modelRows.lastElementChild?.querySelector('input')?.focus(); syncPricing(); };
   inI.oninput = syncPricing; cachedI.oninput = syncPricing; outI.oninput = syncPricing; curSel.onchange = syncPricing;
   modelSummaryCount.textContent = String(initialModelPrices.length);
@@ -2657,9 +2678,9 @@ function paintProviderTestFailure(status, provider, payload) {
 // 失败那句话旁边能直接做的事：照写地址、给密钥换个地方再试、把经过抄给公司的 IT（provider-connection.js）。
 const connections = new WeakMap();   // 草稿里的一家服务 → 它卡片上「怎么连」那几行
 function nextSteps(p, payload, sentence) {
-  const card = [...($('providersList')?.children || [])].find(node => node.dataset?.providerId === p.id), idx = () => (state.providersDraft || []).findIndex(row => row.id === p.id);
+  const card = [...($('providersList')?.children || [])].find(node => node.dataset?.providerId === p.id);
   if (!card || !payload) return [];
-  return [...networkSettingButtons(payload, switchSettingsTab), ...failureActions({ payload, sentence, p, again: () => testProvider(idx()), tryPlaces: () => testProvider(idx(), null, true),
+  return [...networkSettingButtons(payload, switchSettingsTab), ...failureActions({ payload, sentence, p, again: () => testProvider(p.id), tryPlaces: () => testProvider(p.id, null, true),
     useExact: () => { p.connection = { ...(p.connection || {}), exact: true }; connections.get(p)?.redraw(); markProvidersDirty(); } })];
 }
 // [换一种试试] 答上来了：这种放法进卡片；用的是已存的密钥时服务端当场就记住了，这里只把最新设置取回来。
@@ -2668,8 +2689,8 @@ async function placeFound(p, found) {
   if (found.remembered) await refreshStatus(); else markProvidersDirty();
   return t(found.remembered ? 'provider.fix.placeKept' : 'provider.fix.placeFound', { place: placeText(p) });
 }
-async function testProvider(idx, btn, otherPlaces = false) {
-  const p = state.providersDraft[idx]; if (!p) return;
+async function testProvider(id, btn, otherPlaces = false) {
+  const p = state.providersDraft.find(row => row.id === id); if (!p) return;
   // 等回包的这段时间卡片可能重画、可能删掉一张：结果写到这家服务商【现在】的那张卡上。
   const statusNow = () => $(`provStatus_${(state.providersDraft || []).findIndex(row => row.id === p.id)}`);
   // 走查 W1-8：空地址不发请求（服务端会回一句生硬的英文 no base URL）—— 当场用本地化人话说清。

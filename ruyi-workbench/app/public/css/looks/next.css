@@ -798,7 +798,7 @@
 :root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]) { display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: auto; min-height: var(--tap-min); padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; font-size: var(--fs-sm); color: var(--ink); text-align: left; }
 :root[data-look="next"] .app-gear-menu :is([role="menuitem"], [role="menuitemcheckbox"]):is(:hover, :focus-visible) { background: var(--look-hover); }
 :root[data-look="next"] .app-gear-menu .ic { display: none; }
-/* light and dark, simple and expert: they stand in Settings */
+/* Appearance is in Settings. */
 :root[data-look="next"] .app-gear-menu > :is(#themeToggle, #uiModeToggle) { display: none; }
 :root[data-look="next"] .app-gear-menu > .gear-danger { color: var(--danger-fg); }
 :root[data-look="next"] .app-gear-menu > .rail-pocket { order: -2; padding: 0 0 8px; margin-bottom: 8px; gap: 0; border: 0; border-bottom: 1px solid var(--line); }
@@ -976,6 +976,83 @@
 @container frame (max-width: 1180px) { :root[data-look="next"][data-shell-mode="steward"] .app-frame .app-body:has(.steward-side) { --side-now: 0px; } }
 @container frame (width < 1120px) { :root[data-look="next"][data-shell-mode="classic"] .app-frame .app-body:has(.tool-pane) { --side-now: 0px; } }
 @container frame (min-width: 761px) and (max-width: 1000px) { :root[data-look="next"] .app-frame:not(.rail-board) .app-body { --rail-w: 224px; --look-lane: calc(100vw - 224px - 48px); --lane-x: 24px; } :root[data-look="next"] .app-frame:not(.rail-board) .look-rail { --fs-sm: 13px; } }
+
+/* Settings. The dialog covers the talk without changing either column. Its original panels
+   stay mounted while reading the overview so a draft is still part of the close check. */
+:root[data-look="next"] #settingsModal .field-block:has(> #cfgUiMode) { display: none; }
+:root[data-look="next"] .empty-state .starters { display: flex; }
+:root[data-look="next"] .agent-runs-subnav { display: none; }
+:root[data-look="next"] .app-shell:not([data-half="result"]) .tool-pane > .tool-tabs button:is([data-tab="usage"], [data-tab="audit"]) { display: inline-flex; justify-content: center; }
+:root[data-look="next"] #settingsModal:has(.look-settings) { --settings-rail: 264px; padding: 0; background: transparent; animation: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+:root[data-look="next"] #settingsModal:has(.look-settings) > .modal { width: min(100%, 1000px); height: 100%; max-height: none; background: var(--bg); animation: none; border-radius: 0; box-shadow: none; }
+:root[data-look="next"] #settingsModal:not(.look-overview):has(.look-settings) { background: var(--look-side); }
+:root[data-look="next"] #settingsModal:not(.look-overview) .modal-head:has(.look-settings-back) { flex: none; height: var(--look-head); padding: 0 12px; }
+:root[data-look="next"] .look-settings-back + h3 { display: none; }
+:root[data-look="next"] .look-settings-back::before { content: "‹"; margin-right: 8px; }
+:root[data-look="next"] #settingsModal:not(.look-overview) .look-settings { display: none; }
+:root[data-look="next"] #settingsModal.look-overview { --settings-left: max(16px, (100vw - 672px) / 2 - var(--settings-rail)); padding-left: var(--settings-rail); }
+:root[data-look="next"] #settingsModal.look-overview > .modal { width: 100%; }
+:root[data-look="next"]:has(.look-overview) #openSettingsBtn { background: var(--look-on); color: var(--look-full); }
+:root[data-look="next"] #settingsModal.look-overview :is(.settings-main, .modal-foot, .look-settings-back) { display: none; }
+:root[data-look="next"] #settingsModal.look-overview .modal-head { flex: none; margin-left: var(--settings-left); width: min(672px, 100% - var(--settings-left) - 16px); height: var(--look-head); padding: 0; border: 0; }
+:root[data-look="next"] #settingsModal.look-overview h3 { display: block; color: var(--look-full); font-size: var(--look-fs-head); }
+:root[data-look="next"] #settingsModal.look-overview .modal-head button { width: var(--tap-min); height: var(--tap-min); margin-right: calc(32px - var(--tap-min) / 2); }
+:root[data-look="next"] .look-settings { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 32px max(16px, 100% - var(--settings-left) - 672px) 32px var(--settings-left); font-size: var(--look-fs-note); line-height: 1.6; --setting-label: 108px; }
+:root[data-look="next"] .look-settings:lang(en) { --setting-label: 152px; }
+:root[data-look="next"] .look-settings-search { position: relative; display: flex; align-items: center; margin-bottom: 12px; }
+:root[data-look="next"] .look-settings-search svg { position: absolute; left: 14px; pointer-events: none; }
+:root[data-look="next"] .look-settings-search input { min-width: 0; width: 100%; height: 40px; padding: 0 12px 0 36px; background: var(--panel-2); color: var(--ink); border: 0; border-radius: var(--r-md); font-size: var(--fs-sm); }
+:root[data-look="next"] .look-settings-row { margin: 0 -12px; border-radius: 14px; }
+:root[data-look="next"] .look-settings-row:has([aria-expanded="true"]), :root[data-look="next"] .look-settings-row:hover { background: var(--panel-2); }
+:root[data-look="next"] .look-settings [hidden] { display: none; }
+:root[data-look="next"] .look-settings-line { display: grid; grid-template-columns: var(--setting-label) minmax(0, 1fr); width: 100%; min-height: 40px; padding: 10px 12px; white-space: normal; overflow-wrap: anywhere; text-align: left; background: none; border: 0; font: inherit; }
+:root[data-look="next"] .look-settings-line:is([data-line="services"], [data-line="folders"])[aria-expanded="false"] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+:root[data-look="next"] .look-settings-line strong { padding-right: 12px; }
+:root[data-look="next"] .look-settings-detail { padding: 4px 12px 16px calc(var(--setting-label) + 12px); overflow-wrap: anywhere; }
+:root[data-look="next"] .look-settings-detail :is(select, input, button) { min-width: 0; max-width: 100%; }
+:root[data-look="next"] .look-settings-detail button { white-space: normal; }
+:root[data-look="next"] .look-settings-detail :is(.notify-settings, .field-block) { margin: 0; padding: 0; background: none; border: 0; }
+:root[data-look="next"] #settingsModal .look-settings-detail .steward-settings-group { padding: 0; border: 0; background: none; margin: 0; }
+:root[data-look="next"] .look-settings-detail :is(.notify-settings-head, .look-settings-links, .look-seg) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+:root[data-look="next"] .look-settings-detail .look-settings-links { margin-left: -8px; }
+:root[data-look="next"] .look-settings-links button { white-space: normal; padding: 4px 8px; color: var(--accent); }
+:root[data-look="next"] .look-settings-choice { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; color: var(--ink-2); }
+:root[data-look="next"] .look-settings-choice + .look-settings-choice { margin-top: 8px; }
+:root[data-look="next"] .look-settings-choice .look-seg { padding: 0; }
+:root[data-look="next"] .look-settings-choice .look-seg button { flex: none; min-height: 32px; height: auto; padding: 4px 12px; font: inherit; }
+:root[data-look="next"] .look-settings-choice button[aria-pressed="true"] { background: var(--bg); font-weight: 700; }
+:root[data-look="next"] .look-settings-choice .look-seg button[aria-pressed="true"]::after { content: none; }
+:root[data-look="next"] .look-settings-all { margin: 10px 0 0 -12px; font: inherit; }
+:root[data-look="next"] .look-settings-all::after { content: "›"; margin-left: 8px; }
+:root[data-look="next"] .look-settings-count { color: var(--muted); }
+:root[data-look="next"] .look-settings-notice { color: var(--warn-fg); margin-bottom: 8px; }
+:root[data-look="next"] .look-settings-notice button { color: var(--accent); }
+:root[data-look="next"] .look-settings-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
+:root[data-look="next"] .look-settings-results button span { color: var(--muted); }
+:root[data-look="next"] .look-settings :is(button, input):focus-visible { box-shadow: var(--ring); }
+@media (max-width: 1000px) {
+  :root[data-look="next"] #settingsModal:has(.look-settings) { --settings-rail: 224px; }
+}
+@media (max-width: 760px) {
+  :root[data-look="next"] #settingsModal:has(.look-settings) { --settings-rail: 0px; }
+}
+@media (max-width: 880px) {
+  :root[data-look="next"] .look-settings-detail { padding-left: 12px; }
+  :root[data-look="next"] .look-settings-choice { grid-template-columns: 1fr; gap: 4px; }
+  :root[data-look="next"] .look-settings-detail .look-seg button { padding-inline: 8px; }
+}
+@media (max-width: 540px) {
+  :root[data-look="next"] #settingsModal:has(.look-settings) .setcat-row { grid-template-columns: minmax(0, 1fr); }
+  :root[data-look="next"] #settingsModal:has(.look-settings) .setcat-control select { min-width: 0; max-width: 100%; }
+  :root[data-look="next"] #settingsModal:has(.look-settings) .modal-foot { flex-wrap: wrap; }
+  :root[data-look="next"] .look-settings { padding-top: 12px; }
+  :root[data-look="next"] #settingsModal.look-overview .modal-head button { margin-right: 0; }
+  :root[data-look="next"] .look-settings-row { margin: 0 -8px; }
+  :root[data-look="next"] .look-settings-line, :root[data-look="next"] .look-settings-detail { padding-inline: 8px; }
+  :root[data-look="next"] .look-settings-line { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  :root[data-look="next"] #settingsModal .look-settings-detail .field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* as narrow as a phone: the list is a sheet over the talk, and one line above it opens it */
 :root[data-look="next"] body:has(.app-frame.rail-open) .prompt-dock { visibility: hidden; }
 :root[data-look="next"] .look-open { display: none; }

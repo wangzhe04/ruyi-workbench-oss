@@ -1962,7 +1962,7 @@ const PLAYBOOK_FIRST_SCREEN = 6;
 let playbooksExpanded = false;
 function buildPlaybookSection() {
   const mode = document.documentElement.getAttribute('data-ui-mode') === 'simple' ? 'simple' : 'pro';
-  const cards = (state.playbooks || []).filter(pb => pb && (pb.uiMode === 'both' || pb.uiMode === mode || !pb.uiMode));
+  const cards = (state.playbooks || []).filter(pb => pb && (document.documentElement.getAttribute('data-look') === 'next' || pb.uiMode === 'both' || pb.uiMode === mode || !pb.uiMode));
   if (!cards.length) return null;
   const sec = el('div', 'pb-section');
   sec.appendChild(el('div', 'pb-section-title', t('skills.group.playbooks')));
