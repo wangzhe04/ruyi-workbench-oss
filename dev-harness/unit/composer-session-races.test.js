@@ -36,6 +36,24 @@ test('a refused idle turn leaves the pending steer able to consume its own words
   assert.equal(input.value,'First');
 });
 
+test('words that wait apart come back when the box was emptied before the next send arrived', async () => {
+  const { fx, input, press } = await realComposer();
+  fx.choose('A');
+  const first = press('First');
+  await tick();
+  const second = press('Second');
+  await tick();
+  fx.streams[0].reject(refused(409,'thread.waits_answer'));
+  await first;
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  fx.response.resolve({ channel:'turn', started:false });
+  await tick();
+  fx.streams[1].resolve({ channel:'answer',said:'' });
+  await second;
+  assert.equal(input.value,'First');
+});
+
 for (const order of [[0,1],[1,0]]) test('two idle replies after switching preserve both unsent drafts / '+order, async () => {
   const { fx, words, input, press } = await realComposer();
   const replies = [deferred(),deferred()], sends = [];

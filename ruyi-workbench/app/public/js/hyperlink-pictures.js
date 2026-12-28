@@ -5,6 +5,7 @@ import { coverOf, readCovers } from './work-covers.js';
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 //   list, thumbOf(row) -> the place for its picture, panel (picture and rest), sessionId, query, signal, current, end (lifetime signal)
+const ends=new WeakSet();
 export async function fillPictures(list,{thumbOf,panel,sessionId,query,signal,current,end}) {
   if (!panel.picture) return;
   const show=(row,url)=>{
@@ -19,7 +20,8 @@ export async function fillPictures(list,{thumbOf,panel,sessionId,query,signal,cu
     }
   };
   if (panel.rest) {
-    end.addEventListener('abort',()=>panel.rest(),{once:true});
+    if (!ends.has(end)) end.addEventListener('abort',()=>panel.rest(),{once:true});   // once for a page that fills many times
+    ends.add(end);
     await readCovers(list,query,signal);
     if (signal.aborted || !current()) return;
     for (const row of list) show(row,coverOf(row)?.image);

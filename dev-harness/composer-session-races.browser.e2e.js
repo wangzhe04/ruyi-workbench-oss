@@ -31,6 +31,7 @@ const { ok } = runner;
     });
     await fx.setLens('classic');
     const select = async name => {
+      await fx.waitForEval(`Boolean(document.querySelector('#railList .steward-board-thread[data-session-id="${ids[name]}"] .steward-board-thread-title'))`);   // the list may still be on its way
       await fx.evaluate(`(() => { window.__selectionBefore = window.state.currentSession; const n = document.querySelector('#railList .steward-board-thread[data-session-id="${ids[name]}"] .steward-board-thread-title'); if (!n) throw new Error('missing rail row'); n.click(); return true; })()`);
       if (!await fx.waitForEval(`window.state.currentSession !== window.__selectionBefore && window.state.currentSession?.id === ${JSON.stringify(ids[name])} ? 1 : null`)) throw new Error('selection not completed');
     };
@@ -58,7 +59,7 @@ const { ok } = runner;
           if (url === '/api/chat/say') streams.push(JSON.parse(event.request.postData));
           await fx.cdp.send('Fetch.continueRequest', { requestId: id });
         }
-      } catch (error) { runner.fail('CDP pause: ' + error.message); }
+      } catch (error) { if (!/Fetch domain is not enabled/.test(error.message)) runner.fail('CDP pause: ' + error.message); }   // the page asked just before the pausing was switched off
     });
     await fx.cdp.send('Fetch.enable', { patterns: [
       { urlPattern: '*/api/sessions', requestStage: 'Response' },
