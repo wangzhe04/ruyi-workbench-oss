@@ -188,7 +188,9 @@ async function computerA(c) {
   ok(m('3').answerSeconds >= 0 && m('3').shell === 'browser', 'D6 the start: ' + JSON.stringify(m('3')));
   ok(m('4').modelRequests > 0 && m('5').dedicatedInDocuments === true, 'D7 provider and dedicated folder: ' + JSON.stringify([m('4'), m('5')]));
   ok(m('6').toolOk === true && m('6').fileBytesRight === true, 'D8 the file is written, byte for byte: ' + JSON.stringify(m('6')));
-  ok(m('7').wordRead === 'read' && m('7').excelRead === 'read' && m('7').pdfRead === 'read', 'D9 Word, Excel and PDF are read: ' + JSON.stringify(m('7')));
+  // From the source a PDF is read by the Python of this computer. Without pdfplumber the tool has to say so; the Full package brings its own.
+  const readsPdf = require('node:child_process').spawnSync('python', ['-c', 'import pdfplumber'], { windowsHide: true }).status === 0;
+  ok(m('7').wordRead === 'read' && m('7').excelRead === 'read' && m('7').pdfRead === (readsPdf ? 'read' : 'told'), 'D9 Word, Excel and PDF are read: ' + JSON.stringify(m('7')));
   ok(m('10').processesLeft === 0 && m('10').secondStartSeconds >= 0 && m('10').threadsBefore === 1 && m('10').threadsAfter === 1, 'D10 closed, started again, the thread is there: ' + JSON.stringify(m('10')));
   ok(m('11').backupState === 'done' && m('11').backupBytes > 0, 'D11 the backup is seen: ' + JSON.stringify(m('11')));
   ok(['told', 'silent'].includes(m('A5').screenRead), 'D12 without desktop control the screen is not read: ' + JSON.stringify(m('A5')));
