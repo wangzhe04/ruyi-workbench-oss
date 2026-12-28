@@ -40,7 +40,7 @@ export function findSettings(doc, t, query) {
       if ((!schedule && node.closest('[hidden]')) || node.closest('.settings-jumplist, [style*="display: none"], .steward-schedule-row, #cfgStewardDecisions, #cfgStewardMemoryPanel, .data-backup-list, .privacy-rule-list, .agent-role-edit-head')
           || (claudeCodeHidden() && node.closest('[data-claude-only], [data-agent-cli-only="claude"]'))) continue;
       const owner = node.htmlFor || node.getAttribute('for');
-      const field = node.matches('select') ? node : node.control || (owner && doc.getElementById(owner)) || node.querySelector('input, textarea, select')
+      const field = node.matches('select, button') ? node : node.control || (owner && doc.getElementById(owner)) || node.querySelector('input, textarea, select')
         || node.closest('.field-block')?.querySelector('input, textarea, select');
       if (field?.id === 'cfgUiMode') continue;
       const row = node.closest('.setcat-row, .field-block, .field-row, .prov-cap-field');

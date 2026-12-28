@@ -3,7 +3,7 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { chatProviders, fileBasename } from './util.js';
 import { healthSummaryText } from './health-i18n.js';
-import { judgesItself, permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
+import { activeCliRoute, judgesItself, permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
 
 // Only saved choices belong here. In particular the engine for a new thread can be the last one used,
 // the provider editor can hold an entirely different list and a daily limit is counted per currency.
@@ -26,6 +26,7 @@ function servicesLine(c, route, t) {
 export function settingsLines(config, status, { t, tCount, notification, backup, stopped }) {
   const c = config || {}, route = resolveEngineRoute(null, c);
   const permission = permissionLabelKey(c.permissionMode, route);
+  const forwardingOff = activeCliRoute(route) && c.permissionBridge === false && ['default', 'acceptEdits', 'plan'].includes(c.permissionMode);
   const wait = ms => ms % 60000
     ? tCount('settings.security.wait.seconds', Math.round(ms / 1000)) : tCount('settings.security.wait.minutes', ms / 60000);
   const root = c.defaultWorkspace || c.workspaces?.[0]?.path;
@@ -36,7 +37,7 @@ export function settingsLines(config, status, { t, tCount, notification, backup,
   const health = healthSummaryText(checks, t)?.text || (Array.isArray(checks) && checks.length && checks.every(item => item?.ok === true) && t('look.settings.healthy'));
   return {
     services: servicesLine(c, route, t),
-    ask: !permission ? c.permissionMode ? t('settings.steward.permissionSaved', { value: c.permissionMode }) : loading : together([
+    ask: forwardingOff ? t('look.settings.forwardingOff') : !permission ? c.permissionMode ? t('settings.steward.permissionSaved', { value: c.permissionMode }) : loading : together([
       t('look.settings.level', { level: t(permission) }),
       c.permissionMode !== 'bypass' && !judgesItself(c.permissionMode, route) && Number.isFinite(c.permissionTimeoutMs) && (c.permissionTimeoutMs === 0
         ? t('settings.security.wait.none') : t('look.settings.wait', { time: wait(c.permissionTimeoutMs) })),

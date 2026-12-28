@@ -117,6 +117,12 @@ function narrowRows() {
     ok(await wait("document.activeElement.id === 'setcat_memoryRelevanceMaxV1' && document.activeElement.checkVisibility()"), 'a search opens a folded catalogue section and focuses its control');
     await fx.escape(); await fx.escape();
     ok(await on("return document.activeElement.id === 'lookSettingsSearch' && !$('lookSettingsSearch').value"), 'back through results to an empty search');
+    for (const [key, id] of [['precheck', 'ovPrecheckBtn'], ['apply', 'ovApplyBtn']]) {
+      await type(zh['settings.update.' + key]); await fx.enter();
+      ok(await on(`const action = $('${id}'); return action.checkVisibility() &&
+        document.activeElement === (action.disabled ? action.closest('.field-block') : action)`), key + ' search lands on the action or its disabled group');
+      await fx.escape(); await fx.escape();
+    }
     await enter('.look-settings-all');
     ok(await on("return $('settingsTabs').checkVisibility() && $('settingsTabs').querySelectorAll('[data-stab]').length === 18 && !$('cfgUiMode').checkVisibility() && window.state.config.uiMode === 'simple'"), 'all tabs, no mode control, saved choice unchanged');
     await focus('#workspaceAddInput'); await type('draft-folder'); await fx.escape();
@@ -130,10 +136,12 @@ function narrowRows() {
       && document.activeElement === $('cfgStewardDefaultPermission')`), 'Escape cancels the proposal and returns to the saved permission');
     await fx.escape();
     await enter('.look-settings-all'); await focus('#setcat_appendSystemPrompt'); await type('keep these words');
+    await on("q('.setcat-tier-name').value = 'demo_tool'; q('.setcat-tier-add select').value = 'edit'; return true");
     await fx.request('POST', '/api/config', { stewardMaxCostPerDay: 17, locale: 'en-US' });
     ok(await wait("document.querySelector('[data-line=cost]').textContent.includes('17')"), 'a write from elsewhere updates spending');
     ok(await wait("document.documentElement.lang === 'en-US' && document.querySelector('[data-line=services] strong').textContent === 'AI services'"), 'the other window’s language reaches the open overview');
     ok(await on("return document.activeElement === $('setcat_appendSystemPrompt') && document.activeElement.value.endsWith('keep these words')"), 'the edited field keeps its focus and text across the language change');
+    ok(await on("return q('.setcat-tier-name').value === 'demo_tool' && q('.setcat-tier-add select').value === 'edit'"), 'an unfinished tool and its permission survive the same refresh');
     await fx.escape();
     ok(await wait("window.state.config.appendSystemPrompt?.endsWith('keep these words')"), 'leaving the field still saves the edit');
     await fx.escape();

@@ -813,16 +813,42 @@ export function mountSettingsCatalog({ doc = document, t, onSave, lang }) {
   return mounted;
 }
 
+// The overview and the full form share these selects. A save can refill their
+// values, so keep the last choice separately until the earlier write finishes.
+export function bindSettingChange(node, save) {
+  if (!['setcat_theme', 'cfgLocale', 'cfgOutputStyle'].includes(node.id)) {
+    node.addEventListener('change', save);
+    return;
+  }
+  let pending;
+  node.addEventListener('change', async () => {
+    if (node.hasAttribute('aria-busy')) { pending = node.value; return; }
+    node.setAttribute('aria-busy', 'true');
+    try {
+      for (;;) {
+        const choice = node.value;
+        await save();
+        if (pending === undefined || pending === choice) break;
+        node.value = pending;
+        pending = undefined;
+      }
+    } finally {
+      pending = undefined;
+      node.removeAttribute('aria-busy');
+    }
+  });
+}
+
 function wireField(doc, field, onSave) {
   if (field.type === 'allowRules' || field.type === 'tierMap') return;   // 这两种在 fill 时整块重画、按钮各自接线
   const node = doc.getElementById(catalogFieldId(field));
   if (!node) return;
-  node.addEventListener('change', () => {
+  bindSettingChange(node, () => {
     const input = field.type === 'toggle' ? node.checked : node.value;
     const stored = catalogStoredValue(field, input);
     // 数字框被钳位/取整后,框里要显示真正落盘的那个数(否则用户看到 9999、盘上是 600)。
     if (field.type === 'number' && stored !== undefined) node.value = catalogDisplayValue(field, catalogPatch(field, stored, {}));
-    void onSave(field, stored);
+    return onSave(field, stored);
   });
 }
 
@@ -899,12 +925,11 @@ function tierSelect(doc, t, value) {
 function renderTierMap(doc, field, t, config, onSave) {
   const host = doc.getElementById(catalogFieldId(field));
   if (!host) return;
-  // 新增行正在填写时不重画（重画会把输入框里的工具名冲掉）。
-  if (host.contains(doc.activeElement) && doc.activeElement && doc.activeElement.classList.contains('setcat-tier-name')) return;
   const tiers = (config && config.bridgedToolTiers && typeof config.bridgedToolTiers === 'object') ? config.bridgedToolTiers : {};
   const names = Object.keys(tiers).sort();
-  host.replaceChildren();
-  if (!names.length) host.appendChild(emptyNote(doc, t('settings.catalog.tierMap.empty')));
+  // Only replace the saved list. The add row owns both the name and the tier.
+  host.querySelector('.setcat-tier-list, .setcat-empty')?.remove();
+  if (!names.length) host.prepend(emptyNote(doc, t('settings.catalog.tierMap.empty')));
   else {
     const list = make(doc, 'ul', 'setcat-tier-list');
     for (const name of names) {
@@ -924,23 +949,28 @@ function renderTierMap(doc, field, t, config, onSave) {
       item.appendChild(remove);
       list.appendChild(item);
     }
-    host.appendChild(list);
+    host.prepend(list);
   }
-  const add = make(doc, 'div', 'setcat-tier-add');
-  const nameInput = make(doc, 'input', 'setcat-tier-name');
+  const add = host.querySelector('.setcat-tier-add') || make(doc, 'div', 'setcat-tier-add');
+  const nameInput = add.querySelector('input') || make(doc, 'input', 'setcat-tier-name');
   nameInput.type = 'text';
   nameInput.spellcheck = false;
   nameInput.placeholder = t('settings.catalog.tierMap.namePlaceholder');
   nameInput.setAttribute('aria-label', t('settings.catalog.tierMap.namePlaceholder'));
-  const select = tierSelect(doc, t, 'read');
-  const button = make(doc, 'button', 'btn btn-sm', t('settings.catalog.tierMap.add'));
+  const select = add.querySelector('select') || tierSelect(doc, t, 'read');
+  for (const option of select.options) option.textContent = t(`settings.catalog.tier.${option.value}`);
+  const button = add.querySelector('button') || make(doc, 'button', 'btn btn-sm');
+  button.textContent = t('settings.catalog.tierMap.add');
   button.type = 'button';
-  button.addEventListener('click', () => {
+  button.onclick = () => {
     const name = nameInput.value.trim();
     if (!name) { nameInput.focus(); return; }
-    nameInput.value = '';
     void onSave(field, { ...tiers, [name]: select.value }, tiers);
-  });
-  add.append(nameInput, select, button);
-  host.appendChild(add);
+    nameInput.value = '';
+    select.value = 'read';
+  };
+  if (!add.parentNode) {
+    add.append(nameInput, select, button);
+    host.appendChild(add);
+  }
 }

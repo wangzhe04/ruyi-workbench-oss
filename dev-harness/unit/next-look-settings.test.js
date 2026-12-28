@@ -56,6 +56,29 @@ for (const lang of ['zh-CN', 'en-US']) test(lang + ' reads the effective route, 
   assert.match(now.update, /3\.5\.0/);
   assert.equal(now.backup, 'OK'); assert.equal(now.reminders, 'OFF');
 });
+for (const lang of ['zh-CN', 'en-US']) {
+  test(lang + ' shows when Claude Code cannot forward approvals', async () => {
+    await i18n.setLocale(lang);
+    const ask = (permissionBridge, newThreadEngine = 'global') => settingsLines({ ...config, activeProvider: 'claude-cli',
+      agentCliType: 'claude', newThreadEngine, permissionBridge }, {}, i18n).ask;
+    const wait = i18n.tCount('settings.security.wait.minutes', 1);
+    assert.ok(ask(true).includes(wait) && ask(false, 'last').includes(wait));
+    assert.ok(!ask(false).includes(wait) && !ask(false).includes(i18n.t('look.rights.default')));
+    assert.equal(ask(false), i18n.t('look.settings.forwardingOff'));
+  });
+  test(lang + ' identifies the language preference used by automatic detection', async () => {
+    await i18n.setLocale(lang);
+    assert.equal(i18n.detectLocale(['fr', 'en-GB', 'zh-CN']), 'en-US');
+    for (const key of ['look.settings.systemLanguage', 'settings.language.auto']) assert.match(i18n.t(key), /browser|浏览器/i);
+  });
+  test(lang + ' update search results point to their own actions', async () => {
+    await i18n.setLocale(lang);
+    for (const id of ['ovPrecheckBtn', 'ovApplyBtn']) {
+      const action = node(id);
+      assert.equal(findSettings(document, i18n.t, action.textContent)[0].target.id, id);
+    }
+  });
+}
 test('the overview keeps the original form, restores controls and follows configuration without losing focus', async () => {
   const state = { config: { ...config }, status: { version: '3.5.0' } };
   const modal = node('settingsModal'), input = node('workspaceAddInput');
@@ -221,7 +244,7 @@ async function providerSettings() {
   return providers;
 }
 
-test('saving the language switches only on success, including the current system language', async () => {
+test('saving the language switches only on success, including the detected browser language', async () => {
   const { state } = await page.load('state.js');
   await i18n.setLocale('zh-CN');
   state.config = { ...config, providers: [], workspaces: [] };

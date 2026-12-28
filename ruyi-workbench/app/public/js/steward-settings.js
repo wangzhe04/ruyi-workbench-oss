@@ -151,6 +151,25 @@ function limitsNeedSteward(fields, enabled) {
     const only = node.parentElement.querySelector('[data-i18n="settings.limits.stewardOnly"]'); if (only) only.hidden = enabled;
   }
 }
+// A language change must leave the editor, save callbacks and any conflict in place.
+const memoryLabels = new WeakMap();
+function memoryLabel(node, words) {
+  memoryLabels.set(node, words);
+  node.textContent = words();
+  return node;
+}
+function translateMemory(panel, t) {
+  for (const group of panel.querySelectorAll('.steward-memory-group')) {
+    group.firstElementChild.textContent = t(`settings.steward.memory.kind.${group.dataset.kind}`);
+  }
+  const empty = panel.querySelector('.steward-memory-empty');
+  if (empty) empty.textContent = t('settings.steward.memory.empty');
+  for (const text of panel.querySelectorAll('textarea')) text.setAttribute('aria-label', t('settings.steward.memory.editLabel'));
+  for (const node of panel.querySelectorAll('span, button')) {
+    const words = memoryLabels.get(node);
+    if (words) node.textContent = words();
+  }
+}
 function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMemory, deleteMemory }) {
   const item = el('div', 'steward-memory-item');
   item.dataset.memoryId = String(entry.id || '');
@@ -174,33 +193,36 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
   item.appendChild(text);
 
   const meta = el('div', 'steward-memory-meta');
-  if (entry.isNew === true) meta.appendChild(el('span', 'steward-memory-new', t('settings.steward.memory.new')));
+  const caption = (words, cls = '') => meta.appendChild(memoryLabel(el('span', cls), words));
+  if (entry.isNew === true) caption(() => t('settings.steward.memory.new'), 'steward-memory-new');
   // 126-M02：过期条目**照常列在面板上**（时效是过滤不是删除），只是带一枚标 —— 用户看得见
   // 「它到期了」，仍可否决。判据是服务端算好的 expired，
   // 前端不自己解析日期（与 isNew 同一个模具：可见层不造第二套判据）。
   if (entry.expired === true) {
-    const badge = el('span', 'steward-memory-expired', t('settings.steward.memory.expired'));
-    badge.title = t('settings.steward.memory.expiredHint', { at: String(entry.expiresAt || '') });
-    meta.appendChild(badge);
+    const badge = el('span', 'steward-memory-expired');
+    meta.appendChild(memoryLabel(badge, () => {
+      badge.title = t('settings.steward.memory.expiredHint', { at: String(entry.expiresAt || '') });
+      return t('settings.steward.memory.expired');
+    }));
   }
-  meta.appendChild(el('span', '', t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) })));
-  meta.appendChild(el('span', '', tCount('settings.steward.memory.used', Number(entry.useCount || 0))));
-  if (entry.basis === 'activity') meta.appendChild(el('span', '', t('settings.steward.memory.inferred')));
+  caption(() => t('settings.steward.memory.confidence', { value: Number(entry.confidence || 0).toFixed(2) }));
+  caption(() => tCount('settings.steward.memory.used', Number(entry.useCount || 0)));
+  if (entry.basis === 'activity') caption(() => t('settings.steward.memory.inferred'));
   // 来源悬停（§8.7「使用可解释」）：会话与 seq 走 title，不占版面。
-  const source = el('span', '', t('settings.steward.memory.source'));
-  const id = entry.sourceSessionId;
-  const thread = state?.sessions?.find(row => row.id === id);
-  source.title = id === 'user_panel' ? t('settings.steward.memory.manual')
-    : id && entry.sourceSeq > 0 ? t('settings.steward.memory.sourceDetail', { sessionId: threadShownTitle(thread, id), seq: entry.sourceSeq })
-    : t('settings.steward.memory.unknown');
-  if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
-  meta.appendChild(source);
-  if (String(entry.state) === 'vetoed') {
-    meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.restore'), () => restoreMemory(entry)));
-  } else {
-    meta.appendChild(button('steward-memory-btn', t('settings.steward.memory.veto'), () => vetoMemory(entry)));
-  }
-  const remove = button('steward-memory-btn', t('settings.steward.memory.delete'), async () => {
+  const source = el('span');
+  meta.appendChild(memoryLabel(source, () => {
+    const id = entry.sourceSessionId;
+    const thread = state?.sessions?.find(row => row.id === id);
+    source.title = id === 'user_panel' ? t('settings.steward.memory.manual')
+      : id && entry.sourceSeq > 0 ? t('settings.steward.memory.sourceDetail', { sessionId: threadShownTitle(thread, id), seq: entry.sourceSeq })
+      : t('settings.steward.memory.unknown');
+    if (entry.sourceQuote) source.title += '\n' + String(entry.sourceQuote);
+    return t('settings.steward.memory.source');
+  }));
+  const vetoed = String(entry.state) === 'vetoed';
+  meta.appendChild(memoryLabel(button('steward-memory-btn', '', () => vetoed ? restoreMemory(entry) : vetoMemory(entry)),
+    () => t(vetoed ? 'settings.steward.memory.restore' : 'settings.steward.memory.veto')));
+  const remove = button('steward-memory-btn', '', async () => {
     if (!remove.dataset.confirm) {
       remove.dataset.confirm = 'yes';
       remove.textContent = t('settings.steward.memory.deleteSure');
@@ -214,7 +236,7 @@ function memoryRow(entry, { state, t, tCount, editMemory, vetoMemory, restoreMem
     delete remove.dataset.confirm;
     remove.textContent = t('settings.steward.memory.delete');
   });
-  meta.appendChild(remove);
+  meta.appendChild(memoryLabel(remove, () => t(remove.dataset.confirm ? 'settings.steward.memory.deleteSure' : 'settings.steward.memory.delete')));
   item.appendChild(meta);
   return item;
 }
@@ -242,7 +264,7 @@ export function createStewardSettingsDomain({
   let seeding = false;          // fillStewardSettings 期间抑制 change 回写（否则每次刷新都在存）
   let stopped = false;          // 最近一次已知的停机态（来自 GET /api/steward/state）
   let memoryLoaded = false;
-  let lastMemoryPayload = null;   // W2-F7a：切语言时按它原样重画（数据不重拉，只换文案）
+  let lastMemoryPayload = null;
   let memoryShowsDisabled = false;   // W2-F7a：记忆块此刻画的是「管家没开」那一句（切语言时只重写这一句，不读配置）
   let decisionsShowDisabled = false;
   let decisionsLoaded = false;
@@ -669,9 +691,9 @@ export function createStewardSettingsDomain({
       const current = Object.values(payload?.groups || {}).flat().find(row => row.id === entry.id);
       if (current && item.isConnected) {
         const warning = item.querySelector('.field-error');
-        warning.textContent = t('settings.steward.memory.changed', { text: current.text });
-        warning.appendChild(button('steward-memory-btn', t('settings.steward.memory.replace'), () =>
-          editMemory(entry, box.value.trim(), box, current.updatedAt)));
+        const replace = button('steward-memory-btn', '', () => editMemory(entry, box.value.trim(), box, current.updatedAt));
+        warning.replaceChildren(memoryLabel(el('span'), () => t('settings.steward.memory.changed', { text: current.text })),
+          memoryLabel(replace, () => t('settings.steward.memory.replace')));
       }
       return;
     }
@@ -1769,7 +1791,7 @@ export function createStewardSettingsDomain({
       try {
         const memoryPanel = byId('cfgStewardMemoryPanel');
         if (memoryShowsDisabled && memoryPanel) { clear(memoryPanel); memoryPanel.appendChild(el('p', 'steward-memory-empty', t('settings.steward.memory.disabled'))); }
-        else if (memoryLoaded && lastMemoryPayload) renderMemory(lastMemoryPayload);
+        else if (memoryLoaded && memoryPanel) translateMemory(memoryPanel, t);
         const decisionsHost = byId('cfgStewardDecisions');
         if (decisionsShowDisabled && decisionsHost) { clear(decisionsHost); decisionsHost.appendChild(el('p', 'steward-decisions-empty', t('settings.steward.decisions.disabled'))); }
         else if (decisionsLoaded) { renderDecisionsThreadFilter(); renderDecisions(); }

@@ -142,7 +142,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       const value = option.value;
       const pick = button('', () => {
         const field = $(id);
-        if (field.disabled || state.config?.[configKey] === value) return;
+        if (field.disabled || (!field.hasAttribute('aria-busy') && state.config?.[configKey] === value)) return;
         field.value = value; field.dispatchEvent(new Event('change', { bubbles: true }));
       });
       pick.dataset.value = value; group.append(pick);

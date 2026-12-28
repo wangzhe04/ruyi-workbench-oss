@@ -187,11 +187,32 @@ test('after one memory was changed, the next one keeps the cursor and the words'
   first.focus(); first.value = 'one, again'; first.blur(); await tick();
   assert.deepEqual(sent.map(body => [body.id, body.text, body.version]), [['m1', 'one, changed', 'v1'], ['m2', 'two, chan', 'v1'], ['m1', 'one, again', 'v2']]);
 });
+test('translation keeps a second memory edit while the first save is pending', async () => {
+  const { boxes } = await memories(), [box] = boxes(), sent = [], pending = Promise.withResolvers();
+  page.answers['/api/steward/memory/edit'] = async body => {
+    sent.push([body.text, body.version]);
+    if (sent.length === 1) await pending.promise;
+    return { ok: true, entry: { text: body.text, updatedAt: 'v' + (sent.length + 1) } };
+  };
+  box.focus(); box.value = 'first'; box.blur();
+  box.focus(); box.value = 'second';
+  try {
+    zh = texts['en-US'];
+    globalThis.dispatchEvent(new Event('i18n:change'));
+    assert.ok(box.isConnected && document.activeElement === box);
+    assert.equal(box.getAttribute('aria-label'), t('settings.steward.memory.editLabel'));
+    assert.ok(box.parentNode.textContent.includes(t('settings.steward.memory.delete')));
+    pending.resolve(); await tick();
+    box.blur(); await tick();
+    assert.deepEqual(sent, [['first', 'v1'], ['second', 'v2']]);
+  } finally { pending.resolve(); zh = texts['zh-CN']; }
+});
 test('a change that was refused keeps the words of the person', async () => {
   const { boxes, entries } = await memories();
   page.answers['/api/steward/memory/edit'] = () => { entries[0].text = 'written elsewhere'; entries[0].updatedAt = 'v9'; throw refused('version_conflict'); };
   const [first] = boxes();
   first.focus(); first.value = 'my words'; first.blur(); await tick();
+  globalThis.dispatchEvent(new Event('i18n:change'));
   assert.equal(boxes()[0].value, 'my words');
   const sent = [];
   page.answers['/api/steward/memory/edit'] = body => { sent.push(body); return { ok: true, entry: { id: 'm1', text: body.text, updatedAt: 'v10' } }; };
