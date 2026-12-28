@@ -988,6 +988,57 @@ test('an "earlier talk" box opened with the first press of the morning is still 
   assert.ok(page.feed.querySelector('.steward-earlier-rows').textContent.includes('old words'), 'the new box opened its first piece at once');
 });
 
+for (const archived of [0, 4]) test('focus confirms the preview without replacing its draft, details or receipt, archived=' + archived, async context => {
+  const { createReturnSeat } = await load('look-return.js'), { createAskCard } = await load('ask-card.js');
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));
+  await (await load('i18n.js')).initI18n('zh-CN');
+  document.documentElement.setAttribute('data-look', 'next');
+  let here = false;
+  document.hasFocus = () => here;
+  const items = ['a', 'b'].map(id => ({ id, sessionId: id, type: 'question', payload: { questions: [{ question: 'Which day?' }] } }));
+  const cards = createAskCard({ drafts: new Map(), nobodyElse: () => true });
+  const seat = createReturnSeat({ cards, rows: () => [], redraw: () => seat.paint(items), waitTime: () => '', settled: () => false });
+  page.visit = isBack(AWAY.to); await open();
+  assert.deepEqual(page.calls.at(-1)[1], { here: false });
+  const real = later(), startedAt = '2026-12-26T06:02:00.000Z';
+  here = true; page.visit = real.wait; await move();
+  assert.deepEqual(page.calls.at(-1)[1], { seen: true, startedAt: AWAY.to });
+  const details = page.feed.querySelector('.look-return-more');
+  details.open = true;
+  const [, second] = page.feed.querySelectorAll('.look-return-wait');
+  seat.answered(items.shift(), { said: 'Monday' });
+  second.querySelector('.look-word').click();
+  const field = second.querySelector('textarea');
+  field.focus(); field.value = 'Tuesday'; field.oninput();
+  real.give(isBack(startedAt, { archive: { archived }, away: { ...AWAY, to: startedAt } })); await tick();
+  assert.ok(details.isConnected && details.open);
+  assert.ok(field.isConnected && document.activeElement === field && field.value === 'Tuesday');
+  assert.match(page.feed.textContent, /Monday/);
+  assert.deepEqual(reports(), [0]);
+  await move(); assert.equal(page.calls.at(-1)[1].startedAt, startedAt);
+});
+
+test('an untouched preview still refreshes when focus confirms the visit', async () => {
+  document.documentElement.setAttribute('data-look', 'next');
+  const { createReturnSeat } = await load('look-return.js');
+  const seat = createReturnSeat({ rows: () => [], redraw: () => seat.paint([]), waitTime: () => '', settled: () => false });
+  page.visit = isBack(AWAY.to); await open();
+  const startedAt = '2026-12-26T06:02:00.000Z';
+  page.visit = isBack(startedAt, { away: { ...AWAY, to: startedAt, upcoming: 3 } }); await move();
+  assert.deepEqual(reports(), [0]);
+  assert.match(page.feed.querySelector('.steward-away').textContent, /3 件/);
+});
+
+test('a late focus response cannot replace a newer visit', async () => {
+  document.documentElement.setAttribute('data-look', 'next');
+  const slow = later();
+  page.visit = slow.wait; await move(); leave();
+  page.visit = isBack(AWAY.to, { pending: [{ sessionId: 'a', summary: 'New request' }] }); await back();
+  assert.match(page.feed.textContent, /New request/);
+  slow.give(isBack('2026-12-25T06:00:00.000Z')); await tick();
+  assert.match(page.feed.textContent, /New request/);
+});
+
 test('the report of one absence stands once: the page had no focus, the person speaks, then moves the mouse', async () => {
   page.visit = isBack('2026-12-26T06:00:00.000Z'); await open();
   assert.deepEqual(reports(), [0]);

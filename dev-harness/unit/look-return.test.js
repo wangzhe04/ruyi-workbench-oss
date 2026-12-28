@@ -134,10 +134,10 @@ test('a receipt keeps its place, a later request cannot take it, and the old rep
   assert.equal(row.querySelector('.look-return-links').textContent, '');
 });
 
-function show(visit, list = [], rows = []) {
+function show(visit, list = [], rows = [], askCards = cards) {
   const feed = page.add('div', '', 'steward-feed'), row = page.add('div', '', 'steward-msg', feed);
   page.add('section', '', 'steward-away', row);
-  const seat = report.createReturnSeat({ cards, rows: () => rows, redraw: () => seat.paint(list), waitTime, settled: () => false, select() {} });
+  const seat = report.createReturnSeat({ cards: askCards, rows: () => rows, redraw: () => seat.paint(list), waitTime, settled: () => false, select() {} });
   report.presentReturn(row, visit, () => {}, true);
   return { seat, row, heading: () => row.querySelector('.look-return-title').textContent,
     refresh(next, rail = rows) { list = next; rows = rail; seat.paint(list); } };
@@ -181,6 +181,61 @@ test('a request missing from the queue stays identifiable until a complete read'
   const plan = { sessionId: 's', interventionId: 'plan', type: 'plan', title: 'Review' };
   const { seat } = show({ pending: [plan] });
   assert.deepEqual(seat.reported(), ['plan']);
+});
+
+test('a receipt follows the current thread without declaring an all-clear', async () => {
+  await i18n.setLocale('en-US');
+  const item = question('work', ['Yes']), { seat, row, heading, refresh } = show({}, [item]);
+  seat.answered(item, { said: 'Yes' });
+  refresh([]);
+  assert.equal(heading().trim(), 'Welcome back.', 'the answer alone does not show what the thread did next');
+  for (const [state, text] of [['run', '1 still running'], ['fail', '1 failed'], ['done', '1 done']]) {
+    refresh([], [{ sessionId: item.sessionId, state, word: 'rail.word.' + state, mark: state === 'run' ? '' : state }]);
+    assert.equal(row.querySelector('.rail-mark').dataset.mark, state);
+    assert.equal(heading(), 'Welcome back. ' + text + '.');
+  }
+  refresh([], [{ sessionId: item.sessionId, state: 'done', word: 'mission.state.review' }]);
+  assert.equal(heading().trim(), 'Welcome back.');
+});
+
+test('two answers in one thread count once alongside other work', async () => {
+  await i18n.setLocale('en-US');
+  const a = question('a', ['Yes']), b = { ...a, id: 'b' };
+  const { seat, heading, refresh } = show({ threads: [thread('other', 'running')] }, [a, b]);
+  const live = { sessionId: 'a', state: 'run', word: 'rail.word.run' };
+  seat.answered(a, { said: 'Yes' }); refresh([b], [live]);
+  assert.equal(heading(), 'Welcome back. 1 needs you, 1 still running.');
+  seat.answered(b, { said: 'Yes' }); refresh([], [live]);
+  assert.equal(heading(), 'Welcome back. 2 still running.');
+  refresh([], [{ ...live, state: 'fail', word: 'rail.word.fail' }]);
+  assert.equal(heading(), 'Welcome back. 1 failed, 1 still running.');
+});
+
+for (const action of ['submit', 'decline', 'confirm']) test('form ' + action + ' moves focus to the next waiting name', async context => {
+  const { createAskCard } = await page.load('ask-card.js');
+  let now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  const form = question('form', [], { from: { name: 'Example', says: 'Which day?' } });
+  form.requestedAt = now - 1000;
+  const list = [form, question('next', ['Yes'])];
+  const cards = createAskCard({ drafts: new Map(), engine: () => '', api: async (_, opts) => {
+    if (action === 'confirm' && !JSON.parse(opts.body).confirmed) throw { code: 'question.value_protected' };
+    return { ok: true, delivered: true };
+  }, answered(item, receipt) { seat.answered(item, receipt); refresh(list.slice(1)); } });
+  const { row, seat, refresh } = show({}, list, [], cards);
+  const [first, next] = row.querySelectorAll('.look-return-wait');
+  first.querySelector('.look-word').click();
+  page.type(first.querySelector('textarea'), 'Tuesday');
+  const press = async selector => {
+    const button = first.querySelector(selector);
+    now += 700; button.focus(); button.onclick({ currentTarget: button, detail: 0 });
+    if (button.disabled || !button.isConnected) button.blur(); // The small DOM needs the browser's blur here.
+    await Promise.resolve(); await Promise.resolve();
+  };
+  await press(action === 'decline' ? '.ask-direct-decline' : '[data-focus="submit"]');
+  if (action === 'confirm') await press('.ask-direct-protected button');
+  assert.ok(first.classList.contains('past'));
+  assert.ok(page.document.activeElement === next.querySelector('.look-return-name'));
 });
 
 test('an empty return and a running turn that ends before the next visit', async () => {
@@ -276,6 +331,25 @@ function stewardPage(context, size = 1440) {
   context.after(() => { page.rect = rect; page.width = width; doc.documentElement.removeAttribute('data-look'); });
   return { doc, rect, feed, above, row };
 }
+
+test('an undeliverable visit row directs back to the thread and leaves the waiting count', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js'), { createPromptQueue } = await page.load('prompt-queue.js');
+  const { row, doc } = stewardPage(context);
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const item = question('closed', []), pending = [{ ...item, deliverable: false }];
+  const seats = createAskSeats({ state: {}, drafts: new Map(), column: () => '', queue: () => queue });
+  const queue = createPromptQueue({ seats, doc: () => doc, api: async () => ({ pending }) });
+  let opened;
+  report.presentReturn(row, { pending: [{ sessionId: item.sessionId, interventionId: item.id, type: item.type }] }, id => { opened = id; }, true);
+  assert.deepEqual(seats.reported(), [item.id]);
+  await queue.reconcile();
+  assert.deepEqual(seats.reported(), []);
+  assert.deepEqual(seats.viewing(), []);
+  assert.equal(row.querySelector('.past .look-return-line').textContent, i18n.t('look.return.unavailable'));
+  assert.doesNotMatch(row.querySelector('.look-return-title').textContent, /needs you|等你/);
+  row.querySelector('.past .look-word').click();
+  assert.equal(opened, item.sessionId);
+});
 
 test('a long report suppresses duplicate notifications without marking offscreen requests as viewed', async context => {
   const { createAskSeats } = await page.load('ask-seats.js');

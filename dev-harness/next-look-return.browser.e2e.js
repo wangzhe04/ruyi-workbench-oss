@@ -122,6 +122,10 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
       'The selected picture stays marked after delivery');
     ok(await piece(`return document.activeElement.matches('${line(SCAN)} .look-return-name') && !document.querySelector('${line(HOME)} .look-choice:not(:disabled)')`) &&
       place === await positions() && (await w.pending()).length === 1, 'The next name receives focus and the pictures cannot answer again');
+    ok(await until(`document.querySelectorAll('.look-return-wait.past .rail-mark[data-mark="done"]').length === 2 &&
+      document.querySelector('.look-return-title').textContent.includes('1 needs you, ' +
+        (2 + document.querySelectorAll('.look-return-one[data-mark="done"]').length) + ' done')`),
+      'Both answered threads count as finished while one decision remains');
     const requestId = await piece(`return document.querySelector('${line(SCAN)}').dataset.id`);
     await fx.request('POST', '/api/permission/decision', { requestId, behavior: 'deny' });
     ok(await until(`document.querySelector('${line(SCAN)}.past .look-return-line')?.textContent === ${JSON.stringify(en['promptQueue.row.settled'])}`)

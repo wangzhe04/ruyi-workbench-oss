@@ -204,7 +204,7 @@ export function createPromptQueue({
   seats = null,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
-  const settled = new Set();     // 已答/已决定的 id：重放与对账都不许把它复活
+  const settled = new Map();     // Keep undeliverable requests distinct from completed decisions.
   let active = null;             // { id, handle }
   let minimized = false;         // 用户按过「稍后处理」：不再自动弹，直到队列清空
   let expanded = false;
@@ -295,10 +295,10 @@ export function createPromptQueue({
   }
 
   // 已经有结果了（答了、批了、拒了、别处决定了、超时了）：撤掉并记住。
-  function settle(id) {
+  function settle(id, unavailable = false) {
     const key = String(id || '');
     if (!key) return;
-    settled.add(key);
+    settled.set(key, unavailable);
     try { onSettled(key); } catch { /* 旁路 */ }
     const wasActive = active && active.id === key;
     items.delete(key);
@@ -407,14 +407,14 @@ export function createPromptQueue({
       const missing = new Set(items.keys());   // Live prompts arriving during the fetch are outside this snapshot.
       const all = seats?.on(), reported = new Set(all ? seats.reported?.() : []), { pending, complete } = await readPending(api, all);
       for (const iv of pending) {
-        const id = String(iv?.id || ''); reported.delete(id);
-        if (!id || (iv.type !== 'permission' && iv.type !== 'question')) continue;
-        missing.delete(id);
-        const current = items.get(id);
-        if (current) {
-          if (refreshPrompt(current, iv, now(), true)) render();
+        const id = String(iv?.id || ''), listed = reported.delete(id), current = items.get(id);
+        if (all && iv?.deliverable === false) {
+          if (complete && !settled.has(id) && (current ? missing.has(id) : listed)) settle(id, true);
           continue;
         }
+        if (!id || (iv.type !== 'permission' && iv.type !== 'question')) continue;
+        missing.delete(id);
+        if (current) { if (refreshPrompt(current, iv, now(), true)) render(); continue; }
         if (iv.deliverable === false || settled.has(id)) continue;   // 送不到（回合已经没了）：弹出来也按不动
         const raw = registerItem(iv, now());
         if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
@@ -738,7 +738,7 @@ export function createPromptQueue({
     // 一行的说法变了（问到了线程的文件夹）：手不在这儿就重画。
     refresh: () => { if (seats?.on()) { render(); return; } if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); }, redraw: render,
     offer, settle, isSettled, has, openById, minimizeActive, escape, reconcile, start, kick, bindEventStream,
-    size: () => items.size,
+    size: () => items.size, unavailable: id => settled.get(id) === true,
     list: () => ordered(),
     queuedBehind: () => Math.max(0, items.size - (active ? 1 : 0)),
     activeId: () => (active ? active.id : ''),

@@ -19,7 +19,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { isNextLook, LOOK_EVENT } from './look.js';
-import { presentReturn } from './look-return.js';
+import { presentReturn, returnInUse } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
@@ -2636,7 +2636,7 @@ export function createStewardConversation({
   }
 
   // ── §8.9 每次打开只汇报本次 ─────────────────────────────────────────────────
-  let activeVisit = null, visitStartedAt = '', pickerThreads = []; const setActiveVisit = request => { activeVisit = request; feedEl()?.setAttribute('aria-busy', String(!!request)); }, openReturnThread = id => (globalThis.matchMedia?.('(max-width: 760px)').matches ? openThread(id) : focusThread(id, false, true));
+  let visitRevision = 0, activeVisit = null, visitStartedAt = '', pickerThreads = []; const setActiveVisit = request => { activeVisit = request; feedEl()?.setAttribute('aria-busy', String(!!request)); }, openReturnThread = id => (globalThis.matchMedia?.('(max-width: 760px)').matches ? openThread(id) : focusThread(id, false, true));
   let lastRenderedAt = '';   // 117j W2-4：对话流已经画到哪一条（createdAt 水位）。进壳渲染历史时一路推高，收件箱增量以它为界。
 
   function clearFeed(goes = () => true) {
@@ -2927,8 +2927,8 @@ export function createStewardConversation({
   }
 
   // 这一次到访的页面：「你不在的时候」在最上面，这一次说过的话接在下面，最上头是看更早的。stays 说哪几行不拿走：记录里的话按时间排在它们之间。
-  function layVisit(visit, messages, stays) {
-    const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && !(row.dataset.quiet && messages.some(m => m?.createdAt === row.dataset.createdAt)) && stays(row)), goes = row => !keep.has(row);   // 巡检那行灰字一行顶记录里的好几条：记录里有的就整行重画，不留着再数一遍
+  function layVisit(visit, messages, stays, keepReport = false) {
+    const feed = feedEl(), pending = Array.isArray(visit.pending) ? visit.pending : [], { keep, open } = visitRows([...feed.children], row => ![digestRow, firstRunRow, cardRow].includes(row) && !(row.dataset.quiet && messages.some(m => m?.createdAt === row.dataset.createdAt)) && stays(row)), goes = row => !keep.has(row) && !(keepReport && row === digestRow);   // 巡检那行灰字一行顶记录里的好几条：记录里有的就整行重画，不留着再数一遍
     visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');   // 画上了才算：没画成的，下一次一动再来
     pickerThreads = Array.isArray(visit.threads) ? visit.threads : []; setPresence({ pendingCount: pending.length });
     clearFeed(goes); giveBackUndelivered(messages, goes); resealThreads();
@@ -2938,7 +2938,7 @@ export function createStewardConversation({
     let rendered = 0; around = kept; rowPlace = kept[0] || null;
     try {
       // 170-9：「你不在的时候」在这一次到访里一直在最上面，刷新、切一次视角都不丢；这一次说过的话接在它下面。
-      if (visit.away || visit.newVisit === true || (isNextLook() && pending.length)) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
+      if (!keepReport && (visit.away || visit.newVisit === true || (isNextLook() && pending.length))) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
       rendered = renderHistorySince(speaking ? messages.filter(m => !(String(m?.createdAt || '') >= speaking)) : messages, visitStartedAt);
     } finally { around = []; rowPlace = null; }
     if (!rendered && !kept.length) {
@@ -2956,7 +2956,7 @@ export function createStewardConversation({
     // 配置还没到（开机头一拍就在管家视角）：这一次不算到访过，配置到了那一拍再来（steward-shell.js syncStewardShellAvailability）。
     if (!(state && state.config && state.config.stewardEnabledV1 === true)) { entered = false; return null; }
     if (!syncEngineGate()) { renderEngineGate(); return null; }
-    const request = {}, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy; setActiveVisit(request);   // a return can overtake the visit before it: only the latest request owns the report
+    const request = ++visitRevision, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy; setActiveVisit(request);   // a return can overtake the visit before it: only the latest request owns the report
     try {
       // 页面自己打开的（窗口没有焦点）：照样画，但不算你来过；你一动，下面的 cameBack 会再报一次。
       const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify(doc().hasFocus() ? {} : { here: false }) });
@@ -2988,14 +2988,14 @@ export function createStewardConversation({
   // 170-7：页面一直开着，人走了又回来（一动就报到，每分钟最多一次；steward-away.js）。服务端已经是另一次到访 —— 离开得够久，或者你先开了口、
   // 先在别的窗口里来过 —— 这一页就接着说「你不在的时候」，屏上的话不动。旧话刚按设置归档了：只拿走你回来以前的，回来以后说的、按的都留着。
   async function cameBack() {
-    const generation = conversationGeneration, end = feedEl()?.lastElementChild;
+    const generation = conversationGeneration, revision = visitRevision, end = feedEl()?.lastElementChild;
     const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify({ seen: true, startedAt: visitStartedAt }) });
-    if (generation !== conversationGeneration || resetBusy || !visit?.visit || visit.visit.startedAt === visitStartedAt) return;
-    // 说的是同一次离开（已经说过一遍），或者还没往下说过话：在原处换掉那一份，不摞两份。同一次离开的不滚动。
-    const feed = feedEl(), place = feed.scrollTop, same = digestRow?.isConnected && String(digestVisit?.away?.from || '') === visit.away?.from;
-    if (visit.archive?.archived > 0) { layVisit(visit, [], row => sinceReturn(row, visit)); if (same) feed.scrollTop = place; return; }
+    if (generation !== conversationGeneration || (isNextLook() && revision !== visitRevision) || resetBusy || !visit?.visit || visit.visit.startedAt === visitStartedAt) return;
+    // Confirming the same absence must leave the interactive report mounted, even during archival.
+    const feed = feedEl(), place = feed.scrollTop, same = digestRow?.isConnected && String(digestVisit?.away?.from || '') === visit.away?.from, keepReport = same && isNextLook() && returnInUse(digestRow);
+    if (visit.archive?.archived > 0) { layVisit(visit, [], row => sinceReturn(row, visit), keepReport); if (same) feed.scrollTop = place; return; }
     visitStartedAt = String(visit.visit.startedAt || ''); pickerThreads = visit.threads || [];
-    if (!visit.away) return;
+    if (!visit.away || keepReport) return;
     const old = digestRow?.isConnected && (same || digestRow === end) ? digestRow : null, next = (old || (end?.isConnected ? end : null))?.nextElementSibling;
     if (old) { parkAvatar(); old.remove(); } renderDigest(visit);
     if (next) { feed.insertBefore(digestRow, next); moveAvatarTo([...feed.querySelectorAll('.steward-msg-ruyi')].at(-1)); }   // 等回答的这一会儿他已经开口了：放在他那句前面，不打断
