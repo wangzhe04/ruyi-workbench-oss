@@ -93,7 +93,6 @@ async function getToken(port) {
   ok(src.includes("'--input-format', 'stream-json'") && src.includes('drainSteers'), 'S4 Claude 工作流节点持续输入与插话 drain 在');
   ok(src.includes('nodeDeliveryEligibility(live.run, nodeId, { allowClaude: true })'), 'S5 steer_node 为 Claude 工作流节点开启实时投递');
   ok(!app.includes('if (isProviderMode()) return steerPrompt(overrideText); return;'), 'S6 前端 sendPrompt 引擎静默门已去');
-  ok(app.includes('r.injected') && app.includes("t('toast.steerInjected')") && app.includes("t('toast.steerQueued')"), 'S7 前端 toast 区分即时/下步生效(50c i18n:toast.steerInjected/Queued)');
   ok(!app.includes("isClaudeNode ? t('workflow.steerDeferred')"), 'S8 工作台 Claude 节点不再显示延迟插话');
   ok(zh.includes('"workflow.steer"') && en.includes('"workflow.steer"'), 'S9 i18n 双语通用 steer 键同交');
   // 116-2b 重钉锚点:插话判定整段零行为抽出成 steerSessionCore(13b,路由体只剩 body 解析与两种应答
@@ -153,6 +152,12 @@ async function getToken(port) {
   const sendingSteer = composer.send('发送的插话');
   composer.response.resolve({ ok: true, injected: true });
   await sendingSteer;
+  const queuedComposer = composerFixture();
+  const queueingSteer = queuedComposer.send('排队的插话');
+  queuedComposer.response.resolve({ ok: true, channel: 'steer', queued: 1, steerId: 's1' });
+  await queueingSteer;
+  ok(composer.toasts.at(-1)?.[0] === 'toast.steerInjected' && queuedComposer.toasts.at(-1)?.[0] === 'toast.steerQueued',
+  'S7 前端 toast 区分即时/下步生效(50c i18n:toast.steerInjected/Queued)');
   const clearedBySteer = composer.calls[0]?.say === true && composer.nodes.promptInput.value === '';
   await composer.nodes.sendBtn.onclick({ detail: 1 });   // 双击「插话」的第二下落在同一枚按钮上:不停
   const doubleClickKept = composer.calls.length === 1;

@@ -5,9 +5,9 @@
   "summary": {
     "modules": 203,
     "providedSymbols": 6234,
-    "requiredSymbols": 6415,
-    "edges": 1445,
-    "forwardEdges": 67,
+    "requiredSymbols": 6416,
+    "edges": 1444,
+    "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
   },
@@ -2461,6 +2461,7 @@
         "stopMissionAgentRuns",
         "storesInFolder",
         "tellThreadChoices",
+        "threadWork",
         "toolImageSessionTag",
         "toolResultReachedTarget",
         "transitionInterventionState",
@@ -30229,6 +30230,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "transitionInterventionState",
           "kinds": [
             "call"
@@ -30713,13 +30721,6 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "applyReplanPatch",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13br-thread-say.js",
-          "symbol": "threadWork",
           "kinds": [
             "call"
           ]
@@ -39341,8 +39342,7 @@
         "SAY_REFUSED",
         "keepWords",
         "sayRefusedAs",
-        "sayToThread",
-        "threadWork"
+        "sayToThread"
       ],
       "requires": [
         {
@@ -39469,6 +39469,13 @@
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -63560,7 +63567,8 @@
         "readSessionHeadResilient",
         "refuseHeldSession",
         "saveTurnFinalSession",
-        "sessionAutoTitle"
+        "sessionAutoTitle",
+        "threadWork"
       ],
       "direction": "backward"
     },
@@ -65054,6 +65062,7 @@
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",
         "sessionTitleOverrides",
+        "threadWork",
         "transitionInterventionState",
         "updateSessionMeta",
         "withLiveChoices",
@@ -65196,14 +65205,6 @@
         "applyReplanPatch"
       ],
       "direction": "backward"
-    },
-    {
-      "from": "13d-core-domain-routes.js",
-      "to": "13br-thread-say.js",
-      "symbols": [
-        "threadWork"
-      ],
-      "direction": "forward"
     },
     {
       "from": "13d-core-domain-routes.js",
@@ -69734,10 +69735,6 @@
       "03-bridge-guard.js",
       "04-desktop-shell.js",
       "04-permission-runtime.js",
-      "04ja-hyperlink-modules.js",
-      "04jb-hyperlink-index.js",
-      "04jbf-hyperlink-findings.js",
-      "04jc-hyperlink-receipts.js",
       "05-claude-engine.js",
       "05b-cli-turn-prep.js",
       "06-provider-engine.js",
@@ -69759,16 +69756,11 @@
       "11e-media-generation.js",
       "12-tool-dispatch.js",
       "13-http-router.js",
-      "13aa-steward-delivery.js",
       "13b-api-domain-routes.js",
-      "13br-thread-say.js",
       "13c-overlay-routes.js",
       "13d-core-domain-routes.js",
       "13e-pretender-index.js",
       "13f-native-tool-schemas.js",
-      "13i-steward-inbox.js",
-      "13j-steward-tool-base.js",
-      "13k-steward-threads.js",
       "13s-scheduler.js"
     ]
   ],
@@ -69810,14 +69802,6 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
-    "04ja-hyperlink-modules.js->00-boot.js",
-    "04jb-hyperlink-index.js->00-boot.js",
-    "04jbf-hyperlink-findings.js->00-boot.js",
-    "04jc-hyperlink-receipts.js->00-boot.js",
-    "04jc-hyperlink-receipts.js->01-config.js",
-    "04jc-hyperlink-receipts.js->04ja-hyperlink-modules.js",
-    "04jc-hyperlink-receipts.js->04jb-hyperlink-index.js",
-    "04jc-hyperlink-receipts.js->04jbf-hyperlink-findings.js",
     "05-claude-engine.js->00-boot.js",
     "05-claude-engine.js->01-config.js",
     "05-claude-engine.js->02-session-store.js",
@@ -69981,12 +69965,6 @@
     "13-http-router.js->13e-pretender-index.js",
     "13-http-router.js->13f-native-tool-schemas.js",
     "13-http-router.js->13s-scheduler.js",
-    "13aa-steward-delivery.js->00-boot.js",
-    "13aa-steward-delivery.js->01-config.js",
-    "13aa-steward-delivery.js->02-session-store.js",
-    "13aa-steward-delivery.js->03-bridge-guard.js",
-    "13aa-steward-delivery.js->04-permission-runtime.js",
-    "13aa-steward-delivery.js->13j-steward-tool-base.js",
     "13b-api-domain-routes.js->00-boot.js",
     "13b-api-domain-routes.js->01-config.js",
     "13b-api-domain-routes.js->02-session-store.js",
@@ -69994,13 +69972,6 @@
     "13b-api-domain-routes.js->05-claude-engine.js",
     "13b-api-domain-routes.js->06-provider-engine.js",
     "13b-api-domain-routes.js->07-autonomy.js",
-    "13br-thread-say.js->00-boot.js",
-    "13br-thread-say.js->01-config.js",
-    "13br-thread-say.js->02-session-store.js",
-    "13br-thread-say.js->04-permission-runtime.js",
-    "13br-thread-say.js->10-context-governance.js",
-    "13br-thread-say.js->13j-steward-tool-base.js",
-    "13br-thread-say.js->13k-steward-threads.js",
     "13c-overlay-routes.js->00-boot.js",
     "13c-overlay-routes.js->01-config.js",
     "13c-overlay-routes.js->04-permission-runtime.js",
@@ -70013,7 +69984,6 @@
     "13d-core-domain-routes.js->08-agent-runs.js",
     "13d-core-domain-routes.js->09-workflow.js",
     "13d-core-domain-routes.js->09b-replan-ledger.js",
-    "13d-core-domain-routes.js->13br-thread-say.js",
     "13d-core-domain-routes.js->13e-pretender-index.js",
     "13e-pretender-index.js->00-boot.js",
     "13e-pretender-index.js->01-config.js",
@@ -70023,42 +69993,6 @@
     "13e-pretender-index.js->08-agent-runs.js",
     "13e-pretender-index.js->13d-core-domain-routes.js",
     "13f-native-tool-schemas.js->07-autonomy.js",
-    "13i-steward-inbox.js->00-boot.js",
-    "13i-steward-inbox.js->01-config.js",
-    "13i-steward-inbox.js->02-session-store.js",
-    "13i-steward-inbox.js->04-permission-runtime.js",
-    "13i-steward-inbox.js->07-autonomy.js",
-    "13i-steward-inbox.js->08-agent-runs.js",
-    "13i-steward-inbox.js->13e-pretender-index.js",
-    "13j-steward-tool-base.js->00-boot.js",
-    "13j-steward-tool-base.js->01-config.js",
-    "13j-steward-tool-base.js->02-session-store.js",
-    "13j-steward-tool-base.js->03-bridge-guard.js",
-    "13j-steward-tool-base.js->04-permission-runtime.js",
-    "13j-steward-tool-base.js->04jc-hyperlink-receipts.js",
-    "13j-steward-tool-base.js->06d-memory-domain.js",
-    "13j-steward-tool-base.js->08-agent-runs.js",
-    "13j-steward-tool-base.js->10-context-governance.js",
-    "13j-steward-tool-base.js->13i-steward-inbox.js",
-    "13k-steward-threads.js->00-boot.js",
-    "13k-steward-threads.js->01-config.js",
-    "13k-steward-threads.js->02-session-store.js",
-    "13k-steward-threads.js->03-bridge-guard.js",
-    "13k-steward-threads.js->04-permission-runtime.js",
-    "13k-steward-threads.js->06-provider-engine.js",
-    "13k-steward-threads.js->06b-prompt-registry.js",
-    "13k-steward-threads.js->06d-memory-domain.js",
-    "13k-steward-threads.js->07-autonomy.js",
-    "13k-steward-threads.js->08-agent-runs.js",
-    "13k-steward-threads.js->10-context-governance.js",
-    "13k-steward-threads.js->12-tool-dispatch.js",
-    "13k-steward-threads.js->13-http-router.js",
-    "13k-steward-threads.js->13aa-steward-delivery.js",
-    "13k-steward-threads.js->13b-api-domain-routes.js",
-    "13k-steward-threads.js->13d-core-domain-routes.js",
-    "13k-steward-threads.js->13e-pretender-index.js",
-    "13k-steward-threads.js->13i-steward-inbox.js",
-    "13k-steward-threads.js->13j-steward-tool-base.js",
     "13s-scheduler.js->00-boot.js",
     "13s-scheduler.js->01-config.js",
     "13s-scheduler.js->02-session-store.js",
@@ -70132,7 +70066,6 @@
     "13-http-router.js->13d-core-domain-routes.js",
     "13-http-router.js->13e-pretender-index.js",
     "13-http-router.js->13s-scheduler.js",
-    "13d-core-domain-routes.js->13br-thread-say.js",
     "13d-core-domain-routes.js->13e-pretender-index.js"
   ]
 }

@@ -2389,6 +2389,7 @@
         "stopMissionAgentRuns",
         "storesInFolder",
         "tellThreadChoices",
+        "threadWork",
         "toolImageSessionTag",
         "toolResultReachedTarget",
         "transitionInterventionState",
@@ -29931,6 +29932,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "transitionInterventionState",
           "kinds": [
             "call"
@@ -30415,13 +30423,6 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "applyReplanPatch",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13br-thread-say.js",
-          "symbol": "threadWork",
           "kinds": [
             "call"
           ]
@@ -39011,8 +39012,7 @@
         "SAY_REFUSED",
         "keepWords",
         "sayRefusedAs",
-        "sayToThread",
-        "threadWork"
+        "sayToThread"
       ],
       "requires": [
         {
@@ -39139,6 +39139,13 @@
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
           ]
         },
         {

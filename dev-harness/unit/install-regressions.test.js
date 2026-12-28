@@ -215,7 +215,7 @@ test('M4 durable store merges per thread, rejects another root and ignores a lat
   const restart = () => vm.runInNewContext([
     constBlock(config, 'RESERVED_SESSION_FILE_IDS'), functionBlock(config, 'safeSessionId'),
     constBlock(config, 'DurableJsonStore'), functionBlock(read('app/src/00-boot.js'), 'runKeyedChain'),
-    functionBlock(read('app/src/13br-thread-say.js'), 'threadWork'), constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
+    functionBlock(read('app/src/02-session-store.js'), 'threadWork'), constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
     functionBlock(domain, 'composerDrafts'), 'composerDrafts',
   ].join('\n'), {
     path, crypto: require('node:crypto'), dataRoot: () => 'fixture', fs: {},
@@ -331,7 +331,7 @@ test('a busy composer-draft store is not written over with one batch', async () 
   const restart = () => vm.runInNewContext([
     constBlock(config, 'RESERVED_SESSION_FILE_IDS'), functionBlock(config, 'safeSessionId'),
     constBlock(config, 'DurableJsonStore'), functionBlock(read('app/src/00-boot.js'), 'runKeyedChain'),
-    functionBlock(read('app/src/13br-thread-say.js'), 'threadWork'), constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
+    functionBlock(read('app/src/02-session-store.js'), 'threadWork'), constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
     functionBlock(domain, 'composerDrafts'), 'composerDrafts',
   ].join('\n'), {
     path, crypto: require('node:crypto'), dataRoot: () => 'fixture', fs: {},
