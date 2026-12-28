@@ -19,11 +19,15 @@ export function openingWords(text) {
   const parts = text.slice(0, 122).match(/.+?(?:[。！？]|[.!?](?=\s|$)|$)/g);
   if (!parts) return '';
   const lead = parts.slice(0, width(parts[0]) < 6 ? 2 : 1).join('');
-  return width(lead) <= 30 && /[。！？.!?]$/.test(lead) ? lead : '';
+  return text.startsWith(lead) && width(lead) <= 30 && /[。！？.!?]$/.test(lead) ? lead : '';
+}
+
+function lastWords(main) {
+  return [...main.querySelectorAll(':scope > .bubble, :scope > .turn-narrative > .bubble')].at(-1);
 }
 
 function leadSentence(main, moves) {
-  const answer = [...main.querySelectorAll(':scope > .bubble, :scope > .turn-narrative > .bubble')].at(-1);
+  const answer = lastWords(main);
   const first = answer?.firstElementChild;
   if (!first?.matches('p') || first.firstChild?.nodeType !== 3) return;
   const text = first.firstChild, words = openingWords(text.data);
@@ -44,6 +48,11 @@ function mark(kind) {
 
 // A disclosure for this answer's own steps. Keep their order, IDs and the tool index that jumps to them.
 function processLine(main, moves, interrupted) {
+  if (main.parentElement.hasAttribute('data-live')) {
+    const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
+    line.append(mark('run'), t('status.running'));
+    return;
+  }
   const parts = [];
   for (const host of [main, main.querySelector(':scope > .turn-narrative')]) {
     if (host) for (const child of host.children) {
@@ -52,7 +61,7 @@ function processLine(main, moves, interrupted) {
   }
   if (!parts.length) return;
   const n = parts.reduce((count, part) => count + (part.matches('.tool-card') ? 1 : part.querySelectorAll('.tool-card').length), 0);
-  const failed = main.querySelectorAll('.tc-statusbar.err').length;
+  const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
   const stopped = main.querySelector('.turn-stopped');
   const done = n && !failed && !interrupted && !main.querySelector('.msg-error, .error-card, .tc-statusbar.running, .state-pending, .state-paused');
   let words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess');
@@ -70,7 +79,8 @@ function processLine(main, moves, interrupted) {
   if (done && !stopped) line.append(mark('done'));
   button.append(icon('caret', 12));
   line.append(button);
-  const open = parts.some(part => part.open || part.querySelector('details[open]') || part.contains(document.activeElement));
+  // A tool's raw input is an open nested details even when nobody has opened the tool.
+  const open = parts.some(part => part.open || part.contains(document.activeElement));
   for (const part of parts) moves.set(part, 'data-look-step', '');
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
@@ -78,6 +88,14 @@ function processLine(main, moves, interrupted) {
   };
   show(open);
   button.onclick = () => show(button.getAttribute('aria-expanded') !== 'true');
+  moves.listen(main, 'keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || popoverAnchor() || button.getAttribute('aria-expanded') !== 'true') return;
+    if (event.target !== button && !event.target.closest('[data-look-step]')) return;
+    event.preventDefault(); event.stopPropagation();
+    const inner = event.target.closest('details[open]');
+    if (inner) { inner.open = false; inner.querySelector('summary')?.focus(); }
+    else { show(false); button.focus(); }
+  });
 }
 
 // Copy uses its original disclosure source. The other commands still belong to the message,
@@ -99,23 +117,36 @@ function actions(main, bar, moves) {
   moves.later(() => { if (popoverAnchor() === more) closePopover(); });
   more.onclick = () => popover(more, close => {
     const menu = el('div', 'look-answer-menu');
-    for (const node of main.querySelectorAll('.msg-head, .usage-line')) {
-      const info = node.matches('.msg-head') ? [...node.children].map(child => child.textContent).join(' · ') : node.textContent;
-      if (info) menu.append(el('div', '', info));
+    for (const node of main.querySelectorAll(':scope > .msg-head, :scope > .usage-line')) {
+      const info = el('div');
+      if (node.matches('.msg-head')) info.textContent = [...node.children].map(child => child.textContent).join(' · ');
+      else for (const child of node.childNodes) info.append(child.cloneNode(true));
+      if (info.textContent) menu.append(info);
     }
-    const toggle = main.querySelector('.turn-summary:has(.look-files) .ts-toggle');
+    const toggle = main.querySelector('.turn-summary-body > :not([hidden])') && main.querySelector('.ts-toggle');
     for (const source of [...bar.querySelectorAll('button'), toggle]) {
       if (!source || source === more || source === copy || source.hidden) continue;
-      const item = el('button', 'look-word', source === toggle ? source.title : source.textContent);
+      const item = el('button', 'look-word', source === toggle ? t('changes.title') + ' · ' + source.title : source.textContent);
+      if (source === toggle) for (const attr of ['aria-controls', 'aria-expanded']) item.setAttribute(attr, source.getAttribute(attr));
       item.type = 'button';
       item.title = source.title;
       item.disabled = source.disabled;
       item.onclick = () => { close(); source.click(); };
       menu.append(item);
     }
+    menu.onkeydown = event => {
+      const items = [...menu.querySelectorAll('summary, button:not(:disabled)')];
+      const at = items.indexOf(document.activeElement);
+      const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+      if (next === undefined || !items.length) return;
+      event.preventDefault(); items[(next + items.length) % items.length].focus();
+    };
     return menu;
   }, {
-    onOpen: node => { more.setAttribute('aria-expanded', 'true'); node.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); },
+    onOpen: node => {
+      more.setAttribute('aria-expanded', 'true');
+      node.querySelector('summary, button:not(:disabled)')?.focus({ preventScroll: true });
+    },
     onClose: () => more.setAttribute('aria-expanded', 'false'),
   });
 }
@@ -133,12 +164,26 @@ function presentFiles(card, bar, moves, commands) {
   const made = [], changed = [];
   for (const row of rows) (['create', 'unknown'].includes(row.dataset.op) ? made : changed).push(row);
   const toggle = head.querySelector('.ts-toggle');
-  if (body.hidden) {
-    moves.set(body, 'hidden', null);
-    moves.set(toggle, 'aria-expanded', 'true');
-    moves.set(toggle, 'title', t('changes.collapse'));
+  if (body.hidden && rows.length) {
+    body.hidden = false;
+    card.classList.remove('is-collapsed');
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.title = t('changes.collapse');
+    // A deliberate click in More belongs to both looks.
+    let touched = false;
+    moves.listen(toggle, 'click', () => { touched = true; });
+    moves.later(() => {
+      if (touched) return;
+      body.hidden = true;
+      card.classList.add('is-collapsed');
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.title = t('changes.expand');
+    });
   }
-  if (bar) moves.move(bar, head, head.firstChild);
+  if (bar) {
+    moves.move(bar, head, head.firstChild);
+    moves.move(head, card); // Keep keyboard order in step with the files and their footer.
+  }
   const warning = body.querySelector('.turn-summary-warn');
   if (commands && warning?.textContent === '⚠ ' + t('changes.commandNotRevertible')) {
     const note = moves.add(el('span', 'look-command', tCount('look.answer.commands', commands)), head, toggle);
@@ -146,10 +191,18 @@ function presentFiles(card, bar, moves, commands) {
     moves.set(warning, 'hidden', '');
   } else if (commands) moves.add(el('span', 'look-command', tCount('changes.commandCount', commands)), head, toggle);
   const undo = head.querySelector('button.ts-undo-all');
-  if (undo && !undo.disabled) {
-    moves.set(undo, 'title', t('changes.revertTurn'));
-    undo.textContent = t('look.answer.undo');
-    moves.later(() => { if (undo.textContent === t('look.answer.undo')) undo.textContent = t('changes.revertTurn'); });
+  moves.listen(card, 'focusout', event => {
+    // The confirmation gives the keyboard back before rollback disables its button.
+    const from = event.target;
+    if (!from.disabled || !from.matches('.ts-undo, .ts-undo-all')) return;
+    const anchor = from.closest('.turn-summary-file')?.querySelector('.look-filename') || bar?.querySelector('.look-more');
+    anchor?.focus({ preventScroll: true });
+  });
+  if (undo && !undo.disabled && undo.textContent === t('changes.revertTurn')) {
+    const original = undo.textContent, shorter = t('look.answer.undo');
+    moves.set(undo, 'title', original);
+    undo.textContent = shorter;
+    moves.later(() => { if (undo.textContent === shorter) undo.textContent = original; });
   }
   if (!rows.length) return;
   const tray = moves.add(el('div', 'look-files'), body, body.firstChild);
@@ -185,7 +238,12 @@ function presentFiles(card, bar, moves, commands) {
       const was = op.textContent;
       if (was !== t('common.unknown')) { op.textContent = t('tool.artifacts'); moves.later(() => { op.textContent = was; }); }
     }
-    const title = moves.add(el('button', 'look-filename', counts.get(name.toLowerCase()) > 1 ? row.querySelector('.ts-path').textContent : name), row, op);
+    const display = counts.get(name.toLowerCase()) > 1 ? row.querySelector('.ts-path').textContent : name;
+    const title = moves.add(el('button', 'look-filename'), row, op);
+    const chars = Array.from(display), tail = Math.min(12, Math.max(ext ? ext.length + 1 : 0, chars.length >> 1));
+    const end = el('span');
+    end.append(el('bdi', '', chars.slice(chars.length - tail).join('')));
+    title.append(el('span', '', chars.slice(0, chars.length - tail).join('')), end);
     title.type = 'button';
     title.title = path;
     title.setAttribute('aria-label', path);
@@ -204,6 +262,7 @@ function presentFiles(card, bar, moves, commands) {
     }
     // Rollback removes some commands. Never bring one back when switching looks.
     for (const button of buttons.querySelectorAll('.ts-diff, [data-mode="select"]')) {
+      if (row.closest('.look-changes') && button.matches('.ts-diff')) continue;
       const slot = document.createComment('look');
       button.before(slot);
       details.append(button);
@@ -221,15 +280,24 @@ export function presentMessage(row, interrupted = false) {
   if (!box || !row?.matches('.message')) return;
   const main = row.querySelector(':scope > .msg-main');
   if (!main) return;
-  const bar = main.querySelector('.msg-actions');
+  const bar = main.querySelector(':scope > .msg-actions, :scope > .turn-summary > .turn-summary-head > .msg-actions');
   if (dressed.get(main)?.bar === bar) return;
   dressed.get(main)?.back();
   const moves = createMoves();
   dressed.set(main, { bar, back: moves.back });
+  // The provisional question gets its final commands once the message has been saved.
+  // A late response after an interruption can also supply a previously missing bar.
+  if (!row.dataset.messageKey && (row.matches('.user') || !bar && !row.dataset.live)) {
+    const watcher = new MutationObserver(changes => {
+      if (main.isConnected && changes.some(change => [...change.addedNodes].some(node => node.matches?.('.msg-actions')))) presentMessage(row, interrupted);
+    });
+    watcher.observe(main, { childList: true });
+    moves.later(() => watcher.disconnect());
+  }
   if (bar) actions(main, bar, moves);
   if (row.matches('.assistant')) {
     processLine(main, moves, interrupted);
-    leadSentence(main, moves);
+    if (!main.querySelector('.state-pending, .state-paused, .msg-error, .error-card')) leadSentence(main, moves);
     const card = main.querySelector(':scope > .turn-summary');
     if (card) presentFiles(card, bar, moves, operations.get(card));
   }
@@ -258,24 +326,37 @@ export function placeActivity(bar, main, snapshot, view) {
 
 export function openAnswer(messages, release) {
   if (!box || box !== messages) return false;
+  if (box.classList.contains('has-ask')) return false;
   const row = [...box.children].findLast(node => node.matches('.message.user, .message.assistant'));
   if (!row?.matches('.assistant:not(.live-turn):not([data-turn-of])')) return false;
-  // Measure the row itself. Its sticky button can already be at the top after restoring the scroll anchor.
-  const top = box.scrollTop + row.getBoundingClientRect().top - box.getBoundingClientRect().top - 4;
+  // Earlier prose and steers can precede the final answer. Leave space for the sticky line.
+  const main = row.querySelector(':scope > .msg-main');
+  const words = main && !main.querySelector('.state-pending, .state-paused, .msg-error, .error-card') && lastWords(main);
+  const line = main?.querySelector('.look-progress');
+  const top = box.scrollTop + (words || row).getBoundingClientRect().top - box.getBoundingClientRect().top
+    - (words && line ? line.offsetHeight + 2 : 0) - 4;
   const end = box.scrollHeight - box.clientHeight;
-  if (top >= end && end >= 72) return false;
+  if (end <= 0 || top >= end && end >= 72) return false;
   release();
   box.scrollTop = top >= end ? 0 : Math.max(0, top);
   return true;
 }
 
+// Wait for the transcript to restore open steps and focus, but finish before it restores scroll.
+export function presentTranscript(messages) {
+  if (!box || box !== messages) return;
+  for (const row of box.children) {
+    if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
+  }
+}
+
 export function furnishAnswers(moves) {
   box = document.getElementById('messages');
-  const visit = row => { if (!row.matches('[data-turn-of]') || row.querySelector('.msg-actions')) presentMessage(row); };
-  for (const row of box.children) visit(row);
+  if (!box) return;
+  presentTranscript(box);
   // Optimistic questions and steers are appended without going through the history window.
   const observer = new MutationObserver(records => {
-    for (const change of records) for (const row of change.addedNodes) if (row.nodeType === 1 && row.matches('.user')) visit(row);
+    for (const change of records) for (const row of change.addedNodes) if (row.nodeType === 1 && row.matches('.user')) presentMessage(row);
     if (popoverAnchor()?.matches('.look-more') && !popoverAnchor().isConnected) closePopover();
   });
   observer.observe(box, { childList: true });

@@ -42,7 +42,7 @@ import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
-import { openAnswer, presentMessage, rememberSummary } from './look-answers.js';
+import { openAnswer, presentTranscript, rememberSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -175,6 +175,12 @@ function grantTierOf(tool) {
   if (tool === 'powershell_run' || tool === 'script_run' || tool === 'Bash') return 'exec';
   if (tool === 'file_read' || tool === 'file_list') return 'read';
   return 'edit';
+}
+function fmtRemain(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  return m >= 60
+    ? t('permission.duration.hours', { hours: Math.floor(m / 60), minutes: m % 60 })
+    : t('permission.duration.minutes', { minutes: m });
 }
 
 // Nobody works on by himself any more. Why, as far as the ledger says it: the turns or the tokens for it are used up, or nothing had moved
@@ -567,12 +573,6 @@ async function stopMission() {
 // 档位色(复用权限徽章语义):read=安全 / edit=可撤 / exec=高危。exec 视觉上必须更重。
 function grantTierLabel(tier) {
   return { read: t('permission.read'), edit: t('permission.edit'), exec: t('permission.execute') }[tier] || tier;
-}
-function fmtRemain(ms) {
-  const m = Math.max(0, Math.round(ms / 60000));
-  return m >= 60
-    ? t('permission.duration.hours', { hours: Math.floor(m / 60), minutes: m % 60 })
-    : t('permission.duration.minutes', { minutes: m });
 }
 // 渲染活动授权列表(read-only 展示 + 撤销)。grants 为 listGrantsView 形状。
 function renderAutonomyBar(grants) {
@@ -1704,6 +1704,7 @@ function renderCurrentSession() {
   box.setAttribute('aria-live', 'off'); // static reconciliation must not make a screen reader replay history
   box.setAttribute('aria-busy', 'true');
   const settleLog = () => {
+    presentTranscript(box);
     box.setAttribute('aria-busy', 'false');
     queueMicrotask(() => box.setAttribute('aria-live', previousLive === 'off' ? 'polite' : previousLive));
   };
@@ -1752,7 +1753,6 @@ function renderCurrentSession() {
     // 132a（53 号文 §1.2）：委托书线程的【第一条】消息 —— 气泡正文只印用户原话，管家补充收进一个折叠块（见 decorateCommissionedFirstMessage）。
     // 行是按 renderSignature 复用的，所以这一步必须幂等；改的是显示层，消息本身一个字没动。
     decorateCommissionedFirstMessage(row, m, i, session);
-    presentMessage(row);
     nodes.push(row);
   }
   if (gapButton) nodes.push(gapButton);

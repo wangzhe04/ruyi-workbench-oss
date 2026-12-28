@@ -1,12 +1,12 @@
 'use strict';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
+import { placeActivity, presentMessage } from './look-answers.js';
 import { createFailureCard } from './turn-error.js';
 import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps, quiet } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
-import { placeActivity, presentMessage } from './look-answers.js';
 
 // 插话怎么递（排队 / 打断）的那枚下拉：只建一次，摆在发送键前面。
 function steerDeliverySelect(delivery, btn) {
@@ -107,6 +107,22 @@ function foldEvent(live, evt, at) {
   const fold = live.folds.get(evt.traceId);
   fold.consume(evt, at);
   if (evt.type === 'result') fold.finalizeAll('', at);
+}
+
+function activityDetails(bar, view, el) {
+  const partsEl = bar.querySelector('.ta-parts');
+  if (partsEl && partsEl.dataset.signature !== view.parts.join('|')) {
+    partsEl.dataset.signature = view.parts.join('|');
+    partsEl.replaceChildren(...view.parts.map(part => el('span', 'ta-part', part)));
+  }
+  const noticeEl = bar.querySelector('.ta-notices');
+  if (!noticeEl) return;
+  const notices = view.notices.slice(-2);
+  const signature = notices.map(n => `${n.severity}:${n.text}`).join('|');
+  if (noticeEl.dataset.signature !== signature) {
+    noticeEl.dataset.signature = signature;
+    noticeEl.replaceChildren(...notices.map(n => el('span', `ta-notice ${n.severity}`, n.text)));
+  }
 }
 
 // The running turn does not go by the thread's level yet (05 followClaudeTurn): the sentence below the box says from when on it holds (thread-head.js). snapshot null: no turn, nothing to add.
@@ -596,20 +612,7 @@ export function createChatStreamRuntime(deps = {}) {
     bar.dataset.severity = view.severity; sayRights(bar, snapshot);
     const textEl = bar.querySelector('.ta-text');
     if (textEl && textEl.textContent !== view.head) textEl.textContent = view.head; folderWait(bar, view.folder);
-    const partsEl = bar.querySelector('.ta-parts');
-    if (partsEl && partsEl.dataset.signature !== view.parts.join('|')) {
-      partsEl.dataset.signature = view.parts.join('|');
-      partsEl.replaceChildren(...view.parts.map(part => el('span', 'ta-part', part)));
-    }
-    const noticeEl = bar.querySelector('.ta-notices');
-    if (noticeEl) {
-      const notices = view.notices.slice(-2);
-      const signature = notices.map(n => `${n.severity}:${n.text}`).join('|');
-      if (noticeEl.dataset.signature !== signature) {
-        noticeEl.dataset.signature = signature;
-        noticeEl.replaceChildren(...notices.map(n => el('span', `ta-notice ${n.severity}`, n.text)));
-      }
-    }
+    activityDetails(bar, view, el);
     // 只在真的有活动回合时开秒表(每秒重画一行文本,零请求);等你拍板/空闲态不空转。
     activityClock(snapshot.turnActive);
   }
@@ -774,7 +777,7 @@ export function createChatStreamRuntime(deps = {}) {
         }
         if (!real) return;
         const bar = optimisticUserRow.isConnected && optimisticUserRow.querySelector('.msg-actions');
-        if (bar) { bar.replaceWith(actions(real)); presentMessage(optimisticUserRow); }
+        if (bar) bar.replaceWith(actions(real));
         if (answer && Number(real.turnSeq) > turnState.initialTurnSeq && !turnState.main.querySelector(':scope > .msg-actions')) { turnState.main.appendChild(actions(answer)); sourcedSegments(turnState.live, bindDisclosureSource, turnSessionId, msgs.indexOf(answer), answer); }
       } catch { /* best-effort */ }
     };
