@@ -50,8 +50,10 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 6`), 'Six names before expanding the list');
     await press(line(SCAN) + ' [data-focus="all"]');
     ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 23`), 'The shared permission card shows all 23 files');
+    await fx.escape();   // one layer at a time: the long list first, then the request
+    ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 6 && document.activeElement.matches('${line(SCAN)} [data-focus="all"]')`), 'Escape folds the long list and stays on its button');
     await fx.escape();
-    ok(await until(`document.activeElement.matches('${files}') && !document.querySelector('${line(SCAN)} .look-asked')`), 'Escape collapses the file list and returns to its button');
+    ok(await until(`document.activeElement.matches('${files}') && !document.querySelector('${line(SCAN)} .look-asked')`), 'Escape again shuts the request and returns to the button of the row');
 
     for (const [locale, words] of [['zh-CN', zh], ['en-US', en]]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => true)`);
