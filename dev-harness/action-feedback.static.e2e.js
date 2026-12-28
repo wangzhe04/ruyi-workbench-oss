@@ -52,7 +52,9 @@ const app = read('app.js');
 // D1 中栏「本轮变更」卡上的撤销 → 右栏页签重读(变更那一页开着的话,刚撤掉的那几处当场消失)
 {
   const body = enclosingBody(experience, "'/api/checkpoints/rollback'", FN);
-  ok(after(body, "'/api/checkpoints/rollback'", 'refreshToolPane()') && after(body, "classList.add('done')", 'refreshToolPane()'),
+  const sync = functionBlock(experience, 'onRollback');
+  ok(after(body, "'/api/checkpoints/rollback'", 'onRollback(sid,') && after(body, "classList.add('done')", 'onRollback(sid,')
+    && after(sync, 'sessionAfterRollback(', 'refreshToolPane()') && after(sync, 'markSummaryRowsReverted(', 'refreshToolPane()'),
     'D1 撤销成功之后(按钮已经标成「已撤销」)右栏页签重读');
 }
 // D2 回溯 → 右栏页签重读(回溯连文件一起退的话「变更」页签要跟上)。2026-10:回读/刷新搬进独立的

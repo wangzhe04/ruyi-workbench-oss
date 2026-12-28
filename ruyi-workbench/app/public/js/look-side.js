@@ -134,18 +134,14 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     pane.scrollTop = 0;
     paint();
   });
+  let pendingRefresh;
   function refresh(event) {
     number = undefined;
     book.invalidate();
-    if (shown === 'result') book.load(true, event?.detail?.quiet);
-    if (shown === 'process') steps(true);
+    pendingRefresh = event;
     paint();
   }
   listen(doc, 'ruyi:side-refresh', refresh);
-  listen(doc, 'ruyi:side-restored', event => {
-    if (event.detail !== session()?.id) return;
-    refresh();
-  });
   listen(globalThis, 'focus', () => {
     book.invalidate();
     if (shown === 'result' && session() && !doc.hidden && pane.getClientRects().length) book.load(true, true);
@@ -162,6 +158,8 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   }
   function draw(on, which) {
     const talk = session(), page = on && acts() ? mode || which : '';
+    const requested = pendingRefresh;
+    pendingRefresh = null;
     const changed = owner !== talk?.id || language !== getLocale();
     const last = talk?.messages?.at(-1), updated = latest !== last || cwd !== talk?.cwd;
     latest = last; cwd = talk?.cwd;
@@ -182,8 +180,10 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
         }, 1000);
       }
       if (page === 'tool') back.textContent = t('look.side.back');
-    } else if (updated && page === 'result') book.load(false, true);
-    else if (updated && page === 'process') steps(true);
+    } else if (requested || updated) {
+      if (page === 'result') book.load(Boolean(requested), !requested || requested.detail?.quiet);
+      if (page === 'process') steps(true);
+    }
     return number ??= tally(talk);
   }
   return { show, paint: draw, returnFocus, running: book.running };

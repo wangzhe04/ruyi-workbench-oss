@@ -125,6 +125,7 @@ const {
   renderFilePreviewInto: (...args) => renderFilePreviewInto(...args), renewFilePreview: box => renewFilePreview(box),
   runTool: (name, body) => runTool(name, body),
   rollbackTurn: (...args) => rollbackTurn(...args),
+  onRollback: (...args) => onRollback(...args),
   buildModal: (title, body, foot, onCancel) => buildModal(title, body, foot, onCancel),
 });
 
@@ -833,7 +834,7 @@ const {
   setRailRenderer, // 121-K4：左栏由管家域那一份 renderRail 画（迟绑定）
   renderStepBar,
   revokeAllAutonomyGrants,
-  rollbackTurn,
+  rollbackTurn, onRollback,
   stopMission,
   submitGrant,
   toggleStepBar,

@@ -190,7 +190,7 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
     if (!full || !listings.get(pathKey(dirOf(full)))?.has(pathKey(full))) continue;
     const key = pathKey(full);
     const prior = byPath.get(key);
-    if (prior && (prior.turnSeq >= turnSeq || undone?.has(key))) continue;   // what that turn did to it was taken back: it is the earlier result again
+    if (undone?.has(key) || prior?.turnSeq >= turnSeq) continue;
     byPath.set(key, { path: full, kind: artifactKindOf(full), turnSeq });
   }
   const byTurn = new Map();
@@ -554,19 +554,36 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
-export function refreshPartialUndo(sessionId, reverted) {
-  if (sessionId !== state.currentSession?.id) return;
-  for (const row of reverted || []) if (row.partial && Number.isSafeInteger(row.remainingEntrySeq)) {
-    for (const message of state.currentSession.messages || []) {
-      const turnSummary = message?.turnSummary;
-      if (Number(turnSummary?.turnSeq) !== row.turnSeq) continue;
-      for (const file of turnSummary.filesChanged || []) if (file?.path === row.path) file.entrySeq = row.remainingEntrySeq;
-    }
-  }
+// Match the saved summary and retire the old message prefix stamp.
+export function sessionAfterRollback(session, turnSeq, { reverted = [], failed = [] }) {
+  const rows = [...reverted, ...failed.filter(row => row.partial)];
+  const byPath = new Map(rows.map(row => [summaryPathKey(row.path), row]));
+  const removed = new Set(reverted.filter(row => !row.partial && row.op === 'create').map(row => summaryPathKey(row.path)));
+  const messages = (session.messages || []).map(message => {
+    const summary = message?.turnSummary;
+    if (!summary || Number(summary.turnSeq) !== Number(turnSeq)) return message;
+    const { sourcePath } = summarySources(summary, message.toolCalls);
+    const key = file => summaryPathKey(sourcePath(file?.path));
+    const next = { ...summary };
+    if (Array.isArray(summary.filesChanged)) next.filesChanged = summary.filesChanged.map(file => {
+      const row = file?.path && !file.reverted && byPath.get(key(file));
+      if (!row) return file;
+      if (!row.partial) return { ...file, reverted: true };
+      if (Number.isSafeInteger(row.remainingEntrySeq)) return { ...file, entrySeq: row.remainingEntrySeq };
+      if (!file.editOnly) return file;
+      const partial = { ...file, partlyReverted: true };
+      delete partial.entrySeq;
+      return partial;
+    });
+    if (Array.isArray(summary.artifacts)) next.artifacts = summary.artifacts.map(file =>
+      file?.path && removed.has(key(file)) ? { ...file, reverted: true } : file);
+    return { ...message, turnSummary: next };
+  });
+  return { ...session, messages };
 }
 
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
-  const { apiErrText, rollbackTurn, buildModal, runTool, diffs } = services;
+  const { apiErrText, rollbackTurn, onRollback, buildModal, runTool, diffs } = services;
   let seq = 0, painted = { id: '', content: '' }, compared = null;   // compared：就地画着的那一处对比
   // 这一屏还是不是这条线程的：按下撤销、恢复的那一刻都要再问一次。确认框里那一下除外：框上写着是哪个文件，它归打开它的那条线程。
   const still = sessionId => thread.id() === sessionId;
@@ -740,12 +757,11 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         toast(t('toast.rollbackFail', { p1: reason }), 'err');
         return;
       }
-      refreshPartialUndo(sessionId, result.reverted);
+      onRollback(sessionId, turnSeq, result);
       if (result.failed?.length) toast(undoRecoveryMessage(result.failed), 'err');
       else toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
-      document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
     } catch (error) {
       if (button) {
         button.disabled = false;
@@ -826,7 +842,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     }
   }
 
-  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, embedded = false, updateSummary) {
+  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, embedded = false) {
     if (!sessionId) return;
     const standalone = embedded ? null : diffWindow(entry);
     const box = standalone?.host || inlinePreview;
@@ -849,11 +865,11 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       return false;
     }
     pending.remove();
-    paintInto(box, diff, entry, standalone, sessionId, still, updateSummary);
+    paintInto(box, diff, entry, standalone, sessionId, still);
     return true;
   }
 
-  function paintInto(box, diffData, entry, standalone, sessionId, still, updateSummary) {
+  function paintInto(box, diffData, entry, standalone, sessionId, still) {
     const head = el('div', 'cdiff-head');
     head.append(el('span', 'cdiff-name', fileBasename(entry.path)));
     if (entry.op !== 'delete') {
@@ -934,13 +950,10 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
             throw Error();
           }
           toastKeptCopies(result.reverted);
-          refreshPartialUndo(sessionId, result.reverted);
-          updateSummary?.(result.reverted, result.failed);
+          onRestored(sessionId, entry.turnSeq, result);
           const message = recovery || t('toast.rollbackDone', { p1: fileBasename(entry.path) });
           if (review.isConnected) review.replaceChildren(el('p', '', message));
           else toast(message, recovery ? 'err' : 'ok');
-          onRestored(sessionId);
-          document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));
         }
@@ -958,12 +971,16 @@ export function createArtifactChangesDomain({
   renewFilePreview = async () => {},
   runTool = async () => {},
   rollbackTurn = async () => {},
+  onRollback = () => {},
   buildModal = () => ({ close() {} }),
 } = {}) {
   const changeViews = new Set();
   // 恢复过一处之后，凡是摆着这条线程的「改动」都重取。
-  const diffs = createDiffs({ apiErrText, runTool, onRestored: sessionId => { for (const view of changeViews) if (view.shows(sessionId)) view.load(); } });
-  const services = { apiErrText, renderFilePreviewInto, renewFilePreview, runTool, rollbackTurn, buildModal, diffs };
+  const diffs = createDiffs({ apiErrText, runTool, onRestored(sessionId, turnSeq, result) {
+    onRollback(sessionId, turnSeq, result);
+    for (const view of changeViews) if (view.shows(sessionId)) view.load();
+  } });
+  const services = { apiErrText, renderFilePreviewInto, renewFilePreview, runTool, rollbackTurn, onRollback, buildModal, diffs };
   const artifactsView = place => createArtifactsView(services, place);
   const changesView = place => { const view = createChangesView(services, place); changeViews.add(view); return view; };
 
@@ -972,9 +989,9 @@ export function createArtifactChangesDomain({
     id: () => state.currentSession?.id || '',
     session: () => state.currentSession,
     async reload() {
-      const sessionId = state.currentSession?.id;
+      const held = state.currentSession, sessionId = held?.id;
       const result = await api(`/api/sessions/${sessionId}?view=transcript`);
-      if (result && result.session && state.currentSession?.id === sessionId) state.currentSession = result.session;
+      if (result?.session?.id === sessionId && state.currentSession === held) state.currentSession = result.session;
     },
   };
   const gallery = artifactsView({ list: () => $('artifactsList'), preview: () => $('artifactPreview'), thread: workbench });

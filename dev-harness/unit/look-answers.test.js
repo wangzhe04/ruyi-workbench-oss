@@ -432,9 +432,11 @@ test('Reviewed restore follows partial checkpoints, then advances to the next ch
   const previous = state.currentSession;
   context.after(() => { state.currentSession = previous; });
   state.currentSession = { id: 'review', messages: [{ turnSummary }] };
-  const { openChangeDiff } = (await load('artifact-changes.js')).createArtifactChangesDomain();
+  const { openChangeDiff } = (await load('artifact-changes.js')).createArtifactChangesDomain({
+    onRollback: (...args) => onRollback(...args),
+  });
   let pending;
-  const { turnSummaryCard } = (await load('session-experience.js')).createSessionExperienceDomain({
+  const { turnSummaryCard, onRollback } = (await load('session-experience.js')).createSessionExperienceDomain({
     openChangeDiff: (...args) => { pending = openChangeDiff(...args); },
   });
   const card = turnSummaryCard(turnSummary, 'review');

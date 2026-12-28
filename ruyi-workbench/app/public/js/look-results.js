@@ -128,9 +128,9 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       onClose: () => more.setAttribute('aria-expanded', 'false') });
   }
   async function load(again = false, quiet = false) {
+    if (enlarged) { deferred = true; return; }
     checking = true;
     updateRestore();
-    if (enlarged) { deferred = true; return; }
     const mine = ++seq, id = session()?.id, own = acts();
     more.textContent = t('common.more');
     if (!id || owner !== id) {
@@ -157,8 +157,8 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
       own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null)]) : [[], null];
     if (!still()) return;
-    if (enlarged) { deferred = true; return; }
     checking = false;
+    if (enlarged) { deferred = true; updateRestore(); return; }
     if (id && !Array.isArray(journal?.entries)) failed = true;
     const rows = sideFiles(talk, groups, failed ? [] : journal?.entries || []);
     count(rows.length);

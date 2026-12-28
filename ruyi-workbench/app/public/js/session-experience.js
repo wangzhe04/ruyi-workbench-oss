@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON, isTextishPath, absolute, summaryPath, summaryPathKey, summarySources, refreshPartialUndo } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath, absolute, summaryPath, summaryPathKey, summarySources, sessionAfterRollback } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -843,7 +843,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
           let preview = body.querySelector('.ts-diff-preview');
           if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
           preview.dataset.path = f.path;
-          openChangeDiff({ ...f, turnSeq, entrySeq: currentEntry() }, sessionId, preview, undefined, false, markSummaryRowsReverted.bind(null, card));
+          openChangeDiff({ ...f, turnSeq, entrySeq: currentEntry() }, sessionId, preview);
         };
         actions.append(diff);
       }
@@ -1040,6 +1040,19 @@ function markSummaryRowsReverted(card, reverted = [], failed = []) {
   if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t(partial.size ? 'changes.revert.partialDone' : 'changes.revert.summaryDone')));
   refreshSummary(card);
 }
+
+// The comparison or confirmation can outlive its original card.
+function onRollback(sessionId, turnSeq, result) {
+  const current = state.currentSession?.id === sessionId;
+  if (current) state.currentSession = sessionAfterRollback(state.currentSession, turnSeq, result);
+  for (const card of document.querySelectorAll('#messages .turn-summary')) {
+    if (card.dataset.sessionId === sessionId && card.dataset.turnSeq === String(turnSeq))
+      markSummaryRowsReverted(card, result.reverted, result.failed);
+  }
+  if (current) {
+    try { refreshToolPane(); } catch { /* The rollback has already succeeded. */ }
+  }
+}
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
 // becomes 「已撤销」+ disabled; on failure a toast surfaces the error. Uses api() (carries the UI token).
 async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
@@ -1064,13 +1077,9 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // A successful request can include failed entries. Only mark the paths actually reverted.
     const failed = Array.isArray(r.failed) ? r.failed : [], reverted = r.reverted || [];
     const n = restoredFileCount(reverted, failed); toastKeptCopies(reverted);
-    refreshPartialUndo(sid, reverted);
-    const card = btn?.closest?.('.turn-summary') || [...document.querySelectorAll('#messages .turn-summary')].find(node =>
-      node.dataset.sessionId === sid && node.dataset.turnSeq === String(turnSeq));
-    markSummaryRowsReverted(card, reverted, failed);
     if (reverted.some(row => row.partial && Number.isSafeInteger(row.remainingEntrySeq))) reset();
     else if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
-    try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
+    onRollback(sid, turnSeq, { reverted, failed });
     if (failed.length) {
       if (!n && failed.every(row => row.partial)) { toast(undoRecoveryMessage(failed), 'err'); return; }
       toast(tCount('changes.revert.partial', n, { reverted: n, failed: restoredFileCount(failed), reason: undoRecoveryMessage(failed) || revertFailureReason(failed[0].reason) }), 'err');
@@ -2157,7 +2166,7 @@ function buildEmptyCTA() {
     sessionSearchSnapshot, // 121-K4：左栏搜索读它（113b 的结果快照）
     scheduleSessionSearch, // 113b
     revokeAllAutonomyGrants,
-    rollbackTurn,
+    rollbackTurn, onRollback,
     stopMission,
     submitGrant,
     syncLivePolling, // 117m-A5: 在途回合气泡的唯一开关表入口
