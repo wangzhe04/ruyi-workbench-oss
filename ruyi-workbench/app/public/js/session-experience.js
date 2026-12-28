@@ -1265,7 +1265,7 @@ async function openThreadBatchModal(proposalId = '', gone = () => {}) {   // gon
       dismiss.onclick=async()=>{try{await call({operation:'dismiss',id:plan.id});line.remove();}catch(error){showError(error);}};
       line.append(review,dismiss);body.append(line);
     }
-    const source=state.currentSession;
+    if(state.openingThread)await threadOpening.waiting(); const source=state.currentSession;   // 刚点开、还没载入完的那条也算数
     const targets=source?.cwd&&source.kind!=='steward'?state.sessions.filter(row=>row.id!==source.id&&row.kind!=='steward'&&workspaceKey(row.cwd)===workspaceKey(source.cwd)):[];
     if(!targets.length){if(!pending.plans.length)body.append(el('p','muted',t('session.threadBatch.empty')));go.hidden=true;return;}
     const fields=[];

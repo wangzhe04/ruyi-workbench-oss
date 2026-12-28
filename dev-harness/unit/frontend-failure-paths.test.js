@@ -1548,6 +1548,28 @@ test('⑮乙 停止键停下的那一轮：app.js 把是哪一种停止也递给
   assert.equal(stoppedNote('key'), 'by key');
 });
 
+test('⑯乙 刚点开、还没载入完的线程：批量弹窗等它打开，列出同一文件夹里别的线程，不说没有', async ctx => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { state } = await load('state.js');
+  const modal = await load('modal.js');
+  const had = { currentSession: state.currentSession, sessions: state.sessions, openingThread: state.openingThread };
+  ctx.after(() => Object.assign(state, had));
+  const row = id => ({ id, title: id, cwd: 'C:\\work' });
+  Object.assign(state, { currentSession: null, openingThread: null, sessions: [row('SLOW'), row('OTHER')] });
+  let arrive; const loaded = new Promise(done => { arrive = done; });
+  apiHandler = async url => {
+    if (url.endsWith('/api/session/thread-batch')) return { ok: true, plans: [] };
+    if (url.includes('/api/sessions/SLOW')) { await loaded; return { ok: true, session: { ...row('SLOW'), messages: [] } }; }
+    return { ok: true, sessions: state.sessions, missions: [] };
+  };
+  const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }) });
+  const opening = domain.openSession('SLOW').catch(() => {});
+  const shown = domain.openThreadBatchModal(); await flush(5);
+  const names = () => document.body.querySelectorAll('.modal-backdrop').pop().querySelectorAll('.thread-batch-row select').length;
+  assert.equal(names(), 0); arrive(); await Promise.all([opening, shown]);
+  assert.equal(names(), 1, '那条打开以后，同文件夹里另一条列出来了');
+});
+
 test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之后打的字跟着进下一条；改名的、没删成的不算', async ctx => {
   const { createSessionExperienceDomain } = await load('session-experience.js');
   const { createComposerDrafts } = await load('composer-drafts.js');

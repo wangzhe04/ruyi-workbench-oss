@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-28T11:45:00.849Z",
+  "generatedAt": "2026-12-28T12:28:24.416Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -5112,6 +5112,7 @@
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\encrypted-data-stop.test.js",
         "dev-harness\\unit\\first-sight.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
@@ -5526,6 +5527,7 @@
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\encrypted-data-stop.test.js",
         "dev-harness\\unit\\first-sight.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
@@ -5894,6 +5896,7 @@
         "dev-harness\\unit\\accepted-words.test.js",
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\first-sight.test.js",
+        "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
