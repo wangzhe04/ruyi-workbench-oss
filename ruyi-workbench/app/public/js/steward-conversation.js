@@ -2649,7 +2649,7 @@ export function createStewardConversation({
   // 那一件；unit 真值表 ＋ focus-rail B1 两道锁）。服务端 13q 修前自己也挑一条回在 `visit.focus` 里，
   // 且第三档与这边不一样（它的行序把 dispatching 顶在「其余」之前），现在它只投影 `visit.threads`。
   // 本文件恰有【一处】调用它：下面 renderDigest 与 enterVisit 的「什么都没有」判据都读这个出口。
-  const visitFocusOf = visit => focusThreadFor(visit?.threads);
+  function visitFocusOf(visit) { return focusThreadFor(visit?.threads); }
 
   // 问候 ＋「你不在的时候」（170-9；事实由服务端从记录里拼，不调模型）＋ 一行按钮。等你回答的几件也在里面，不另外各画一行。
   function renderDigest(visit) {
