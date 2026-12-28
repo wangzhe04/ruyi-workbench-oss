@@ -97,9 +97,10 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     const checkEffort = async (locale, theme, width, running = false) => {
       const measure = await on(`const group = document.querySelector('.look-say .look-seg'), title = $(group.getAttribute('aria-labelledby'));
         const menu = group.closest('.steward-chip-menu'), box = menu.getBoundingClientRect(), chip = document.querySelector('.look-say [data-chip="model"]').getBoundingClientRect();
-        const choices = [...group.children], nodes = [...title.children, ...choices, $(group.getAttribute('aria-describedby'))];
+        const choices = [...group.children], modelScope = menu.querySelector('[data-scope="model"]');
+        const nodes = [...title.children, ...choices, $(group.getAttribute('aria-describedby')), modelScope];
         return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, scope: title.lastElementChild.innerText,
-          pressed: choices.filter(el => el.getAttribute('aria-pressed') === 'true').length,
+          modelScope: modelScope.innerText, pressed: choices.filter(el => el.getAttribute('aria-pressed') === 'true').length,
           sizes: choices.map(el => [el.offsetWidth, el.offsetHeight]), names: choices.map(el => el.innerText),
           clear: nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= box.bottom),
           ink: nodes.map(el => getComputedStyle(el).color), ground: getComputedStyle(menu).backgroundColor }`);
@@ -107,6 +108,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
       const ratio = Math.min(...measure.ink.map(ink => contrast(ink, measure.ground, {}, theme === 'light' ? '#fff' : '#000')));
       ok(measure.width === Math.min(368, width - 16) && measure.trigger === 32 && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
         measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 36) && measure.pressed === 1 && ratio >= 4.5 &&
+        measure.modelScope === words[running ? 'look.model.scopeNext' : 'look.model.scope'] &&
         measure.scope === words[running ? 'look.think.scopeNext' : 'look.think.scope'] && measure.names.join() === ['quick', 'usual', 'careful'].map(name => words['look.think.' + name]).join(),
       `D1a ${width} ${locale} ${theme} effort menu, contrast ${ratio.toFixed(2)} (${JSON.stringify(measure)})`);
     };
@@ -160,6 +162,27 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await on(`$('talkStopBtn').click(); return 1`); await fx.waitForEval(`!window.state.streaming || null`, 300); await fx.resize(375, 740);
     await on(`if ($('agentTeamBtn').getAttribute('aria-pressed') !== 'true') $('agentTeamBtn').click(); return 1`); await sleep(300); const asked = await crowded(); await on(`$('agentTeamBtn').click(); return 1`);
     ok(!asked.on.length && !asked.out.length && asked.reads && asked.third.includes('agentTeamBtn'), `D6 the same when helpers were asked for (${JSON.stringify(asked)})`);
+    // The long catalog is local to this paint. No service is changed or contacted.
+    const catalog = await on(`
+      const config = window.state.config, before = config.providers, name = 'VeryLongName'.repeat(12);
+      const trigger = document.querySelector('.look-say [data-chip="model"]'), menu = document.querySelector('.look-say [data-kind="model"]');
+      const fits = () => menu.scrollWidth <= menu.clientWidth + 1 && menu.getBoundingClientRect().right <= innerWidth;
+      try {
+        config.providers = [{ id: 'many', label: name, baseUrl: 'https://many.example', model: 'entry-0',
+          models: Array.from({ length: 100 }, (_, i) => ({ id: 'entry-' + i, label: name + i })) },
+          { id: 'second', label: name + '-second', baseUrl: 'https://second.example', model: 'entry-0', models: [{ id: 'entry-0', label: name + '0' }] }];
+        trigger.click();
+        const rows = [...menu.querySelectorAll('[data-model-id]')], short = fits() && rows.length === 5 &&
+          rows.every(row => row.title.includes(name) && row.querySelector('.look-option-name').clientWidth > 40);
+        menu.querySelector('[data-chip-action="all"]').click();
+        const input = menu.querySelector('input'), wide = fits() && document.activeElement === input;
+        input.value = 'entry-99'; input.dispatchEvent(new Event('input'));
+        return { short, wide, found: fits() && Boolean(menu.querySelector('[data-model-id="entry-99"]')) && !menu.querySelector('[data-model-id="entry-98"]') };
+      } finally {
+        config.providers = before;
+        if (!menu.hidden) trigger.click();
+      }`);
+    ok(catalog.short && catalog.wide && catalog.found, `D7 English at 375 px, long names and a hundred models remain searchable (${JSON.stringify(catalog)})`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

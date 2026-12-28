@@ -219,6 +219,7 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   chips.closeMenu();
   // The same in the menu with all models: the small x that takes a model away, the group that is folded, the settings with their list.
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const field = menu('model').querySelector('input'), select = page.document.createElement('select'), away = page.document.createElement('button'); menu('model').append(select, away);
+  assert.equal(page.document.activeElement, field, 'the search field takes focus before the list of engines');
   for (const one of [select, away]) assert.equal(key('model', 'Enter', one), false); assert.equal(key('model', 'ArrowDown', select), false, 'a list keeps its arrows'); assert.deepEqual(sent, []);
   // From the field: the model that was found. Not the engines that stand above the field, not "follow the default" above the results; and nothing where nothing was looked for or found.
   const type = words => { field.value = words; field.oninput(); return key('model', 'Enter', field); }, stands = () => page.document.activeElement?.dataset?.modelId;
@@ -268,4 +269,51 @@ test('three words for eight settings; a setting that is none of the three is nam
   const own = await open({ providers: [{ id: 'p', label: 'DeepSeek', baseUrl: 'https://api.example.com', model: 'm1', reasoningEffort: 'max' }] }); assert.equal(own.say('model'), 'm1，仔细想');
   own.draw('model'); assert.ok(own.text().includes(t('look.think.exact', { value: zh['provider.reasoningEffort.max'] })));
   assert.equal(shortName('qwen3-235b-a22b-thinking-2507'), 'qwen3-235b-a22b…ing-2507'); assert.equal(shortName('DeepSeek V3'), 'DeepSeek V3');
+});
+
+test('a service default stays linked and names containing a comma keep their case', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const label = 'Model, XL ' + 'long'.repeat(24), provider = { id: 'p', label: 'P', model: 'm99', baseUrl: 'https://p.example', models: [] };
+  const state = { config: { activeProvider: 'p', providers: [provider] } }, sent = [], host = page.add('div', '', 'look-say');
+  const translate = (key, params = {}) => String(en[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]);
+  const said = createQuietChoices({ t: translate, state }), chips = createQuickSwitchChips({ state, t: translate, quiet: () => said,
+    api: async (url, options) => { if (options?.method) sent.push(url); return { ok: true }; } });
+  chips.mount(host);
+  const session = { id: 'thread', engineRoute: { engine: 'openai', providerId: 'p', model: '' } };
+  provider.models = Array.from({ length: 100 }, (_, i) => ({ id: 'm' + i, label: i === 99 || i === 0 ? label : 'Model ' + i }));
+  chips.setSession(session); chips.open('model');
+  const trigger = host.querySelector('[data-chip="model"]'), menu = host.querySelector('[data-kind="model"]');
+  assert.ok(trigger.title.includes(label + ', as usual'));
+  assert.ok(trigger.textContent.includes('Model, XL') && trigger.textContent.includes('as usual'));
+  assert.equal(menu.querySelectorAll('[data-model-id]').length, 5);
+  const picked = menu.querySelector('[aria-checked="true"]');
+  assert.equal(picked.dataset.modelId, 'm99');
+  assert.equal(picked.querySelector('.look-aside').textContent, 'm99');
+  assert.equal(menu.querySelector('[data-model-id="m0"] .look-aside').textContent, 'm0');
+  assert.ok(picked.getAttribute('aria-label').includes(label));
+  picked.click(); assert.deepEqual(sent, []); assert.ok(menu.hidden);
+  provider.model = 'm77'; chips.render(); chips.open('model');
+  assert.equal(menu.querySelector('[aria-checked="true"]').dataset.modelId, 'm77');
+  assert.equal(session.engineRoute.model, ''); chips.closeMenu();
+});
+
+test('an empty list retains exact effort and refresh can bring back a searchable list', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const state = { config: { activeProvider: 'p', providers: [{ id: 'p', label: 'P', baseUrl: 'https://p.example' }] } };
+  const said = createQuietChoices({ t, state }), host = page.add('div', '', 'look-say');
+  let tail;
+  const chips = createQuickSwitchChips({ state, t, quiet: () => said, modelMenuExtras: { appendTail: (_, ctx) => { tail = ctx; } } });
+  chips.mount(host); chips.setSession({ id: 'empty', threadEffort: 'minimal' }); chips.open('model');
+  const menu = host.querySelector('[data-kind="model"]');
+  assert.ok(menu.textContent.includes(zh['stewardShell.chips.noModels']));
+  menu.querySelector('[data-chip-action="all"]').click();
+  assert.equal(tail.effort.current, 'minimal');
+  assert.ok(menu.textContent.includes(zh['stewardShell.chips.noModels']));
+  state.config.providers[0].models = Array.from({ length: 100 }, (_, i) => 'entry-' + i);
+  tail.redraw(); tail.redraw();
+  assert.equal(menu.querySelectorAll('input').length, 1);
+  assert.ok(!menu.textContent.includes(zh['stewardShell.chips.noModels']));
+  const search = menu.querySelector('input'); search.value = 'entry-99'; search.oninput();
+  assert.ok(menu.querySelector('[data-model-id="entry-99"]') && !menu.querySelector('[data-model-id="entry-98"]'));
+  chips.closeMenu();
 });

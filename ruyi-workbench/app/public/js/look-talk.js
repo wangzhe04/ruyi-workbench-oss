@@ -72,7 +72,13 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
     if (place.firstChild.textContent !== says) place.firstChild.textContent = says; place.title = $('workspacePicker').title;
   }
   return { paint, run(on, end) {
-    order = end; if (running !== on) { running = on; stop.hidden = !on; }
+    order = end;
+    if (running !== on) {
+      running = on; stop.hidden = !on;
+      for (const aside of chips.querySelectorAll('[data-kind="model"] [data-scope]')) {
+        aside.textContent = t(`look.${aside.dataset.scope}.${on ? 'scopeNext' : 'scope'}`);
+      }
+    }
     const mode = $('steerDeliveryMode'); if (mode && mode.parentNode !== below) { move(mode, below); listen(mode, 'change', () => { mode.title = mode.selectedOptions[0].textContent; }); later(() => mode.removeAttribute('title')); }
     if (mode) mode.title = mode.selectedOptions[0].textContent;   // in a narrow window only its first word is in sight
     paint(acts?.state.currentSession); return true;

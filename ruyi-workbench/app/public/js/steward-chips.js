@@ -743,9 +743,12 @@ export function createQuickSwitchChips({
         return null;
       }
       const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute);
-      note(receipt || (patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed')));
       if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
       if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
+      // The head reconciles this answer with newer changes from other windows before we announce it.
+      if (id === sessionId && (!receipt || session?.threadEffort === patch.threadEffort)) {
+        note(receipt || (patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed')));
+      }
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
       return saved;
     } catch (error) {
@@ -990,7 +993,7 @@ export function createQuickSwitchChips({
       defaultModel = routeKey(globalRoute) === routeKey(route) ? String(globalRoute.model || '') : '';
     }
     syncCandidates();
-    if (!options.length) {
+    if (!options.length && !quiet()) {
       menu.appendChild(el('p', 'steward-chip-option-hint', t('stewardShell.chips.noModels')));
       return;
     }
@@ -1008,20 +1011,28 @@ export function createQuickSwitchChips({
       foldOpen,
     });
     // 搜索框只在候选 > 8 时出现；它活在重画之外（重画只换 list 的内容），所以打字时焦点与光标不丢。
-    if (view().search) {
-      const search = el('input', 'steward-chip-search');
+    let search;
+    function addSearch() {
+      if (search) return;
+      search = el('input', 'steward-chip-search');
       search.type = 'search';
       search.dataset.chipSearch = 'model';
       search.setAttribute('aria-label', t('stewardShell.chips.searchLabel'));
       search.placeholder = t('stewardShell.chips.searchLabel');
       search.oninput = () => { filter = String(search.value || ''); draw(); };
-      menu.appendChild(search);
-      pendingFocus = search;
+      if (list.parentNode) menu.insertBefore(search, list);
+      else { menu.appendChild(search); pendingFocus = search; }
     }
+    if (view().search) addSearch();
     menu.appendChild(list);
     function draw() {
       const model = view();
       clear(list);
+      if (model.search && quiet()) addSearch();
+      if (model.empty && !model.filtered && quiet()) {
+        list.appendChild(el('p', 'steward-chip-option-hint', t('stewardShell.chips.noModels')));
+        return;
+      }
       // ① 跟随全局永远第一项：语义与权限那一枚同一条 —— 这条线程不自己定，用全局那一份。
       //    形状上就是把会话级 engineRoute 的 model 清空（后端 configForSessionEngineRoute 对
       //    openai 端点会回落到 provider.model；agent 端点空模型即 CLI 自己的默认）。
@@ -1092,6 +1103,7 @@ export function createQuickSwitchChips({
       try { modelMenuExtras.appendTail(menu, { route, sessionId: session?.id, effort: quiet()?.effort?.(own), close: () => closeMenu(), redraw: () => { if (redrawModelMenu) redrawModelMenu(); } }); }
       catch { /* 尾巴画不出来不该把整张菜单拖垮 */ }
     }
+    if (route.none && quiet() && !pendingFocus) pendingFocus = menu.querySelector('.steward-chip-option');
     // 用量晚到【一律不重画】这张已经开着的菜单（128f-⑤，Brief §4.2 第 21 条）。「常用」那几行插在列表顶部，
     // 到货时重画就是整段下挪约 43 px。124 起曾经只在「指针悬停在菜单里／焦点落在某一行上」时不重画（修的是
     // 「高亮整体偏了一行」）—— 那条保护只挡得住鼠标，触屏／笔与键盘用户没有悬停，下挪就落在他们手指／光标底下。
@@ -1180,18 +1192,23 @@ export function createQuickSwitchChips({
 
   function render() {
     for (const [kind, chip] of chips) {
-      const value = quiet()?.value(kind, own, chip.button) ?? valueFor(kind); if (!quiet()) delete chip.button.dataset.level;
+      const sentence = quiet()?.value(kind, own, chip.button), value = sentence ?? valueFor(kind); if (!quiet()) delete chip.button.dataset.level;
+      const full = kind === 'model' && sentence && chip.button.dataset.modelTitle || value;
       // 值没变就不写：左栏复用行每拍都会 setSession 一次（steward-board.js 的 railRowChips），同值重写也是一次 DOM 变更。
-      if (chip.value.textContent !== value) chip.value.textContent = value;
+      if (chip.value.textContent !== value) {
+        const model = kind === 'model' && sentence && chip.button.dataset.modelName;
+        if (model && full !== value && value.startsWith(model)) chip.value.replaceChildren(el('span', 'look-model-name', model), value.slice(model.length));
+        else chip.value.textContent = value;
+      }
       // U15 走查：英文档位/模型名常比中文长（如 "Ask me every step" vs 「每步都问」），窄栏里
       // .steward-chip-value 的 ellipsis(css/views/steward-drawer.css)会把它截断成「…」——补一个
       // title 兜底,鼠标悬停能看到完整值,不必先展开菜单才知道选的是哪一个。
-      if (chip.value.title !== value) chip.value.title = value;
+      if (chip.value.title !== full) chip.value.title = full;
       // U14 走查：kind 标签跟着一起刷新（见 buildChip 头注）——render() 本来就在换会话／改档位／
       // rerenderAllQuickSwitchChips() 时被调用，不必为它另起一条监听。
       if (chip.keyLabel && chip.labelKey && chip.keyLabel.textContent !== t(chip.labelKey)) chip.keyLabel.textContent = t(chip.labelKey);
       // 整枚芯片(「权限 跟随全局默认」)在窄栏里会被截成「…」:title 放在按钮上,悬停在名称或值上都看得到全文。
-      const chipTitle = chip.keyLabel ? `${chip.keyLabel.textContent} ${value}` : value;
+      const chipTitle = chip.keyLabel ? `${chip.keyLabel.textContent} ${full}` : full;
       if (chip.button.title !== chipTitle) chip.button.title = chipTitle;
       chip.button.disabled = !sessionId;
       chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
@@ -1230,7 +1247,7 @@ export function createQuickSwitchChips({
       if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
       const on = doc()?.activeElement;
       if (across && (!on?.dataset?.think || event.altKey || event.metaKey || event.ctrlKey)) return;
-      if (kind === 'model' && key !== 'Enter' && menu.querySelector('.look-seg')) {
+      if (kind === 'model' && key !== 'Enter' && quiet() && menu.querySelector('.look-seg')) {
         const buttons = [...menu.querySelectorAll(across ? '.look-seg button' : 'button')].filter(one => !one.disabled && !one.hidden);
         const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
         event.preventDefault();

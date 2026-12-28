@@ -30,7 +30,13 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
   const config = () => state?.config || {}, rights = (session, what) => t(`look.rights.${itself(session, config()) && OWN[what] || what}`);
   // Who is at work now is not always who answers the next turn (cliRuns; null: nobody has said).
   const turnsTo = session => runs() && cliRuns() !== null && cliRuns() !== (resolveEngineRoute(session, config()).engine === 'agent');
-  const providerOf = route => (config().providers || []).find(one => one?.id === route.providerId) || null;
+  const providerOf = id => (config().providers || []).find(one => one?.id === id);
+  // An empty model on a service follows its current model. Keep the stored route empty.
+  function answering(session) {
+    const route = resolveEngineRoute(session, config());
+    if (route.engine === 'openai' && !route.model) route.model = providerOf(route.providerId)?.model || '';
+    return route;
+  }
   function effort(own) {
     const session = own.session(), route = resolveEngineRoute(session, config());
     if (modelStateOf(session, config()) !== 'ready') return null;
@@ -42,9 +48,13 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     };
     return { ...choice, save, scope: t(runs() ? 'look.think.scopeNext' : 'look.think.scope') };
   }
-  const engineName = route => (route.engine === 'openai' ? String(providerOf(route)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
+  const engineName = route => (route.engine === 'openai' ? String(providerOf(route.providerId)?.label || route.providerId) : agentCliMeta(route.agentCliType).label);
   const line = (...children) => { const node = el('div', 'look-line'); node.append(...children); return node; };
-  const heading = (words, aside) => { const node = el('h4', 'look-head'); node.append(el('span', '', words), el('span', 'look-aside', aside)); return node; };
+  const heading = kind => {
+    const node = el('h4', 'look-head'), aside = el('span', 'look-aside', t(`look.${kind}.${runs() ? 'scopeNext' : 'scope'}`));
+    aside.dataset.scope = kind;
+    node.append(el('span', '', t(`look.${kind}.title`)), aside); return node;
+  };
   const option = (words, { on = null, aside = '', run }) => {
     const node = button('steward-chip-option look-option', '', run); node.setAttribute('role', on === null ? 'menuitem' : 'menuitemradio');
     const tick = el('span', 'look-tick'); if (on !== null) { node.setAttribute('aria-checked', String(on)); if (on) { const glyph = icon('check', 14); if (glyph) tick.append(glyph); } }
@@ -61,14 +71,18 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
       return late() === 'asked' ? t('look.rights.telling', { level: says }) : late() || level === 'auto' && turnsTo(session) ? t('look.rights.next', { level: says }) : says;
     }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
-    const route = resolveEngineRoute(session, config()), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
-    return t('look.model.sentence', { model: shortName(name), think: t(`look.think.${thinkOf(effortForThread(session, route, config()).current)}`) }).replace(/, (\w)/, (all, first) => ', ' + first.toLowerCase());
+    const route = answering(session), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
+    const think = t(`look.think.${thinkOf(effortForThread(session, route, config()).current)}`).toLowerCase();
+    const full = t('look.model.sentence', { model: name, think }), model = shortName(name);
+    if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
+    if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
+    return t('look.model.sentence', { model, think });
   }
 
   /* how long it thinks, which model, how much room is left */
   function modelMenu(menu, own) {
-    const session = own.session(), route = resolveEngineRoute(session, config()), { current: now, save, scope } = effort(own), chosen = thinkOf(now);
-    const title = heading(t('look.think.title'), scope), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
+    const session = own.session(), route = answering(session), { current: now, save } = effort(own), chosen = thinkOf(now);
+    const title = heading('think'), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
     three.setAttribute('role', 'group'); three.setAttribute('aria-labelledby', title.id); three.title = t('modelMenu.effortRebillHint');
     for (const [name, effort] of Object.entries(THINK)) {
       const one = button('', t(`look.think.${name}`), async () => {
@@ -84,17 +98,40 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const exact = now !== THINK[chosen] ? ' ' + t('look.think.exact', { value: t(route.engine === 'openai' ? `provider.reasoningEffort.${now}` : `thinkingEffort.${now}`) }) : '';
     const note = el('p', 'look-note', t(`look.think.${chosen}.hint`) + exact); note.id = 'lookThinkNote';
     three.setAttribute('aria-describedby', note.id);
-    menu.append(title, three, note, heading(t('look.model.title'), t(runs() ? 'look.model.scopeNext' : 'look.model.scope')));
+    menu.append(title, three, note, heading('model'));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
-    const usual = resolveEngineRoute(null, config()), all = own.options(route).filter(one => one.id && (!looksNonTextModel(one.id) || one.id === route.model)), key = one => one.group + '\n' + one.id;
-    const last = stewardModelMenuView({ options: all, usage: own.usage() }).recent, seen = new Set([...all.filter(is(route)), ...all.filter(is(usual)), ...last, ...all].map(key).filter((name, i, list) => list.indexOf(name) === i).slice(0, ROWS));
-    for (const one of all.filter(row => seen.has(key(row)))) {
-      const provider = route.engine === 'openai' ? (config().providers || []).find(item => item.id === one.group) : null, twice = all.some(other => other !== one && other.label === one.label);
-      const row = option(shortName(one.label, 30), { on: is(route)(one), aside: is(usual)(one) ? t('look.model.usual') : here(provider) ? t('look.model.here') : twice ? one.groupLabel : '',
-        run: () => own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
-      row.title = one.label; row.dataset.modelId = one.id; menu.append(row);
+    const current = is(route), usual = is(answering(null)), candidates = own.options(route);
+    const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => one.group + '\n' + one.id;
+    const last = stewardModelMenuView({ options: all, usage: own.usage() }).recent, seen = new Set(), names = new Map();
+    for (const one of all) {
+      const name = shortName(one.label, 30);
+      if (!names.has(name)) names.set(name, []);
+      names.get(name).push(one);
     }
-    const more = option(t('look.model.all'), { run: () => { clear(menu); menu.classList.add('is-all'); own.old('model', menu); own.place(menu); menu.querySelector('input, .steward-chip-option')?.focus(); } }); more.dataset.chipAction = 'all';
+    for (const one of [...all.filter(current), ...all.filter(usual), ...last, ...all]) {
+      seen.add(key(one)); if (seen.size === ROWS) break;
+    }
+    if (!candidates.length) menu.append(el('p', 'look-note', t('stewardShell.chips.noModels')));
+    for (const one of all) {
+      if (!seen.delete(key(one))) continue;
+      const name = shortName(one.label, 30), same = names.get(name).filter(other => other !== one);
+      let detail = '';
+      if (same.some(other => other.group === one.group)) detail = one.id;
+      else if (same.some(other => shortName(other.groupLabel, 18) === shortName(one.groupLabel, 18))) detail = one.group;
+      else if (same.length) detail = one.groupLabel;
+      const local = route.engine === 'openai' && here(providerOf(one.group));
+      const aside = detail ? shortName(detail, 18) : usual(one) ? t('look.model.usual') : local ? t('look.model.here') : '';
+      const row = option(name, { on: current(one), aside,
+        run: () => current(one) ? own.close() : own.pick(route.engine === 'openai' ? { engine: 'openai', providerId: one.group, model: one.id } : { ...route, model: one.id }) });
+      row.title = [...new Set([one.label, one.id, one.groupLabel, detail].filter(Boolean))].join(' · ');
+      row.setAttribute('aria-label', aside && !detail ? row.title + ' · ' + aside : row.title);
+      row.dataset.modelId = one.id; menu.append(row);
+    }
+    const more = option(t('look.model.all'), { run: () => {
+      clear(menu); menu.classList.add('is-all'); own.old('model', menu); own.place(menu);
+      (menu.querySelector('input') || menu.querySelector('.steward-chip-option'))?.focus();
+    } });
+    more.dataset.chipAction = 'all';
     // Nobody knows it before the first answer, and again after the model was changed; only then, with nothing said yet, it is roomy for sure.
     const used = room(), begun = (state?.currentSession?.messages || []).some(one => one?.role === 'assistant');
     const left = button('look-quiet', used === null && begun ? t('look.room.unknown') : used === null || used < 50 ? t('look.room.wide') : t('ctx.plain.used', { pct: used }), () => { own.close(); showRoom(); }); left.title = t('ctx.plain.hint');
@@ -157,7 +194,9 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     node.classList.remove('is-all', 'is-question');
     // It begins where its sentence begins, and does not stand out beyond the box.
     const wide = kind !== 'permission' ? 368 : getLocale() === 'en-US' ? 520 : 440; node.style.setProperty('--menu-left', `${Math.max(0, Math.min(node.parentNode.offsetLeft, node.closest('.look-say').offsetWidth - wide))}px`);
-    if (kind === 'permission') rightsMenu(node, own); else if (kind === 'model' && modelStateOf(own.session(), config()) === 'ready') modelMenu(node, own); else return false;
+    if (kind === 'permission') rightsMenu(node, own);
+    else if (kind === 'model' && modelStateOf(own.session(), config()) === 'ready') modelMenu(node, own);
+    else { if (kind === 'model') node.classList.add('is-all'); return false; }
     return true;
   }
   return Object.freeze({ value, menu, effort });

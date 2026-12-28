@@ -104,17 +104,20 @@ export function createThreadHead({
     if (lastSaid.size > 100) lastSaid.delete(lastSaid.keys().next().value);
     return current && String(current.id || '') === id ? put(current, lastSaid.get(id)) : null;
   }
-  // The choices of a thread were changed (thread.choices, 13r), maybe in another window. A menu that shows the old ones does not stay open.
+  // A menu reopened before the save finished can still show the old choice, whichever arrives first.
+  function applyChoices(next) {
+    const before = choicesOf(state?.currentSession), effort = state?.currentSession?.threadEffort;
+    const current = adoptSession(next);
+    if (!current || choicesOf(current) === before) return false;
+    const saving = byId('threadChips')?.querySelector('.look-seg[aria-busy="true"]');
+    if (!saving || saving.dataset.effort !== current.threadEffort || choicesOf({ ...current, threadEffort: effort }) !== before) chips.closeMenu();
+    return true;
+  }
   function heard(frame) {
     if (!frame?.sessionId) return false;
-    const before = choicesOf(state?.currentSession), effort = state?.currentSession?.threadEffort;
-    if (!adoptSession({ ...frame, id: frame.sessionId })) return false;
-    if (choicesOf(state.currentSession) !== before) {
-      // The echo of a press can arrive before its PATCH answer. Let that press finish and restore focus.
-      const saving = byId('threadChips')?.querySelector('.look-seg[aria-busy="true"]');
-      if (!saving || saving.dataset.effort !== frame.threadEffort || choicesOf({ ...state.currentSession, threadEffort: effort }) !== before) chips.closeMenu();
-      render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ }
-    }
+    const changed = applyChoices({ ...frame, id: frame.sessionId });
+    if (frame.sessionId !== currentId()) return false;
+    if (changed) { render(); try { onSessionMetaChanged(state.currentSession); } catch { /* as after a change made here */ } }
     return true;
   }
   // The settings were saved, maybe in another window: what a thread without choices of its own goes by, and whether the steward may say yes (config.written, 13r).
@@ -122,7 +125,8 @@ export function createThreadHead({
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key])); if (!news.length) return false;
     for (const key of news) config[key] = rights[key];
-    const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules'].includes(key)); if (rightsToo) chips.closeMenu();
+    const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules'].includes(key));
+    if (rightsToo || byId('threadChips')?.querySelector('[data-chip="model"][aria-expanded="true"]')) chips.closeMenu();
     render(); announceConfigChanged(rightsToo ? 'push' : 'model'); return true;   // push: what stands open about the rights elsewhere is written anew (steward-settings.js)
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, room: usedRoom,
@@ -133,9 +137,9 @@ export function createThreadHead({
     // 走查 S-05：chips 的失败回执带 kind==='err'，别再把「没改成」套成功样式的 toast。
     noteSink: (text, kind) => toast(text, kind === 'err' ? 'err' : 'ok'),
     onChanged: session => {
-      adoptSession(session);
+      applyChoices(session);
       render();
-      try { onSessionMetaChanged(session); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ }
+      try { onSessionMetaChanged(state.currentSession); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ }
     },
   });
   // The line above the input box of the workbench, while no model answers this thread (model-choice.js).

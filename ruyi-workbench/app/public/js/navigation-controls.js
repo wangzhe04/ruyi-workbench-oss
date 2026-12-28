@@ -463,7 +463,12 @@ function appendEffortControl(container, close) {
 function appendEffortSelect(container, close, { providerMode, values, current, provider, save, scope }) {
   const control = el('label', 'mc-effort-control');
   const label = t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort');
-  control.appendChild(el('span', 'mc-effort-label', scope ? label + ' · ' + scope : label));
+  const heading = el('span', 'mc-effort-label', label);
+  if (scope) {
+    const aside = el('span', '', scope); aside.dataset.scope = 'think';
+    heading.append(' · ', aside);
+  }
+  control.appendChild(heading);
   const select = el('select', 'mc-effort-select');
   const keyOf = value => (providerMode ? `provider.reasoningEffort.${value || 'default'}` : `thinkingEffort.${value || 'default'}`);
   for (const value of values) {

@@ -115,12 +115,14 @@ test('a turn of Claude Code that does not go by the new level yet: the sentence 
 
 test('the effort echo can precede the answer, a change elsewhere can follow it', async () => {
   const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  const tray = page.add('div', 'toastTray');
   one.open('model'); one.press('model', zh['look.think.careful']);
   const save = one.change().at(-1);
   assert.deepEqual(save.body, { threadEffort: 'high' });
   const echo = { sessionId: a.id, choicesAt: 8, engineRoute: byApi, threadEffort: 'high' };
   one.heard(echo);
   await save.answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 8 });
+  assert.equal(tray.childElementCount, 1);
   assert.ok(one.says('model').includes(zh['look.think.careful']));
   assert.equal(one.menu('model').hidden, false);
   assert.equal(one.menu('model').querySelector('[data-think="careful"]').getAttribute('aria-pressed'), 'true');
@@ -128,6 +130,37 @@ test('the effort echo can precede the answer, a change elsewhere can follow it',
   assert.equal(one.menu('model').hidden, true);
   assert.equal(a.threadEffort, '');
   assert.ok(one.says('model').includes(zh['look.think.usual']));
+});
+
+test('an old effort receipt stays out of another thread and a new service invalidates the open menu', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  const tray = page.add('div', 'toastTray');
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.state.currentSession = { id: 'b' }; one.thread.render();
+  one.open('model');
+  await one.change()[0].answer({ ok: true, choicesAt: 8, session: { ...a, threadEffort: 'high' } });
+  assert.equal(tray.childElementCount, 0);
+  assert.equal(one.menu('model').hidden, false);
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'usual');
+  one.settings({ rights: { activeProvider: 'q' } });
+  assert.equal(one.menu('model').hidden, true);
+  assert.ok(one.says('model').includes('q1'));
+  one.open('model');
+  assert.equal(one.menu('model').querySelector('[aria-checked="true"]').dataset.modelId, 'q1');
+  one.thread.chips.closeMenu();
+});
+
+test('a save arriving before its echo retires a menu reopened with the previous effort', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.open('model');
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'quick');
+  await one.change()[0].answer({ ok: true, choicesAt: 8, session: { ...a, threadEffort: 'high' } });
+  assert.equal(one.menu('model').hidden, true);
+  one.open('model');
+  one.heard({ sessionId: 'a', engineRoute: byApi, threadEffort: 'high', choicesAt: 8 });
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'careful');
+  one.thread.chips.closeMenu();
 });
 
 test('a failed effort change permits retry, and a competing choice closes the old menu', async () => {
