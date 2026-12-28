@@ -19,10 +19,10 @@ export const VIEWING_IDLE_MS = 60000;
 export const VIEWING_MAX = 8;
 export const VIEWING_RECHECK_MS = 10000;
 
-// 纯函数：候选 → 规范化的线程 id 列表（去空、去重、排序、封顶）。
+// 按候选优先级去重、封顶，再排序以保持在场信号稳定。
 export function normalizeViewing(ids) {
-  const list = [...new Set((Array.isArray(ids) ? ids : []).map(id => String(id || '').trim()).filter(Boolean))].sort();
-  return list.slice(0, VIEWING_MAX);
+  const list = [...new Set((Array.isArray(ids) ? ids : []).map(id => String(id || '').trim()).filter(Boolean))];
+  return list.slice(0, VIEWING_MAX).sort();
 }
 
 // 纯函数：人在不在跟前。
@@ -99,6 +99,7 @@ export function createViewingTracker({
         d.addEventListener('wheel', markInput, { capture: true, passive: true });
         d.addEventListener('pointerdown', markInputAndCheck, true);
         d.addEventListener('keydown', markInputAndCheck, true);
+        d.addEventListener('focus', check, true);
         d.addEventListener('visibilitychange', check);
       }
       if (w) {

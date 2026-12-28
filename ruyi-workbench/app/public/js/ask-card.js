@@ -18,7 +18,7 @@ import { createPressGuard } from './prompt-press.js';
 import { autoGrow, el, toast } from './util.js';
 
 const TAKEN_MS = 180;                                  // so long one sees which one was taken
-const NAMES = Object.freeze({ talk: 6, card: 6, side: 4 });   // so many names are in sight before one asks for all
+const NAMES = Object.freeze({ talk: 6, card: 6, side: 4, row: 6 });   // so many names are in sight before one asks for all
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
 // A long name gives up letters in its middle. The whole list is measured in rounds, so a long batch takes one layout per round.
@@ -56,11 +56,74 @@ export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
 }
 export const answerFailed = (error, say) => (error?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t('toast.answerFail', { p1: say(error) }));
 
+// A form keeps its fields between ticks. A language change restores the draft and any pending confirmation.
+// kit: what the card shares with it. It stands apart from the card, which has enough to do with questions and requests.
+function drawForm({ own, head, button, mind, press, byPress, drafts, edited, memory, failed }, item, at, node) {
+  const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
+  if (from) body.append(askIntro(from, own.engine()));
+  const states = all.map((one, i) => { const drawn = drawQuestion(one, i, item.id + at); body.append(drawn.block); return drawn; });
+  const m = mind(item), submit = button('look-even', t('ask.submit'), 'submit'), decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [];
+  const one = oneAnswer(submit, decline), hint = el('span', 'look-asked-hint'), foot = el('div', 'look-asked-links');
+  const guard = (control, key) => { press.watch(control, item.id + key); control.onclick = byPress(item, key, control.onclick); };
+  if (from) guard(decline[0], 'decline');
+  const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
+  const restore = () => {
+    const saved = own.drafts.get(item.id);
+    for (const state of states) if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
+    if (m.sending !== one.sending) { if (m.sending) one.begin(); else one.failed(); }
+    if (!m.warning) body.querySelector('.ask-direct-protected')?.remove();
+    sync();
+  };
+  drafts.set(node, restore);
+  for (const state of states) state.listen(() => {
+    m.warning = null; body.querySelector('.ask-direct-protected')?.remove();
+    sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); edited(node);
+  });
+  const values = () => states.map(state => state.answer());
+  function showWarning() {
+    if (!m.warning) return;
+    const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
+    if (!same()) { m.warning = null; return; }
+    if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
+    press.changed();
+    guard(body.querySelector('.ask-direct-protected button'), 'confirm');
+  }
+  async function send(more = {}) {
+    const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
+    if (m.sending || !one.begin()) return;
+    m.sending = true; m.warning = null;
+    body.querySelector('.ask-direct-protected')?.remove(); edited(node);
+    try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
+    catch (error) {
+      const { code } = apiErrorInfo(error);
+      if (memory.get(item.id) !== m) {
+        if (code === 'question.not_pending') toast(t('error.api.questionNotPending'), 'err');
+        return;
+      }
+      m.sending = false;
+      if (code === 'question.value_protected') m.warning = { error, answers };
+      else toast(failed(item, error), 'err');
+      if (body.isConnected) { one.failed(); sync(); showWarning(); edited(node); }
+      else { m.retry = (m.retry || 0) + 1; own.changed(); }
+    }
+  }
+  press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
+  foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
+  node.append(body, foot); restore(); showWarning();
+}
+
 // own: api · describe(item) · toolName(name) · folder(item) · nobodyElse(item) · engine() · drafts (Map) · decide(item, behavior, extra) → 'told' | 'gone' | '' · lasting(item, { thread, always })
 //      canAlways(item) · peers(item) → [item] · answered(item, { said, no, left, gone }) · changed({ stepped, opened }) · errorText(error)
 export function createAskCard(own) {
   const memory = new Map(), drawn = new WeakMap(), press = createPressGuard(); let large = null;
-  const mind = item => { if (!memory.has(item.id)) memory.set(item.id, { at: 0, given: [], chosen: new Set(), text: '', all: false, raw: null, sending: false, taken: '', thread: false, always: false }); return memory.get(item.id); };
+  const mind = item => { if (!memory.has(item.id)) memory.set(item.id, { at: 0, given: [], chosen: new Set(), text: '', row: {}, sending: false, taken: '', thread: false, always: false }); return memory.get(item.id); };
+  // The same request may be visible in the report and the drawer. Share edits, but keep each list's height independent.
+  const drafts = new WeakMap();
+  function edited(node) {
+    for (const other of document.querySelectorAll('.look-asked')) {
+      if (node !== other && other.dataset.id === node.dataset.id) drafts.get(other)?.();
+    }
+  }
   const say = (key, params) => t('look.ask.' + key, params);
   const button = (cls, words, focus, run) => { const node = el('button', cls, words); node.type = 'button'; node.dataset.focus = focus; if (run) node.onclick = run; return node; };
   const forget = id => { memory.delete(String(id)); if (large?.id === String(id)) large.close(); };
@@ -96,7 +159,8 @@ export function createAskCard(own) {
       if (typed) throw refused(message);
       toast(message, 'err'); return false;
     }
-    own.answered(item, { said: m.given.at(-1).answer.join(t('common.listSeparator')) });
+    const answer = m.given.at(-1);
+    own.answered(item, { said: answer.answer.join(t('common.listSeparator')), ...(inPictures(all[at]) ? { selected: answer.selectedOptionIds } : {}) });
     return true;
   }
   const byPress = (item, key, run) => event => {
@@ -126,7 +190,7 @@ export function createAskCard(own) {
     const all = questionsOf(item.payload), step = Math.min(m.at, all.length - 1), now = all[step], mode = modeOfQuestion(now), options = mode === 'text' ? [] : optionsOf(now), pics = inPictures(now), free = now.allowOther !== false || mode === 'text';
     const words = String(now.question || now.header || ''), context = String(item.payload.context || '').trim();
     head(node, words, all.length > 1 ? say('nth', { n: step + 1, all: all.length }) : '');
-    if (at === 'card' && context) { const why = el('p', 'look-asked-why', context); why.title = context; node.append(why); }
+    if ((at === 'card' || at === 'row') && context) { const why = el('p', 'look-asked-why', context); why.title = context; node.append(why); }
     const given = () => options.filter(one => m.chosen.has(one.id)), send = () => { const text = free ? m.text.trim() : ''; if (given().length || text) void settle(item, given(), text); };
     let done = null;
     if (options.length) {
@@ -134,13 +198,13 @@ export function createAskCard(own) {
       for (const [i, one] of options.entries()) {
         const choice = button('look-choice' + (m.taken === one.id ? ' taken' : ''), '', 'choice' + i), text = el('span', 'look-choice-text'); text.append(el('b', '', one.label)); if (one.description) text.append(el('span', '', one.description));
         if (pics) choice.append(picture(item, one.image));
-        choice.append(text); choice.disabled = m.sending;
+        choice.append(text); choice.disabled = m.sending; choice.dataset.option = one.id;
         press.watch(choice, item.id + 'choice' + i);
         if (mode === 'multiple') choice.setAttribute('aria-pressed', String(m.chosen.has(one.id)));
         choice.onclick = byPress(item, 'choice' + i, () => {
           if (mode !== 'multiple') { void settle(item, [one], ''); return; }
           if (!m.chosen.delete(one.id)) m.chosen.add(one.id);
-          choice.setAttribute('aria-pressed', String(m.chosen.has(one.id))); done.disabled = !given().length;
+          choice.setAttribute('aria-pressed', String(m.chosen.has(one.id))); done.disabled = !given().length; edited(node);
         });
         list.append(choice);
       }
@@ -157,58 +221,30 @@ export function createAskCard(own) {
       const field = el('div', 'look-asked-field'), box = document.createElement('textarea'), go = button('look-asked-send', '', 'send', byPress(item, 'send', send)), glyph = icon('arrowUp', 16);
       press.watch(go, item.id + 'send');
       box.rows = 1; box.maxLength = 4000; box.value = m.text; box.placeholder = String(now.otherPlaceholder || say(options.length ? 'own' : 'ownOnly')); box.setAttribute('aria-label', box.placeholder); box.dataset.focus = 'own'; box.disabled = m.sending; if (glyph) go.append(glyph);
-      go.title = say('send'); go.setAttribute('aria-label', say('send')); go.disabled = m.sending; box.oninput = () => { m.text = box.value; autoGrow(box); };
+      go.title = say('send'); go.setAttribute('aria-label', say('send')); go.disabled = m.sending; box.oninput = () => { m.text = box.value; autoGrow(box); edited(node); };
       box.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); if (!event.repeat && press.settled()) send(); } };
       field.append(box, go); node.append(field);
-    }
-  }
-
-  // A form keeps its fields between ticks. A language change restores the draft and any pending confirmation.
-  function form(item, at, node) {
-    const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
-    if (from) body.append(askIntro(from, own.engine()));
-    const states = all.map((one, i) => { const drawn = drawQuestion(one, i, item.id + at); body.append(drawn.block); return drawn; });
-    const m = mind(item), submit = button('look-even', t('ask.submit'), 'submit'), decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [];
-    const one = oneAnswer(submit, decline), hint = el('span', 'look-asked-hint'), foot = el('div', 'look-asked-links');
-    const guard = (control, key) => { press.watch(control, item.id + key); control.onclick = byPress(item, key, control.onclick); };
-    if (from) guard(decline[0], 'decline');
-    const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
-    const saved = own.drafts.get(item.id);
-    for (const state of states) { if (saved?.[state.questionId]) state.restore(saved[state.questionId]); state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); }); }
-    const values = () => states.map(state => state.answer());
-    if (m.sending) one.begin();
-    function showWarning() {
-      if (!m.warning) return;
-      const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
-      if (!same()) { m.warning = null; return; }
-      if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
-      press.changed();
-      guard(body.querySelector('.ask-direct-protected button'), 'confirm');
-      body.addEventListener('input', () => { m.warning = null; }, { once: true });
-    }
-    async function send(more = {}) {
-      const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
-      if (m.sending || !one.begin()) return;
-      m.sending = true; m.warning = null;
-      body.querySelector('.ask-direct-protected')?.remove();
-      try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
-      catch (error) {
-        const { code } = apiErrorInfo(error);
-        if (memory.get(item.id) !== m) {
-          if (code === 'question.not_pending') toast(t('error.api.questionNotPending'), 'err');
-          return;
-        }
-        m.sending = false;
-        if (code === 'question.value_protected') m.warning = { error, answers };
-        else toast(failed(item, error), 'err');
-        if (body.isConnected) { one.failed(); sync(); showWarning(); }
-        else { m.retry = (m.retry || 0) + 1; own.changed(); }
+      if (at === 'row' && pics && !m.text) {
+        const write = button('look-word', say('ownShort'), 'write', () => {
+          field.hidden = false; write.remove(); box.focus(); press.changed();
+        });
+        write.disabled = m.sending; field.hidden = true; links.insertBefore(write, says);
       }
     }
-    press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
-    foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
-    node.append(body, foot); sync(); showWarning();
+    drafts.set(node, () => {
+      const box = node.querySelector('textarea');
+      if (box && box.value !== m.text) {
+        if (m.text && box.parentNode.hidden) { box.parentNode.hidden = false; node.querySelector('[data-focus="write"]')?.remove(); }
+        box.value = m.text; autoGrow(box);
+      }
+      if (!done) return;
+      const choices = node.querySelectorAll('.look-choice');
+      options.forEach((one, i) => choices[i].setAttribute('aria-pressed', String(m.chosen.has(one.id))));
+      done.disabled = m.sending || !given().length;
+    });
   }
+
+  const form = (item, at, node) => drawForm({ own, head, button, mind, press, byPress, drafts, edited, memory, failed }, item, at, node);
 
   /* ───── a request for permission ───── */
   const wordsOf = item => requestWords(item.payload, { t, view: own.describe(item) || {}, humanizeToolName: own.toolName, nobodyElse: own.nobodyElse(item), threadFolder: own.folder(item) });
@@ -231,21 +267,23 @@ export function createAskCard(own) {
     own.changed();
   }
   function request(item, at, m, node) {
-    const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = m.raw ?? w.bare; head(node, w.title, '');
+    const view = at === 'row' ? m.row : m;
+    const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = view.raw ?? w.bare; head(node, w.title, '');
     if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
     if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
+    const namesId = 'lookNames-' + at + (at === 'row' ? '-' + item.id : '');
     if (w.names.length > 1 || w.showChecked) {
-      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); box.id = 'lookNames-' + at;
-      box.setAttribute('role', 'list'); box.setAttribute('aria-label', say(w.partial || !m.all && w.names.length > most ? 'checkedNames' : 'allNames'));
-      for (const one of m.all ? w.names : w.names.slice(0, most)) {
+      const box = el('div', 'look-names' + (view.all ? ' is-all' : '')); box.id = namesId;
+      box.setAttribute('role', 'list'); box.setAttribute('aria-label', say(w.partial || !view.all && w.names.length > most ? 'checkedNames' : 'allNames'));
+      for (const one of view.all ? w.names : w.names.slice(0, most)) {
         const name = el('span', 'look-cut', one.name);
         name.dataset.name = one.name; name.dataset.title = name.title = one.title;
         name.setAttribute('role', 'listitem'); name.setAttribute('aria-label', one.title); box.append(name);
       }
-      if (m.all) {
+      if (view.all) {
         box.tabIndex = 0; box.dataset.focus = 'names';
-        box.onscroll = () => { if (box.isConnected) m.listTop = box.scrollTop; };
-      } else m.listTop = 0;
+        box.onscroll = () => { if (box.isConnected) view.listTop = box.scrollTop; };
+      } else view.listTop = 0;
       node.append(box);
       // A change from two columns to one can give a long name more space even in a narrower window.
       if (globalThis.ResizeObserver) new ResizeObserver(([entry]) => cut(entry.target)).observe(box);
@@ -260,14 +298,14 @@ export function createAskCard(own) {
     };
     const links = el('div', 'look-asked-links');
     const toggle = (key, label, expanded) => {
-      const link = button('look-word', label, key, () => { m[key] = !expanded; m.lastToggle = key; own.changed({ opened: item }); });
-      link.setAttribute('aria-expanded', String(expanded));
-      if (key === 'all') link.setAttribute('aria-controls', 'lookNames-' + at);
+      const link = button('look-word', label, key, () => { view[key] = !expanded; view.lastToggle = key; own.changed({ opened: item }); });
+      link.setAttribute('aria-expanded', String(Boolean(expanded)));
+      if (key === 'all') link.setAttribute('aria-controls', namesId);
       links.append(link);
     };
-    if (w.names.length > most) toggle('all', m.all ? say('fewer') : say(w.partial ? 'checked' : 'all', { n: w.names.length }), m.all);
+    if (w.names.length > most) toggle('all', view.all ? say('fewer') : say(w.partial ? 'checked' : 'all', { n: w.names.length }), view.all);
     toggle('raw', say(raw ? 'rawShut' : 'raw'), raw);
-    node.dataset.lastToggle = m.lastToggle || '';
+    node.dataset.lastToggle = view.lastToggle || '';
     if (peers.length > 1 && !m.thread) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; all.onkeydown = notByEnter; links.append(all); }
     node.append(links);
     if (raw) {
@@ -316,12 +354,14 @@ export function createAskCard(own) {
   /* ───── the piece ───── */
   function head(node, words, aside) {
     const title = el('h3', 'look-asked-title'), sign = el('i', 'look-asked-sign'), text = el('span', '', words); sign.setAttribute('aria-hidden', 'true'); text.id = `lookAsked-${node.dataset.at}`; title.append(sign, text); if (aside) title.append(el('small', '', aside));
+    if (node.dataset.at === 'row') text.id += '-' + node.dataset.id;
     node.setAttribute('aria-labelledby', text.id); node.append(title);
   }
   const factsOf = (item, at) => {
     const m = mind(item), of = [getLocale(), item.id, m.sending, m.taken];
     if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id, m.retry];
-    return [...of, m.all, m.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
+    const view = at === 'row' ? m.row : m;
+    return [...of, view.all, view.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
   };
   // node: what this function gave last time, or null. It is touched only when something in it has changed; the keyboard stays where it was.
   function draw(node, item, at) {
@@ -351,7 +391,7 @@ export function createAskCard(own) {
     const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
   }
   function cut(node) {
-    const top = memory.get(node.dataset.id)?.listTop;
+    const m = memory.get(node.dataset.id), top = (node.dataset.at === 'row' ? m?.row : m)?.listTop;
     const list = top && node.isConnected && node.querySelector('.look-names.is-all');
     if (list) list.scrollTop = top;
     fitNames(node);
@@ -377,7 +417,14 @@ export function createAskCard(own) {
     return last ? say('toldYes', { name: own.title(item) }) : '';
   }
   // The short form, for one line: what is asked, and whether it can be brought back.
-  const inShort = item => { if (item.type === 'question') { const all = questionsOf(item.payload); return String(all[Math.min(mind(item).at, all.length - 1)]?.question || all[0]?.header || ''); } const w = wordsOf(item); return w.lostShort ? say('shortLost', { what: w.title, lost: w.lostShort }) : w.title; };
+  const inShort = item => {
+    if (item.type === 'question') {
+      const all = questionsOf(item.payload), now = all[Math.min(mind(item).at, all.length - 1)];
+      return String(now?.question || now?.header || '');
+    }
+    const w = wordsOf(item);
+    return w.lostShort ? say('shortLost', { what: w.title, lost: w.lostShort }) : w.title;
+  };
   function checkPictures() { if (large && !large.choices.isConnected) { large.close(); press.changed(); } }
-  return Object.freeze({ draw, cut, forget, inShort, take, checkPictures, uncover: press.changed, step: item => mind(item).at, begun: id => { const m = memory.get(id); return Boolean(m && (m.at || m.text || m.chosen.size)) || own.drafts.has(id); } });
+  return Object.freeze({ draw, cut, forget, inShort, wordsOf, take, checkPictures, uncover: press.changed, step: item => mind(item).at, extended: item => mind(item).thread, begun: id => { const m = memory.get(id); return Boolean(m && (m.at || m.text || m.chosen.size)) || own.drafts.has(id); } });
 }

@@ -18,6 +18,8 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 // steward-drawer / steward-settings 三个消费方走的也是这条 import，不是第二份路径常量）。
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
+import { isNextLook, LOOK_EVENT } from './look.js';
+import { presentReturn } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
@@ -2634,7 +2636,7 @@ export function createStewardConversation({
   }
 
   // ── §8.9 每次打开只汇报本次 ─────────────────────────────────────────────────
-  let visitBusy = false, visitStartedAt = '', pickerThreads = [];
+  let activeVisit = null, visitStartedAt = '', pickerThreads = []; const setActiveVisit = request => { activeVisit = request; feedEl()?.setAttribute('aria-busy', String(!!request)); }, openReturnThread = id => (globalThis.matchMedia?.('(max-width: 760px)').matches ? openThread(id) : focusThread(id, false, true));
   let lastRenderedAt = '';   // 117j W2-4：对话流已经画到哪一条（createdAt 水位）。进壳渲染历史时一路推高，收件箱增量以它为界。
 
   function clearFeed(goes = () => true) {
@@ -2656,7 +2658,7 @@ export function createStewardConversation({
     const since = String((visit.away && visit.away.from) || '');
     const stopped = since && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > since);   // 停下来的那一条先说，哪怕后来别的又做完了
     const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
-    if (!row) return;
+    if (!row) return; if (isNextLook() && digestRow?.isConnected) presentReturn(digestRow, digestVisit, null, false);
     digestRow = row; digestVisit = visit;
     row.appendChild(awayReport(visit, { t, open: openThread }));
     const acts = [];
@@ -2673,7 +2675,7 @@ export function createStewardConversation({
     // 是最后那枚「知道了」（表态可以不点，配置没配完却是新用户此刻唯一该做的事）。
     for (const act of onboardingActs()) acts.push(act);
     acts.push({ kind: 'dismiss', label: t('stewardShell.chat.gotIt') });
-    renderActs(row, acts);
+    renderActs(row, acts); if (isNextLook()) presentReturn(row, visit, openReturnThread, true);
   }
 
   // 「开始引导」那一枚（零到一枚）。两个入口共用同一份判据与同一份文案：
@@ -2936,7 +2938,7 @@ export function createStewardConversation({
     let rendered = 0; around = kept; rowPlace = kept[0] || null;
     try {
       // 170-9：「你不在的时候」在这一次到访里一直在最上面，刷新、切一次视角都不丢；这一次说过的话接在它下面。
-      if (visit.away || visit.newVisit === true) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
+      if (visit.away || visit.newVisit === true || (isNextLook() && pending.length)) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
       rendered = renderHistorySince(speaking ? messages.filter(m => !(String(m?.createdAt || '') >= speaking)) : messages, visitStartedAt);
     } finally { around = []; rowPlace = null; }
     if (!rendered && !kept.length) {
@@ -2951,19 +2953,18 @@ export function createStewardConversation({
   async function enterVisit() {
     const generation = conversationGeneration, rowRevision = feedRowRevision, hadActiveSend = streaming || sendQueue.length > 0;
     const preserveFeed = () => hadActiveSend || feedRowRevision !== rowRevision;
-    if (visitBusy) return null;
     // 配置还没到（开机头一拍就在管家视角）：这一次不算到访过，配置到了那一拍再来（steward-shell.js syncStewardShellAvailability）。
     if (!(state && state.config && state.config.stewardEnabledV1 === true)) { entered = false; return null; }
     if (!syncEngineGate()) { renderEngineGate(); return null; }
-    visitBusy = true;
+    const request = {}, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy; setActiveVisit(request);   // a return can overtake the visit before it: only the latest request owns the report
     try {
       // 页面自己打开的（窗口没有焦点）：照样画，但不算你来过；你一动，下面的 cameBack 会再报一次。
       const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify(doc().hasFocus() ? {} : { here: false }) });
-      if (generation !== conversationGeneration || resetBusy || !visit || visit.ok !== true) return null;
+      if (stale() || !visit || visit.ok !== true) return null;
       // 117j classic-4：刚开始的一次到访还一句话都没有，**不必去拉历史**（第一次进壳时管家会话还没落盘，必然 404）。你先开口、页面后来的那种不算 newVisit，照常去拿。
       let history = null;
       if (visit.newVisit !== true) { try { history = await api('/api/sessions/steward' + '?view=transcript'); } catch (error) { if (feedEl()?.children.length && Number(error?.status) !== 404) throw error; } }   // 这一刻拿不到说过的话：屏上有的就不清
-      if (generation !== conversationGeneration || resetBusy) return null;
+      if (stale()) return null;
       // 切一次视角回来：屏上留着回来以后做的，与记录对得上号的不重画；等回答的这一会儿有人说了话，就什么都不动。A late arrival must not detach rows added or settled while it was loading.
       if (visitStartedAt && preserveFeed()) { restoreHandOffs(); return visit; }
       const messages = (history && history.session && Array.isArray(history.session.messages)) ? history.session.messages : [];
@@ -2971,15 +2972,15 @@ export function createStewardConversation({
       layVisit(visit, messages, row => sinceReturn(row, visit));   // 每次画都留住回来以后做的；记录里已有的行由 createdAt 认，不画两遍
       return visit;
     } catch (error) {
-      if (generation !== conversationGeneration || resetBusy || preserveFeed()) return null;
+      if (stale() || preserveFeed()) return null;
       // 引擎不支持是唯一要当场说清楚的失败（否则用户以为管家坏了）；其它失败保持沉默，下次进壳再试。
-      if (engineProblemInfo(error)) cardRow = showEngineProblem(async () => { visitBusy = false; await enterVisit(); }, engineProblemInfo(error));
+      if (engineProblemInfo(error)) cardRow = showEngineProblem(enterVisit, engineProblemInfo(error));
       return null;   // 到访失败不该让管家壳白屏：状态区已有 117a 的兜底，下次进壳再试
     } finally {
-      if (generation === conversationGeneration) visitBusy = false;
+      if (activeVisit === request) setActiveVisit(null);
       // 150 U8（4C 审查建议 4）：一次到访不管成败都告诉壳层「对话流这一拍定形了」—— 到访失败时一行都没有，
       // 首屏定形闸不能只等「第一行」。迟绑定（与 setPickTargetHandler 同纪律），缺席即无事。
-      try { if (visitSettledHandler) visitSettledHandler(); } catch { /* 旁路 */ }
+      try { if (!activeVisit && visitSettledHandler) visitSettledHandler(); } catch { /* 旁路 */ }
     }
   }
 
@@ -3076,7 +3077,7 @@ export function createStewardConversation({
     undelivered.clear();
     const waits = unsent.length > 0 && !takeBack(unsent);
     streaming = false;
-    visitBusy = false;
+    setActiveVisit(null);
     stopUndoCountdown();
     const control = byId('stewardNewConversation');
     if (control) control.disabled = true;
@@ -3105,7 +3106,7 @@ export function createStewardConversation({
   }
 
   function bindStewardConversation() {
-    byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
+    byId('stewardNewConversation')?.addEventListener('click', startNewConversation); doc()?.addEventListener(LOOK_EVENT, () => { if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook()); });
     feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
     feedEl()?.addEventListener('click', event => { if (event.target.closest?.('button')) rowPressed(event.target.closest('.steward-msg')); }, true);   // 哪一枚都算：回执里的「撤回」、交付卡上的也是
     const avatar = byId('stewardAvatar');
@@ -3218,7 +3219,7 @@ export function createStewardConversation({
       avatar.setAttribute('aria-expanded', 'false');
     }
     if (isStewardMode()) ensureVisit();
-    watchStewardHere({ isOpen: () => entered && !engineGated && !visitBusy && !resetBusy && !streaming && !sendQueue.length && isStewardMode(), onHere: () => (visitStartedAt ? cameBack() : enterVisit()) });   // 第一次没到访成（那一刻服务端答不了）：再来一次
+    watchStewardHere({ isOpen: () => entered && !engineGated && !activeVisit && !resetBusy && !streaming && !sendQueue.length && isStewardMode(), onHere: () => (visitStartedAt ? cameBack() : enterVisit()) });   // 第一次没到访成（那一刻服务端答不了）：再来一次
     return true;
   }
 

@@ -61,9 +61,10 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
     'bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(booked ? ['bumpMissionChangeSeq budget'] : []), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log', 'event result', 'outcome']);
 
   const text = SAID[end](engine), message = plain(reply(turn)), summary = message.turnSummary;
-  assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'memoryCheck'), engine, end),
+  assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'spent', 'memoryCheck'), engine, end),
     { role: 'assistant', content: text, turnSeq: 1, traceId: '*', createdAt: '*', source: aborted ? 'aborted' : SOURCE[engine], ...SELF[engine], ...exit(engine, end) });
   assert.equal(message.toolCalls.length, 1); assert.equal(message.memoryCheck.checked, true);
+  assert.ok(Number.isFinite(reply(turn).spent.durationMs), 'how long the turn took stands with the answer, whoever gave it');
   // A failure has a segment of its own, so that it is still drawn as one after a reload.
   assert.deepEqual(message.segments.map(row => [row.type, row.status || row.text, row.errorClass]), [['tool', 'done', undefined], ...(ok ? [['text', ANSWER, undefined]] : end === 'fail' ? [['error', text, CLASS[engine]]] : [])]);
   // How long the tool took is kept in its segment, for the card after a reload.
