@@ -3,7 +3,7 @@
 import { agentCliMeta } from './agent-cli-registry.js';
 import { chatProviders, fileBasename } from './util.js';
 import { healthSummaryText } from './health-i18n.js';
-import { permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
+import { judgesItself, permissionLabelKey, resolveEngineRoute, saidForGood, together } from './steward-chips.js';
 
 // Only saved choices belong here. In particular the engine for a new thread can be the last one used,
 // the provider editor can hold an entirely different list and a daily limit is counted per currency.
@@ -38,7 +38,7 @@ export function settingsLines(config, status, { t, tCount, notification, backup,
     services: servicesLine(c, route, t),
     ask: !permission ? c.permissionMode ? t('settings.steward.permissionSaved', { value: c.permissionMode }) : loading : together([
       t('look.settings.level', { level: t(permission) }),
-      c.permissionMode !== 'bypass' && Number.isFinite(c.permissionTimeoutMs) && (c.permissionTimeoutMs === 0
+      c.permissionMode !== 'bypass' && !judgesItself(c.permissionMode, route) && Number.isFinite(c.permissionTimeoutMs) && (c.permissionTimeoutMs === 0
         ? t('settings.security.wait.none') : t('look.settings.wait', { time: wait(c.permissionTimeoutMs) })),
       saidForGood(c, route) && t('look.rights.waived'),
     ]),
@@ -47,6 +47,7 @@ export function settingsLines(config, status, { t, tCount, notification, backup,
     cost: !Number.isFinite(c.stewardMaxCostPerDay) ? loading : together([
       c.stewardMaxCostPerDay > 0 ? t('look.settings.cap', { amount: c.stewardMaxCostPerDay }) : t('look.settings.noCap'),
       c.stewardGlobalMaxCostPerDay > 0 && t('look.settings.totalCap', { amount: c.stewardGlobalMaxCostPerDay }),
+      (c.stewardMaxCostPerDay > 0 || c.stewardGlobalMaxCostPerDay > 0) && t('look.settings.counted'),
     ]),
     reminders: notification || loading,
     style: c.outputStyle ? t(c.outputStyle === 'concise' ? 'look.settings.concise' : 'look.settings.detailed') : loading,

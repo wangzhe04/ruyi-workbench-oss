@@ -844,12 +844,13 @@ function syncMoreMenuLabels() {
 // return focus to it; on open we focus the first interactive element inside the modal/palette panel.
 const _modalTriggers = new WeakMap(); let settingsHold = null;   // js/settings-unsaved.js: asks before something typed is lost
 let settingsStatusRefresh = null;
-function refreshSettingsStatus() {
-  if (!settingsStatusRefresh) {
-    settingsStatusRefresh = refreshStatus().catch(() => { toast(t('settingsReceipt.refreshFailed'), 'err'); return false; })
-      .finally(() => { settingsStatusRefresh = null; });
-  }
-  return settingsStatusRefresh;
+function refreshSettingsStatus(options) {
+  // The doctor can share the current read. A new visit or a write needs its own.
+  if (!options && settingsStatusRefresh) return settingsStatusRefresh;
+  const request = refreshStatus(options).catch(() => { if (settingsStatusRefresh === request) toast(t('settingsReceipt.refreshFailed'), 'err'); return false; })
+    .finally(() => { if (settingsStatusRefresh === request) settingsStatusRefresh = null; });
+  settingsStatusRefresh = request;
+  return request;
 }
 function openModal(id) {
   const bd = $(id);

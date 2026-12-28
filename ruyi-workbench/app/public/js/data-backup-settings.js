@@ -169,14 +169,16 @@ export function mountDataBackupSettings() {
     const slow = setTimeout(unavailable, 15000);
     try {
       // Sizes of the old copies take a walk through them: once for each list, not with every look.
-      const known = new Map((status?.oldCopies || []).map(row => [row.path, row])), next = await api('/api/data-backup/status'), names = (next.oldCopies || []).map(row => row.path).join('\n');
+      const known = new Map((status?.oldCopies || []).map(row => [row.path, row]));
+      let next = await api('/api/data-backup/status');
       if (current !== revision || disposed) return;
-      if (!next.place || !next.suggested) throw new Error('Incomplete backup status');
+      const names = (next.oldCopies || []).map(row => row.path).join('\n');
       if (names && names !== measured && next.job?.state !== 'running') {
-        next.oldCopies = (await api('/api/data-backup/status?measure=1')).oldCopies;
+        next = await api('/api/data-backup/status?measure=1');
         if (current !== revision || disposed) return;
-        measured = names;
+        measured = next.job?.state === 'running' ? '' : (next.oldCopies || []).map(row => row.path).join('\n');
       } else for (const row of next.oldCopies || []) { const last = known.get(row.path); Object.assign(row, { bytes: row.bytes ?? last?.bytes, files: row.files ?? last?.files }); if (row.why === 'unmeasured' && last && next.job?.state !== 'running') Object.assign(row, { why: last.why, removable: last.removable, only: last.only }); }
+      if (!next.place || !next.suggested) throw new Error('Incomplete backup status');
       // The message box (work-data-maintenance-gate.js) is told at once that Ruyi has to be opened again, and that a switch was
       // taken back. It is not told of the few seconds at the end of a backup: somebody may be typing just then. The box finds
       // out by itself when a message is refused. After a reload this page is not there before the settings are opened: the box

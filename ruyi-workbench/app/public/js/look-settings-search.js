@@ -6,14 +6,14 @@ import { SETTINGS_SKILLS_SECTIONS } from './settings-skills.js';
 // Read names from the mounted forms, even in closed groups. Never index input values, paths,
 // rule text, activity, or the names of user-created items. Some tabs load only on entry.
 const headings = 'h4, h5, legend, summary, .settings-minor-head';
-const labels = 'label, button[data-i18n], .model-assign-name, .prov-cap-caption';
+const labels = 'label, button[data-i18n], .model-assign-name, select[data-i18n-attr*="aria-label:"]';
 const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
 const words = text => clean(text).toLowerCase().split(' ');
 const caption = node => clean([...node.childNodes].map(child => {
   if (child.nodeType === 3) return child.textContent;
   if (child.classList?.contains('privacy-level-copy')) return child.querySelector('strong')?.textContent;
   if (node.classList.contains('agent-role-field') && child.tagName === 'SPAN') return child.textContent;
-  if (child.matches?.('span[data-i18n], .prov-cap-caption, strong[data-i18n], h4')) return child.textContent;
+  if (child.matches?.('span[data-i18n], .prov-cap-caption, .prov-pricing-cap, strong[data-i18n], h4')) return child.textContent;
   return '';
 }).join(' '));
 
@@ -40,17 +40,18 @@ export function findSettings(doc, t, query) {
       if ((!schedule && node.closest('[hidden]')) || node.closest('.settings-jumplist, [style*="display: none"], .steward-schedule-row, #cfgStewardDecisions, #cfgStewardMemoryPanel, .data-backup-list, .privacy-rule-list, .agent-role-edit-head')
           || (claudeCodeHidden() && node.closest('[data-claude-only], [data-agent-cli-only="claude"]'))) continue;
       const owner = node.htmlFor || node.getAttribute('for');
-      const field = node.control || (owner && doc.getElementById(owner)) || node.querySelector('input, textarea, select')
+      const field = node.matches('select') ? node : node.control || (owner && doc.getElementById(owner)) || node.querySelector('input, textarea, select')
         || node.closest('.field-block')?.querySelector('input, textarea, select');
       if (field?.id === 'cfgUiMode') continue;
       const row = node.closest('.setcat-row, .field-block, .field-row, .prov-cap-field');
       const name = caption(node) || field?.getAttribute('aria-label');
-      const options = field?.matches('select') && (field.id.startsWith('setcat_') || field.querySelector('option[data-i18n]') || field.id === 'cfgStewardDefaultPermission' || field.closest('.prov-cap-field'))
-        ? [...field.options].map(option => option.textContent).join(' ') : '';
+      const choices = field?.matches('select') && (field.id === 'cfgStewardDefaultPermission' || field.matches('.prov-style-select, .prov-effort-select')
+        || field.closest('.prov-anthropic-opts, .prov-pricing-cell'));
+      const options = field?.matches('select') ? [...field.options].filter(option => choices || option.dataset.i18n).map(option => option.textContent).join(' ') : '';
       const hint = row?.querySelector('.setcat-hint, .field-help[data-i18n]')?.textContent;
       const target = schedule && node.closest('[hidden]') ? doc.getElementById('cfgStewardGroupSchedule')
         : field?.closest('.hidden') && tab === 'network' ? doc.getElementById('cfgSearchType') : field;
-      record(name, target || node, field?.id, field?.placeholder, row?.dataset.key, hint, options, node.querySelector('.privacy-level-copy span')?.textContent);
+      record(name, target || node, field?.id, row?.dataset.key, hint, options, node.querySelector('.privacy-level-copy span')?.textContent);
     }
   }
   return [...found.values()].sort((a, b) => Number(!a.name.toLowerCase().includes(terms[0])) - Number(!b.name.toLowerCase().includes(terms[0])));

@@ -446,8 +446,7 @@ export function createStewardSettingsDomain({
   }
 
   function hidePermissionConfirm() {
-    const box = byId('cfgStewardPermissionConfirm');
-    if (box) box.hidden = true;
+    const box = byId('cfgStewardPermissionConfirm'); if (box) box.hidden = true;
   }
 
   // 二次确认：文案与顺序【就是】js/confirm-panel.js 登记表里那一份（permissionConfirmSpec：智能自动是 §8.6
@@ -487,6 +486,7 @@ export function createStewardSettingsDomain({
   }
 
   function onPermissionChange(event) {
+    hidePermissionConfirm();
     const mode = String(event.target.value || '');
     if (!STEWARD_PERMISSION_MODES.includes(mode)) { renderPermissionSelect(); return; }
     if (STEWARD_PERMISSION_CONFIRM_MODES.includes(mode)) {

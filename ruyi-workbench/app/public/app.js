@@ -498,7 +498,7 @@ const {
   updateContextMeter: () => updateContextMeter(),
   toggleTheme: () => toggleTheme(),
   compactContext: () => compactContext(), composerExtras: close => [secondFolder.menuItem(close)],
-  refreshStatus: () => refreshStatus(),
+  refreshStatus,
   openSkillPanel: () => openSkillPanel(), openSettingsSkills: () => settingsSkillsDomain.open(),
   patchSession: (id, patch) => patchSession(id, patch),
   toggleUiMode: () => toggleUiMode(),

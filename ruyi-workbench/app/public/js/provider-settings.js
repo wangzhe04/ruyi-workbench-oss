@@ -219,6 +219,19 @@ function keepCliSearch(state, fresh, writing) {
   paintClaudeCodeStatus({ t, config: state.config, status: state.status });
   return true;
 }
+// 设置 →「集成 / MCP」里桌面组件那一行状态。128f-③ 从 fillSettings 里单拎出来:探测跟进拿到结果后只重画这一行,
+// 不整页回填(fillSettings 会把用户正在改的输入框冲回服务端的值)。
+function renderDesktopMcpStatus() {
+  const dmStat = $('cfgDesktopMcpStatus');
+  if (!dmStat) return;
+  const info = (state.status && state.status.desktopMcp) || null;
+  if (!info || info.enabled === false) dmStat.textContent = t('mcp.notEnabled');
+  else if (info.probing) dmStat.textContent = t('mcp.probing');
+  else if (info.resolved && info.resolved.command) dmStat.textContent = t('mcp.desktopFound') + info.resolved.command + (info.resolved.args && info.resolved.args.length ? ' ' + info.resolved.args.join(' ') : '');
+  else if (info.detected && info.detected.command) dmStat.textContent = t('mcp.probed') + info.detected.command + (info.detected.args && info.detected.args.length ? ' ' + info.detected.args.join(' ') : '');
+  else dmStat.textContent = t('mcp.notFound');
+}
+
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -255,18 +268,6 @@ export function createProviderSettingsDomain({
 } = {}) {
   // app.js 装载时就到这里，语言文件要到 boot() 才读：还没有的文字先空着（i18n 的 setLocale 按 data-i18n 补上），不向 t() 要。
   if (typeof document !== 'undefined' && typeof document.querySelector === 'function') mountSettingsForms({ t: key => (hasTranslation(key) ? t(key) : '') });
-// 设置 →「集成 / MCP」里桌面组件那一行状态。128f-③ 从 fillSettings 里单拎出来:探测跟进拿到结果后只重画这一行,
-// 不整页回填(fillSettings 会把用户正在改的输入框冲回服务端的值)。
-function renderDesktopMcpStatus() {
-  const dmStat = $('cfgDesktopMcpStatus');
-  if (!dmStat) return;
-  const info = (state.status && state.status.desktopMcp) || null;
-  if (!info || info.enabled === false) dmStat.textContent = t('mcp.notEnabled');
-  else if (info.probing) dmStat.textContent = t('mcp.probing');
-  else if (info.resolved && info.resolved.command) dmStat.textContent = t('mcp.desktopFound') + info.resolved.command + (info.resolved.args && info.resolved.args.length ? ' ' + info.resolved.args.join(' ') : '');
-  else if (info.detected && info.detected.command) dmStat.textContent = t('mcp.probed') + info.detected.command + (info.detected.args && info.detected.args.length ? ' ' + info.detected.args.join(' ') : '');
-  else dmStat.textContent = t('mcp.notFound');
-}
 // 128f-③(48 号文 §2-c):服务端在桌面组件的 Python 探测还在飞时不再让 /api/status 等它,而是回 desktopMcp.probing。
 // 这里起一个【有界】跟进(每 1.5 s 一发,至多 60 s,同一时刻只一条),拿到非 probing 的那一份后【只】替换
 // desktopMcp／health／mcpConfigPath 三个字段、只重画桌面那一行与体检面板 —— 不调 fillSettings、不动别的字段。
@@ -303,13 +304,23 @@ function followDesktopMcpProbe() {
 // 下面 fillSettings() 又按旧值重画设置页:主模型下拉被画回上一家,保存回包之后也没人再画(settings-ia S2b
 // 在慢机器上稳定复现:下拉停在 fake、配置里已是 qwen)。在飞期间保留当前 state.config,也不重画设置页 ——
 // 页上此刻显示的就是用户刚选的值,那次保存回包会把 state.config 换成服务端的新值。
-let configWriteSeq = 0, configWritesInFlight = 0;
-function refreshStatus() { return gate.refreshStatus(); }
-async function readStatus() {
-  const seqAtRequest = configWriteSeq, fresh = await api('/api/status', isNextLook() && $('lookSettingsSearch') ? { signal: AbortSignal.timeout(15000) } : {});
+let configWriteSeq = 0, configWritesInFlight = 0, statusSeq = 0, appliedStatus = 0;
+const afterWrites = new Set();
+function refreshStatus(options) { return options?.settingsOnly ? readStatus(true) : gate.refreshStatus(); }
+async function readStatus(settingsOnly = false) {
+  const request = ++statusSeq, seqAtRequest = configWriteSeq;
+  const fresh = await api('/api/status', isNextLook() && $('lookSettingsSearch') ? { signal: AbortSignal.timeout(15000) } : {});
+  if (request < appliedStatus) return;
+  if (!fresh?.config || typeof fresh.config !== 'object' || Array.isArray(fresh.config)) throw new Error('Incomplete settings status');
+  appliedStatus = request;
   const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
-  if (writeRaced && state.config && fresh) fresh.config = state.config;
-  state.status = fresh; state.config = state.status.config || {};
+  // A push can be newer than the reply to our own save. Read it again once that reply has landed.
+  if (settingsOnly && writeRaced) {
+    if (configWritesInFlight) await new Promise(done => afterWrites.add(done));
+    return request === appliedStatus ? readStatus(true) : undefined;
+  }
+  if (writeRaced) fresh.config = state.config;
+  state.status = fresh; state.config = fresh.config;
   renderPrivacyIndicators();
   for (const provider of state.config.providers || []) provider.models = providerModels(provider);
   applyTheme(state.config.theme || 'dark');
@@ -324,6 +335,7 @@ async function readStatus() {
   renderStatusLine();
   renderStartNotice(); // 118c: 启动提示条(上次启动失败 / 本次改用端口)
   renderDoctor();
+  if (settingsOnly) return; // A settings write does not require another provider probe.
   refreshModels(); // background: enrich the model list from the proxy without blocking status
   fetchCapabilities(false); // v0.8-S6: refresh the capability badge (cached; one-shot on status refresh)
   followDesktopMcpProbe(); followAgentCliSearch(); // 128f-③: 桌面组件还在探测时有界跟进,拿到结果只重画那两处;命令行程序同理
@@ -808,7 +820,7 @@ async function saveConfigPartial(patch, drawn = {}) {
     toast(t("toast.saveFail", { p1: info.code === 'provider.connection_invalid' ? String(info.params?.label || '') + ' ' + problemsText(info.params?.problems) : apiErrText(e) }), 'err');
     return false;
   } finally {
-    configWritesInFlight -= 1;
+    if (--configWritesInFlight === 0) { for (const done of afterWrites) done(); afterWrites.clear(); }
   }
 }
 

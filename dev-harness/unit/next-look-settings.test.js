@@ -39,6 +39,9 @@ for (const lang of ['zh-CN', 'en-US']) test(lang + ' reads the effective route, 
   assert.equal(now.privacy, i18n.t('privacy.levelHelp.basic'));
   assert.equal(now.style, i18n.t('look.settings.concise'));
   assert.match(read({ stewardGlobalMaxCostPerDay: 22 }).cost, /7.*22/);
+  assert.ok(read({ stewardMaxCostPerDay: 0, stewardGlobalMaxCostPerDay: 22 }).cost.includes(i18n.t('look.settings.counted')));
+  const self = read({ activeProvider: 'claude-cli', agentCliType: 'claude', newThreadEngine: 'global', permissionMode: 'auto' });
+  assert.equal(self.ask, i18n.t('look.settings.level', { level: i18n.t('look.rights.auto.self') }));
   const check = health => settingsLines(config, { version: '3.5.0', health }, i18n).update;
   assert.ok(check([{ id: 'data-writable', ok: true }]).includes(i18n.t('look.settings.healthy')));
   for (const health of [[], undefined, [{ id: 'data-writable', ok: false }]]) assert.ok(!check(health).includes(i18n.t('look.settings.healthy')));
@@ -90,11 +93,11 @@ test('a write during a pending read is followed once, and a retry keeps the sear
   const modal = node('settingsModal'), state = { config: { ...config } };
   await i18n.setLocale('en-US');
   node('workspaceAddInput').value = 'draft-not-in-index-328';
-  let wrote, reads = 0, release;
+  let wrote, reads = 0, release, follow;
   const pending = new Promise(done => { release = done; });
-  openLookSettings(modal, state, () => {}, fn => { wrote = fn; return () => { wrote = null; }; }, async () => {
+  openLookSettings(modal, state, () => {}, fn => { wrote = fn; return () => { wrote = null; }; }, async options => {
     if (++reads === 1) return pending;
-    if (reads === 2) throw new Error('unavailable');
+    if (reads === 2) { follow = options; throw new Error('unavailable'); }
     state.config.locale = 'zh-CN'; state.config.stewardMaxCostPerDay = 19;
     page.fire(document, 'ruyi:config-changed', { detail: { source: 'status' } });
   });
@@ -107,7 +110,7 @@ test('a write during a pending read is followed once, and a retry keeps the sear
   await page.wait(280);
   assert.equal(reads, 1);
   release(); await page.wait();
-  assert.equal(reads, 2); assert.equal(notice.hidden, false);
+  assert.equal(reads, 2); assert.equal(follow.settingsOnly, true); assert.equal(notice.hidden, false);
   const retry = notice.querySelector('button'); retry.focus(); retry.click(); await page.wait();
   assert.equal(notice.hidden, true); assert.equal(document.activeElement, search);
   assert.equal(i18n.getLocale(), 'zh-CN'); assert.equal(search.value, 'no-result-2727');
@@ -178,9 +181,48 @@ test('a deep link, a nested confirmation and a draft return focus through the re
   assert.equal(document.activeElement, opener); assert.equal(active, false);
 });
 
+test('reopening Settings needs a fresh read even when the old visit has not finished', async () => {
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  node('settingsModal').classList.add('hidden');
+  const pending = [];
+  const nav = createNavigationControlsDomain({ refreshStatus: () => new Promise(resolve => pending.push(resolve)) });
+  nav.openModal('settingsModal'); nav.closeModal('settingsModal');
+  nav.openModal('settingsModal');
+  try { assert.equal(pending.length, 2); }
+  finally { for (const finish of pending) finish(); nav.closeModal('settingsModal'); await page.wait(); }
+});
+
+test('changing language while reading results and switching back to the original look keep focus in Settings', async () => {
+  const { LOOK_EVENT } = await page.load('look.js');
+  const modal = node('settingsModal'), root = document.documentElement;
+  modal.classList.remove('hidden');
+  let tab;
+  openLookSettings(modal, { config }, name => { tab = name; });
+  try {
+    const search = node('lookSettingsSearch');
+    page.type(search, i18n.t('look.settings.appearance'));
+    modal.querySelector('.look-settings-results button').focus();
+    await i18n.setLocale(i18n.getLocale() === 'en-US' ? 'zh-CN' : 'en-US');
+    assert.ok(document.activeElement === search);
+    page.type(search, ''); modal.querySelector('[data-line="ask"]').click();
+    root.removeAttribute('data-look'); page.fire(document, LOOK_EVENT);
+    assert.equal(node('lookSettingsSearch'), null);
+    assert.equal(tab, 'basic'); assert.equal(document.activeElement.dataset.stab, 'basic');
+    assert.ok(node('stab-security').contains(node('cfgStewardDefaultPermission')));
+  } finally { root.setAttribute('data-look', 'next'); page.fire(modal, 'ruyi:modalclosed'); }
+});
+
+let providers;
+async function providerSettings() {
+  if (!providers) {
+    const { createProviderSettingsDomain } = await page.load('provider-settings.js');
+    providers = createProviderSettingsDomain({ buildEmptyState: () => document.createElement('div') });
+  }
+  return providers;
+}
+
 test('saving the language switches only on success, including the current system language', async () => {
   const { state } = await page.load('state.js');
-  const { createProviderSettingsDomain } = await page.load('provider-settings.js');
   await i18n.setLocale('zh-CN');
   state.config = { ...config, providers: [], workspaces: [] };
   state.status = { config: state.config, health: [] };
@@ -190,7 +232,7 @@ test('saving the language switches only on success, including the current system
     if (!accept) throw new Error('unavailable');
     return { ok: true, config: { ...state.config, ...body } };
   };
-  const domain = createProviderSettingsDomain({ buildEmptyState: () => document.createElement('div') });
+  const domain = await providerSettings();
   domain.fillSettings();
   const field = node('cfgLocale');
   page.choose(field, 'en-US'); await page.wait(20);
@@ -201,4 +243,106 @@ test('saving the language switches only on success, including the current system
   page.choose(field, 'auto'); await page.wait(20);
   assert.equal(state.config.locale, i18n.detectLocale());
   assert.equal(field.value, i18n.getLocale());
+});
+
+test('a language change keeps the active catalogue control and translates its label and choices', async () => {
+  await i18n.setLocale('en-US');
+  (await providerSettings()).fillSettings();
+  const field = node('setcat_appendSystemPrompt');
+  field.focus(); page.type(field, 'unfinished instructions');
+  await i18n.setLocale('zh-CN');
+  assert.equal(node(field.id) === field && document.activeElement === field, true);
+  assert.equal(field.value, 'unfinished instructions');
+  assert.equal(field.closest('.setcat-row').querySelector('label').textContent, i18n.t('settings.catalog.appendSystemPrompt'));
+  assert.equal([...node('setcat_theme').options].find(option => option.value === 'dark').textContent, i18n.t('settings.catalog.theme.dark'));
+  field.blur();
+});
+
+test('search finds static choices, price fields and export format without indexing the model list', async () => {
+  const { state } = await page.load('state.js');
+  state.config = { ...config, providers: [{ id: 'first', label: 'private-name', model: 'private-model', models: [{ id: 'private-model' }] }] };
+  const domain = await providerSettings();
+  domain.fillSettings();
+  const search = key => findSettings(document, i18n.t, i18n.t(key));
+  assert.deepEqual(findSettings(document, i18n.t, 'private-model').map(hit => hit.name), []);
+  assert.ok(search('provider.pricing.cachedInputPerM').some(hit => hit.tab === 'providers' && hit.target.tagName === 'INPUT'));
+  assert.ok(search('settings.storage.exportFormat').some(hit => hit.target.id === 'settingsExportFormat'));
+  const style = document.querySelector('.prov-style select');
+  assert.ok(findSettings(document, i18n.t, style.options[0].textContent).some(hit => hit.target === style));
+  const modal = node('settingsModal');
+  modal.classList.remove('hidden'); openLookSettings(modal, state, () => {});
+  try {
+    page.type(node('lookSettingsSearch'), i18n.t('provider.pricing.cachedInputPerM'));
+    const result = modal.querySelector('.look-settings-results button');
+    result.focus(); domain.renderProviders(); result.click();
+    assert.ok(document.activeElement.closest('.prov-pricing-cell'));
+  } finally { page.fire(modal, 'ruyi:modalclosed'); }
+});
+
+test('a permission confirmation cannot survive leaving the page or choosing a different level', async () => {
+  const { state } = await page.load('state.js');
+  state.config = { ...config };
+  const { createStewardSettingsDomain } = await page.load('steward-settings.js');
+  const steward = createStewardSettingsDomain({ state, t: i18n.t, saveConfigPartial: async () => true });
+  steward.bindStewardSettings(); steward.fillStewardSettings();
+  const modal = node('settingsModal'), level = node('cfgStewardDefaultPermission'), question = node('cfgStewardPermissionConfirm');
+  modal.classList.remove('hidden'); openLookSettings(modal, state, () => {});
+  try {
+    modal.querySelector('[data-line="ask"]').click();
+    page.choose(level, 'bypass'); assert.equal(question.hidden, false);
+    page.choose(level, 'default'); assert.equal(question.hidden, true);
+    page.choose(level, 'bypass'); page.fire(modal, 'settings:panels');
+    assert.equal(question.hidden, true);
+    page.choose(level, 'bypass'); modal.querySelector('.look-settings-back').click();
+    assert.equal(question.hidden, true);
+    modal.querySelector('[data-line="ask"]').click();
+    page.choose(level, 'bypass'); modal.classList.add('hidden');
+  } finally { page.fire(modal, 'ruyi:modalclosed'); }
+  assert.equal(question.hidden, true);
+});
+
+test('a settings update skips model discovery and a late or incomplete status cannot undo it', async () => {
+  const { state } = await page.load('state.js');
+  const domain = await providerSettings();
+  const original = page.api, status = amount => ({ config: { ...config, providers: [], stewardMaxCostPerDay: amount }, health: [] });
+  let release, probes = 0;
+  try {
+    page.api = url => {
+      if (url.startsWith('/api/models')) probes++;
+      if (url !== '/api/status') return { ok: true };
+      return release ? status(26) : new Promise(resolve => { release = resolve; });
+    };
+    const old = domain.refreshStatus();
+    await page.wait();
+    await domain.refreshStatus({ settingsOnly: true });
+    assert.equal(state.config.stewardMaxCostPerDay, 26);
+    assert.equal(probes, 0);
+    release(status(5)); await old;
+    assert.equal(state.config.stewardMaxCostPerDay, 26);
+    page.api = url => url === '/api/config' ? new Promise(resolve => { release = resolve; }) : url === '/api/status' ? status(37) : { ok: true };
+    const save = domain.saveConfigPartial({ theme: 'dark' });
+    await page.wait();
+    const update = domain.refreshStatus({ settingsOnly: true });
+    await page.wait();
+    release(status(26)); await Promise.all([save, update]);
+    assert.equal(state.config.stewardMaxCostPerDay, 37, 'a later change elsewhere survives a delayed local save reply');
+    page.api = () => ({ ok: true });
+    await assert.rejects(domain.refreshStatus());
+    assert.equal(state.config.stewardMaxCostPerDay, 37);
+  } finally { page.api = original; }
+});
+
+test('notification summaries follow permission, equal quiet times and clearing preferences in another window', async () => {
+  const { bindNotifySettings, NOTIFY_POLICY_STORAGE_KEY: key } = await page.load('notify-policy.js');
+  const notificationApi = { permission: 'default' };
+  localStorage.setItem(key, JSON.stringify({ enabled: true, quietStart: '09:00', quietEnd: '09:00' }));
+  bindNotifySettings({ notificationApi, t: i18n.t });
+  const status = node('notifyStatus');
+  assert.equal(status.dataset.summary, i18n.t('look.settings.notifyPermission'));
+  notificationApi.permission = 'granted'; page.fire(window, 'storage', { key });
+  assert.equal(status.textContent, i18n.t('look.settings.notify'));
+  assert.equal(status.dataset.summary, status.textContent);
+  localStorage.removeItem(key); page.fire(window, 'storage', { key: null });
+  assert.equal(status.dataset.summary, i18n.t('notify.off'));
+  assert.equal(node('cfgNotifyEnabled').checked, false);
 });

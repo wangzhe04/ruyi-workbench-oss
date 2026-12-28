@@ -112,6 +112,8 @@ export function bindNotifySettings({
     if (granted === 'unsupported') return t('notify.unsupported');
     if (granted === 'denied') return t('notify.denied');
     if (!settings.enabled) return t('notify.off');
+    if (granted !== 'granted') return t('look.settings.notifyPermission');
+    if (settings.quietStart === settings.quietEnd) return t('look.settings.notify');
     return t('notify.on', { p1: settings.quietStart, p2: settings.quietEnd });
   }
 
@@ -128,8 +130,8 @@ export function bindNotifySettings({
     if (end) end.value = settings.quietEnd;
     if (status) {
       status.textContent = statusText();
-      if (status.dataset) status.dataset.summary = settings.enabled && permission() === 'granted'
-        ? t(settings.quietStart === settings.quietEnd ? 'look.settings.notify' : 'look.settings.quiet', { start: settings.quietStart, end: settings.quietEnd })
+      if (status.dataset) status.dataset.summary = settings.enabled && permission() === 'granted' && settings.quietStart !== settings.quietEnd
+        ? t('look.settings.quiet', { start: settings.quietStart, end: settings.quietEnd })
         : status.textContent;
     }
   }
@@ -162,7 +164,7 @@ export function bindNotifySettings({
     if (typeof globalThis.addEventListener === 'function') {
       globalThis.addEventListener('i18n:change', syncControls);
       globalThis.addEventListener('storage', event => {
-        if (event.key !== NOTIFY_POLICY_STORAGE_KEY || documentRef?.documentElement?.getAttribute?.('data-look') !== 'next') return;
+        if (event.key !== NOTIFY_POLICY_STORAGE_KEY && event.key !== null) return;
         settings = readNotifySettings(storage); syncControls();
       });
     }

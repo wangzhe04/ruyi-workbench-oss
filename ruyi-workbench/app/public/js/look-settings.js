@@ -31,23 +31,23 @@ const write = (node, value) => { if (node.textContent !== value) node.textConten
 // the old values. Keep one more read queued, even if a local save also finishes in between.
 function followSettings(visit, page, search, onWritten, refresh) {
   let busy = false, again = false, closed = false, timer;
-  const notice = el('div', 'look-settings-notice'), message = el('span'), retry = button('', read);
+  const notice = el('div', 'look-settings-notice'), message = el('span'), retry = button('', () => read());
   notice.hidden = true; message.setAttribute('role', 'status');
   notice.append(message, retry); page.insertBefore(notice, page.children[1]);
   function translate() { write(message, t('look.settings.stale')); write(retry, t('chat.retry')); }
-  async function read() {
+  async function read(settingsOnly = false) {
     if (closed) return;
     if (busy) { again = true; return; }
     busy = true; retry.setAttribute('aria-busy', 'true');
     let ok = false;
-    try { ok = await refresh() !== false; } catch { /* leave the saved values in place */ }
+    try { ok = await refresh({ settingsOnly }) !== false; } catch { /* leave the saved values in place */ }
     if (closed) return;
     busy = false; retry.removeAttribute('aria-busy');
     if (ok && document.activeElement === retry) search.focus();
     notice.hidden = ok;
-    if (again) { again = false; void read(); }
+    if (again) { again = false; void read(true); }
   }
-  if (onWritten) visit.later(onWritten(() => { clearTimeout(timer); timer = setTimeout(read, 250); }));
+  if (onWritten) visit.later(onWritten(() => { clearTimeout(timer); timer = setTimeout(() => read(true), 250); }));
   visit.later(() => { closed = true; clearTimeout(timer); });
   visit.listen(window, 'i18n:change', translate);
   translate(); void read();
@@ -81,15 +81,18 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
   let expanded = null, moves = null, origin = all, reopen = null, top = 0;
   const overview = () => modal.classList.contains('look-overview');
   const closeQuestion = () => {
-    const cancel = modal.querySelector('.steward-settings-confirm:not([hidden]) [data-confirm="cancel"]');
-    if (!cancel?.getClientRects().length) return false;
+    const cancel = [...modal.querySelectorAll('.steward-settings-confirm:not([hidden]) [data-confirm="cancel"]')].find(node => node.getClientRects().length);
+    if (!cancel) return false;
     cancel.click();
     return true;
   };
+  function cancelPermission() {
+    if (!$('cfgStewardPermissionConfirm').hidden) $('cfgStewardPermissionCancel').click();
+  }
   function fold() {
+    cancelPermission();
     if (!expanded) return;
     if (expanded.detail.contains(document.activeElement)) expanded.open.focus();
-    closeQuestion();
     moves.back(); expanded.open.setAttribute('aria-expanded', 'false');
     expanded.detail.replaceChildren(); expanded.detail.hidden = true;
     expanded = null;
@@ -101,7 +104,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       origin = page.contains(active) ? active : all;
       reopen = expanded?.detail.contains(active) ? { row: expanded, link: [...expanded.detail.querySelectorAll('.look-settings-links button')].indexOf(active) } : null;
       fold();
-    }
+    } else cancelPermission();
     modal.classList.remove('look-overview');
   }
   function go(tab, target) {
@@ -115,6 +118,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     if (node && !node.classList.contains('settings-tab')) land(node);
   }
   function home(returning) {
+    cancelPermission();
     if (returning && main.contains(document.activeElement)) document.activeElement.blur();
     modal.classList.add('look-overview');
     paint();
@@ -206,7 +210,11 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
     }
     for (const { name, tab, title, target } of findSettings(document, t, query)) {
-      const result = button(name, () => go(tab, target.id || target));
+      const result = button(name, () => {
+        // A provider card can be redrawn between typing and opening a result.
+        const live = target.isConnected === false ? findSettings(document, t, query).find(hit => hit.tab === tab && hit.name === name)?.target : target;
+        go(tab, live?.id || live);
+      });
       if (name !== title) result.append(el('span', '', title));
       results.append(result);
     }
@@ -245,14 +253,25 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     if (event.detail?.source === 'status' && lang && lang !== 'auto' && lang !== getLocale()) void setLocale(lang);
     paint();
   });
-  listen(window, 'i18n:change', () => { paint(); if (search.value) find(); });
+  listen(window, 'i18n:change', () => {
+    paint();
+    if (!search.value) return;
+    const reading = results.contains(document.activeElement);
+    find();
+    if (reading) search.focus();
+  });
   const observer = new MutationObserver(paint);
   observer.observe($('notifyStatus'), { attributeFilter: ['data-summary'] });
   observer.observe($('dataBackupSettings'), { attributeFilter: ['data-summary'] });
   observer.observe($('cfgStewardStopBtn'), { attributeFilter: ['data-stopped'] });
   later(() => observer.disconnect());
   later(() => { fold(); modal.classList.remove('look-overview'); });
-  listen(document, LOOK_EVENT, () => { if (!isNextLook()) visit.back(); });
+  listen(document, LOOK_EVENT, () => {
+    if (isNextLook()) return;
+    const wasHome = overview();
+    visit.back();
+    if (wasHome) { switchTab('basic'); tabButton('basic').focus(); }
+  });
   listen(modal, 'ruyi:modalclosed', visit.back);
   home(false);
   if (refresh) followSettings(visit, page, search, onWritten, refresh);

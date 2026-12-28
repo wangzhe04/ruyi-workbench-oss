@@ -119,10 +119,22 @@ function narrowRows() {
     await enter('.look-settings-all');
     ok(await on("return $('settingsTabs').checkVisibility() && $('settingsTabs').querySelectorAll('[data-stab]').length === 18 && !$('cfgUiMode').checkVisibility() && window.state.config.uiMode === 'simple'"), 'all tabs, no mode control, saved choice unchanged');
     await focus('#workspaceAddInput'); await type('draft-folder'); await fx.escape();
-    await enter('[data-line=ask]'); await fx.escape();
+    await enter('[data-line=ask]');
+    const level = await on(`const field = $('cfgStewardDefaultPermission'), saved = field.value;
+      field.value = saved === 'bypass' ? 'auto' : 'bypass';
+      field.dispatchEvent(new Event('change', { bubbles: true })); return saved;`);
+    ok(await on("return $('cfgStewardPermissionConfirm').checkVisibility()"), 'the inline permission change still needs confirmation');
+    await fx.escape();
+    ok(await on(`return $('cfgStewardPermissionConfirm').hidden && $('cfgStewardDefaultPermission').value === ${JSON.stringify(level)}
+      && document.activeElement === $('cfgStewardDefaultPermission')`), 'Escape cancels the proposal and returns to the saved permission');
+    await fx.escape();
+    await enter('.look-settings-all'); await focus('#setcat_appendSystemPrompt'); await type('keep these words');
     await fx.request('POST', '/api/config', { stewardMaxCostPerDay: 17, locale: 'en-US' });
     ok(await wait("document.querySelector('[data-line=cost]').textContent.includes('17')"), 'a write from elsewhere updates spending');
     ok(await wait("document.documentElement.lang === 'en-US' && document.querySelector('[data-line=services] strong').textContent === 'AI services'"), 'the other window’s language reaches the open overview');
+    ok(await on("return document.activeElement === $('setcat_appendSystemPrompt') && document.activeElement.value.endsWith('keep these words')"), 'the edited field keeps its focus and text across the language change');
+    await fx.escape();
+    ok(await wait("window.state.config.appendSystemPrompt?.endsWith('keep these words')"), 'leaving the field still saves the edit');
     await fx.escape();
     ok(await wait("document.querySelectorAll('.modal-backdrop:not(.hidden)').length === 2"), 'closing still asks about an unsaved form behind the overview');
     await sleep(150); await fx.escape();

@@ -53,6 +53,16 @@ test('the overview reports an unavailable backup and ignores a late reply after 
   assert.equal(summary(), 'look.settings.backup');
 });
 
+test('a job started in another window while checking old copies is already in the measured status', async () => {
+  const api = page.api;
+  try {
+    page.api = url => ({ ...api(), oldCopies: [{ path: 'D:\\old' }], job: url.includes('measure=1') ? running('other', 2) : null });
+    await panel.refresh();
+    assert.equal(node('dataBackupSettings').dataset.summary, 'dataBackup.job.backup');
+    assert.ok(node('dataBackupCancel').isConnected);
+  } finally { page.api = api; await panel.refresh(); }
+});
+
 test('Cancel keeps the focus while the job goes on, and the numbers go on too', async () => {
   job = running('job1', 1);
   await panel.refresh();

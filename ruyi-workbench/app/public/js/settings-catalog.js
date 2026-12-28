@@ -657,6 +657,12 @@ function make(doc, tag, cls, text) {
   return node;
 }
 
+function catalogText(doc, tag, cls, key, t) {
+  const node = make(doc, tag, cls, key ? t(key) : '');
+  if (key) node.dataset.i18n = key;
+  return node;
+}
+
 function renderValueControl(doc, field, t) {
   const id = catalogFieldId(field);
   switch (field.type) {
@@ -678,14 +684,14 @@ function renderValueControl(doc, field, t) {
       input.inputMode = 'numeric';
       wrap.appendChild(input);
       // 单位格恒在（没有单位也占位），一段里的数字框右缘才对得齐。
-      wrap.appendChild(make(doc, 'span', 'setcat-unit', field.unitKey ? t(field.unitKey) : ''));
+      wrap.appendChild(catalogText(doc, 'span', 'setcat-unit', field.unitKey, t));
       return wrap;
     }
     case 'select': {
       const select = make(doc, 'select');
       select.id = id;
       for (const value of field.options) {
-        const option = make(doc, 'option', '', t(`${field.optionKeyPrefix}${value}`));
+        const option = catalogText(doc, 'option', '', field.optionKeyPrefix + value, t);
         option.value = value;
         select.appendChild(option);
       }
@@ -718,10 +724,10 @@ function renderRow(doc, field, t) {
   const row = make(doc, 'div', 'setcat-row' + (wide ? ' setcat-row-wide' : ''));
   row.dataset.key = field.key; if (field.claudeOnly) row.dataset.claudeOnly = '';
   const text = make(doc, 'div', 'setcat-text');
-  const label = make(doc, 'label', 'setcat-label', t(catalogLabelKey(field)));
+  const label = catalogText(doc, 'label', 'setcat-label', catalogLabelKey(field), t);
   label.htmlFor = catalogFieldId(field);
   text.appendChild(label);
-  text.appendChild(make(doc, 'p', 'setcat-hint', t(catalogHintKey(field))));   // 每一项都有一句说明（unit/settings-catalog.test.js 钉两份语言都齐）
+  text.appendChild(catalogText(doc, 'p', 'setcat-hint', catalogHintKey(field), t));
   if (field.status) {
     // 150 U10：行内状态句（文案由 fillSettingsCatalog 按 status 写；role=status 让读屏听得见「加载中 → 就绪」）。
     const line = make(doc, 'p', 'setcat-status');
@@ -746,7 +752,7 @@ function renderSection(doc, section, t) {
   node.dataset.catalog = section.tab;
   const headingId = `${section.id}Heading`;
   node.setAttribute('aria-labelledby', headingId);
-  const heading = make(doc, 'h4', 'settings-subhead', t(section.titleKey));
+  const heading = catalogText(doc, 'h4', 'settings-subhead', section.titleKey, t);
   heading.id = headingId;
   let body = node;
   if (section.fold) {
@@ -759,9 +765,9 @@ function renderSection(doc, section, t) {
   } else {
     node.appendChild(heading);
   }
-  if (section.hintKey) body.appendChild(make(doc, 'p', 'muted prov-hint', t(section.hintKey)));
+  if (section.hintKey) body.appendChild(catalogText(doc, 'p', 'muted prov-hint', section.hintKey, t));
   if (section.needsKey) {
-    const note = make(doc, 'p', 'muted prov-hint', t(section.needsKey));
+    const note = catalogText(doc, 'p', 'muted prov-hint', section.needsKey, t);
     note.id = `${section.id}Needs`;
     note.hidden = true;
     body.appendChild(note);
@@ -781,29 +787,26 @@ function renderSection(doc, section, t) {
   return node;
 }
 
-// 把目录里每一段挂进对应页签（已挂过且语言没变的跳过 —— fillSettings 会反复调用）。返回新挂上/重画的段数。
-// 走查 W1-2：段落的标题、说明、下拉项文案都是挂载那一刻用 t() 焊死的；开机先按 navigator.language 画、读到 config.locale 才 setLocale，
-// 之后（以及设置里切语言）这 ~20 段就停在旧语言。每段记一个 dataset.lang，语言变了就整段重画（折叠段的展开态带过去）。
+// A language or look change can arrive mid-edit. Keep the controls, their focus and open folds.
 export function mountSettingsCatalog({ doc = document, t, onSave, lang }) {
   const langNow = String(lang !== undefined ? lang : (doc.documentElement && doc.documentElement.lang) || '');
   let mounted = 0;
   for (const section of SETTINGS_CATALOG) {
     const existing = doc.getElementById(section.id);
     if (existing && existing.dataset.lang === langNow) continue;
+    if (existing) {
+      for (const text of existing.querySelectorAll('[data-i18n]')) text.textContent = t(text.dataset.i18n);
+      for (const field of section.fields) if (field.placeholderKey) doc.getElementById(catalogFieldId(field)).placeholder = t(field.placeholderKey);
+      existing.dataset.lang = langNow;
+      continue;
+    }
     const panel = doc.getElementById(`stab-${section.tab}`);
     if (!panel) continue;
     const node = renderSection(doc, section, t);
     node.dataset.lang = langNow;
-    if (existing) {
-      const oldFold = existing.querySelector && existing.querySelector('details.setcat-fold');
-      const fold = node.querySelector && node.querySelector('details.setcat-fold');
-      if (oldFold && fold) fold.open = oldFold.open;
-      existing.replaceWith(node);
-    } else {
-      const anchor = section.before ? doc.getElementById(section.before) : null;
-      if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(node, anchor);
-      else panel.appendChild(node);
-    }
+    const anchor = section.before ? doc.getElementById(section.before) : null;
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(node, anchor);
+    else panel.appendChild(node);
     for (const field of section.fields) wireField(doc, field, onSave);
     mounted += 1;
   }
