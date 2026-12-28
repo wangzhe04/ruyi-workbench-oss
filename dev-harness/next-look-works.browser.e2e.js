@@ -52,6 +52,7 @@ function measure() {
     await evaluate('hl.series=' + q(index) + ';hl.making=' + q([{ profile: 'motion', run: id('running'), jobId: 'job-7', kind: 'running', state: 'running', progress: .46, canStop: true, work: { name: '握手' } }]) +
       ';hl.failed=' + q([{ profile: 'motion', run: id('failed'), jobId: 'job-8', state: 'failed', able: true, cause: { code: 'gpu_memory' }, work: { name: '后空翻' } }]) + ';true');
     const grid = "document.querySelectorAll('.look-work-card').length===3";
+    const fits = "['.look-works','.composer-box'].every(s=>{const node=document.querySelector(s),box=node.getBoundingClientRect();return box.left>=0 && box.right<=innerWidth && node.scrollWidth<=node.clientWidth+1})";
     for (const [locale,words] of [['zh-CN',zh],['en-US',en]]) {
       await evaluate("import('/js/i18n.js').then(m=>m.setLocale(" + q(locale) + ")).then(()=>true)");
       for (const theme of ['light','dark']) for (const width of [1440,1180,900,375]) {
@@ -71,8 +72,14 @@ function measure() {
         if (width >= 1120) ok(await position() === before,tag + ' conversation stays put');
         if (width === 1440 && locale === 'zh-CN' && theme === 'light') {
           ok(await wait("document.querySelector('.look-work-face img')?.naturalWidth>0 && !document.querySelector('.look-works canvas')"),'static poster');
+          ok(await wait("document.querySelectorAll('.look-work-wave').length===2"),'short audio has waveforms without starting playback');
+          const choose = value => evaluate("(()=>{const list=document.querySelector('.look-work-filter');list.value=" + q(value) + ";list.dispatchEvent(new Event('change'));return true})()");
+          await choose('chosen');
+          ok(await wait("document.querySelectorAll('.look-work-card').length===1 && !!document.querySelector('.look-work-chosen')"),'chosen works only');
+          await choose('all');
+          ok(await wait(grid),'all works again');
           await evaluate("document.querySelector('.look-work-card').focus(),true");
-          ok(await wait("document.querySelectorAll('.look-work-motion canvas').length===1"),'one moving thumbnail on focus');
+          ok(await wait("document.querySelectorAll('.look-work-motion .ms-view > canvas').length===1 && document.querySelectorAll('.look-work-motion .ms-track > canvas').length===1"),'one moving thumbnail on focus');
           await enter('.look-work-job button + button');
           ok(await evaluate("document.getElementById('promptInput').value.includes('job-7')"),'stop request names just this job');
           await type('');
@@ -81,10 +88,26 @@ function measure() {
           await type('');
         }
         await enter('.look-work-card');
-        ok(await wait("document.activeElement.matches('.look-work-back') && document.querySelector('.look-work-line:not([hidden])')?.innerText.includes('挥手') && document.querySelectorAll('.look-work-player canvas').length===1"),tag + ' player, focus and reference');
+        ok(await wait("document.activeElement.matches('.look-work-back') && document.querySelector('.look-work-line:not([hidden])')?.innerText.includes('挥手') && document.querySelectorAll('.look-work-player .ms-view > canvas').length===1 && document.querySelectorAll('.look-work-player .ms-track > canvas').length===1"),tag + ' player, focus and reference');
         await enter('.look-work-card:last-child');
-        ok(await wait("document.querySelector('.look-work-line')?.innerText.includes('2') && document.querySelector('.look-work-take [data-download]')"),tag + ' second version and download');
+        ok(await wait("document.querySelector('.look-work-line')?.innerText.includes('2') && document.querySelector('.look-work-take [data-download]') && document.querySelector('.look-work-player .ms-play')"),tag + ' second version and download');
+        if (width === 375) {
+          if (await evaluate("document.querySelector('.look-work-player .ms-play').getAttribute('aria-label')===" + q(words['hl.stage.pause']))) await enter('.look-work-player .ms-play');
+          ok(await wait("document.querySelectorAll('.look-work-joint').length>=2"),tag + ' paused motion has joint handles');
+          await evaluate("(()=>{const joint=document.querySelector('.look-work-joint');joint.focus();joint.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}));return true})()");
+          await fx.enter();
+          ok(await evaluate("document.activeElement.id==='promptInput' && document.activeElement.value.includes('5') && document.querySelector('.look-work-line')?.innerText.includes('2')"),tag + ' a draft for the paused version');
+          await type('');
+          await enter('.look-work-sections button:last-child');
+          ok(await wait("!document.querySelector('.look-work-facts').hidden && document.querySelector('.look-work-facts').innerText.includes('60') && " + fits),tag + ' details fit');
+          await enter('.look-work-sections button:first-child');
+          ok(await wait("!document.querySelector('.look-work-story').hidden && document.querySelector('.look-work-card[aria-current]').dataset.ref===" + q(second.ref)),tag + ' history keeps the version');
+        }
         if (width === 1440 && theme === 'light') {
+          await enter('.look-work-tools h3 + button');
+          ok(await wait("document.querySelectorAll('.hl-dialog .hl-compare-facts .hl-column').length===2 && !document.querySelector('.look-works canvas')"),'Compare opens both versions');
+          await enter('.hl-dialog .modal-head button');
+          ok(await wait("document.activeElement.matches('.look-work-tools h3 + button')"),'return to Compare');
           await enter('.look-work-back + button');
           ok(await wait("document.querySelector('.hl-dialog .hl-version[aria-current]')?.dataset.version==='2' && !document.querySelector('.look-works canvas')"),'Enlarge opens this exact version and releases its inline canvas');
           await enter('.hl-dialog .modal-head button');
@@ -103,7 +126,36 @@ function measure() {
         ok(await wait("document.activeElement.id==='lookResultBtn' && !document.querySelector('.look-work-line')") && before === await position(),tag + ' close and restore');
       }
     }
+    await fx.resize(375,812);
+    await evaluate("hl.original=[hl.series,hl.making,hl.failed];hl.series=[];hl.making=[];hl.failed=[];hl.canStartMotion=true;true");
+    await enter('#lookResultBtn');
+    ok(await wait("document.querySelectorAll('.look-work-examples button').length===4 && " + fits),'empty motion shelf fits on a phone');
+    await evaluate("(()=>{const hand=document.querySelector('.look-work-hand');hand.value=hand.max;hand.dispatchEvent(new Event('input'));return true})()");
+    await enter('.look-work-start > button');
+    ok(await evaluate("document.activeElement.id==='promptInput' && document.activeElement.value===" + q(en['look.work.high'])),'hand pose prepares editable words');
+    await type('');
+    await evaluate("[hl.series,hl.making,hl.failed]=hl.original;hl.series[2].work.name='VeryLong'.repeat(20);window.dispatchEvent(new Event('focus'));true");
+    ok(await wait(grid + " && document.querySelector('[data-number=\"2\"] .look-work-title').textContent.length===48 && " + fits),'refresh on focus shows a long rename without overflow');
+    await evaluate("hl.series[2].work.name='Hello';true");
+    await fx.escape();
+    await wait("!document.querySelector('.look-works')");
     await fx.resize(1440,900);
+    await evaluate(`(async()=>{
+      const {worksList}=await import('/js/turn-works.js'), {workbenchThread}=await import('/js/hyperlink-open.js');
+      const sound=${q(work.voices[0])};
+      hl.works=[{run:sound.run,state:'done',main:sound,work:sound.work},{...hl.making[0]}];
+      const block=document.createElement('div');
+      block.id='sampleWorks'; block.className='turn-summary';
+      block.append(worksList(hl.works.map(row=>({run:row.run,state:row.state,component:row.main?'my-voice':'motion'})),{thread:workbenchThread}));
+      document.getElementById('messages').append(block);
+      block.scrollIntoView({block:'nearest'});
+      return true;
+    })()`);
+    ok(await wait("document.querySelector('#sampleWorks .hl-audio .ms-play') && document.querySelector('#sampleWorks .turn-work[data-state=running]').innerText.includes('46%')"),'conversation rows show a sound player and current progress');
+    await enter('#sampleWorks .turn-work[data-state=running] .turn-work-open');
+    ok(await evaluate("document.getElementById('promptInput').value.includes('job-7')"),'a stop request from the conversation names the job');
+    await type('');
+    await evaluate("document.getElementById('sampleWorks').remove();true");
     await enter('#lookResultBtn');
     await wait(grid);
     const send = async text => {

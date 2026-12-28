@@ -63,7 +63,7 @@ function installPage(evaluate, work) {
         if(hl.hold) await hl.hold;
         const barred=m=>hl.looking===true||Array.isArray(hl.looking)&&hl.looking.includes(m), look=barred(a.profile||'motion')&&a.action!=='list';
         const page=l=>{ if(there&&hl.awayHas&&!hl.awayHas.includes(a.profile||'motion')) l=[]; return json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:!look&&!there,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{}),...(a.action==='library'&&(a.profile||'motion')==='motion'?{making:hl.making,failed:hl.failed,...(hl.gone?{away:true}:{})}:{}),
-          ...(a.series && hl.series?{series:hl.series}:{}),...(a.action==='library'&&a.profile==='my-voice'?{making:hl.voiceMaking}:{}),...(look||there?{looking:true}:{}),...(there?{home:there}:{})}); };
+          ...(a.series && hl.series?{series:hl.series}:{}),...(a.threadOnly?{canStartMotion:!!hl.canStartMotion}:{}),...(a.action==='library'&&a.profile==='my-voice'?{making:hl.voiceMaking}:{}),...(look||there?{looking:true}:{}),...(there?{home:there}:{})}); };
         // hl.looking: this thread may not use the component (true: any, or their names). hl.homes: earlier folders with works of it, hl.away: a run
         // that is only there, hl.awayHas: the components that have works there. The real answers: hyperlink-page.e2e.js.
         const there=(hl.homes||[]).find(h=>h.id===a.home||hl.away&&a.run===hl.away);

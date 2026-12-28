@@ -90,6 +90,10 @@ test('the message only takes a visible unambiguous choice from its own shelf', a
     assert.deepEqual(read(),{ number:1, version:2, name:'挥手', ref:series[1].ref });
     find('.look-work-line button').click();
     assert.equal(read(),undefined);
+    page.type(input,'');
+    page.type(input,'第 2 版');
+    assert.equal(read().ref,series[1].ref);
+    find('.look-work-line button').click();
     progress = [{ run:'d'.repeat(32), work:{ name:'握手' }, progress:.46, state:'running', kind:'running' }];
     await shelf.refresh();
     assert.equal(read(),undefined);
@@ -112,6 +116,104 @@ test('the message only takes a visible unambiguous choice from its own shelf', a
   assert.equal(read(),undefined);
 });
 
+async function setupShelf(test,query) {
+  const page = require('../lib/page-dom').openPage(), { mountWorks } = await page.load('look-works.js');
+  const { make } = (await page.load('look-moves.js')).createMoves();
+  const { t, setLocale } = await page.load('i18n.js');
+  await setLocale('en-US');
+  const box = page.add('div','','composer');
+  page.add('div','','look-above',box);
+  const input = page.add('textarea','promptInput','',box), host = page.add('div');
+  const button = (key,onclick) => Object.assign(make('button','look-word',{},t(key)),{ onclick });
+  const life = new AbortController();
+  test.after(() => life.abort());
+  const shelf = mountWorks({ host,make,button,sessionId:'test',current: () => true,signal:life.signal,running: () => false,
+    query: (_,params,signal) => params.threadOnly ? query(signal) : { items:[] }, report() {} });
+  return { page,shelf,host,input,find: selector => host.querySelector(selector),t };
+}
+
+test('only an empty thread with motion available offers sample moves and a keyboard-adjustable hand', async test => {
+  let data = { series:[] };
+  const { shelf,host,find,t } = await setupShelf(test,() => data);
+  shelf.files(0);
+  await shelf.refresh();
+  assert.equal(find('.look-works').hidden,true);
+  data = { series:[], canStartMotion:true, looking:true };
+  await shelf.refresh();
+  assert.equal(find('.look-work-start'),null);
+  data.looking = false;
+  await shelf.refresh();
+  assert.equal(host.querySelectorAll('.look-work-examples button').length,4);
+  const hand = find('.look-work-hand');
+  for (const [value,key] of [[78,'high'],[63,'wave'],[20,'low']]) {
+    hand.value = value;
+    hand.dispatchEvent(new Event('input'));
+    assert.equal(find('.look-work-start > button').textContent,t('look.work.' + key));
+  }
+  shelf.files(1);
+  assert.equal(find('.look-work-start'),null);
+  assert.equal(host.classList.contains('has-works'),false);
+  shelf.files(0);
+  assert.ok(find('.look-work-start'));
+});
+
+test('a newer answer wins, a timeout keeps the shelf, and loss of access clears it', async test => {
+  let answer, release, previous;
+  const { shelf,find,host,page } = await setupShelf(test,signal => answer(signal));
+  shelf.files(1);
+  answer = signal => new Promise(done => { release = done; previous = signal; });
+  const waiting = shelf.refresh();
+  const row = { ref:works[0].cover.ref, here:true, profile:'motion', work:{ name:'A'.repeat(200) } };
+  answer = () => ({series:[row]});
+  await shelf.refresh();
+  assert.ok(previous.aborted);
+  release({series:[]});
+  await waiting;
+  assert.equal(find('.look-work-title').textContent,'A'.repeat(48));
+  answer = () => { throw new DOMException('','TimeoutError'); };
+  await shelf.refresh();
+  assert.equal(find('.look-work-error').hidden,false);
+  assert.equal(find('.look-work-error button').disabled,false);
+  assert.ok(find('.look-work-card'));
+  answer = () => ({series:[{ ...row,work:{name:'Renamed'} }]});
+  find('.look-work-error button').click();
+  await page.wait();
+  assert.equal(find('.look-work-title').textContent,'Renamed');
+  assert.equal(find('.look-work-error').hidden,true);
+  answer = () => { throw Object.assign(Error(),{ detail:{code:'rlink.disabled'} }); };
+  await shelf.refresh();
+  assert.equal(find('.look-work-error').hidden,true);
+  assert.equal(find('.look-work-card'),null);
+  assert.equal(host.classList.contains('has-works'),false);
+});
+
+test('filter keeps numbering and responds to a choice changed in another window', async test => {
+  const series = works.slice(0,2).map(({cover}) => ({ ref:cover.ref,at:cover.at,work:cover.work,profile:'motion',here:true }));
+  const { shelf,find,host,t } = await setupShelf(test,() => ({series}));
+  shelf.files(0);
+  await shelf.refresh();
+  const filter = find('.look-work-filter');
+  filter.value = 'chosen';
+  filter.dispatchEvent(new Event('change'));
+  assert.equal(find('.look-works p').textContent,t('hl.versions.none'));
+  series[1].edits = [{ action:'use',at:100 }];
+  await shelf.refresh();
+  assert.equal(host.querySelectorAll('.look-work-card').length,1);
+  assert.equal(find('.look-work-card').dataset.number,'2');
+  find('.look-work-card').click();
+  find('.look-work-sections button:last-child').click();
+  assert.ok(find('.look-work-story').hidden);
+  assert.ok(!find('.look-work-facts').hidden);
+  find('.look-work-back').click();
+  assert.equal(filter.value,'chosen');
+  series[1].edits.push({action:'clear',at:101});
+  await shelf.refresh();
+  assert.equal(find('.look-work-card'),null);
+  filter.value = 'all';
+  filter.dispatchEvent(new Event('change'));
+  assert.equal(host.querySelectorAll('.look-work-card').length,2);
+});
+
 test('Enlarge selects the requested version even when the same record has several results', async t => {
   const run = 'c'.repeat(32), ref = n => 'rlink:' + run + ':' + n;
   const series = [1,2,3].map(n => ({ ref:ref(n), sha256:String(n).repeat(64), profile:'motion', type:'motion.clip',
@@ -128,4 +230,13 @@ test('Enlarge selects the requested version even when the same record has severa
   const selected = () => body.querySelector('.hl-version[aria-current]');
   for (let i=0; i<40 && !selected(); i++) await page.wait();
   assert.equal(selected()?.dataset.version,'2',body.textContent);
+  const compare = page.add('div');
+  mountProject({ sessionId:'here', thread:{}, body:compare, backdrop:compare, foot:page.add('div'), onClose:close => t.after(close) },
+    { run, piece:{ ...series[1],compare:true } });
+  const columns = () => compare.querySelectorAll('.hl-compare-facts .hl-column');
+  for (let i=0;i<40 && !columns().length;i++) await page.wait();
+  assert.equal(columns().length,3,compare.textContent);
+  compare.querySelector('.hl-work-top button').click();
+  for (let i=0;i<40 && !compare.querySelector('.hl-version[aria-current]');i++) await page.wait();
+  assert.equal(compare.querySelector('.hl-version[aria-current]')?.dataset.version,'2',compare.textContent);
 });

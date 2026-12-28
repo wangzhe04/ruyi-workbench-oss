@@ -975,15 +975,17 @@ Object.assign(RuyiHyperLink, (() => {
     return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
       offset,total:media.length});
   }
+  const canStopJob=(row,component)=>!!row.jobId && HyperLinkThreads.pending.includes(row.state) && row.state!=='cancelling' && !component.limited && offered(component).includes(component.module.cancelTool);
   function threadShelf(page,shelf,open,id) {
     const own=new Set(shelf.work.series().filter(v=>v.thread===id).map(v=>v.row.run));
     const status=HyperLinkShelf.underWay(page,row=>own.has(row.run),{of:open.of,visible:open.visible,...shelf});
     for (const item of [...status.making||[],...status.failed||[]]) {
       const component=open.get(item.profile);
       item.able=!!component?.entry && !component.limited && !component.away;
-      item.canStop=item.able && !!item.jobId && offered(component).includes(component.module.cancelTool);
+      item.canStop=item.able && canStopJob(item,component);
     }
-    return {ok:true,series:shelf.series().filter(v=>v.here),...status};
+    const motion=open.get('motion');
+    return {ok:true,series:shelf.series().filter(v=>v.here),canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
   }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
@@ -1359,7 +1361,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (args.records) { if (work) record.work=work; continue; }
         const cover=main && await HyperLinkShelf.picture(dir,main.sha256,args.style,face), {limited}=open.get(row.profile);
         works.push({run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:HyperLinkThreads.pending.includes(row.state)?'running':row.state,progress:row.progress,cause:row.cause,reason:row.reason,quality_gate:row.quality_gate,...(limited?{limited}:{}),
-          ...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
+          ...(canStopJob(row,open.get(row.profile))?{canStop:true}:{}),...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
       }
       return args.records?null:{ok:true,schema,works,total:works.length};
     }

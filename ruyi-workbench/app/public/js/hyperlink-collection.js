@@ -217,6 +217,10 @@ export async function mountCollection(section,ctx) {
     try {
       await load(group.versions,s);
       if (!alive(s)) return;
+      if (shell.compareRef===v.ref) {
+        shell.compareRef=null;
+        if (group.versions.length>1) return compare(compareSet(group,v));
+      }
       if (group.versions.length>1) top.append(control('compare',()=>compare(compareSet(group,v))));
       const row=rowOf(v), split=el('div','hl-work-body'), pane=el('div','hl-pane'), story=el('aside','hl-story');
       host.append(split);

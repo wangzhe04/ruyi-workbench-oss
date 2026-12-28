@@ -138,6 +138,7 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const shelf = await library(), failed = run => shelf.failed?.find(f => f.run === run);
     const beside = { action: 'library', series: true, threadOnly: true, limit: 1 };
     const local = await library(beside), elsewhere = await ask(other, beside);
+    ok(local.canStartMotion === true, 'The thread with motion enabled can start from a sample');
     ok(local.series?.some(v => v.ref === item.ref) && local.series.every(v => v.here) &&
       local.making?.some(v => v.run === going.run) && local.failed?.some(v => v.run === card.run) &&
       elsewhere.series?.some(v => v.ref.includes(theirs.run)) && !elsewhere.series.some(v => v.ref === item.ref) &&
@@ -173,6 +174,7 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const total = (await library()).total;
     fs.rmSync(registration); app.invalidateToolboxCache();
     const without = await library(), table = (await ask(mine, { action: 'modules' })).modules.find(m => m.id === 'motion');
+    ok((await library(beside)).canStartMotion === false, 'No motion samples when only the records remain');
     ok(without.total === total && without.away === true && without.items.find(i => i.run === wave.run)?.work.name === '招手，打招呼：欢迎！' && table.available === false && table.away === true, `E3 the engine was removed: all works and names are there (got ${without.total}/${total} ${without.away})`);
     ok(Object.keys((await ask(mine, { action: 'covers', refs: [item.ref] })).covers).length === 1, 'E4 and their pictures');
     const card2 = without.items.find(i => i.run === wave.run);

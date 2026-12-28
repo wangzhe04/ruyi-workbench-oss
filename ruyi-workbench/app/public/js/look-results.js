@@ -95,7 +95,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
   let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '', deferred = false;
   let busyOwner, currentUndo, currentPreview, lastSelection, checking = false, remote = false, revision = 0;
   const renewed = new WeakMap();
-  let works, life, folder, fileCount = 0;
+  let works, life, folder, fileCount = 0, filesReady = false;
   function loadWorks(id, cwd) {
     if (life && folder === cwd) { works?.refresh(); return; }
     life?.abort();
@@ -107,7 +107,8 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     const current = () => !signal.aborted && owner === id && session()?.id === id && session()?.cwd === cwd;
     const query = async (action, params, stop) => {
       if (!current()) throw new DOMException('', 'AbortError');
-      const data = await acts().api('/api/hyperlink/project', { method: 'POST', signal: stop, cache: 'no-store',
+      const bounded = AbortSignal.any([stop || signal, AbortSignal.timeout(15000)]);
+      const data = await acts().api('/api/hyperlink/project', { method: 'POST', signal: bounded, cache: 'no-store',
         body: JSON.stringify({ ...params, action, sessionId: id }) });
       if (!data?.ok) throw Object.assign(Error(), { detail: data });
       return data;
@@ -116,7 +117,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       if (!current()) return;
       works = mountWorks({ host, make, button, sessionId: id, current, query, signal,
         report: n => count(fileCount + n), running: () => busyOwner === id || acts().activeTurns.has(id) });
-      works.files(fileCount);
+      if (filesReady) works.files(fileCount);
       works.refresh();
     }).catch(error => { if (current()) acts().sorry(error); });
   }
@@ -141,6 +142,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     life?.abort();
     works = life = null;
     fileCount = 0;
+    filesReady = false;
     if (selected) lastSelection = { owner, selected };
     if (popoverAnchor() === more) closePopover();
     deferred = checking = remote = false;
@@ -193,6 +195,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     if (id && !Array.isArray(journal?.entries)) failed = true;
     const rows = sideFiles(talk, groups, failed ? [] : journal?.entries || []);
     fileCount = rows.length;
+    filesReady = true;
     if (works) works.files(fileCount); else count(fileCount);
     const next = JSON.stringify([id, failed, rows]);
     const preview = desk.firstElementChild;

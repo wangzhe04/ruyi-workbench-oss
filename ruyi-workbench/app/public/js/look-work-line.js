@@ -1,10 +1,13 @@
 import { t } from './i18n.js';
+import { cut } from './look-moves.js';
 import { resolveWork, workReference } from './work-reference.js';
 
 export function workLine({ make, button, sessionId, current, groups, media, title, signal, state }) {
   const input = document.getElementById('promptInput');
   const line = make('div','look-work-line',{ 'aria-live': 'polite' });
   input.closest('.composer').querySelector('.look-above').append(line);
+  const resize = globalThis.ResizeObserver && new ResizeObserver(() => cut(line));
+  resize?.observe(line);
   let selected, open, last, stamp;
   const focus = () => input.focus({ preventScroll: true });
   const remove = button('common.remove', () => {
@@ -18,6 +21,7 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
   remove.textContent = '×';
   const label = v => t('look.work.reference',{ n: v.group.number, name: title(v), version: v.version });
   function paint() {
+    if (state.dismissed && last && !input.value) state.dismissed = false;
     last = input.value;
     const matches = resolveWork(last,groups,open) ?? (open ? [open] : []);
     const key = matches.map(v => v.ref).join();
@@ -30,7 +34,7 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
     line.replaceChildren();
     line.hidden = !next;
     if (!next) return;
-    if (selected) line.append(make('span','',{ title: next },next));
+    if (selected) line.append(make('span','look-cut',{ title: next,'data-name':next,'aria-label':next },next));
     else for (const v of matches.slice(0,3)) {
       const pick = button('works.title', () => { state.choice = v.ref; paint(); focus(); });
       pick.setAttribute('aria-label',label(v));
@@ -39,6 +43,7 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
       line.append(pick);
     }
     line.append(remove);
+    if (selected) cut(line);
   }
   const read = (id,words) => {
     if (!current() || id !== sessionId || last !== words || !selected || !line.isConnected || line.hidden ||
@@ -47,8 +52,14 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
   };
   workReference.read = read;
   input.addEventListener('input',paint,{ signal });
-  input.addEventListener('ruyi:composer-sent', () => queueMicrotask(() => { if (!signal.aborted) paint(); }),{ signal });
+  input.addEventListener('ruyi:composer-sent', () => queueMicrotask(() => {
+    if (signal.aborted) return;
+    state.dismissed = false;
+    state.choice = null;
+    paint();
+  }),{ signal });
   signal.addEventListener('abort', () => {
+    resize?.disconnect();
     if (workReference.read === read) workReference.read = () => undefined;
     line.remove();
   },{ once: true });

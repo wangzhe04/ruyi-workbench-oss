@@ -3,11 +3,12 @@ import { el } from './util.js';
 import { panelOf } from './hyperlink-project.js';
 import { fillPictures } from './hyperlink-pictures.js';
 import { editionRow, fileEdition } from './hyperlink-collection.js';
-import { fileActions } from './hyperlink-cards.js';
+import { audioPeaks, fileActions, shortSound } from './hyperlink-cards.js';
+import { artifactBlob } from './hyperlink-files.js';
 import { rows } from './hyperlink-core.js';
 
 // One shelf page. Read receipts in batches as pictures enter the viewport. Only one stage can be alive.
-export function workMedia({ sessionId, query, current, signal, refresh, title }) {
+export function workMedia({ sessionId, query, current, signal, refresh, title, edit }) {
   const cache = new Map(), targets = new Map(), pending = new Set();
   let scheduled = false, playing, hover;
   const alive = () => !signal.aborted && current();
@@ -38,6 +39,21 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
     return panel;
   }
   const byRow = new WeakMap();
+  async function wave(row) {
+    const read = AbortSignal.any([signal,AbortSignal.timeout(10000)]);
+    const peaks = await audioPeaks(await artifactBlob(sessionId,row,read,'audio'),read,21);
+    if (!peaks || !alive()) return;
+    for (const node of targets.get(byRow.get(row)) || []) {
+      const bars = el('span','look-work-wave');
+      for (const value of peaks) {
+        const bar = el('i');
+        bar.style.height = Math.max(2,Math.round(value * 28)) + 'px';
+        bars.append(bar);
+      }
+      node.replaceChildren(bars);
+      node.classList.add('hl-drawn');
+    }
+  }
   async function draw() {
     scheduled = false;
     const visible = [...pending];
@@ -55,7 +71,12 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
             byRow.set(row,v);
             return [row];
           });
-          await fillPictures(ready, { thumbOf: row => targets.get(byRow.get(row)), panel, sessionId, query, signal, current, end: signal });
+          for (const row of ready.filter(shortSound)) {
+            if (!alive()) return;
+            await wave(row).catch(() => {});
+          }
+          const rest = ready.filter(row => !shortSound(row));
+          if (rest.length && alive()) await fillPictures(rest, { thumbOf: row => targets.get(byRow.get(row)), panel, sessionId, query, signal, current, end: signal });
         } catch { /* A work can still be opened without its cover. */ }
       }
     }
@@ -72,15 +93,25 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
     }
     if (!scheduled && pending.size) { scheduled = true; queueMicrotask(draw); }
   });
-  signal.addEventListener('abort', () => { stop(); observer.disconnect(); }, { once: true });
+  const theme = new MutationObserver(() => {
+    for (const [v,nodes] of targets) if (v.profile === 'motion') {
+      for (const node of nodes) if (node.isConnected) observer.observe(node);
+      targets.delete(v);
+    }
+  });
+  theme.observe(document.documentElement,{ attributes: true, attributeFilter: ['data-theme'] });
+  signal.addEventListener('abort', () => { stop(); observer.disconnect(); theme.disconnect(); }, { once: true });
 
-  async function motion(host,v,row,s) {
+  async function motion(host,v,row,s,detail = false) {
     const [{ sceneOf },{ mountStage }] = await Promise.all([import('./hyperlink-look.js'),import('./motion-stage.js')]);
     if (s.aborted || !alive()) return;
-    const scene = await sceneOf(row,sessionId,s);
+    const scene = await sceneOf(row,sessionId,AbortSignal.any([s,AbortSignal.timeout(30000)]));
     if (s.aborted || !alive() || !host.isConnected) return;
-    const stage = mountStage(host,{ takes: [{ scene, label: title(v,row) }], signal: s, label: title(v,row) });
+    const handles = detail && (await import('./look-work-pose.js')).poseHandles(edit,s);
+    if (s.aborted || !alive()) return;
+    const stage = mountStage(host,{ takes: [{ scene, label: title(v,row) }], signal: s, label: title(v,row), onPose: handles?.draw });
     if (!stage) throw Error();
+    if (handles) stage.root.append(handles.hint);
     return stage;
   }
   function picture(v,button) {
@@ -112,7 +143,7 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
     button.onpointerleave = button.onblur = stop;
     return thumb;
   }
-  async function show(v,host,delivery) {
+  async function show(v,host,delivery,describe) {
     stop();
     const s = (playing = new AbortController()).signal;
     const active = () => !s.aborted && alive();
@@ -123,6 +154,7 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
       const item = cache.get(v);
       if (!item) throw Error();
       const row = editionRow(v,item.row);
+      describe(row);
       const ctx = { sessionId, query, signal: s, current: active, downloadOnly: true,
         taken: async file => {
           if (!row.digest || !row.catalog || row.catalog.unavailable) return;
@@ -139,7 +171,7 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
       const take = delivery.querySelector('[data-download]');
       take.textContent = t('look.work.take');
       take.className = 'look-word look-primary';
-      if (v.profile === 'motion') await motion(host,v,row,s);
+      if (v.profile === 'motion') await motion(host,v,row,s,true);
       else {
         const media = await panel.viewer(host,row,ctx);
         if (media && active() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -148,7 +180,11 @@ export function workMedia({ sessionId, query, current, signal, refresh, title })
         }
       }
     } catch {
-      if (active()) host.replaceChildren(picture(v),el('span','muted',t(v.profile === 'motion' ? 'hl.look.failedAlone' : 'hl.file.failed')));
+      if (!active()) return;
+      const retry = el('button','look-word',t('hl.retry'));
+      retry.type = 'button';
+      retry.onclick = () => { cache.delete(v); delivery.replaceChildren(); void show(v,host,delivery,describe); };
+      host.replaceChildren(picture(v),el('span','muted',t(v.profile === 'motion' ? 'hl.look.failedAlone' : 'hl.file.failed')),retry);
     }
   }
   return { picture, show, stop, row: v => cache.get(v)?.row };
