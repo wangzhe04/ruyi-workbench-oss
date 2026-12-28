@@ -5,11 +5,27 @@ import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from '.
 
 // Read data only. Unknown words, two destinations or two keys require review before any test.
 // Only field names from our own vocabulary can appear in a diagnostic.
-const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
-const token = /^(?:(?:sk[-_]|gsk_|hf_|pplx-|r8_|gh[pousr]_|github_pat_|AIza[\w-]{29})[^\s"'<>]+|xai-[a-z\d]{20,})$/i;
+const unquote = value => value.trim().replace(/^(["'])(.*)\1$/s, '$2');
+const token = /^(?:(?:sk[-_]|gsk_|hf_|pplx-|r8_|gh[pousr]_|github_pat_|AIza[\w-]{29})[^\s"'<>]+|xai-[a-z\d]{20,}|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i;
 const modelName = /^[\p{L}\p{N}_.:/@+-]+$/u;
 const keyLike = value => value.split(/[\s/?=&#:"'<>]/).some(part => token.test(part) || /^eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(part));
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
+const labelOf = name => name.trim().toLowerCase().replace(/[\s_-]/g, '').replace(/^(openai|anthropic|deepseek)/, '');
+const labelGroups = {
+  baseUrl: ['address', 'baseurl', 'apibase', 'apiurl', 'endpoint', 'url', '地址', '网址', '接口地址', 'api地址', '服务地址'],
+  apiKey: ['apikey', 'key', 'token', '密钥', 'api密钥', '令牌'],
+  model: ['model', 'modelid', 'modelname', '模型', '模型名', '模型名称'],
+};
+const headerLabel = /^(?:authorization|x-[\w-]+|content-type|api-key)$/i;
+const knownLabels = new Set([...Object.values(labelGroups).flat(), 'apistyle', 'headers', 'extraheaders']);
+const takeWord = raw => raw[0] === "'" ? unquote(raw) : unquote(raw).replace(/\\"/g, '"');
+function isModelTag(value) {
+  if (!modelName.test(value) || value.includes('://')) return false;
+  const colon = value.indexOf(':');
+  if (colon <= 0 || colon === value.length - 1) return false;
+  const name = value.slice(0, colon);
+  return !knownLabels.has(labelOf(name)) && !headerLabel.test(name);
+}
 
 function safeModel(p, id) {
   if (typeof id !== 'string' || id.length > 120 || !modelName.test(id) || keyLike(id) || containsSecret(p, id)) return false;
@@ -39,7 +55,7 @@ function serviceJson(text) {
 function readCurl(text, put, header, review) {
   const words = text.replace(/(?:\\|\^|\x60)\s*\r?\n/g, ' ').match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/g) || [];
   let index = 0;
-  const take = () => unquote(words[index++] || '').replace(/\\"/g, '"');
+  const take = () => takeWord(words[index++] || '');
   take();
   while (index < words.length) {
     const word = take();
@@ -97,14 +113,14 @@ export function readService(source) {
     }
   }
   function pair(name, value) {
-    const label = name.trim().toLowerCase().replace(/[\s_-]/g, '').replace(/^(openai|anthropic|deepseek)/, '');
-    if (['address', 'baseurl', 'apibase', 'apiurl', 'endpoint', 'url', '地址', '网址', '接口地址', 'api地址', '服务地址'].includes(label)) put('baseUrl', value);
+    const label = labelOf(name);
+    if (labelGroups.baseUrl.includes(label)) put('baseUrl', value);
     else if (/^api-key$/i.test(name)) header(name, value);
-    else if (['apikey', 'key', 'token', '密钥', 'api密钥', '令牌'].includes(label)) put('apiKey', value);
+    else if (labelGroups.apiKey.includes(label)) put('apiKey', value);
     else if (label === 'apistyle' && isProviderApiStyle(value)) put('apiStyle', value);
-    else if (['model', 'modelid', 'modelname', '模型', '模型名', '模型名称'].includes(label)) put('model', value);
+    else if (labelGroups.model.includes(label)) put('model', value);
     else if (['headers', 'extraheaders'].includes(label) && plainObject(value)) Object.entries(value).forEach(entry => header(...entry));
-    else if (/^(?:authorization|x-[\w-]+|content-type)$/i.test(name)) header(name, value);
+    else if (headerLabel.test(name)) header(name, value);
     else review();
   }
   if (/^curl(?:\.exe)?\s/i.test(text)) readCurl(text, put, header, review);
@@ -116,8 +132,8 @@ export function readService(source) {
       if (/^https?:\/\//i.test(value)) put('baseUrl', value);
       else if (token.test(value)) put('apiKey', value);
       else if (/^Bearer\s+\S+$/i.test(value)) header('Authorization', value);
-      else if (match && !/^[\w.-]+:\d+[bBmM]?$/.test(value)) pair(match[1], unquote(match[2]));
-      else if (value.length <= 120 && modelName.test(value) && /[a-z]/i.test(value) && /[.\d-]/.test(value) && !/^[\da-f]{16,}$/i.test(value)) put('model', value);
+      else if (match && !isModelTag(value)) pair(match[1], unquote(match[2]));
+      else if (/[a-z]/i.test(value) && /[.\d-]/.test(value) && safeModel({}, value)) put('model', value);
       else review();
     }
   }

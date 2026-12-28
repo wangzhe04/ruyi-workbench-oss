@@ -620,3 +620,136 @@ test('xai- model names and host stay usable while xai- keys remain secret', asyn
     document.querySelector('.look-first').__cancel();
   }
 });
+
+test('UUID keys are treated as secrets everywhere and random bare lines stay out of model', async () => {
+  const uuid = '0f1e2d3c-4b5a-6789-abcd-ef0123456789';
+  const local = 'http://127.0.0.1:11434/v1';
+  for (const [url, secret] of [[address, uuid], [local, uuid], [address, uuid.toUpperCase()]]) {
+    const parsed = readService(url + '\n' + secret);
+    assert.equal(parsed.issue, '');
+    assert.equal(parsed.draft.apiKey, secret);
+    assert.equal(parsed.draft.model, '');
+  }
+  assert.equal(readService(address + '\n' + key + '\nmodel=' + uuid).draft.model, '');
+  assert.equal(readService(address + '\n' + key + '\nmodel=' + uuid).issue, 'review');
+  const conflict = readService(address + '\n' + key + '\n' + uuid);
+  assert.ok(conflict.issue);
+  assert.equal(conflict.draft.apiKey, '');
+  assert.equal(conflict.draft.model, '');
+  assert.deepEqual(conflict.unused, []);
+  const inUrl = readService(address + '/' + uuid + '\n' + key);
+  assert.equal(inUrl.issue, 'address');
+  assert.equal(inUrl.draft.baseUrl, '');
+  assert.equal(readService(address + '\n' + key + '\nmodel=ft:' + uuid).draft.model, '');
+  assert.equal(readService(address + '\n' + key + '\nmodel=ft:' + uuid).issue, 'review');
+  const inHeaderName = readService(address + '\n' + uuid + '\nX-' + uuid + ': private');
+  assert.equal(inHeaderName.issue, 'review');
+  assert.ok(!JSON.stringify(Object.keys(inHeaderName.draft.extraHeaders)).includes(uuid));
+  const p = readService(address + '\n' + key).draft;
+  const rows = [{ id: uuid }, { id: 'bad', label: uuid }, { id: 'safe-model' }];
+  const found = await askFirstService(p, async ({ provider }) => provider.model
+    ? { ok: true, answered: true, models: rows, sample: 'echo ' + uuid }
+    : { ok: true, models: rows });
+  assert.equal(p.model, 'safe-model');
+  assert.deepEqual(found.models.map(row => row.id), ['safe-model']);
+  assert.equal(found.sample, '');
+  for (const random of ['0123456789abcdef0123456789abcdef', 'Abcd1234567890xyzDEFabcdef123456789', 'prefix-a1b2c3d4e5f6g7h8i9j0k1l2']) {
+    const withKey = readService([address, key, random].join('\n'));
+    assert.equal(withKey.issue, 'review');
+    assert.equal(withKey.draft.apiKey, key);
+    assert.equal(withKey.draft.model, '');
+    assert.deepEqual(withKey.unused, []);
+    const onLocal = readService([local, random].join('\n'));
+    assert.equal(onLocal.issue, 'review');
+    assert.equal(onLocal.draft.model, '');
+    assert.deepEqual(onLocal.unused, []);
+  }
+  for (const model of [
+    'gpt-4o-2024-08-06',
+    '0f1e2d3c-4b5a-6789-abcd-ef012345678g',
+    '0f1e2d3c-4b5a-6789-abcd-ef0123456789-v2',
+    '0f1e2d3c-4b5a-6789-abcd-ef012345678',
+    'model-a1b2c3d4e5f6g7h8i9j0k1l',
+    'model-Abcdefghijklmnopqrstuvwx',
+  ]) {
+    const parsed = readService([address, key, model].join('\n'));
+    assert.equal(parsed.issue, '');
+    assert.equal(parsed.draft.apiKey, key);
+    assert.equal(parsed.draft.model, model);
+  }
+});
+
+test('curl preserves multiline bodies and backslashes inside single quotes while keeping double-quote escapes', () => {
+  for (const eol of ['\n', '\r\n']) {
+    const body = ['{', '  "model": "corp-multi",', '  "messages": [{"role":"user","content":"say \\"hi\\""}]', '}'].join(eol);
+    const { draft, issue } = readService("curl '" + address + "' -H 'Authorization: Bearer " + key + "' -d '" + body + "'");
+    assert.equal(issue, '');
+    assert.equal(draft.baseUrl, address);
+    assert.equal(draft.apiKey, key);
+    assert.equal(draft.model, 'corp-multi');
+  }
+  const trailing = readService("curl '" + address + "' -H 'api-key: " + key + "' -H 'X-Note: a\\\"b' -d '{\"model\":\"corp-slash\",\"messages\":[{\"role\":\"user\",\"content\":\"dir\\\\\"}]}'");
+  assert.equal(trailing.issue, '');
+  assert.equal(trailing.draft.model, 'corp-slash');
+  assert.equal(trailing.draft.extraHeaders['X-Note'], 'a\\"b');
+  const doubleQuoted = readService('curl "' + address + '" -H "api-key: ' + key + '" -d "{\n  \\"model\\": \\"corp-double\\",\n  \\"messages\\": []\n}"');
+  assert.equal(doubleQuoted.issue, '');
+  assert.equal(doubleQuoted.draft.model, 'corp-double');
+  const badSingle = readService("curl '" + address + "' -H 'api-key: " + key + "' -d '{\\\"model\\\":\\\"corp-bad\\\"}'");
+  assert.equal(badSingle.issue, 'review');
+  assert.equal(badSingle.draft.model, '');
+});
+
+test('tagged model lines are models while known labels, headers and spaced pairs keep their meaning', () => {
+  for (const model of ['qwen2.5:latest', 'qwen2.5:7b-instruct', 'llama3.1:8b-instruct-q4_K_M', 'deepseek/deepseek-r1:free', 'llama3:8b']) {
+    const { draft, issue } = readService([address, key, model].join('\n'));
+    assert.equal(issue, '');
+    assert.equal(draft.baseUrl, address);
+    assert.equal(draft.apiKey, key);
+    assert.equal(draft.model, model);
+  }
+  for (const label of ['address', 'baseurl', 'api_base', 'api_url', 'endpoint', 'url', '地址', '网址', '接口地址', 'api地址', '服务地址']) {
+    const { draft, issue } = readService([label + ':' + address, key].join('\n'));
+    assert.equal(issue, '');
+    assert.equal(draft.baseUrl, address);
+    assert.equal(draft.model, '');
+  }
+  for (const label of ['apikey', 'key', 'token', '密钥', 'API密钥', '令牌']) {
+    const { draft, issue } = readService([address, label + ':custom-key-123'].join('\n'));
+    assert.equal(issue, '');
+    assert.equal(draft.apiKey, 'custom-key-123');
+    assert.equal(draft.model, '');
+  }
+  const apiKeyHeader = readService([address, 'api-key:custom-key-123'].join('\n'));
+  assert.equal(apiKeyHeader.issue, '');
+  assert.equal(apiKeyHeader.draft.connection.auth, 'api-key');
+  assert.equal(apiKeyHeader.draft.apiKey, 'custom-key-123');
+  assert.equal(apiKeyHeader.draft.model, '');
+  for (const [label, model] of [
+    ['model', 'qwen2.5:latest'], ['model_id', 'deepseek-chat'], ['model-name', 'deepseek-chat'],
+    ['OPENAI_MODEL', 'qwen2.5:7b-instruct'], ['模型', 'qwen2.5:latest'], ['模型名', 'deepseek-chat'], ['模型名称', 'deepseek-chat'],
+  ]) {
+    const { draft, issue } = readService([address, key, label + ':' + model].join('\n'));
+    assert.equal(issue, '');
+    assert.equal(draft.model, model);
+  }
+  assert.equal(readService([address, key, 'apiStyle:anthropic'].join('\n')).draft.apiStyle, 'anthropic');
+  assert.equal(readService([address, key, 'apiStyle:anthropic'].join('\n')).draft.model, '');
+  for (const line of ['headers:x-1', 'extraHeaders:x-1', 'apiStyle:invalid-1', 'Region: cn-north', 'Region :cn-north', 'Region：cn-north', 'qwen2.5: latest', 'ftp://service.example']) {
+    const parsed = readService([address, key, line].join('\n'));
+    assert.equal(parsed.issue, 'review', line);
+    assert.equal(parsed.draft.model, '', line);
+  }
+  for (const [line, value] of [['X-Office: value', 'value'], ['X-Office:east-1', 'east-1']]) {
+    const parsed = readService([address, key, line].join('\n'));
+    assert.equal(parsed.issue, '', line);
+    assert.equal(parsed.draft.model, '', line);
+    assert.deepEqual(parsed.draft.extraHeaders, { 'X-Office': value }, line);
+  }
+  const auth = readService([address, 'Authorization:Bearer ' + key, 'Content-Type:application/json'].join('\n'));
+  assert.equal(auth.issue, '');
+  assert.equal(auth.draft.apiKey, key);
+  assert.equal(auth.draft.connection.auth, 'bearer');
+  assert.equal(auth.draft.model, '');
+  assert.deepEqual(auth.draft.extraHeaders, {});
+});
