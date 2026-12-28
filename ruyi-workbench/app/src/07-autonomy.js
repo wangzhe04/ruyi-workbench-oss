@@ -2087,30 +2087,44 @@ function toolIsRevertible(toolName) {
 // the former content only up to JOURNAL_MAX_BEFORE_BYTES, so look at the files the call will replace, remove or move away.
 // Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
 // A no costs nothing: the change card still offers the undo when there turns out to be one.
-const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
-async function toolCallCanUndo(toolName, input, ctx) {
+async function toolCallCanUndo(toolName, input, ctx, review) {
   const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
   if (!toolIsRevertible(name)) return false;
   const native = REVERTIBLE_TOOLS.has(name);
-  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  const batchOnly = (name === 'file_move' || name === 'file_copy') && Array.isArray(args.items);
+  const targets = native ? writeTargetsOfCall(name, args, batchOnly ? [] : ASK_PATH_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
   // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
   const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
-  if (targets.length < places) return false;
+  if (targets.length < places) { if (review && native) throw new Error('missing target'); return false; }
   // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
   const look = async file => {
     const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
     if (!guard.ok) throw new Error('outside');
-    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();
+    const target = native ? file : guard.absPath || file;
+    const stat = await privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    return { stat, guarded: guard.absPath || file };
   };
   try {
-    for (const target of targets) {
-      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
-      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
-      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    let kept = true, beforeBytes = 0;
+    for (let at = 0; at < targets.length; at += 8) {
+      review?.check();
+      const batch = await Promise.allSettled(targets.slice(at, at + 8).map(async target => {
+        const file = native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target;
+        review?.check();
+        return { file, target, ...await look(file) };
+      }));
+      for (const [offset, result] of batch.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        const { file, target, stat, guarded } = result.value;
+        if (review) await review.record(file, target, stat, at + offset, guarded);
+        if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
+      }
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
-    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
-  } catch { return false; }
+    return kept && (native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source)).stat?.isFile() === true);
+  } catch (error) { if (review) throw error; return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -2158,7 +2172,8 @@ function permissionOwnFolder(bridge) {
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 12e runGatedCall 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
-  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
+  const reasons = permissionExemptCategories(name, tier, input), target = permissionDisplayTarget(name, input) || { name, input };
+  return { ...reasons, ...PermissionWaitHooks.namedFiles(target.name, target.input, reasons), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -2180,6 +2195,7 @@ RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode
 RUYI_EVENTS.subscribe(name => { if (name === 'config.written') for (const id of new Set([...pendingPermissions.values()].map(entry => entry.sessionId))) setImmediate(settlePromptsAfterModeChange, id); });   // 跟着全局默认的线程同理
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
+  if (origin?.stopped?.()) return Promise.resolve({ behavior: 'deny', message: 'stopped' });
   const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
@@ -2188,6 +2204,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
+    if (origin?.fileImpact) facts.fileImpact = origin.fileImpact;
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -2210,7 +2227,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job, fileImpact: facts.fileImpact,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {
@@ -2284,11 +2301,11 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
       if (before && facts?.digest === before.digest) return { args, agreed: before };
       if (stopped()) return { decision: { behavior: 'deny', message: 'stopped' } };   // the turn ended meanwhile: nobody would answer any more
       if (!before && bridge && allowed(args)) return { args, agreed: { how: 'mode', ...(facts ? { digest: facts.digest } : {}) } };
-      const decision = await ask(args, { bridge, job: facts?.job });
+      const reviewed = {}, decision = await ask(args, { bridge, job: facts?.job }, reviewed);
       if (!decision || decision.behavior !== 'allow') return { decision };
       // Without a card the journal does not say that there was one.
       const how = decision.how && decision.how !== 'card' ? decision.how : facts ? 'card' : '', agreed = { ...(how ? { how } : {}), ...(facts ? { digest: facts.digest } : {}) }, edited = decision.updatedInput;
-      if (!edited || typeof edited !== 'object') return { args, agreed };
+      if (!edited || typeof edited !== 'object' || reviewed.files && require('node:util').isDeepStrictEqual(edited, args)) return { args, agreed: { ...agreed, ...reviewed } };
       args = change(args, edited);
       if (!facts) return { args, agreed };   // without a card the arguments themselves were what was shown and edited
       before = agreed;
@@ -2299,7 +2316,6 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
 // itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
 // origin() for what belongs to it: a helper says first that somebody is waiting.
 function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
-  const { session, config, workingDir } = ctx;
   return {
     ctx, stopped,
     allowed: given => gateNow(given) === 'allow',
@@ -2308,12 +2324,15 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
       return { bridge: routeOf(inner.name), input: inner.input };
     },
     change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
-    ask: (given, facts) => put(given, async () => ({
-      ...facts,
-      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
-      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
-      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
-    })),
+    ask: (given, facts, reviewed) => put(given, async () => {
+      const target = unwrapToolInvokeCall({ name, input: given });
+      const scope = { ...ctx, config: configNow(), stopped };
+      const inspect = review => name !== target.name && !REVERTIBLE_TOOLS.has(target.name) ? false : toolCallCanUndo(target.name, target.input, scope, review);
+      const alwaysAsk = !bridge && await nativeWriteAlwaysAsks(name, given, scope);
+      const files = await PermissionWaitHooks.fileReview(target.name, target.input, scope, inspect, facts.bridge || bridge, reviewed);
+      return { ...facts, stopped, alwaysAsk, ...files, canUndo: name === target.name && files.canUndo,
+        stillAsks: () => gateNow(given) !== 'allow' };
+    }),
   };
 }
 // What the model hears when the call does not go out. Nothing when it does.

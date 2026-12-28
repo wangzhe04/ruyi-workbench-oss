@@ -22,9 +22,9 @@ const provider = async ctx => {
 };
 const LINES = `[...document.querySelectorAll('#railList li.steward-board-thread[data-session-id]')].filter(li => li.getClientRects().length).map(li => { const title = li.querySelector('.steward-board-thread-title'), mark = li.querySelector('.rail-mark'), word = li.querySelector('.rail-word'), box = li.getBoundingClientRect(), list = document.getElementById('railList'); return { id: li.dataset.sessionId, name: title.textContent, said: title.getAttribute('aria-label'), mark: mark?.dataset.mark || '', kind: word?.dataset.word || '', word: word?.textContent || '', y: Math.round(box.top + list.scrollTop), bold: li.classList.contains('is-need'), marks: [...li.querySelectorAll('.steward-tcard-dot, .steward-tcard-bar, .rail-origin, .steward-board-pill, .steward-health-badge')].filter(node => node.getClientRects().length).length }; })`;
 
-async function openNextLookPage({ ok, prefix, config = {} }) {
+async function openNextLookPage({ ok, prefix, config = {}, observeRequest }) {
   const ids = {};
-  const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider, config: { theme: 'light', uiMode: undefined, ...config },
+  const fx = await startBrowserFixture({ ok, prefix, width: 1280, height: 800, provider: ctx => { observeRequest?.(ctx.body); return provider(ctx); }, config: { theme: 'light', uiMode: undefined, ...config },
     prepare: async f => {
       const make = async (title, cwd = f.work) => (await f.request('POST', '/api/sessions', { title, cwd }))?.json?.session?.id;
       for (const title of ['旧事一', '旧事二', '独自一条']) { ids[title] = await make(title); await f.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '说一句', cwd: f.work }, 60000); }

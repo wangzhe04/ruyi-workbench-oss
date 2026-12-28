@@ -648,6 +648,56 @@ export function rerenderAllQuickSwitchChips() {
 // 本来就是给「一处改、全体重画」用的（见上面 128f-⑫ 头注），这里只是多一个触发源。
 try { globalThis.addEventListener('i18n:change', () => { rerenderAllQuickSwitchChips(); }); } catch { /* ignore */ }
 
+function bindChipKeys(menu) {
+  // 117x-M2 键盘：↑↓ 在【看得见的】选项之间移动、Enter 选定（焦点还在搜索框时选搜到的第一个模型，见 fromSearch）。
+  // 挂在菜单本体上、且只挂这一次（菜单节点跨开合复用，挂在每次 build 里会越叠越多）。
+  // Esc 不在这里 —— 它走 stewardEscapeStack 那条栈（本文件顶部注释写了为什么是栈），不新开通道。
+  menu.onkeydown = event => {
+    const key = event && event.key;
+    const across = key === 'ArrowLeft' || key === 'ArrowRight';
+    if (!across && key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
+    if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
+    const on = doc()?.activeElement;
+    if (across && (!on?.dataset?.think || event.altKey || event.metaKey || event.ctrlKey)) return;
+    if (menu.dataset.kind === 'model' && key !== 'Enter' && menu.querySelector?.('.look-seg')) {
+      const buttons = [...menu.querySelectorAll(across ? '.look-seg button' : 'button')].filter(one => !one.disabled && !one.hidden);
+      const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+      event.preventDefault();
+      buttons[(buttons.indexOf(on) + step + buttons.length) % buttons.length]?.focus();
+      return;
+    }
+    const items = stewardVisibleOptions(menu);
+    if (!items.length) return;
+    const at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
+    // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
+    if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
+    if (event.preventDefault) event.preventDefault();
+    if (searching) {
+      const found = fromSearch(on, key === 'Enter'); if (found) { if (key === 'Enter') found.click(); else found.focus(); }
+      return;
+    }
+    const next = key === 'ArrowDown'
+      ? (at < 0 ? 0 : Math.min(items.length - 1, at + 1))
+      : (at <= 0 ? 0 : at - 1);
+    try { items[next].focus(); } catch { /* 宿主没有 focus 的环境 */ }
+  };
+}
+
+function paintChipValue(chip, value, model) {
+  if (!model && chip.button.dataset.modelName !== undefined) {
+    delete chip.button.dataset.modelName;
+    delete chip.button.dataset.modelTitle;
+  }
+  const full = model && chip.button.dataset.modelTitle || value;
+  if (chip.value.textContent !== value) {
+    if (model && full !== value && value.startsWith(model)) chip.value.replaceChildren(el('span', 'look-model-name', model), value.slice(model.length));
+    else chip.value.textContent = value;
+  }
+  if (chip.value.title !== full) chip.value.title = full;
+  const title = chip.keyLabel ? `${chip.keyLabel.textContent} ${full}` : full;
+  if (chip.button.title !== title) chip.button.title = title;
+}
+
 export function createQuickSwitchChips({
   api = async () => null,
   t = key => key,
@@ -739,26 +789,31 @@ export function createQuickSwitchChips({
   // The answer is about the thread it was asked for: another one may be on the page by then (these chips are used for one after the other), and then neither they nor their host take it
   // for that one. And when two changes were on their way, the older answer does not undo what the newer one said.
   let changesAsked = 0, changeAnswered = 0;
-  async function patchSession(patch) {
+  async function patchSession(patch, receipt = '') {
     const id = sessionId, turn = ++changesAsked, wasNone = patch.engineRoute && unroutedRoute(config()) === null; if (!id) return null;
+    const failed = error => {
+      if (!receipt || id === sessionId && turn >= changeAnswered) note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
+      return null;
+    };
     try {
       const response = await api(`/api/sessions/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify(patch.engineRoute ? { ...patch, engineRouteScope: 'thread' } : patch),
       });
-      if (!response || response.ok !== true) {
-        note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
-        return null;
-      }
+      if (!response || response.ok !== true) return failed(response?.error || 'failed');
       const saved = response.session || { ...(id === sessionId ? session : null), id }, first = patch.engineRoute && noteFirstChoice(config(), saved.engineRoute, wasNone);
-      note(patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed'));
       if (turn < changeAnswered) return saved; else { changeAnswered = turn; if (response.choicesAt) saved.choicesAt = response.choicesAt; }
       if (id === sessionId) { session = saved; render(); try { onChanged(saved); } catch { /* 宿主刷新失败不该把 chip 打回旧值 */ } }
+      // The head reconciles this answer with newer changes from other windows before we announce it.
+      if (id === sessionId && (!receipt || session?.threadEffort === patch.threadEffort)) {
+        if (response.effortDefaultSaved === false) note(t('look.think.threadOnly'), 'err');
+        else note(receipt || (patch.engineRoute ? t(first ? 'modelChoice.firstSaved' : 'settingsReceipt.threadSaved', { model: String(saved.engineRoute?.model || t('stewardShell.chips.modelDefault')) }) : t('stewardShell.chips.changed')));
+      }
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === id) other.adopt(saved);
       return saved;
     } catch (error) {
-      learnDefault(state, patch, error); note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
-      return null;
+      learnDefault(state, patch, error);
+      return failed(error);
     }
   }
 
@@ -998,8 +1053,10 @@ export function createQuickSwitchChips({
       defaultModel = routeKey(globalRoute) === routeKey(route) ? String(globalRoute.model || '') : '';
     }
     syncCandidates();
-    if (!options.length) {
-      const nothing = route.none && !engineOptions().length; if (nothing) clear(menu); menu.appendChild(el('p', 'steward-chip-option-hint', t(nothing ? 'modelChoice.noService' : 'stewardShell.chips.noModels')));   // one sentence, no empty headings
+    const nothing = route.none && !engineOptions().length;
+    if (!options.length && (nothing || !quiet())) {
+      if (nothing) clear(menu);
+      menu.appendChild(el('p', 'steward-chip-option-hint', t(nothing ? 'modelChoice.noService' : 'stewardShell.chips.noModels')));
       return;
     }
     let filter = '';
@@ -1016,20 +1073,28 @@ export function createQuickSwitchChips({
       foldOpen,
     });
     // 搜索框只在候选 > 8 时出现；它活在重画之外（重画只换 list 的内容），所以打字时焦点与光标不丢。
-    if (view().search) {
-      const search = el('input', 'steward-chip-search');
+    let search;
+    function addSearch() {
+      if (search) return;
+      search = el('input', 'steward-chip-search');
       search.type = 'search';
       search.dataset.chipSearch = 'model';
       search.setAttribute('aria-label', t('stewardShell.chips.searchLabel'));
       search.placeholder = t('stewardShell.chips.searchLabel');
       search.oninput = () => { filter = String(search.value || ''); draw(); };
-      menu.appendChild(search);
-      pendingFocus = search;
+      if (list.parentNode) menu.insertBefore(search, list);
+      else { menu.appendChild(search); pendingFocus = search; }
     }
+    if (view().search) addSearch();
     menu.appendChild(list);
     function draw() {
       const model = view();
       clear(list);
+      if (model.search && quiet()) addSearch();
+      if (model.empty && !model.filtered && quiet()) {
+        list.appendChild(el('p', 'steward-chip-option-hint', t('stewardShell.chips.noModels')));
+        return;
+      }
       // ① 跟随全局永远第一项：语义与权限那一枚同一条 —— 这条线程不自己定，用全局那一份。
       //    形状上就是把会话级 engineRoute 的 model 清空（后端 configForSessionEngineRoute 对
       //    openai 端点会回落到 provider.model；agent 端点空模型即 CLI 自己的默认）。
@@ -1097,9 +1162,10 @@ export function createQuickSwitchChips({
     //    就整段不出现 —— 抽屉与左栏看板密度的那两份菜单一个字没变。ctx 里多带一个 redraw：
     //    刷新换的是【候选来源】，重画在原菜单上进行，不关菜单（用户走查①）。
     if (modelMenuExtras && typeof modelMenuExtras.appendTail === 'function') {
-      try { modelMenuExtras.appendTail(menu, { route, sessionId: session?.id, close: () => closeMenu(), redraw: () => { if (redrawModelMenu) redrawModelMenu(); } }); }
+      try { modelMenuExtras.appendTail(menu, { route, sessionId: session?.id, effort: quiet()?.effort?.(own), close: () => closeMenu(), redraw: () => { if (redrawModelMenu) redrawModelMenu(); } }); }
       catch { /* 尾巴画不出来不该把整张菜单拖垮 */ }
     }
+    if (route.none && quiet() && !pendingFocus) pendingFocus = menu.querySelector('.steward-chip-option');
     // 用量晚到【一律不重画】这张已经开着的菜单（128f-⑤，Brief §4.2 第 21 条）。「常用」那几行插在列表顶部，
     // 到货时重画就是整段下挪约 43 px。124 起曾经只在「指针悬停在菜单里／焦点落在某一行上」时不重画（修的是
     // 「高亮整体偏了一行」）—— 那条保护只挡得住鼠标，触屏／笔与键盘用户没有悬停，下挪就落在他们手指／光标底下。
@@ -1188,19 +1254,10 @@ export function createQuickSwitchChips({
 
   function render() {
     for (const [kind, chip] of chips) {
-      const value = quiet()?.value(kind, own, chip.button) ?? valueFor(kind); if (!quiet()) delete chip.button.dataset.level;
-      // 值没变就不写：左栏复用行每拍都会 setSession 一次（steward-board.js 的 railRowChips），同值重写也是一次 DOM 变更。
-      if (chip.value.textContent !== value) chip.value.textContent = value;
-      // U15 走查：英文档位/模型名常比中文长（如 "Ask me every step" vs 「每步都问」），窄栏里
-      // .steward-chip-value 的 ellipsis(css/views/steward-drawer.css)会把它截断成「…」——补一个
-      // title 兜底,鼠标悬停能看到完整值,不必先展开菜单才知道选的是哪一个。
-      if (chip.value.title !== value) chip.value.title = value;
-      // U14 走查：kind 标签跟着一起刷新（见 buildChip 头注）——render() 本来就在换会话／改档位／
-      // rerenderAllQuickSwitchChips() 时被调用，不必为它另起一条监听。
+      const sentence = quiet()?.value(kind, own, chip.button);
+      if (!quiet()) delete chip.button.dataset.level;
       if (chip.keyLabel && chip.labelKey && chip.keyLabel.textContent !== t(chip.labelKey)) chip.keyLabel.textContent = t(chip.labelKey);
-      // 整枚芯片(「权限 跟随全局默认」)在窄栏里会被截成「…」:title 放在按钮上,悬停在名称或值上都看得到全文。
-      const chipTitle = chip.keyLabel ? `${chip.keyLabel.textContent} ${value}` : value;
-      if (chip.button.title !== chipTitle) chip.button.title = chipTitle;
+      paintChipValue(chip, sentence ?? valueFor(kind), kind === 'model' && sentence && chip.button.dataset.modelName);
       chip.button.disabled = !sessionId;
       chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
     }
@@ -1228,28 +1285,7 @@ export function createQuickSwitchChips({
     const menu = el('div', 'steward-chip-menu');
     menu.setAttribute('role', 'menu');
     menu.dataset.kind = kind;
-    // 117x-M2 键盘：↑↓ 在【看得见的】选项之间移动、Enter 选定（焦点还在搜索框时选搜到的第一个模型，见 fromSearch）。
-    // 挂在菜单本体上、且只挂这一次（菜单节点跨开合复用，挂在每次 build 里会越叠越多）。
-    // Esc 不在这里 —— 它走 stewardEscapeStack 那条栈（本文件顶部注释写了为什么是栈），不新开通道。
-    menu.onkeydown = event => {
-      const key = event && event.key;
-      if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Enter') return;
-      if (event.isComposing || event.keyCode === 229) return; // 焦点在搜索框里用输入法选字:回车/方向键归输入法
-      const items = stewardVisibleOptions(menu);
-      if (!items.length) return;
-      const on = doc() ? doc().activeElement : null, at = items.indexOf(on), searching = Boolean(on && on.dataset && on.dataset.chipSearch);
-      // 焦点在菜单里的哪一颗钮上（选项、行尾的「×」、折叠标题、新界面里的「仔细想」「去改」），回车就是按它；下拉的键全归下拉。只有还在搜索框里，才替人按搜到的第一条。
-      if (on && on.tagName === 'SELECT' || key === 'Enter' && !searching) return;
-      if (event.preventDefault) event.preventDefault();
-      if (searching) {
-        const found = fromSearch(on, key === 'Enter'); if (found) { if (key === 'Enter') found.click(); else found.focus(); }
-        return;
-      }
-      const next = key === 'ArrowDown'
-        ? (at < 0 ? 0 : Math.min(items.length - 1, at + 1))
-        : (at <= 0 ? 0 : at - 1);
-      try { items[next].focus(); } catch { /* 宿主没有 focus 的环境 */ }
-    };
+    bindChipKeys(menu);
     menu.hidden = true;
     wrap.append(button, menu);
     // U14 走查：kind 标签（权限／模型／引擎）是 mount() 那一刻用 t(labelKey) 焊死的 —— 布防在
