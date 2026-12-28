@@ -6,7 +6,7 @@ import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from '.
 // Read data only. Unknown words, two destinations or two keys require review before any test.
 // Only field names from our own vocabulary can appear in a diagnostic.
 const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
-const token = /^(?:sk[-_]|gsk_|hf_|xai-|pplx-|r8_|gh[pousr]_|github_pat_|AIza[\w-]{29})[^\s"'<>]+$/i;
+const token = /^(?:(?:sk[-_]|gsk_|hf_|pplx-|r8_|gh[pousr]_|github_pat_|AIza[\w-]{29})[^\s"'<>]+|xai-[a-z\d]{20,})$/i;
 const modelName = /^[\p{L}\p{N}_.:/@+-]+$/u;
 const keyLike = value => value.split(/[\s/?=&#:"'<>]/).some(part => token.test(part) || /^eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(part));
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);

@@ -556,3 +556,67 @@ test('the closed protocol summary follows inference from the address', () => {
   page.type(find('[data-prov-field=baseUrl]'), address);
   assert.equal(shown.textContent, original);
 });
+
+test('xai- model names and host stay usable while xai- keys remain secret', async () => {
+  const xaiAddress = 'https://xai-gateway.example.com/v1';
+  const xaiKey = 'xai-' + 'a1B2c3D4e5'.repeat(4);
+  const shortXaiKey = 'xai-' + 'a'.repeat(20);
+  const xaiModels = ['xai-org/grok-4', 'xai-grok-4-fast'];
+  for (const model of xaiModels) {
+    const bare = readService(model);
+    assert.equal(bare.draft.apiKey, '');
+    assert.equal(bare.draft.model, model);
+    for (const source of [
+      [xaiAddress, key, model].join('\n'),
+      [xaiAddress, xaiKey, 'model=' + model].join('\n'),
+      'curl "' + xaiAddress + '" -H "Authorization: Bearer ' + xaiKey + '" -d \'{"model":"' + model + '","messages":[]}\'',
+    ]) {
+      const { draft, issue } = readService(source);
+      assert.equal(issue, '');
+      assert.equal(draft.baseUrl, xaiAddress);
+      assert.equal(draft.model, model);
+    }
+  }
+  for (const notKey of ['xai-' + 'a'.repeat(19), 'xai-' + 'a'.repeat(20) + '-tail', 'xai-' + 'a'.repeat(20) + '.example']) {
+    assert.equal(readService(notKey).draft.apiKey, '');
+  }
+  for (const secret of [xaiKey, shortXaiKey]) {
+    assert.equal(readService(secret).draft.apiKey, secret);
+    assert.equal(readService(secret).draft.model, '');
+    assert.equal(readService(xaiAddress + '\n' + secret).issue, '');
+    assert.equal(readService(xaiAddress + '\n' + key + '\nmodel=' + secret).draft.model, '');
+    assert.equal(readService('curl "' + xaiAddress + '" -H "Authorization: Bearer ' + key + '" -d \'{"model":"' + secret + '","messages":[]}\'').draft.model, '');
+    assert.equal(readService('curl "' + xaiAddress + '" -H "Authorization: Bearer ' + secret + '"').draft.apiKey, secret);
+    assert.equal(readService(xaiAddress + '/' + secret + '\n' + key).issue, 'address');
+    assert.equal(readService(xaiAddress + '/' + secret + '\n' + key).draft.baseUrl, '');
+  }
+  const p = readService(xaiAddress + '\n' + key).draft;
+  const rows = [
+    { id: xaiKey },
+    { id: shortXaiKey },
+    { id: 'bad', label: xaiKey },
+    ...xaiModels.map(id => ({ id })),
+  ];
+  const result = await askFirstService(p, async ({ provider }) => provider.model
+    ? { ok: true, answered: true, models: rows, sample: 'echo ' + xaiKey }
+    : { ok: true, models: rows });
+  assert.equal(p.model, xaiModels[0]);
+  assert.deepEqual(result.models.map(row => row.id), xaiModels);
+  assert.equal(result.sample, '');
+  for (const model of xaiModels) {
+    const opts = options();
+    page.api = async url => url === '/api/status' ? { config: state.config }
+      : url === '/api/provider/address' ? { address: xaiAddress, problems: [] }
+      : { ok: true, answered: true, model };
+    offerFirstService(opts, true);
+    press('company');
+    page.choose(find('[data-prov-field=baseUrl]'), xaiAddress);
+    page.type(find('input[type=password]'), key);
+    page.type(find('input[list]'), model);
+    press('connect'); await tick();
+    assert.equal(find('h1').textContent, t('look.first.connected'));
+    assert.equal(state.config.providers[0].baseUrl, xaiAddress);
+    assert.equal(state.config.providers[0].model, model);
+    document.querySelector('.look-first').__cancel();
+  }
+});
