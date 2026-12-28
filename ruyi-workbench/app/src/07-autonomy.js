@@ -2410,7 +2410,7 @@ function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.tes
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
-Object.assign(ProviderWireHooks, { makeId, redact, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
+Object.assign(ProviderWireHooks, { makeId, redact, cachedInputTokensFromUsage, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
 // 21-E3: 已执行动作的参数历史双视图 —— 纯函数(可 e2e 直测)。execution/audit view 保留完整 rawArgs
 // (session.actionAudit + providerHistory 原消息),provider model view 投影为紧凑 envelope。

@@ -35133,7 +35133,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
 
 // 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
 function joinUsage(was, now) {
-  const hit = cachedInputTokensFromUsage(now, null) == null ? cachedInputTokensFromUsage(was, null) : null;
+  const hit = ProviderWireHooks.cachedInputTokensFromUsage(now, null) == null ? ProviderWireHooks.cachedInputTokensFromUsage(was, null) : null;
   return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 
@@ -70474,7 +70474,7 @@ function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.tes
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
-Object.assign(ProviderWireHooks, { makeId, redact, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
+Object.assign(ProviderWireHooks, { makeId, redact, cachedInputTokensFromUsage, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
 // 21-E3: 已执行动作的参数历史双视图 —— 纯函数(可 e2e 直测)。execution/audit view 保留完整 rawArgs
 // (session.actionAudit + providerHistory 原消息),provider model view 投影为紧凑 envelope。
@@ -84260,9 +84260,8 @@ async function runSessionTurn(input) {
   const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
   const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
     permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
-  withLiveChoices(session);   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-  const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
+  const live = withLiveChoices(session), routeSource = routeOverride ? { ...live, engineRoute: routeOverride } : live;   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里

@@ -5052,9 +5052,8 @@ async function runSessionTurn(input) {
   const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
   const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
     permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
-  withLiveChoices(session);   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-  const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
+  const live = withLiveChoices(session), routeSource = routeOverride ? { ...live, engineRoute: routeOverride } : live;   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里

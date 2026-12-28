@@ -455,7 +455,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
 
 // 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
 function joinUsage(was, now) {
-  const hit = cachedInputTokensFromUsage(now, null) == null ? cachedInputTokensFromUsage(was, null) : null;
+  const hit = ProviderWireHooks.cachedInputTokensFromUsage(now, null) == null ? ProviderWireHooks.cachedInputTokensFromUsage(was, null) : null;
   return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 

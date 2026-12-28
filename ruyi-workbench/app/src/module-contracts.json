@@ -5584,13 +5584,6 @@
       ],
       "requires": [
         {
-          "provider": "00-boot.js",
-          "symbol": "cachedInputTokensFromUsage",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "04h-provider-http.js",
           "symbol": "providerCompletionUrl",
           "kinds": [
@@ -12523,6 +12516,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cachedInputTokensFromUsage",
           "kinds": [
             "read"
           ]
