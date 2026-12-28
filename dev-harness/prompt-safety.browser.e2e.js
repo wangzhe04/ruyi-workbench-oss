@@ -107,6 +107,11 @@ const lastUser = ctx => { const m = [...ctx.messages].reverse().find(x => x.role
     await shot('dialog');
     await ev("document.querySelector('.permission-modal .prompt-minimize').click()");
     await clear();
+    await start('文件名含连续空格', 'file_write', { path: 'draft  1.txt', content: 'text' });
+    await waitRow('文件名含连续空格');
+    const spaced = await rowOf('文件名含连续空格');
+    ok(spaced && !spaced.allow, '文件名中的空格被合并时需要查看详情');
+    await clear();
     await start('开终端', 'shell_start', { command: 'New-Item from-shell.txt', cwd: fx.other });
     ok(await waitRow('开终端'), '开终端也要先问'); await sleep(300);
     const shellRow = await rowOf('开终端');

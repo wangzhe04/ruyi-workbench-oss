@@ -18655,7 +18655,10 @@ function journalFileVersion(st) { return [st.dev, st.ino, st.mtimeNs].join('/');
 const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
 async function publishStagedFileExclusive(staged, dest, data, receipt) {
   try { await fsp.link(staged, dest); return 'link'; }
-  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  catch (error) {
+    // A copy would follow a symbolic link and publish its target's bytes under the new name.
+    if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code) || data === undefined && (await fsp.lstat(staged)).isSymbolicLink()) throw error;
+  }
   if (data === undefined && !receipt) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
   const handle = await fsp.open(dest, 'wx', data === undefined ? (await fsp.stat(staged)).mode & 0o777 : 0o600);
   try {
@@ -18691,7 +18694,8 @@ async function journalRemoveVerified(file, version, expected, finish, id = crypt
       await fsp.unlink(held);
     } catch (error) {
       try {
-        if (!(await fsp.lstat(held)).isFile()) throw error;
+        const entry = await fsp.lstat(held, { bigint: true });
+        if (!entry.isFile() && (expected || !entry.isSymbolicLink() || !journalSameFile(version, journalFileVersion(entry)))) throw error;
         if (await publishStagedFileExclusive(held, file) === 'copy' &&
             !journalImagesMatch(await journalCurrentFileImage(file), await journalCurrentFileImage(held))) throw error;
         await fsp.unlink(held);
@@ -68239,7 +68243,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
   const track = count || !bridge && moving;
   const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
-  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, aliases = false, newest = 0;
   const budget = 240, end = performance.now() + budget;
   const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
   const record = (file, raw, stat, source) => {
@@ -68249,13 +68253,15 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
     if (!count || !stat && !deleting && name !== 'file_edit') return;
     if (source && stat?.isFile() && WriteBoundaryHooks.sameFileKind(source.file, file, source.stat, stat)) return;
     if (!stat?.isFile() || found.has(key)) { skipped = true; return; }
+    // In-place writes affect other names too. Keep the stamp for the name we inspected.
+    if (!moving && !deleting && stat.nlink > 1) aliases = true;
     if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
   };
   const inspect = async (file, write, missing = false) => {
     check();
     const guard = await guardFileToolPath(file, ctx, { tool: name, write, whole: write && !missing });
-    if (!guard.ok || await outsideThreadFolder(guard.absPath || file, ctx.workingDir || ctx.session?.cwd)) throw new Error('outside');
+    if (!guard.ok) throw new Error('outside');
     check();
     const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(error => { if (!missing || error.code !== 'ENOENT') throw error; return null; });
     if (stat?.isSymbolicLink()) throw new Error('link');
@@ -68326,7 +68332,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   finally { stopped = true; clearTimeout(timer); }
   // Only the execution of this exact call gets the stamps. They never enter the event or the registry.
   if (reviewed && track && !partial) reviewed.files = stamps;
-  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
+  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial: partial || aliases }
     : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
   if (deleting && fileImpact && !partial && newest > 0) {
     const last = new Date(newest);
@@ -70456,6 +70462,7 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
         const { file, target, stat, guarded } = result.value;
         if (review) await review.record(file, target, stat, at + offset, guarded);
         if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (stat.nlink > 1 && name !== 'file_move' && name !== 'file_delete') kept = false;
         if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
       }
     }
@@ -70672,6 +70679,13 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
     }),
   };
 }
+PermissionWaitHooks.cliFiles = async (name, input, ctx, reviewed) => {
+  const displayTarget = unwrapToolInvokeCall({ name, input });
+  if (!REVERTIBLE_TOOLS.has(displayTarget.name) && !['desktop_screenshot', 'acceptance_report'].includes(displayTarget.name)) return;
+  const question = callQuestion({ name, ctx, stopped: ctx.stopped, put: (_, origin) => origin() });
+  const { fileImpact, canUndo, alwaysAsk } = await question.ask(input, {}, reviewed);
+  return { displayTarget, revertible: canUndo, alwaysAsk, ...(fileImpact ? { fileImpact } : {}) };
+};
 // What the model hears when the call does not go out. Nothing when it does.
 function callNotAllowed(asked) {
   if (asked.refusal) return asked.refusal;   // this step of a plan is over: nobody was asked
@@ -96601,12 +96615,16 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
 }
 // 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
-const fileToolStamp = st => st && [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join('/');
+const fileToolStamp = st => st && [st.dev, st.ino, st.nlink, st.size, st.mtimeMs, st.ctimeMs].join('/');
 // A prompt can stay open while a file changes. A missing destination was reviewed as null.
 function fileReviewConflict(ctx, file, stat) {
   const files = ctx?.agreed?.files;
   if (files && fileToolStamp(files.get(samePathKey(file))) !== fileToolStamp(stat)) return { ok: false, code: 'workspace_file_changed', error: 'workspace_file_changed' };
 }
+const fileEntryStat = file => privacyLocalIo(file, false, () => fsp.lstat(file)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+const symlinkRefused = file => ({ ok: false, code: 'symlink_refused', error: 'symlink_refused', path: file, hint: '这个路径是一个链接,没有动它。请改用它指向的真实文件的路径。' });
+// Compared by the name that was shown: a file that became a link after the yes is another one. A link that was there before is written through, as ever.
+async function checkReviewedFile(ctx, file) { return ctx?.agreed?.files && fileReviewConflict(ctx, file, await fileEntryStat(file)); }
 function fileToolChanged() { throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' }); }
 async function checkFileOriginal(file, stat, bytes) {
   if (Buffer.isBuffer(bytes) && !journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), journalBytesImage(bytes))) fileToolChanged();
@@ -97492,7 +97510,7 @@ const FILE_TOOL_HANDLERS = {
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-        const conflict = fileReviewConflict(ctx, p, st); if (conflict) return conflict;
+        const conflict = await checkReviewedFile(ctx, p); if (conflict) return conflict;
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
         // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
         const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
@@ -97618,6 +97636,7 @@ const FILE_TOOL_HANDLERS = {
       return withNativeFileChange(ctx, 'file_edit', [p], async intended => {
         // v0.8-S7 error guidance: distinguish "file doesn't exist" (structured hint) from other read errors.
         // 走查 W1·F8:先 stat 再读 —— 修前整份 readFile 完才判 >50MB(先吃了内存;>2GiB 时 readFile 直接抛裸 ERR_FS_FILE_TOO_LARGE)。
+        const conflict = await checkReviewedFile(ctx, p); if (conflict) return conflict;
         let stBefore = null;
         try { stBefore = await privacyLocalIo(p, false, () => fsp.stat(p)); }
         catch (e) {
@@ -97625,7 +97644,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, p); if (f) return f;
           throw e;
         }
-        const conflict = fileReviewConflict(ctx, p, stBefore); if (conflict) return conflict;
+        const changed = fileReviewConflict(ctx, p, stBefore); if (changed) return changed;
         let rawBytes;
         if (!(stBefore.isFile() && stBefore.size > FILE_EDIT_MAX_BYTES)) {
           try { rawBytes = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
@@ -97752,10 +97771,12 @@ const FILE_TOOL_HANDLERS = {
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true, whole: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       return withNativeFileChange(ctx, 'file_delete', [p], async () => {
+        const conflict = await checkReviewedFile(ctx, p); if (conflict) return conflict;
+        if ((await fileEntryStat(p))?.isSymbolicLink()) return symlinkRefused(p);   // undoing it would put a plain file in the place of the link
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
-        const conflict = fileReviewConflict(ctx, p, st); if (conflict) return conflict;
+        const changed = fileReviewConflict(ctx, p, st); if (changed) return changed;
         if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
         // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
         if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
@@ -97809,15 +97830,16 @@ const FILE_TOOL_HANDLERS = {
       // v1.4.6-S3: a move both reads+deletes `from` and writes `to` — guard both as writes (out-of-bounds → deny).
       // 2026-10 走查(R2):围栏在【任何 stat 之前】—— 修前先 stat(from) 再过围栏,工作区外路径「存在 → 越界拒绝 / 不存在 → not_found」
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
-      { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
+      const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
+      const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to };
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
-        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-        const conflict = fileReviewConflict(ctx, from, fromSt) || fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
+        const entry = await fileEntryStat(from), toSt = await fileEntryStat(to);
+        const conflict = fileReviewConflict(ctx, from, entry) || fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
+        if (toSt?.isSymbolicLink()) return symlinkRefused(to);
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -97827,6 +97849,12 @@ const FILE_TOOL_HANDLERS = {
         const caseOnly = sameKind === 'case-only';
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const moveLink = entry?.isSymbolicLink(), destDir = path.dirname(to);
+        if (moveLink && (toSt || samePathKey(gf.absPath) === samePathKey(gt.absPath))) return symlinkRefused(to);
+        if (moveLink && path.dirname(from) !== destDir) {
+          const parent = await privacyLocalIo(destDir, false, () => fsp.stat(destDir)).catch(e => { if (e.code !== 'ENOENT') throw e; });
+          if (parent?.dev !== entry.dev || !path.isAbsolute(await privacyLocalIo(from, false, () => fsp.readlink(from)))) return symlinkRefused(to);
+        }
         const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
         if (refused) return refused;
         // F10:超过检查点上限的只给 skippedBytes 标记,不把 300MB 读进内存只为记一条「存不下」。
@@ -97863,22 +97891,26 @@ const FILE_TOOL_HANDLERS = {
           await dropRecorded();
           return { ok: false, error: checkpointWarn || 'journal_write_error', from, to, checkpointWarn: true };
         }
-        await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
+        if (!moveLink) await privacyLocalIo(destDir, true, () => fsp.mkdir(destDir, { recursive: true }), 'mkdir');
         try {
           const source = Buffer.isBuffer(fromBefore) ? journalBytesImage(fromBefore) : await journalCurrentFileImage(from);
           if (source?.state !== 'file') fileToolChanged();
           const target = jrTo?.receipt ? jrTo : { receipt: {}, afterImage: source };
           let version, linked, renamed;
           await privacyLocalIo([from, to], true, async () => {
-            version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
+            const current = await fsp.lstat(from, { bigint: true });
+            if (current.isSymbolicLink() !== moveLink) fileToolChanged();
+            version = journalFileVersion(current);
             await checkFileOriginal(from, fromSt, fromBefore);
             if (caseOnly) return;
-            await fsp.rename(from, from);   // a file that another program holds cannot leave: said before anything appears at the new place
+            if (moveLink) {
+              if (fileToolStamp(await fileEntryStat(from)) !== fileToolStamp(entry) || await fileEntryStat(to)) fileToolChanged();
+            } else await fsp.rename(from, from);   // check for an open file before publishing a second name
             // A second name keeps open writers attached to the file and is refused when somebody has put a file there meanwhile.
             // A disk without second names (exFAT) renames, as ever: nobody waits for a copy of a large file on the same disk.
             if (!toExists) try { await fsp.link(from, to); target.receipt.version = version; linked = true; return; }
             catch (e) {
-              if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) throw e;
+              if (moveLink || !STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) throw e;
               if (e.code !== 'EXDEV') {
                 if (await fsp.lstat(to).catch(gone => { if (gone.code !== 'ENOENT') throw gone; })) fileToolChanged();
                 await fsp.rename(from, to); target.receipt.version = version; renamed = true; return;
@@ -97912,13 +97944,14 @@ const FILE_TOOL_HANDLERS = {
             // A locked source must not leave two names that silently write through to one another.
             if (linked) await privacyLocalIo([from, to], true, async () => {
               const now = await versionOf(from);   // perhaps a newer file by now, and that one has the second name
-              if (journalSameFile(now, await versionOf(to))) await journalRemoveVerified(to, now, null, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
+              if (journalSameFile(now, await versionOf(to))) await journalRemoveVerified(to, now, null, moveLink ? undefined : held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
             }).catch(error => { if (error.recoveryPath) e.recoveryPath = error.recoveryPath; });
             return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           }
         } catch (e) {
           if (e.targetTouched) return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           const dropped = await dropRecorded();
+          if (moveLink && STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) return symlinkRefused(to);
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
         if (jrTo) checkpointWarn = (await checkpoints.confirm([jrFrom,jrTo])) || checkpointWarn;
@@ -97943,7 +97976,7 @@ const FILE_TOOL_HANDLERS = {
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-        const conflict = fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
+        const conflict = await checkReviewedFile(ctx, to); if (conflict) return conflict;
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
@@ -98244,7 +98277,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
       const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-      const conflict = fileReviewConflict(ctx, dest, destSt); if (conflict) return conflict;
+      const conflict = await checkReviewedFile(ctx, dest); if (conflict) return conflict;
       const destExists = !!destSt;
       const refused = destExists && await fileOverwriteRefusal(ctx, dest, destSt.size);
       if (refused) return refused;
@@ -98879,10 +98912,7 @@ const DESKTOP_TOOL_HANDLERS = {
         const gShot = await guardFileToolPath(outPathRaw, ctx, { tool: 'desktop_screenshot', write: true });
         if (!gShot.ok) return { ok: false, error: gShot.error, code: gShot.code, path: outPathRaw };
         outPath = gShot.absPath;
-        if (ctx?.agreed?.files) {
-          const stat = await privacyLocalIo(outPathRaw, false, () => fsp.lstat(outPathRaw)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
-          const conflict = fileReviewConflict(ctx, outPathRaw, stat); if (conflict) return conflict;
-        }
+        const conflict = await checkReviewedFile(ctx, outPathRaw); if (conflict) return conflict;
       }
       const monitor = args.monitor == null ? '' : String(args.monitor).replace(/\s/g, '').toLowerCase();
       if (!/^(?:|all|-?\d{1,6},-?\d{1,6})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all',或那块屏幕上的一个点 'x,y'(桌面坐标);这里不认屏幕序号", hint: "要看刚才点过的地方,就给那一下的坐标,如 monitor:'2700,500';省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的位置" };
@@ -99032,7 +99062,7 @@ const NETWORK_TOOL_HANDLERS = {
       let exists = false, before = null, jctx = null, jr = null;
       try {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-        const conflict = fileReviewConflict(ctx, pathForJournal, st2); if (conflict) return conflict;
+        const conflict = await checkReviewedFile(ctx, pathForJournal); if (conflict) return conflict;
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
         const refused = exists && await fileOverwriteRefusal(ctx, dest, st2.size);
@@ -112291,7 +112321,7 @@ function pendingInterventionItem(slice, iv) {
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
-    displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    displayTarget: iv.type === 'permission' ? permission?.displayTarget || permissionDisplayTarget(iv.toolName, iv.input) : undefined,
     fileImpact: permission?.fileImpact,
     ...(permission?.canPersist === false ? { canPersist: false } : {}),
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
@@ -135940,7 +135970,7 @@ async function cliAllowTooLate(toolName, input, tier, askedMode, reg) {
   return blockedSinceAsked(askedMode, mode, tier, toolName, input) ? `blocked by permission mode '${mode}' (${tier} tool): the user changed the mode while this question was open` : '';
 }
 
-async function cliPermissionService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
+async function cliPermissionService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false, onReview } = {}) {
   ownerCheck();
 
     // Called by the permission-bridge MCP tool (loopback). Holds until the UI decides or times out.
@@ -135984,10 +136014,6 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: String(body.toolName), code: writeTarget.refusal.code || '' });
       return (json({ behavior: 'deny', message: writeTarget.refusal.error, requestId }));
     }
-    // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
-    // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
-    // Write/Bash/…, mcp__<server>__write_file) and runs them itself: nothing here stores the former content before the
-    // call. Whatever it asks about is therefore shown as 「无法自动撤销」, also when a connector's tool has a familiar name.
     // 第27波:CLI 桥授权书消耗点。命中直接 allow —— 连 permission_request 事件都不发(免弹窗静默放行)。工具名按 CLI
     // 弹窗实际显示的 Claude 名(Bash/Edit/Write)匹配,与签发卡片同名口径。范围外回落到下方正常弹窗。session 仅需 .id。
     const bridgeTier = Object.prototype.hasOwnProperty.call(CLI_TOOL_TIER, String(body.toolName || '')) ? CLI_TOOL_TIER[String(body.toolName)] : nativeToolTier(String(body.toolName || ''));   // CLI 报的是 Claude 名(Edit/Write/Bash),查 CLI 表;修前查原生表,一律落成 exec
@@ -136016,12 +136042,14 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    // stricterAnswer can ask under a native name. Its folder boundary still applies, but the bridge ignores toolAllowRules.
-    const alwaysAsk = writeTarget.alwaysAsk || bridgeTier === 'edit' && await nativeWriteAlwaysAsks(body.toolName, body.input, { session: reg.session, config, workingDir: reg.session?.cwd });
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
+    const tool = String(body.toolName || ''), name = tool.startsWith(RUYI_MCP_CLI_TOOL_PREFIX) ? tool.slice(RUYI_MCP_CLI_TOOL_PREFIX.length) : tool;
+    const scope = { session: reg.session, config, workingDir: reg.session?.cwd, stopped: isClosed }, reviewed = {};
+    const { alwaysAsk: nativeAsk, revertible = false, ...files } = await PermissionWaitHooks.cliFiles?.(name, body.input, scope, reviewed) || {};
+    const alwaysAsk = writeTarget.alwaysAsk || (nativeAsk ?? (bridgeTier === 'edit' && await nativeWriteAlwaysAsks(tool, body.input, scope)));
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...files, consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
+      toolName: tool, tier: bridgeTier, revertible,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
     });
     // 第27f波:CLI 桥超时→存档暂停(与 provider 路径对称)。仅【opt-in + 本会话处于无人值守 driverAuto 回合】才启用;
@@ -136032,7 +136060,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact, displayTarget: facts.displayTarget };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.
@@ -136101,6 +136129,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     if (decision && decision.behavior === 'allow' && (typeof decision.updatedInput !== 'object' || decision.updatedInput === null || Array.isArray(decision.updatedInput))) {
       decision.updatedInput = body.input || {};
     }
+    if (decision?.behavior === 'allow' && reviewed.files && require('node:util').isDeepStrictEqual(body.input, decision.updatedInput)) onReview?.(name, body.input, reviewed);
     return (json(decision));
 
 }
@@ -136144,6 +136173,15 @@ Object.assign(CliBusinessHooks, { todo: cliTodoService, mission: cliMissionServi
 // Default internal MCP has no disk owner in its stdio process. Only a capability bound to
 // the exact registered CLI execution may dispatch its RPCs in serve. The consumer transport
 // has its own registry, credentials and tools.
+// The prompt and the tool are separate requests on the same grant. Match each review once, in answer order.
+function cliFileReview(grant, name, input, agreed) {
+  if (!agreed && !grant.reviews?.size) return;
+  const key = crypto.createHash('sha256').update(configCanonicalJson([name, input])).digest('hex');
+  const reviews = grant.reviews ||= new Map(), queue = reviews.get(key) || [];
+  if (agreed) { queue.push(agreed); reviews.set(key, queue); return; }
+  if (queue.length === 1) reviews.delete(key);
+  return queue.shift();
+}
 const InternalMcpRelay = (() => {
   const route = '/api/mcp/internal/request', bodyCap = MAX_BODY_BYTES, frameCap = 64 * 1024 * 1024;
   const grants = new Set(), contexts = new WeakMap(), issuedContexts = new WeakSet();
@@ -136246,7 +136284,7 @@ const InternalMcpRelay = (() => {
       ownerCheck: () => contextOwner(ctx), isClosed: () => state.signal.aborted };
     let response;
     if (name === 'permission_prompt') response = await cliPermissionService({ sessionId: grant.sessionId,
-      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, options);
+      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, { ...options, onReview: cliFileReview.bind(null, grant) });
     else if (name === 'request_user_input') response = await cliQuestionService(body, options);
     else if (name === 'todo_write') response = await cliTodoService(body, options);
     else if (name === 'mission_update') response = await cliMissionService({ sessionId: grant.sessionId,
@@ -136282,6 +136320,7 @@ const InternalMcpRelay = (() => {
   }
   async function askUser(name, args, grant, ctx) {
     const response = await cliPermissionService({ sessionId: grant.sessionId, toolName: name, input: args }, { ownerReg: grant.reg, trusted: false,
+      onReview: (_, input, agreed) => { ctx.agreed ||= agreed; },
       ownerCheck: () => contextOwner(ctx), isClosed: () => ctx.signal?.aborted === true });
     contextOwner(ctx);
     const decision = JSON.parse(response.body), changed = decision.updatedInput;
@@ -136332,6 +136371,7 @@ const InternalMcpRelay = (() => {
           const refusal = resourceRefusal(ctx, name);
           if (!refusal && !cliToolAllowed(name, grant)) fail('tool_not_allowed');
           const asked = msg.params?.arguments || {};
+          if (grant.reviews?.size) ctx.agreed = cliFileReview(grant, name, asked);
           const progressToken = msg.params?._meta?.progressToken;
           const progressStartedAt = Date.now();
           // Claude CLI may attach an MCP progress token to a long tool call. Report elapsed liveness while

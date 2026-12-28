@@ -5836,7 +5836,10 @@ function journalFileVersion(st) { return [st.dev, st.ino, st.mtimeNs].join('/');
 const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
 async function publishStagedFileExclusive(staged, dest, data, receipt) {
   try { await fsp.link(staged, dest); return 'link'; }
-  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  catch (error) {
+    // A copy would follow a symbolic link and publish its target's bytes under the new name.
+    if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code) || data === undefined && (await fsp.lstat(staged)).isSymbolicLink()) throw error;
+  }
   if (data === undefined && !receipt) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
   const handle = await fsp.open(dest, 'wx', data === undefined ? (await fsp.stat(staged)).mode & 0o777 : 0o600);
   try {
@@ -5872,7 +5875,8 @@ async function journalRemoveVerified(file, version, expected, finish, id = crypt
       await fsp.unlink(held);
     } catch (error) {
       try {
-        if (!(await fsp.lstat(held)).isFile()) throw error;
+        const entry = await fsp.lstat(held, { bigint: true });
+        if (!entry.isFile() && (expected || !entry.isSymbolicLink() || !journalSameFile(version, journalFileVersion(entry)))) throw error;
         if (await publishStagedFileExclusive(held, file) === 'copy' &&
             !journalImagesMatch(await journalCurrentFileImage(file), await journalCurrentFileImage(held))) throw error;
         await fsp.unlink(held);

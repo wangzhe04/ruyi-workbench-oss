@@ -76,11 +76,12 @@ export function groupQueue(ordered) {
 }
 
 // 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求、写到工作文件夹外面的永远逐条按。
-export function bulkAllowCandidates(rows) {
+export function bulkAllowCandidates(rows, describe) {
   const byTool = new Map();
   for (const item of rows) {
     if (item.type !== 'permission') continue;
     if (!consentSpreads(item.payload) || needsFileDetails(reviewedFiles(item.payload))) continue;
+    if (describe && !describe(item)?.complete) continue;
     const tool = String(item.payload && item.payload.toolName || '');
     if (!tool) continue;
     if (!byTool.has(tool)) byTool.set(tool, []);
@@ -129,12 +130,14 @@ function refreshPrompt(item, raw, now, registered = false) {
   if (next > 0 && (registered || !item.deadlineAt)) item.deadlineAt = item.type === 'question' ? Math.max(item.deadlineAt || 0, next) : next;
   if (!item.title && raw.title) item.title = String(raw.title);
   if (!registered && raw.payload) item.payload = { ...raw.payload, ...item.payload };
-  const files = registered ? raw.fileImpact : raw.payload?.fileImpact;
-  if (files && item.type === 'permission' && !item.payload.fileImpact) {
-    item.payload = { ...item.payload, fileImpact: files };
-    return true;
+  const incoming = registered ? raw : raw.payload;
+  let changed = false;
+  if (item.type === 'permission') for (const key of ['fileImpact', 'displayTarget']) {
+    if (!incoming?.[key] || item.payload[key]) continue;
+    item.payload = { ...item.payload, [key]: incoming[key] };
+    changed = true;
   }
-  return false;
+  return changed;
 }
 
 // 从小窗里点开一条之前，焦点先回到打字的地方：弹窗关掉时把焦点还给「打开它的那一个」，而点的那一行到时已经收起来了。
@@ -589,7 +592,7 @@ export function createPromptQueue({
         if (actions) section.append(actions);
         timeCells.set(item.id, { row, time, actions });
       }
-      for (const cand of bulkAllowCandidates(group.rows)) {
+      for (const cand of bulkAllowCandidates(group.rows, describe)) {
         const bulk = el('button', 'pd-bulk', t('promptQueue.group.allowTool', { tool: humanizeToolName(cand.tool), count: cand.items.length }));
         bulk.type = 'button';
         bulk.dataset.focusKey = JSON.stringify([group.sessionId, cand.tool, 'bulk']);
@@ -700,7 +703,7 @@ export function createPromptQueue({
     pill.setAttribute('aria-label', t('promptQueue.dock.pillLabel', { count: items.size }));
     panel.hidden = !expanded;
     if (!expanded) { structureSig = ''; held = false; return; }
-    const sig = groups.map(g => g.sessionId + ':' + g.rows.map(r => r.id).join(',')).join('|');
+    const sig = groups.map(g => g.sessionId + ':' + g.rows.map(r => r.id + ':' + Number(!!r.payload.displayTarget) + Number(!!r.payload.fileImpact)).join(',')).join('|');
     if (sig !== structureSig) {
       if (structureSig && timeCells.size && handHere() && !focusLeftWithRow()) holdStructure(ord);
       else { structureSig = sig; held = false; moreBtn.hidden = true; buildStructure(groups); showSettling(); }
