@@ -9200,7 +9200,7 @@
   "look.first.failed": "没能接上。请检查网址和网络，再试一次。",
   "look.first.slow": "模型还没答完。可以等一会儿再试。",
   "look.first.silent": "没有收到模型的回答。请核对网址和模型名。",
-  "look.first.changed": "服务清单变了，请打开设置核对。",
+  "look.first.changed": "服务清单已变更，请在设置中核对。",
   "look.first.notSaved": "没能保存。请核对设置再试。",
   "look.first.connected": "接上了",
   "look.first.empty": "请贴入接入信息，或选择下面的接入方式。",
