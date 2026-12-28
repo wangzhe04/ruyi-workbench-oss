@@ -25771,7 +25771,8 @@
           "provider": "07-autonomy.js",
           "symbol": "sanitizeToolSchemaNames",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {

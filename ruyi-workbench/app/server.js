@@ -67908,6 +67908,9 @@ function refusedServersText(refused, bridgedRoute, locale) {
 //           more (skills that were switched off, a mode that ended) have no subject.
 //   event   belongs to its message, like the result of a memory check. Later ones add to it. It leaves when its scope
 //           (the selection it was made for) is another one, when its sources changed, or after its turn if once is set.
+// Another service or model takes some notes elsewhere (Claude has the rules in its system prompt) or not at all (a model that sees no pictures).
+// What the rows carried for the one before waits on them under its name (meta.turnNotesOf) and is put back when the user returns to it:
+// its provider still knows the conversation as it was, and a first message that has changed is read again with everything behind it.
 // The history row keeps ids only. Memory excerpts stay in memory, never in the session file. The other texts (policies,
 // states) are saved with the session (02 setSessionPrefixCache): without them the first message after a restart was sent without its old notes,
 // and the provider read the whole session again at full price. After a restart unknown texts are left out.
@@ -67960,7 +67963,8 @@ function keptTurnNotesText(sessionId, history, counted, now = []) {
 // Returns rows with their notes, and stores the ids of the notes that belong to the row at index `at`.
 // valid(note) is a last synchronous check. append(rows, text) puts a text behind the last user row of rows
 // (10 appendPromptToLastUserMessage).
-function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append }) {
+// route: whom this request goes to. was: whom the last one went to.
+function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append, route, was }) {
   const now = new Map(notes.filter(Boolean).map(n => [n.id, n]));
   let texts = turnNoteTexts.get(sessionId);
   if (!texts) texts = new Map();
@@ -67990,9 +67994,15 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
     // A note that was taken out must not come back at its old place.
     if (row && JSON.stringify(turnNoteIds(row)) !== JSON.stringify(ids)) row.meta = { ...(row.meta || {}), turnNotes: ids };
   };
+  const moved = paired && !!route && !!was && route !== was;
+  const comeBack = row => {
+    const ids = turnNoteIds(row), of = row?.meta?.turnNotesOf || {}, back = of[route] || ids;
+    if (ids.length || of[route]) row.meta = { ...row.meta, turnNotesOf: Object.fromEntries([[was, ids], ...Object.entries(of).filter(([key]) => key !== was && key !== route)].slice(0, 6)) };
+    return back.filter(id => !seen.has(id) || known(id)?.subject || known(id)?.event);   // a rule that stands further up again is not said twice
+  };
   let lastScoped = '';
   for (let i = 0; i < view.length && i < at; i += 1) {
-    const live = turnNoteIds(paired ? history[i] : view[i]).filter(known);
+    const live = (moved ? comeBack(history[i]) : turnNoteIds(paired ? history[i] : view[i])).filter(known);
     for (const id of live) { seen.add(id); if (known(id).scope) lastScoped = id; }
     attach(i, live); store(i, live);
   }
@@ -68408,7 +68418,10 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
+    // requirement unmet → drop. But not from a conversation that has the tool (opts.held): a probe that says offline, or nothing yet after a start,
+    // would change the tools in front of everything, and the provider reads the whole conversation again, twice. The tool says itself that it is offline.
+    if (caps && !toolRequirementsMet(t.name, caps, config).met
+      && !(opts?.held?.has(t.name) && toolRequirementsMet(t.name, { ...caps, gitCli: true, network: { online: true } }, config).met)) continue;
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、
@@ -102377,9 +102390,9 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
-        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage });
+        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage, route: freezeRoute, was: session.prefixCache.notesRoute });
       msgs.splice(1, limit, ...rows.slice(0, limit));
-      if (!summary) saveTurnNotes(session);
+      if (!summary) { saveTurnNotes(session); session.prefixCache.notesRoute = freezeRoute; }
     } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
@@ -103979,7 +103992,8 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
-    const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+    const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
+    const ownTools = buildOpenAiTools(config, caps, { held, skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
     return { caps, enabledSkillEntries, resourceUsage, resourcePlan, bridgedPending, skillPageOwner, ownTools, bridged: { tools: [], route: {} } };
   }
   function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {

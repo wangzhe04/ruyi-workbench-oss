@@ -135,7 +135,7 @@ const callId = flavor => { serial += 1; const n = String(serial).padStart(4, '0'
 async function startStrictProviders(script) {
   const seen = [];
   const server = http.createServer((req, res) => {
-    let raw = ''; req.on('data', d => { raw += d; });
+    let raw = ''; req.setEncoding('utf8'); req.on('data', d => { raw += d; });
     req.on('end', async () => {
       const [, flavor, , kind] = req.url.split('/');
       const protocol = kind === 'chat' ? 'chat' : kind;
