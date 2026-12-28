@@ -3,17 +3,60 @@ const { before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('../lib/motion-stage-fixture');
 
-let resolveWork, works;
+let resolveWork, resolveWorkLine, works, byRef;
 before(async () => {
-  ({ resolveWork } = await load('work-reference.js'));
+  ({ resolveWork, resolveWorkLine } = await load('work-reference.js'));
   const { collectSeries } = await load('hyperlink-versions.js');
   const ref = n => 'rlink:' + String(n).padStart(32,'0') + ':0';
   const row = (n,name,change,from) => ({ ref: ref(n), thread: 'a', profile: 'motion', type: 'motion.clip', at: n,
     work: { name, change, from: from && { ref: ref(from) } } });
-  ({ works } = collectSeries([
+  ({ works, byRef } = collectSeries([
     row(1,'挥手','慢一点'),row(2,'挥手','开心一点 happy',1),row(3,'挥手','手再举高一点',2),
     row(4,'跑步','慢一点'),row(5,'Bowing','慢一点'),row(6,'走路','慢一点'),
   ]));
+});
+
+test('reference line rules through navigation, Send and refresh', () => {
+  const [a,b,c] = works.map(g => g.cover), [v1,v2] = works[0].versions;
+  const here = 'Make this one slower', named = 'Work 3, slower', fresh = 'Make a new one';
+  // Send is relative to navigation. Edit restores v1. A null destination means refresh only.
+  const rules = [
+    // open  words                     removed  send      edit       destination  target
+    [null,   here,                     false,   null,     null,      null,        null],
+    [null,   'second one',             false,   null,     null,      a,           b],
+    [a,      'second one',             false,   null,     null,      null,        null],
+    [a,      'Version 2',              false,   null,     null,      b,           v2],
+    [a,      named,                    false,   null,     null,      b,           c],
+    [b,      fresh,                    false,   null,     null,      null,        null],
+    [a,      '',                       false,   null,     null,      null,        a],
+    [a,      '',                       true,    null,     null,      null,        null],
+    [a,      '',                       true,    null,     null,      b,           b],
+    [a,      here,                     true,    null,     null,      b,           null],
+    [a,      here,                     false,   null,     null,      b,           a],
+    [a,      here,                     false,   'after',  null,      b,           a],
+    [a,      here,                     false,   'before', null,      v1,          v1],
+    [a,      here,                     true,    'after',  null,      b,           null],
+    [b,      here,                     false,   null,     'keep',    null,        v1],
+    [b,      here + '. Match work 3.', false,   'after',  'keep',    c,           v1],
+    [v1,     here,                     false,   'before', 'keep',    b,           v1],
+    [b,      here,                     true,    null,     'keep',    c,           null],
+    [b,      named,                    false,   null,     'replace', null,        c],
+    [b,      fresh,                    false,   null,     'replace', null,        null],
+    [b,      here,                     false,   'after',  'replace', a,           b],
+  ];
+  for (const [start,words,dismissed,send,edit,destination,target] of rules) {
+    let open = start, state = { pinned:edit && v1.ref, replaced:edit === 'replace', dismissed };
+    function step(action) {
+      const result = resolveWorkLine(Object.freeze(state),{ words,open,groups:works,byRef,limited:() => false,action });
+      state = result.state;
+      return result.selected?.ref;
+    }
+    step();
+    if (send === 'before') step('taken');
+    if (destination) { open = destination; step('navigate'); }
+    if (send === 'after') step('taken');
+    assert.equal(step(),target?.ref,[start?.ref,words,dismissed,send,edit,destination?.ref].join(' / '));
+  }
 });
 
 test('numbers come from the shelf, and a number with two meanings requires a choice', () => {
@@ -196,6 +239,20 @@ test('removing a reference lasts through Back and opening another work', async t
   assert.equal(read().number,2);
 });
 
+test('an empty dismissal survives refresh but ends on explicit navigation', async test => {
+  const { page,input,find,read,series,shelf } = await openShelf(test);
+  find('[data-number="1"]').click();
+  document.querySelector('.look-work-line button').click();
+  series.at(-1).at++;
+  await shelf.refresh();
+  assert.equal(read(),undefined);
+  find('.look-work-back').click();
+  find('[data-number="2"]').click();
+  assert.equal(read()?.number,2);
+  page.type(input,'This one');
+  assert.equal(read()?.number,2);
+});
+
 test('ordinals describing parts of the third work keep its reference', async test => {
   const { page,input,find,read } = await openShelf(test);
   find('[data-number="3"]').click();
@@ -253,6 +310,53 @@ test('Edit and resend keeps the original version while another work is open', as
     page.type(input,'');
     assert.equal(read().number,2);
   }
+  const bar = msgActions({ role:'user',content:'Make this one slower',meta:{ workRef } });
+  const targets = [];
+  for (const words of ['Work 3, slower','Make a new one']) {
+    page.button(t('chat.editResend'),bar).click();
+    input.setSelectionRange(5,9);
+    page.fire(input,'beforeinput');
+    page.type(input,'Make that one slower');
+    assert.deepEqual(read(),workRef);
+    input.setSelectionRange(input.value.length);
+    page.fire(input,'beforeinput');
+    page.type(input,input.value + '. Match work 3.');
+    assert.deepEqual(read(),workRef);
+    input.setSelectionRange(0,input.value.length);
+    page.fire(input,'beforeinput');
+    page.type(input,words);
+    targets.push(read()?.number);
+    page.type(input,'');
+  }
+  assert.deepEqual(targets,[3,undefined]);
+});
+
+async function steering(page,sent,waiting) {
+  const { createChatStreamRuntime } = await page.load('chat-stream-runtime.js');
+  const sessionId = 'test';
+  return createChatStreamRuntime({
+    state:{ currentSession:{ id:sessionId }, sessionRelay:{ sessionId, channel:'steer' }, attachments:[] },
+    $:id => document.getElementById(id), words:{ begun:() => 1, sending() {}, gone() {} },
+    sayToThread:async body => { sent.push(body); await waiting; return { channel:'answer', said:'' }; },
+    autoGrow() {}, apiErrText: String, t:(_,args) => args.p1, toast:assert.fail,
+  });
+}
+
+for (const [from,to] of [[1,2],[2,1]]) test('opening work ' + to + ' before Send cannot redirect a repeat on refresh', async test => {
+  const { page,shelf,find,input,series,read } = await openShelf(test);
+  const sent = [], waiting = Promise.withResolvers(), runtime = await steering(page,sent,waiting.promise);
+  find('[data-number="' + from + '"]').click();
+  page.type(input,'Make this one slower');
+  find('.look-work-back').click();
+  find('[data-number="' + to + '"]').click();
+  assert.equal(read()?.number,from);
+  const first = runtime.sendPrompt();
+  series.at(-1).at++;
+  await shelf.refresh();
+  const second = runtime.sendPrompt();
+  waiting.resolve();
+  await Promise.all([first,second]);
+  assert.deepEqual(sent.map(row => row.workRef?.number),[from]);
 });
 
 test('a steer takes the version visible at Send, even while another version opens', async test => {
@@ -261,14 +365,7 @@ test('a steer takes the version visible at Send, even while another version open
   await shelf.refresh();
   find('.look-work-card').click();
   page.type(input,'Raise the hand');
-  const { createChatStreamRuntime } = await page.load('chat-stream-runtime.js');
-  const sent = [], sessionId = 'test';
-  const runtime = createChatStreamRuntime({
-    state:{ currentSession:{ id:sessionId }, sessionRelay:{ sessionId, channel:'steer' }, attachments:[] },
-    $:id => document.getElementById(id), words:{ begun:() => 1, sending() {}, gone() {} },
-    sayToThread:async body => { sent.push(body); return { channel:'answer', said:'' }; },
-    autoGrow() {}, apiErrText: String, t:(_,args) => args.p1, toast:assert.fail,
-  });
+  const sent = [], runtime = await steering(page,sent);
   const first = runtime.sendPrompt();
   host.querySelectorAll('.look-work-card')[0].click();
   const second = runtime.sendPrompt();

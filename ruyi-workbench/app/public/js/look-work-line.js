@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { cut } from './look-moves.js';
-import { resolveWork, workDraft, workReference } from './work-reference.js';
+import { resolveWorkLine, workDraft, workReference } from './work-reference.js';
 import { questions } from './thread-say.js';
 
 export function workLine({ make, button, sessionId, current, groups, media, title, signal, byRef }) {
@@ -21,38 +21,20 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
   remove.title = t('look.work.remove');
   remove.textContent = '×';
   const label = v => t('look.work.reference',{ n: v.group.number, name: title(v), version: v.version });
-  function candidates() {
-    if (state.pinned) return [byRef.get(state.pinned)].filter(Boolean);
-    // Keep the context in which a number was entered. On the grid it could only name a work.
-    if (last && state.base === undefined) state.base = open?.ref ?? null;
-    const base = state.base ? byRef.get(state.base) : open;
-    const named = resolveWork(last,groups,state.base === null ? null : base);
-    if (named) return named;
-    if (last && base) state.base = base.ref;
-    return base ? [base] : [];
-  }
-  function paint() {
+  function paint(action) {
     state = workDraft(input,sessionId);
     last = input.value;
-    const found = candidates();
-    const matches = found.filter(v => !media.limited(v));
-    const key = matches.map(v => v.ref).join();
-    if (key !== state.key) {
-      // A refresh can change which version a work number points to while the draft stays the same.
-      state.confirm = !!last && last === state.words;
-      state.choice = null;
-    }
-    state.words = last;
-    state.key = key;
-    selected = !state.dismissed && (found.length === 1 && !state.confirm ? matches[0] : matches.find(v => v.ref === state.choice));
-    const next = state.dismissed || questions.box() ? '' : selected ? label(selected) : key;
+    const result = resolveWorkLine(state,{ words:last,open,groups,byRef,limited:media.limited,action });
+    Object.assign(state,result.state);
+    selected = result.selected;
+    const next = state.dismissed || questions.box() ? '' : selected ? label(selected) : state.key;
     if (stamp === next) return;
     stamp = next;
     line.replaceChildren();
     line.hidden = !next;
     if (!next) return;
     if (selected) line.append(make('span','look-cut',{ title: next,'data-name':next,'aria-label':next },next));
-    else for (const v of matches.slice(0,3)) {
+    else for (const v of result.matches.slice(0,3)) {
       const pick = button('works.title', () => { state.choice = v.ref; paint(); focus(); });
       pick.setAttribute('aria-label',label(v));
       pick.title = label(v);
@@ -69,10 +51,7 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
   };
   workReference.read = read;
   document.addEventListener('ruyi:asks',paint,{ signal });
-  // A steer has captured the open version. A second press can now address a different version.
-  document.addEventListener('ruyi:composer-taken',() => {
-    if (!state.pinned && !state.choice && selected?.ref === state.base) state.base = state.words = undefined;
-  },{ signal });
+  document.addEventListener('ruyi:composer-taken',() => paint('taken'),{ signal });
   input.addEventListener('input',paint,{ signal });
   input.addEventListener('ruyi:composer-sent', () => queueMicrotask(() => {
     if (signal.aborted || input.value) return;
@@ -83,5 +62,5 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
     if (workReference.read === read) workReference.read = () => undefined;
     line.remove();
   },{ once: true });
-  return v => { open = v; paint(); };
+  return (v,action) => { open = v; paint(action); };
 }

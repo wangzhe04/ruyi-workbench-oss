@@ -126,7 +126,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     }
     return line;
   }
-  function render(origin) {
+  function render(origin,action) {
     if (modal || !alive()) return;
     const active = document.activeElement, restore = shelf.contains(active) || origin;
     const previous = origin || active.closest?.('[data-ref],[data-run]')?.dataset;
@@ -155,7 +155,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       if (!selected) top = shelf.scrollTop;
       const versionChange = item && selected;
       selected = item?.ref;
-      render(item ? versionChange ? 'version' : 'back' : v.ref);
+      render(item ? versionChange ? 'version' : 'back' : v.ref,'navigate');
     }
     function card(item,detail) {
       const group = item.group;
@@ -220,7 +220,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const id = previous?.ref || previous;
       target = cards.get(byRef.get(id)?.group.cover.ref) || [...shelf.querySelectorAll('[data-run]')].find(node => node.dataset.run === (previous?.run || previous))?.firstChild;
     }
-    reference(v);
+    reference(v,action);
     shelf.scrollTop = origin ? v ? 0 : top : scroll;
     if (restore) {
       focus(target || shelf.querySelector('button'));

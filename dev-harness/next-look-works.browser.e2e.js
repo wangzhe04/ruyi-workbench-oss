@@ -93,9 +93,11 @@ function measure() {
         }
         await enter('.look-work-card');
         ok(await wait("document.activeElement.matches('.look-work-back') && document.querySelector('.look-work-line:not([hidden])')?.innerText.includes('挥手') && document.querySelectorAll('.look-work-player .ms-view > canvas').length===1 && document.querySelectorAll('.look-work-player .ms-track > canvas').length===1"),tag + ' player, focus and reference');
+        if (width === 375) await enter('.look-work-line button:last-child');
         await enter('.look-work-card:last-child');
         ok(await wait("document.querySelector('.look-work-line')?.innerText.includes('2') && document.querySelector('.look-work-take [data-download]') && document.querySelector('.look-work-player .ms-play')"),tag + ' second version and download');
         if (width === 375) {
+          ok(await target() === second.ref,tag + ' changing versions restores a reference removed from an empty box');
           if (await evaluate("document.querySelector('.look-work-player .ms-play').getAttribute('aria-label')===" + q(words['hl.stage.pause']))) await enter('.look-work-player .ms-play');
           ok(await wait("document.querySelectorAll('.look-work-joint').length>=2"),tag + ' paused motion has joint handles');
           await evaluate("(()=>{const joint=document.querySelector('.look-work-joint');joint.focus();joint.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}));return true})()");
@@ -205,11 +207,19 @@ function measure() {
     ok(await send('Make this one slower'),'send with the second version open');
     await enter('.look-work-back');
     await enter('.look-work-card[data-number="2"]');
-    await evaluate("[...document.querySelectorAll('#messages .user .look-more')].at(-1).click(),true");
-    await evaluate("[...document.querySelectorAll('.look-answer-menu button')].find(b=>b.textContent===" + q(en['chat.editResend']) + ").click(),true");
+    const editLast = async () => {
+      await evaluate("[...document.querySelectorAll('#messages .user .look-more')].at(-1).click(),true");
+      await evaluate("[...document.querySelectorAll('.look-answer-menu button')].find(b=>b.textContent===" + q(en['chat.editResend']) + ").click(),true");
+    };
+    await editLast();
     ok(await evaluate("document.getElementById('promptInput').value==='Make this one slower'") && await target() === second.ref,'Edit restores the original version');
     const edited = 'Make this one slower please';
     ok(await send(edited) && q(last(edited)?.messages.filter(m=>m.role==='user').at(-1))?.includes(second.ref),'the edited message still names that version');
+    await editLast();
+    ok(await target() === second.ref,'the restored draft starts on the sent version');
+    await evaluate("(()=>{const box=document.getElementById('promptInput');box.focus();box.select();return true})()");
+    await fx.cdp.send('Input.insertText',{ text:'Work 3, slower' });
+    ok(await target() === work.voices[1].ref,'replacing all the restored words releases the original version');
     ok(!fx.exceptions.length,'No browser errors ' + fx.exceptions.slice(0,3).join(' | '));
   } catch (error) { suite.fail('fatal ' + (error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: suite.failures > 0 }); }
