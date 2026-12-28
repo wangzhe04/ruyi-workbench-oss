@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-28T03:36:32.541Z",
+  "generatedAt": "2026-12-28T04:25:43.383Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1653,6 +1653,7 @@
         "dev-harness\\agent-team-mode.e2e.js",
         "dev-harness\\agent-wake.e2e.js",
         "dev-harness\\agent-workflow-claude-engine.e2e.js",
+        "dev-harness\\anthropic-fake.e2e.js",
         "dev-harness\\asr-transcribe.e2e.js",
         "dev-harness\\asr-warmup.e2e.js",
         "dev-harness\\boot-failure-kind.browser.e2e.js",
@@ -5656,6 +5657,7 @@
         "dev-harness\\agent-workflow-claude-engine.e2e.js",
         "dev-harness\\agent-workspace-changes.e2e.js",
         "dev-harness\\anthropic-connector-schema.e2e.js",
+        "dev-harness\\anthropic-fake.e2e.js",
         "dev-harness\\artifacts.e2e.js",
         "dev-harness\\audit-w23.e2e.js",
         "dev-harness\\auth-deny-default.e2e.js",

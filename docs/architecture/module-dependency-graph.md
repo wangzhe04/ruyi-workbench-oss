@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6220 | 6388 | 1437 | 66 | 0 | 1 |
+| 202 | 6220 | 6389 | 1437 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -65,7 +65,7 @@
 | 47 | `04h-provider-http.js` | foundation | 31 | 3 | 3 |
 | 48 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 49 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
-| 50 | `04i-provider-wire.js` | foundation | 92 | 29 | 3 |
+| 50 | `04i-provider-wire.js` | foundation | 92 | 30 | 3 |
 | 51 | `04ib-model-sight.js` | unclassified | 2 | 6 | 4 |
 | 52 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 53 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
@@ -342,7 +342,7 @@
 | `04i-provider-anthropic.js` | `04ha-provider-history-fit.js` | backward | `toolCallExtras` |
 | `04i-provider-wire.js` | `04h-provider-http.js` | backward | `providerCompletionUrl`, `providerRequestHeaders`, `providerServiceUrl`, `providerShownBase`, `providerUploadVideo` |
 | `04i-provider-wire.js` | `04ha-provider-history-fit.js` | backward | `applyConversationFits`, `applyLearnedHistoryFits`, `conversationKeys`, `mergeReasoningDetails`, `provenDrops`, `rememberConversationFits`, `toolCallExtras`, `withoutEmptyRows` |
-| `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `anthropicShownBase`, `applyAnthropicEffort`, `applyAnthropicOutputLimit`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicUsage` |
+| `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `anthropicShownBase`, `applyAnthropicEffort`, `applyAnthropicOutputLimit`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicThinking`, `normalizeAnthropicUsage` |
 | `04ib-model-sight.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
 | `04ib-model-sight.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCallIsTransient`, `providerOutOfCredit` |
 | `04ib-model-sight.js` | `04ha-provider-history-fit.js` | backward | `fitHash` |

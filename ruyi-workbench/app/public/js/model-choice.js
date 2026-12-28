@@ -50,7 +50,7 @@ export function modelStateOf(session, config) {
   if (route) return agentCliRetired(route.agentCliType) ? 'retired' : 'ready';
   return unroutedRoute(config) === null ? 'none' : 'ready';
 }
-// config.written can arrive before the thread save reply. It includes the route but omits providers[].model.
+// config.written can arrive before the thread save reply.
 // Check the default from before the save and leave a different choice from another window alone.
 export function noteFirstChoice(config, route, wasNone = unroutedRoute(config) === null) {
   if (!config || !route || !wasNone) return false;

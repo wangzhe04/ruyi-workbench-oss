@@ -11,19 +11,22 @@ const app = loadServerInternals([
   'threadTurnEffort', 'createTurnRequest', 'providerWireProtocol', 'AGENT_CLI_ADAPTERS', 'sessionMeta',
   'turnSettlers', 'sessionMetaDeferChains', 'eventStreamRing', 'threadFolderSuccessor', 'readConfig',
   'handleSessionApiRoutes', 'keepJsonBody', 'flushWorkbenchLogs',
+  'sessionWriteChains', 'sessionEffortOverrides', 'readSessionHeadText', 'RUYI_EVENTS', 'sendError', 'overlayUnflushedSessionIndex',
+  'sessionPermissionModeOverrides', 'sessionDesktopToolsOverrides',
 ], { withEval: true });
 after(async () => {
   try { await app.flushWorkbenchLogs(); }
   finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); }
 });
 
-async function patch(id, threadEffort) {
+async function patch(id, threadEffort, extra = {}) {
   const req = { method: 'PATCH' }, reply = {};
-  app.keepJsonBody(req, { threadEffort });
-  await app.handleSessionApiRoutes(req, {
+  app.keepJsonBody(req, { threadEffort, ...extra });
+  const res = {
     writeHead(status) { reply.status = status; },
     end(body) { Object.assign(reply, JSON.parse(body)); },
-  }, '/api/sessions/' + id);
+  };
+  await app.handleSessionApiRoutes(req, res, '/api/sessions/' + id).catch(error => app.sendError(res, error));
   return reply;
 }
 
@@ -91,6 +94,59 @@ test('an unwritable head cannot announce or retain a failed choice, even during 
   } finally { restore(); app.turnSettlers.delete(id); }
 });
 
+test('an effort PATCH cannot change live rights, even with confirmation', async () => {
+  await app.mutateConfig(config => { config.newLook = true; config.permissionMode = 'default'; });
+  const { id } = await app.openThread({ by: 'user', cwd: root }), events = [];
+  const off = app.RUYI_EVENTS.subscribe((name, data) => { if (data?.sessionId === id) events.push(name); });
+  const restore = app.__eval("(() => { const write = writeSessionHead; writeSessionHead = async () => { throw new Error('write failed'); }; return () => { writeSessionHead = write; }; })()");
+  app.turnSettlers.set(id, {});
+  try {
+    for (const extra of [{ permissionMode: 'acceptEdits' }, { desktopTools: true, confirm: true }, { permissionMode: null }, { desktopTools: false }]) {
+      const reply = await patch(id, 'high', extra);
+      assert.equal(app.sessionPermissionModeOverrides.has(id), false);
+      assert.equal(app.sessionDesktopToolsOverrides.has(id), false);
+      assert.equal(reply.status, 400);
+      assert.equal(reply.error.code, 'session.effort_with_rights');
+    }
+    assert.ok(!events.some(name => ['session.permission_mode', 'session.desktop_tools', 'thread.choices'].includes(name)));
+  } finally { restore(); off(); app.turnSettlers.delete(id); }
+});
+
+for (const running of [true, false]) for (const fail of [true, false]) test(`save queued behind a ${fail ? 'failed' : 'successful'} ${running ? 'live' : 'idle'} effort write uses only committed effort`, async t => {
+  await app.mutateConfig(config => { config.newLook = true; config.lastThreadEffort = null; });
+  const thread = await app.openThread({ by: 'user', cwd: root }), { id } = thread;
+  const stop = Promise.withResolvers(), entered = Promise.withResolvers(), release = Promise.withResolvers();
+  if (running) app.turnSettlers.set(id, stop);
+  const restore = app.__eval(`pause => {
+    const write = writeSessionHead;
+    writeSessionHead = async (...args) => { writeSessionHead = write; await pause(); return write(...args); };
+    return () => { writeSessionHead = write; };
+  }`)(async () => { entered.resolve(); await release.promise; if (fail) throw new Error('write failed'); });
+  try {
+    const change = app.updateSessionMeta(id, { threadEffort: 'max' });
+    await Promise.race([entered.promise, change]);
+    const queued = Promise.withResolvers();
+    t.mock.method(app.sessionWriteChains, 'set', function (key, value) {
+      if (key === id) queued.resolve();
+      return Map.prototype.set.call(this, key, value);
+    });
+    const progress = app.saveSession(thread);
+    await Promise.race([queued.promise, progress]);
+    const during = app.sessionEffortOverrides.get(id);
+    release.resolve();
+    if (fail) await assert.rejects(change, /write failed/); else await change;
+    await progress;
+    const expected = fail ? undefined : 'max';
+    assert.equal(JSON.parse(await app.readSessionHeadText(id)).threadEffort, expected);
+    assert.equal(app.overlayUnflushedSessionIndex(new Map()).get(id).threadEffort, expected);
+    assert.equal(app.threadTurnEffort({ newLook: true }, await app.loadSession(id), {}), expected);
+    assert.equal(during, undefined);
+  } finally {
+    restore(); release.resolve(); app.turnSettlers.delete(id); stop.resolve();
+    await app.sessionMetaDeferChains.get(id);
+  }
+});
+
 test('the last live choice survives a restart before settlement and a stale final save', async () => {
   await app.mutateConfig(config => { config.newLook = true; config.lastThreadEffort = null; });
   const original = await app.openThread({ by: 'user', cwd: root }), { id } = original;
@@ -141,6 +197,24 @@ test('a turn keeps its effort across requests, leaving the provider used by help
     assert.equal((await start('chat').build(false)).reasoning_effort, 'medium');
   }
   assert.equal(provider.reasoningEffort, 'medium');
+});
+
+test('inherited effort respects thinking Off and remains available on a different service', async () => {
+  await app.mutateConfig(config => { config.newLook = true; config.lastThreadEffort = 'max'; });
+  const session = await app.openThread({ by: 'user', cwd: root }), config = { newLook: true, locale: 'en-US' };
+  session.providerHistory = [{ role: 'user', content: 'test' }];
+  for (const [model, type] of [['claude-opus-5', 'disabled'], ['claude-sonnet-5-5', 'between_tools']]) {
+    const provider = { model, apiStyle: 'anthropic', anthropicThinking: 'off' };
+    const request = app.createTurnRequest({ session, config, provider, model, wire: app.providerWireProtocol(provider),
+      turnEffort: app.threadTurnEffort(config, session, provider), route: { provider }, serverToolItems: [], toolLoading: { current: () => [] },
+      prompt: { lastCheck: () => ({ sys: 'test', stateNotes: [] }) } });
+    const body = await request.build(false);
+    assert.equal(body.thinking.type, type);
+    assert.equal(body.output_config?.effort, undefined);
+    assert.equal(app.threadTurnEffort(config, session, { ...provider, apiStyle: 'chat' }), 'max');
+    assert.equal(app.threadTurnEffort(config, session, { ...provider, anthropicThinking: 'adaptive' }), 'max');
+    assert.equal(session.threadEffort, 'max');
+  }
 });
 
 test('the CLI uses its nearest supported effort and leaves the saved choice intact', async () => {

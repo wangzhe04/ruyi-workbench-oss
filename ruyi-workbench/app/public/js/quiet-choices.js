@@ -41,6 +41,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const session = own.session(), route = resolveEngineRoute(session, config());
     if (modelStateOf(session, config()) !== 'ready') return null;
     const choice = effortForThread(session, route, config());
+    if (choice.off) return choice;
     const save = value => {
       const key = choice.providerMode ? 'provider.reasoningEffort' : 'thinkingEffort';
       const receipt = t(runs() ? 'modelMenu.effortChangedNextTurn' : 'modelMenu.effortChanged', { effort: t(`${key}.${value || 'default'}`) });
@@ -72,7 +73,8 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     }
     if (kind !== 'model' || modelStateOf(session, config()) !== 'ready') return null;
     const route = answering(session), name = own.options(route).find(is(route))?.label || route.model || engineName(route);
-    const think = t(`look.think.${thinkOf(effortForThread(session, route, config()).current)}`).toLowerCase();
+    const choice = effortForThread(session, route, config());
+    const think = t(`look.think.${choice.off ? 'off' : thinkOf(choice.current)}`).toLowerCase();
     const full = t('look.model.sentence', { model: name, think }), model = shortName(name);
     if (chip.dataset.modelTitle !== full) chip.dataset.modelTitle = full;
     if (chip.dataset.modelName !== model) chip.dataset.modelName = model;
@@ -80,8 +82,9 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
   }
 
   /* how long it thinks, which model, how much room is left */
-  function modelMenu(menu, own) {
-    const session = own.session(), route = answering(session), { current: now, save } = effort(own), chosen = thinkOf(now);
+  function appendThinking(menu, own, route) {
+    const { off, current: now, save } = effort(own), chosen = thinkOf(now);
+    if (off) return menu.append(el('p', 'look-note', t('look.think.off.hint')));
     const title = heading('think'), three = el('div', 'look-seg'); title.id = 'lookThinkTitle';
     three.setAttribute('role', 'group'); three.setAttribute('aria-labelledby', title.id); three.title = t('modelMenu.effortRebillHint');
     for (const [name, effort] of Object.entries(THINK)) {
@@ -98,7 +101,12 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
     const exact = now !== THINK[chosen] ? ' ' + t('look.think.exact', { value: t(route.engine === 'openai' ? `provider.reasoningEffort.${now}` : `thinkingEffort.${now}`) }) : '';
     const note = el('p', 'look-note', t(`look.think.${chosen}.hint`) + exact); note.id = 'lookThinkNote';
     three.setAttribute('aria-describedby', note.id);
-    menu.append(title, three, note, heading('model'));
+    menu.append(title, three, note);
+  }
+  function modelMenu(menu, own) {
+    const session = own.session(), route = answering(session);
+    appendThinking(menu, own, route);
+    menu.append(heading('model'));
     // In sight: the one in use, the usual one, what was used last, then the first of the list, in the order of the list.
     const current = is(route), usual = is(answering(null)), candidates = own.options(route);
     const all = candidates.filter(one => one.id && (!looksNonTextModel(one.id) || current(one))), key = one => one.group + '\n' + one.id;

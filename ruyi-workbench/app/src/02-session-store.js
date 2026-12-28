@@ -472,16 +472,17 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
-// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。strict 时把写入错误交给调用方。
-function changeSessionHead(sessionId, change, strict = false) {
+// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。带回调时在写链内发布结果，写入错误交给调用方。
+function changeSessionHead(sessionId, change, onCommit) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
     if (change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    onCommit?.();
     return true;
-  }).catch(error => { if (strict) throw error; return false; });
+  }).catch(error => { if (onCommit) throw error; return false; });
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
@@ -491,7 +492,7 @@ const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
   head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
 });
 // 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
-const saveRightsInHead = (sessionId, strict) => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); applySessionEffort(head); }, strict);
+const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); });
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -2027,6 +2028,9 @@ function sessionStampSeenRound(session, owner) {
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
 function applySessionMetaPatch(session, patch, options = {}) {
+  if (Object.hasOwn(patch, 'threadEffort') && (Object.hasOwn(patch, 'permissionMode') || Object.hasOwn(patch, 'desktopTools'))) {
+    throw Object.assign(new Error('Save thinking effort separately from permissions.'), { code: 'session.effort_with_rights', apiCode: 'session.effort_with_rights', statusCode: 400 });
+  }
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
   }
@@ -2199,7 +2203,6 @@ function applySessionMetaPatch(session, patch, options = {}) {
     session.cwd = moved;
     ThreadWorkspace.noteHead(session);
   }
-  if (Object.hasOwn(patch, 'threadEffort') && validThreadEffort(patch.threadEffort)) applySessionEffort(session, patch.threadEffort);
   return session;
 }
 
@@ -2284,20 +2287,17 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
-    const was = ActivityHooks.threadRights(loaded), effort = Object.hasOwn(p, 'threadEffort'), previous = effort && sessionEffortOverrides.get(id);
+    const was = ActivityHooks.threadRights(loaded), effort = Object.hasOwn(p, 'threadEffort') && validThreadEffort(p.threadEffort) ? p.threadEffort : undefined;
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
     try {
       if (activeChildren.has(id) || turnSettlers.has(id)) {
-        if (effort) await saveRightsInHead(id, true);
+        if (effort !== undefined) await changeSessionHead(id, head => applySessionEffort(head, effort), () => sessionEffortOverrides.set(id, effort));
         return { session: withLiveChoices(loaded), was, deferred: true };
       }
       if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-      await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' });
-    } catch (error) {
-      if (effort) previous === undefined ? sessionEffortOverrides.delete(id) : sessionEffortOverrides.set(id, previous);
-      return { session: loaded, error };
-    }
+      await saveSession(loaded, { throwIfStale: true, writer: 'session_meta', threadEffort: effort });
+    } catch (error) { return { session: loaded, error }; }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     return { session: loaded, was };
   });
@@ -2323,7 +2323,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
   ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);   // it holds from now on
-  if (!('threadEffort' in p) && ('permissionMode' in p || 'desktopTools' in p)) await saveRightsInHead(id);
+  if ('permissionMode' in p || 'desktopTools' in p) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -4873,7 +4873,7 @@ async function saveSession(session, opts) {
   // 写回「没有该字段」的样子。在这里重新盖一次,谁后写都不会丢(见 sessionPermissionModeOverrides 头注)。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
-  applySessionEffort(session);
+  applySessionEffort(session, opts?.threadEffort);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
   sessionStampSeenRound(session, opts && opts.executionOwner);
@@ -4881,8 +4881,10 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
+  let headEffort;
   const buildHeadPayload = () => {
     const head = { ...session };
+    headEffort = head.threadEffort;
     const recentUserRequest = sessionRecentUserRequest(session);
     if (recentUserRequest) head.recentUserRequest = recentUserRequest;
     else delete head.recentUserRequest;
@@ -5009,7 +5011,12 @@ async function saveSession(session, opts) {
       provRecord = sessionBodyRecord(provSer, { canonical: true, dangling: sessionBodyDanglingFromLines(provSer) });
     }
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
+    // A choice may have committed ahead of this snapshot in the write queue. Keep all other fields frozen.
+    const effort = opts?.threadEffort ?? sessionEffortOverrides.get(id);
+    if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
     await writeSessionHead(id, payload);
+    if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
+    if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
     await retireBodyBackup(bp).catch(() => {});
     // 刚写下的行就是盘上的行(canonical);文件戳在写完之后取(链内,没有别的写者)。

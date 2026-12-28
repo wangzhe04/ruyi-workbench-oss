@@ -13,6 +13,7 @@ const API_ERROR_I18N = {
   'session.id_invalid': 'error.api.sessionInvalid',
   'session.id_required': 'error.api.sessionRequired',
   'session.invalid_effort': 'error.api.invalidEffort',
+  'session.effort_with_rights': 'error.api.effortWithRights',
   'session.effort_unavailable': 'error.api.effortUnavailable',
   'session.not_found': 'error.api.sessionNotFound', 'agent_workflow.cycle': 'error.api.agentWorkflowCycle', 'agent_workflow.unknown_role': 'error.api.agentWorkflowUnknownRole',
   'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',

@@ -107,9 +107,8 @@ async function configAtCall(config, session = null) {
 
 // Missing follows the service. An explicit empty string requests the model default.
 const sessionEffortOverrides = new Map();
-function applySessionEffort(session, chosen) {
-  if (chosen !== undefined) sessionEffortOverrides.set(session.id, chosen);
-  if (sessionEffortOverrides.has(session.id)) session.threadEffort = sessionEffortOverrides.get(session.id);
+function applySessionEffort(session, chosen = sessionEffortOverrides.get(session.id)) {
+  if (chosen !== undefined) session.threadEffort = chosen;
   return session;
 }
 

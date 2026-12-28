@@ -5820,6 +5820,13 @@
         },
         {
           "provider": "04i-provider-anthropic.js",
+          "symbol": "normalizeAnthropicThinking",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
           "symbol": "normalizeAnthropicUsage",
           "kinds": [
             "read"

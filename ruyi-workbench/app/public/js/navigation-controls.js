@@ -495,6 +495,7 @@ const modelMenuExtras = Object.freeze({
   appendTail: (menu, ctx) => {
     const close = (ctx && typeof ctx.close === 'function') ? ctx.close : () => {};
     if (ctx?.effort === undefined) appendEffortControl(menu, close);
+    else if (ctx.effort?.off) menu.appendChild(el('div', 'mc-effort-hint', t('look.think.off.hint')));
     else if (ctx.effort) appendEffortSelect(menu, close, ctx.effort);
     const redraw = () => { if (ctx && typeof ctx.redraw === 'function') ctx.redraw(); };
     // 用户走查①：「刷新模型列表」不该把选择界面关掉 —— 关完还得重开一次才能切到刚刷出来的那个模型。

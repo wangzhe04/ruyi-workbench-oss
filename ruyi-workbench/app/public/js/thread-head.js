@@ -125,10 +125,13 @@ export function createThreadHead({
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key]));
     for (const key of news) config[key] = rights[key];
-    const efforts = new Map(frame.efforts);
-    for (const provider of config.providers || []) {
-      if (!efforts.has(provider.id) || efforts.get(provider.id) === (provider.reasoningEffort || '')) continue;
-      provider.reasoningEffort = efforts.get(provider.id);
+    const providers = new Map(config.providers?.map(provider => [provider.id, provider]));
+    for (const [id, reasoningEffort, model, apiStyle, anthropicThinking] of frame.efforts || []) {
+      const provider = providers.get(id), fields = { reasoningEffort, model, apiStyle, anthropicThinking };
+      if (!provider) continue;
+      const changes = Object.entries(fields).filter(([key, value]) => value !== undefined && value !== (provider[key] || ''));
+      if (!changes.length) continue;
+      Object.assign(provider, Object.fromEntries(changes));
       news.push('providers');
     }
     if (!news.length) return false;

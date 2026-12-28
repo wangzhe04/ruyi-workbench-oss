@@ -165,6 +165,47 @@ test('a save arriving before its echo retires a menu reopened with the previous 
   one.thread.chips.closeMenu();
 });
 
+test('a model change in another window follows the service only for an unpinned model', async () => {
+  const route = { ...byApi, model: '' }, one = await head({ id: 'a', engineRoute: route }, { newLook: true });
+  const change = async model => {
+    await program.mutateConfig(config => {
+      config.newLook = true;
+      config.lastUsedEngineRoute = { ...route, model };
+      config.providers = [{ id: 'p', baseUrl: 'https://private.example', model }];
+    });
+    one.settings(program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data);
+  };
+  assert.ok(one.says('model').includes('m1'));
+  await change('m2');
+  assert.ok(one.says('model').includes('m2'), one.says('model'));
+  one.heard({ sessionId: 'a', choicesAt: 1, engineRoute: route, threadEffort: 'high' });
+  assert.ok(one.says('model').includes('m2') && one.says('model').includes(zh['look.think.careful']));
+  assert.equal(one.state.currentSession.engineRoute.model, '');
+  one.heard({ sessionId: 'a', choicesAt: 2, engineRoute: byApi });
+  await change('m3');
+  assert.ok(one.says('model').includes('m1'));
+});
+
+test('thinking Off in another window replaces effort controls without erasing the choice', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'max' }, one = await head(a, { newLook: true });
+  const change = async anthropicThinking => {
+    await program.mutateConfig(config => {
+      config.newLook = true;
+      config.providers = [{ id: 'p', baseUrl: 'https://private.example', model: 'm1', apiStyle: 'anthropic', anthropicThinking }];
+    });
+    one.settings(program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data);
+  };
+  one.open('model');
+  await change('off');
+  assert.ok(one.says('model').includes(zh['look.think.off']), one.says('model'));
+  assert.ok(one.open('model').includes(zh['look.think.off.hint']));
+  assert.equal(one.menu('model').querySelector('[data-think]'), null);
+  await change('adaptive');
+  assert.equal(one.menu('model').hidden, true);
+  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.equal(a.threadEffort, 'max');
+});
+
 test('service and CLI defaults from another window reach only threads that follow them', async () => {
   const a = { id: 'a', engineRoute: byApi }, one = await head(a, { newLook: true });
   const change = async reasoningEffort => {

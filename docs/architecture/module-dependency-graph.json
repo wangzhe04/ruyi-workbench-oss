@@ -5,7 +5,7 @@
   "summary": {
     "modules": 202,
     "providedSymbols": 6220,
-    "requiredSymbols": 6388,
+    "requiredSymbols": 6389,
     "edges": 1437,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -5928,6 +5928,13 @@
           "symbol": "encodeAnthropicQuick",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "normalizeAnthropicThinking",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -54324,6 +54331,7 @@
         "decodeAnthropicCompletion",
         "encodeAnthropicMessages",
         "encodeAnthropicQuick",
+        "normalizeAnthropicThinking",
         "normalizeAnthropicUsage"
       ],
       "direction": "backward"

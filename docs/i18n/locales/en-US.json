@@ -442,6 +442,7 @@
   "error.api.historyChangedDuringCompact": "The conversation changed while it was being compacted, so the compaction was not applied. Try again shortly.",
   "error.api.sessionRequired": "Choose a thread first",
   "error.api.invalidEffort": "Choose a thinking effort from the menu.",
+  "error.api.effortWithRights": "Save thinking effort separately from permissions.",
   "error.api.effortUnavailable": "Switch to the new look to set effort for this thread.",
   "error.api.steerClaudeRequiresInteractive": "This Claude turn is not interactive and cannot be steered; switch modes for the next turn",
   "error.cliMissing.configureApi": "Configure API key",
@@ -8895,6 +8896,8 @@
   ,"look.voice.listening": "Listening, it goes into the box {{time}}"
   ,"look.voice.writing": "Writing it down"
   ,"look.think.title": "How long it thinks"
+  ,"look.think.off": "Thinking off"
+  ,"look.think.off.hint": "Thinking is off for this service. Models that require thinking will think as little as possible. Your saved effort still applies on other services."
   ,"look.think.scope": "this thread and new threads"
   ,"look.think.scopeNext": "next turn and new threads"
   ,"look.think.threadOnly": "Effort saved for this thread. Could not save it for new threads."

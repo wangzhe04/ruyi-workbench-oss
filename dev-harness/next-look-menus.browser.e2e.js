@@ -111,12 +111,22 @@ const { ok } = t;
     await go('旧事二'); await open('model'); await service('low');
     ok(await until('model', zh['look.think.quick']) && await on(`return document.querySelector('.look-say [data-kind="model"]').hidden`),
       'E2b a service change in another window closes the stale menu and updates a thread following that service');
+    const previousModel = (await config()).providers.find(one => one.id === 'fake').model;
+    const changeModel = model => fx.request('POST', '/api/config', { providerChange: { id: 'fake', fields: { model } } });
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事二'], { engineRoute: { engine: 'openai', providerId: 'fake', model: '' }, engineRouteScope: 'thread' });
+    await fx.waitForEval(`window.state.currentSession?.engineRoute?.model === '' || null`, 60);
+    await changeModel('updated-model');
+    ok(await until('model', 'updated-model') && (await thread('旧事二')).engineRoute.model === '', 'E2c a new service model reaches a following thread without pinning it');
+    await changeModel(previousModel);
     await service('medium'); await go('旧事一');
     await fx.request('PATCH', address, { threadEffort: '' });
     ok(await until('model', zh['look.think.usual']) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
     const bad = await fx.request('PATCH', address, { threadEffort: 'fast' });
     ok(bad.status === 400 && (await fx.request('GET', address + '?view=head')).json.session.threadEffort === '' &&
       (await create()).threadEffort === '', 'E4 a bad level cannot replace the explicit default in the head or in a new task');
+    const mixed = await fx.request('PATCH', address, { threadEffort: 'max', permissionMode: 'acceptEdits' });
+    ok(mixed.status === 400 && mixed.json.error.code === 'session.effort_with_rights' && await level('旧事一') === 'default' &&
+      (await thread('旧事一')).threadEffort === '', 'E4a a combined save changes neither permissions nor effort');
     await fx.request('PATCH', address, { threadEffort: 'high' });
     await fx.request('POST', '/api/config', { newLook: false });
     ok((await create()).threadEffort === undefined && await ask(ids['旧事一']) === 'medium', 'O2 the classic look follows the service again');
