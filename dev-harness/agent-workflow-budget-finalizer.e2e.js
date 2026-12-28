@@ -37,7 +37,7 @@ const FRAME_ID = { id: 'chatcmpl-budget-finalizer' };
 // 脚本化假 provider(lib/fake-openai-provider):子代理带工具时一直要工具,工具预算耗尽后的无工具收尾请求回结论 JSON。
 function handleChat(req) {
   const msgs = req.messages;
-  const hasTools = req.tools.length > 0;
+  const hasTools = req.tools.length > 0 && req.body.tool_choice !== 'none';
   const isSub = isSubRequest(msgs);
   if (isSub && JSON.stringify(msgs).includes('SPEAK_THEN_READ')) {
     if (hasTools) return [textFrames('我先看一下。', FRAME_ID)[0], ...toolCallFrames('file_read', { path: path.join(HOME, 'evidence.txt') }, 'call_s' + msgs.length, FRAME_ID)];

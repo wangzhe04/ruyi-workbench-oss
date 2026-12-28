@@ -5514,6 +5514,7 @@
         "createResponsesStreamDecoder",
         "decodeChatCompletion",
         "decodeResponsesCompletion",
+        "dropRejectedChoice",
         "fieldRejections",
         "firstTools",
         "forgetReplayBlocks",
@@ -5640,6 +5641,20 @@
         },
         {
           "provider": "04ha-provider-history-fit.js",
+          "symbol": "historyAsText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "isMessagesBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
           "symbol": "mergeReasoningDetails",
           "kinds": [
             "call"
@@ -5712,7 +5727,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicRetryBodyOn400",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -5747,7 +5762,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "applyAnthropicTools",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -12287,9 +12302,27 @@
         "turnNoteId",
         "turnNoteIds",
         "turnNoteSubject",
-        "turnNoteTexts"
+        "turnNoteTexts",
+        "workspaceNewsBySession",
+        "workspaceNewsFor"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        }
+      ]
     },
     {
       "file": "07-autonomy.js",
@@ -14992,6 +15025,20 @@
           ]
         },
         {
+          "provider": "06z-turn-notes.js",
+          "symbol": "showFolderNews",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -15204,13 +15251,6 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "setEstimateBucketsV1",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "appendPromptToLastUserMessage",
           "kinds": [
             "call"
           ]
@@ -24643,6 +24683,13 @@
           "symbol": "AgentLoopHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
           ]
         },
         {

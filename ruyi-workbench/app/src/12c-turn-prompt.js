@@ -321,7 +321,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 forSummaries)。
-  const build = async (withTools, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
+  const build = async (withTools, includePreparedMedia = false, readNews, cacheEndpoint, anchors, summary) => {
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
@@ -348,7 +348,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
       }
     }
     const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;
-    const sentHistory = showFolderNews(viewHistory, session.providerHistory), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
+    const sentHistory = showFolderNews(viewHistory, session.providerHistory, readNews), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
     // 51d C1b 现状(开关关): volatile 前插历史第一条 user,不持久化(每回合动态)。Do not assume
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
     // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
@@ -400,8 +400,10 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     }
     // 只处理最终请求副本，保留审计视图中的参数及工具配对。
     fitHistoryRows(msgs, freezeRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 别家的签名、思考、怪编号不带到这一家(04ha)
-    if (includePreparedMedia && provider.vision) media().append(msgs);
-    if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
+    if (includePreparedMedia && provider.vision) {
+      // Check the original reply identities before adding the samples. News makes copies of the replies.
+      const batch = viewHistory.slice(); media().append(batch); msgs.push(...batch.slice(viewHistory.length));
+    }
     if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
@@ -444,7 +446,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
-    : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
+    : { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary) }));
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });

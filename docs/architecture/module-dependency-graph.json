@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6215,
-    "requiredSymbols": 6378,
-    "edges": 1437,
+    "providedSymbols": 6218,
+    "requiredSymbols": 6384,
+    "edges": 1441,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -5626,6 +5626,7 @@
         "createResponsesStreamDecoder",
         "decodeChatCompletion",
         "decodeResponsesCompletion",
+        "dropRejectedChoice",
         "fieldRejections",
         "firstTools",
         "forgetReplayBlocks",
@@ -5752,6 +5753,20 @@
         },
         {
           "provider": "04ha-provider-history-fit.js",
+          "symbol": "historyAsText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "isMessagesBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
           "symbol": "mergeReasoningDetails",
           "kinds": [
             "call"
@@ -5824,7 +5839,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicRetryBodyOn400",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -5859,7 +5874,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "applyAnthropicTools",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -12523,9 +12538,27 @@
         "turnNoteId",
         "turnNoteIds",
         "turnNoteSubject",
-        "turnNoteTexts"
+        "turnNoteTexts",
+        "workspaceNewsBySession",
+        "workspaceNewsFor"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        }
+      ]
     },
     {
       "file": "07-autonomy.js",
@@ -15232,6 +15265,20 @@
           ]
         },
         {
+          "provider": "06z-turn-notes.js",
+          "symbol": "showFolderNews",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -15444,13 +15491,6 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "setEstimateBucketsV1",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "appendPromptToLastUserMessage",
           "kinds": [
             "call"
           ]
@@ -24923,6 +24963,13 @@
           "symbol": "AgentLoopHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -54218,6 +54265,8 @@
         "applyConversationFits",
         "applyLearnedHistoryFits",
         "conversationKeys",
+        "historyAsText",
+        "isMessagesBody",
         "mergeReasoningDetails",
         "provenDrops",
         "rememberConversationFits",
@@ -56699,6 +56748,22 @@
       "direction": "backward"
     },
     {
+      "from": "06z-turn-notes.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "text"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06z-turn-notes.js",
+      "to": "01-config.js",
+      "symbols": [
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "07-autonomy.js",
       "to": "00-boot.js",
       "symbols": [
@@ -57415,6 +57480,15 @@
     },
     {
       "from": "08-agent-runs.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "showFolderNews",
+        "workspaceNewsFor"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "08-agent-runs.js",
       "to": "07-autonomy.js",
       "symbols": [
         "AGENT_RUN_TERMINAL",
@@ -57471,7 +57545,6 @@
       "symbols": [
         "TOOL_RESULT_CAP",
         "ToolPreparedMedia",
-        "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",
         "calibratedEstimate",
         "contextRecoveryReason",
@@ -60173,6 +60246,14 @@
       "to": "06c-agent-loop-hooks.js",
       "symbols": [
         "AgentLoopHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "workspaceNewsFor"
       ],
       "direction": "backward"
     },
@@ -69362,6 +69443,7 @@
       "06e-mission-domain.js",
       "06f-autonomy-grants.js",
       "06g-resource-leases.js",
+      "06z-turn-notes.js",
       "07-autonomy.js",
       "08-agent-runs.js",
       "09-workflow.js",
@@ -69474,6 +69556,8 @@
     "06g-resource-leases.js->00-boot.js",
     "06g-resource-leases.js->02-session-store.js",
     "06g-resource-leases.js->03-bridge-guard.js",
+    "06z-turn-notes.js->00-boot.js",
+    "06z-turn-notes.js->01-config.js",
     "07-autonomy.js->00-boot.js",
     "07-autonomy.js->01-config.js",
     "07-autonomy.js->02-session-store.js",
@@ -69492,6 +69576,7 @@
     "08-agent-runs.js->05-claude-engine.js",
     "08-agent-runs.js->06-provider-engine.js",
     "08-agent-runs.js->06g-resource-leases.js",
+    "08-agent-runs.js->06z-turn-notes.js",
     "08-agent-runs.js->07-autonomy.js",
     "08-agent-runs.js->09-workflow.js",
     "08-agent-runs.js->09d-token-estimation.js",
@@ -69511,6 +69596,7 @@
     "09-workflow.js->06c-agent-loop-hooks.js",
     "09-workflow.js->06d-memory-domain.js",
     "09-workflow.js->06g-resource-leases.js",
+    "09-workflow.js->06z-turn-notes.js",
     "09-workflow.js->07-autonomy.js",
     "09-workflow.js->08-agent-runs.js",
     "09-workflow.js->09b-replan-ledger.js",

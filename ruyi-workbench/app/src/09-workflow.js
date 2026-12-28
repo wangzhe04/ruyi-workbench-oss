@@ -2347,8 +2347,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         providerId: provider.id, model, iteration: iter, withTools: useTools,
         toolCount: useTools ? toolLoading.current().length : 0, estimatedContextTokens: estBeforeCall,
       });
-      const requestBody = async (workspaceNotice, endpoint) => {
-        const body = await request.build(useTools, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
+      const requestBody = async (readNews, endpoint) => {
+        const body = await request.build(useTools, !!mediaEndpoint, readNews, endpoint, turnPromptAnchors);
         statistics.sent(body, estBeforeCall);
         return body;
       };

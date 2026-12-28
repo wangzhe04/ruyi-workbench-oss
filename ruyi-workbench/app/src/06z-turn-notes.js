@@ -121,13 +121,57 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
 // result of a tool. Every later request then begins like the one before: the provider goes on reading from its cache, the thinking stays valid (09), and
 // the model still knows of it. It stands beside the text of the message (meta), which nobody else has to know, and goes with it when the
 // history is summarised. false: the last message is none of these; the next request asks again.
-function keepFolderNews(history, text) {
-  const row = history.at(-1);
+function keepFolderNews(history, text, row = history.at(-1)) {
   if (!(row?.role === 'tool' && typeof row.content === 'string' || row?.role === 'user' && (typeof row.content === 'string' || Array.isArray(row.content)))) return false;
   row.meta = { ...row.meta, folderNews: [...folderNewsOf(row), text] };
   return true;
 }
-const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews.map(String) : [];
+const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews : [];
+// Group grants live only in this process. Save an id with the row, never a path that could be replayed without its grant.
+const workspaceNewsBySession = new Map();
+function workspaceNewsFor(session) {
+  const key = session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
+  const kept = workspaceNewsBySession.get(key) || new Map(), pending = new Map();
+  if (key) {
+    workspaceNewsBySession.delete(key); workspaceNewsBySession.set(key, kept);
+    if (workspaceNewsBySession.size > TURN_NOTE_SESSIONS) workspaceNewsBySession.delete(workspaceNewsBySession.keys().next().value);
+  }
+  return {
+    keep(update, text) {
+      const id = require('node:crypto').randomUUID();
+      kept.set(id, { text, assert: update.assert }); pending.set(id, session.providerHistory.at(-1)?.tool_call_id); update.done?.();
+    },
+    async send(mediaGuard, send) {
+      if (!kept.size) return send(undefined, mediaGuard);
+      const history = session.providerHistory, ids = new Set(history.flatMap(folderNewsOf).map(n => n?.workspace));
+      for (const [id, news] of kept) if (!ids.has(id)) {
+        if (!pending.has(id)) { kept.delete(id); continue; }
+        // A restored checkpoint can still have the tool result. A summary replaces it.
+        const call = pending.get(id), row = call ? history.findLast(m => m?.role === 'tool' && m.tool_call_id === call) : undefined;
+        keepFolderNews(history, { workspace: id, chars: news.text.length }, row);
+      }
+      for (;;) {
+        const checked = new Set(), expired = Error('workspace notice expired before dispatch');
+        const read = id => {
+          const news = kept.get(id);
+          if (!news) return '';
+          try { news.assert?.(); checked.add(id); return news.text; }
+          catch {
+            kept.delete(id); pending.delete(id);
+            for (const row of history) if (folderNewsOf(row).some(n => n?.workspace === id)) row.meta.folderNews = folderNewsOf(row).filter(n => n?.workspace !== id);
+            return '';
+          }
+        };
+        const guard = kept.size ? () => { mediaGuard?.(); for (const id of checked) if (!read(id)) throw expired; } : mediaGuard;
+        try {
+          const answer = await send(read, guard);
+          if (!answer?.httpError && !answer?.transportError) for (const id of checked) pending.delete(id);
+          return answer;
+        } catch (error) { if (error !== expired) throw error; }
+      }
+    },
+  };
+}
 // The news of one turn (09). ask: 03aa hear.
 //   hear  as soon as the last message is complete, before it is saved
 //   now   before each request, until one was answered (sent). A summary may have taken the place of that message before the model had read it: then the
@@ -149,8 +193,9 @@ function folderNewsOfTurn(session, ask) {
   return turn;
 }
 // view: what will be sent of the history, row for row. Copies where something is added.
-function showFolderNews(view, history) {
+function showFolderNews(view, history, read) {
   if (view.length !== history.length) return view;
-  return view.map((message, i) => folderNewsOf(history[i]).reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
+  return view.map((message, i) => folderNewsOf(history[i]).map(n => typeof n === 'string' ? n : read?.(n?.workspace)).filter(Boolean)
+    .reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
     : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
 }

@@ -1034,28 +1034,27 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
   // toolsRejected flag and died on the 400). Mutated by the transient-retry loop below.
-  let useTools = tools.length > 0 && !toolsKnownUnsupported(chatUrl, subModel), toolsRetried = false;
+  let useTools = tools.length > 0 && !toolsKnownUnsupported(chatUrl, subModel), toolsRetried = false, closing, offered;
   let toolless = tools.length > 0 && !useTools;   // 与收尾那一发「不许再用工具」不同:这个子代理从头就没有工具
   const noToolsNote = '这个模型或服务端点不支持工具调用,这个子代理不能用工具,只能直接作答';
   if (tools.length && !useTools) onEvent({ type: 'subagent_progress', subagentId, note: noToolsNote });
-  const buildBody = (includePreparedMedia = false, workspaceNotice = null) => {
+  const buildBody = (includePreparedMedia, readNews) => {
     // 与父回合同一个协议(58 号批 1):chat 发 messages,Responses 发 instructions + input 项(system 折进 instructions);
     // v1.8:服务端工具项 subServerToolItems 接在翻译后的历史之后(DeepSeek 在服务端恢复搜索结果)。
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...pictures.view(privacyHistory, chatUrl)], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
-    // Keep the assigned task as the user request. This view changes neither
-    // paired tool results nor durable history and cannot grant new tool rights.
-    if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
+    const sentHistory = showFolderNews(pictures.view(privacyHistory, chatUrl), subHistory, readNews);
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...sentHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());
     if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
+    if (closing) messages.push(closing); else offered = tools;
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
       cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp, { url: chatUrl });   // 推理模型拒收采样参数按「端点 + 模型」记住(04i)
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
-    if (useTools) wire.applyTools(b, tools, { serverWebSearch: provider.serverWebSearch === true });
+    if (useTools) wire.applyTools(b, offered, { serverWebSearch: provider.serverWebSearch === true, final: !!closing });
     return b;
   };
 
@@ -1191,13 +1190,12 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const claimUniqueToolCallIds = createToolCallIds(subHistory);   // 06x
   const runFinalizerWithoutTools = async () => {
     refreshResourceInstruction();
-    const hadTools = useTools;
-    useTools = false;
-    subHistory.push({
+    closing = {
       role: 'user',
       content: '工具/迭代预算已经用尽。现在不要再调用任何工具，只根据上面已经获得的信息给出最终结论，并如实说明哪些还没有做完，没有做的不要写成已完成。若原任务要求 JSON Schema 或质量门输出，必须只输出符合要求的 JSON；字符串值内部的双引号必须转义为 \\"。',
-    });
+    };
     try {
+      if (await receiveWorkspaceChanges()) await preparedToolMedia.clear();
       const call = await callModel();
       if (call.transportError && !call.httpError) call.httpError = call.transportError;
       if (!call.httpError && call.text && String(call.text).trim()) {
@@ -1209,7 +1207,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       subErr = call.httpError || call.transportError || subErr;
       return false;
     } finally {
-      useTools = hadTools;
       await preparedToolMedia.clear();
     }
   };
@@ -1241,13 +1238,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return count;
   };
   const workspaceScope = workspaceFiles ? PrivacyGateway.active()?.scopeId || String(parentSession.id) : '';
-  let workspaceNotice = null;
+  const workspaceNews = workspaceNewsFor({ providerHistory: subHistory });
   const receiveWorkspaceChanges = async () => {
     if (!workspaceFiles?.pending()) return false;
     const update = await workspaceFiles.read(workspaceScope);
     if (!update) return false;
-    workspaceNotice = { assert: update.assert, text: '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
-      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。' };
+    workspaceNews.keep(update, '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
+      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。');
     onEvent({ type: 'subagent_progress', subagentId, note: '收到同组文件更新，' + update.rows.length + ' 条可见记录。' });
     return true;
   };
@@ -1259,30 +1256,17 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const call = await sendToModel();
     const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
-      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', useTools ? tools : []);
+      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
     }
     return call;
   };
-  const sendToModel = () => preparedToolMedia.send(async mediaGuard => {
-    // Borrow the projection only for this request. The transport invokes this
-    // check immediately before fetch; the notice never enters history or compaction.
-    const expired = Error('workspace notice expired before dispatch');
-    const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
+  const sendToModel = () => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, assertRequest) =>
+    openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, readNews),
       recordings: preparedToolMedia.recordings,
       ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
       markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
-      allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
-        mediaGuard?.();
-        try { notice.assert(); } catch { throw expired; }
-      } : mediaGuard });
-    try { return await send(workspaceNotice); }
-    catch (error) {
-      if (error !== expired) throw error;
-      workspaceNotice = null;
-      return send(null);
-    }
-  },
+      allowCompatibilityRetry: !mediaGuard, assertRequest })),
   () => hasPendingInbox?.() === true || workspaceFiles?.pending() === true,
   async () => { await receiveWorkspaceChanges(); drainInbox(); });
   try {
@@ -1292,7 +1276,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // about to make even when this iteration exits via `break` without tools.
       iters = iter + 1;
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
-      workspaceNotice = null;
       const receivedChanges = await receiveWorkspaceChanges();
       if (drainInbox() || receivedChanges) await preparedToolMedia.clear();
       refreshResourceInstruction();
@@ -1720,7 +1703,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending(true))) {
         finished = resultText.slice(reportAt).trim() || finished; resultText = earlierReports = ''; reportLong = false; // The next conclusion replaces this provisional answer (including strict JSON).
         // 请求不能以助手消息收尾(DeepSeek 思考模式回 400,做完的帮手因此被记成失败)。收件箱的来信自己就是一条用户消息;
-        // 只有「同组改了文件」时,通知是临时附在最后一条【用户】消息上的 —— 给它一条新的来附着。
+        // 只有「同组改了文件」时,给通知一条新的用户消息来附着。
         if (subHistory[subHistory.length - 1]?.role === 'assistant') subHistory.push({ role: 'user',
           content: '[工作台通知] 你交出结论之后,同组代理又改动了你读过或写过的文件(见下)。若影响你的结论,核对后给出新的完整结论;不影响就把刚才的最终结论原样再交一次。' });
         continue;

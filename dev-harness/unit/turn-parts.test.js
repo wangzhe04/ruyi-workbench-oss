@@ -6,7 +6,8 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
 
-const app = loadServerInternals(['createTurnSender', 'createToolGate', 'failoverStickyBase', 'ThreadWorkspace', 'sessionPermissionModeOverrides', 'flushWorkbenchLogs'], { withEval: true });
+const app = loadServerInternals(['createTurnSender', 'createToolGate', 'failoverStickyBase', 'ThreadWorkspace', 'showFolderNews', 'createAgentWorkspaceChanges',
+  'sessionPermissionModeOverrides', 'flushWorkbenchLogs'], { withEval: true });
 const logged = [], played = { service: null };
 global.__turnParts = { ask: options => played.service(options), log: record => logged.push(record) };
 app.__eval('openAiStreamOnce = async options => __turnParts.ask(options); abortableDelay = async () => {}; logEvent = record => __turnParts.log(record);');
@@ -14,14 +15,21 @@ after(async () => { await app.flushWorkbenchLogs(); delete global.__turnParts; }
 
 // The sender with two addresses. `service(options)` answers; `asked` is the row of the addresses that were asked.
 function sender(id, { recordings = null, changes = null, updates = null, body = () => ({}) } = {}) {
-  const asked = [], events = [], bodies = [], session = { id: 'sess_' + id, providerHistory: [] }, provider = { id: 'service-' + id };
+  const asked = [], events = [], bodies = [], session = { id: 'sess_' + id, providerHistory: [{ role: 'user', content: 'task' }] }, provider = { id: 'service-' + id };
   const said = { step: null, selfCheck: false, held: null }, route = {}, addresses = ['a', 'b'].map(name => ({ base: `http://${name}`, chatUrl: `http://${name}/chat`, provider: { ...provider, at: name } }));
-  app.ThreadWorkspace.view = async () => changes; app.ThreadWorkspace.notice = found => found ? 'others have changed one.txt' : '';
+  app.ThreadWorkspace.view = async () => changes && { ...changes, done() { changes = null; } }; app.ThreadWorkspace.notice = found => found ? 'others have changed one.txt' : '';
   const { askModel } = app.createTurnSender({ session, provider, wire: {}, headers: {}, failoverCandidates: addresses, ctrl: new AbortController(), reg: { state: 'running', steerQueue: [] }, workspaceMember: {}, workspaceScope: 's', folderNews: { now: async () => null, sent: call => call },
     preparedToolMedia: { endpoint: () => recordings, recordings: { endpoint: () => recordings }, send: ask => ask(undefined), clear() {} }, prompt: { refreshMemory: async () => {} }, route, said, usage: { mark() {} }, statistics: { failover() {}, again() {} },
-    files: () => ({ read: async () => updates }), onEvent: event => events.push(event), touch() {}, separateNextIterationText() {} });
-  const go = (service, tooLong = () => '') => { played.service = options => { asked.push(options.chatUrl); return service(options); }; return askModel(async (notice, address) => { bodies.push({ notice, address }); return body(); }, recordings, tooLong); };
-  return { go, asked, events, bodies, said, route, provider };
+    files: () => ({ read: async () => { const out = updates; updates = null; return out; } }), onEvent: event => events.push(event), touch() {}, separateNextIterationText() {} });
+  const go = (service, tooLong = () => '') => {
+    played.service = options => { asked.push(options.chatUrl); return service(options); };
+    return askModel(async (read, address) => {
+      const history = session.providerHistory;
+      const messages = app.showFolderNews(history, history, typeof read === 'function' ? read : null).map(row => row.content);
+      bodies.push({ messages, address }); return body();
+    }, recordings, tooLong);
+  };
+  return { go, asked, events, bodies, said, route, provider, session };
 }
 const busy = { httpError: 'HTTP 503: busy', failoverStatus: 503 };
 
@@ -59,11 +67,71 @@ test('a line that broke because the request is too long is not tried again as it
 test('what others have changed in the folder is told with the request, and holds until right before it goes out', async () => {
   let checked = 0; const row = more => ({ assert() { checked++; }, ...more });
   const at = sender('told', { changes: row({}), updates: row({ rows: [{ path: 'two.txt' }], missed: true }) });
-  await at.go(async options => { assert.equal(checked, 0); options.assertRequest(); return { text: 'x' }; });
-  assert.equal(checked, 2, 'both are looked at again');
-  assert.match(at.bodies[0].notice, /others have changed one\.txt[^]*two\.txt[^]*部分记录不可用/);
+  await at.go(async options => { assert.equal(checked, 2); options.assertRequest(); return { text: 'x' }; });
+  assert.equal(checked, 4, 'both are looked at again');
+  assert.match(at.bodies[0].messages[0], /others have changed one\.txt[^]*two\.txt[^]*部分记录不可用/);
   const quiet = sender('quiet'); let guard; await quiet.go(async options => { guard = options.assertRequest; return { text: 'x' }; });
-  assert.deepEqual([quiet.bodies[0].notice, guard], ['', undefined]);
+  assert.deepEqual([quiet.bodies[0].messages, guard], [['task'], undefined]);
+});
+
+test('the tool result keeps both notices across failover and later requests, until a grant expires or the row is summarised', async () => {
+  let allowed = true;
+  const at = sender('prefix', { changes: { assert() { if (!allowed) throw Error('left'); } }, updates: { rows: [{ path: 'two.txt' }], assert() {} } });
+  const tool = content => ({ role: 'tool', content }), send = options => { options.assertRequest?.(); return { text: 'ok' }; };
+  at.session.providerHistory.push(tool('a'));
+  await at.go(options => at.asked.length === 1 ? { ...busy } : send(options));
+  const original = at.bodies[0].messages;
+  assert.equal(original[0], 'task'); assert.match(original[1], /^a\n\nothers .*one\.txt[^]*two\.txt/);
+  assert.deepEqual(at.bodies[1].messages, original);
+  at.session.providerHistory = JSON.parse(JSON.stringify(at.session.providerHistory));
+  assert.doesNotMatch(JSON.stringify(at.session.providerHistory), /one\.txt|two\.txt/);
+  at.session.providerHistory.push(tool('b')); await at.go(send);
+  assert.deepEqual(at.bodies.at(-1).messages, [...original, 'b']);
+  await at.go(options => { allowed = false; return send(options); });
+  const redacted = at.bodies.at(-1).messages.join('');
+  assert.doesNotMatch(redacted, /one\.txt/); assert.match(redacted, /two\.txt/);
+  at.session.providerHistory = [{ role: 'user', content: 'summary' }]; await at.go(send);
+  assert.deepEqual(at.bodies.at(-1).messages, ['summary']);
+});
+
+test('an unanswered notice survives replacement of its row, and a newly private one disappears before dispatch', async () => {
+  let allowed = true;
+  const at = sender('replacement', { updates: { rows: [{ path: 'changed.txt' }], assert() { if (!allowed) throw Error('private'); } } });
+  await at.go(() => ({ httpError: 'too long' }));
+  at.session.providerHistory = [{ role: 'user', content: 'summary' }];
+  await at.go(options => { options.assertRequest(); return { text: 'done' }; });
+  assert.equal(at.bodies.at(-1).messages.join('').split('changed.txt').length, 2);
+  allowed = false; await at.go(() => ({ text: 'done' }));
+  assert.deepEqual(at.bodies.at(-1).messages, ['summary']);
+});
+
+test('restoring a checkpoint keeps the update on the same result, even with a recovery message after it', async () => {
+  const at = sender('checkpoint', { updates: { rows: [{ path: 'checked.txt' }], assert() {} } });
+  at.session.providerHistory.push({ role: 'tool', tool_call_id: 'call_1', content: 'result' });
+  const saved = structuredClone(at.session.providerHistory);
+  await at.go(() => ({ transportError: 'reset' }));
+  at.session.providerHistory = [...saved, { role: 'user', content: 'continue' }];
+  await at.go(options => { options.assertRequest(); return { text: 'ok' }; });
+  const first = at.bodies[0].messages;
+  assert.match(first[1], /checked\.txt/);
+  assert.deepEqual(at.bodies.at(-1).messages, [...first, 'continue']);
+  const later = sender('checkpoint'), other = sender('unrelated');
+  for (const turn of [later, other]) {
+    turn.session.providerHistory = structuredClone(at.session.providerHistory);
+    await turn.go(options => { options.assertRequest?.(); return { text: 'ok' }; });
+  }
+  assert.deepEqual(later.bodies[0].messages, at.bodies.at(-1).messages);
+  assert.deepEqual(other.bodies[0].messages, ['task', 'result', 'continue']);
+});
+
+test('workspace receipts expire with either participant, and a returning parent hears only new changes', async () => {
+  const node = app.createAgentWorkspaceChanges(process.cwd()), writer = node('writer'), reader = node('reader');
+  writer.observe({ ok: true, op: 'create' }, ['new.txt'], 'sess_a');
+  const first = await reader.read('sess_b'), parent = await node('parent').read('sess_a');
+  first.assert(); parent.assert();
+  assert.equal(await node('parent').read('sess_a'), null);
+  reader.revoke(); assert.throws(first.assert); parent.assert();
+  writer.revoke(); assert.throws(parent.assert);
 });
 
 test('what the user has read stays when the line breaks in the middle of an answer', async () => {
