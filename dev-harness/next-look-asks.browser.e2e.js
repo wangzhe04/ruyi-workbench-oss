@@ -38,8 +38,16 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     ok(first.wide.length === 3 && first.wide.every(px => px >= 190) && first.level === 1 && first.title === '首页用哪一版大图？' && first.hint === zh['look.ask.onePicture'], 'A2 three pictures side by side, 190 pixels and wider, under the question');
     ok(first.says === zh['look.ask.own'], 'A3 the box says that it answers, too');
     await click('.look-asked [data-focus="larger"]'); await sleep(200); await shot('larger');
-    const large = await piece(`const all = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect().width); return { all: all.map(Math.round), take: document.querySelectorAll('.look-larger .look-even').length }`);
+    const large = await piece(`const pics = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect());
+      return { all: pics.map(r => Math.round(r.width)), take: document.querySelectorAll('.look-larger .look-even').length,
+        row: innerWidth === 1440 && pics.every((r, i) => r.top === pics[0].top && r.left >= (i ? pics[i - 1].right : 0) && r.right <= innerWidth) }`);
     ok(large.all.length === 3 && large.all.every(px => px > first.wide[0] * 1.8) && large.take === 3, `A4 larger, each with its own word to take it (${JSON.stringify(large)})`);
+    ok(large.all.length === 3 && large.row, 'A4a at 1440 the three enlarged pictures fit side by side');
+    await fx.resize(375, 780); await shot('larger-375');
+    ok(await piece(`const body = document.querySelector('.look-larger .modal-body'), pics = [...body.querySelectorAll('figure')].map(node => node.getBoundingClientRect());
+      return pics.length === 3 && body.scrollWidth <= body.clientWidth && pics.every((r, i) => r.width > 0 && r.left >= 0 && r.right <= innerWidth && (!i || r.top >= pics[i - 1].bottom))`),
+      'A4b at 375 the three enlarged pictures and captions stack without horizontal scrolling');
+    await fx.resize(1440, 900);
     await fx.escape(); ok(await until(`!document.querySelector('.look-larger')`) && (await pending()).length === 1, 'A5 Esc shuts the pictures and answers nothing');
     await piece(`$('promptInput').focus(); return 1`); await key('ArrowUp', 38); const up = await piece(`return document.activeElement.dataset.focus`); await key('ArrowRight', 39); const right = await piece(`return document.activeElement.dataset.focus`);
     await sleep(700); ok(up === 'choice0' && right === 'choice1' && await piece(`return getComputedStyle(piece.querySelectorAll('.look-choice-text > b')[1], '::after').content !== '""'`), `A6 from the empty box upwards to the choices, sideways among them, and there they have figures (${up}, ${right})`);
@@ -79,10 +87,23 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     await goTo(SCAN, '删'); const names = await piece(`return { title: piece.querySelector('.look-asked-title').textContent, seen: piece.querySelectorAll('.look-names > span').length, cut: piece.querySelectorAll('.look-names > span')[1].textContent, red: Boolean(piece.querySelector('.look-asked-lost')), note: piece.querySelector('.look-asked-note').textContent }`);
     ok(await piece(`return /其他文件.*无法撤销/.test(piece.querySelector('[data-focus="thread"]').parentElement.textContent)`), 'C6a the thread grant warns about other files and irreversible changes');
     ok(names.title === `要删掉「扫描件」里的 ${SCANS.length} 个文件` && names.seen === 6 && /…/.test(names.cut) && names.cut.endsWith('盖章版）.pdf') && !names.red && names.note === zh['look.ask.kept'], `C7 the names, six at first; a long one keeps its end; what the program keeps is not red (${JSON.stringify(names)})`);
-    const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both');
-    await sleep(700);
-    const cleared = await piece('piece.querySelector("[data-focus=thread]").click(); return !piece.querySelector(".look-asked-lasting input:checked")');
-    ok(scopes && cleared && scans() === SCANS.length, 'C7a clearing the thread grant clears the saved rule choice as well');
+    ok(await piece(`const fold = piece.querySelector('details.look-asked-lasting'); return fold && !fold.open && fold.firstChild.textContent === ${JSON.stringify(zh['look.ask.lasting'])} && !fold.querySelector('input:checked')`), 'C7b automatic permissions start folded and unchecked');
+    await click('.look-asked [data-focus="lasting"]'); await sleep(700);
+    const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both && piece.querySelector(".look-asked-lasting").open');
+    await click('.look-asked [data-focus="lasting"]'); await sleep(700);
+    const reopened = await piece(`const fold = piece.querySelector('.look-asked-lasting'), empty = () => !piece.querySelector('.look-asked-lasting input:checked');
+      return new Promise(resolve => {
+        fold.addEventListener('toggle', () => {
+          piece.querySelector('[data-focus=thread]').parentElement.click();
+          const cleared = empty();
+          piece.querySelector('[data-focus=always]').click();
+          resolve({ cleared, guarded: empty() });
+        }, { once: true });
+        fold.querySelector('summary').click();
+      })`);
+    ok(scopes && reopened.cleared && scans() === SCANS.length, 'C7a clearing the thread grant clears the saved rule choice as well');
+    ok(reopened.guarded, 'C7c a hurried click cannot add the grants back');
+    await click('.look-asked [data-focus="lasting"]');
     await click('.look-asked [data-focus="all"]'); await sleep(700); await shot('names');
     const all = await piece(`const box = piece.querySelector('.look-names').getBoundingClientRect(), rows = [...piece.querySelectorAll('.look-names > span')].map(one => one.getBoundingClientRect()), last = rows.find(r => r.top < box.bottom - 1 && r.bottom > box.bottom + 1), does = piece.querySelector('.look-asked-does').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(); return { all: rows.length, half: last ? Math.round((box.bottom - last.top) / last.height * 100) : 0, high: Math.round(box.height), seen: does.bottom <= talk.bottom }`);
     ok(all.all === SCANS.length && all.half > 20 && all.half < 80 && all.high <= 194 && all.seen, `C8 all of them in a box whose last line is cut, and the two answers stay in sight (${JSON.stringify(all)})`);
@@ -133,7 +154,26 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     for (const [locale, theme] of [['zh-CN', 'light'], ['en-US', 'dark']]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.setAttribute('data-theme', '${theme}'); return true; })`);
       for (const width of [1180, 900, 375]) {
-        await fx.resize(width, width > 400 ? 800 : 780); await sleep(300); await shot(`${width}-${locale}`); const talk = await wrong(); const cutBox = await piece(`const box = $('promptInput'), style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d'); pen.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' '); const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); return [box.placeholder, ...${JSON.stringify(BOX[width > 760 ? 'wide' : 'narrow'].map(key => (locale === 'en-US' ? en : zh)['look.ask.' + key]))}].filter(text => pen.measureText(text).width > room).concat(room > 60 ? [] : ['no room'])`); ok(!cutBox.length, `F ${width} ${locale}: no sentence that may stand in the box is cut (${cutBox.join(' | ') || 'none'})`); await openCard(other.id); await until(`card`); await sleep(300); await shot(`${width}-${locale}-card`); const over = await wrong(), low = await piece(`const r = card.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.composer-box').getBoundingClientRect().top - 19`); await fx.escape();
+        await fx.resize(width, width > 400 ? 800 : 780); await sleep(300); await shot(`${width}-${locale}`); const talk = await wrong(); const cutBox = await piece(`const box = $('promptInput'), style = getComputedStyle(box), pen = document.createElement('canvas').getContext('2d'); pen.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' '); const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); return [box.placeholder, ...${JSON.stringify(BOX[width > 760 ? 'wide' : 'narrow'].map(key => (locale === 'en-US' ? en : zh)['look.ask.' + key]))}].filter(text => pen.measureText(text).width > room).concat(room > 60 ? [] : ['no room'])`); ok(!cutBox.length, `F ${width} ${locale}: no sentence that may stand in the box is cut (${cutBox.join(' | ') || 'none'})`); await openCard(other.id); await until(`card`); await sleep(300); await shot(`${width}-${locale}-card`); const over = await wrong(), low = await piece(`const r = card.getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.composer-box').getBoundingClientRect().top - 19`);
+        if (width === 375) {
+          const gaps = await piece(`return [document.querySelector('.chat-pane .composer-box'), card].flatMap(node => {
+            const r = node.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)];
+          })`);
+          ok(gaps.join() === '16,16,8,8', `F 375 ${locale} equal margins for the box and the card (${gaps})`);
+          await click('.look-card [data-focus="lasting"]');
+          const aligned = await piece(`const lines = [...card.querySelectorAll('.look-tick-line')]; return lines.length === 2 && lines.every(line => {
+            const box = line.firstChild.getBoundingClientRect(), text = line.lastChild.getBoundingClientRect();
+            return box.height > 0 && Math.abs(box.top + box.height / 2 - text.top - parseFloat(getComputedStyle(line).lineHeight) / 2) < 1;
+          })`);
+          ok(aligned, `F 375 ${locale} each checkbox sits beside the first line`);
+          if (locale === 'zh-CN') {
+            await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('en-US'))`);
+            const labels = await piece(`return ['.look-card-from > :last-child', '[data-focus="raw"]', '[data-answer="no"]', 'details[open] summary'].map(selector => card?.querySelector(selector)?.textContent)`);
+            ok(labels.join() === [en['look.side.shut'], en['look.ask.raw'], en['look.ask.no.delete'], en['look.ask.lasting']].join(), 'F changing language updates the open card and keeps the options expanded');
+          }
+          await click('.look-card [data-focus="lasting"]');
+        }
+        await fx.escape();
         ok(!talk.length && !over.length && low, `F ${width} ${locale} ${theme}: nothing out of the window, nothing cut, nothing too low to press (${[...talk, ...over].join(' | ') || 'none'})`);
       }
       if (locale === 'en-US') ok(await piece(`return piece.querySelector('.look-asked-hint').textContent`) === en['look.ask.onePicture'], 'F English, without a word of Chinese of ours');
@@ -146,7 +186,14 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
   let v = null;
   try {
     v = await openAskingThreads({ ok, prefix: 'ruyi-next-look-late-', config: { permissionTimeoutMs: 9 * 1000, questionTimeoutMs: 9 * 1000 }, threads: [SCAN, SALES] });
-    await v.fx.setLens('classic'); await v.goTo(SCAN, '删大'); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^还剩 \d 秒。超时拒绝，暂停可延长。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
+    await v.fx.setLens('classic'); await v.press(SALES); await v.shown(SALES); await v.fx.resize(375, 780);
+    v.run(SCAN, '删大'); await v.until(`document.querySelector('.look-knock-left')?.textContent`, 60);
+    ok(await v.piece(`const line = document.querySelector('.look-knock'), timer = line.querySelector('.look-knock-left')?.getBoundingClientRect();
+      return timer && ['.act', '.look-knock-shut'].every(selector => {
+        const button = line.querySelector(selector), r = button.getBoundingClientRect();
+        return r.height >= 32 && r.left >= timer.right && r.right <= innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button;
+      })`), 'E7a at 375 the countdown leaves both Answer and Close reachable');
+    await v.fx.resize(1440, 900); await v.goTo(SCAN); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^还剩 \d 秒。超时拒绝，暂停可延长。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
     ok(await v.until(`!piece`, 400) && fs.existsSync(path.join(v.dirs[SCAN], LARGE)), 'E8 nobody answered: that was a no, and the file is there');
     ok(v.fx.exceptions.length === 0, 'E9 no error on the page');
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

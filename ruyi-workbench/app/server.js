@@ -990,9 +990,11 @@ function cachedInputTokensFromUsage(usage, missing = 0) {
   if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
-    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
-    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  // 有的中转站另外补一格写着 0 的占位:哪一格报了命中就用哪一格。
+  const said = [usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens,
+    usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens,
+    usage.cache_read_input_tokens, usage.cached_tokens, usage.prompt_cache_hit_tokens].filter(v => v != null);
+  const raw = said.find(v => Number(v) > 0) ?? said[0];
   if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
@@ -1017,7 +1019,7 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   const resolved = override ? {
     inputPerM: override.inputPerM == null ? pricing.inputPerM : override.inputPerM,
     outputPerM: override.outputPerM == null ? pricing.outputPerM : override.outputPerM,
-    cachedInputPerM: override.cachedInputPerM == null ? (pricing.cachedInputPerM == null ? pricing.inputPerM : pricing.cachedInputPerM) : override.cachedInputPerM,
+    cachedInputPerM: override.cachedInputPerM ?? pricing.cachedInputPerM ?? override.inputPerM ?? pricing.inputPerM,   // 都没填缓存价:按这个模型自己的输入价
     currency: pricing.currency,
   } : pricing;
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
@@ -35074,7 +35076,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     over: () => Boolean(finishReason),
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt.usage) lastUsage = evt.usage;
+      if (evt.usage) lastUsage = joinUsage(lastUsage, evt.usage);
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
       const error = chatReplyError(evt);
@@ -35127,6 +35129,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       return out;
     },
   };
+}
+
+// 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
+function joinUsage(was, now) {
+  const hit = cachedInputTokensFromUsage(now, null) == null ? cachedInputTokensFromUsage(was, null) : null;
+  return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 
 // ── responses(OpenAI Responses API,DeepSeek /responses)───────────────────────────────────────────────
@@ -35323,7 +35331,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
+      if (evt && evt.usage) lastUsage = joinUsage(lastUsage, evt.usage); // some events carry usage directly
       const t = evt && evt.type;
       // 思考项的开合不算输出:它一到就算「已开始」的话,之后只有心跳的长思考会被空闲看门狗在 10 分钟时掐掉(见 07 heartbeatUntil)。
       if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item && evt.item.type !== 'reasoning'
@@ -35488,12 +35496,12 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id)
               || pending.some(e => identifies(e, item, output_index)))) decoder.feed({ type: 'response.output_item.done', item, output_index });
         }
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
         return true;
       }
       if (t === 'response.incomplete') { // truncated (e.g. max_output_tokens;incomplete_details.reason 为 content_filter 时单列)
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesIncompleteFinishReason(evt.response && evt.response.incomplete_details && evt.response.incomplete_details.reason);
         return true;
       }
@@ -35504,7 +35512,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return true;
       }
       if (t === 'response.failed') {
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         // Terminal failure — surface the error detail to the caller's existing httpError path(文本规则见 responsesFailedText)。
         responsesFailedError = responsesFailedText(evt.response, emitted);
         finishReason = 'error';
@@ -67908,6 +67916,9 @@ function refusedServersText(refused, bridgedRoute, locale) {
 //           more (skills that were switched off, a mode that ended) have no subject.
 //   event   belongs to its message, like the result of a memory check. Later ones add to it. It leaves when its scope
 //           (the selection it was made for) is another one, when its sources changed, or after its turn if once is set.
+// Another service or model takes some notes elsewhere (Claude has the rules in its system prompt) or not at all (a model that sees no pictures).
+// What the rows carried for the one before waits on them under its name (meta.turnNotesOf) and is put back when the user returns to it:
+// its provider still knows the conversation as it was, and a first message that has changed is read again with everything behind it.
 // The history row keeps ids only. Memory excerpts stay in memory, never in the session file. The other texts (policies,
 // states) are saved with the session (02 setSessionPrefixCache): without them the first message after a restart was sent without its old notes,
 // and the provider read the whole session again at full price. After a restart unknown texts are left out.
@@ -67960,7 +67971,8 @@ function keptTurnNotesText(sessionId, history, counted, now = []) {
 // Returns rows with their notes, and stores the ids of the notes that belong to the row at index `at`.
 // valid(note) is a last synchronous check. append(rows, text) puts a text behind the last user row of rows
 // (10 appendPromptToLastUserMessage).
-function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append }) {
+// route: whom this request goes to. was: whom the last one went to.
+function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append, route, was }) {
   const now = new Map(notes.filter(Boolean).map(n => [n.id, n]));
   let texts = turnNoteTexts.get(sessionId);
   if (!texts) texts = new Map();
@@ -67990,9 +68002,15 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
     // A note that was taken out must not come back at its old place.
     if (row && JSON.stringify(turnNoteIds(row)) !== JSON.stringify(ids)) row.meta = { ...(row.meta || {}), turnNotes: ids };
   };
+  const moved = paired && !!route && !!was && route !== was;
+  const comeBack = row => {
+    const ids = turnNoteIds(row), of = row?.meta?.turnNotesOf || {}, back = of[route] || ids;
+    if (ids.length || of[route]) row.meta = { ...row.meta, turnNotesOf: Object.fromEntries([[was, ids], ...Object.entries(of).filter(([key]) => key !== was && key !== route)].slice(0, 6)) };
+    return back.filter(id => !seen.has(id) || known(id)?.subject || known(id)?.event);   // a rule that stands further up again is not said twice
+  };
   let lastScoped = '';
   for (let i = 0; i < view.length && i < at; i += 1) {
-    const live = turnNoteIds(paired ? history[i] : view[i]).filter(known);
+    const live = (moved ? comeBack(history[i]) : turnNoteIds(paired ? history[i] : view[i])).filter(known);
     for (const id of live) { seen.add(id); if (known(id).scope) lastScoped = id; }
     attach(i, live); store(i, live);
   }
@@ -68540,7 +68558,10 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
+    // requirement unmet → drop. But not from a conversation that has the tool (opts.held): a probe that says offline, or nothing yet after a start,
+    // would change the tools in front of everything, and the provider reads the whole conversation again, twice. The tool says itself that it is offline.
+    if (caps && !toolRequirementsMet(t.name, caps, config).met
+      && !(opts?.held?.has(t.name) && toolRequirementsMet(t.name, { ...caps, gitCli: true, network: { online: true } }, config).met)) continue;
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、
@@ -82677,7 +82698,7 @@ function recordCompactUsage(session, provider, sc, attribution) {
       outTok = uOut > 0 ? uOut : Math.round(estimateContentTokens(sc.summary || ''));
       estimated = (uIn <= 0 || uOut <= 0);
     } else { inTok = Number(sc.promptTokensEst) || 0; outTok = Math.round(estimateContentTokens(sc.summary || '')); estimated = true; }
-    const cachedInTok = estimated ? 0 : Math.min(inTok, cachedInputTokensFromUsage(u));
+    const cachedInTok = uIn > 0 ? Math.min(inTok, cachedInputTokensFromUsage(u)) : 0;   // 输出数是估的,不妨碍命中数是真的
     const ledgerModel = sc.model || provider.model || '';
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
     appendUsageLedger({
@@ -102555,9 +102576,9 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
-        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage });
+        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage, route: freezeRoute, was: session.prefixCache.notesRoute });
       msgs.splice(1, limit, ...rows.slice(0, limit));
-      if (!summary) saveTurnNotes(session);
+      if (!summary) { saveTurnNotes(session); session.prefixCache.notesRoute = freezeRoute; }
     } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
@@ -104157,7 +104178,8 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
-    const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+    const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
+    const ownTools = buildOpenAiTools(config, caps, { held, skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
     return { caps, enabledSkillEntries, resourceUsage, resourcePlan, bridgedPending, skillPageOwner, ownTools, bridged: { tools: [], route: {} } };
   }
   function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {

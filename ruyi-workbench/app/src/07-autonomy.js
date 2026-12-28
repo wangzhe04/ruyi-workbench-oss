@@ -362,7 +362,10 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
+    // requirement unmet → drop. But not from a conversation that has the tool (opts.held): a probe that says offline, or nothing yet after a start,
+    // would change the tools in front of everything, and the provider reads the whole conversation again, twice. The tool says itself that it is offline.
+    if (caps && !toolRequirementsMet(t.name, caps, config).met
+      && !(opts?.held?.has(t.name) && toolRequirementsMet(t.name, { ...caps, gitCli: true, network: { online: true } }, config).met)) continue;
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、

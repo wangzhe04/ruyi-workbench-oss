@@ -254,6 +254,38 @@ test('a changed state note stays where it was sent and the new one follows, so t
   assert.ok(!send('rules', mode('b')).join().includes('skill-index'), 'what must not be sent any more leaves the old messages');
 });
 
+test('who goes to another model and comes back finds the old messages as they were sent, and the other one too', () => {
+  const { placeTurnNotes, turnNote, turnNoteSubject } = srv.dispatchTestHooks, mode = name => `权限：当前是「${name}」模式。`;
+  const user = content => ({ role: 'user', content }), reply = { role: 'assistant', content: 'ok' }, history = [user('one'), reply];
+  let was;
+  const send = (route, ...notes) => { const out = placeTurnNotes({ sessionId: 'routes', history, view: history, at: history.findLastIndex(m => m.role === 'user'), scope: 's', turn: history.length, route, was,
+    append: (rows, text) => { rows[0] = { ...rows[0], content: rows[0].content + '\n\n' + text }; }, notes: notes.map(text => turnNote(text, false, turnNoteSubject(text))) }).map(m => m.content); was = route; return out; };
+  const next = text => history.push(user(text), reply), begins = (long, short) => assert.deepEqual(long.slice(0, short.length), short);
+  // a: the rules stand in the message, and pictures are seen. b: the rules are in its system prompt, and it sees none.
+  const a1 = send('a', 'rules', 'you see pictures', mode('x')); next('two');
+  const b1 = send('b', 'you see no pictures', mode('x')); next('three');
+  assert.equal(b1[0], 'one\n\n' + mode('x'), 'what does not hold for this model is not sent to it');
+  const b2 = send('b', 'you see no pictures', mode('y')); begins(b2, b1); next('four');
+  const a2 = send('a', 'rules', 'you see pictures', mode('y')); begins(a2, a1); next('five');
+  assert.equal(a2.join().split('rules').length, 2, 'nothing is said twice');
+  assert.ok(a2.join().lastIndexOf(mode('y')) > a2.join().lastIndexOf(mode('x')), 'the newest state stands last');
+  const b3 = send('b', 'you see no pictures', mode('y')); begins(b3, b2); next('six');
+  const a3 = send('a', 'you see pictures', mode('y'));
+  assert.ok(!a3.join().includes('rules'), 'a rule that was switched off meanwhile does not come back');
+  assert.doesNotMatch(JSON.stringify(history), /pictures/, 'the rows keep ids only');
+});
+
+test('a probe that says offline, or nothing yet, does not take a tool out of a conversation that has it', () => {
+  const setUp = { ...base, searchBackend: { type: 'builtin' } }, online = { gitCli: true, network: { online: true } };
+  const turn = (caps, held, more) => srv.createToolLoadingState({ ...setUp, ...more }, 'search the web, then commit with git', null, srv.buildOpenAiTools({ ...setUp, ...more }, caps, { held: new Set(held) }), {}, 'probe');
+  const first = turn(online, []), sent = JSON.stringify(first.current()), names = first.frozenNames();
+  assert.ok(names.includes('web_search') && names.includes('git_status'), names.join());
+  for (const caps of [{ gitCli: true, network: { online: false } }, { gitCli: true, network: { online: null } }, { gitCli: false, network: { online: null }, provisional: true }, online])
+    assert.equal(JSON.stringify(turn(caps, names).current()), sent, JSON.stringify(caps));
+  assert.ok(!turn({ gitCli: true, network: { online: false } }, []).catalog.some(x => x.name === 'web_search'), 'a new conversation does not get it while offline');
+  assert.ok(!turn(online, names, { searchBackend: { type: 'none' } }).catalog.some(x => x.name === 'web_search'), 'what the user switched off goes at once');
+});
+
 // The settings are put on the disk behind the back of the program. A turn remembers its engine there without waiting for it: when the
 // turn was quicker than that, the late write brought back the settings of the turn before, with the address of a provider that is gone.
 async function settings(config) {
