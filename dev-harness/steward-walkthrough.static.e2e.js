@@ -381,9 +381,11 @@ const ok = (condition, label) => {
     // UX-F5：回执说线程名，不说按钮全文。
     ok(/stewardShortTitle\(act\.sessionTitle \|\| act\.label \|\| act\.sessionId\)/.test(conversation),
       'F5 UX-F5：open_thread 回执优先读 sessionTitle —— 否则会出「打开了「打开「X」」」');
-    // 170-9：等你回答的几件并进「你不在的时候」，不再各画一行按钮；构造 open_thread act 的只剩问候那一处。
-    ok((conversation.match(/sessionTitle: String\(/g) || []).length === 1,
-      'F5b 构造 open_thread act 的那一处（renderDigest）带上了线程名');
+    // sessionTitle 的值由 steward-talk-kept.test.js 在点击后核对，兼容对象属性简写。
+    const openThread = /\bkind\s*:\s*['"]open_thread['"]/g;
+    ok((conversation.match(openThread) || []).length === 1
+      && openThread.test(functionBlock(conversation, 'renderDigestActs')),
+      'F5b 只有问候区的 renderDigestActs 构造 open_thread 动作');
   }
 
   /* ── G：117j 第三批（P2/P3 + classic-3/4）───────────────────────────────────── */
