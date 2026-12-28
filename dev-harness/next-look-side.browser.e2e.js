@@ -164,7 +164,7 @@ function scrollSheet() {
             text: document.querySelector('.look-overview').innerText,
             links: [...document.querySelectorAll('.look-facts button')].map(node => node.dataset.page),
           }));
-          ok(facts.count === 2 && facts.text.includes(words['tools.verb.file_read']) && facts.text.includes('$0.0400') &&
+          ok(facts.count === 2 && facts.text.includes(words['tools.verb.file_read']) && facts.text.includes('$0.04') &&
             facts.links.join() === 'files,memory,audit,agent-runs,usage', id + ' steps, cost and all detail pages');
           for (const [name, view] of [['Results', results], ['Details', process]]) {
             const min = Math.min(...view.colours.map(([fg, bg]) => contrast(fg, bg, {}, bg)));

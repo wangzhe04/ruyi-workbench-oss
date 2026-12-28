@@ -77,10 +77,10 @@ const TurnEnd = (() => {
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
-    const answer = {
+    const paid = (turn.ledger || []).find(row => row.cost > 0 && row.costTrusted !== false), answer = {   // spent: how long it took and what it cost, for the page
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
-      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
+      turnSummary: summary, usage: usage || undefined, spent: { durationMs: Date.now() - turn.startedAt, ...(paid ? { cost: paid.cost, currency: paid.currency } : {}) }, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
     };
     session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
