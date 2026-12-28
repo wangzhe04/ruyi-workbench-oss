@@ -73,7 +73,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   const presets = state.status?.providerPresets || [], locals = presets.filter(row => row.keyOptional && row.baseUrl);
   const custom = presets.find(row => !row.keyOptional) || { id: 'openai-compatible' };
   const draft = preset => providerDraftFromPreset(preset, state.config.providers.map(row => row.id));
-  let editor, service, pending, origin, busy = false, closed = false;
+  let editor, service, pending, origin, collapsed, busy = false, closed = false;
   const paste = el('textarea'), box = el('div', 'first-box');
   const target = el('p', 'first-target');
   target.setAttribute('aria-live', 'polite');
@@ -99,7 +99,8 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   };
   const company = button(words('company'), () => {
     if (editor?.local) { forget(); service = draft(custom); return edit(''); }
-    if (editor) return start();
+    if (editor) return start(true);
+    if (collapsed && !paste.value.trim()) return edit('');
     const { issue, unused } = take();
     edit(issue || '', false, unused);
   });
@@ -140,7 +141,8 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   function forget() {
     paste.value = '';
     paste.removeAttribute('aria-invalid');
-    service = origin = null;
+    collapsed?.restore();
+    service = origin = collapsed = null;
     showTarget();
     clearEditor();
   }
@@ -157,15 +159,22 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     fixes.replaceChildren(); status.textContent = text; status.classList.toggle('bad', bad);
     if (bad) status.focus();
   }
-  function start() {
+  function start(keepCompany = false) {
     const back = editor && (editor.local ? local : company);
-    forget(); say();
+    if (keepCompany === true) {
+      // Incomplete header rows live only in the controls until they pass validation.
+      collapsed = editor; editor = null;
+      stage.replaceChildren(); showTarget();
+    } else forget();
+    say();
     company.setAttribute('aria-expanded', 'false'); local.setAttribute('aria-expanded', 'false');
     page.insertBefore(links, exits);
     page.classList.remove('editing', 'simple'); box.insertBefore(target, box.querySelector('button')); stage.append(box);
     (back || paste).focus();
   }
   function take(parsed = paste.value.trim() ? readService(paste.value) : { issue: '' }) {
+    collapsed?.restore();
+    collapsed = origin = null;
     paste.value = '';
     service = Object.assign(draft(custom), parsed.draft);
     return parsed;
@@ -173,24 +182,26 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   function edit(issue, here = false, unused = []) {
     clearEditor();
     page.classList.add('editing');
-    const simple = issue === 'address' || issue.startsWith('key');
+    const simple = collapsed ? !!collapsed.options : issue === 'address' || issue.startsWith('key');
     page.classList.toggle('simple', simple);
     company.setAttribute('aria-expanded', String(!here)); local.setAttribute('aria-expanded', String(here));
     page.insertBefore(links, simple ? exits : status);
     const changed = () => { say(); editor.conn.ask(); showTarget(service); };
     const compact = !here && !simple && !!service.baseUrl;
-    editor = firstFields(service, firstProviderFields, changed, { local: here, presets: locals, switchLocal: useLocal, compact, simple });
+    editor = collapsed || firstFields(service, firstProviderFields, changed, { local: here, presets: locals, switchLocal: useLocal, compact, simple });
+    collapsed = null;
     editor.local = here;
     const actions = el('div', 'first-actions');
     actions.append(connect(), button(words('save'), () => void run('save'), ''), el('span', 'first-untested', words('untested')),
       button(words('preview'), () => void run('preview')), button(words('back'), start));
     stage.append(editor.host, target, actions);
-    origin = showTarget(service);
+    const destination = showTarget(service);
+    origin ||= destination;
     say(issue ? issueText(issue) : '', !!issue && !unused.length);
     editor.mark(fieldOf(editor, issue));
     if (unused.length) fixes.append(el('p', '', words('unused')), el('code', 'first-unused', unused.join('\n')));
     if (issue) status.focus();
-    else (here ? editor.host.querySelector('select') : compact ? editor.host.querySelector('summary') : editor.bi).focus();
+    else (here ? editor.host.querySelector('select') : editor.host.querySelector('.first-summary summary') || editor.bi).focus();
   }
   function fail(message, result, code = result?.code) {
     if (!editor) edit('');
@@ -278,9 +289,10 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
         const result = await askFirstService(p, body => {
           if (closed) throw new Error();
           return api('/api/provider/test', { method: 'POST', body: JSON.stringify(body), signal });
-        }, action === 'other');
+        }, action === 'other', service);
         if (closed) return;
-        if (containsSecret(service, result)) return fail(words('failed'));
+        if (!result.ok && containsSecret(service, [result.detail, result.target, result.proxy, result.address, result.problems,
+          result.request?.address, result.request?.headers, result.request?.reply, result.request?.cause])) return fail(words('failed'));
         if (!service.model && p.model) service.model = p.model;
         if (result.models?.length) service.models = mergeModels(result.models, service.models);
         editor?.syncModel();
@@ -294,6 +306,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
         }
         sample = result.sample;
         if (action === 'other') {
+          if (containsSecret(service, result.authHeader)) return fail(words('failed'));
           setKeyPlace(p, result.auth, result.authHeader);
           if (result.auth === 'none') p.apiKey = '';
         }

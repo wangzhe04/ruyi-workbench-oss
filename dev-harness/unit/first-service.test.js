@@ -157,6 +157,7 @@ test('a collapsed duplicate header still blocks a save and can be corrected', as
   const names = () => find('.first-fields').querySelectorAll('[data-prov-field=extraHeadersName]');
   page.type(names()[1], 'x-region');
   head.click();
+  press('company'); press('company');
   press('save'); await tick();
   assert.equal(state.config.providers.length, 0);
   assert.equal(names()[1].getAttribute('aria-invalid'), 'true');
@@ -417,4 +418,141 @@ test('changing local presets starts with the chosen service and no stale credent
   press('save'); await tick();
   assert.equal(state.config.providers[0].id, 'lmstudio');
   assert.ok(!find('.first-receipt'));
+});
+
+const synthetic = 'gsk_FixtureOnly0123456789abcdef';
+test('a pasted token goes only into the password field, even with another header', async () => {
+  const opts = options(), models = [];
+  page.api = async (url, { body }) => {
+    if (url === '/api/status') return { config: state.config };
+    if (url === '/api/provider/address') return { address, problems: [] };
+    models.push(body.provider.model);
+    return body.provider.model ? { ok: true, answered: true } : { ok: true, models: [{ id: 'safe' }] };
+  };
+  offerFirstService(opts, true);
+  const input = find('textarea');
+  input.value = [address, synthetic, 'X-Department: east'].join('\n');
+  page.fire(input, 'input', { inputType: 'insertFromPaste' });
+  assert.equal(find('input[list]').value, '');
+  assert.equal(find('input[type=password]').value, synthetic);
+  assert.ok(!find('.first-page').textContent.includes(synthetic));
+  press('connect'); await tick();
+  assert.deepEqual(models, ['', 'safe']);
+  assert.equal(state.config.providers[0].model, 'safe');
+  assert.ok(!find('.first-receipt').textContent.includes(synthetic));
+});
+
+test('ambiguous tokens require review and unsafe model ids cannot be discovered or retained', async () => {
+  const opaque = 'Abcd1234567890xyzDEFabcdef123456789';
+  const parsed = readService([address, opaque, 'X-Department: east'].join('\n'));
+  assert.equal(parsed.issue, 'review');
+  assert.equal(parsed.draft.model, '');
+  const names = [synthetic, opaque, 'hf_fixture123456', 'github_pat_fixture123456', 'AbcDefGhIJkLmNoPqRsTuVwxYZ012345'];
+  for (const name of names) assert.equal(readService(address + '\n' + key + '\nmodel=' + name).draft.model, '');
+  const p = readService(address + '\n' + key).draft;
+  const rows = [...names, 'safe-1'].map(id => ({ id }));
+  const result = await askFirstService(p, async ({ provider }) => provider.model
+    ? { ok: true, answered: true, models: rows } : { ok: true, models: rows });
+  assert.equal(p.model, 'safe-1');
+  assert.deepEqual(result.models.map(row => row.id), ['safe-1']);
+});
+
+test('JSON conflicts include repeated names, escaped names and nested header names', () => {
+  for (const [fields, destination] of [
+    ['"baseUrl":"https://other.example","baseUrl":"' + address + '","apiKey":"' + key + '"', ''],
+    ['"baseUrl":"' + address + '","apiKey":"sk-first-only","api\\u004bey":"' + key + '"', address],
+    ['"baseUrl":"' + address + '","headers":{"Authorization":"Bearer sk-first-only","Authorization":"Bearer ' + key + '"}', address],
+  ]) {
+    const { draft, issue } = readService('{' + fields + '}');
+    assert.ok(issue);
+    assert.equal(draft.baseUrl, destination);
+    if (destination) assert.equal(draft.apiKey, '');
+  }
+  assert.equal(readService('{"baseUrl":"' + address + '","apiKey":"' + key + '","apiKey":"' + key + '"}').issue, '');
+});
+
+test('Basic authorization stays in a protected header with the scheme intact', () => {
+  const basic = 'Basic Zml4dHVyZTpvbmx5';
+  const { draft, issue } = readService('curl "' + address + '" -H "Authorization: ' + basic + '"');
+  assert.equal(issue, '');
+  assert.equal(draft.apiKey, '');
+  assert.deepEqual(draft.extraHeaders, { Authorization: basic });
+  assert.deepEqual(draft.connection.plainHeaders, []);
+  assert.ok(readService(address + '\nAuthorization: ' + basic + '\nAuthorization: Bearer ' + key).issue);
+  assert.ok(readService(address + '\n' + key + '\nAuthorization: ' + basic).issue);
+  assert.equal(readService(address + '\nAuthorization: ' + basic + '\nmodel=' + basic.slice(6)).draft.model, '');
+});
+
+test('a verified reply survives matching metadata and unsafe rows or samples stay hidden', async () => {
+  for (const [suffix, header, sample] of [['', '\nX-Mode: chat', 'pong'], ['?api-version=2024', '', 'pong'], ['', '', key], ['', '', synthetic]]) {
+    const opts = options();
+    page.api = async url => url === '/api/status' ? { config: state.config } : {
+      ok: true, answered: true, sample, apiStyle: 'chat', model: 'm',
+      models: [{ id: 'gpt-4o-2024-01-25' }, { id: 'm' }, ...(sample === 'pong' ? [] : [{ id: 'bad', label: key }, { id: synthetic }])],
+    };
+    offerFirstService(opts, true);
+    page.type(find('textarea'), address + suffix + '\n' + key + '\nmodel=m' + header);
+    press('connect'); await tick();
+    assert.equal(find('h1').textContent, t('look.first.connected'));
+    assert.deepEqual(state.config.providers[0].models.map(row => row.id), suffix ? ['m'] : ['gpt-4o-2024-01-25', 'm']);
+    assert.ok(!find('.first-receipt').textContent.includes(key));
+    assert.ok(!find('.first-receipt').textContent.includes(synthetic));
+    if (sample === 'pong') assert.ok(find('.first-receipt').textContent.includes(sample));
+    document.querySelector('.look-first').__cancel();
+  }
+});
+
+test('an answered manual fallback names the tested model and rejects a credential as fallback', async () => {
+  for (const model of ['custom-a', synthetic]) {
+    const opts = options();
+    let sent;
+    page.api = async (url, { body }) => {
+      if (url === '/api/status') return { config: state.config };
+      if (url === '/api/provider/address') return { address, problems: [] };
+      sent = body.provider;
+      return { ok: true, answered: true, model, modelsUnavailable: true };
+    };
+    offerFirstService(opts, true);
+    press('company');
+    page.choose(find('[data-prov-field=baseUrl]'), address);
+    page.type(find('input[type=password]'), key);
+    page.choose(find('[data-prov-field=manualModels]'), 'custom-a');
+    page.type(find('input[list]'), '');
+    press('connect'); await tick();
+    assert.deepEqual([sent.model, sent.models[0].id], ['', 'custom-a']);
+    if (model === synthetic) assert.equal(state.config.providers.length, 0);
+    else {
+      assert.equal(state.config.providers[0]?.model, model);
+      assert.ok(find('.first-receipt').textContent.includes(model));
+    }
+    document.querySelector('.look-first').__cancel();
+  }
+});
+
+test('collapsing Company keeps the draft until a different paste replaces it', () => {
+  offerFirstService(options(), true);
+  press('company');
+  page.choose(find('[data-prov-field=baseUrl]'), address);
+  page.type(find('input[type=password]'), key);
+  page.type(find('input[list]'), 'model-1');
+  press('company'); press('company');
+  assert.deepEqual(['[data-prov-field=baseUrl]', 'input[type=password]', 'input[list]'].map(s => find(s).value), [address, key, 'model-1']);
+  press('company');
+  page.type(find('textarea'), 'https://other.example');
+  press('company');
+  assert.equal(find('input[type=password]').value, '');
+  assert.equal(find('input[list]').value, '');
+});
+
+test('the closed protocol summary follows inference from the address', () => {
+  offerFirstService(options(), true);
+  page.type(find('textarea'), address + '\n' + key);
+  press('company');
+  const select = find('.prov-style-select'), shown = select.closest('.first-summary').querySelector('.first-value');
+  const original = shown.textContent;
+  page.type(find('[data-prov-field=baseUrl]'), address + '/messages');
+  assert.equal(select.value, 'anthropic');
+  assert.notEqual(shown.textContent, original);
+  page.type(find('[data-prov-field=baseUrl]'), address);
+  assert.equal(shown.textContent, original);
 });

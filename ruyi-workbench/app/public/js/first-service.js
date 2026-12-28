@@ -6,10 +6,35 @@ import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from '.
 // Read data only. Unknown words, two destinations or two keys require review before any test.
 // Only field names from our own vocabulary can appear in a diagnostic.
 const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
-const token = /^sk-[^\s"'<>]+$/i;
+const token = /^(?:sk[-_]|gsk_|hf_|xai-|pplx-|r8_|gh[pousr]_|github_pat_|AIza[\w-]{29})[^\s"'<>]+$/i;
 const modelName = /^[\p{L}\p{N}_.:/@+-]+$/u;
-const keyLike = /(?:^|[/?=&#])(?:sk-[\w-]{4,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|AIza[\w-]{30,})/i;
+const keyLike = value => value.split(/[\s/?=&#:"'<>]/).some(part => token.test(part) || /^eyJ[\w-]+\.[\w-]+\.[\w-]+/i.test(part));
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
+
+function safeModel(p, id) {
+  if (typeof id !== 'string' || id.length > 120 || !modelName.test(id) || keyLike(id) || containsSecret(p, id)) return false;
+  return !/^[\da-f]{16,}$/i.test(id) && !id.split(/[-.:/@+]/).some(part => part.length >= 24 && /\d/.test(part) && /[a-z]/i.test(part));
+}
+
+// Give each property a distinct index until its containing object can check for conflicts.
+function serviceJson(text) {
+  const names = [];
+  const numbered = text.replace(/"(?:[^"\\]|\\.)*"(\s*:)?/g, (word, colon) => {
+    if (!colon) return word;
+    names.push(JSON.parse(word.slice(0, -colon.length)));
+    return '"' + (names.length - 1) + '":';
+  });
+  return JSON.parse(numbered, (_, value) => {
+    if (!plainObject(value)) return value;
+    const entries = new Map();
+    for (const [index, item] of Object.entries(value)) {
+      const name = names[index];
+      // An invalid value makes the field require review while keeping unrelated fields editable.
+      entries.set(name, entries.has(name) && entries.get(name) !== item ? null : item);
+    }
+    return Object.fromEntries(entries);
+  });
+}
 
 function readCurl(text, put, header, review) {
   const words = text.replace(/(?:\\|\^|\x60)\s*\r?\n/g, ' ').match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/g) || [];
@@ -57,7 +82,9 @@ export function readService(source) {
     const name = rawName.trim(), lower = name.toLowerCase();
     if (typeof value !== 'string' || !value.trim() || /[\r\n$<>]/.test(value)) return review();
     if (lower === 'content-type' && /^application\/json\b/i.test(value)) return;
-    if (['authorization', 'api-key', 'x-api-key'].includes(lower)) {
+    const basic = lower === 'authorization' && /^Basic\s+[a-z\d+/]+=*$/i.test(value);
+    if (lower === 'authorization' && headers.has(lower)) return review();
+    if (!basic && ['authorization', 'api-key', 'x-api-key'].includes(lower)) {
       const bearer = lower === 'authorization' && /^Bearer\s+/i.test(value);
       const auth = bearer ? 'bearer' : lower === 'authorization' ? 'header' : lower;
       if (connection.auth && connection.auth !== auth) return review();
@@ -65,7 +92,7 @@ export function readService(source) {
       if (auth === 'header') connection.authHeader = name;
       put('apiKey', bearer ? value.replace(/^Bearer\s+/i, '') : value);
     } else {
-      if (!/^[\w.-]+$/.test(name) || keyLike.test(name) || headers.has(lower)) return review();
+      if (!/^[\w.-]+$/.test(name) || keyLike(name) || headers.has(lower)) return review();
       headers.set(lower, [name, value]);
     }
   }
@@ -82,7 +109,7 @@ export function readService(source) {
   }
   if (/^curl(?:\.exe)?\s/i.test(text)) readCurl(text, put, header, review);
   else if (text.startsWith('{')) {
-    try { Object.entries(JSON.parse(text)).forEach(entry => pair(...entry)); } catch { review(); }
+    try { Object.entries(serviceJson(text)).forEach(entry => pair(...entry)); } catch { review(); }
   } else {
     for (const line of text.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
       const value = unquote(line), match = line.match(/^(?:export\s+|set\s+)?([^=：:]+?)\s*[=：:]\s*(.+)$/i);
@@ -96,6 +123,7 @@ export function readService(source) {
   }
   const draft = { baseUrl: '', apiKey: fields.apiKey || '', model: '', connection, extraHeaders: Object.fromEntries(headers.values()) };
   if (headers.size) connection.plainHeaders = [];
+  if (headers.has('authorization') && draft.apiKey && !['api-key', 'x-api-key'].includes(connection.auth)) review();
   if (fields.baseUrl) {
     const address = splitAddress(fields.baseUrl);
     if (address) {
@@ -106,17 +134,14 @@ export function readService(source) {
       if (style) draft.apiStyle = style;
     } else review();
   }
-  if (fields.model) {
-    if (modelName.test(fields.model) && !keyLike.test(fields.model)) draft.model = fields.model;
-    else review();
-  }
-  if (containsSecret(draft, draft.model)) { draft.model = ''; review(); }
+  if (fields.model && safeModel(draft, fields.model)) draft.model = fields.model;
+  else if (fields.model) review();
   if (containsSecret(draft, draft.baseUrl)) { draft.baseUrl = ''; review(); }
   for (const name of Object.keys(draft.extraHeaders)) {
     if (containsSecret(draft, name)) { delete draft.extraHeaders[name]; review(); }
   }
   if (connection.query?.some(row => containsSecret(draft, row.name))) { delete connection.query; review(); }
-  return { draft, unused: [...unused], issue: serviceIssue(draft) || (uncertain || !text ? 'review' : '') };
+  return { draft, unused: [...unused], issue: serviceIssue(draft) || (fields.model?.length > 120 ? 'model' : uncertain || !text ? 'review' : '') };
 }
 
 export function splitAddress(value) {
@@ -124,9 +149,9 @@ export function splitAddress(value) {
     const raw = value.replace(/#$/, '');
     if (!validateBaseUrlShape(raw).ok || /[\\#]/.test(raw)) return null;
     const url = new URL(raw), baseUrl = raw.split('?')[0];
-    if (url.username || url.password || keyLike.test(decodeURIComponent(baseUrl))) return null;
+    if (url.username || url.password || keyLike(decodeURIComponent(baseUrl))) return null;
     const query = [...url.searchParams].map(([name, data]) => ({ name, value: data }));
-    if (query.some(row => !row.name.trim() || keyLike.test(row.name))) return null;
+    if (query.some(row => !row.name.trim() || keyLike(row.name))) return null;
     return { baseUrl, query, exact: raw !== value || stripProviderEndpointSuffix(baseUrl) !== baseUrl.replace(/\/+$/, '') };
   } catch { return null; }
 }
@@ -146,7 +171,8 @@ export function containsSecret(p, text) {
   const plain = new Set((p.connection?.plainHeaders || []).map(name => name.toLowerCase()));
   const values = [p.apiKey, ...Object.entries(p.extraHeaders || {}).filter(([name]) => !plain.has(name.toLowerCase())).map(([, value]) => value),
     ...(p.connection?.query || []).filter(row => !row.plain).map(row => row.value)];
-  const secrets = values.filter(value => value?.length >= 4).flatMap(value => [value, encodeURIComponent(value.toWellFormed())]);
+  const secrets = values.flatMap(value => [value, /^(?:Bearer|Basic|Token)\s+(.+)$/i.exec(value)?.[1]])
+    .filter(value => value?.length >= 4).flatMap(value => [value, encodeURIComponent(value.toWellFormed())]);
   const echoed = data => typeof data === 'string' ? secrets.some(value => data.includes(value))
     : data && typeof data === 'object' && Object.values(data).some(echoed);
   return echoed(text);
@@ -156,7 +182,7 @@ export function serviceIssue(p, requireKey = true) {
   const address = splitAddress(p.baseUrl);
   if (!address || p.baseUrl.length > 400 || containsSecret(p, address.baseUrl) || p.baseUrl.includes('?')) return 'address';
   if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => url.length > 400 || !splitAddress(url) || url.includes('?') || containsSecret(p, url))) return 'address';
-  if (p.model && (p.model.length > 120 || !modelName.test(p.model) || keyLike.test(p.model) || containsSecret(p, p.model))) return 'model';
+  if ((p.model && !safeModel(p, p.model)) || p.models?.some(row => !safeModel(p, row.id))) return 'model';
   if (p.apiKey && [p.label, p.connection?.authHeader, ...Object.keys(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.name)]
     .some(value => value?.includes(p.apiKey))) return 'review';
   const optional = !requireKey || p.connection?.auth === 'none' || isLocalEndpointUrl(p.baseUrl) || !!Object.keys(p.extraHeaders || {}).length ||
@@ -166,14 +192,16 @@ export function serviceIssue(p, requireKey = true) {
 }
 
 // A list is useful for choosing a model, never evidence of an answer. single keeps the probe on the chosen protocol.
-export async function askFirstService(p, send, otherPlaces = false) {
-  const probe = otherPlaces => send({ provider: p, single: true, sample: true, otherPlaces });
-  let result = await probe(otherPlaces);
+export async function askFirstService(p, send, otherPlaces = false, secrets = p) {
+  const probe = completionOnly => send({ provider: p, single: true, sample: true, otherPlaces, completionOnly });
+  let result = await probe(false);
+  const models = (result.models || []).filter(row => safeModel(secrets, row?.id) && !containsSecret(secrets, row) && !keyLike(row.label || ''));
   if (!p.model && result.ok && !result.answered && result.models?.length) {
-    const model = result.models.find(row => typeof row?.id === 'string' && row.id && !serviceIssue({ ...p, model: row.id }))?.id;
-    if (!model) return { ok: false, code: 'provider.test_needs_model' };
-    p.model = model;
-    result = await probe(false);
+    if (!models.length) return { ok: false, code: 'provider.test_needs_model' };
+    p.model = models[0].id;
+    result = await probe(true);
   }
-  return result;
+  if (!p.model && result.ok && result.answered && safeModel(secrets, result.model)) p.model = result.model;
+  const sample = typeof result.sample === 'string' && !containsSecret(secrets, result.sample) && !keyLike(result.sample) ? result.sample : '';
+  return { ...result, models, sample };
 }

@@ -90,7 +90,11 @@ export function firstFields(p, create, changed, { local, presets, switchLocal, c
   if (compact) {
     host.classList.add('compact');
     const addressRow = summaryRow('provider.connection.field.baseUrl', () => p.baseUrl, address, conn.exact, urlNote);
-    const styleRow = summaryRow('provider.apiStyle', () => t(providerApiStyleMeta(p.apiStyle).labelKey), styleLbl, anthropicBox);
+    const styleName = () => t(providerApiStyleMeta(p.apiStyle).labelKey);
+    const styleRow = summaryRow('provider.apiStyle', styleName, styleLbl, anthropicBox);
+    const syncStyle = () => { styleRow.querySelector('.first-value').textContent = styleName(); };
+    host.addEventListener('input', syncStyle);
+    host.addEventListener('change', syncStyle);
     const keyRow = summaryRow('provider.apiKey', () => p.apiKey && '••••' + (p.apiKey.length > 8 ? p.apiKey.slice(-4) : ''), key);
     const modelRow = summaryRow('onboarding.wizard.provider.model', () => p.model || t('look.first.findModel'), modelField);
     host.append(addressRow, conn.real, conn.general, styleRow, keyRow, conn.rows, modelRow, list);

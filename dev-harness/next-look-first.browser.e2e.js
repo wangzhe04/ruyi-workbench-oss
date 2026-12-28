@@ -17,7 +17,7 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
       provider: ctx => { if (ctx.body.model === 'silent') return; answers++; ctx.text('OK'); ctx.stop(); } });
     fx.provider.on('request', req => {
       requests++;
-      if (req.method === 'POST') posts.push({ path: req.url, key: req.headers['api-key'], gateway: req.headers['x-gateway-token'] });
+      if (req.method === 'POST') posts.push({ number: requests, path: req.url, key: req.headers['api-key'], gateway: req.headers['x-gateway-token'] });
     });
     const on = body => fx.evaluate(`(() => { const root = document.querySelector('.look-first'), one = css => root.querySelector(css); ${body} })()`);
     const wait = selector => fx.waitForEval(`!!document.querySelector('.look-first ${selector}') || null`, 150);
@@ -68,6 +68,17 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
     ok(await on("return document.activeElement === one('[data-conn=extraHeaders] button') && document.activeElement.getAttribute('aria-expanded') === 'false'"), 'B2 Escape closes only the header editor and restores focus');
     await fx.escape();
     ok(await on("return document.activeElement === one('.first-links button') && !!one('.first-box')"), 'B3 Escape returns to the company button');
+    ok(await on(`const input = one('textarea'), secret = 'gsk_FixtureOnly0123456789';
+      input.value = ${JSON.stringify(address)} + '\\n' + secret + '\\nX-Department: east';
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+      const company = one('.first-links button'), model = one('input[list]');
+      if (model.value || root.textContent.includes(secret)) return false;
+      model.value = 'model-1'; model.dispatchEvent(new Event('input', { bubbles: true }));
+      company.click(); company.click();
+      return one('input[type=password]').value === secret && one('input[list]').value === 'model-1'
+        && one('[data-prov-field=baseUrl]').value === ${JSON.stringify(address)};`),
+    'B3c Company preserves the draft and keeps a pasted token out of the model');
+    await fx.escape();
     const paste = text => on("one('textarea').focus(); return true").then(() => fx.cdp.send('Input.insertText', { text }));
     ok(await on(`const input = one('textarea');
       input.value = ${JSON.stringify(address + '\nsk-proj-fixture-only\nmodel=fake-model')};
@@ -85,7 +96,7 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
     ok(await on("return !!one('.first-status.bad') && !!one('.first-fields') && !!one('#setcatOutbound') && one('[data-prov-field=baseUrl]').value === " + JSON.stringify(address)), 'B4 unreadable key keeps the address, with network and certificate settings in place');
     await fx.escape();
     const full = address + '/chat/completions?api-version=2024-10-21';
-    await paste('curl "' + full + '" -H "api-key: ' + secret + '" -H "X-Gateway-Token: private-header" --max-time 60');
+    await paste('curl "' + full + '" -H "api-key: ' + secret + '" -H "X-Gateway-Token: private-header" -H "X-Mode: chat" --max-time 60');
     await fx.tab(); await fx.enter();
     await on("one('[data-conn=extraHeaders] button').click(); return true");
     await sleep(350);
@@ -99,8 +110,10 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
       && await on(`return !window.state.config.activeProvider && one('input[list]').getAttribute('aria-invalid') === 'true'
         && one('.modal-body').scrollWidth <= one('.modal-body').clientWidth`), 'B7 an empty response marks the model without saving');
     await on(`const model = one('input[list]'); model.value = ''; model.dispatchEvent(new Event('input', { bubbles: true })); return true`);
+    const beforeDiscovery = requests;
     await on("one('.first-page button.primary').focus(); return true"); await fx.enter();
     ok(await fx.waitForEval(`document.querySelector('.look-first h1')?.textContent === ${JSON.stringify(zh['look.first.connected'])} || null`, 200) && answers === 1, 'C1 the list led to exactly one real question and answer');
+    ok(posts[1]?.number === beforeDiscovery + 2, 'C1a one list and one completion, even with a header matching the protocol');
     ok(posts.length === 2 && posts.every(row => row.path === '/v1/chat/completions?api-version=2024-10-21' &&
       row.key === secret && row.gateway === 'private-header'), 'C1b each question used the exact path, query and both headers');
     ok(await on(`return !root.textContent.includes('${secret}') && !root.textContent.includes('private-header') && !one('input,textarea')

@@ -6921,7 +6921,7 @@
   ,"provider.testError.notFound": "The endpoint address may be wrong ({{detail}})."
   ,"provider.testError.modelRejected": "The model name may be wrong: make sure \"Model\" holds one of this provider's model names ({{detail}})"
   ,"provider.testError.unreachable": "Cannot reach the endpoint: check the network and the base URL, and that an internal endpoint is reachable ({{detail}})"
-  ,"provider.testError.needsModel": "This endpoint does not list its models: enter one of this provider's model names under \"Model\" first, then test again."
+  ,"provider.testError.needsModel": "Couldn't get a model list. Enter a model name under \"Model\" and test again."
   ,"provider.testError.failed": "Connection failed ({{detail}})"
   ,"provider.testError.wrongProtocol": "Wrong protocol: this address answers on \"{{working}}\" but not on \"{{current}}\". Change the protocol above to \"{{working}}\", then save."
   ,"provider.testError.noCredit": "Your account is out of credit or quota: add credit or raise the quota with the provider ({{detail}})"
