@@ -49,6 +49,7 @@ export function createAskSeats(own) {
   const cards = createAskCard({ ...own, needsField, peers: item => identicalCalls(item, list),
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
   const welcome = createReturnSeat({ cards, redraw: repaint, rows: knock.rows, waitTime, settled: id => own.queue().isSettled(id),
+    unavailable: id => own.queue().unavailable?.(id),
     select: id => { selected = id; opening = narrow?.matches ? id : ''; } });
   const feed = $('stewardFeed'), frame = $('appFrame');
   const sliding = globalThis.matchMedia?.('(min-width: 1000px) and (max-width: 1180px)');
