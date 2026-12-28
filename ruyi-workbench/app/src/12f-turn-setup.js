@@ -178,7 +178,8 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
-    const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+    const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
+    const ownTools = buildOpenAiTools(config, caps, { held, skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
     return { caps, enabledSkillEntries, resourceUsage, resourcePlan, bridgedPending, skillPageOwner, ownTools, bridged: { tools: [], route: {} } };
   }
   function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {

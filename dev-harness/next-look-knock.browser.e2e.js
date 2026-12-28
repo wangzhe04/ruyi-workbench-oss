@@ -79,10 +79,13 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     ok(await knocks(SCAN, 150) && (await line()).text.includes('还有 1 件') && await piece(`return document.activeElement.id + $('promptInput').value`) === 'promptInput顺便把南京那两家老客户', 'C4 then the next one knocks; the words in the box are still there, and so is the keyboard');
 
     /* ═════ D ═════ */
-    await sleep(700); await piece(`document.querySelector('.look-knock-shut').focus(); return true`);
+    await fx.resize(375, 780); await sleep(700);
+    ok(await piece(`const shut = document.querySelector('.look-knock-shut'), r = shut.getBoundingClientRect(); shut.focus();
+      return document.querySelector('.look-knock .act').checkVisibility() && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === shut`), 'D0 at 375 Close is reachable beside Answer');
     await fx.enter(); await sleep(90); await fx.enter();
     ok(await knocks(HOME) && (await line()).text.includes('2 件做完了') && (await pending()).length === 2 && await piece(`return document.querySelector('#railList li[data-session-id="${ids[SCAN]}"] .rail-word').dataset.word`) === 'wait', 'D1 put away: the next one knocks, nothing was answered, and in the list on the left it still waits; what is done is counted as such');
     ok(await piece(`return document.activeElement === $('promptInput') && $('promptInput').value === '顺便把南京那两家老客户'`), 'D1a Enter twice on Close keeps the draft');
+    await fx.resize(1440, 900);
     await sleep(700); await click('.look-knock-shut'); await knocks(PAGES); const done = await line(); ok(done.mark === 'done' && done.text[1].startsWith('做完了') && done.text.includes(zh['look.knock.go']), `D2 what is done, and the way there (${done.text.join('|')})`); await shot('done');
     await sleep(700); await click('.look-knock [data-focus^="do:"]'); ok(await w.shown(PAGES) && await knocks(DUTY) && !(await line()).text.some(text => /件/.test(text)), 'D3 one press leads there, and then it does not knock any more'); await sleep(700); await click('.look-knock-shut'); await until(`!document.querySelector('.look-knock')?.checkVisibility()`);
     w.run(DUTY, '两问'); await asked(DUTY); await knocks(DUTY); await w.press(DUTY); await w.shown(DUTY); ok(await until(`piece && !document.querySelector('.look-knock')?.checkVisibility()`), 'D4 in the thread itself it stands in the talk and does not knock');
@@ -91,7 +94,13 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     await w.press(SALES); await w.shown(SALES); await knocks(DUTY); await fx.setLens('steward'); await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[HOME]}"] .steward-board-thread-title').click(), true`); await until(`document.querySelector('.steward-drawer .look-asked')`); await knocks(DUTY); await until(`document.querySelector('.look-knock').getAnimations().every(one => one.playState === 'finished')`); await shot('steward');
     const his = await piece(`const line = document.querySelector('.look-knock').getBoundingClientRect(), box = $('stewardComposer').getBoundingClientRect(); return { gap: Math.round(box.top - line.bottom), left: Math.round(line.left - box.left), more: document.querySelector('.look-knock-more')?.textContent || '' }`);
     ok(his.gap === 12 && his.left === 0 && his.more === '' && await corner() === 0, `E1 the same line above his box; the thread beside him and what is done do not knock (${JSON.stringify(his)})`);
-    await sleep(700); await click('.look-knock [data-focus^="do:"]'); ok(await until(`card && Math.round($('stewardComposer').getBoundingClientRect().top - card.getBoundingClientRect().bottom) === 20`), 'E2 and the same card'); await fx.escape(); ok(await until(`!card && document.activeElement.id === 'stewardComposerInput'`), 'E3 Esc: the keyboard is in his box');
+    await sleep(700); await click('.look-knock [data-focus^="do:"]'); ok(await until(`card && Math.round($('stewardComposer').getBoundingClientRect().top - card.getBoundingClientRect().bottom) === 20`), 'E2 and the same card');
+    await fx.resize(375, 780);
+    ok(await piece(`return [$('stewardComposer'), card].every(node => {
+      const r = node.getBoundingClientRect(); return r.width > 0 && r.left > 0 && Math.abs(r.left - (innerWidth - r.right)) < 1;
+    })`), 'E2a the steward box and card have equal side margins at 375');
+    await fx.resize(1440, 900);
+    await fx.escape(); ok(await until(`!card && document.activeElement.id === 'stewardComposerInput'`), 'E3 Esc: the keyboard is in his box');
 
     /* ═════ F ═════ */
     await fx.setLens('classic'); w.run(PAGES, '多选'); await asked(PAGES); await knocks('还有 1 件');

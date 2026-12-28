@@ -4,7 +4,7 @@
 // talk, in the card above the box and in the steward's column; where it stands is the business of js/ask-seats.js, what a request says that of js/ask-words.js.
 //   a question   one after the other in the same place, each answered by one press; choices with a picture stand side by side. What was chosen stays here until the last one is answered
 //   a request    what will happen, red if it cannot be brought back, the names in a box that ends in the middle of a line, two answers of the same width: no before yes
-// Whatever is pressed within 0.6 s after another answer, or after the piece has changed under the hand, does not count (js/prompt-press.js).
+// Answers and new grants wait 0.6 s after a change. A checked grant can always be cleared (js/prompt-press.js).
 // The figures choose only among the choices of a question. A request has none, and Enter never says yes to one: that takes the pointer, or the space bar on the button.
 import { drawQuestion } from './form-fields.js';
 import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
@@ -20,6 +20,33 @@ import { autoGrow, el, toast } from './util.js';
 const TAKEN_MS = 180;                                  // so long one sees which one was taken
 const NAMES = Object.freeze({ talk: 6, card: 6, side: 4 });   // so many names are in sight before one asks for all
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
+// A long name gives up letters in its middle. The whole list is measured in rounds, so a long batch takes one layout per round.
+function fitNames(node) {
+  const rows = [...node.querySelectorAll('.look-cut')].map(one => ({ one, room: one.clientWidth }))
+    .filter(({ one, room }) => room && one.dataset.fit !== String(room));
+  for (const { one, room } of rows) {
+    one.dataset.fit = String(room);
+    if (one.textContent !== one.dataset.name) one.textContent = one.dataset.name;
+  }
+  let pending = rows.filter(({ one, room }) => one.scrollWidth > room).map(({ one, room }) => {
+    const chars = [...one.dataset.name];
+    return { one, room, chars, low: 0, high: chars.length - 1, best: '…' };
+  });
+  while (pending.length) {
+    for (const row of pending) {
+      const keep = row.keep = Math.ceil((row.low + row.high) / 2);
+      const tail = Math.min(12, row.chars.length >> 1, Math.max(1, keep - 1));
+      row.one.textContent = row.chars.slice(0, keep - tail).join('').trimEnd() + '…' + row.chars.slice(row.chars.length - tail).join('');
+    }
+    for (const row of pending) {
+      if (row.one.scrollWidth > row.room) row.high = row.keep - 1;
+      else { row.low = row.keep; row.best = row.one.textContent; }
+    }
+    for (const row of pending) if (row.low >= row.high) row.one.textContent = row.best;
+    pending = pending.filter(row => row.low < row.high);
+  }
+}
 
 // To whom an answer goes, and whether it arrived. js/interaction-prompts.js (the window of the page of today) sends through here, too.
 export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
@@ -136,7 +163,7 @@ export function createAskCard(own) {
     }
   }
 
-  // A form of a connected service, or a question with a control: the fields are those of the page of today, one button sends all of it. It is drawn once, for its fields hold what was filled in.
+  // A form keeps its fields between ticks. A language change restores the draft and any pending confirmation.
   function form(item, at, node) {
     const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
     if (from) body.append(askIntro(from, own.engine()));
@@ -148,24 +175,39 @@ export function createAskCard(own) {
     const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
     const saved = own.drafts.get(item.id);
     for (const state of states) { if (saved?.[state.questionId]) state.restore(saved[state.questionId]); state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); }); }
+    const values = () => states.map(state => state.answer());
+    if (m.sending) one.begin();
+    function showWarning() {
+      if (!m.warning) return;
+      const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
+      if (!same()) { m.warning = null; return; }
+      if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
+      press.changed();
+      guard(body.querySelector('.ask-direct-protected button'), 'confirm');
+      body.addEventListener('input', () => { m.warning = null; }, { once: true });
+    }
     async function send(more = {}) {
-      const answers = more.declined ? [] : states.map(state => state.answer());   // what was filled in halfway does not leave with a no
+      const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
       if (m.sending || !one.begin()) return;
-      m.sending = true;
+      m.sending = true; m.warning = null;
+      body.querySelector('.ask-direct-protected')?.remove();
       try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
       catch (error) {
+        const { code } = apiErrorInfo(error);
+        if (memory.get(item.id) !== m) {
+          if (code === 'question.not_pending') toast(t('error.api.questionNotPending'), 'err');
+          return;
+        }
         m.sending = false;
-        const confirm = () => { if (JSON.stringify(states.map(state => state.answer())) === JSON.stringify(answers)) void send({ confirmed: true }); };
-        if (protectedNotice(body, error, confirm)) {
-          press.changed();
-          guard(body.querySelector('.ask-direct-protected button'), 'confirm');
-        } else toast(failed(item, error), 'err');
-        one.failed(); sync();
+        if (code === 'question.value_protected') m.warning = { error, answers };
+        else toast(failed(item, error), 'err');
+        if (body.isConnected) { one.failed(); sync(); showWarning(); }
+        else { m.retry = (m.retry || 0) + 1; own.changed(); }
       }
     }
     press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
     foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
-    node.append(body, foot); sync();
+    node.append(body, foot); sync(); showWarning();
   }
 
   /* ───── a request for permission ───── */
@@ -192,10 +234,21 @@ export function createAskCard(own) {
     const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = m.raw ?? w.bare; head(node, w.title, '');
     if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
     if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
-    if (w.names.length > 1) {
-      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); for (const one of m.all ? w.names : w.names.slice(0, most)) { const name = el('span', 'look-cut', one.name); name.dataset.name = one.name; name.dataset.title = one.title; name.title = one.title; box.append(name); }
-      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', say('allNames')); }
+    if (w.names.length > 1 || w.showChecked) {
+      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); box.id = 'lookNames-' + at;
+      box.setAttribute('role', 'list'); box.setAttribute('aria-label', say(w.partial || !m.all && w.names.length > most ? 'checkedNames' : 'allNames'));
+      for (const one of m.all ? w.names : w.names.slice(0, most)) {
+        const name = el('span', 'look-cut', one.name);
+        name.dataset.name = one.name; name.dataset.title = name.title = one.title;
+        name.setAttribute('role', 'listitem'); name.setAttribute('aria-label', one.title); box.append(name);
+      }
+      if (m.all) {
+        box.tabIndex = 0; box.dataset.focus = 'names';
+        box.onscroll = () => { if (box.isConnected) m.listTop = box.scrollTop; };
+      } else m.listTop = 0;
       node.append(box);
+      // A change from two columns to one can give a long name more space even in a narrower window.
+      if (globalThis.ResizeObserver) new ResizeObserver(([entry]) => cut(entry.target)).observe(box);
     }
     const block = (text, cls = '') => { const pre = el('pre', `look-pre ${cls}`.trim(), text); pre.tabIndex = 0; pre.dataset.focus = 'pre' + cls; return pre; };
     if (w.command) node.append(block(w.command)); if (w.sent) node.append(block(w.sent, 'is-sent'));
@@ -206,8 +259,15 @@ export function createAskCard(own) {
       event.preventDefault(); hold.dataset.left = ''; hold.setAttribute('role', 'alert'); hold.textContent = say('notEnter');
     };
     const links = el('div', 'look-asked-links');
-    if (w.names.length > most) links.append(button('look-word', m.all ? say('fewer') : say('all', { n: w.names.length }), 'all', () => { m.all = !m.all; own.changed({ opened: item }); }));
-    links.append(button('look-word', say(raw ? 'rawShut' : 'raw'), 'raw', () => { m.raw = !raw; own.changed({ opened: item }); }));
+    const toggle = (key, label, expanded) => {
+      const link = button('look-word', label, key, () => { m[key] = !expanded; m.lastToggle = key; own.changed({ opened: item }); });
+      link.setAttribute('aria-expanded', String(expanded));
+      if (key === 'all') link.setAttribute('aria-controls', 'lookNames-' + at);
+      links.append(link);
+    };
+    if (w.names.length > most) toggle('all', m.all ? say('fewer') : say(w.partial ? 'checked' : 'all', { n: w.names.length }), m.all);
+    toggle('raw', say(raw ? 'rawShut' : 'raw'), raw);
+    node.dataset.lastToggle = m.lastToggle || '';
     if (peers.length > 1 && !m.thread) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; all.onkeydown = notByEnter; links.append(all); }
     node.append(links);
     if (raw) {
@@ -223,11 +283,22 @@ export function createAskCard(own) {
     pair.lastChild.onkeydown = notByEnter;
     does.append(pair, hold); node.append(does);
     if (consentLasts(item.payload)) {
-      const lasting = el('div', 'look-asked-lasting'), tick = (key, words) => {
+      const lasting = el('details', 'look-asked-lasting'), tool = own.toolName(item.payload.toolName);
+      const summary = el('summary', '', say(m.always ? 'lastingAll' : m.thread ? 'lastingHere' : 'lasting', { tool }));
+      summary.dataset.focus = 'lasting';
+      lasting.append(summary);
+      lasting.open = Boolean(m.expanded);
+      lasting.ontoggle = () => {
+        if (!lasting.isConnected || lasting.open === m.expanded) return;
+        m.expanded = lasting.open;
+        press.changed();
+        if (lasting.open && at === 'talk') own.changed({ opened: item });
+      };
+      const tick = (key, words) => {
         const line = el('label', 'look-tick-line'), box = document.createElement('input');
         box.type = 'checkbox'; box.checked = m[key]; box.disabled = m.sending; box.dataset.focus = key;
         press.watch(line, item.id + key);
-        line.onclick = event => { if (!press.accepts(item.id + key, event)) event.preventDefault(); };
+        line.onclick = event => { if (!press.accepts(item.id + key, event) && !m[key]) event.preventDefault(); };
         box.onchange = () => {
           m[key] = box.checked;
           if (key === 'always' && box.checked) m.thread = true;
@@ -236,7 +307,6 @@ export function createAskCard(own) {
         };
         line.append(box, el('span', '', words)); return line;
       };
-      const tool = own.toolName(item.payload.toolName);
       lasting.append(tick('thread', say('thread', { tool }))); if (own.canAlways(item)) lasting.append(tick('always', say('always', { tool })));
       if (item.payload.job) lasting.append(el('span', 'look-asked-hint', t('permission.motion.lasting')));
       node.append(lasting);
@@ -250,7 +320,7 @@ export function createAskCard(own) {
   }
   const factsOf = (item, at) => {
     const m = mind(item), of = [getLocale(), item.id, m.sending, m.taken];
-    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id];
+    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id, m.retry];
     return [...of, m.all, m.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
   };
   // node: what this function gave last time, or null. It is touched only when something in it has changed; the keyboard stays where it was.
@@ -258,6 +328,9 @@ export function createAskCard(own) {
     const facts = JSON.stringify(factsOf(item, at));
     if (node && drawn.get(node) === facts) { tick(node, item); return node; }
     const fresh = node || el('section', 'look-asked'), active = document.activeElement, focus = fresh.contains(active) ? active.dataset.focus || '' : '', spot = focus === 'own' ? [active.selectionStart, active.selectionEnd] : null, scrolled = fresh.querySelector('.look-names')?.scrollTop || 0;
+    // The browser updates open before it dispatches toggle.
+    const lasting = fresh.querySelector('.look-asked-lasting');
+    if (lasting) mind(item).expanded = lasting.open;
     drawn.set(fresh, facts); Object.assign(fresh.dataset, { at, id: item.id, kind: item.type }); fresh.setAttribute('role', 'group'); fresh.tabIndex = -1; fresh.replaceChildren(); fresh.classList.toggle('is-permit', item.type !== 'question');
     if (item.type !== 'question') request(item, at, mind(item), fresh); else if (isPlain(questionsOf(item.payload))) question(item, at, mind(item), fresh); else form(item, at, fresh);
     if (scrolled && fresh.querySelector('.look-names')) fresh.querySelector('.look-names').scrollTop = scrolled;
@@ -277,14 +350,11 @@ export function createAskCard(own) {
     const all = [...(list || pair).querySelectorAll('button:not(:disabled)')]; if (!all.length) return;
     const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
   }
-  // A name that is too long loses its middle, never its end: the end says which of three alike it is.
   function cut(node) {
-    for (const one of node.querySelectorAll('.look-cut')) {
-      const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
-      const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
-      while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
-      one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
-    }
+    const top = memory.get(node.dataset.id)?.listTop;
+    const list = top && node.isConnected && node.querySelector('.look-names.is-all');
+    if (list) list.scrollTop = top;
+    fitNames(node);
   }
 
   // Send to the displayed question by id, including any checked options.
