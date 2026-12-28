@@ -21,6 +21,33 @@ const TAKEN_MS = 180;                                  // so long one sees which
 const NAMES = Object.freeze({ talk: 6, card: 6, side: 4 });   // so many names are in sight before one asks for all
 const calm = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
+// A long name gives up letters in its middle. The whole list is measured in rounds, so a long batch takes one layout per round.
+function fitNames(node) {
+  const rows = [...node.querySelectorAll('.look-cut')].map(one => ({ one, room: one.clientWidth }))
+    .filter(({ one, room }) => room && one.dataset.fit !== String(room));
+  for (const { one, room } of rows) {
+    one.dataset.fit = String(room);
+    if (one.textContent !== one.dataset.name) one.textContent = one.dataset.name;
+  }
+  let pending = rows.filter(({ one, room }) => one.scrollWidth > room).map(({ one, room }) => {
+    const chars = [...one.dataset.name];
+    return { one, room, chars, low: 0, high: chars.length - 1, best: '…' };
+  });
+  while (pending.length) {
+    for (const row of pending) {
+      const keep = row.keep = Math.ceil((row.low + row.high) / 2);
+      const tail = Math.min(12, row.chars.length >> 1, Math.max(1, keep - 1));
+      row.one.textContent = row.chars.slice(0, keep - tail).join('').trimEnd() + '…' + row.chars.slice(row.chars.length - tail).join('');
+    }
+    for (const row of pending) {
+      if (row.one.scrollWidth > row.room) row.high = row.keep - 1;
+      else { row.low = row.keep; row.best = row.one.textContent; }
+    }
+    for (const row of pending) if (row.low >= row.high) row.one.textContent = row.best;
+    pending = pending.filter(row => row.low < row.high);
+  }
+}
+
 // To whom an answer goes, and whether it arrived. js/interaction-prompts.js (the window of the page of today) sends through here, too.
 export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
   const content = answers.map(one => `${one.question}: ${one.answer.join(', ')}`).join('\n');
@@ -323,34 +350,11 @@ export function createAskCard(own) {
     const all = [...(list || pair).querySelectorAll('button:not(:disabled)')]; if (!all.length) return;
     const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
   }
-  // Measure the whole list in rounds so a long batch takes one layout per round.
   function cut(node) {
     const top = memory.get(node.dataset.id)?.listTop;
     const list = top && node.isConnected && node.querySelector('.look-names.is-all');
     if (list) list.scrollTop = top;
-    const rows = [...node.querySelectorAll('.look-cut')].map(one => ({ one, room: one.clientWidth }))
-      .filter(({ one, room }) => room && one.dataset.fit !== String(room));
-    for (const { one, room } of rows) {
-      one.dataset.fit = String(room);
-      if (one.textContent !== one.dataset.name) one.textContent = one.dataset.name;
-    }
-    let pending = rows.filter(({ one, room }) => one.scrollWidth > room).map(({ one, room }) => {
-      const chars = [...one.dataset.name];
-      return { one, room, chars, low: 0, high: chars.length - 1, best: '…' };
-    });
-    while (pending.length) {
-      for (const row of pending) {
-        const keep = row.keep = Math.ceil((row.low + row.high) / 2);
-        const tail = Math.min(12, row.chars.length >> 1, Math.max(1, keep - 1));
-        row.one.textContent = row.chars.slice(0, keep - tail).join('').trimEnd() + '…' + row.chars.slice(row.chars.length - tail).join('');
-      }
-      for (const row of pending) {
-        if (row.one.scrollWidth > row.room) row.high = row.keep - 1;
-        else { row.low = row.keep; row.best = row.one.textContent; }
-      }
-      for (const row of pending) if (row.low >= row.high) row.one.textContent = row.best;
-      pending = pending.filter(row => row.low < row.high);
-    }
+    fitNames(node);
   }
 
   // Send to the displayed question by id, including any checked options.
