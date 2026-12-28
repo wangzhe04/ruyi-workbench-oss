@@ -351,6 +351,31 @@ test('an undeliverable visit row directs back to the thread and leaves the waiti
   assert.equal(opened, item.sessionId);
 });
 
+test('model choices and pool and replan proposals stay in the report without a live handler', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js'), { createPromptQueue } = await page.load('prompt-queue.js');
+  const { row, doc } = stewardPage(context);
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const decisions = [{ type: 'question', choose: 'model' }, { type: 'pool' }, { type: 'replan' }]
+    .map(iv => ({ ...iv, id: iv.choose || iv.type, sessionId: iv.type, deliverable: false }));
+  const seats = createAskSeats({ state: {}, drafts: new Map(), column: () => '', queue: () => queue });
+  const queue = createPromptQueue({ seats, doc: () => doc, api: async () => ({ pending: decisions }) });
+  const opened = [];
+  report.presentReturn(row, { pending: decisions.map(pending) }, id => opened.push(id), true);
+  await queue.reconcile();
+  assert.deepEqual(seats.reported(), ['model', 'pool', 'replan']);
+  assert.equal(queue.size(), 0);
+  decisions[1].deliverable = true;
+  await queue.reconcile();
+  for (const button of row.querySelectorAll('.look-return-wait .look-word')) button.click();
+  assert.deepEqual(opened, ['question', 'pool', 'replan']);
+  assert.equal(row.querySelectorAll('.past').length, 0);
+  queue.settle('model');
+  decisions.splice(0, 2);
+  await queue.reconcile();
+  assert.deepEqual(seats.reported(), ['replan']);
+  assert.equal(row.querySelectorAll('.look-return-wait.past').length, 2);
+});
+
 test('a long report suppresses duplicate notifications without marking offscreen requests as viewed', async context => {
   const { createAskSeats } = await page.load('ask-seats.js');
   const { doc, rect, feed, above, row } = stewardPage(context, 375);

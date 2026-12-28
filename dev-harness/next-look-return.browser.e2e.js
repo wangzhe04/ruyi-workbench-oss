@@ -130,8 +130,41 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     await fx.request('POST', '/api/permission/decision', { requestId, behavior: 'deny' });
     ok(await until(`document.querySelector('${line(SCAN)}.past .look-return-line')?.textContent === ${JSON.stringify(en['promptQueue.row.settled'])}`)
       && !(await w.pending()).length, 'A decision from elsewhere closes the request without claiming a local reply');
+
+    // The same absence, first as a preview and then confirmed after a scheduled task was missed.
+    await fx.setLens('classic');
+    await piece(`const real = window.fetch, sessions = ${JSON.stringify([ids[HOME], ids[DUTY], ids[SCAN], ids['产品页翻译']])};
+      const pending = ['model', 'pool', 'replan', 'closed'].map((id, i) => ({ id, sessionId: sessions[i], deliverable: false,
+        type: ['question', 'pool', 'replan', 'permission'][i], ...(i === 0 ? { choose: 'model' } : {}) }));
+      document.hasFocus = () => false;
+      window.fetch = async (url, options) => {
+        if (String(url).includes('/api/interventions?limit=100')) return Response.json({ ok: true, pending });
+        if (!String(url).includes('/api/steward/visit')) return real(url, options);
+        const seen = JSON.parse(options.body).seen, to = seen ? '2026-12-26T06:02:00Z' : '2026-12-26T06:00:00Z';
+        return Response.json({ ok: true, newVisit: true, visit: { startedAt: to }, archive: { archived: seen ? 1 : 0 },
+          pending: pending.map(iv => ({ ...iv, interventionId: iv.id })), threads: [],
+          away: { from: '2026-12-25T18:00:00Z', to, unread: [], threads: [], did: [], still: [], upcoming: seen ? 0 : 1,
+            tasks: seen ? [{ title: 'Inventory', counts: { missed: 1 } }] : [] } });
+      };
+      window.restoreVisit = () => { window.fetch = real; delete document.hasFocus; delete window.restoreVisit; }; return true`);
+    await fx.setLens('steward');
+    ok(await until(`${ready} && document.querySelector('.look-return-links')?.textContent.includes('Scheduled tasks')`), 'The preview links to the upcoming task');
+    await piece(`document.dispatchEvent(new Event('visibilitychange')); return true`);
+    ok(await until(`document.querySelector('.look-return-wait.past[data-id="closed"]') &&
+      document.querySelectorAll('.look-return-wait:not(.past)').length === 3`), 'Only the unavailable permission closes on reconciliation');
+    await piece(`const details = document.querySelector('.look-return-more'), now = Date.now;
+      document.hasFocus = () => true;
+      details.open = true; details.querySelector('summary').focus();
+      Date.now = () => now() + 120000;
+      try { document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })); } finally { Date.now = now; }
+      return true`);
+    ok(await until(`document.activeElement.matches('.look-return-more[open] > summary') &&
+      document.querySelector('.steward-away').textContent.includes('Inventory: missed: 1') &&
+      !document.querySelector('.look-return-links').textContent.includes('Scheduled tasks')`), 'Archival keeps focus in the open report and replaces the upcoming task with its missed run');
+    await piece(`window.restoreVisit(); return true`);
     await fx.evaluate(`import('/js/look.js').then(m => m.applyLook(false))`);
     ok(await until(`!document.querySelector('.look-return, .look-steward-name') && $('stewardHeader').contains($('stewardNewConversation')) && !!$('stewardFeed').querySelector('.steward-msg > .steward-away')`), 'Original controls and report return with the switch off');
+    ok(await piece(`return $('stewardFeed').querySelector('.steward-away').textContent.includes('Inventory: missed: 1')`), 'The confirmed task survives a change of appearance');
     ok(!fx.exceptions.length, 'No page error ' + JSON.stringify(fx.exceptions));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }

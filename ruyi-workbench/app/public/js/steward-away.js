@@ -58,17 +58,28 @@ function stillWhy(row, t) {
 const NOT_RUN = ['missed', 'held', 'full', 'cost', 'busy', 'stewardOff', 'noModel', 'noAnswer', 'failed', 'unknown', 'needsYou'];
 
 // The report as one block, to stand under the greeting. open(sessionId) shows a thread.
-export function awayReport(visit, { t, open }) {
+export function awayReport(visit, { t, open, previous }) {
   const away = visit.away, block = el('section', 'steward-away'), nameOf = row => threadShownTitle(row, t('session.untitled')), sep = t('common.listSeparator');
+  const expanded = new Set(Array.from(previous?.querySelectorAll('[data-away-expanded]') || [], node => node.dataset.awayExpanded));
   const line = (...words) => { const node = el('li', 'steward-digest-item'); node.append(...words); return node; };
-  const link = row => { const name = nameOf(row), node = button('steward-away-thread', stewardShortTitle(name), () => open(row.sessionId, name)); node.title = name; return node; };
+  const link = row => {
+    const name = nameOf(row), node = button('steward-away-thread', stewardShortTitle(name), () => open(row.sessionId, name));
+    node.title = name;
+    node.dataset.returnTarget = row.interventionId ? 'request:' + row.interventionId : 'thread:' + row.sessionId;
+    return node;
+  };
   function part(title, rows, note = '') {
     if (!rows.length) return;
-    const list = el('ul', 'steward-digest'), box = el('div', 'steward-away-part');
-    list.append(...rows.slice(0, SHOWN));
+    const list = el('ul', 'steward-digest'), box = el('div', 'steward-away-part'), all = expanded.has(title);
+    if (all) box.dataset.awayExpanded = title;
+    list.append(...(all ? rows : rows.slice(0, SHOWN)));
     box.append(el('p', 'steward-away-title', title), list);
-    if (rows.length > SHOWN) {
-      const more = button('steward-act', t('stewardShell.away.more', { count: rows.length - SHOWN }), () => { list.append(...rows.slice(SHOWN)); more.remove(); rows[SHOWN].querySelector('button')?.focus(); });
+    if (rows.length > SHOWN && !all) {
+      const more = button('steward-act', t('stewardShell.away.more', { count: rows.length - SHOWN }), () => {
+        box.dataset.awayExpanded = title;
+        list.append(...rows.slice(SHOWN)); more.remove(); rows[SHOWN].querySelector('button')?.focus();
+      });
+      more.dataset.returnTarget = 'more:' + title;
       box.append(more);
     }
     if (note) box.append(el('p', 'muted', note));

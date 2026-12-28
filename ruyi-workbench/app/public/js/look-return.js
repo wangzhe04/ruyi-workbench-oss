@@ -95,8 +95,35 @@ export function rowChoice(item, cards) {
 
 const returnSeat = {};
 export function returnInUse(row) {
-  return row.contains(document.activeElement) || row.querySelector('.look-return-more')?.open ||
-    !!row.querySelector('.look-return-wait.expanded, .look-return-wait.past');
+  const details = row.querySelector('.look-return-more');
+  return !!details && (row.contains(document.activeElement) || details.open ||
+    !!row.querySelector('.look-return-wait.expanded, .look-return-wait.past'));
+}
+
+function renderLinks(links, away) {
+  links.replaceChildren();
+  const link = (name, words) => {
+    const target = document.querySelector(`[data-pocket="${name}"]`);
+    if (!target) return;
+    const entry = button('look-word', words, () => target.click());
+    entry.dataset.returnTarget = name;
+    links.append(entry);
+  };
+  if (away?.unread?.includes('threads')) links.append(el('span', 'look-return-note', t('stewardShell.away.unread')));
+  if (away?.nods > 0) link('decisions', say(away.nods === 1 ? 'nod' : 'nods', { n: away.nods }));
+  if (away?.upcoming) link('schedule', t('stewardShell.away.upcoming', { count: away.upcoming }));
+}
+
+export function refreshReturn(row, visit, report) {
+  const links = row.querySelector('.look-return-links'), old = row.querySelector('.steward-away');
+  const active = document.activeElement, restore = links.contains(active) || old.contains(active);
+  old.replaceChildren(...report.children);
+  renderLinks(links, visit.away);
+  returnSeat.confirm(visit);
+  if (restore) {
+    const target = [...row.querySelectorAll('[data-return-target]')].find(node => node.dataset.returnTarget === active.dataset.returnTarget);
+    (target || row.querySelector('.look-return-more summary')).focus({ preventScroll: true });
+  }
 }
 
 export function presentReturn(row, visit, open, on) {
@@ -112,14 +139,7 @@ export function presentReturn(row, visit, open, on) {
   const box = el('section', 'look-return'), title = el('div', 'look-return-title');
   const report = row.querySelector('.steward-away'), details = el('details', 'look-return-more');
   const links = el('div', 'look-return-links');
-  const away = visit.away;
-  const link = (name, words) => {
-    const target = document.querySelector(`[data-pocket="${name}"]`);
-    if (target) links.append(button('look-word', words, () => target.click()));
-  };
-  if (away?.unread?.includes('threads')) links.append(el('span', 'look-return-note', t('stewardShell.away.unread')));
-  if (away?.nods > 0) link('decisions', say(away.nods === 1 ? 'nod' : 'nods', { n: away.nods }));
-  if (away?.upcoming) link('schedule', t('stewardShell.away.upcoming', { count: away.upcoming }));
+  renderLinks(links, visit.away);
   details.append(el('summary', '', say('details')), report, ...row.querySelectorAll(':scope > .steward-act-group'));
   details.onkeydown = event => {
     if (event.key !== 'Escape' || !details.open || event.defaultPrevented || event.isComposing) return;
@@ -319,6 +339,12 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
     return deadlines;
   }
   returnSeat.show = next => { page = next; slots = []; outcomes = []; mounted = false; lastRows = null; if (next) redraw(); };
+  returnSeat.confirm = visit => {
+    // A confirmed visit shares the preview's row order, folds and receipts, including after a redraw.
+    if (mounted) visits.set(visit, snapshot);
+    page.visit = visit;
+    redraw();
+  };
   return {
     paint,
     answered(item, receipt) {

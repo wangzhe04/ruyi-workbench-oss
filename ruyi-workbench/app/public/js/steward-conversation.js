@@ -19,7 +19,7 @@ import { popover, closePopover, popoverAnchor } from './popover.js';
 import { icon } from './icons.js';
 import { answeredBefore, awayReport, offerEarlierTalk, rowsOfPage, visitRows, watchStewardHere } from './steward-away.js';   // 170-7 / 170-9：你不在的时候、看更早的、你在不在、你回来以后在这一页做过的
 import { isNextLook, LOOK_EVENT } from './look.js';
-import { presentReturn, returnInUse } from './look-return.js';
+import { presentReturn, refreshReturn, returnInUse } from './look-return.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
@@ -2649,9 +2649,7 @@ export function createStewardConversation({
   // 那一件；unit 真值表 ＋ focus-rail B1 两道锁）。服务端 13q 修前自己也挑一条回在 `visit.focus` 里，
   // 且第三档与这边不一样（它的行序把 dispatching 顶在「其余」之前），现在它只投影 `visit.threads`。
   // 本文件恰有【一处】调用它：下面 renderDigest 与 enterVisit 的「什么都没有」判据都读这个出口。
-  function visitFocusOf(visit) {
-    return focusThreadFor(visit && Array.isArray(visit.threads) ? visit.threads : []);
-  }
+  const visitFocusOf = visit => focusThreadFor(visit?.threads);
 
   // 问候 ＋「你不在的时候」（170-9；事实由服务端从记录里拼，不调模型）＋ 一行按钮。等你回答的几件也在里面，不另外各画一行。
   function renderDigest(visit) {
@@ -2993,6 +2991,7 @@ export function createStewardConversation({
     if (generation !== conversationGeneration || (isNextLook() && revision !== visitRevision) || resetBusy || !visit?.visit || visit.visit.startedAt === visitStartedAt) return;
     // Confirming the same absence must leave the interactive report mounted, even during archival.
     const feed = feedEl(), place = feed.scrollTop, same = digestRow?.isConnected && String(digestVisit?.away?.from || '') === visit.away?.from, keepReport = same && isNextLook() && returnInUse(digestRow);
+    if (keepReport) { refreshReturn(digestRow, visit, awayReport(visit, { t, open: openThread, previous: digestRow })); digestVisit = visit; }
     if (visit.archive?.archived > 0) { layVisit(visit, [], row => sinceReturn(row, visit), keepReport); if (same) feed.scrollTop = place; return; }
     visitStartedAt = String(visit.visit.startedAt || ''); pickerThreads = visit.threads || [];
     if (!visit.away || keepReport) return;

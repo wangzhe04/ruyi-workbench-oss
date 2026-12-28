@@ -408,7 +408,8 @@ export function createPromptQueue({
       const all = seats?.on(), reported = new Set(all ? seats.reported?.() : []), { pending, complete } = await readPending(api, all);
       for (const iv of pending) {
         const id = String(iv?.id || ''), listed = reported.delete(id), current = items.get(id);
-        if (all && iv?.deliverable === false) {
+        // Model choices and saved proposals can still be decided without a live handler.
+        if (all && iv?.deliverable === false && iv.choose !== 'model' && ['question', 'permission', 'plan'].includes(iv.type)) {
           if (complete && !settled.has(id) && (current ? missing.has(id) : listed)) settle(id, true);
           continue;
         }
