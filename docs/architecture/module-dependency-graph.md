@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 202 | 6219 | 6383 | 1439 | 66 | 0 | 1 |
+| 202 | 6221 | 6387 | 1439 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -65,7 +65,7 @@
 | 47 | `04h-provider-http.js` | foundation | 31 | 3 | 3 |
 | 48 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 49 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
-| 50 | `04i-provider-wire.js` | foundation | 94 | 31 | 3 |
+| 50 | `04i-provider-wire.js` | foundation | 95 | 31 | 3 |
 | 51 | `04ib-model-sight.js` | unclassified | 2 | 6 | 4 |
 | 52 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 53 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
@@ -127,8 +127,8 @@
 | 109 | `06k-config-patch.js` | engine | 4 | 35 | 9 |
 | 110 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
-| 112 | `06z-turn-notes.js` | engine | 21 | 0 | 0 |
-| 113 | `07-autonomy.js` | orchestration | 194 | 184 | 31 |
+| 112 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
+| 113 | `07-autonomy.js` | orchestration | 194 | 185 | 31 |
 | 114 | `08-agent-runs.js` | orchestration | 176 | 203 | 33 |
 | 115 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 116 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -148,7 +148,7 @@
 | 130 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
 | 131 | `12-tool-dispatch.js` | tools | 214 | 316 | 35 |
 | 132 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 133 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
+| 133 | `12c-turn-prompt.js` | tools | 3 | 65 | 21 |
 | 134 | `12d-turn-send.js` | tools | 8 | 34 | 13 |
 | 135 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
 | 136 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
@@ -614,7 +614,7 @@
 | `07-autonomy.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
 | `07-autonomy.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCleanFailure`, `providerConnectionReset`, `providerFetch`, `providerModelPostOnce`, `providerRetryAfterMs`, `providerScrubSecrets`, `providerThrownErrorText`, `withTransientRetry` |
 | `07-autonomy.js` | `04ha-provider-history-fit.js` | backward | `conversationKeys`, `retryVagueRefusal`, `retryWithFittedHistory` |
-| `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions` |
+| `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions`, `toolChoiceDisabled` |
 | `07-autonomy.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
 | `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `secondNotesFor`, `toolRequirementsMet` |
@@ -861,7 +861,7 @@
 | `12c-turn-prompt.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
 | `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
 | `12c-turn-prompt.js` | `06i-steward-core.js` | backward | `StewardHooks` |
-| `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject` |
+| `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOf`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject`, `workspaceNewsBySession`, `workspaceNewsKey` |
 | `12c-turn-prompt.js` | `07-autonomy.js` | backward | `getAgentRoleLibrary`, `projectActionModelView` |
 | `12c-turn-prompt.js` | `08-agent-runs.js` | backward | `buildOrchestrateHint`, `getAgentWorkflows` |
 | `12c-turn-prompt.js` | `09-workflow.js` | backward | `TurnParts` |

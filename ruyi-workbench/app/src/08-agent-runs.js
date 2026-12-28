@@ -1050,7 +1050,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     if (closing) messages.push(closing); else offered = tools;
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
-      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
+      cacheUserPrefix: sentHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp, { url: chatUrl });   // 推理模型拒收采样参数按「端点 + 模型」记住(04i)
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
@@ -1196,19 +1196,18 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     };
     try {
       if (await receiveWorkspaceChanges()) await preparedToolMedia.clear();
-      const call = await callModel();
-      if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError && call.text && String(call.text).trim()) {
-        addSpoken(call.text);
-        subErr = '';
-        subOk = true;
+      let call = await callModel();
+      if (call.retryWithoutTools && !preparedToolMedia.recordings?.endpoint() && !ctrl?.signal.aborted) {
+        useTools = false;
+        call = await callModel();
+      }
+      if (!call.httpError && !call.transportError && call.text && String(call.text).trim()) {
+        addSpoken(call.text); subErr = ''; subOk = true;
         return true;
       }
       subErr = call.httpError || call.transportError || subErr;
       return false;
-    } finally {
-      await preparedToolMedia.clear();
-    }
+    } finally { await preparedToolMedia.clear(); }
   };
   const drainInbox = () => {
     let count = 0;

@@ -1182,8 +1182,9 @@ function rememberProviderRejections(url, model, dropped) {
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
+const toolChoiceDisabled = choice => (choice?.type || choice) === 'none';
 function dropRejectedChoice(plain, choice) {
-  if ((choice?.type || choice) !== 'none') return;
+  if (!toolChoiceDisabled(choice)) return;
   delete plain.tools;
   // Messages requires tool definitions for tool_use / tool_result blocks.
   if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;

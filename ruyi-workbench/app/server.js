@@ -25845,6 +25845,20 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
     const activeWriters = new Set([...new Set(recent.map(row => row.writer))].filter(current));
     const rows = recent.filter(row => activeWriters.has(row.writer));
     if (!rows.length) return null;
+    // Replay consecutive changes under independent grants, in event order.
+    if (fresh && activeWriters.size > 1) {
+      const batches = [];
+      for (const row of rows) {
+        if (batches.at(-1)?.[0].writer !== row.writer) batches.push([]);
+        batches.at(-1).push(row);
+      }
+      const parts = await Promise.all(batches.map(batch => grant(member, batch)));
+      return { rows: parts.flatMap(part => part.rows), assert: () => parts.forEach(part => part.assert()), done: parts.at(-1).done,
+        notices: parts.map(part => ({ text: notice(part), assert: part.assert })) };
+    }
+    return grant(member, rows);
+  }
+  async function grant(member, rows) {
     const sources = [...new Set(rows.map(row => row.writer))];
     const values = rows.map(row => ({ by: row.writer.alias, op: row.op, path: row.path }));
     const binding = { recipient: member.id, purpose: 'thread-workspace-change',
@@ -35861,8 +35875,9 @@ function rememberProviderRejections(url, model, dropped) {
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
+const toolChoiceDisabled = choice => (choice?.type || choice) === 'none';
 function dropRejectedChoice(plain, choice) {
-  if ((choice?.type || choice) !== 'none') return;
+  if (!toolChoiceDisabled(choice)) return;
   delete plain.tools;
   // Messages requires tool definitions for tool_use / tool_result blocks.
   if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;
@@ -68051,8 +68066,9 @@ function keepFolderNews(history, text, row = history.at(-1)) {
 const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews : [];
 // Group grants live only in this process. Save an id with the row, never a path that could be replayed without its grant.
 const workspaceNewsBySession = new Map();
+const workspaceNewsKey = session => session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
 function workspaceNewsFor(session) {
-  const key = session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
+  const key = workspaceNewsKey(session);
   const kept = workspaceNewsBySession.get(key) || new Map(), pending = new Map();
   if (key) {
     workspaceNewsBySession.delete(key); workspaceNewsBySession.set(key, kept);
@@ -68060,8 +68076,11 @@ function workspaceNewsFor(session) {
   }
   return {
     keep: (update, text) => {
-      const id = require('node:crypto').randomUUID();
-      kept.set(id, { text, assert: update.assert }); pending.set(id, session.providerHistory.at(-1)?.tool_call_id); update.done?.();
+      for (const news of update.notices || [{ text, assert: update.assert }]) {
+        const id = require('node:crypto').randomUUID();
+        kept.set(id, news); pending.set(id, session.providerHistory.at(-1)?.tool_call_id);
+      }
+      update.done?.();
     },
     send: async (mediaGuard, send) => {
       if (!kept.size) return send(undefined, mediaGuard);
@@ -70663,18 +70682,21 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // 重打至多 8 次:每次都少带一样,一发里先后拒几样的网关才不会让回合失败。保留媒体的禁止重放开关、同一出站断言、取消及用量回调。
   const dropped = [];
   let builtInOnly = false;
+  // A compatibility retry may already have removed the closing tool list.
+  const overflowFailure = () => allowCompatibilityRetry && !nativeMedia && body.tools?.length && toolChoiceDisabled(body.tool_choice)
+    ? { contextOverflow: true, retryWithoutTools: true } : { contextOverflow: true };
   for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
     const failed = extra => withPictures({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
-    if (definiteOverflow) return failed({ contextOverflow: true });
+    if (definiteOverflow) return failed(overflowFailure());
     if (ModelSight.refuses(t) && ModelSight.pictures(body).length) return failed({ picturesRefused: true });   // 13cc sends it again without them
     const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
     let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
     if (!retryBody) {
       const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;
       if (requestHasTools && providerToolsUnsupported(t, body)) return failed({ toolsRejected: true });
-      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed({ contextOverflow: true });
+      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed(overflowFailure());
       retryBody = left > 0 ? wire.retryOn400(body, t, ctx) || retryVagueRefusal(body, t, ctx) : null;
       // 办法用完、说的还是工具:先只带内置工具再试一次;连这也不行就让调用方不带工具把话答完(toolsUnclear:不当成「这家不支持工具」记住)。
       if (!retryBody && allowCompatibilityRetry && requestHasTools && !builtInOnly) { builtInOnly = true; retryBody = retryWithBuiltInTools(body, t, dropped, talkKeys.turn); }
@@ -70698,7 +70720,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsRejectedStatus = !overflow && Boolean(res && [400, 404, 422].includes(res.status));   // 404:OpenRouter 的「No endpoints found that support tool use」
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
+    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? overflowFailure() : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
   }
   rememberProviderRejections(chatUrl, body.model, dropped);
   const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」
@@ -72706,7 +72728,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     if (closing) messages.push(closing); else offered = tools;
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
-      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
+      cacheUserPrefix: sentHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp, { url: chatUrl });   // 推理模型拒收采样参数按「端点 + 模型」记住(04i)
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
@@ -72852,19 +72874,18 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     };
     try {
       if (await receiveWorkspaceChanges()) await preparedToolMedia.clear();
-      const call = await callModel();
-      if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError && call.text && String(call.text).trim()) {
-        addSpoken(call.text);
-        subErr = '';
-        subOk = true;
+      let call = await callModel();
+      if (call.retryWithoutTools && !preparedToolMedia.recordings?.endpoint() && !ctrl?.signal.aborted) {
+        useTools = false;
+        call = await callModel();
+      }
+      if (!call.httpError && !call.transportError && call.text && String(call.text).trim()) {
+        addSpoken(call.text); subErr = ''; subOk = true;
         return true;
       }
       subErr = call.httpError || call.transportError || subErr;
       return false;
-    } finally {
-      await preparedToolMedia.clear();
-    }
+    } finally { await preparedToolMedia.clear(); }
   };
   const drainInbox = () => {
     let count = 0;
@@ -102343,10 +102364,18 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     return sealed;
   };
   // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
-    const cached = converted.get(row);
-    return cached && cached.sourceContent === row.content ? cached.row : row;
-  }) : rows;
+  const budgetRows = (rows = session.providerHistory) => {
+    if (!converted.size && !rows.some(row => row?.meta?.folderNews?.length)) return rows;
+    const kept = workspaceNewsBySession.get(workspaceNewsKey(session));
+    return rows.map(row => {
+      const cached = converted.get(row);
+      const view = cached && cached.sourceContent === row.content ? cached.row : row;
+      const news = folderNewsOf(view);
+      if (!news.length) return view;
+      const folderNews = news.filter(n => typeof n === 'string' || kept?.has(n?.workspace));
+      return folderNews.length === news.length ? view : { ...view, meta: { ...view.meta, folderNews } };
+    });
+  };
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 202,
-    "providedSymbols": 6219,
-    "requiredSymbols": 6383,
+    "providedSymbols": 6221,
+    "requiredSymbols": 6387,
     "edges": 1439,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -5690,6 +5690,7 @@
         "systemAsText",
         "toResponsesContent",
         "toResponsesTools",
+        "toolChoiceDisabled",
         "toolsKnownUnsupported",
         "toolsUnsupportedUntil",
         "wireToolName",
@@ -12541,7 +12542,8 @@
         "turnNoteSubject",
         "turnNoteTexts",
         "workspaceNewsBySession",
-        "workspaceNewsFor"
+        "workspaceNewsFor",
+        "workspaceNewsKey"
       ],
       "requires": []
     },
@@ -13735,6 +13737,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "retryWithToolDefinitions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "toolChoiceDisabled",
           "kinds": [
             "call"
           ]
@@ -24653,6 +24662,13 @@
         },
         {
           "provider": "06z-turn-notes.js",
+          "symbol": "folderNewsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
           "symbol": "keptTurnNotesText",
           "kinds": [
             "call"
@@ -24703,6 +24719,20 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "turnNoteSubject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsBySession",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsKey",
           "kinds": [
             "call"
           ]
@@ -57023,7 +57053,8 @@
         "retryWithBuiltInTools",
         "retryWithFewerTools",
         "retryWithSystemText",
-        "retryWithToolDefinitions"
+        "retryWithToolDefinitions",
+        "toolChoiceDisabled"
       ],
       "direction": "backward"
     },
@@ -60092,13 +60123,16 @@
       "symbols": [
         "TURN_NOTE_KEEP_CHARS",
         "dropStaleTurnNotes",
+        "folderNewsOf",
         "keptTurnNotesText",
         "placeTurnNotes",
         "restoreTurnNotes",
         "saveTurnNotes",
         "showFolderNews",
         "turnNote",
-        "turnNoteSubject"
+        "turnNoteSubject",
+        "workspaceNewsBySession",
+        "workspaceNewsKey"
       ],
       "direction": "backward"
     },

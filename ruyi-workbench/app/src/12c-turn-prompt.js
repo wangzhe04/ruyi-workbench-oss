@@ -267,10 +267,18 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     return sealed;
   };
   // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
-    const cached = converted.get(row);
-    return cached && cached.sourceContent === row.content ? cached.row : row;
-  }) : rows;
+  const budgetRows = (rows = session.providerHistory) => {
+    if (!converted.size && !rows.some(row => row?.meta?.folderNews?.length)) return rows;
+    const kept = workspaceNewsBySession.get(workspaceNewsKey(session));
+    return rows.map(row => {
+      const cached = converted.get(row);
+      const view = cached && cached.sourceContent === row.content ? cached.row : row;
+      const news = folderNewsOf(view);
+      if (!news.length) return view;
+      const folderNews = news.filter(n => typeof n === 'string' || kept?.has(n?.workspace));
+      return folderNews.length === news.length ? view : { ...view, meta: { ...view.meta, folderNews } };
+    });
+  };
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;

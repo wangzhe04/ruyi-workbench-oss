@@ -25,6 +25,7 @@ async function helperScript(entry, name, job, count) {
   }
   if (job === 'reader' && count === 1) { pair.reading = true; await wait('written'); }
   if (job === 'reader' && count >= 3) return { text: 'done' };
+  if (job === 'early' && count >= 2) return { text: 'finished' };
   if (job === 'limit' && count >= 2) return { text: 'finished', calls: [write('forbidden-' + name + '.txt')] };
   return { think: 'reading ' + count, calls: [{ name: 'file_read', args: { path: path.join(work, FILES[count]) } }] };
 }
@@ -34,7 +35,7 @@ function script(body, entry) {
   const rows = body.input || body.messages, blocks = m => (Array.isArray(m.content) ? m.content : []);
   const isUser = m => (m.type === undefined || m.type === 'message') && m.role === 'user' && !(blocks(m).length && blocks(m).every(b => b.type === 'tool_result'));
   const isCall = m => m.type === 'function_call' || m.role === 'assistant' && (m.tool_calls?.length || blocks(m).some(b => b.type === 'tool_use'));
-  const helper = /CACHE-(chat|resp|claude)-(writer|reader|limit)/.exec(textOf(rows.find(isUser)?.content));
+  const helper = /CACHE-(chat|resp|claude)-(writer|reader|limit|early)/.exec(textOf(rows.find(isUser)?.content));
   if (helper && entry.stream) return helperScript(entry, helper[1], helper[2], rows.filter(isCall).length);
   const last = rows.findLastIndex(isUser), after = rows.slice(last + 1), said = textOf(rows[last]?.content), tag = /LINE-(\d+) TURN-(\d+)/.exec(said);
   const steps = body.input ? after.filter((m, i) => isCall(m) && !(after[i - 1] && isCall(after[i - 1]))).length : after.filter(isCall).length;
@@ -129,7 +130,7 @@ const call = (method, route, body) => new Promise(resolve => {
       const sessionId = JSON.parse(await call('POST', '/api/sessions', { title: 'prefix-' + name, cwd: work })).session.id;
       await call('PATCH', '/api/sessions/' + sessionId, { permissionMode: 'bypass', confirm: true });
       const node = (id, maxIters) => ({ id, task: 'CACHE-' + name + '-' + id, toolTier: 'edit', maxIters, isolation: 'none',
-        resources: ['file:' + ({ writer: 'news', reader: 'reader', limit: 'forbidden' })[id] + '-' + name + '.txt'] });
+        resources: ['file:' + ({ writer: 'news', reader: 'reader', limit: 'forbidden', early: 'early' })[id] + '-' + name + '.txt'] });
       const launch = nodes => call('POST', '/api/agent-workflow/launch', { sessionId, providerId: name, token, nodes });
       const requests = job => fake.seen.filter(e => e.route === name && e.helper === job);
       const intact = (job, length) => {
@@ -137,11 +138,15 @@ const call = (method, route, body) => new Promise(resolve => {
         ok(sent.length === length && sent.every(e => e.protocol === ({ chat: 'chat', resp: 'responses', claude: 'messages' })[name]) && !cuts.length,
           `${name} ${job} 每一发都接着上一发写（${sent.length} 发） ${cuts[0] || ''}`);
       };
-      const pair = await launch([node('writer', 5), node('reader', 5)]);
+      const pair = await launch([node('writer', 5), node('reader', 5), { ...node('early', 2), dependsOn: ['writer'] }]);
       intact('reader', 4);
       const news = requests('reader').map(e => bare(e.body).split('同组节点的文件变更').length - 1);
       ok(news.join() === '0,0,1,1' && bare(requests('reader')[2].body).includes('news-' + name + '.txt'),
         `${name} 中途收到一次通知，后面仍在原处 ${news} ${news.length ? '' : pair.slice(0, 240)}`);
+      intact('early', 3);
+      const early = requests('early').map(e => e.body);
+      ok(early.length === 3 && early.every(b => bare((b.input || b.messages).find(m => m.role === 'user')).includes('news-' + name + '.txt')) &&
+        bare(early.at(-1)).includes('不要再调用任何工具'), name + ' 首次请求已收到文件通知，达到预算上限收尾时仍在原处');
       const result = JSON.parse(await launch([node('limit', 2)]) || '{}').results?.[0];
       intact('limit', 3);
       const last = requests('limit').at(-1)?.body, choice = last?.tool_choice;

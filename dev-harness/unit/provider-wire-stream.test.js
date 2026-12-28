@@ -515,6 +515,9 @@ for (const name of ['chat', 'responses', 'anthropic']) test(name + ' keeps the c
   const make = final => protocol.applyTools(protocol.encodeMessages({ model, messages, hasTools: true, stream: true }), tools, { final });
   const answer = { chat: okChat, responses: okResp, anthropic: { json: { type: 'message', model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' } } }[name];
   const closing = make(true), regular = make(false);
+  const protectedCall = await runCase({ protocol, body: closing, allowCompatibilityRetry: false, steps: [{ status: 413, text: 'too large' }] });
+  assert.equal(protectedCall.result?.contextOverflow, true);
+  assert.ok(!protectedCall.result.retryWithoutTools && protectedCall.fetches.length === 1);
   const first = await runCase({ protocol, body: closing, steps: [{ status: 400, text: 'Unsupported parameter: tool_choice' }, answer] });
   assert.equal(first.result?.text, 'ok', JSON.stringify(first.thrown || first.result));
   const [sent, retry] = first.fetches.map(bodyOf);

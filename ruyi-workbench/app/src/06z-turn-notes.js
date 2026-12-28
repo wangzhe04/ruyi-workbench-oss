@@ -129,8 +129,9 @@ function keepFolderNews(history, text, row = history.at(-1)) {
 const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews : [];
 // Group grants live only in this process. Save an id with the row, never a path that could be replayed without its grant.
 const workspaceNewsBySession = new Map();
+const workspaceNewsKey = session => session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
 function workspaceNewsFor(session) {
-  const key = session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
+  const key = workspaceNewsKey(session);
   const kept = workspaceNewsBySession.get(key) || new Map(), pending = new Map();
   if (key) {
     workspaceNewsBySession.delete(key); workspaceNewsBySession.set(key, kept);
@@ -138,8 +139,11 @@ function workspaceNewsFor(session) {
   }
   return {
     keep: (update, text) => {
-      const id = require('node:crypto').randomUUID();
-      kept.set(id, { text, assert: update.assert }); pending.set(id, session.providerHistory.at(-1)?.tool_call_id); update.done?.();
+      for (const news of update.notices || [{ text, assert: update.assert }]) {
+        const id = require('node:crypto').randomUUID();
+        kept.set(id, news); pending.set(id, session.providerHistory.at(-1)?.tool_call_id);
+      }
+      update.done?.();
     },
     send: async (mediaGuard, send) => {
       if (!kept.size) return send(undefined, mediaGuard);

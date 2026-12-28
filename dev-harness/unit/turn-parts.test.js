@@ -7,18 +7,20 @@ const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
 
 const app = loadServerInternals(['createTurnSender', 'createToolGate', 'failoverStickyBase', 'ThreadWorkspace', 'showFolderNews', 'createAgentWorkspaceChanges',
-  'sessionPermissionModeOverrides', 'flushWorkbenchLogs'], { withEval: true });
+  'sessionPermissionModeOverrides', 'flushWorkbenchLogs', 'createTurnRequest', 'estimateHistoryTokens'], { withEval: true });
 const logged = [], played = { service: null };
+const group = { ...app.ThreadWorkspace };
 global.__turnParts = { ask: options => played.service(options), log: record => logged.push(record) };
 app.__eval('openAiStreamOnce = async options => __turnParts.ask(options); abortableDelay = async () => {}; logEvent = record => __turnParts.log(record);');
 after(async () => { await app.flushWorkbenchLogs(); delete global.__turnParts; });
 
 // The sender with two addresses. `service(options)` answers; `asked` is the row of the addresses that were asked.
-function sender(id, { recordings = null, changes = null, updates = null, body = () => ({}) } = {}) {
+function sender(id, { recordings = null, changes = null, updates = null, body = () => ({}), member } = {}) {
   const asked = [], events = [], bodies = [], session = { id: 'sess_' + id, providerHistory: [{ role: 'user', content: 'task' }] }, provider = { id: 'service-' + id };
   const said = { step: null, selfCheck: false, held: null }, route = {}, addresses = ['a', 'b'].map(name => ({ base: `http://${name}`, chatUrl: `http://${name}/chat`, provider: { ...provider, at: name } }));
   app.ThreadWorkspace.view = async () => changes && { ...changes, done() { changes = null; } }; app.ThreadWorkspace.notice = found => found ? 'others have changed one.txt' : '';
-  const { askModel } = app.createTurnSender({ session, provider, wire: {}, headers: {}, failoverCandidates: addresses, ctrl: new AbortController(), reg: { state: 'running', steerQueue: [] }, workspaceMember: {}, workspaceScope: 's', folderNews: { now: async () => null, sent: call => call },
+  if (member) Object.assign(app.ThreadWorkspace, group);
+  const { askModel } = app.createTurnSender({ session, provider, wire: {}, headers: {}, failoverCandidates: addresses, ctrl: new AbortController(), reg: { state: 'running', steerQueue: [] }, workspaceMember: member || {}, workspaceScope: 's', folderNews: { now: async () => null, sent: call => call },
     preparedToolMedia: { endpoint: () => recordings, recordings: { endpoint: () => recordings }, send: ask => ask(undefined), clear() {} }, prompt: { refreshMemory: async () => {} }, route, said, usage: { mark() {} }, statistics: { failover() {}, again() {} },
     files: () => ({ read: async () => { const out = updates; updates = null; return out; } }), onEvent: event => events.push(event), touch() {}, separateNextIterationText() {} });
   const go = (service, tooLong = () => '') => {
@@ -122,6 +124,50 @@ test('restoring a checkpoint keeps the update on the same result, even with a re
   }
   assert.deepEqual(later.bodies[0].messages, at.bodies.at(-1).messages);
   assert.deepEqual(other.bodies[0].messages, ['task', 'result', 'continue']);
+});
+
+test('leaving between collection and dispatch revokes only that writer’s changes', async () => {
+  const cwd = process.cwd(), heads = ['gone', 'kept', 'reader'].map(name => ({ id: 'sess_' + name, cwd, createdAt: 1 }));
+  try {
+    for (const head of heads) assert.ok(group.join(head, 'test'));
+    const [gone, kept, member] = heads.map(head => group.membership(head, cwd));
+    for (const writer of [gone, kept]) group.fileReceipts(writer).observe({ ok: true, op: 'create' }, [require('node:path').join(cwd, writer.id + '.txt')]);
+    const view = await group.view(member, true);
+    assert.match(group.notice(view), /gone\.txt.*kept\.txt/);
+    view.assert();
+    const at = sender('reader', { member });
+    await at.go(options => {
+      group.leave(gone.id);
+      options.assertRequest?.();
+      return { text: 'ok' };
+    });
+    assert.equal(at.bodies.length, 2);
+    assert.match(at.bodies[0].messages[0], /gone\.txt/);
+    assert.doesNotMatch(at.bodies[1].messages[0], /gone\.txt/);
+    assert.match(at.bodies[1].messages[0], /kept\.txt/);
+    assert.throws(view.assert, { code: 'workspace_group.membership_changed' });
+    assert.equal(await group.view(member, true), null);
+    await at.go(options => { options.assertRequest(); return { text: 'ok' }; });
+    assert.deepEqual(at.bodies[2].messages, at.bodies[1].messages);
+  } finally { for (const head of heads) group.leave(head.id); }
+});
+
+test('only available workspace notices count toward compaction, alongside ordinary folder news', async () => {
+  const at = sender('budget', { updates: { rows: [{ path: 'x'.repeat(2800) }] } });
+  const row = at.session.providerHistory[0];
+  row.meta = { folderNews: ['ordinary '.repeat(50)] };
+  const estimate = app.estimateHistoryTokens, ordinary = estimate([row]);
+  const request = app.createTurnRequest({ session: at.session, provider: {}, config: {}, wire: { preferVolatileTail: () => false } });
+  await at.go(() => ({ text: 'ok' }));
+  at.session.providerHistory = structuredClone(at.session.providerHistory);
+  assert.ok(estimate(request.budgetRows()) > ordinary + 1000);
+  for (let i = 0; i < 100; i++) sender('evict' + i);
+  assert.equal(estimate(request.budgetRows()), ordinary);
+  assert.equal(at.session.providerHistory[0].meta.folderNews.length, 2, 'budgeting leaves stored history alone');
+  const restored = sender('budget');
+  restored.session.providerHistory = at.session.providerHistory;
+  await restored.go(() => ({ text: 'ok' }));
+  assert.equal(restored.bodies[0].messages[0], 'task\n\n' + row.meta.folderNews[0]);
 });
 
 test('workspace receipts expire with either participant, and a returning parent hears only new changes', async () => {

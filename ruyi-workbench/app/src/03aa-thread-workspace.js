@@ -96,6 +96,20 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
     const activeWriters = new Set([...new Set(recent.map(row => row.writer))].filter(current));
     const rows = recent.filter(row => activeWriters.has(row.writer));
     if (!rows.length) return null;
+    // Replay consecutive changes under independent grants, in event order.
+    if (fresh && activeWriters.size > 1) {
+      const batches = [];
+      for (const row of rows) {
+        if (batches.at(-1)?.[0].writer !== row.writer) batches.push([]);
+        batches.at(-1).push(row);
+      }
+      const parts = await Promise.all(batches.map(batch => grant(member, batch)));
+      return { rows: parts.flatMap(part => part.rows), assert: () => parts.forEach(part => part.assert()), done: parts.at(-1).done,
+        notices: parts.map(part => ({ text: notice(part), assert: part.assert })) };
+    }
+    return grant(member, rows);
+  }
+  async function grant(member, rows) {
     const sources = [...new Set(rows.map(row => row.writer))];
     const values = rows.map(row => ({ by: row.writer.alias, op: row.op, path: row.path }));
     const binding = { recipient: member.id, purpose: 'thread-workspace-change',
