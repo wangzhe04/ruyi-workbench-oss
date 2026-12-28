@@ -69,7 +69,7 @@ for (const lang of ['zh-CN', 'en-US']) {
   test(lang + ' identifies the language preference used by automatic detection', async () => {
     await i18n.setLocale(lang);
     assert.equal(i18n.detectLocale(['fr', 'en-GB', 'zh-CN']), 'en-US');
-    for (const key of ['look.settings.systemLanguage', 'settings.language.auto']) assert.match(i18n.t(key), /browser|浏览器/i);
+    assert.match(i18n.t('settings.language.auto'), /browser|浏览器/i);
   });
   test(lang + ' update search results point to their own actions', async () => {
     await i18n.setLocale(lang);
@@ -125,7 +125,7 @@ test('a write during a pending read is followed once, and a retry keeps the sear
     page.fire(document, 'ruyi:config-changed', { detail: { source: 'status' } });
   });
   const search = node('lookSettingsSearch'), notice = modal.querySelector('.look-settings-notice');
-  page.type(search, i18n.t('look.settings.systemLanguage'));
+  page.type(search, i18n.t('look.settings.system'));
   assert.equal(modal.querySelector('.look-settings-results button').textContent, i18n.t('look.settings.appearance'));
   page.type(search, 'no-result-2727');
   assert.equal(modal.querySelector('.look-settings-count').textContent, i18n.t('look.settings.none'));
@@ -368,4 +368,259 @@ test('notification summaries follow permission, equal quiet times and clearing p
   localStorage.removeItem(key); page.fire(window, 'storage', { key: null });
   assert.equal(status.dataset.summary, i18n.t('notify.off'));
   assert.equal(node('cfgNotifyEnabled').checked, false);
+});
+
+test('Escape steps back the same from the body, the dialog itself or inside it, and yields to a dialog above', async () => {
+  const modal = node('settingsModal'), above = node('helpModal');
+  const confirm = node('cfgStewardPermissionConfirm'), cancel = node('cfgStewardPermissionCancel');
+  const prevCancel = cancel.onclick, reachedWindow = [];
+  const spy = event => { if (event.key === 'Escape') reachedWindow.push(event.defaultPrevented); };
+  const esc = target => {
+    const event = new page.Event('keydown', { key: 'Escape', bubbles: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+  modal.classList.remove('hidden'); above.classList.add('hidden');
+  window.addEventListener('keydown', spy);
+  openLookSettings(modal, { config: { ...config } }, () => {});
+  try {
+    const ask = modal.querySelector('[data-line="ask"]'), search = node('lookSettingsSearch');
+    ask.click();
+    document.activeElement = document.body;
+    assert.equal(esc(document.body).defaultPrevented, true);
+    assert.equal(ask.getAttribute('aria-expanded'), 'false');
+    assert.equal(document.activeElement, ask);
+
+    ask.click();
+    confirm.hidden = false; cancel.onclick = () => { confirm.hidden = true; };
+    document.activeElement = document.body;
+    assert.equal(esc(document.body).defaultPrevented, true);
+    assert.equal(confirm.hidden, true);
+    assert.equal(document.activeElement, node('cfgStewardDefaultPermission'));
+
+    page.type(search, i18n.t('look.settings.appearance'));
+    document.activeElement = modal;
+    assert.equal(esc(modal).defaultPrevented, true);
+    assert.equal(search.value, '');
+
+    page.type(search, i18n.t('look.settings.appearance'));
+    document.activeElement = document.body;
+    assert.equal(esc(document.body).defaultPrevented, true);
+    assert.equal(search.value, '');
+
+    page.fire(modal, 'settings:panels');
+    assert.equal(modal.classList.contains('look-overview'), false);
+    document.activeElement = document.body;
+    assert.equal(esc(document.body).defaultPrevented, true);
+    assert.equal(modal.classList.contains('look-overview'), true);
+    assert.deepEqual(reachedWindow, []);
+
+    assert.equal(esc(document.body).defaultPrevented, false);
+    assert.deepEqual(reachedWindow, [false]);
+
+    ask.click();
+    above.classList.remove('hidden');
+    document.activeElement = document.body;
+    assert.equal(esc(document.body).defaultPrevented, false);
+    assert.equal(ask.getAttribute('aria-expanded'), 'true');
+    assert.equal(esc(above).defaultPrevented, false);
+    assert.equal(ask.getAttribute('aria-expanded'), 'true');
+    above.classList.add('hidden');
+
+    const own = page.add('button', '', '', node('lookSettings-ask'));
+    own.addEventListener('keydown', event => { if (event.key === 'Escape') event.preventDefault(); });
+    own.focus();
+    assert.equal(esc(own).defaultPrevented, true);
+    assert.equal(ask.getAttribute('aria-expanded'), 'true');
+    own.remove();
+  } finally {
+    window.removeEventListener('keydown', spy);
+    above.classList.add('hidden');
+    confirm.hidden = true;
+    cancel.onclick = prevCancel;
+    page.fire(modal, 'ruyi:modalclosed');
+    modal.classList.add('hidden');
+    document.activeElement = document.body;
+  }
+});
+
+test('failing Save in the unsaved-changes prompt leaves the overview and shows the providers tab', async () => {
+  const { createSettingsUnsaved } = await page.load('settings-unsaved.js');
+  const modal = node('settingsModal'), list = node('providersList'), bar = node('providersSaveBar');
+  const saveBtn = node('saveConfigBtn'), status = node('settingsStatus');
+  const prevDirty = bar.dataset.dirty, prevSave = saveBtn.onclick, prevDisabled = saveBtn.disabled, prevStatus = status.textContent;
+  const switched = [], activeBefore = [...modal.querySelectorAll('.settings-tab.active')];
+  const holds = createSettingsUnsaved({ showTab: name => {
+    switched.push(name);
+    modal.classList.remove('look-overview');
+    for (const tab of modal.querySelectorAll('.settings-tab')) tab.classList.toggle('active', tab.id === 'stab-' + name);
+  } });
+  const first = page.add('input', '', '', list), second = page.add('input', '', '', list);
+  const saveFromPrompt = async () => {
+    let closed = false;
+    assert.equal(holds(() => { closed = true; }), true);
+    await page.wait(10);
+    page.button(i18n.t('settings.unsaved.save'), document.querySelectorAll('.modal-backdrop:not(.hidden)').at(-1)).click();
+    await page.wait(20);
+    return closed;
+  };
+  modal.classList.remove('hidden');
+  saveBtn.disabled = false;
+  try {
+    first.focus(); page.fire(first, 'focusin'); page.type(first, 'https://invalid.example');
+    bar.dataset.dirty = 'true';
+    modal.classList.add('look-overview');
+    for (const tab of modal.querySelectorAll('.settings-tab')) tab.classList.toggle('active', tab.id === 'stab-basic');
+    saveBtn.onclick = async () => { status.textContent = 're-enter key'; return false; };
+    assert.equal(await saveFromPrompt(), false);
+    assert.equal(modal.classList.contains('look-overview'), false);
+    assert.deepEqual(switched, ['providers']);
+    assert.equal(node('stab-providers').classList.contains('active'), true);
+    assert.equal(status.textContent, 're-enter key');
+    assert.equal(document.activeElement, first);
+
+    switched.length = 0;
+    saveBtn.onclick = async () => { second.focus(); return false; };
+    assert.equal(await saveFromPrompt(), false);
+    assert.deepEqual(switched, []);
+    assert.equal(document.activeElement, second);
+
+    first.remove(); second.remove();
+    modal.classList.add('look-overview');
+    for (const tab of modal.querySelectorAll('.settings-tab')) tab.classList.toggle('active', tab.id === 'stab-basic');
+    saveBtn.onclick = async () => { status.textContent = 're-enter key'; return false; };
+    assert.equal(await saveFromPrompt(), false);
+    assert.equal(modal.classList.contains('look-overview'), false);
+    assert.deepEqual(switched, ['providers']);
+    assert.equal(document.activeElement, list);
+  } finally {
+    first.remove(); second.remove();
+    for (const dynamic of document.querySelectorAll('.modal-backdrop.dynamic')) dynamic.remove();
+    if (prevDirty === undefined) delete bar.dataset.dirty; else bar.dataset.dirty = prevDirty;
+    saveBtn.onclick = prevSave; saveBtn.disabled = prevDisabled; status.textContent = prevStatus;
+    modal.classList.remove('look-overview'); modal.classList.add('hidden');
+    for (const tab of modal.querySelectorAll('.settings-tab')) tab.classList.toggle('active', activeBefore.includes(tab));
+    document.activeElement = document.body;
+  }
+});
+
+test('the new look offers only 简体中文 and English and shows the active language for auto', async () => {
+  const modal = node('settingsModal'), savedLocale = i18n.getLocale();
+  modal.classList.remove('hidden');
+  try {
+    for (const lang of ['zh-CN', 'en-US']) {
+      await i18n.setLocale(lang);
+      const line = settingsLines({ ...config, locale: 'auto' }, { version: '3.5.0' }, { ...i18n, notification: 'OFF', backup: 'OK' }).appearance;
+      assert.ok(line.includes(i18n.t(lang === 'zh-CN' ? 'settings.language.zhCN' : 'settings.language.enUS')));
+      assert.ok(!line.includes(i18n.t('settings.language.auto')));
+      openLookSettings(modal, { config: { ...config, locale: 'auto' } }, () => {});
+      modal.querySelector('[data-line="appearance"]').click();
+      const picks = [...modal.querySelectorAll('.look-settings-choice .look-seg')[1].children];
+      assert.deepEqual(picks.map(btn => btn.dataset.value), ['zh-CN', 'en-US']);
+      assert.equal(picks.find(btn => btn.dataset.value === lang).getAttribute('aria-pressed'), 'true');
+      assert.equal(picks.find(btn => btn.dataset.value !== lang).getAttribute('aria-pressed'), 'false');
+      assert.deepEqual([...node('cfgLocale').options].map(option => option.value), ['auto', 'zh-CN', 'en-US']);
+      page.fire(modal, 'ruyi:modalclosed');
+    }
+  } finally {
+    page.fire(modal, 'ruyi:modalclosed');
+    modal.classList.add('hidden');
+    await i18n.setLocale(savedLocale);
+  }
+});
+
+test('a failed outputStyle save restores #cfgOutputStyle so retrying works', async () => {
+  const { state } = await page.load('state.js');
+  const modal = node('settingsModal'), original = page.api;
+  state.config = { ...config, outputStyle: 'detailed', providers: [], workspaces: [] };
+  state.status = { config: state.config, health: [] };
+  (await providerSettings()).fillSettings();
+  modal.classList.remove('hidden');
+  openLookSettings(modal, state, () => {});
+  try {
+    page.api = url => {
+      if (url === '/api/config') throw new Error('unavailable');
+      return { ok: true };
+    };
+    modal.querySelector('[data-line="style"]').click();
+    const concise = modal.querySelector('.look-settings-choice [data-value="concise"]');
+    const detailed = modal.querySelector('.look-settings-choice [data-value="detailed"]');
+    concise.click(); await page.wait(20);
+    assert.equal(node('cfgOutputStyle').value, 'detailed');
+    assert.deepEqual([detailed.getAttribute('aria-pressed'), concise.getAttribute('aria-pressed')], ['true', 'false']);
+    page.api = (url, { body }) => (url === '/api/config' ? { ok: true, config: { ...state.config, ...body } } : { ok: true });
+    page.choose(node('cfgOutputStyle'), 'concise'); await page.wait(20);
+    assert.deepEqual([state.config.outputStyle, node('cfgOutputStyle').value], ['concise', 'concise']);
+  } finally {
+    page.api = original;
+    page.fire(modal, 'ruyi:modalclosed');
+    modal.classList.add('hidden');
+  }
+});
+
+test('a search typed before late-mounted backup fields unhide refreshes when loading finishes', () => {
+  const modal = node('settingsModal'), host = node('dataBackupSettings');
+  const confirm = node('cfgStewardPermissionConfirm'), cancel = node('cfgStewardPermissionCancel');
+  const createdRestore = !node('dataBackupRestore');
+  const restore = node('dataBackupRestore') || page.add('div', 'dataBackupRestore', '', host);
+  const createdHeading = !restore.querySelector('h5');
+  const heading = restore.querySelector('h5') || page.add('h5', '', '', restore);
+  const prevHidden = restore.hidden, prevText = heading.textContent, prevSummary = host.dataset.summary;
+  const prevCancel = cancel.onclick, OriginalObserver = globalThis.MutationObserver;
+  const observed = [], label = 'late-backup-field-9091';
+  globalThis.MutationObserver = class {
+    constructor(run) { this.run = run; }
+    observe(target) { observed.push({ target, run: this.run }); }
+    disconnect() {}
+  };
+  heading.textContent = label;
+  modal.classList.remove('hidden');
+  openLookSettings(modal, { config: { ...config } }, () => {});
+  globalThis.MutationObserver = OriginalObserver;
+  try {
+    const search = node('lookSettingsSearch'), count = modal.querySelector('.look-settings-count');
+    restore.hidden = true;
+    page.type(search, label);
+    assert.equal(count.textContent, i18n.t('look.settings.none'));
+
+    restore.hidden = false;
+    host.dataset.summary = 'look.settings.backup';
+    const watcher = observed.find(item => item.target === host);
+    assert.ok(watcher);
+    watcher.run([]);
+    assert.ok(modal.querySelector('.look-settings-results button')?.textContent.startsWith(label));
+    assert.notEqual(count.textContent, i18n.t('look.settings.none'));
+
+    page.type(search, i18n.t('look.settings.appearance'));
+    const first = modal.querySelector('.look-settings-results button');
+    first.focus();
+    watcher.run([]);
+    assert.equal(document.activeElement.textContent, first.textContent);
+    assert.ok(modal.querySelector('.look-settings-results').contains(document.activeElement));
+
+    restore.hidden = true;
+    page.type(search, label);
+    assert.equal(count.textContent, i18n.t('look.settings.none'));
+    restore.hidden = false;
+    page.fire(document, 'ruyi:config-changed', { detail: { source: 'status' } });
+    assert.ok(modal.querySelector('.look-settings-results button')?.textContent.startsWith(label));
+
+    page.fire(modal, 'settings:panels');
+    confirm.hidden = false; cancel.onclick = () => { confirm.hidden = true; };
+    watcher.run([]);
+    page.fire(document, 'ruyi:config-changed', { detail: { source: 'status' } });
+    assert.equal(confirm.hidden, false);
+  } finally {
+    globalThis.MutationObserver = OriginalObserver;
+    if (createdRestore) restore.remove();
+    else {
+      restore.hidden = prevHidden;
+      if (createdHeading) heading.remove(); else heading.textContent = prevText;
+    }
+    if (prevSummary === undefined) delete host.dataset.summary; else host.dataset.summary = prevSummary;
+    confirm.hidden = true; cancel.onclick = prevCancel;
+    page.fire(modal, 'ruyi:modalclosed');
+    modal.classList.add('hidden');
+    document.activeElement = document.body;
+  }
 });

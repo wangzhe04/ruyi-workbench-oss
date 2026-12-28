@@ -23,7 +23,7 @@ function servicesLine(c, route, t) {
     fast && fast !== main && t('look.settings.fast', { model: fast })]);
 }
 
-export function settingsLines(config, status, { t, tCount, notification, backup, stopped }) {
+export function settingsLines(config, status, { t, tCount, getLocale, notification, backup, stopped }) {
   const c = config || {}, route = resolveEngineRoute(null, c);
   const permission = permissionLabelKey(c.permissionMode, route);
   const forwardingOff = activeCliRoute(route) && c.permissionBridge === false && ['default', 'acceptEdits', 'plan'].includes(c.permissionMode);
@@ -31,7 +31,8 @@ export function settingsLines(config, status, { t, tCount, notification, backup,
     ? tCount('settings.security.wait.seconds', Math.round(ms / 1000)) : tCount('settings.security.wait.minutes', ms / 60000);
   const root = c.defaultWorkspace || c.workspaces?.[0]?.path;
   const folder = fileBasename(root);
-  const locale = { 'zh-CN': 'settings.language.zhCN', 'en-US': 'settings.language.enUS', auto: 'settings.language.auto' }[c.locale];
+  const language = c.locale === 'auto' ? getLocale?.() : c.locale;
+  const locale = { 'zh-CN': 'settings.language.zhCN', 'en-US': 'settings.language.enUS' }[language];
   const loading = t('common.loading');
   const checks = status?.health;
   const health = healthSummaryText(checks, t)?.text || (Array.isArray(checks) && checks.length && checks.every(item => item?.ok === true) && t('look.settings.healthy'));
