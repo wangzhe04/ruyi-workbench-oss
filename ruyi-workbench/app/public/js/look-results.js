@@ -1,7 +1,7 @@
 'use strict';
 
 import { t } from './i18n.js';
-import { absolute, summaryPathKey, summarySources } from './artifact-changes.js';
+import { absolute, summaryChanges, summaryPathKey, summarySources } from './artifact-changes.js';
 import { fileBasename, toast } from './util.js';
 import { confirmDanger } from './confirm-panel.js';
 import { cut } from './look-moves.js';
@@ -10,18 +10,19 @@ import { popover, popoverAnchor, closePopover } from './popover.js';
 
 // A file mentioned in a reply supplies a name. Only a matching checkpoint can supply an undo.
 export function sideFiles(session, groups, journal = []) {
-  const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Set(), summarized = new Set();
+  const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Map(), summarized = new Set();
   const changes = [];
   function put(file, turn, source) {
     if (typeof file?.path !== 'string' || !file.path) return;
     const path = sources.get(turn)?.(file.path) || file.path;
-    const key = summaryPathKey(path), prior = rows.get(key);
+    const key = summaryPathKey(path), prior = rows.get(key), change = turn + ':' + key;
     if (file.reverted) {
-      undone.add(turn + ':' + key);
-      if (file.op === 'create' || source === 'artifact') removed.set(key, Math.max(removed.get(key) ?? -1, turn));
+      if (file.op === 'create' || source === 'artifact' && !['modify', 'delete'].includes(undone.get(change)))
+        removed.set(key, Math.max(removed.get(key) ?? -1, turn));
+      if (source === 'summary') undone.set(change, file.op);
       return;
     }
-    if (undone.has(turn + ':' + key) || removed.get(key) >= turn) return;
+    if (undone.has(change) || removed.get(key) >= turn) return;
     if ((source === 'artifact' && prior) || prior?.turn > turn) return;
     const same = prior?.turn === turn;
     const summary = source === 'summary' ? file : same ? prior.summary : null;
@@ -39,8 +40,9 @@ export function sideFiles(session, groups, journal = []) {
       (!linked || matches) &&
       !summary?.unclear && !summary?.unsure && !summary?.partlyReverted && summary?.revertible !== false &&
       ['create', 'modify', 'delete'].includes(file.op);
-    // A single-entry restore advances the summary's pointer but leaves the original deletion label.
-    const restored = matches && summary.op === 'delete' && file.op === 'modify' && file.currentBytes != null;
+    // A stored summary can point to the remaining entry but still describe the operation just undone.
+    const restored = matches && (summary.op === 'delete' && file.op === 'modify' && file.currentBytes != null ||
+      summary.op === 'modify' && file.op === 'delete' && file.currentBytes === null);
     const op = restored ? file.op : summary?.op || file.op;
     rows.set(key, { key, path, turn, index: file.entrySeq, summary, entry: saved ? file : null, op, unlocated,
       missing: op === 'delete' || file.currentBytes === null });
@@ -52,7 +54,7 @@ export function sideFiles(session, groups, journal = []) {
     sources.set(turn, summarySources(info, msg.toolCalls).sourcePath);
     if (Array.isArray(info.filesChanged)) {
       summarized.add(turn);
-      for (const file of info.filesChanged) {
+      for (const file of summaryChanges(info.filesChanged, sources.get(turn)).values()) {
         if (file?.reverted) put(file, turn, 'summary');
         else changes.push([file, turn]);
       }
@@ -75,6 +77,14 @@ export function sideFiles(session, groups, journal = []) {
 }
 
 const changed = row => row.op && row.op !== 'create';
+
+function sameComparison(row, fresh) {
+  const a = row.entry, b = fresh?.entry;
+  return b && fresh.op === row.op && fresh.first === b &&
+    a.path === b.path && a.turnSeq === b.turnSeq && a.entrySeq === b.entrySeq &&
+    a.kept === b.kept && a.undoPending === b.undoPending &&
+    a.ts === b.ts && a.op === b.op && a.currentBytes === b.currentBytes;
+}
 
 // A plain text page break is explicit. Leave structured pages and tables to the file preview renderer.
 export function pageText(host, make) {
@@ -135,6 +145,11 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     if (currentUndo) currentUndo.hidden = busy;
     currentPreview.classList.toggle('is-running', busy);
   }
+  function retireReview() {
+    currentUndo?.remove();
+    currentPreview.querySelector('[data-checkpoint-restore]')?.replaceWith(
+      make('p', 'muted', { role: 'status' }, t('changes.reviewRestore.reload')));
+  }
   const resize = globalThis.ResizeObserver ? new ResizeObserver(() => cut(list)) : null;
   resize?.observe(list);
   function clear() {
@@ -162,7 +177,6 @@ export function resultBook({ make, button, acts, session, detail, count }) {
   async function load(again = false, quiet = false) {
     checking = true;
     updateRestore();
-    if (enlarged) { deferred = true; return; }
     const mine = ++seq, id = session()?.id, own = acts();
     more.textContent = t('common.more');
     if (!id || owner !== id) {
@@ -176,23 +190,35 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     const source = session();
     const cached = renewed.get(source), last = source?.messages?.at(-1);
     let talk = cached && cached.last === last && cached.cwd === source.cwd ? cached.talk : source, failed = false;
-    if ((again || cached === null) && id) {
+    // Check for turns in other windows even while the enlarged comparison stays in place.
+    if ((again || enlarged || cached === null) && id) {
       try {
         const response = await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
         if (!still()) return;
-        remote = response.resumable?.live === true;
-        if (response.session?.id === id) talk = response.session;
+        if (response.session?.id === id) { talk = response.session; remote = response.resumable?.live === true; }
         else failed = true;
       } catch (error) { failed = true; if (still() && !quiet) own.sorry(error); }
       if (!still()) return;
       if (!failed) renewed.set(source, { last, cwd: source.cwd, talk, remote });
     } else remote = cached?.talk === talk && cached?.remote === true;
-    const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
-      own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null)]) : [[], null];
+    const needsJournal = !enlarged || files.some(row => row.key === selected && row.entry && changed(row));
+    const [groups, journal] = await Promise.all([
+      id && !enlarged ? own.artifactGroupsOf(talk).catch(() => own.results(talk)) : [],
+      id && needsJournal ? own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null) : null,
+    ]);
     if (!still()) return;
-    if (enlarged) { deferred = true; return; }
     checking = false;
     if (id && !Array.isArray(journal?.entries)) failed = true;
+    if (enlarged) {
+      deferred = true;
+      const row = files.find(file => file.key === selected);
+      if (row?.entry && changed(row) && row.first === row.entry) {
+        const fresh = !failed && sideFiles(talk, [], journal.entries).find(file => file.key === selected);
+        if (!sameComparison(row, fresh)) { row.retired = true; retireReview(); }
+      }
+      updateRestore();
+      return;
+    }
     const rows = sideFiles(talk, groups, failed ? [] : journal?.entries || []);
     fileCount = rows.length;
     filesReady = true;
@@ -274,7 +300,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       preview.setAttribute('aria-busy', 'false');
       return;
     }
-    const canRestore = () => still() && !locked();
+    const canRestore = () => still() && !row.retired && !locked();
     const compare = changed(row) && entry && own.isTextishPath(path);
     const undoable = row.first && !row.blocked && row.summary && ['create', 'modify', 'delete'].includes(row.op) &&
       (entry.currentBytes === undefined || (entry.currentBytes === null) === (row.op === 'delete')) &&
@@ -308,7 +334,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
         onCancel: () => {
           enlarged = null;
           if (still()) { desk.append(preview); desk.scrollTop = place; }
-          if (deferred) { deferred = false; load(true, true); }
+          if (deferred || checking) { deferred = false; load(true, true); }
         } });
     });
     if (retained) { void own.renewFilePreview(preview); return; }
@@ -317,6 +343,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
         // Reviewed restore consumes one checkpoint. A comparison spanning several must use the file action.
         const matched = await own.openChangeDiff(undoable ? row.first : entry, id, preview, canRestore, { review: row.first === entry });
         if (!still()) return;
+        if (row.retired) retireReview();
         if (currentUndo) currentUndo.disabled = !matched;
         if (preview.querySelector('.cdiff-line.add, .cdiff-line.del')) {
           foot.prepend(make('p', 'look-legend', {}, t('look.side.legend')));

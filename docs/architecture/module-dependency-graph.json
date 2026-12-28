@@ -5,7 +5,7 @@
   "summary": {
     "modules": 203,
     "providedSymbols": 6234,
-    "requiredSymbols": 6416,
+    "requiredSymbols": 6418,
     "edges": 1444,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -28849,6 +28849,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
           "kinds": [
             "read"
@@ -29018,6 +29025,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "workspaceBaselinePathKey",
           "kinds": [
             "call"
           ]
@@ -62898,6 +62912,7 @@
         "ActivityHooks",
         "CheckpointDiffReviews",
         "MigrationHooks",
+        "RUYI_EVENTS",
         "RuyiHyperLink",
         "URL",
         "apiFailure",
@@ -62955,7 +62970,8 @@
         "newSessionEngineRoute",
         "readSessionRouteHead",
         "rewindSession",
-        "saveSession"
+        "saveSession",
+        "workspaceBaselinePathKey"
       ],
       "direction": "backward"
     },

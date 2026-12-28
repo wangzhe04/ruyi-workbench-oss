@@ -15,7 +15,7 @@ function fixture(imageApi) {
   const images = imageBindings(state, imageApi);
   const c = vm.createContext({ state, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
     invalidateImageOperations: images.invalidateImageOperations,
-    sessionOpenPending: null, sessionOpenRefreshPending: false,
+    sessionOpenPending: null, sessionOpenRefreshPending: false, rollbackPendingId: '',
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
     rememberDisplayTitle: () => false, paintSessionTitle() {},
     threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} }, threadBeingCreated: () => null,
@@ -189,14 +189,17 @@ test('a turn that was cut off: its card stands until its answer is in the thread
     ['another turn came after it and went with the server', [over], [asked, answer, later], [1, false]],
   ]) {
     const { c, state } = fixture(); let now = null, drawn = 0; const shown = { id: 's', turnSeq: 1, messages: [] }; state.currentSession = shown;
+    const refreshed = [];
     Object.assign(c, { liveTurnCardEls: null, liveTurnSessionId: '', liveTurnTail: null, liveTurnNarrative: null, liveTurnLive: false, validExecutionSnapshot: value => value === null || Boolean(value?.driverRunId), wordsSeen() {}, rememberMessagesStamp() {}, updateSendBtn() {}, turnIsStored,
       follow: { looks: 0, look(id, live) { if (live) this.looks += 1; }, pending: () => false }, paintLiveTurnCard: () => { throw Error('no card of a running turn'); }, renderCurrentSession: () => { drawn += 1; }, renderResumeBanner() {}, pushLiveTurn() {},
+      refreshToolPane: quiet => refreshed.push([quiet, now, state.currentSession.messages]),
       api: async url => ({ ok: true, ...(url.endsWith('?view=live') ? { view: 'live', session: { id: 's' } } : { session: { id: 's', turnSeq: 2, messages } }), ...now }) });
     vm.runInContext(['createCutTurns', 'liveTurnVisible', 'liveTurnRuns', 'captureLiveTurn', 'refreshLiveTurn'].map(name => functionBlock(source, name).replace('export ', '')).join('\n') + '\n' + wiring, c);
     cuts(c).cut('s', turn); assert.equal(cuts(c).shell(shown), turn, name + ': the page does not have the sentence yet, the card stays');
     const known = state.sessionExecution; state.sessionExecution = undefined; assert.equal(cuts(c).shell(shown), turn, name + ': another server is there and was not asked yet'); state.sessionExecution = known;
     for (now of says) { await c.refreshLiveTurn(); if (now === ending) assert.deepEqual([drawn, cuts(c).shell(state.currentSession) === turn, state.sessionRelay], [0, true, null], name + ': nothing moves while it ends'); }
     assert.deepEqual([drawn, cuts(c).shell(state.currentSession) === turn], expected, name); assert.equal(c.follow.looks, 0, name + ': it is not shown word by word again');
+    assert.deepEqual(refreshed, [[true, says.at(-1), messages]], name + ' refreshes the side once with the finished thread');
   }
   // The next turn of this page: it did not get into the thread, then the one before is asked for again; or it has ended well before
   // anybody asked, then the thread is new and both are drawn from it.

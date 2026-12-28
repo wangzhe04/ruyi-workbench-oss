@@ -31,9 +31,286 @@ async function showResults(talk, entries, overrides = {}) {
   document.body.append(book.host);
   await book.load();
   const find = selector => book.host.querySelector(selector);
-  return { find, action: key => find('[data-action="' + key + '"]'), refresh: () => book.load(false, true),
+  return { find, action: key => find('[data-action="' + key + '"]'), refresh: (again = false) => book.load(again, true),
     close() { book.destroy(); book.host.remove(); } };
 }
+
+test('A mention cannot turn a reverted edit of an existing file into a deliverable', async () => {
+  const { mentionedDeliverables, resolveArtifactGroups, pathKey } = await page.load('artifact-changes.js');
+  const cwd = 'C:/Reports', path = cwd + '/notes.md';
+  const talk = { cwd, messages: [{ role: 'assistant', content: 'Edited NOTES.md', turnSummary: {
+    turnSeq: 4, cwd, filesChanged: [{ path, op: 'modify', reverted: true }], artifacts: [{ path }],
+  } }] };
+  const listings = new Map([[pathKey(cwd), new Set([pathKey(path)])]]);
+  const groups = () => resolveArtifactGroups(collectSessionArtifacts(talk), mentionedDeliverables(talk), listings, cwd);
+  assert.deepEqual(groups(), []);
+  talk.messages.push({ role: 'assistant', turnSeq: 5, content: 'Saved notes.md' });
+  assert.deepEqual(groups().map(group => group.turnSeq), [5]);
+});
+
+test('Rollback applies only to the recorded turn, keeps partial edits and retires removed outputs', async () => {
+  const { sessionAfterRollback } = await page.load('artifact-changes.js');
+  const cwd = 'C:/Reports', change = { path: 'a.txt', op: 'create', entrySeq: 2 };
+  const summary = { turnSeq: 4, cwd, filesChanged: [change, { path: 'b.md', entrySeq: 4 },
+    { path: 'c.md', entrySeq: 5, editOnly: true }, { path: 'd.docx', entrySeq: 6 }],
+    artifacts: [{ path: 'A.txt' }, { path: 'b.md' }] };
+  const original = { messages: [{ turnSummary: { ...summary, turnSeq: 3 } }, { turnSummary: summary }] };
+  const next = sessionAfterRollback(original, 4, {
+    reverted: [{ path: entry.path, op: 'create' }, { path: cwd + '/b.md', partial: true, remainingEntrySeq: 0 }],
+    failed: [{ path: cwd + '/c.md', partial: true }, { path: cwd + '/d.docx' }],
+  });
+  const { filesChanged, artifacts } = next.messages[1].turnSummary;
+  assert.equal(next.messages[0], original.messages[0]);
+  assert.equal(change.reverted, undefined);
+  assert.equal(summary.filesChanged[1].entrySeq, 4);
+  assert.deepEqual(filesChanged, [{ ...change, reverted: true }, { path: 'b.md', entrySeq: 0 },
+    { path: 'c.md', editOnly: true, partlyReverted: true }, { path: 'd.docx', entrySeq: 6 }]);
+  assert.deepEqual(artifacts, [{ path: 'A.txt', reverted: true }, { path: 'b.md' }]);
+});
+
+test('An Artifacts read begun before Undo cannot put the older summary back', async context => {
+  const { state } = await page.load('state.js');
+  const { createArtifactChangesDomain, sessionAfterRollback } = await page.load('artifact-changes.js');
+  const saved = state.currentSession, api = page.api;
+  context.after(() => { state.currentSession = saved; page.api = api; });
+  const talk = state.currentSession = { id: 'gallery', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  let finish;
+  page.api = () => new Promise(resolve => { finish = resolve; });
+  const reading = createArtifactChangesDomain().renderArtifactsGallery();
+  const changed = state.currentSession = sessionAfterRollback(talk, 4, { reverted: [entry] });
+  finish({ ok: true, session: talk });
+  await reading;
+  assert.equal(state.currentSession, changed);
+});
+
+test('Two overlapping Artifacts reads keep the latest request even if the earlier one finishes first', async context => {
+  const { state } = await page.load('state.js');
+  const { createArtifactChangesDomain } = await page.load('artifact-changes.js');
+  const saved = state.currentSession, api = page.api, pending = [];
+  context.after(() => { state.currentSession = saved; page.api = api; });
+  state.currentSession = { id: 'gallery', messages: [] };
+  page.api = () => new Promise(resolve => pending.push(resolve));
+  const { renderArtifactsGallery } = createArtifactChangesDomain();
+  const first = renderArtifactsGallery(), second = renderArtifactsGallery();
+  pending[0]({ ok: true, session: { id: 'gallery', turnSeq: 1 } });
+  await first;
+  pending[1]({ ok: true, session: { id: 'gallery', turnSeq: 2 } });
+  await second;
+  assert.equal(state.currentSession.turnSeq, 2);
+});
+
+test('Reverting a deletion followed by a replacement brings back the earlier result', async () => {
+  const { sessionAfterRollback } = await page.load('artifact-changes.js');
+  const original = { messages: [1, 4].map(turnSeq => ({ role: 'assistant', turnSummary: {
+    turnSeq, filesChanged: [{ ...entry, turnSeq, op: turnSeq === 1 ? 'create' : 'modify' }], artifacts: [{ path: entry.path }],
+  } })) };
+  const session = sessionAfterRollback(original, 4, { reverted: [
+    { ...entry, op: 'create' }, { ...entry, entrySeq: 1, op: 'delete' },
+  ] });
+  const artifact = session.messages[1].turnSummary.artifacts[0];
+  assert.ok(!artifact.reverted);
+  for (const reverted of [false, true]) {
+    // A saved replacement can have the removed flag on its artifact even though the original was restored.
+    artifact.reverted = reverted;
+    const groups = collectSessionArtifacts(session);
+    assert.deepEqual(groups.map(group => group.turnSeq), [1]);
+    assert.deepEqual(sideFiles(session, groups).map(row => row.turn), [1]);
+  }
+});
+
+for (const input of ['absolute', 'relative', 'relative last']) test('Restoring a replacement keeps the earlier Undo with ' + input + ' input', async () => {
+  const { sessionAfterRollback } = await page.load('artifact-changes.js');
+  const first = { ...entry, turnSeq: 1, entrySeq: 0, op: 'create' };
+  const alias = { path: './A.txt', op: 'create', revertible: false };
+  const receipt = { ...entry, entrySeq: 1, lastOp: 'create', revertible: true };
+  const filesChanged = input === 'absolute' ? [receipt] : input === 'relative' ? [alias, receipt] : [receipt, alias];
+  const talk = { id: 'replacement', messages: [
+    { turnSummary: { turnSeq: 1, filesChanged: [first], artifacts: [{ path: first.path }] } },
+    { turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged, artifacts: [{ path: first.path }] } },
+  ] };
+  const removed = sessionAfterRollback(talk, 4, { reverted: [{ ...receipt, op: 'create', partial: true, remainingEntrySeq: 0 }] });
+  const restored = sessionAfterRollback(removed, 4, { reverted: [{ ...entry, op: 'delete', entrySeq: 0 }] });
+  for (const session of [restored, structuredClone(restored)]) {
+    if (session !== restored) session.messages[1].turnSummary.artifacts[0].reverted = true;
+    const book = await showResults(session, [first]);
+    try {
+      assert.equal(book.find('.look-file')?.title, first.path);
+      assert.ok(book.action('changes.revert'));
+      assert.deepEqual(collectSessionArtifacts(session).map(group => group.turnSeq), [1]);
+    } finally { book.close(); }
+  }
+});
+
+test('Restoring an earlier edit after removing a replacement brings back Open and the edited result', async context => {
+  const { state } = await page.load('state.js');
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  const saved = state.currentSession, box = page.add('div', 'messages');
+  context.after(() => { state.currentSession = saved; box.remove(); });
+  const summary = { turnSeq: 4, filesChanged: [{ ...entry, lastOp: 'create', revertible: true }] };
+  state.currentSession = { id: 'edits', messages: [{ turnSummary: summary }] };
+  const domain = createSessionExperienceDomain();
+  const card = domain.turnSummaryCard(summary, 'edits');
+  box.append(card);
+  const restore = (entrySeq, op) => domain.onRollback('edits', 4, { reverted: [
+    { ...entry, entrySeq, op, partial: true, remainingEntrySeq: 1 },
+  ] });
+  restore(2, 'create');
+  assert.equal(card.querySelector('.ts-file-action'), null);
+  restore(0, 'modify');
+  const remaining = { ...entry, entrySeq: 1, op: 'delete' };
+  const [row] = sideFiles(state.currentSession, [], [remaining]);
+  assert.deepEqual([row.op, row.missing], ['modify', false]);
+  assert.ok(card.querySelector('.ts-file-action'));
+  assert.ok(domain.turnSummaryCard(state.currentSession.messages[0].turnSummary, 'edits').querySelector('.ts-file-action'));
+});
+
+for (const source of ['Results', 'Compare after remount', 'Undo with Results closed']) {
+  test(source + ' updates the mounted turn and the count from the thread', async context => {
+    const { state } = await page.load('state.js');
+    const { createArtifactChangesDomain } = await page.load('artifact-changes.js');
+    const { createSessionExperienceDomain } = await page.load('session-experience.js');
+    const undo = source.startsWith('Undo'), file = { ...entry, op: undo ? 'create' : 'modify', revertible: true };
+    const summary = { turnSeq: 4, filesChanged: [file], artifacts: [{ path: file.path }] };
+    const talk = { id: 'review', messages: [{ role: 'assistant', turnSummary: summary }] };
+    const saved = state.currentSession, api = page.api, box = page.add('div', 'messages'), tray = page.add('div', 'toastTray');
+    context.after(() => { state.currentSession = saved; page.api = api; box.remove(); tray.remove(); });
+    state.currentSession = talk;
+    page.api = url => url.includes('/diff?')
+      ? { ok: true, path: file.path, reviewToken: 'fixture', isText: true, before: 'old', after: 'new' }
+      : { ok: true, reverted: [file] };
+    const { openChangeDiff } = createArtifactChangesDomain({ onRollback: (...args) => domain.onRollback(...args) });
+    let count = 1;
+    const tally = () => sideFiles(state.currentSession, collectSessionArtifacts(state.currentSession)).length;
+    const domain = createSessionExperienceDomain({ openChangeDiff, refreshToolPane: () => { count = tally(); } });
+    const mount = () => domain.turnSummaryCard(summary, talk.id);
+    let card = mount();
+    box.append(card);
+    if (undo) await domain.rollbackTurn(4, 2, card.querySelector('button.ts-undo'), file.path, talk.id);
+    else {
+      let host;
+      if (source === 'Results') {
+        const book = await showResults(talk, [file], { openChangeDiff });
+        context.after(book.close);
+        host = book.find('#lookPreview');
+      } else {
+        const popup = page.add('div'), original = window.open, location = window.location;
+        context.after(() => { window.open = original; window.location = location; popup.remove(); });
+        window.location = { href: 'http://localhost/' };
+        window.open = () => ({ document: { documentElement: popup, head: document.createElement('head'), body: popup,
+          createElement: tag => document.createElement(tag) }, focus() {} });
+        card.querySelector('.ts-diff').click();
+        await tick();
+        host = popup;
+        const previous = card;
+        card = mount();
+        previous.replaceWith(card);
+      }
+      await tick();
+      host.querySelector('[data-checkpoint-restore="review"]').click();
+      await host.querySelector('[data-checkpoint-restore="confirm"]').onclick();
+    }
+    assert.ok(card.querySelector('.turn-summary-file.reverted'), 'the visible file is marked');
+    assert.equal(card.querySelector('button.ts-undo, .ts-diff, button.ts-undo-all'), null);
+    assert.equal(count, 0, 'the count is correct at refresh');
+    assert.equal(tally(), 0, 'a redraw cannot bring the file back');
+  });
+}
+
+for (const inFlight of [false, true]) test('Enlarged comparison unlocks after a refresh ' + (inFlight ? 'already in flight' : 'on focus'), async () => {
+  const talk = { id: 'large', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  let valid, release, delay = false;
+  const book = await showResults(talk, [entry], {
+    api: async url => {
+      if (delay) await new Promise(resolve => { release = resolve; });
+      return url.startsWith('/api/sessions/') ? { session: talk } : { entries: [entry] };
+    },
+    async openChangeDiff(file, id, node, canRestore) { valid = canRestore; return true; },
+  });
+  try {
+    delay = inFlight;
+    const reading = inFlight && book.refresh();
+    book.action('look.side.large').click();
+    if (inFlight) { assert.equal(valid(), false); release(); await reading; }
+    else await book.refresh();
+    assert.equal(valid(), true);
+    assert.equal(document.querySelector('.look-enlarged #lookPreview').classList.contains('is-running'), false);
+  } finally { book.close(); }
+});
+
+for (const stale of ['summary', 'journal']) test('An enlarged review retires a checkpoint gone from the ' + stale, async context => {
+  const { createArtifactChangesDomain } = await page.load('artifact-changes.js');
+  const { t } = await page.load('i18n.js');
+  const talk = { id: 'review', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  const api = page.api;
+  context.after(() => { page.api = api; });
+  page.api = () => ({ ok: true, path: entry.path, reviewToken: 'fixture', isText: true, before: 'old', after: 'new' });
+  let entries = [entry];
+  const book = await showResults(talk, entries, {
+    api: async url => url.startsWith('/api/sessions/') ? { session: talk } : { entries },
+    openChangeDiff: createArtifactChangesDomain().openChangeDiff,
+  });
+  try {
+    await tick();
+    book.action('look.side.large').click();
+    const preview = document.querySelector('.look-enlarged #lookPreview');
+    preview.querySelector('[data-checkpoint-restore="review"]').click();
+    assert.ok(preview.querySelector('[data-checkpoint-restore="confirm"]'));
+    if (stale === 'summary') talk.messages[0].turnSummary.filesChanged = [{ ...entry, reverted: true }];
+    else entries = [];
+    await book.refresh(true);
+    assert.equal(document.querySelector('.look-enlarged #lookPreview'), preview);
+    assert.ok(preview.querySelector('.cdiff-review-text'));
+    assert.ok(!preview.querySelector('[data-checkpoint-restore]'));
+    assert.ok(preview.textContent.includes(t('changes.reviewRestore.reload')));
+  } finally { book.close(); }
+});
+
+test('Closing an enlarged comparison during a checkpoint read keeps the other results', async () => {
+  const talk = { id: 'closing', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  let hold = false, release;
+  const book = await showResults(talk, [entry], {
+    artifactGroupsOf: async () => [{ turnSeq: 4, items: [{ path: 'C:/Reports/other.txt' }] }],
+    async openChangeDiff(file, id, node) { page.add('div', '', 'cdiff-head', node); return true; },
+    api: async url => {
+      if (url.startsWith('/api/sessions/')) return { session: talk };
+      if (hold) await new Promise(resolve => { release = resolve; });
+      return { entries: [entry] };
+    },
+  });
+  try {
+    book.action('look.side.large').click();
+    hold = true;
+    const reading = book.refresh(true);
+    await tick();
+    hold = false;
+    document.querySelector('.look-enlarged').__cancel();
+    release();
+    await reading;
+    await tick();
+    assert.ok(book.find('.look-file[title$="other.txt"]'));
+  } finally { book.close(); }
+});
+
+test('An enlarged comparison follows a turn starting and ending in another window', async () => {
+  const talk = { id: 'other', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  let live = false, valid;
+  const book = await showResults(talk, [entry], {
+    api: async url => url.startsWith('/api/sessions/') ? { session: talk, resumable: { live } } : { entries: [entry] },
+    async openChangeDiff(file, id, node, canRestore) { valid = canRestore; page.add('div', '', 'cdiff-head', node); return true; },
+  });
+  try {
+    book.action('look.side.large').click();
+    const preview = document.querySelector('.look-enlarged #lookPreview');
+    assert.equal(valid(), true);
+    live = true;
+    await book.refresh(true);
+    assert.equal(valid(), false);
+    live = false;
+    await book.refresh(true);
+    assert.equal(valid(), true);
+    assert.equal(document.querySelector('.look-enlarged #lookPreview'), preview);
+  } finally { book.close(); }
+});
 
 test('Undo describes the start of the turn for edit then delete, and the previous contents for delete alone', async () => {
   const gone = { ...entry, op: 'delete', currentBytes: null };
@@ -106,6 +383,17 @@ test('Restoring only a deletion leaves the matching edit available to open, reve
     assert.doesNotMatch(book.find('.look-file').textContent, /Deleted/);
     assert.ok(book.action('file.open') && book.action('look.side.reveal'));
     assert.deepEqual(compared, [entry]);
+    assert.ok(book.action('changes.revert'));
+  } finally { book.close(); }
+});
+
+test('After undoing a replacement the matching deletion can still be restored', async () => {
+  const gone = { ...entry, op: 'delete', currentBytes: null };
+  const talk = { id: 'partial', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  const book = await showResults(talk, [gone]);
+  try {
+    assert.match(book.find('.look-file').textContent, /Deleted/);
+    assert.ok(!book.action('file.open') && !book.action('look.side.reveal'));
     assert.ok(book.action('changes.revert'));
   } finally { book.close(); }
 });
@@ -537,12 +825,23 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     assert.equal(pane.querySelector('.look-file[aria-current]').title, 'across-windows.txt');
     side.show('process');
     other.messages[0].turnSummary.filesChanged[0].reverted = true;
-    document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: 'new' }));
+    document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
     side.show('result'); await tick();
     assert.equal(pane.querySelector('.look-file'), null);
     talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 6, cwd: 'C:/Reports', filesChanged: [{ path: 'final.txt', op: 'create' }] } });
     paint(); await tick();
     assert.ok(pane.querySelector('.look-file[title="C:/Reports/final.txt"]'));
+    let reads = 0;
+    actions.api = async url => {
+      if (!url.startsWith('/api/sessions/')) return { entries: [] };
+      reads++;
+      return { session: talk };
+    };
+    const { sessionAfterRollback } = await page.load('artifact-changes.js');
+    talk = sessionAfterRollback(talk, 6, { reverted: [{ path: 'C:/Reports/final.txt', op: 'create' }] });
+    refresh(); await tick();
+    assert.equal(reads, 1, 'one refresh for a new copy of the thread');
+    assert.equal(pane.querySelector('.look-file[title="C:/Reports/final.txt"]'), null);
     pane.querySelector('[data-action="look.side.large"]').click();
     talk = { id: 'empty', messages: [] }; actions.api = async () => ({ entries: [] });
     paint(); await tick();
