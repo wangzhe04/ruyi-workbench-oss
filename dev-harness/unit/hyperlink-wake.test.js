@@ -187,6 +187,9 @@ test('nobody is told while a turn runs, after the thread is gone or when the com
 });
 
 test('a process that only serves the tools of a command-line engine wakes nobody', async () => {
+  // Such a process is one from its start. Here the look that an earlier test set the clock for must be over first.
+  for (const job of app.HyperLinkThreads.jobs()) app.HyperLinkThreads.settle(job.thread, job.module.id, job.id);
+  await sleep(300);
   app.RUNTIME.isMcpChild = true;
   try {
     const ctx = await thread(), id = jobOf('child');
