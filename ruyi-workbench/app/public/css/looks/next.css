@@ -873,6 +873,7 @@
 }
 @container frame (max-width: 760px) {
   :root[data-look="next"] .steward-stage { padding-right: 16px; }
+  :root[data-look="next"] .steward-stage > .look-above { min-height: 56px; } /* 44px for the notice and 12px above the composer */
   :root[data-look="next"] .steward-header { display: none; }
   :root[data-look="next"] .look-steward-name { margin-left: 8px; }
   :root[data-look="next"] .look-steward-name strong { position: relative; overflow: visible; }
