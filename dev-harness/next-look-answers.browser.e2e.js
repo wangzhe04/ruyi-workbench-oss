@@ -137,7 +137,7 @@ function measure() {
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-answers-', config: { newLook: true, permissionMode: 'bypass' }, prepare, provider });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-answers-', config: { newLook: true, uiMode: 'pro', permissionMode: 'bypass' }, prepare, provider });
     await fx.setLens('classic');
     const ev = code => fx.evaluate(code);
     const wait = async code => { if (!await fx.waitForEval(code, 250)) throw Error(code); };
