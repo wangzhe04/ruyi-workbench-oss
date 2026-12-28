@@ -78,6 +78,7 @@ const PAYLOAD_FILES = [
   'app/public/js/ask-card.js',
   'app/public/js/ask-seats.js',
   'app/public/js/look-knock.js',
+  'app/public/js/look-return.js',
   'app/public/js/quiet-choices.js',
   'app/public/js/thread-effort.js',
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part

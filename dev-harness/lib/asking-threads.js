@@ -26,6 +26,7 @@ const question = questions => ['request_user_input', { questions }];
 const SAY = {
   图: ['三版都切好了。选一版，我就放上去。', ...question([{ id: 'q', question: '首页用哪一版大图？', answerMode: 'single', options: [one('air', '工厂航拍', '气派，但手机上看不清', '工厂航拍.png'), one('people', '客户合影', '亲切，要先拿到 3 位客户的授权', '客户合影.png'), one('plain', '纯色加标题', '最快，今天就能上线', '纯色加标题.png')] }])],
   两问: ['值班表排了一半。', ...question([duty(2), duty(3)])],
+  两短问: ['', ...question([duty(2), duty(3)])],
   选图: ['', ...question([{ id: 'q', question: '要保留哪些图片？', answerMode: 'multiple', allowOther: false, options: [one('a', '航拍版', '', '工厂航拍.png'), one('b', '纯色版', '', '纯色加标题.png')] }])],
   多选: ['', ...question([{ id: 'q', question: '周报里放哪几个区？', answerMode: 'multiple', options: [one('sh', '上海'), one('sz', '苏州'), one('nb', '宁波', '只有两家客户')] }])],
   删: ['删之前请你看一眼名单。', 'file_delete', { paths: SCANS.map(name => '扫描件/' + name) }],
@@ -62,7 +63,12 @@ async function openAskingThreads({ ok, prefix, config = {}, threads = ['首页�
       await f.request('POST', '/api/chat/stream', { sessionId: ids['三张销售表合成周报'], message: '说一句', cwd: dirs['三张销售表合成周报'] }, 60000);
     } });
   const run = (title, kind) => { void fx.request('POST', '/api/chat/stream', { sessionId: ids[title], message: '做：' + kind }, 900000); };
-  const press = title => fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[title]}"] .steward-board-thread-title').click(), true`);
+  const press = async title => {
+    const selector = `#railList li[data-session-id="${ids[title]}"] .steward-board-thread-title`;
+    if (!await fx.waitForEval(`(() => { const row = document.querySelector('${selector}'); if (!row) return null; row.click(); return true; })()`, 250))
+      throw new Error('Thread missing from the task list: ' + title);
+    return true;
+  };
   const shown = title => fx.waitForEval(`window.state.currentSession?.id === '${ids[title]}' || null`, 200);
   const piece = body => fx.evaluate(`(() => { const $ = id => document.getElementById(id), piece = document.querySelector('.look-asking > .look-asked'), card = document.querySelector('.look-card'); ${body} })()`);
   const until = (body, tries = 250) => fx.waitForEval(`(() => { const $ = id => document.getElementById(id), piece = document.querySelector('.look-asking > .look-asked'), card = document.querySelector('.look-card'); return (${body}) || null; })()`, tries);

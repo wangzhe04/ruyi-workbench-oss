@@ -157,6 +157,7 @@ function makeDocument() {
     set innerHTML(v) { this.textContent = ''; }
     get innerHTML() { return ''; }
     get offsetParent() { return this.isConnected ? this.parentNode : null; }
+    checkVisibility() { return this.isConnected && !this.closest('[hidden], .hidden'); }
     get offsetWidth() { return 0; }
     get offsetHeight() { return 0; }
     get options() { return this.querySelectorAll('option'); }
@@ -987,10 +988,9 @@ test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都�
 
 for (const card of [false, true]) test('⑰ CLI 桥用原生工具名来问时只给线程内的勾：' + (card ? '卡片' : '弹窗'), async ctx => {
   if (card) {
-    const messages = document.getElementById('messages') || document.mount('div', 'messages');
-    messages.checkVisibility = () => true;
+    if (!document.getElementById('messages')) document.mount('div', 'messages');
     document.documentElement.setAttribute('data-look', 'next');
-    ctx.after(() => { delete messages.checkVisibility; delete document.documentElement.dataset.look; document.documentElement.removeAttribute('data-look'); });
+    ctx.after(() => { delete document.documentElement.dataset.look; document.documentElement.removeAttribute('data-look'); });
   }
   const desk = await promptDesk(ctx);
   const extra = { revertible: false, canPersist: false };
