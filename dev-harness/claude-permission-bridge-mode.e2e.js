@@ -212,7 +212,7 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
     const { token } = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')), auth = { 'x-wcw-token': token };
     const own = path.join(ROOT_TMP, 'own'), more = path.join(ROOT_TMP, 'more'), at = name => path.join(more, name), text = name => fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8') : null;
     for (const dir of [own, more]) { fs.mkdirSync(dir); for (const name of ['a.js', 'b.js']) fs.writeFileSync(path.join(dir, name), 'old'); }
-    fs.writeFileSync(PICK, JSON.stringify({ pick: more })); fs.writeFileSync(COMMAND, JSON.stringify({ command: `cd "${more}" && node build.js`, writes: [at('a.js'), 'by the command'] }));
+    fs.writeFileSync(PICK, JSON.stringify({ pick: more })); fs.writeFileSync(COMMAND, JSON.stringify({ command: `edit "${at('a.js')}"`, writes: [at('a.js'), 'by the command'] }));
     const two = (await postJson(PORT, '/api/sessions', { title: 'two', cwd: own })).session.id, added = await postJson(PORT, '/api/session/second-folder', { sessionId: two, action: 'add' }, auth);
     ok(added && added.folder && added.folder.edit === true, 'D0 第二个文件夹加上了,可以改');
     let question = 0;
