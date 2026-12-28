@@ -31,13 +31,14 @@ function isSubRequest(msgs) {
 }
 
 let subToolRequests = 0;
+const overflowRequests = [];
 let subFinalizerRequests = 0, spokenFinalizers = 0, finalizerDown = false;
 const GOOD = JSON.stringify({ verdict: 'pass', confidence: 0.91, summary: 'budget finalizer produced a valid conclusion', findings: [] });
 const FRAME_ID = { id: 'chatcmpl-budget-finalizer' };
 // 脚本化假 provider(lib/fake-openai-provider):子代理带工具时一直要工具,工具预算耗尽后的无工具收尾请求回结论 JSON。
 function handleChat(req) {
   const msgs = req.messages;
-  const hasTools = req.tools.length > 0;
+  const hasTools = req.tools.length > 0 && req.body.tool_choice !== 'none';
   const isSub = isSubRequest(msgs);
   if (isSub && JSON.stringify(msgs).includes('SPEAK_THEN_READ')) {
     if (hasTools) return [textFrames('我先看一下。', FRAME_ID)[0], ...toolCallFrames('file_read', { path: path.join(HOME, 'evidence.txt') }, 'call_s' + msgs.length, FRAME_ID)];
@@ -49,6 +50,11 @@ function handleChat(req) {
     return toolCallFrames('file_read', { path: path.join(HOME, 'evidence.txt') }, 'call_' + subToolRequests, FRAME_ID);
   }
   if (isSub && !hasTools && countToolMsgs(msgs) >= 2) {
+    if (JSON.stringify(msgs).includes('CLOSE_OVERFLOW')) {
+      overflowRequests.push(req.body);
+      if (req.tools.length) return { status: 413, json: { error: { message: 'request too large' } } };
+      return textFrames(GOOD, FRAME_ID);
+    }
     subFinalizerRequests += 1;
     return textFrames(GOOD, FRAME_ID);
   }
@@ -113,6 +119,12 @@ async function up(port) { // 117q:预算 50×120ms=6s 小于本机冷启动实�
     ok(subFinalizerRequests === 1, 'runtime made one no-tool finalizer request after budget exhaustion');
     ok(result.ok === true && node.status === 'succeeded' && node.structuredResult && node.structuredResult.verdict === 'pass',
       'DAG node succeeds with structured output instead of failing at the iteration limit');
+    const overflow = await post(WP, '/api/agent-workflow/launch', { token, sessionId: sid,
+      nodes: [{ id: 'limited', task: 'CLOSE_OVERFLOW', role: 'verifier', maxIters: 2, outputSchema: qualitySchema }] }, hdr);
+    const [large, small] = overflowRequests;
+    ok(overflowRequests.length === 2 && large.tools?.length && large.tool_choice === 'none' && !small.tools && !small.tool_choice &&
+      JSON.stringify(large.messages) === JSON.stringify(small.messages) && overflow.results?.[0]?.structuredResult?.verdict === 'pass',
+      'a closing request over the size limit gets its conclusion with the same messages and no tool definitions');
     // 边说边调工具、到上限还没做完:「我先看一下」不是结论。
     const speak = () => post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [{ id: 'speak', task: 'SPEAK_THEN_READ', maxIters: 2 }] }, hdr);
     const half = (await speak()).results[0];

@@ -8,6 +8,7 @@ require('./lib/self-isolate-home.js');
 //   D 1100, 900 and 375 pixels, dark, English: nothing out of the window, no menu out of sight
 const { sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
+const { contrast } = require('./lib/css-colour');
 const { en, openNextLookPage, zh } = require('./lib/next-look-page');
 
 const t = createRunner('NEXT LOOK TALK BROWSER');
@@ -48,7 +49,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await act('changeFolder'); ok(await on(`return Boolean(document.querySelector('.popover .wp-pop-input'))`), 'A8 another folder: the window of today'); await fx.escape();
     await act('crew'); ok(await on(`return document.querySelector('.chat-pane').dataset.mainView === 'canvas' && $('mainViewTabChat').checkVisibility()`), 'A9 the crew, and the way back to the talk'); await on(`$('mainViewTabChat').click(); return 1`);
     ok(first.startsWith('shut'), 'A0 the first time somebody sees the new look, the right side is shut');
-    const side = () => on(`const shell = document.querySelector('.app-shell'); return [shell.classList.contains('tools-collapsed') ? 'shut' : document.querySelector('.tool-tabs .active').dataset.tab, $('lookProcessBtn').getAttribute('aria-expanded'), $('lookResultBtn').getAttribute('aria-expanded'), document.activeElement.id].join()`);
+    const side = () => on(`return [$('toolPane').checkVisibility({ visibilityProperty: true }) ? document.querySelector('.tool-tabs .active').dataset.tab : 'shut', $('lookProcessBtn').getAttribute('aria-expanded'), $('lookResultBtn').getAttribute('aria-expanded'), document.activeElement.id].join()`);
     const go = async id => { await fx.evaluate(`document.getElementById('${id}').focus(), document.getElementById('${id}').click(), true`); await sleep(150); return side(); };
     ok((await side()).startsWith('shut,false,false'), 'A10 the right side is shut until somebody opens it');
     const before = await box(['threadNameBtn', 'promptInput']), result = await go('lookResultBtn'), during = await box(['threadNameBtn', 'promptInput']), process = await go('lookProcessBtn'), shut = await go('lookShutBtn');
@@ -76,7 +77,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     const says = () => on(`return [...document.querySelectorAll('.look-say .steward-chip')].filter(node => node.checkVisibility()).map(node => node.innerText.trim()).join(' | ')`), open = kind => fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60);
     ok(await says() === `Fake，照常想 | ${zh['look.rights.default']}`, `C1 which model, how long it thinks; what it asks about (${await says()})`);
     await menuOf('model'); await open('model'); await fx.evaluate(`document.querySelector('.look-seg [data-think="careful"]').click(), true`);
-    ok(await fx.waitForEval(`document.querySelector('.look-seg [data-think="careful"]')?.getAttribute('aria-pressed') === 'true' && window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake，仔细想'), 'C2 how long it thinks is saved for the service, the menu stays open and the sentence follows');
+    ok(await fx.waitForEval(`document.querySelector('.look-seg [data-think="careful"]')?.getAttribute('aria-pressed') === 'true' && window.state.currentSession.threadEffort === 'high' && !window.state.config.providers.some(one => one.reasoningEffort === 'high') || null`, 100) && (await says()).startsWith('Fake，仔细想'), 'C2 effort is saved for this thread, the menu stays open and the sentence follows');
     await fx.evaluate(`document.querySelector('.look-say [data-chip-action="all"]').click(), true`); await sleep(100);
     ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'); return Boolean(menu.querySelector('[data-engine-key]') && menu.querySelector('.mc-effort-select') && menu.querySelector('[data-chip-action="manageProviders"]') && menu.querySelector('[data-chip-action="setDefault"]') && menu.querySelector('.mc-del') && menu.querySelector('[data-model-follow]'))`), 'C3 behind one line stands everything the menus of today have: engines, all eight settings, default, delete, services');
     await fx.escape(); ok(await on(`return document.activeElement.dataset.chip === 'model'`), 'C3b Esc shuts it and gives the keyboard back');
@@ -96,22 +97,57 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
 
     /* ═════ D widths, night, English ═════ */
     const out = () => on(`return [...document.querySelectorAll('#threadNameBtn, .look-sides button, .composer-box, .look-say button, .look-say .steward-chip-menu, #threadMenu, .app-topbar button')].filter(node => node.checkVisibility()).filter(node => { const r = node.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight + 1; }).map(node => node.id || node.className)`);
-    for (const [locale, theme, widths] of [['zh-CN', 'light', [1100, 900, 375]], ['en-US', 'dark', [1440, 900, 375]]]) {
+    const checkEffort = async (locale, theme, width, running = false) => {
+      const measure = await on(`const group = document.querySelector('.look-say .look-seg'), title = $(group.getAttribute('aria-labelledby'));
+        const menu = group.closest('.steward-chip-menu'), box = menu.getBoundingClientRect(), chip = document.querySelector('.look-say [data-chip="model"]').getBoundingClientRect();
+        const choices = [...group.children], modelScope = menu.querySelector('[data-scope="model"]');
+        const nodes = [...title.children, ...choices, $(group.getAttribute('aria-describedby')), modelScope];
+        return { width: box.width, trigger: chip.height, gap: chip.top - box.bottom, left: chip.left - box.left, scope: title.lastElementChild.innerText,
+          modelScope: modelScope.innerText, pressed: choices.filter(el => el.getAttribute('aria-pressed') === 'true').length,
+          sizes: choices.map(el => [el.offsetWidth, el.offsetHeight]), names: choices.map(el => el.innerText),
+          clear: nodes.every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().bottom <= box.bottom),
+          ink: nodes.map(el => getComputedStyle(el).color), ground: getComputedStyle(menu).backgroundColor }`);
+      const words = locale === 'zh-CN' ? zh : en;
+      const ratio = Math.min(...measure.ink.map(ink => contrast(ink, measure.ground, {}, theme === 'light' ? '#fff' : '#000')));
+      ok(measure.width === Math.min(368, width - 16) && measure.trigger === 32 && Math.abs(measure.left) <= 1 && measure.gap >= 0 && measure.gap <= 8 &&
+        measure.clear && measure.sizes.every(([w, h]) => w >= 88 && h === 36) && measure.pressed === 1 && ratio >= 4.5 &&
+        measure.modelScope === words[running ? 'look.model.scopeNext' : 'look.model.scope'] &&
+        measure.scope === words[running ? 'look.think.scopeNext' : 'look.think.scope'] && measure.names.join() === ['quick', 'usual', 'careful'].map(name => words['look.think.' + name]).join(),
+      `D1a ${width} ${locale} ${theme} effort menu, contrast ${ratio.toFixed(2)} (${JSON.stringify(measure)})`);
+    };
+    for (const locale of ['zh-CN', 'en-US']) for (const theme of ['light', 'dark']) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.setAttribute('data-theme', '${theme}'); return true; })`);
-      for (const width of widths) {
+      for (const width of [1440, 1180, 1100, 900, 375]) {
         await fx.resize(width, width > 400 ? 800 : 740); await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`); await sleep(400);
         const wrong = await out();
+        const lane = () => on(`return [...document.querySelectorAll('#messages > .message, #promptInput, #threadChips')].map(node => {
+          const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(' ');
+        })`);
+        const closed = await lane();
         for (const kind of ['model', 'permission']) {
           await menuOf(kind); await open(kind); wrong.push(...await out());
+          if (kind === 'model') await checkEffort(locale, theme, width);
           if (kind === 'model' && width === 375) {
             ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'), row = menu.querySelector('.look-option[data-model-id]');
               if (!row) return false;
               const aside = document.createElement('span'); aside.className = 'look-aside'; aside.textContent = 'A'.repeat(80);
               const original = row.querySelector('.look-aside'); original?.remove(); row.append(aside);
               const fits = row.querySelector('.look-option-name').offsetWidth > 0 && menu.scrollWidth <= menu.clientWidth;
-              aside.remove(); if (original) row.append(original); return fits;`), 'D1b a long service label leaves room for the model in ' + locale);
+              aside.remove(); if (original) row.append(original); return fits;`), 'D1e a long service label leaves room for the model in ' + locale);
           }
           await fx.escape();
+          if (kind === 'model') ok(await on(`return document.activeElement.dataset.chip === 'model' && document.activeElement.getAttribute('aria-expanded') === 'false'`), `D1b ${width} Escape returns to the model`);
+        }
+        if (width !== 1100 && theme === 'light') {
+          const opened = await go('lookResultBtn'), beside = await lane();
+          if (width === 1440) {
+            await menuOf('model'); await open('model'); await fx.escape();
+            ok((await side()).startsWith('artifacts,false,true,') && await on(`return document.activeElement.dataset.chip === 'model'`),
+              `D1d ${locale} Escape closes only the model menu and leaves results open`);
+          }
+          await go('lookShutBtn');
+          ok(opened.startsWith('artifacts,') && (width < 1120 || closed.join() === beside.join()) && closed.join() === (await lane()).join(),
+            `D1c ${width} ${locale} the talk stays in place when results open beside it or cover it (${closed} / ${beside})`);
         }
         await on(`$('threadNameBtn').click(); return 1`); await sleep(120); wrong.push(...await out()); await fx.escape();
         const tidy = await on(`const n = $('threadNameBtn').getBoundingClientRect(), s = [...document.querySelectorAll('.look-sides button')].find(node => node.checkVisibility()).getBoundingClientRect(), h = $('threadHead').getBoundingClientRect(); return { high: h.top + h.height, clear: s.left - n.right, wide: document.documentElement.scrollWidth }`);
@@ -130,12 +166,40 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await on(`$('promptInput').focus(); return 1`); await fx.cdp.send('Input.insertText', { text: 'hang' }); await fx.enter(); await fx.waitForEval(`document.getElementById('talkStopBtn').checkVisibility() && window.state.streaming || null`, 200); await fx.cdp.send('Input.insertText', { text: 'one more' });
     for (const [locale, width] of [['en-US', 375], ['zh-CN', 375], ['zh-CN', 900], ['en-US', 900], ['en-US', 1440]]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => true)`); await fx.resize(width, width > 400 ? 800 : 740); await sleep(300); const now = await crowded();
+      await menuOf('model'); await open('model'); await checkEffort(locale, 'dark', width, true); await fx.escape();
       ok(!now.on.length && !now.out.length && now.reads && (width > 400 || now.gap >= 8) && now.third.includes('steerDeliveryMode'), `D5 ${width} ${locale}, running, with words in the box: nothing lies on anything (${JSON.stringify(now)})`);
     }
     ok(await on(`const mode = $('steerDeliveryMode'); return mode.title === mode.selectedOptions[0].textContent && mode.title.length > 0`), 'D5b the choice that is cut there says all of itself when one points at it');
+    await menuOf('model'); await open('model');
+    await on(`document.querySelector('.look-seg [data-think="quick"]').click(); return 1`);
+    ok(await fx.waitForEval(`window.state.streaming && window.state.currentSession.threadEffort === 'low' && document.querySelector('.look-seg [data-think="quick"]')?.getAttribute('aria-pressed') === 'true' || null`, 100),
+      'D5c a change while the model is answering is saved without ending the turn');
+    await fx.escape();
     await on(`$('talkStopBtn').click(); return 1`); await fx.waitForEval(`!window.state.streaming || null`, 300); await fx.resize(375, 740);
+    ok((await fx.request('GET', '/api/sessions/' + ids['检查'] + '?view=head')).json.session.threadEffort === 'low', 'D5d stopping the turn keeps the new setting');
     await on(`if ($('agentTeamBtn').getAttribute('aria-pressed') !== 'true') $('agentTeamBtn').click(); return 1`); await sleep(300); const asked = await crowded(); await on(`$('agentTeamBtn').click(); return 1`);
     ok(!asked.on.length && !asked.out.length && asked.reads && asked.third.includes('agentTeamBtn'), `D6 the same when helpers were asked for (${JSON.stringify(asked)})`);
+    // The long catalog is local to this paint. No service is changed or contacted.
+    const catalog = await on(`
+      const config = window.state.config, before = config.providers, name = 'VeryLongName'.repeat(12);
+      const trigger = document.querySelector('.look-say [data-chip="model"]'), menu = document.querySelector('.look-say [data-kind="model"]');
+      const fits = () => menu.scrollWidth <= menu.clientWidth + 1 && menu.getBoundingClientRect().right <= innerWidth;
+      try {
+        config.providers = [{ id: 'many', label: name, baseUrl: 'https://many.example', model: 'entry-0',
+          models: Array.from({ length: 100 }, (_, i) => ({ id: 'entry-' + i, label: name + i })) },
+          { id: 'second', label: name + '-second', baseUrl: 'https://second.example', model: 'entry-0', models: [{ id: 'entry-0', label: name + '0' }] }];
+        trigger.click();
+        const rows = [...menu.querySelectorAll('[data-model-id]')], short = fits() && rows.length === 5 &&
+          rows.every(row => row.title.includes(name) && row.querySelector('.look-option-name').clientWidth > 40);
+        menu.querySelector('[data-chip-action="all"]').click();
+        const input = menu.querySelector('input'), wide = fits() && document.activeElement === input;
+        input.value = 'entry-99'; input.dispatchEvent(new Event('input'));
+        return { short, wide, found: fits() && Boolean(menu.querySelector('[data-model-id="entry-99"]')) && !menu.querySelector('[data-model-id="entry-98"]') };
+      } finally {
+        config.providers = before;
+        if (!menu.hidden) trigger.click();
+      }`);
+    ok(catalog.short && catalog.wide && catalog.found, `D7 English at 375 px, long names and a hundred models remain searchable (${JSON.stringify(catalog)})`);
     ok(fx.exceptions.length === 0, `Z no error on the page${fx.exceptions.length ? ': ' + fx.exceptions.slice(0, 3).join(' | ') : ''}`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

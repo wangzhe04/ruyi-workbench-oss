@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 203,
-    "providedSymbols": 6219,
-    "requiredSymbols": 6393,
-    "edges": 1442,
+    "providedSymbols": 6229,
+    "requiredSymbols": 6412,
+    "edges": 1444,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -494,6 +494,7 @@
       "provides": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "agentCliRetiredError",
         "isAgentCliType",
@@ -604,7 +605,6 @@
         "BROWSER_AUTOMATION_MODES",
         "CLAUDEPATH_CACHE_MS",
         "CLAUDE_NPM_EXE_REL",
-        "CLAUDE_THINKING_EFFORTS",
         "CONFIG_BOOKKEEPING_KEYS",
         "CONFIG_CACHE_MIN_AGE_MS",
         "CONFIG_EXPLICIT_KEY_MAX",
@@ -1288,6 +1288,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isAgentCliType",
           "kinds": [
             "call"
@@ -1775,6 +1782,7 @@
         "CONSENT_RUN",
         "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
+        "applySessionEffort",
         "applySessionPermissionModeOverride",
         "cliBehindThread",
         "cliEngineMode",
@@ -1795,6 +1803,7 @@
         "roundRights",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
+        "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
@@ -1861,7 +1870,9 @@
         "sessionModelRefusal",
         "sessionModelState",
         "sessionServiceGone",
-        "unroutedThreadRoute"
+        "threadTurnEffort",
+        "unroutedThreadRoute",
+        "validThreadEffort"
       ],
       "requires": [
         {
@@ -1876,6 +1887,13 @@
           "symbol": "agentCliRetired",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
             "read"
           ]
         },
@@ -2192,6 +2210,7 @@
         "journalWriteTargetWitness",
         "keepSessionRows",
         "kindForPath",
+        "lastEffortAt",
         "lastUsedEngineRouteUsable",
         "listMissionContainerIds",
         "listMissionContainers",
@@ -2895,6 +2914,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
           "kinds": [
             "call"
@@ -2931,6 +2957,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionEffortOverrides",
           "kinds": [
             "read"
           ]
@@ -3015,6 +3048,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]
@@ -5626,6 +5666,7 @@
         "createResponsesStreamDecoder",
         "decodeChatCompletion",
         "decodeResponsesCompletion",
+        "dropRejectedChoice",
         "fieldRejections",
         "firstTools",
         "forgetReplayBlocks",
@@ -5689,6 +5730,7 @@
         "systemAsText",
         "toResponsesContent",
         "toResponsesTools",
+        "toolChoiceDisabled",
         "toolsKnownUnsupported",
         "toolsUnsupportedUntil",
         "wireToolName",
@@ -5747,6 +5789,20 @@
         {
           "provider": "04ha-provider-history-fit.js",
           "symbol": "conversationKeys",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "historyAsText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "isMessagesBody",
           "kinds": [
             "call"
           ]
@@ -5825,7 +5881,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicRetryBodyOn400",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -5860,7 +5916,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "applyAnthropicTools",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -5889,6 +5945,13 @@
           "symbol": "encodeAnthropicQuick",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "normalizeAnthropicThinking",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -12524,7 +12587,10 @@
         "turnNoteId",
         "turnNoteIds",
         "turnNoteSubject",
-        "turnNoteTexts"
+        "turnNoteTexts",
+        "workspaceNewsBySession",
+        "workspaceNewsFor",
+        "workspaceNewsKey"
       ],
       "requires": []
     },
@@ -13827,6 +13893,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "retryWithToolDefinitions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "toolChoiceDisabled",
           "kinds": [
             "call"
           ]
@@ -15349,6 +15422,20 @@
           ]
         },
         {
+          "provider": "06z-turn-notes.js",
+          "symbol": "showFolderNews",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -15561,13 +15648,6 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "setEstimateBucketsV1",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "appendPromptToLastUserMessage",
           "kinds": [
             "call"
           ]
@@ -19019,6 +19099,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "permissionModeBasisOf",
           "kinds": [
             "call"
@@ -19083,6 +19170,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "threadTurnEffort",
           "kinds": [
             "call"
           ]
@@ -24740,6 +24834,13 @@
         },
         {
           "provider": "06z-turn-notes.js",
+          "symbol": "folderNewsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
           "symbol": "keptTurnNotesText",
           "kinds": [
             "call"
@@ -24790,6 +24891,20 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "turnNoteSubject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsBySession",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsKey",
           "kinds": [
             "call"
           ]
@@ -25042,6 +25157,13 @@
           "symbol": "AgentLoopHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -29663,6 +29785,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -29813,6 +29942,13 @@
           "symbol": "journalReadIndex",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lastEffortAt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -30161,6 +30297,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]
@@ -53176,6 +53319,7 @@
       "symbols": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "isAgentCliType",
         "isClaudeCodeRoute",
@@ -53525,12 +53669,14 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionDesktopToolsOverride",
+        "applySessionEffort",
         "applySessionPermissionModeOverride",
         "endThreadConsent",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
         "permissionModeStricter",
         "sessionDesktopToolsOverrides",
+        "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
@@ -53549,7 +53695,8 @@
         "inferSessionEngineRoute",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
-        "sessionModelState"
+        "sessionModelState",
+        "validThreadEffort"
       ],
       "direction": "backward"
     },
@@ -53688,6 +53835,7 @@
       "to": "01f-agent-cli-types.js",
       "symbols": [
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "normalizeAgentCliType"
       ],
@@ -54337,6 +54485,8 @@
         "applyConversationFits",
         "applyLearnedHistoryFits",
         "conversationKeys",
+        "historyAsText",
+        "isMessagesBody",
         "mergeReasoningDetails",
         "provenDrops",
         "rememberConversationFits",
@@ -54364,6 +54514,7 @@
         "decodeAnthropicCompletion",
         "encodeAnthropicMessages",
         "encodeAnthropicQuick",
+        "normalizeAnthropicThinking",
         "normalizeAnthropicUsage"
       ],
       "direction": "backward"
@@ -57103,7 +57254,8 @@
         "retryWithBuiltInTools",
         "retryWithFewerTools",
         "retryWithSystemText",
-        "retryWithToolDefinitions"
+        "retryWithToolDefinitions",
+        "toolChoiceDisabled"
       ],
       "direction": "backward"
     },
@@ -57584,6 +57736,15 @@
     },
     {
       "from": "08-agent-runs.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "showFolderNews",
+        "workspaceNewsFor"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "08-agent-runs.js",
       "to": "07-autonomy.js",
       "symbols": [
         "AGENT_RUN_TERMINAL",
@@ -57640,7 +57801,6 @@
       "symbols": [
         "TOOL_RESULT_CAP",
         "ToolPreparedMedia",
-        "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",
         "calibratedEstimate",
         "contextRecoveryReason",
@@ -58507,6 +58667,7 @@
       "from": "10-context-governance.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "applySessionEffort",
         "permissionModeBasisOf",
         "roundRights",
         "sessionDesktopToolsOf",
@@ -58523,7 +58684,8 @@
         "isModelRefusal",
         "normalizeSessionEngineRoute",
         "sessionEngineRouteFromConfig",
-        "sessionModelRefusal"
+        "sessionModelRefusal",
+        "threadTurnEffort"
       ],
       "direction": "backward"
     },
@@ -60211,13 +60373,16 @@
       "symbols": [
         "TURN_NOTE_KEEP_CHARS",
         "dropStaleTurnNotes",
+        "folderNewsOf",
         "keptTurnNotesText",
         "placeTurnNotes",
         "restoreTurnNotes",
         "saveTurnNotes",
         "showFolderNews",
         "turnNote",
-        "turnNoteSubject"
+        "turnNoteSubject",
+        "workspaceNewsBySession",
+        "workspaceNewsKey"
       ],
       "direction": "backward"
     },
@@ -60342,6 +60507,14 @@
       "to": "06c-agent-loop-hooks.js",
       "symbols": [
         "AgentLoopHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "workspaceNewsFor"
       ],
       "direction": "backward"
     },
@@ -64763,6 +64936,7 @@
       "symbols": [
         "DurableJsonStore",
         "keepDamagedCopy",
+        "mutateConfig",
         "readConfig",
         "readJsonBody",
         "safeSessionId",
@@ -64818,6 +64992,7 @@
         "detectDanglingTurn",
         "foldTurnSummaries",
         "journalReadIndex",
+        "lastEffortAt",
         "listMissionContainers",
         "listSessions",
         "loadSession",
@@ -64876,7 +65051,8 @@
       "from": "13d-core-domain-routes.js",
       "to": "02e-session-engine-route.js",
       "symbols": [
-        "inferSessionEngineRoute"
+        "inferSessionEngineRoute",
+        "validThreadEffort"
       ],
       "direction": "backward"
     },

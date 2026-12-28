@@ -506,6 +506,30 @@ const okChat = { sse: sse({ choices: [{ delta: { content: 'ok' }, finish_reason:
 const okResp = { sse: sse({ type: 'response.output_text.delta', delta: 'ok' }, { type: 'response.completed', response: {} }) };
 async function withFetch(work) { const real = global.fetch; try { await work(); } finally { global.fetch = real; } }
 
+for (const name of ['chat', 'responses', 'anthropic']) test(name + ' keeps the closing tool list unless the service refuses none', () => withFetch(async () => {
+  const protocol = srv.PROVIDER_WIRE_PROTOCOLS[name], model = 'closing-' + name;
+  const tools = [{ type: 'function', function: { name: 'file_read', parameters: { type: 'object', properties: {} } } }];
+  const messages = [{ role: 'user', content: 'read' },
+    { role: 'assistant', tool_calls: [{ id: 'first', type: 'function', function: { name: 'file_read', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'first', content: 'the result' }, { role: 'user', content: 'finish' }];
+  const make = final => protocol.applyTools(protocol.encodeMessages({ model, messages, hasTools: true, stream: true }), tools, { final });
+  const answer = { chat: okChat, responses: okResp, anthropic: { json: { type: 'message', model, content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' } } }[name];
+  const closing = make(true), regular = make(false);
+  const protectedCall = await runCase({ protocol, body: closing, allowCompatibilityRetry: false, steps: [{ status: 413, text: 'too large' }] });
+  assert.equal(protectedCall.result?.contextOverflow, true);
+  assert.ok(!protectedCall.result.retryWithoutTools && protectedCall.fetches.length === 1);
+  const first = await runCase({ protocol, body: closing, steps: [{ status: 400, text: 'Unsupported parameter: tool_choice' }, answer] });
+  assert.equal(first.result?.text, 'ok', JSON.stringify(first.thrown || first.result));
+  const [sent, retry] = first.fetches.map(bodyOf);
+  assert.deepEqual(sent.tools, regular.tools);
+  assert.deepEqual(sent.tool_choice, name === 'anthropic' ? { type: 'none' } : 'none');
+  assert.doesNotMatch(JSON.stringify(retry), /tool_use|tool_result|tool_choice|"tools"/);
+  assert.match(JSON.stringify(retry), /file_read.*the result.*finish/);
+  const again = async body => bodyOf((await runCase({ protocol, body, steps: [answer] })).fetches[0]);
+  assert.deepEqual(await again(closing), retry);
+  assert.deepEqual(await again(regular), regular);
+}));
+
 test('400 只去掉点名的字段、工具留着;报文真说不支持工具才算 toolsRejected', () => withFetch(async () => {
   const cases = [
     ['reasoning_effort', { ...CHAT_BODY_TOOLS, model: 'e1', reasoning_effort: 'max' }, "Invalid value: 'max'. Supported values are: 'low', 'medium', and 'high'.", okChat],

@@ -2037,7 +2037,7 @@ function createProviderTurnRegistration({ session, config, provider, activeTrace
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
 Object.assign(TurnParts, { createProviderTurnRegistration });
-async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
+async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
@@ -2158,7 +2158,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -2347,8 +2347,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         providerId: provider.id, model, iteration: iter, withTools: useTools,
         toolCount: useTools ? toolLoading.current().length : 0, estimatedContextTokens: estBeforeCall,
       });
-      const requestBody = async (workspaceNotice, endpoint) => {
-        const body = await request.build(useTools, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
+      const requestBody = async (readNews, endpoint) => {
+        const body = await request.build(useTools, !!mediaEndpoint, readNews, endpoint, turnPromptAnchors);
         statistics.sent(body, estBeforeCall);
         return body;
       };

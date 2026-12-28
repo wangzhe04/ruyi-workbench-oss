@@ -79,7 +79,7 @@ test('what a thread comes to while the page is open is news, what it was before 
 });
 test('the narrow reminder grid keeps Close with or without Open and separates adjacent actions', () => {
   const css = require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'css/looks/next.css'), 'utf8');
-  const narrow = bracedBlock(css, '@container frame (max-width: 760px)');
+  const head = '@container frame (max-width: 760px)', narrow = css.split(head).slice(1).map(rest => bracedBlock(head + rest, head)).join('\n');   // more than one part of the sheet has narrow rules
   assert.ok(narrow.includes('.look-knock-shut'));
   assert.doesNotMatch(narrow, /\.look-knock-shut\s*\{[^}]*display:\s*none/);
   assert.match(bracedBlock(narrow, '.look-queue-row > .look-word + .look-word'), /grid-column:\s*5/);
