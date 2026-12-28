@@ -61,6 +61,7 @@ const NOT_RUN = ['missed', 'held', 'full', 'cost', 'busy', 'stewardOff', 'noMode
 export function awayReport(visit, { t, open, previous }) {
   const away = visit.away, block = el('section', 'steward-away'), nameOf = row => threadShownTitle(row, t('session.untitled')), sep = t('common.listSeparator');
   const expanded = new Set(Array.from(previous?.querySelectorAll('[data-away-expanded]') || [], node => node.dataset.awayExpanded));
+  const focused = previous?.contains(document.activeElement) && document.activeElement.dataset.returnTarget;
   const line = (...words) => { const node = el('li', 'steward-digest-item'); node.append(...words); return node; };
   const link = row => {
     const name = nameOf(row), node = button('steward-away-thread', stewardShortTitle(name), () => open(row.sessionId, name));
@@ -70,7 +71,8 @@ export function awayReport(visit, { t, open, previous }) {
   };
   function part(title, rows, note = '') {
     if (!rows.length) return;
-    const list = el('ul', 'steward-digest'), box = el('div', 'steward-away-part'), all = expanded.has(title);
+    const list = el('ul', 'steward-digest'), box = el('div', 'steward-away-part');
+    const all = expanded.has(title) || (focused && rows.slice(SHOWN).some(row => row.querySelector('button')?.dataset.returnTarget === focused));
     if (all) box.dataset.awayExpanded = title;
     list.append(...(all ? rows : rows.slice(0, SHOWN)));
     box.append(el('p', 'steward-away-title', title), list);

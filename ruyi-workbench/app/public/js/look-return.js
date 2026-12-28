@@ -7,7 +7,7 @@ import { ROW_WORDS } from './rail-rows.js';
 import { button, el, stewardReadableContent } from './steward-chips.js';
 import { threadShownTitle } from './thread-facts.js';
 
-// The visit decides membership and order once. New arrivals knock. A prompt belongs to its intervention,
+// The visit decides membership and order. Between visits new arrivals knock. A prompt belongs to its intervention,
 // even if another question with the same words arrives for that thread.
 export function returnGroups(visit, list, rows, now = Date.now()) {
   const live = new Map(list.map(item => [item.id, item])), rail = new Map(rows.map(row => [row.sessionId, row]));
@@ -114,16 +114,18 @@ function renderLinks(links, away) {
   if (away?.upcoming) link('schedule', t('stewardShell.away.upcoming', { count: away.upcoming }));
 }
 
-export function refreshReturn(row, visit, report) {
+export function refreshReturn(row, visit, draw) {
   const links = row.querySelector('.look-return-links'), old = row.querySelector('.steward-away');
   const active = document.activeElement, restore = links.contains(active) || old.contains(active);
+  const confirmed = returnSeat.confirm(visit);
+  const report = typeof draw === 'function' ? draw(confirmed) : draw;
   old.replaceChildren(...report.children);
   renderLinks(links, visit.away);
-  returnSeat.confirm(visit);
   if (restore) {
     const target = [...row.querySelectorAll('[data-return-target]')].find(node => node.dataset.returnTarget === active.dataset.returnTarget);
     (target || row.querySelector('.look-return-more summary')).focus({ preventScroll: true });
   }
+  return confirmed;
 }
 
 export function presentReturn(row, visit, open, on) {
@@ -146,7 +148,7 @@ export function presentReturn(row, visit, open, on) {
     event.preventDefault(); event.stopPropagation(); details.open = false; details.firstChild.focus();
   };
   row.append(title, box, links, details);
-  returnSeat.show({ box, title, visit, open });
+  returnSeat.show({ box, title, visit, open, piles: [] });
 }
 
 export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unavailable, select }) {
@@ -173,11 +175,10 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
     });
   };
   function addWait(group, row) {
-    const name = nameOf(row), node = el('div', 'look-return-wait'), head = el('div', 'look-return-head'), dot = sign('wait');
-    const title = button('look-return-name', name, () => open(row, title)), time = el('span', 'look-return-time'), line = el('div', 'look-return-line');
-    title.title = name; title.setAttribute('aria-label', label(name, t('rail.word.wait')));
+    const node = el('div', 'look-return-wait'), head = el('div', 'look-return-head'), dot = sign('wait');
+    const title = button('look-return-name', '', () => open(row, title)), time = el('span', 'look-return-time'), line = el('div', 'look-return-line');
     node.dataset.thread = row.sessionId; node.dataset.id = row.id;
-    node.setAttribute('role', 'group'); node.setAttribute('aria-label', name);
+    node.setAttribute('role', 'group');
     const slot = { node, title, time, line, row, dot };
     const fold = button('look-word', '', () => {
       if (!slot.item || slot.past) { open(row, fold); return; }
@@ -193,26 +194,49 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
     return slot;
   }
 
+  function addOutcome(group, row) {
+    const one = button('look-return-one', '', () => open(row, one));
+    one.dataset.thread = row.sessionId;
+    group.append(one);
+    return { row, node: one };
+  }
+
   function mount(list) {
-    const { visit, box, title } = page;
+    const { visit, box, title, piles } = page;
     if (!visits.has(visit)) visits.set(visit, { groups: returnGroups(visit, list, rows()), receipts: new Map(), folds: new Map() });
     snapshot = visits.get(visit);
     const { groups } = snapshot;
     mounted = true;
     box.classList.toggle('few', groups[0].length <= 3);
     for (const [index, group] of groups.entries()) {
-      if (!group.length) continue;
-      const pile = el('div', 'look-return-group');
-      pile.setAttribute('role', 'group'); pile.setAttribute('aria-label', t(['stewardShell.away.waiting', 'stewardShell.away.threads', 'mission.state.running'][index]));
-      box.append(pile);
-      if (!index) { slots = group.map(row => addWait(pile, row)); continue; }
-      for (const row of group) {
-        const one = button('look-return-one', '', () => open(row, one));
-        one.dataset.thread = row.sessionId;
-        outcomes.push({ row, one });
-        pile.append(one);
+      if (!group.length) { piles[index]?.node.remove(); piles[index] = null; continue; }
+      if (!piles[index]) {
+        const node = el('div', 'look-return-group');
+        node.setAttribute('role', 'group'); node.setAttribute('aria-label', t(['stewardShell.away.waiting', 'stewardShell.away.threads', 'mission.state.running'][index]));
+        box.insertBefore(node, piles.slice(index + 1).find(Boolean)?.node || null);
+        piles[index] = { node, entries: [] };
       }
+      // Keep existing controls in place and append new decisions in the confirmed order.
+      const pile = piles[index], key = row => row.id ? 'request:' + row.id : 'thread:' + row.sessionId;
+      const fresh = new Map(group.map(row => [key(row), row]));
+      pile.entries = pile.entries.filter(entry => {
+        const id = key(entry.row), row = fresh.get(id);
+        if (!row || row.sessionId !== entry.row.sessionId) { entry.node.remove(); return false; }
+        fresh.delete(id);
+        if (!entry.past) entry.row = row;
+        return true;
+      });
+      for (const row of fresh.values()) pile.entries.push(index ? addOutcome(pile.node, row) : addWait(pile.node, row));
+      groups[index] = pile.entries.map(entry => entry.row);
     }
+    slots = piles[0]?.entries || [];
+    for (const { row, node, title, past } of slots) {
+      if (past) continue;
+      const name = nameOf(row);
+      set(title, name); title.title = name; title.setAttribute('aria-label', label(name, t('rail.word.wait')));
+      node.setAttribute('aria-label', name);
+    }
+    outcomes = [...(piles[1]?.entries || []), ...(piles[2]?.entries || [])];
     title.setAttribute('role', 'heading'); title.setAttribute('aria-level', '2');
   }
 
@@ -220,7 +244,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
   function updateThreads(all) {
     const rail = new Map(all.map(row => [row.sessionId, row]));
     for (const outcome of outcomes) {
-      const { row, one } = outcome, live = rail.get(row.sessionId);
+      const { row, node: one } = outcome, live = rail.get(row.sessionId);
       // A held, interrupted turn can appear done on the rail until another turn actually starts.
       const current = live?.word && !(live.since < Date.parse(row.updatedAt)) &&
         (!row.heldCut || live.turn > row.turnSeq || ['run', 'queue', 'wait'].includes(live.state));
@@ -340,10 +364,18 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
   }
   returnSeat.show = next => { page = next; slots = []; outcomes = []; mounted = false; lastRows = null; if (next) redraw(); };
   returnSeat.confirm = visit => {
-    // A confirmed visit shares the preview's row order, folds and receipts, including after a redraw.
-    if (mounted) visits.set(visit, snapshot);
+    if (mounted) {
+      // Keep live drafts and receipts even if the visit no longer lists the request.
+      const keep = slots.filter(s => s.row.id && (s.item || s.past)).map(s => s.row);
+      visits.set(visit, { ...snapshot, groups: returnGroups(visit, keep, rows()) });
+      mounted = false; lastRows = null;
+    }
     page.visit = visit;
     redraw();
+    if (!mounted) return visit;
+    const confirmed = { ...visit, pending: slots.filter(s => s.row.id && !s.past).map(s => s.row) };
+    visits.set(confirmed, snapshot);
+    return confirmed;
   };
   return {
     paint,

@@ -2991,7 +2991,7 @@ export function createStewardConversation({
     if (generation !== conversationGeneration || (isNextLook() && revision !== visitRevision) || resetBusy || !visit?.visit || visit.visit.startedAt === visitStartedAt) return;
     // Confirming the same absence must leave the interactive report mounted, even during archival.
     const feed = feedEl(), place = feed.scrollTop, same = digestRow?.isConnected && String(digestVisit?.away?.from || '') === visit.away?.from, keepReport = same && isNextLook() && returnInUse(digestRow);
-    if (keepReport) { refreshReturn(digestRow, visit, awayReport(visit, { t, open: openThread, previous: digestRow })); digestVisit = visit; }
+    if (keepReport) digestVisit = refreshReturn(digestRow, visit, v => awayReport(v, { t, open: openThread, previous: digestRow }));
     if (visit.archive?.archived > 0) { layVisit(visit, [], row => sinceReturn(row, visit), keepReport); if (same) feed.scrollTop = place; return; }
     visitStartedAt = String(visit.visit.startedAt || ''); pickerThreads = visit.threads || [];
     if (!visit.away || keepReport) return;

@@ -134,11 +134,11 @@ test('a receipt keeps its place, a later request cannot take it, and the old rep
   assert.equal(row.querySelector('.look-return-links').textContent, '');
 });
 
-function show(visit, list = [], rows = [], askCards = cards) {
+function show(visit, list = [], rows = [], askCards = cards, open = () => {}) {
   const feed = page.add('div', '', 'steward-feed'), row = page.add('div', '', 'steward-msg', feed);
   page.add('section', '', 'steward-away', row);
   const seat = report.createReturnSeat({ cards: askCards, rows: () => rows, redraw: () => seat.paint(list), waitTime, settled: () => false, select() {} });
-  report.presentReturn(row, visit, () => {}, true);
+  report.presentReturn(row, visit, open, true);
   return { seat, row, heading: () => row.querySelector('.look-return-title').textContent,
     refresh(next, rail = rows) { list = next; rows = rail; seat.paint(list); } };
 }
@@ -181,6 +181,79 @@ test('a request missing from the queue stays identifiable until a complete read'
   const plan = { sessionId: 's', interventionId: 'plan', type: 'plan', title: 'Review' };
   const { seat } = show({ pending: [plan] });
   assert.deepEqual(seat.reported(), ['plan']);
+});
+
+const proposal = { sessionId: 's', interventionId: 'p', type: 'pool', title: 'Review', summary: 'Check pool' };
+const absence = (pending, threads = []) => ({ pending, away: { from: '2026-12-25T18:00Z', to: '2026-12-26T06:00Z',
+  threads, did: [], still: [], tasks: [], unread: [] } });
+
+async function preview(visit, list, rail) {
+  await i18n.setLocale('en-US');
+  const opened = [], open = id => opened.push(id);
+  const { awayReport } = await page.load('steward-away.js'), shown = show(visit, list, rail, cards, open);
+  const { row } = shown, details = row.querySelector('.look-return-more');
+  const draw = v => awayReport(v, { t: i18n.t, open() {}, previous: row });
+  row.querySelector('.steward-away').replaceWith(draw(visit));
+  details.open = true;
+  return { ...shown, details, opened, open, confirm: v => report.refreshReturn(row, v, draw) };
+}
+
+const other = { ...proposal, interventionId: 'r', sessionId: 't', type: 'replan' };
+for (const [name, before, after, rail = []] of [
+  ['empty', [], []], ['new pool', [], [proposal]], ['gone', [proposal], []],
+  ['unchanged', [proposal], [proposal]], ['additional', [other], [proposal, other]],
+  ['renamed', [proposal], [{ ...proposal, title: 'New title', summary: 'Changed' }]],
+  ['replaced', [proposal], [{ ...proposal, interventionId: 'replacement' }]],
+  ['rail wait', [], [proposal], [{ sessionId: 's', mark: 'wait', state: 'wait', word: 'rail.word.wait' }]],
+  ['running', [], [proposal], [{ sessionId: 's', state: 'run', word: 'rail.word.run' }]],
+]) test('confirmation and remount agree on pending decisions: ' + name, async () => {
+  const { row, seat, heading, confirm, opened, open } = await preview(absence(before), [], rail);
+  const visit = confirm(absence(after)), ids = after.map(one => one.interventionId).sort();
+  for (const view of ['confirmed', 'remounted']) {
+    assert.deepEqual(row.querySelectorAll('.steward-away-thread').map(n => n.dataset.returnTarget).sort(), ids.map(id => 'request:' + id));
+    assert.equal(heading(), 'Welcome back. ' + ['Nothing needs you.', '1 needs you.', '2 need you.'][ids.length], view);
+    assert.deepEqual(seat.reported().sort(), ids);
+    assert.deepEqual(row.querySelectorAll('.look-return-wait').map(n => n.dataset.id), seat.reported());
+    for (const { interventionId, sessionId, title, summary } of after) {
+      const slot = row.querySelector('.look-return-wait[data-id="' + interventionId + '"]');
+      assert.equal(slot.querySelector('.look-return-name').textContent, title);
+      assert.equal(slot.querySelector('.look-return-line').textContent, summary);
+      slot.querySelector('.look-word').click();
+      assert.equal(opened.pop(), sessionId);
+    }
+    assert.equal(row.querySelectorAll('.look-return-one').length, 0);
+    if (view === 'confirmed') report.presentReturn(row, visit, open, true);
+  }
+});
+
+test('confirmation keeps a draft and receipt in place when a new proposal arrives', async () => {
+  const a = question('answered', ['Yes']), b = question('drafting', []);
+  const { row, seat, refresh, heading, details, confirm } = await preview(absence([pending(a), pending(b)]), [a, b]);
+  const [first, second] = row.querySelectorAll('.look-return-wait');
+  seat.answered(a, { said: 'Yes' }); refresh([b]);
+  second.querySelector('.look-word').click();
+  const field = second.querySelector('textarea');
+  field.focus(); page.type(field, 'Tuesday');
+  const confirmed = confirm(absence([proposal, pending(a)]));
+  assert.equal(heading(), 'Welcome back. 2 need you.');
+  assert.ok(details.open && first.isConnected && second.isConnected && page.document.activeElement === field);
+  assert.equal(field.value, 'Tuesday');
+  assert.equal(second.querySelector('.look-return-name').textContent, b.sessionId);
+  assert.equal(first.querySelector('.look-return-line').textContent, 'You said “Yes”');
+  assert.deepEqual(row.querySelectorAll('.look-return-wait').map(n => n.dataset.id), ['answered', 'drafting', 'p']);
+  assert.deepEqual(details.querySelectorAll('.steward-away-thread').map(n => n.dataset.returnTarget).sort(), ['request:drafting', 'request:p']);
+  report.presentReturn(row, confirmed, () => {}, true);
+  assert.equal(row.querySelector('textarea').value, 'Tuesday');
+  assert.equal(row.querySelector('.past .look-return-line').textContent, 'You said “Yes”');
+});
+
+test('confirmation reveals a focused thread pushed past the sixth row', async () => {
+  const threads = Array.from({ length: 6 }, (_, i) => thread('s' + i, 'dispatching'));
+  const { details, confirm } = await preview(absence([], threads));
+  details.querySelector('[data-return-target="thread:s5"]').focus();
+  confirm(absence([], [thread('n', 'dispatching'), ...threads]));
+  assert.equal(page.document.activeElement.dataset.returnTarget, 'thread:s5');
+  assert.ok(details.contains(page.document.activeElement));
 });
 
 test('a receipt follows the current thread without declaring an all-clear', async () => {
