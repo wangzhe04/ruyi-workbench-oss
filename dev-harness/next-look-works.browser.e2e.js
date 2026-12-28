@@ -213,7 +213,7 @@ function measure() {
     ok(await send('开心的那个再快一点'),'original message in the thread');
     const sent = last('开心的那个再快一点')?.messages || [], note = sent.filter(m => JSON.stringify(m).includes(second.ref));
     ok(note.length === 1 && note[0].role === 'user' && JSON.stringify(note[0]).includes('开心的那个再快一点'),'only the new user row has the record');
-    await send('慢一点的那个也快一点');
+    ok(await send('慢一点的那个也快一点'),'the second message has its answer');
     const next = last('慢一点的那个也快一点')?.messages || [];
     ok(note.length && next.some(m => q(m) === q(note[0])) && !q(next.filter(m => m.role === 'user').at(-1)).includes(second.ref),'unchanged previous row, ambiguity sends no guess');
     await enter('.look-work-card[data-number="1"]');
