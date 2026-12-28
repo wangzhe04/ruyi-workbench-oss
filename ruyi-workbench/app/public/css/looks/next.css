@@ -1054,7 +1054,7 @@
 :root[data-look="next"] .look-work-failed { display: flex; align-items: center; gap: 4px; }
 :root[data-look="next"] .look-work-failed::before { content: ""; width: 8px; height: 8px; background: var(--danger-fg); transform: rotate(45deg); flex: none; }
 :root[data-look="next"] .look-work-failed .look-word:first-child { text-align: left; flex: 1; min-width: 0; font-size: var(--look-fs-note); }
-:root[data-look="next"] .look-work-failed strong { display: inline-block; max-width: 45%; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+:root[data-look="next"] .look-work-failed strong + span { display: block; }
 :root[data-look="next"] .look-work-failed .look-word + button { max-width: 38%; color: var(--accent); }
 :root[data-look="next"] .look-work-line:not([hidden]) { display: flex; align-items: center; gap: 4px; color: var(--ink-2); }
 :root[data-look="next"] .look-work-line span:not(.hl-thumb) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
