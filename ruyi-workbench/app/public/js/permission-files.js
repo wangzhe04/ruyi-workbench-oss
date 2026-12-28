@@ -13,6 +13,13 @@ export function fileCountLine(impact, t) {
 export function fileNote(impact, t, inTitle, kept) {
   if (!impact) return '';
   if (impact.kind !== 'delete' || impact.partial) return fileCountLine(impact, t);
-  const size = !kept && impact.bytes ? t('look.ask.total', { size: fmtBytes(impact.bytes) }) : '';
+  const size = !kept && impact.paths.length && Number.isFinite(impact.bytes) ? t('look.ask.total', { size: fmtBytes(impact.bytes) }) : '';
   return [inTitle ? '' : fileCountLine(impact, t), size].filter(Boolean).join(' ');
+}
+
+export function fileWarning(payload, t) {
+  if (payload?.fileImpact?.kind === 'send') return t('look.ask.lost.outbound');
+  if (payload?.carriesData) return t('look.ask.lost.sent');
+  if (!payload?.fileImpact || payload.revertible && !payload.fileImpact.partial) return '';
+  return t(payload.fileImpact.kind === 'delete' ? 'look.ask.lost.deleted' : 'look.ask.lost.changed');
 }

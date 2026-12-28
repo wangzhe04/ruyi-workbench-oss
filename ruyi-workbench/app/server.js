@@ -69436,6 +69436,114 @@ function showFolderNews(view, history) {
     : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
 }
 
+// Display facts only. For a connector the names are arguments, never a reason to probe the local disk.
+PermissionWaitHooks.namedFiles = permissionNamedFiles;
+PermissionWaitHooks.fileReview = permissionFileReview;
+function permissionNamedFiles(name, input, reasons) {
+  const args = input || {}, bare = stewardExemptBareName(name);
+  const command = ['powershell_run', 'script_run', 'shell_start', 'shell_send', 'Bash', 'PowerShell'].includes(bare);
+  const send = reasons.exemptCategories?.includes('outbound_send') || /^(?:send|upload|post|publish)(?:_|$)/i.test(bare) && bare !== 'send_to_agent';
+  const cli = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name);
+  const spec = Object.hasOwn(BRIDGED_WRITE_PATH_ARGS, bare) && BRIDGED_WRITE_PATH_ARGS[bare];
+  if (!send && !cli && !stewardExemptStructuredDelete(name) && !spec) return {};
+  const keys = command ? [] : send ? ['attachments', 'attachment', 'files', 'file_paths', 'filePaths', 'file', 'file_path', 'filePath', 'paths', 'path']
+    : cli ? [name === 'NotebookEdit' ? 'notebook_path' : 'file_path']
+    : spec && !stewardExemptStructuredDelete(name) ? (spec.multi || [spec]).map(place => place.field) : ['file_path', 'paths', 'path', 'files'];
+  const names = new Set();
+  let partial = false, length = 0;
+  for (const key of keys) {
+    if (args[key] == null) continue;
+    const values = Array.isArray(args[key]) ? args[key] : [args[key]];
+    if (values.length > 100) partial = true;
+    for (const v of values.slice(0, 100)) {
+      const p = typeof v === 'string' ? v : v?.path || v?.file_path || v?.filePath;
+      if (typeof p !== 'string' || p.length > 1024 || !p.trim() || (length += p.length) > 32768 || names.size >= 100) partial = true;
+      else names.add(p);
+    }
+  }
+  return { fileImpact: { kind: send ? 'send' : 'named', paths: [...names], partial: partial || !names.size } };
+}
+
+// Share the checkpoint inspection for individual files. A folder needs a walk, never a promise
+// about recovery. A slow read can outlive the deadline but cannot add to the returned snapshot.
+async function permissionFileReview(name, input, ctx, undo, bridge) {
+  const args = input || {}, deleting = name === 'file_delete', moving = name === 'file_move', copying = name === 'file_copy';
+  const tree = !bridge && args.recursive && (deleting || moving || copying);
+  const output = !bridge && (name === 'acceptance_report' ? args.path : name === 'desktop_screenshot' && args.outputPath);
+  const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
+  const kind = deleting ? 'delete' : 'overwrite', found = new Map();
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false;
+  const budget = 240, end = performance.now() + budget;
+  const check = () => { if (stopped || performance.now() >= end) throw new Error('timeout'); };
+  const record = (file, raw, stat, index) => {
+    check();
+    if (!count || moving && index % 2 === 0) return;
+    if (!stat && !deleting && name !== 'file_edit') return;
+    if (!stat?.isFile()) { skipped = true; return; }
+    if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
+    const key = samePathKey(file);
+    if (found.has(key)) { skipped = true; return; }
+    found.set(key, raw); bytes += stat.size;
+  };
+  const inspect = async (file, write, missing = false) => {
+    check();
+    const guard = await guardFileToolPath(file, ctx, { tool: name, write, whole: write && !missing });
+    if (!guard.ok || await outsideThreadFolder(guard.absPath || file, ctx.workingDir || ctx.session?.cwd)) throw new Error('outside');
+    check();
+    const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(error => { if (!missing || error.code !== 'ENOENT') throw error; return null; });
+    if (stat?.isSymbolicLink()) throw new Error('link');
+    return stat;
+  };
+  async function walk(from, to, raw, depth) {
+    if (++entries > 1000 || depth > 32) throw new Error('limit');
+    const stat = await inspect(from, !copying);
+    if (stat.isFile()) return record(to || from, raw, to ? await inspect(to, true, true) : stat, 1);
+    if (!stat.isDirectory()) throw new Error('unsupported');
+    check();
+    const dir = await privacyLocalIo(from, false, () => fsp.opendir(from));
+    for await (const entry of dir) {
+      check();
+      await walk(path.join(from, entry.name), to && path.join(to, entry.name), path.join(raw, entry.name), depth + 1);
+    }
+  }
+  const run = async () => {
+    if (output) {
+      if (typeof output !== 'string') throw new Error('path');
+      const file = await WriteBoundaryHooks.resolvePath(output, ctx);
+      record(file, output, await inspect(file, true, true), 0);
+      return false;
+    }
+    if (count && (deleting || moving || copying)) {
+      const list = deleting ? args.paths : args.items;
+      const valid = p => typeof p === 'string' && p.trim();
+      if (list && (!Array.isArray(list) || !list.length || list.length > 100 || deleting && args.path)) throw new Error('batch');
+      if (!(list || [deleting ? args.path : args]).every(p => deleting ? valid(p) : valid(p?.from) && valid(p.to))) throw new Error('path');
+    }
+    if (name === 'http_download' && /[\\/]$/.test(args.dest)) throw new Error('unknown name');
+    if (!tree) return undo({ check, record });
+    if (!count) return false;
+    const roots = deleting ? args.paths || [args.path] : args.items || [args];
+    for (const root of roots) {
+      check();
+      const raw = deleting ? root : root?.to;
+      const from = await WriteBoundaryHooks.resolvePath(deleting ? raw : root.from, ctx);
+      await walk(copying && await DataBackupHooks.current?.(from) || from, deleting ? null : await WriteBoundaryHooks.resolvePath(raw, ctx), raw, 0);
+    }
+    return false;
+  };
+  let canUndo = false, partial = true;
+  try {
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, budget); });
+    const result = await Promise.race([run(), timeout]);
+    partial = skipped || result === undefined;
+    canUndo = result === true;
+  } catch { /* only report the files already verified */ }
+  finally { stopped = true; clearTimeout(timer); }
+  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
+    : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
+  return { canUndo: canUndo && !fileImpact?.partial, ...(fileImpact ? { fileImpact } : {}) };
+}
+
 // 原生 Ollama 的判据(既有口径:服务商 id / 名称带 ollama,或地址端口是 Ollama 默认的 11434)。只有它有 /api/ps、/api/show
 // 可问运行时窗口;10 refreshLocalContextProbe 也用它决定「从没报过窗口的本机端点」要不要在回合起点冷探。
 function providerLooksLikeOllama(provider) {
@@ -71520,29 +71628,43 @@ function toolIsRevertible(toolName) {
 // Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
 // A no costs nothing: the change card still offers the undo when there turns out to be one.
 const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
-async function toolCallCanUndo(toolName, input, ctx) {
+async function toolCallCanUndo(toolName, input, ctx, review) {
   const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
   if (!toolIsRevertible(name)) return false;
   const native = REVERTIBLE_TOOLS.has(name);
-  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  const batchOnly = (name === 'file_move' || name === 'file_copy') && Array.isArray(args.items);
+  const targets = native ? writeTargetsOfCall(name, args, batchOnly ? [] : UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
   // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
   const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
-  if (targets.length < places) return false;
+  if (targets.length < places) { if (review && native) throw new Error('missing target'); return false; }
   // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
   const look = async file => {
     const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
     if (!guard.ok) throw new Error('outside');
-    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();
+    const target = native ? file : guard.absPath || file;
+    return privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
   };
   try {
-    for (const target of targets) {
-      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
-      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
-      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    let kept = true, beforeBytes = 0;
+    for (let at = 0; at < targets.length; at += 8) {
+      review?.check();
+      const batch = await Promise.allSettled(targets.slice(at, at + 8).map(async target => {
+        const file = native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target;
+        review?.check();
+        return { file, target, stat: await look(file) };
+      }));
+      for (const [offset, result] of batch.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        const { file, target, stat } = result.value;
+        review?.record(file, target, stat, at + offset);
+        if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
+      }
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
-    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
-  } catch { return false; }
+    return kept && (native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true);
+  } catch (error) { if (review) throw error; return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -71590,7 +71712,8 @@ function permissionOwnFolder(bridge) {
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 12e runGatedCall 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
-  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
+  const reasons = permissionExemptCategories(name, tier, input), target = permissionDisplayTarget(name, input) || { name, input };
+  return { ...reasons, ...PermissionWaitHooks.namedFiles(target.name, target.input, reasons), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -71620,6 +71743,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
+    if (origin?.fileImpact) facts.fileImpact = origin.fileImpact;
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -71642,7 +71766,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job, fileImpact: facts.fileImpact,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {
@@ -71731,7 +71855,7 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
 // itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
 // origin() for what belongs to it: a helper says first that somebody is waiting.
 function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
-  const { session, config, workingDir } = ctx;
+  const { session, workingDir } = ctx;
   return {
     ctx, stopped,
     allowed: given => gateNow(given) === 'allow',
@@ -71740,12 +71864,14 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
       return { bridge: routeOf(inner.name), input: inner.input };
     },
     change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
-    ask: (given, facts) => put(given, async () => ({
-      ...facts,
-      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
-      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
-      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
-    })),
+    ask: (given, facts) => put(given, async () => {
+      const target = unwrapToolInvokeCall({ name, input: given });
+      const inspect = review => name !== target.name && !REVERTIBLE_TOOLS.has(target.name) ? false : toolCallCanUndo(target.name, target.input, ctx, review);
+      const alwaysAsk = !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir });
+      const files = await PermissionWaitHooks.fileReview(target.name, target.input, ctx, inspect, facts.bridge || bridge);
+      return { ...facts, alwaysAsk, ...files, canUndo: name === target.name && files.canUndo,
+        stillAsks: () => gateNow(given) !== 'allow' };
+    }),
   };
 }
 // What the model hears when the call does not go out. Nothing when it does.
@@ -113134,6 +113260,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    fileImpact: iv.type === 'permission' ? pendingPermissions.get(String(iv.id))?.fileImpact : undefined,
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(pendingPermissions.get(String(iv.id))?.job ? { job: pendingPermissions.get(String(iv.id)).job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
@@ -136420,7 +136547,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true, fileImpact: facts.fileImpact };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.

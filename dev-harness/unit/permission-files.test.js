@@ -60,6 +60,8 @@ test('only existing destinations are at risk of replacement', async () => {
   assert.ok(w.bare && w.notes.join('').includes('1') && w.names[0].title === second);
   assert.equal((await review('file_write', { path: 'new' })).fileImpact, undefined);
   assert.equal((await review('file_write', { path: first })).fileImpact.bytes, 4);
+  assert.deepEqual((await review('acceptance_report', { path: first })).fileImpact.paths, [first]);
+  assert.deepEqual((await review('desktop_screenshot', { outputPath: second })).fileImpact.paths, [second]);
   assert.ok(!fs.existsSync(path.join(work, 'new')));
 });
 
@@ -74,6 +76,7 @@ test('incomplete counts never become exact or promise recovery', async () => {
   const unknown = await review('file_delete', { path: 'missing' });
   assert.deepEqual(unknown.fileImpact.paths, []);
   assert.equal(unknown.fileImpact.partial, true);
+  assert.deepEqual((await review('file_delete', { paths: ['missing', second] })).fileImpact.paths, [second]);
 });
 
 test('a stalled inspection cannot delay a question or change the snapshot afterwards', async () => {
@@ -96,4 +99,101 @@ test('outgoing requests list explicit paths only, never infer files from a comma
   const command = 'Get-ChildItem | Remove-Item', shell = { command, paths: [first], count: 100 };
   const other = await words({ ...app.permissionCardFacts('powershell_run', 'exec', shell), toolName: 'powershell_run', input: shell });
   assert.ok(other.command === command && other.classic.brief.includes('说不准') && !other.names.length);
+});
+
+test('the inner native call is counted without changing the permission of the proxy', async () => {
+  const name = 'tool_invoke_edit', input = { name: 'file_delete', arguments: { paths: [second, first] }, paths: ['wrong'] };
+  const q = app.callQuestion({ name, ctx, put: (_, origin) => origin(), gateNow: () => 'ask' });
+  const facts = await q.ask(input, {});
+  assert.deepEqual(facts.fileImpact.paths, [second, first]);
+  assert.ok(facts.stillAsks() && !facts.canUndo);
+});
+
+test('only destinations of the actual batch are included, including recursive replacements', async () => {
+  const batch = { overwrite: true, from: second, to: first, items: [{ from: first, to: second }] };
+  for (const name of ['file_copy', 'file_move']) {
+    const facts = await review(name, batch);
+    assert.deepEqual(facts.fileImpact.paths, [second]);
+  }
+  const target = path.join(work, 'backup', 'old');
+  fs.mkdirSync(target, { recursive: true });
+  fs.writeFileSync(path.join(target, 'b.pdf'), 'old');
+  const { fileImpact } = await review('file_copy', { from: 'scans', to: 'backup', recursive: true, overwrite: true });
+  assert.deepEqual(fileImpact, { kind: 'overwrite', paths: [path.join('backup', 'old', 'b.pdf')], partial: false, bytes: 3 });
+  assert.equal(fs.readFileSync(path.join(target, 'b.pdf'), 'utf8'), 'old');
+  assert.ok(!fs.existsSync(path.join(work, 'backup', 'a.pdf')));
+});
+
+test('ambiguous batches and unknown download or archive destinations make no recovery promise', async () => {
+  for (const [tool, input] of [
+    ['file_delete', { paths: [] }], ['file_delete', { path: first, paths: [second] }],
+    ['file_delete', { paths: [first, null] }], ['file_move', { items: [{ to: first }], overwrite: true }],
+    ['file_edit', { path: 'missing' }], ['http_download', { dest: 'new/' }],
+    ['archive_unzip', { destDir: 'scans', overwrite: true }]
+  ]) {
+    const facts = await review(tool, input);
+    assert.ok(!facts.canUndo && facts.fileImpact.partial && !facts.fileImpact.paths.length, tool);
+  }
+  const overlap = await review('file_delete', { paths: [first, './' + first] });
+  assert.ok(!overlap.canUndo && overlap.fileImpact.partial && overlap.fileImpact.paths.length === 1);
+  assert.equal((await review('archive_unzip', { list: true, overwrite: true })).fileImpact, undefined);
+});
+
+test('a truncated list of attachments is only a lower bound, a shell never inherits file arguments', async () => {
+  const toolName = 'mail__send_email', tier = 'exec', input = { attachments: Array.from({ length: 110 }, (_, i) => i + '.pdf') };
+  const files = app.permissionCardFacts(toolName, tier, input);
+  assert.equal(files.fileImpact.paths.length, 100);
+  assert.equal(files.fileImpact.partial, true);
+  for (const lang of ['en-US', 'zh-CN']) {
+    const w = await words({ ...files, toolName, tier, input }, lang);
+    assert.match(w.notes.join(''), /at least 100|至少 100/);
+    assert.ok(w.classic.warning === w.lost && !w.classic.complete);
+  }
+  const shell = { command: 'Send-MailMessage', attachments: [first], file: second };
+  const facts = app.permissionCardFacts('powershell_run', tier, shell);
+  const w = await words({ toolName: 'powershell_run', tier, input: shell, ...facts });
+  assert.ok(w.command === shell.command && !w.names.length && w.notes.join('').includes('说不准'));
+  assert.ok(!w.classic.brief.includes(first));
+});
+
+test('a connector or CLI names its paths without claiming to have inspected local files', async () => {
+  const input = { path: 'unverified', file_path: first };
+  const cli = app.permissionCardFacts('Write', 'edit', input);
+  assert.deepEqual(cli.fileImpact, { kind: 'named', paths: [first], partial: false });
+  const resize = app.permissionCardFacts('remote__image_resize', 'edit', { path: first, output_path: second });
+  assert.deepEqual(resize.fileImpact.paths, [second]);
+  const toolName = 'remote__delete_directory', facts = app.permissionCardFacts(toolName, 'exec', { path: 'scans' });
+  assert.deepEqual(facts.fileImpact, { kind: 'named', paths: ['scans'], partial: false });
+  const w = await words({ ...facts, toolName, tier: 'exec', input: { path: 'scans' } });
+  assert.ok(w.notes.join('').includes('1 个路径') && w.lost && !w.notes.join('').includes('1 个文件'));
+});
+
+test('the list and details close one at a time, returning focus without a decision', async () => {
+  const { initI18n } = await page.load('i18n.js');
+  await initI18n('zh-CN');
+  const { createAskSeats } = await page.load('ask-seats.js');
+  page.fromIndex();
+  const doc = page.document, paths = Array.from({ length: 8 }, (_, i) => 'scans/' + i + '.pdf');
+  doc.documentElement.setAttribute('data-shell-mode', 'classic');
+  doc.documentElement.setAttribute('data-look', 'next');
+  const payload = { toolName: 'file_delete', tier: 'edit', input: { paths }, fileImpact: { kind: 'delete', paths, partial: false, bytes: 8 } };
+  const item = { id: 'count', sessionId: 's', type: 'permission', payload };
+  const seats = createAskSeats({
+    state: { currentSession: { id: 's' }, sessions: [], config: {} }, queue: () => ({ redraw: () => seats.paint([item]) }),
+    describe: () => ({}), toolName: name => name, title: () => '', column: () => '', folder: () => '', canAlways: () => false,
+    decide: () => assert.fail('unexpected decision'), attending: () => false, drafts: new Map()
+  });
+  seats.paint([item]);
+  const find = key => doc.querySelector('.look-asked [data-focus="' + key + '"]');
+  const escape = () => doc.activeElement.dispatchEvent(new page.Event('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(doc.querySelectorAll('.look-names [role="listitem"]').length, 6);
+  find('all').focus(); find('all').click();
+  assert.equal(find('names').children.length, 8);
+  assert.equal(find('names').firstChild.getAttribute('aria-label'), paths[0]);
+  assert.equal(find('all').getAttribute('aria-expanded'), 'true');
+  find('raw').focus(); find('raw').click(); escape();
+  assert.ok(!doc.querySelector('.is-raw') && find('names') && doc.activeElement === find('raw'));
+  find('names').focus(); escape();
+  assert.ok(!find('names') && doc.activeElement === find('all'));
+  seats.paint([]);
 });

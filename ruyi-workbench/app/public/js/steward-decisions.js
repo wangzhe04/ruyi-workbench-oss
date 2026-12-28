@@ -197,15 +197,14 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true };
       const display = current.displayTarget || { name: current.toolName, input: current.input };
       headline.textContent = permissionHeadline(display.name, display.input, opts);
-      const tier = permissionTierMeta(current.tier, t);
+      const tier = permissionTierMeta(current.tier, t), { brief, warning } = describePermission(current, opts);
+      const kept = current.revertible && !warning;
       risk.replaceChildren(...(opts.ownFolder ? [] : [el('span', 'perm-tier ' + tier.cls, tier.label)]),
         el('span', 'steward-decision-category', permissionReasons(current, t)),
-        ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'))]));
+        ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (kept ? 'yes' : 'no'), warning || t(kept ? 'permission.revertible' : 'permission.notRevertible'))]));
       const plain = permissionPlainSummary(display.name, display.input, opts);
       if (plain) risk.append(el('p', 'perm-plain', plain.text));
-      const { brief } = describePermission(current, opts);
       if (brief) risk.append(el('p', 'perm-plain', brief));
-      if (current.fileImpact?.kind === 'send') risk.append(el('p', 'perm-revert no', t('look.ask.lost.outbound')));
       const folder = opts.ownFolder ? '' : permissionFolder(display.name, display.input, current.cwd || '');
       if (folder) risk.append(el('p', 'perm-folder', t('permission.plain.folder', { folder })));
       if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) })));

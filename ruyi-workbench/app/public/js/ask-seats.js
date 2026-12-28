@@ -197,7 +197,7 @@ export function createAskSeats(own) {
   };
   // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the steward's column has an Esc of its own).
   doc.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-queue:not([hidden]), .steward-chip-menu:not([hidden])')) return;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-queue:not([hidden]), .steward-chip-menu:not([hidden]), .app-shell.tools-open')) return;
     const piece = opened ? card?.querySelector('.is-permit') : event.target?.closest?.('.look-asked.is-permit');
     const expanded = piece?.querySelectorAll('.look-asked-links [aria-expanded="true"]');
     if (expanded?.length) {
@@ -207,7 +207,7 @@ export function createAskSeats(own) {
       return;
     }
     if (!opened) return;
-    event.preventDefault(); event.stopImmediatePropagation(); close(true);
+    event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) close(true);
   }, true);
   // From the empty box upwards to the answers.
   doc.addEventListener('keydown', event => {

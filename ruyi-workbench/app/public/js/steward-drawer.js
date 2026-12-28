@@ -567,10 +567,11 @@ function appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, t
     else meta.firstElementChild.textContent = reasons;
   }
   if (request?.ownFolder !== true && !view?.harmless) {   // 只写组件自己的文件夹时没有要撤销的改动
+    const warning = !view?.title && view?.warning, kept = ask.revertible === true && !warning;
     const badge = el('li', 'steward-drawer-ask-meta-line',
-      t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
-    badge.dataset.revertible = ask.revertible === true ? '1' : '0';
-    if (view?.warning) badge.textContent += ' ' + view.warning;
+      warning || t(kept ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
+    badge.dataset.revertible = kept ? '1' : '0';
+    if (view?.title && view.warning) badge.textContent += ' ' + view.warning;
     meta.appendChild(badge);
   } else if (view?.warning) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', view.warning));
 }

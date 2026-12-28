@@ -39,7 +39,7 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
   const kind = view.title ? 'job' : own || input.valuesUnknown ? 'other' : askKind(name, input), say = (key, params) => t('look.ask.' + key, params);
   const path = name === 'NotebookEdit' ? input.notebook_path : ['Read', 'Write', 'Edit', 'MultiEdit'].includes(name) ? input.file_path : input.path, file = shortName(leaf(path), 40);
   const impact = !own && kind !== 'job' && payload?.fileImpact || null, checked = impact?.paths || [];
-  const partial = Boolean(impact?.partial), outbound = impact?.kind === 'send';
+  const partial = Boolean(impact?.partial), outbound = impact?.kind === 'send', kept = payload?.revertible === true && !partial;
   const list = kind === 'delete' ? (!input.recursive && impact ? checked : Array.isArray(input.paths) ? input.paths : [input.path]) : ['move', 'copy'].includes(kind) ? (Array.isArray(input.items) ? input.items : [{ from: input.from, to: input.to }]) : [];
   const names = namesOf(list), many = names.length > 1, n = names.length, place = together(list) ? folderPath(from(list[0])) : '', folder = place ? shortName(leaf(place), 24) : '', deep = Boolean(input.recursive);
   const source = place ? from(list[0]) : path, outside = permissionFolder('file_delete', { path: source }, threadFolder);
@@ -62,12 +62,12 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
 
   // A local checkpoint cannot recall data sent with a download.
   const seen = [...new Set(payload?.exemptCategories || [])], removes = seen.includes('delete_data'), sends = payload?.carriesData === true || outbound;
-  const lost = outbound ? 'outbound' : sends ? 'sent' : view.harmless || own || payload?.revertible === true || tier === 'read' ? '' : kind === 'delete' ? 'deleted' : removes ? 'removed' : tier === 'edit' ? 'changed' : BLIND.includes(kind) ? 'run' : 'done';
+  const lost = outbound ? 'outbound' : sends ? 'sent' : view.harmless || own || kept || tier === 'read' ? '' : kind === 'delete' ? 'deleted' : removes ? 'removed' : tier === 'edit' ? 'changed' : BLIND.includes(kind) ? 'run' : 'done';
   const about = seen.filter(key => key !== 'delete_data' || lost !== 'removed' && lost !== 'deleted').map(key => stewardExemptCategoryLabel(key, t));   // what the red sentence says is not said twice
   const notes = [rest, ...(view.facts || []), (kind === 'copy' || kind === 'move') && input.overwrite ? say('overwrite') : '',
-    payload?.revertible === true && !sends && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '', BLIND.includes(kind) && !impact ? say('blind') : '',
-    fileNote(impact, t, !deep, payload?.revertible),
-    about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.warning || '', n || file && ['read', 'edit', 'write'].includes(kind) ? location : view.folder].filter(Boolean).map(text => visibleText(text));
+    kept && !sends && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '',
+    BLIND.includes(kind) ? say('blind') : fileNote(impact, t, !deep, kept),
+    about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.title && view.warning, n || file && ['read', 'edit', 'write'].includes(kind) ? location : view.folder].filter(Boolean).map(text => visibleText(text));
 
   // Extra arguments must not replace the command, script, terminal input or address in the preview.
   const command = kind === 'run' ? String(input.command ?? '') : BLIND.includes(kind) || kind === 'web' ? String(plain?.preview || '') : '';
@@ -75,10 +75,11 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
   const sent = view.words?.length ? view.words.join('\n') : kind === 'write' ? String(input.content ?? '') : kind === 'edit' ? String(edit ?? '') : kind === 'other' ? String(plain?.preview || '') : '';
   const pair = kind === 'web' ? 'send' : ['script', 'shell', 'type'].includes(kind) ? 'run' : kind === 'job' ? 'other' : kind;
   const showChecked = checked.length > 0 && (partial || deep || impact.kind !== 'delete' && !['write', 'edit'].includes(kind));
-  const rows = showChecked ? checked.map(path => ({ name: line(path), title: line(path) })) : names;
+  const rows = showChecked ? checked.map(path => ({ name: visibleText(path), title: visibleText(path) })) : names;
+  const bare = (partial || outbound) && !command || showChecked && many || !command && !sent && !own && !n && kind !== 'job' && Object.keys(input).length > 0;
   return {
     kind, title, names: rows, showChecked, partial, lost: lost && say('lost.' + lost), lostShort: lost && say('short.' + (lost === 'deleted' || lost === 'removed' ? 'deleted' : 'done')), notes,
-    command: command && permissionPreviewText(command, t, { whole: true }), sent: sent && permissionPreviewText(sent, t), bare: partial || outbound || showChecked && many && kind !== 'delete' || !command && !sent && !own && !n && kind !== 'job' && Object.keys(input).length > 0,
+    command: command && permissionPreviewText(command, t, { whole: true }), sent: sent && permissionPreviewText(sent, t), bare,
     no: say('no.' + pair), yes: many && kind === 'delete' && !deep && !partial ? say('yes.deleteMany', { n }) : say('yes.' + pair),
     hold: !nobodyElse ? say('hold.steward') : kind === 'delete' ? say(many ? 'hold.deleteMany' : 'hold.delete') : say('hold.other'),
   };

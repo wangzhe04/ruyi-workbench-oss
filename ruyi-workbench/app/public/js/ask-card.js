@@ -193,7 +193,7 @@ export function createAskCard(own) {
     if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
     if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
     if (w.names.length > 1 || w.showChecked) {
-      const box = el('div', 'look-names' + (m.all ? ' is-all' : ''));
+      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); box.id = 'lookNames-' + at;
       box.setAttribute('role', 'list'); box.setAttribute('aria-label', say(w.partial || !m.all && w.names.length > most ? 'checkedNames' : 'allNames'));
       for (const one of m.all ? w.names : w.names.slice(0, most)) {
         const name = el('span', 'look-cut', one.name);
@@ -202,6 +202,8 @@ export function createAskCard(own) {
       }
       if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; }
       node.append(box);
+      // A change from two columns to one can give a long name more space even in a narrower window.
+      if (globalThis.ResizeObserver) new ResizeObserver(([entry]) => cut(entry.target)).observe(box);
     }
     const block = (text, cls = '') => { const pre = el('pre', `look-pre ${cls}`.trim(), text); pre.tabIndex = 0; pre.dataset.focus = 'pre' + cls; return pre; };
     if (w.command) node.append(block(w.command)); if (w.sent) node.append(block(w.sent, 'is-sent'));
@@ -214,7 +216,9 @@ export function createAskCard(own) {
     const links = el('div', 'look-asked-links');
     const toggle = (key, label, expanded) => {
       const link = button('look-word', label, key, () => { m[key] = !expanded; m.lastToggle = key; own.changed({ opened: item }); });
-      link.setAttribute('aria-expanded', String(expanded)); links.append(link);
+      link.setAttribute('aria-expanded', String(expanded));
+      if (key === 'all') link.setAttribute('aria-controls', 'lookNames-' + at);
+      links.append(link);
     };
     if (w.names.length > most) toggle('all', m.all ? say('fewer') : say(w.partial ? 'checked' : 'all', { n: w.names.length }), m.all);
     toggle('raw', say(raw ? 'rawShut' : 'raw'), raw);
@@ -291,7 +295,10 @@ export function createAskCard(own) {
   // A name that is too long loses its middle, never its end: the end says which of three alike it is.
   function cut(node) {
     for (const one of node.querySelectorAll('.look-cut')) {
-      const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
+      const room = one.clientWidth;
+      if (!room || one.dataset.fit === String(room)) continue;
+      one.dataset.fit = String(room);
+      const whole = one.dataset.name, signs = [...whole]; one.textContent = whole; if (one.scrollWidth <= room) continue;
       const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
       while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
       one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;

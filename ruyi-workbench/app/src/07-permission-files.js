@@ -1,19 +1,29 @@
 // Display facts only. For a connector the names are arguments, never a reason to probe the local disk.
+PermissionWaitHooks.namedFiles = permissionNamedFiles;
+PermissionWaitHooks.fileReview = permissionFileReview;
 function permissionNamedFiles(name, input, reasons) {
   const args = input || {}, bare = stewardExemptBareName(name);
-  const send = reasons.exemptCategories?.includes('outbound_send') || /^(?:send|upload|post|publish)(?:_|$)/i.test(bare) && !['shell_send', 'send_to_agent'].includes(name);
+  const command = ['powershell_run', 'script_run', 'shell_start', 'shell_send', 'Bash', 'PowerShell'].includes(bare);
+  const send = reasons.exemptCategories?.includes('outbound_send') || /^(?:send|upload|post|publish)(?:_|$)/i.test(bare) && bare !== 'send_to_agent';
   const cli = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name);
-  if (!send && !cli && !stewardExemptStructuredDelete(name) && !Object.hasOwn(BRIDGED_WRITE_PATH_ARGS, bare)) return {};
-  const keys = send ? ['attachments', 'files', 'file_paths', 'file', 'file_path', 'path'] : ['file_path', 'notebook_path', 'paths', 'path', 'destination', 'output_path', 'save_path'];
+  const spec = Object.hasOwn(BRIDGED_WRITE_PATH_ARGS, bare) && BRIDGED_WRITE_PATH_ARGS[bare];
+  if (!send && !cli && !stewardExemptStructuredDelete(name) && !spec) return {};
+  const keys = command ? [] : send ? ['attachments', 'attachment', 'files', 'file_paths', 'filePaths', 'file', 'file_path', 'filePath', 'paths', 'path']
+    : cli ? [name === 'NotebookEdit' ? 'notebook_path' : 'file_path']
+    : spec && !stewardExemptStructuredDelete(name) ? (spec.multi || [spec]).map(place => place.field) : ['file_path', 'paths', 'path', 'files'];
   const names = new Set();
+  let partial = false, length = 0;
   for (const key of keys) {
+    if (args[key] == null) continue;
     const values = Array.isArray(args[key]) ? args[key] : [args[key]];
+    if (values.length > 100) partial = true;
     for (const v of values.slice(0, 100)) {
-      const p = typeof v === 'string' ? v : v?.path || v?.file_path;
-      if (typeof p === 'string' && p.trim() && p.length <= 1024 && names.size < 100) names.add(p);
+      const p = typeof v === 'string' ? v : v?.path || v?.file_path || v?.filePath;
+      if (typeof p !== 'string' || p.length > 1024 || !p.trim() || (length += p.length) > 32768 || names.size >= 100) partial = true;
+      else names.add(p);
     }
   }
-  return { fileImpact: { kind: send ? 'send' : 'named', paths: [...names] } };
+  return { fileImpact: { kind: send ? 'send' : 'named', paths: [...names], partial: partial || !names.size } };
 }
 
 // Share the checkpoint inspection for individual files. A folder needs a walk, never a promise
@@ -21,22 +31,25 @@ function permissionNamedFiles(name, input, reasons) {
 async function permissionFileReview(name, input, ctx, undo, bridge) {
   const args = input || {}, deleting = name === 'file_delete', moving = name === 'file_move', copying = name === 'file_copy';
   const tree = !bridge && args.recursive && (deleting || moving || copying);
-  const count = !bridge && (deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
+  const output = !bridge && (name === 'acceptance_report' ? args.path : name === 'desktop_screenshot' && args.outputPath);
+  const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
   const kind = deleting ? 'delete' : 'overwrite', found = new Map();
-  let stopped = false, timer, bytes = 0, entries = 0, length = 0;
-  const end = performance.now() + 240;
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false;
+  const budget = 240, end = performance.now() + budget;
   const check = () => { if (stopped || performance.now() >= end) throw new Error('timeout'); };
   const record = (file, raw, stat, index) => {
     check();
     if (!count || moving && index % 2 === 0) return;
-    if (!stat && !deleting) return;
-    if (!stat?.isFile() || (length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
+    if (!stat && !deleting && name !== 'file_edit') return;
+    if (!stat?.isFile()) { skipped = true; return; }
+    if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     const key = samePathKey(file);
-    if (!found.has(key)) { found.set(key, raw); bytes += stat.size; }
+    if (found.has(key)) { skipped = true; return; }
+    found.set(key, raw); bytes += stat.size;
   };
   const inspect = async (file, write, missing = false) => {
     check();
-    const guard = await guardFileToolPath(file, ctx, { tool: name, write });
+    const guard = await guardFileToolPath(file, ctx, { tool: name, write, whole: write && !missing });
     if (!guard.ok || await outsideThreadFolder(guard.absPath || file, ctx.workingDir || ctx.session?.cwd)) throw new Error('outside');
     check();
     const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(error => { if (!missing || error.code !== 'ENOENT') throw error; return null; });
@@ -56,27 +69,39 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
     }
   }
   const run = async () => {
+    if (output) {
+      if (typeof output !== 'string') throw new Error('path');
+      const file = await WriteBoundaryHooks.resolvePath(output, ctx);
+      record(file, output, await inspect(file, true, true), 0);
+      return false;
+    }
+    if (count && (deleting || moving || copying)) {
+      const list = deleting ? args.paths : args.items;
+      const valid = p => typeof p === 'string' && p.trim();
+      if (list && (!Array.isArray(list) || !list.length || list.length > 100 || deleting && args.path)) throw new Error('batch');
+      if (!(list || [deleting ? args.path : args]).every(p => deleting ? valid(p) : valid(p?.from) && valid(p.to))) throw new Error('path');
+    }
+    if (name === 'http_download' && /[\\/]$/.test(args.dest)) throw new Error('unknown name');
     if (!tree) return undo({ check, record });
     if (!count) return false;
     const roots = deleting ? args.paths || [args.path] : args.items || [args];
-    if (!Array.isArray(roots) || roots.length > 100) throw new Error('batch');
     for (const root of roots) {
       check();
       const raw = deleting ? root : root?.to;
-      if (typeof raw !== 'string' || !raw.trim() || !deleting && !root.from) throw new Error('path');
-      await walk(await WriteBoundaryHooks.resolvePath(deleting ? raw : root.from, ctx), deleting ? null : await WriteBoundaryHooks.resolvePath(raw, ctx), raw, 0);
+      const from = await WriteBoundaryHooks.resolvePath(deleting ? raw : root.from, ctx);
+      await walk(copying && await DataBackupHooks.current?.(from) || from, deleting ? null : await WriteBoundaryHooks.resolvePath(raw, ctx), raw, 0);
     }
     return false;
   };
   let canUndo = false, partial = true;
   try {
-    const timeout = new Promise(resolve => { timer = setTimeout(resolve, 240); });
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, budget); });
     const result = await Promise.race([run(), timeout]);
-    partial = result === undefined;
-    canUndo = result === true && bytes <= JOURNAL_GLOBAL_MAX_BYTES;
+    partial = skipped || result === undefined;
+    canUndo = result === true;
   } catch { /* only report the files already verified */ }
   finally { stopped = true; clearTimeout(timer); }
   const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
-    : name === 'archive_unzip' && args.overwrite ? { kind, paths: [], partial: true } : null;
-  return { canUndo, ...(fileImpact ? { fileImpact } : {}) };
+    : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
+  return { canUndo: canUndo && !fileImpact?.partial, ...(fileImpact ? { fileImpact } : {}) };
 }

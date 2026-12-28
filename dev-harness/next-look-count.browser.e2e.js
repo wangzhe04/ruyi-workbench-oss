@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js');
+const fs = require('node:fs'), path = require('node:path');
+const { createRunner } = require('./lib/harness');
+const { contrast } = require('./lib/css-colour');
+const { sleep } = require('./lib/browser-fixture');
+const { SCANS, en, openAskingThreads, zh } = require('./lib/asking-threads');
+const t = createRunner('NEXT LOOK COUNT BROWSER'), { ok } = t;
+const scan = '清掉两年前的旧扫描件', other = '三张销售表合成周报';
+
+// Measured in the open thread, on the same pending request at each width.
+function measure(piece) {
+  const one = selector => piece.querySelector(selector), rect = node => node.getBoundingClientRect();
+  const names = one('.look-names'), rows = [...names.children], pair = [...piece.querySelectorAll('.look-pair button')];
+  const texts = [...piece.querySelectorAll('.look-asked-title, .look-asked-lost, .look-asked-note, .look-names span, .look-asked-links button, .look-pair button, .look-asked-hold')];
+  const page = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  const colours = texts.map(node => {
+    let ground = node;
+    while (ground && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+    return [getComputedStyle(node).color, ground ? getComputedStyle(ground).backgroundColor : page, page];
+  });
+  const fits = texts.every(node => rect(node).left >= 0 && rect(node).right <= innerWidth + 1 && node.scrollWidth <= node.clientWidth + 1);
+  const buttons = texts.filter(node => node.matches('button'));
+  return {
+    colours, fits, title: one('.look-asked-title').textContent, lost: one('.look-asked-lost')?.textContent,
+    note: one('.look-asked-note')?.textContent, columns: new Set(rows.map(node => rect(node).left)).size,
+    names: rows.map(node => node.getAttribute('aria-label')), list: names.getAttribute('role'), label: names.getAttribute('aria-label'),
+    low: Math.min(...buttons.map(node => rect(node).height)), same: rect(pair[0]).width === rect(pair[1]).width,
+    order: rect(one('.look-asked-lost')).bottom <= rect(names).top && rect(names).bottom <= rect(pair[0]).top,
+    all: one('[data-focus="all"]').getAttribute('aria-expanded'), width: rect(names).width
+  };
+}
+
+(async () => {
+  let w;
+  try {
+    w = await openAskingThreads({ ok, prefix: 'ruyi-count-', threads: [scan, other] });
+    const { fx, dirs, piece, pending, until, goTo } = w;
+    const paths = SCANS.map(file => '扫描件/' + file), first = path.join(dirs[scan], paths[0]);
+    fs.truncateSync(first, 7 * 1024 * 1024);
+    await fx.setLens('classic'); await goTo(scan, '删');
+    const [request] = await pending(), impact = request.fileImpact;
+    ok(!request.revertible && !impact?.partial && impact?.bytes === fs.statSync(first).size + 22 &&
+      JSON.stringify(impact.paths) === JSON.stringify(paths), 'the pending request lists the 23 files in order, including the oversize file');
+    const bounds = () => piece(`return [piece.querySelector('.look-asked-title'),piece.querySelector('.look-names'),$('promptInput')].map(node => {
+      const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height].join(); }).join('|')`);
+    for (const [locale, words] of [['zh-CN', zh], ['en-US', en]]) for (const theme of ['light', 'dark']) {
+      await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.setAttribute('data-theme','${theme}'); return true; })`);
+      for (const width of [1440, 1180, 900, 375]) {
+        await fx.resize(width, width === 375 ? 780 : 900); await sleep(320);
+        const label = [locale, theme, width].join(' '), m = await piece(`return (${measure})(piece)`);
+        const ratio = Math.min(...m.colours.map(([ink, bg, page]) => contrast(ink, bg, {}, page)));
+        ok(m.title === words['look.ask.delete.in'].replace('{{folder}}', '扫描件').replace('{{n}}', '23') &&
+          m.lost === words['look.ask.lost.deleted'] && m.note.includes('7.0 MB') && m.order, label + ' consequence, recovery, size and names in order');
+        ok(m.all === 'false' && m.label === words['look.ask.checkedNames'] && m.list === 'list' &&
+          JSON.stringify(m.names) === JSON.stringify(paths.slice(0, 6)), label + ' six full accessible names');
+        ok(m.fits && m.same && m.low >= 32 && m.columns === (width === 375 ? 1 : 2) && ratio >= 4.5,
+          label + ' equal answers, no overflow, targets at least 32 px, minimum contrast ' + ratio.toFixed(2));
+        const before = await bounds(), side = width === 375 ? 'lookResultBtn' : 'lookProcessBtn';
+        await piece(`$('${side}').click(); return true`); await sleep(300);
+        const open = await piece(`return $('${side}').getAttribute('aria-expanded')`), during = await bounds();
+        await piece(`$('lookShutBtn').click(); return true`); await sleep(300);
+        const back = await piece(`return document.activeElement.id`);
+        ok(open === 'true' && back === side && before === during && before === await bounds(), label + ' the title, list and composer stay put, focus returns to ' + side);
+      }
+    }
+    await fx.resize(1440, 900); await sleep(350);
+    const key = async name => { await piece(`piece.querySelector('[data-focus="${name}"]').focus(); return true`); await fx.enter(); };
+    await key('all');
+    const full = await piece(`const list = piece.querySelector('.look-names'), more = piece.querySelector('[data-focus="all"]');
+      return list.children.length === 23 && list.tabIndex === 0 && list.id === more.getAttribute('aria-controls') &&
+        more.getAttribute('aria-expanded') === 'true' && list.getBoundingClientRect().height <= 192 && list.scrollHeight > list.clientHeight &&
+        piece.querySelector('.look-pair').getBoundingClientRect().bottom <= $('messages').getBoundingClientRect().bottom`);
+    ok(full, 'the keyboard opens the scrollable list without displacing the answers');
+    await key('raw'); await fx.escape();
+    ok(await piece(`return !!piece.querySelector('.look-names.is-all') && !piece.querySelector('.is-raw') && document.activeElement.dataset.focus === 'raw'`), 'Escape returns to the details button first');
+    await piece(`piece.querySelector('.look-names').focus(); return true`); await fx.escape();
+    ok(await piece(`return piece.querySelector('.look-names').children.length === 6 && document.activeElement.dataset.focus === 'all'`), 'Escape returns to the list button');
+    await key('yes'); await fx.key('1', { keyCode: 49 }); await fx.key('2', { keyCode: 50 });
+    ok((await pending())[0]?.id === request.id && paths.every(file => fs.existsSync(path.join(dirs[scan], file))), 'Enter and numbers grant nothing');
+    await fx.reload(); await fx.setLens('classic'); await goTo(scan);
+    ok(await piece(`return piece.dataset.id === '${request.id}' && piece.querySelector('.look-asked-note').textContent.includes('7.0 MB')`), 'reload retains the same count and size');
+    await fx.request('POST', '/api/config', { newLook: false });
+    await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = false; m.announceConfigChanged('test'); return true; })`);
+    ok(await until(`!piece && document.querySelector('.permission-modal .perm-revert.no') && [...document.querySelectorAll('.permission-modal .perm-plain')].some(node => node.textContent.includes('23') && node.textContent.includes('${SCANS[0]}'))`), 'the classic prompt has the count, first name and recovery warning');
+    ok(!fx.exceptions.length, 'no page errors ' + fx.exceptions.slice(0, 2).join(' '));
+  } catch (error) { t.fail('fatal ' + (error.stack || error)); }
+  finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }
+  t.done({ exit: true });
+})();

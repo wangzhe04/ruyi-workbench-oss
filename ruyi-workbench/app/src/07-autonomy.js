@@ -2086,30 +2086,34 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
   const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
   if (!toolIsRevertible(name)) return false;
   const native = REVERTIBLE_TOOLS.has(name);
-  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  const batchOnly = (name === 'file_move' || name === 'file_copy') && Array.isArray(args.items);
+  const targets = native ? writeTargetsOfCall(name, args, batchOnly ? [] : UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
   // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
   const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
-  if (targets.length < places) return false;
+  if (targets.length < places) { if (review && native) throw new Error('missing target'); return false; }
   // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
   const look = async file => {
     const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
     if (!guard.ok) throw new Error('outside');
     review?.check();
-    const target = guard.absPath || file;
+    const target = native ? file : guard.absPath || file;
     return privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
   };
   try {
-    let kept = true;
+    let kept = true, beforeBytes = 0;
     for (let at = 0; at < targets.length; at += 8) {
       review?.check();
-      const batch = await Promise.all(targets.slice(at, at + 8).map(async target => {
+      const batch = await Promise.allSettled(targets.slice(at, at + 8).map(async target => {
         const file = native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target;
+        review?.check();
         return { file, target, stat: await look(file) };
       }));
-      for (const [offset, { file, target, stat }] of batch.entries()) {
+      for (const [offset, result] of batch.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        const { file, target, stat } = result.value;
         review?.record(file, target, stat, at + offset);
         if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
-        if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) kept = false;
+        if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
       }
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
@@ -2163,7 +2167,7 @@ function permissionOwnFolder(bridge) {
 // (落盘的规则同理,见 12e runGatedCall 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
   const reasons = permissionExemptCategories(name, tier, input), target = permissionDisplayTarget(name, input) || { name, input };
-  return { ...reasons, ...permissionNamedFiles(target.name, target.input, reasons), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
+  return { ...reasons, ...PermissionWaitHooks.namedFiles(target.name, target.input, reasons), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -2314,12 +2318,14 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
       return { bridge: routeOf(inner.name), input: inner.input };
     },
     change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
-    ask: (given, facts) => put(given, async () => ({
-      ...facts,
-      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
-      ...await permissionFileReview(name, given, ctx, review => toolCallCanUndo(name, given, ctx, review), bridge),
-      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
-    })),
+    ask: (given, facts) => put(given, async () => {
+      const target = unwrapToolInvokeCall({ name, input: given });
+      const inspect = review => name !== target.name && !REVERTIBLE_TOOLS.has(target.name) ? false : toolCallCanUndo(target.name, target.input, ctx, review);
+      const alwaysAsk = !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir });
+      const files = await PermissionWaitHooks.fileReview(target.name, target.input, ctx, inspect, facts.bridge || bridge);
+      return { ...facts, alwaysAsk, ...files, canUndo: name === target.name && files.canUndo,
+        stillAsks: () => gateNow(given) !== 'allow' };
+    }),
   };
 }
 // What the model hears when the call does not go out. Nothing when it does.

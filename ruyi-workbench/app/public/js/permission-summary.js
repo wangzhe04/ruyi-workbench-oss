@@ -8,7 +8,7 @@
 import { fileBasename } from './util.js';
 import { tCount as countedText, getLocale } from './i18n.js';
 import { motionCard } from './motion-card.js';
-import { fileCountLine } from './permission-files.js';
+import { fileCountLine, fileWarning } from './permission-files.js';
 
 export const PERMISSION_PREVIEW_MAX_LINES = 12;
 // 预览再加一道字数顶：一行几万字的命令不该把清单撑成一整屏（按码点截，不劈开代理对）。
@@ -190,13 +190,15 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
   const full = headlineOf(name, input, { t, humanizeToolName, ownFolder }), whole = [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
   const told = Object.hasOwn(TOLD_FIELDS, name) && Object.entries(input).every(([key, value]) => TOLD_FIELDS[name].includes(key) || value === undefined || value === null || value === '' || value === false);
   const folder = ownFolder ? '' : permissionFolder(name, input, threadFolder);
-  const files = payload?.fileImpact;
-  const count = files ? fileCountLine(files, t) : Object.hasOwn(COMMAND_TOOLS, name) || ['Bash', 'PowerShell'].includes(name) ? t('look.ask.blind') : '';
+  const files = payload?.fileImpact, command = Object.hasOwn(COMMAND_TOOLS, name) || ['Bash', 'PowerShell'].includes(name);
+  const count = command ? t('look.ask.blind') : fileCountLine(files, t);
+  const paths = files?.paths || [];
   return {
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
-    brief: count && clipText([count, ...(files?.paths || []).slice(0, 3).map(oneLine)].join(' · '), 240),
+    brief: count && clipText([count, ...paths.slice(0, 3).map(oneLine), ...(paths.length > 3 ? ['…'] : [])].join(' · '), 240),
+    warning: fileWarning(payload, t),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
     note: permissionReasons(payload, t),
-    complete: whole && !files?.partial && files?.kind !== 'send' && !(files?.paths.length > 1) && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+    complete: whole && !files?.partial && files?.kind !== 'send' && paths.length <= 1 && !input.items && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
   };
 }
