@@ -273,7 +273,7 @@ test('Closing an enlarged comparison during a checkpoint read keeps the other re
     async openChangeDiff(file, id, node) { page.add('div', '', 'cdiff-head', node); return true; },
     api: async url => {
       if (url.startsWith('/api/sessions/')) return { session: talk };
-      if (hold) await new Promise(resolve => { release = resolve; });
+      if (hold && url.startsWith('/api/checkpoints')) await new Promise(resolve => { release = resolve; });   // the works beside it ask, too
       return { entries: [entry] };
     },
   });
