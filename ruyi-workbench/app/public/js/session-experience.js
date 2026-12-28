@@ -886,7 +886,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
           let preview = body.querySelector('.ts-diff-preview');
           if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
           preview.dataset.path = f.path;
-          openChangeDiff({...f,turnSeq,entrySeq:currentEntry()},sessionId,preview);
+          openChangeDiff({ ...f, turnSeq, entrySeq: currentEntry() }, sessionId, preview, undefined, markSummaryRowsReverted.bind(null, card));
         };
         actions.append(diff);
       }
@@ -901,7 +901,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     row.append(actions);
     body.append(row);
   }
-  // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
+  // The command count includes refused calls.
   body.append(...limits);
   // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
@@ -1051,7 +1051,7 @@ function cliMissingCard(name = '') {
 }
 
 // 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
-function markSummaryRowsReverted(card, reverted, failed) {
+function markSummaryRowsReverted(card, reverted = [], failed = []) {
   if (!card) return;
   const key = file => summaryPathKey(file,card.dataset.workspace);
   const paths = new Set(reverted.filter(x => !x.partial).map(x => key(x.path)));

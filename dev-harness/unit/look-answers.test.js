@@ -75,7 +75,7 @@ test('The transcript keeps the journal actions and restores the original nodes w
     assert.equal(document.activeElement, more);
     assert.equal(card.querySelector('.turn-summary-body').hidden, false);
     assert.equal(card.lastElementChild, card.querySelector('.turn-summary-head'));
-    assert.equal(card.querySelector('.look-command').textContent, t('look.answer.commands.one'));
+    assert.equal(card.querySelector('.look-command').textContent, '1 command · ' + t('changes.commandNotRevertible'));
     assert.equal(card.querySelectorAll('.look-made .turn-summary-file').length, 2);
     assert.equal(card.querySelectorAll('.look-changes .turn-summary-file').length, 2);
     assert.equal(card.querySelector('.look-made button.ts-undo'), undo);
@@ -172,6 +172,110 @@ test('The transcript keeps the journal actions and restores the original nodes w
   assert.equal(card.querySelector('.turn-summary-body').hidden, true);
   assert.equal(card.querySelector('button.ts-undo-all').textContent, t('changes.revertTurn'));
   assert.ok(original.every((file, i) => file === card.querySelectorAll('.turn-summary-file')[i]));
+});
+
+async function answerFixture(context, role = 'assistant', options) {
+  const page = installPage(options);
+  const { add, load } = page;
+  const { furnishAnswers } = await load('look-answers.js');
+  const { createMoves } = await load('look-moves.js');
+  const { setLocale, t, tCount } = await load('i18n.js');
+  await setLocale('en-US');
+  const moves = createMoves(), box = add('div', 'messages', 'messages');
+  const main = add('div', '', 'msg-main', add('article', '', 'message ' + role, box));
+  context.after(() => moves.back());
+  return { ...page, main, box, t, tCount, show: () => furnishAnswers(moves) };
+}
+
+test('Opening a thread dismisses More and blocks Retry from the previous thread', async context => {
+  const { add, load, main, box, show } = await answerFixture(context, 'user');
+  const { createThreadOpening } = await load('thread-opening.js');
+  const opening = createThreadOpening({ state: { currentSession: { id: 'a' } }, repaint() {} });
+  context.after(() => opening.drop());
+  const retry = add('button', '', '', add('div', '', 'msg-actions', main));
+  let sends = 0;
+  retry.textContent = 'Retry';
+  retry.onclick = () => sends++;
+  show();
+  const more = main.querySelector('.look-more');
+  more.click();
+  const item = document.querySelector('.look-answer-menu button');
+  opening.begin('b', 1);
+  assert.equal(box.inert, true);
+  assert.equal(more.getAttribute('aria-expanded'), 'false');
+  assert.equal(item.isConnected, false);
+  item.click();
+  assert.equal(sends, 0);
+  opening.drop();
+  more.click();
+  box.inert = true;
+  document.querySelector('.look-answer-menu button').click();
+  assert.equal(sends, 0);
+  box.inert = false;
+  more.click();
+  retry.remove();
+  document.querySelector('.look-answer-menu button').click();
+  assert.equal(sends, 0);
+});
+
+test('A finished reading cannot restart from a stale Stop in More', async context => {
+  const { add, load, main, show, t, button } = await answerFixture(context);
+  const { readAloudButton, stopReading } = await load('read-aloud.js');
+  const spoken = [];
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.speechSynthesis = { getVoices: () => [{ voiceURI: 'local', lang: 'en', localService: true }], speak: u => spoken.push(u), cancel() {} };
+  globalThis.SpeechSynthesisUtterance = class {};
+  context.after(() => { stopReading(); delete globalThis.speechSynthesis; delete globalThis.SpeechSynthesisUtterance; });
+  add('div', '', 'bubble plain', main).textContent = 'The report is ready.';
+  const read = readAloudButton('answer');
+  add('div', '', 'msg-actions', main).append(read);
+  show();
+  const more = main.querySelector('.look-more');
+  more.click();
+  button(t('readAloud.start'), document.querySelector('.look-answer-menu')).click();
+  await Promise.resolve();
+  context.mock.timers.tick(60);
+  assert.equal(read.textContent, t('readAloud.stop'));
+  more.click();
+  spoken[0].onend();
+  button(t('readAloud.stop'), document.querySelector('.look-answer-menu'))?.click();
+  await Promise.resolve();
+  context.mock.timers.tick(60);
+  assert.equal(spoken.length, 1);
+  assert.equal(read.textContent, t('readAloud.start'));
+});
+
+for (const [name, result, selector] of [
+  ['powershell', { folderNote: { files: ['draft.txt'] } }, '[data-folder-note]'],
+  ['web_fetch', { fromCache: true }, '[data-stale="cache"]'],
+]) test('Collapsed steps retain the warning from ' + name, async context => {
+  const { load, main, show, t, tCount } = await answerFixture(context);
+  const { createChatRenderPrimitives } = await load('chat-render-primitives.js');
+  const { el } = await load('util.js'), { icon } = await load('icons.js');
+  const { toolCard } = createChatRenderPrimitives({ el, icon, t, tCount, humanizeToolName: n => n });
+  const card = toolCard({ name, result }).d;
+  main.append(card);
+  show();
+  await Promise.resolve();
+  const warning = card.querySelector(selector);
+  assert.ok(warning?.textContent);
+  const visible = () => [...main.children].some(node => !node.hidden && node.dataset.lookStep !== 'closed' && node.textContent.includes(warning.textContent));
+  assert.ok(visible(), warning.textContent);
+  const toggle = main.querySelector('.look-progress button');
+  toggle.click();
+  toggle.click();
+  assert.ok(visible(), 'warning remains after collapsing again');
+});
+
+test('Refused command calls keep a neutral count and the undo limit', async context => {
+  const { add, load, main, show, t, tCount } = await answerFixture(context);
+  const { turnSummaryCard } = (await load('session-experience.js')).createSessionExperienceDomain();
+  add('span', '', 'tc-status err', add('details', '', 'tool-card', main));
+  const card = turnSummaryCard({ commands: 2, turnSeq: 3 }, 'refused');
+  main.append(card);
+  show();
+  assert.match(main.querySelector('.look-progress').textContent, /1 did not work/);
+  assert.equal(card.querySelector('.look-command').textContent, tCount('changes.commandCount', 2) + ' · ' + t('changes.commandNotRevertible'));
 });
 
 test('Leaving a followed turn on the same thread clears its clock', async () => {
@@ -313,6 +417,49 @@ test('A change opens in one press and follows the remaining checkpoints through 
     other.querySelector('.look-first-diff').click();
     assert.deepEqual(opened.at(-1), ['two', 8, 1]);
   } finally { moves.back(); }
+});
+
+test('Reviewed restore follows partial checkpoints, then advances to the next changed file', async context => {
+  const filesChanged = ['a.md', 'b.md'].map((name, i) => ({ path: 'C:/work/' + name, op: 'modify', revertible: true, entrySeq: i + 3 }));
+  const turnSummary = { turnSeq: 8, filesChanged };
+  let result;
+  const { add, main, load, show, calls, t } = await answerFixture(context, 'assistant', {
+    api: url => url.includes('/diff?') ? { ok: true, reviewToken: 'fixture', isText: true, before: 'old', after: 'new' } : result,
+  });
+  const { state } = await load('state.js');
+  const tray = add('div', 'toastTray');
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const previous = state.currentSession;
+  context.after(() => { state.currentSession = previous; });
+  state.currentSession = { id: 'review', messages: [{ turnSummary }] };
+  const { openChangeDiff } = (await load('artifact-changes.js')).createArtifactChangesDomain();
+  let pending;
+  const { turnSummaryCard } = (await load('session-experience.js')).createSessionExperienceDomain({
+    openChangeDiff: (...args) => { pending = openChangeDiff(...args); },
+  });
+  const card = turnSummaryCard(turnSummary, 'review');
+  main.append(card);
+  show();
+  const compare = card.querySelector('.look-first-diff');
+  async function restore(entrySeq, reverted) {
+    compare.click();
+    await pending;
+    assert.equal(new URLSearchParams(calls.at(-1).url.split('?')[1]).get('entrySeq'), String(entrySeq));
+    card.querySelector('[data-checkpoint-restore="review"]').click();
+    result = { ok: true, reverted: [{ turnSeq: 8, ...reverted }] };
+    await card.querySelector('[data-checkpoint-restore="confirm"]').onclick();
+    assert.equal(calls.at(-1).body.confirmReviewedRestore, true);
+  }
+  await restore(3, { ...filesChanged[0], partial: true, remainingEntrySeq: 1 });
+  assert.equal(card.querySelectorAll('button.ts-undo').length, 2);
+  await restore(1, filesChanged[0]);
+  assert.ok(tray.textContent.includes('a.md'));
+  assert.equal(card.querySelector('.look-changes strong').textContent, t('look.answer.changed.one'));
+  assert.equal(card.querySelectorAll('button.ts-undo').length, 1);
+  assert.match(compare.title, /b\.md$/);
+  await restore(4, filesChanged[1]);
+  assert.equal(compare.hidden, true);
+  assert.ok(!card.querySelector('button.ts-undo, button.ts-undo-all, button.ts-diff'));
 });
 
 test('Undo completed elsewhere reloads only the thread that is still open', async context => {

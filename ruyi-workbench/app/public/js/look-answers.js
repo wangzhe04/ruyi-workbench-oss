@@ -80,9 +80,22 @@ function processLine(main, moves, interrupted) {
   // A tool's raw input is an open nested details even when nobody has opened the tool.
   const open = parts.some(personAt);
   for (const part of parts) moves.set(part, 'data-look-step', '');
+  const notices = [];
+  // Folder warnings are inserted after the tool card is assembled. Keep the originals in the steps.
+  queueMicrotask(() => {
+    if (line.parentElement !== main) return;
+    const before = line.nextSibling;
+    for (const part of parts) for (const warning of part.querySelectorAll('[data-folder-note], .tc-stale[data-stale]')) {
+      const note = moves.add(el('div', 'narrative-state-note', warning.textContent), main, before);
+      note.title = warning.title;
+      note.hidden = button.getAttribute('aria-expanded') === 'true';
+      notices.push(note);
+    }
+  });
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
     for (const part of parts) part.dataset.lookStep = expanded ? 'open' : 'closed';
+    for (const note of notices) note.hidden = expanded;
   };
   show(open);
   button.onclick = () => {
@@ -130,13 +143,17 @@ function actions(main, bar, moves) {
     }
     const toggle = main.querySelector('.turn-summary-body > :not([hidden])') && main.querySelector('.ts-toggle');
     for (const source of [...bar.querySelectorAll('button'), toggle]) {
-      if (!source || source === more || source === copy || source.hidden) continue;
+      if (!source || source === more || source === copy || source.hidden || source.matches('.read-aloud.is-reading')) continue;
       const item = el('button', 'look-word', source === toggle ? t('changes.title') + ' · ' + source.title : source.textContent);
       if (source === toggle) for (const attr of ['aria-controls', 'aria-expanded']) item.setAttribute(attr, source.getAttribute(attr));
       item.type = 'button';
       item.title = source.title;
       item.disabled = source.disabled;
-      item.onclick = () => { close(); source.click(); };
+      item.onclick = () => {
+        if (!item.isConnected) return;
+        close();
+        if (source.isConnected && !box?.inert && !source.closest('[inert]')) source.click();
+      };
       menu.append(item);
     }
     menu.onkeydown = event => {
@@ -196,11 +213,12 @@ function presentFiles(card, bar, moves, state = {}) {
     moves.move(head, card); // Keep keyboard order in step with the files and their footer.
   }
   const warning = body.querySelector('.turn-summary-warn');
-  if (commands && warning?.textContent === '⚠ ' + t('changes.commandNotRevertible')) {
-    const note = moves.add(el('span', 'look-command', tCount('look.answer.commands', commands)), head, toggle);
-    note.title = t('changes.commandNotRevertible');
-    moves.set(warning, 'hidden', '');
-  } else if (commands) moves.add(el('span', 'look-command', tCount('changes.commandCount', commands)), head, toggle);
+  if (commands) {
+    const limit = t('changes.commandNotRevertible');
+    const combined = warning?.textContent === '⚠ ' + limit;
+    moves.add(el('span', 'look-command', tCount('changes.commandCount', commands) + (combined ? ' · ' + limit : '')), head, toggle);
+    if (combined) moves.set(warning, 'hidden', '');
+  }
   const undo = head.querySelector('button.ts-undo-all');
   moves.listen(card, 'focusout', event => {
     // The confirmation gives the keyboard back before rollback disables its button.
@@ -386,6 +404,9 @@ export function furnishAnswers(moves) {
   box = document.getElementById('messages');
   if (!box) return;
   presentTranscript(box);
+  moves.listen(document, 'ruyi:thread-opening', () => {
+    if (popoverAnchor()?.matches('.look-more')) closePopover();
+  });
   // Optimistic questions and steers are appended without going through the history window.
   const observer = new MutationObserver(records => {
     for (const change of records) {

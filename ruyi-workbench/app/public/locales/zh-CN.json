@@ -8886,8 +8886,6 @@
   ,"look.answer.step": "第 {{n}} 步"
   ,"look.answer.changed.one": "改了 1 个文件"
   ,"look.answer.changed.other": "改了 {{count}} 个文件"
-  ,"look.answer.commands.one": "执行了 1 条命令，无法自动撤销"
-  ,"look.answer.commands.other": "执行了 {{count}} 条命令，无法自动撤销"
   ,"look.answer.undoRecorded": "撤销有留底的改动"
   ,"look.side.result": "成果"
   ,"look.side.results": "成果 {{n}}"

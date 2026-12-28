@@ -48,6 +48,30 @@ async function provider(ctx) {
   ctx.stop();
 }
 
+async function foldedWarnings() {
+  const { el } = await import('/js/util.js'), { icon } = await import('/js/icons.js');
+  const { t, tCount } = await import('/js/i18n.js');
+  const { presentMessage, releaseMessage } = await import('/js/look-answers.js');
+  const { createChatRenderPrimitives } = await import('/js/chat-render-primitives.js');
+  const { createSessionExperienceDomain } = await import('/js/session-experience.js');
+  const { toolCard } = createChatRenderPrimitives({ el, icon, t, tCount, humanizeToolName: name => name });
+  const row = el('article', 'message assistant'), main = el('div', 'msg-main');
+  const conflict = toolCard({ name: 'powershell', result: { folderNote: { files: ['draft.txt'] } } });
+  const cached = toolCard({ name: 'web_fetch', result: { fromCache: true } });
+  const refused = toolCard({ name: 'powershell', isError: true, result: { ok: false } });
+  main.append(conflict.d, cached.d, refused.d, createSessionExperienceDomain().turnSummaryCard({ commands: 2 }));
+  row.append(main);
+  document.getElementById('messages').append(row);
+  try {
+    presentMessage(row);
+    await Promise.resolve();
+    const warning = conflict.d.querySelector('[data-folder-note]').textContent;
+    return !conflict.d.getClientRects().length && !cached.d.getClientRects().length
+      && main.innerText.includes(warning) && main.innerText.includes(cached.staleHost.textContent)
+      && main.querySelector('.look-command').innerText === tCount('changes.commandCount', 2) + ' · ' + t('changes.commandNotRevertible');
+  } finally { releaseMessage(row); row.remove(); }
+}
+
 // Measure the rendered text on its nearest opaque background.
 function measure() {
   const box = document.getElementById('messages'), row = box.querySelector('.assistant');
@@ -159,7 +183,17 @@ function measure() {
     ok(await ev("document.querySelector('#messages .turn-record').getClientRects().length > 0"), 'G step index is reachable');
     await fx.escape();
     await fx.resize(1440, 900);
+    ok(await ev('(' + foldedWarnings + ')()'), 'G folded steps keep conflicts, cache warnings and neutral command counts visible');
+    await enter('#messages .user .look-more');
+    ok(await ev(`(() => {
+      if (!document.querySelector('.look-answer-menu')) return false;
+      document.addEventListener('ruyi:thread-opening', () => {
+        window.menuDismissed = document.getElementById('messages').inert && !document.querySelector('.look-answer-menu');
+      }, { once: true });
+      return true;
+    })()`), 'G the question menu opens from the keyboard');
     await visit('pair');
+    ok(await ev('window.menuDismissed'), 'G switching threads closes the question menu before the new transcript arrives');
     await enter('.look-made button.ts-undo');
     await wait("!!document.querySelector('.confirm-panel [data-confirm=ok]')");
     await enter('.confirm-panel [data-confirm=ok]');
@@ -181,6 +215,18 @@ function measure() {
     await wait("!!document.querySelector('.look-changes .reverted')");
     ok(await ev("document.querySelector('.look-first-diff').getAttribute('aria-label') === document.querySelector('.look-changes .ts-diff').getAttribute('aria-label')"), 'H the comparison follows the available change');
     ok(await ev("document.querySelector('.look-changes strong').textContent") === en['look.answer.changed.one'], 'H the count follows the remaining file');
+    await ev(`(() => {
+      const open = window.open;
+      try { window.open = () => null; document.querySelector('.look-first-diff').click(); }
+      finally { window.open = open; }
+      return true;
+    })()`);
+    await wait("!!document.querySelector('.ts-diff-preview [data-checkpoint-restore=review]')");
+    await enter('.ts-diff-preview [data-checkpoint-restore=review]');
+    await enter('.ts-diff-preview [data-checkpoint-restore=confirm]');
+    await wait("document.querySelectorAll('.look-changes .reverted').length === 2");
+    ok(await ev("document.querySelector('.look-first-diff').hidden && !document.querySelector('.look-changes button.ts-undo, .look-changes button.ts-diff')"),
+      'H reviewed restore retires the last comparison and its undo action');
     await enter('#messages button.ts-undo-all');
     await wait("!!document.querySelector('.confirm-panel [data-confirm=ok]')");
     await enter('.confirm-panel [data-confirm=ok]');
