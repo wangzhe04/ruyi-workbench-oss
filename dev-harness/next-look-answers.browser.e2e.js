@@ -72,6 +72,46 @@ async function foldedWarnings() {
   } finally { releaseMessage(row); row.remove(); }
 }
 
+async function answerOpenings() {
+  const { el } = await import('/js/util.js'), { t } = await import('/js/i18n.js');
+  const { presentMessage, releaseMessage } = await import('/js/look-answers.js');
+  const { createStoredCrew } = await import('/js/turn-crew.js');
+  const { createPlanCard } = await import('/js/turn-plan.js');
+  const { createStateCards } = await import('/js/turn-pieces.js');
+  const plan = createPlanCard({ el, t, renderMarkdown: s => s, highlightIn() {} });
+  const rejected = { type: 'subagent', task: 'Check', status: 'rejected' };
+  const team = { type: 'workflow', workflowId: 'run', status: 'done', nodeCount: 1, succeeded: 1, failed: 0 };
+  const task = { type: 'subagent', task: 'Check', workflowId: 'run', agentKey: 'a' };
+  const crew = createStoredCrew({ el, t }).storedCrew({ records: [], tools: new Map(), over: true, segments: [
+    rejected, team, { ...task, toolCallId: 'first', status: 'error', error: 'Timed out' }, { ...task, toolCallId: 'second', status: 'done' },
+  ] });
+  const expired = el('div', 'turn-narrative'), failed = el('details', 'tool-card');
+  failed.append(el('span', 'tc-status err', t('status.error')));
+  expired.append(failed, createStateCards({ el, t }).narrativeQuestionCard({ status: 'cancelled' }));
+  const read = (text, card, code) => {
+    const row = el('article', 'message assistant'), main = el('div', 'msg-main');
+    const bubble = el('div', 'bubble md'), p = el('p', '', text);
+    if (code) p.append(el('code', '', code), '.');
+    bubble.append(p);
+    main.append(el('details', 'tool-card'), bubble);
+    if (card) main.prepend(card);
+    row.append(main);
+    document.getElementById('messages').append(row);
+    try {
+      presentMessage(row);
+      return [main.querySelector('.look-progress button').innerText.trim(), !!main.querySelector('[data-mark="done"]'), p.querySelector('.look-lead')?.textContent || ''];
+    } finally { releaseMessage(row); row.remove(); }
+  };
+  const words = '结果是：“已经修复完成。”接下来运行测试。';
+  return [
+    read(words), read('Updated the files, e.g. ', null, 'app.js'),
+    read(words, plan({ planId: 'p', status: 'pending' }, { over: true }).card),
+    read(words, crew.helper(rejected)),
+    read(words, crew.team(team)), read(words, expired),
+    read('“All changes saved.” is incorrect. More.'), read('Click “Delete all?” only to erase the entire folder.'),
+  ];
+}
+
 // Measure the rendered text on its nearest opaque background.
 function measure() {
   const box = document.getElementById('messages'), row = box.querySelector('.assistant');
@@ -107,7 +147,7 @@ function measure() {
 (async () => {
   let fx;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-answers-', config: { newLook: true, permissionMode: 'bypass' }, prepare, provider });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-answers-', config: { newLook: true, uiMode: 'pro', permissionMode: 'bypass' }, prepare, provider });
     await fx.setLens('classic');
     const ev = code => fx.evaluate(code);
     const wait = async code => { if (!await fx.waitForEval(code, 250)) throw Error(code); };
@@ -184,6 +224,13 @@ function measure() {
     await fx.escape();
     await fx.resize(1440, 900);
     ok(await ev('(' + foldedWarnings + ')()'), 'G folded steps keep conflicts, cache warnings and neutral command counts visible');
+    const openings = await ev('(' + answerOpenings + ')()');
+    ok(JSON.stringify(openings) === JSON.stringify([
+      ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['Done, 1 step', true, ''],
+      ['Stopped after 1 step', false, ''], ['1 step · Failed', false, ''],
+      ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['2 steps · 1 did not work', false, ''],
+      ['Done, 1 step', true, '“All changes saved.” is incorrect.'], ['Done, 1 step', true, 'Click “Delete all?” only to erase the entire folder.'],
+    ]), 'G quoted text, inline code, plans, questions and helper outcomes ' + JSON.stringify(openings));
     await enter('#messages .user .look-more');
     ok(await ev(`(() => {
       if (!document.querySelector('.look-answer-menu')) return false;
@@ -248,6 +295,17 @@ function measure() {
     finishLive();
     await wait("!window.state.streaming && !!document.querySelector('#messages .look-lead')");
     ok(await ev("document.querySelectorAll('#messages .look-progress').length === 1 && !document.querySelector('#messages .turn-activity') && !!document.querySelector('.look-made .look-ext')"), 'I the clock gives way to the finished steps');
+    await enter('#messages .look-progress button');
+    await enter('#messages .tool-card > summary');
+    ok(await ev(`(() => {
+      const detail = document.querySelector('#messages .tc-detail');
+      detail.querySelector('.copy-code').focus();
+      return !detail.querySelector('summary').checkVisibility() && document.activeElement.matches('.tc-detail .copy-code');
+    })()`), 'I Pro shows the tool input without a separate heading');
+    await fx.escape();
+    ok(await ev("document.activeElement.matches('.tool-card:not([open]) > summary') && document.querySelector('#messages .tc-detail').open"), 'I Escape keeps the input available and focuses the tool heading');
+    await fx.escape();
+    ok(await ev("document.activeElement.matches('.look-progress button[aria-expanded=false]')"), 'I Escape returns to the collapsed steps');
     const peer = fx.request('POST', '/api/chat/stream', { sessionId: ids.live, message: 'from-elsewhere', cwd: path.join(work, 'live') }, 60000);
     try {
       await wait("document.querySelector('#messages .assistant:last-child[data-turn-of]')?.textContent.includes('Checking the report.')");

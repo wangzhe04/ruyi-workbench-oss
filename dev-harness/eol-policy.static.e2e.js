@@ -20,7 +20,7 @@ for (const ext of ['cmd', 'bat', 'ps1']) {
 }
 
 function parseEolLine(line) {
-  const match = /^i\/(?<index>\S+)\s+w\/(?<worktree>\S+)\s+attr\/(?<attr>\S+)(?:\s+eol=(?<eol>\S+))? *\t(?<file>.+)$/s.exec(line);
+  const match = /^i\/(?<index>\S+)\s+w\/(?<worktree>\S+)\s+attr\/(?<attr>\S+)(?: +eol=(?<eol>\S+))? *\t(?<file>.+)$/s.exec(line);
   return match ? { index: match.groups.index, worktree: match.groups.worktree, attr: match.groups.attr, eol: match.groups.eol || '', file: match.groups.file } : null;
 }
 function byteEolKind(buffer) {
