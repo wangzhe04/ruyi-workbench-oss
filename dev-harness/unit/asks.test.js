@@ -172,19 +172,28 @@ test('"do not ask again" is offered where the program takes it, and goes with th
 test('clearing the thread grant clears the wider grant too', async () => {
   const c = await card(permission()), boxes = () => c.all('.look-asked-lasting input');
   const fold = () => c.on('details.look-asked-lasting');
+  const toggle = box => {
+    page.fire(box, 'pointerdown');
+    box.checked = !box.checked;
+    if (box.dispatchEvent(new page.Event('click', { bubbles: true, detail: 1 }))) page.fire(box, 'change');
+    else box.checked = !box.checked;
+  };
   assert.equal(fold()?.open, false, 'automatic permissions start folded');
   fold().open = true; fold().ontoggle();
-  boxes()[1].checked = true; boxes()[1].onchange();
+  toggle(boxes()[1]); assert.ok(boxes().every(box => !box.checked), 'a hurried press cannot add a grant');
+  later(700); toggle(boxes()[1]);
   assert.ok(boxes()[0].checked);
   assert.equal(fold().open, true);
   fold().open = false; fold().ontoggle();
   assert.equal(c.on('summary').textContent, '所有对话自动允许「file_delete」…');
   assert.ok(boxes().every(box => box.checked));
-  fold().open = true; fold().ontoggle();
-  boxes()[0].checked = false; boxes()[0].onchange();
+  later(1200); fold().open = true; fold().ontoggle();
+  later(350); await c.press(c.on('[data-answer="yes"]')); assert.deepEqual(c.did, []);
+  toggle(boxes()[0]);
   assert.ok(!boxes()[1].checked);
   assert.equal(c.on('summary').textContent, zh['look.ask.lasting']);
-  later(700); await c.press(c.on('[data-answer="yes"]'));
+  later(800); await c.press(c.on('[data-answer="yes"]'));
+  assert.deepEqual(c.did[0], ['allow', undefined]);
   assert.deepEqual(c.did[1], ['lasting', { thread: false, always: false }]);
 });
 
@@ -254,6 +263,38 @@ test('a second press cannot confirm a protected form as the warning appears', as
   const confirm = c.on('.ask-direct-protected button');
   await c.press(confirm); assert.equal(calls.length, 1);
   later(700); await c.press(confirm); assert.equal(calls[1].confirmed, true);
+});
+
+for (const settled of [true, false]) test('a rejected form explains that the question ended ' + (settled ? 'after settlement' : 'before settlement'), async () => {
+  const tray = page.add('div', 'toastTray'), pending = Promise.withResolvers();
+  const item = question([{ question: 'Entry?', from: { name: 'Example', says: 'Entry?' } }]);
+  const c = await card(item, { api: () => pending.promise });
+  page.type(c.on('textarea'), 'sample');
+  later(700); await c.press(c.on('[data-focus="submit"]'));
+  assert.ok(c.on('[data-focus="submit"]').disabled);
+  if (settled) { c.cards.forget(item.id); c.node().remove(); }
+  pending.reject({ code: 'question.not_pending' }); await tick();
+  assert.equal(tray.textContent, zh['error.api.questionNotPending']);
+  assert.deepEqual(c.did, settled ? [] : [['answered', { gone: true }]]);
+});
+
+test('a failed decline dismisses the previous confirmation and keeps the draft', async () => {
+  page.add('div', 'toastTray');
+  const calls = [], item = question([{ question: 'Entry?', from: { name: 'Example', says: 'Entry?' } }]);
+  const c = await card(item, { api: async (url, opts) => {
+    const answer = JSON.parse(opts.body); calls.push(answer);
+    if (answer.declined) throw { code: 'question.delivery_failed' };
+    throw { code: 'question.value_protected', params: { kinds: ['EMAIL'] } };
+  } });
+  page.type(c.on('textarea'), 'sample');
+  later(700); await c.press(c.on('[data-focus="submit"]'));
+  const confirm = c.on('.ask-direct-protected button'); assert.ok(confirm);
+  later(700); await c.press(c.on('.ask-direct-decline'));
+  assert.ok(calls[1].declined); assert.deepEqual(calls[1].answers, []);
+  assert.ok(!c.on('[data-focus="submit"]').disabled);
+  assert.equal(c.on('textarea').value, 'sample');
+  assert.ok(!c.on('.ask-direct-protected'));
+  later(700); await c.press(confirm); assert.equal(calls.length, 2);
 });
 
 test('switching languages keeps an in-flight form and its confirmation on the visible card', async context => {

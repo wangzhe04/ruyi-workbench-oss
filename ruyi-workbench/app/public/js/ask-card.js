@@ -4,7 +4,7 @@
 // talk, in the card above the box and in the steward's column; where it stands is the business of js/ask-seats.js, what a request says that of js/ask-words.js.
 //   a question   one after the other in the same place, each answered by one press; choices with a picture stand side by side. What was chosen stays here until the last one is answered
 //   a request    what will happen, red if it cannot be brought back, the names in a box that ends in the middle of a line, two answers of the same width: no before yes
-// Whatever is pressed within 0.6 s after another answer, or after the piece has changed under the hand, does not count (js/prompt-press.js).
+// Answers and new grants wait 0.6 s after a change. A checked grant can always be cleared (js/prompt-press.js).
 // The figures choose only among the choices of a question. A request has none, and Enter never says yes to one: that takes the pointer, or the space bar on the button.
 import { drawQuestion } from './form-fields.js';
 import { askedBy, askIntro, declineButton, oneAnswer, protectedNotice } from './direct-question.js';
@@ -163,11 +163,16 @@ export function createAskCard(own) {
       const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
       if (m.sending || !one.begin()) return;
       m.sending = true; m.warning = null;
+      body.querySelector('.ask-direct-protected')?.remove();
       try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
       catch (error) {
-        if (memory.get(item.id) !== m) return;
+        const { code } = apiErrorInfo(error);
+        if (memory.get(item.id) !== m) {
+          if (code === 'question.not_pending') toast(t('error.api.questionNotPending'), 'err');
+          return;
+        }
         m.sending = false;
-        if (apiErrorInfo(error).code === 'question.value_protected') m.warning = { error, answers };
+        if (code === 'question.value_protected') m.warning = { error, answers };
         else toast(failed(item, error), 'err');
         if (body.isConnected) { one.failed(); sync(); showWarning(); }
         else { m.retry = (m.retry || 0) + 1; own.changed(); }
@@ -248,7 +253,7 @@ export function createAskCard(own) {
         const line = el('label', 'look-tick-line'), box = document.createElement('input');
         box.type = 'checkbox'; box.checked = m[key]; box.disabled = m.sending; box.dataset.focus = key;
         press.watch(line, item.id + key);
-        line.onclick = event => { if (!press.accepts(item.id + key, event)) event.preventDefault(); };
+        line.onclick = event => { if (!press.accepts(item.id + key, event) && !m[key]) event.preventDefault(); };
         box.onchange = () => {
           m[key] = box.checked;
           if (key === 'always' && box.checked) m.thread = true;

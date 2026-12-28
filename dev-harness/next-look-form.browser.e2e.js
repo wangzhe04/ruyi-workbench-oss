@@ -39,7 +39,12 @@ const { ok } = t, q = JSON.stringify;
     await channel(a.id, 'turn'); ok(!(await ev(`document.getElementById('messages').innerText`)).includes('葛丽丝'), 'A5 and the talk does not keep it');
 
     /* ═════ B ═════ */
-    void fx.request('POST', '/api/chat/say', { sessionId: b.id, message: '订房二', whenIdle: 'run' }); await until(`document.querySelector('.look-knock')?.textContent.includes('订房服务') ? 1 : null`); await rest(); await press('.look-knock [data-focus^="do:"]'); await until(`document.querySelector('.look-card textarea') ? 1 : null`); await rest(); await shot('card');
+    const openCard = async message => {
+      void p.elsewhere(b, message);
+      await until(`document.querySelector('.look-knock')?.textContent.includes('订房服务') ? 1 : null`); await rest();
+      await press('.look-knock [data-focus^="do:"]'); await until(`document.querySelector('.look-card textarea') ? 1 : null`); await rest();
+    };
+    await openCard('订房二'); await shot('card');
     ok((await ev(`document.querySelector('.look-card').innerText`)).includes(server.url), 'B1 the card says who gets the answer');
     await fill('.look-card textarea', 'draft');
     ok(await ev(`import('/js/i18n.js').then(async ({ setLocale, t }) => {
@@ -50,6 +55,21 @@ const { ok } = t, q = JSON.stringify;
         && card.querySelector('[data-focus="submit"]').textContent === t('ask.submit');
     })`), 'B1a changing language keeps the draft and translates both answers');
     await ev(`import('/js/i18n.js').then(m => m.setLocale('zh-CN'))`); await rest();
+    await ev(`(() => {
+      const real = window.fetch;
+      window.fetch = async (url, opts) => {
+        if (url !== '/api/chat/answer') return real(url, opts);
+        const { declined } = JSON.parse(opts.body);
+        if (declined) window.fetch = real;
+        const code = declined ? 'question.delivery_failed' : 'question.value_protected';
+        return Response.json({ ok: false, error: { code, params: { kinds: ['EMAIL'] } } }, { status: 409 });
+      };
+      return true;
+    })()`);
+    await press('.look-card [data-focus="submit"]');
+    ok(await until(`document.querySelector('.look-card .ask-direct-protected button') ? 1 : null`), 'B1b a protected answer asks for confirmation');
+    await rest(); await press('.look-card .ask-direct-decline');
+    ok(await until(`document.querySelector('.look-card .ask-direct-decline:enabled') && !document.querySelector('.ask-direct-protected') && document.querySelector('.look-card textarea').value === 'draft' ? 1 : null`), 'B1c a failed decline keeps the draft and removes the confirmation');
     await press('.look-card .ask-direct-decline'); ok(await until(`document.querySelector('.look-card') ? null : 1`) && await eventually(() => sent().length === 2) && q(sent()[1]) === q({ action: 'decline' }), 'B2 "do not answer" is a plain no'); await channel(b.id, 'turn');
 
     /* ═════ C ═════ */
@@ -57,6 +77,24 @@ const { ok } = t, q = JSON.stringify;
     const before = await ev(`document.querySelector('.look-asking [data-focus="submit"]').disabled`); await fill('.look-asking input[inputmode=numeric]', '5'); await fill('.look-asking input[type=search]', 'town 17'); await press('.look-asking .ask-pick-row:not([hidden]) input'); await new Promise(go => setTimeout(go, 2500));
     ok(before && await ev(`document.querySelector('.look-asking input[inputmode=numeric]').value`) === '5', 'C1 what was filled in stays while the seconds run'); await press('.look-asking [data-focus="submit"]');
     ok(await eventually(() => sent().length === 3) && q(sent()[2].content) === q({ count: 5, city: 'Town 17' }), `C2 the service gets a number and a name (${q(sent()[2])})`);
+
+    await openCard('订房三'); await fill('.look-card textarea', 'late');
+    const questionId = await ev(`(() => {
+      const real = window.fetch;
+      window.fetch = async (url, opts) => {
+        if (url === '/api/chat/answer') {
+          window.fetch = real;
+          await new Promise(resolve => { window.resumeAnswer = resolve; });
+        }
+        return real(url, opts);
+      };
+      return document.querySelector('.look-card').dataset.id;
+    })()`);
+    await press('.look-card [data-focus="submit"]'); await until(`window.resumeAnswer ? 1 : null`);
+    await fx.request('POST', '/api/chat/answer', { sessionId: b.id, questionId, window: true, declined: true, isError: true, answers: [] });
+    ok(await until(`document.querySelector('.look-card') ? null : 1`), 'D1 settlement removes the card while the submission is pending');
+    await ev(`window.resumeAnswer(), delete window.resumeAnswer`);
+    ok(await eventually(async () => (await toasts()).includes(zh['error.api.questionNotPending'])), 'D2 the late rejection explains that the question ended');
     ok(fx.exceptions.length === 0, `Z no error on the page (${q(fx.exceptions).slice(0, 300)})`);
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { await p?.close(); await server?.close(); }

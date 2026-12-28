@@ -90,9 +90,19 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     ok(await piece(`const fold = piece.querySelector('details.look-asked-lasting'); return fold && !fold.open && fold.firstChild.textContent === ${JSON.stringify(zh['look.ask.lasting'])} && !fold.querySelector('input:checked')`), 'C7b automatic permissions start folded and unchecked');
     await click('.look-asked [data-focus="lasting"]'); await sleep(700);
     const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both && piece.querySelector(".look-asked-lasting").open');
-    await sleep(700);
-    const cleared = await piece('piece.querySelector("[data-focus=thread]").click(); return !piece.querySelector(".look-asked-lasting input:checked")');
-    ok(scopes && cleared && scans() === SCANS.length, 'C7a clearing the thread grant clears the saved rule choice as well');
+    await click('.look-asked [data-focus="lasting"]'); await sleep(700);
+    const reopened = await piece(`const fold = piece.querySelector('.look-asked-lasting'), empty = () => !piece.querySelector('.look-asked-lasting input:checked');
+      return new Promise(resolve => {
+        fold.addEventListener('toggle', () => {
+          piece.querySelector('[data-focus=thread]').parentElement.click();
+          const cleared = empty();
+          piece.querySelector('[data-focus=always]').click();
+          resolve({ cleared, guarded: empty() });
+        }, { once: true });
+        fold.querySelector('summary').click();
+      })`);
+    ok(scopes && reopened.cleared && scans() === SCANS.length, 'C7a clearing the thread grant clears the saved rule choice as well');
+    ok(reopened.guarded, 'C7c a hurried click cannot add the grants back');
     await click('.look-asked [data-focus="lasting"]');
     await click('.look-asked [data-focus="all"]'); await sleep(700); await shot('names');
     const all = await piece(`const box = piece.querySelector('.look-names').getBoundingClientRect(), rows = [...piece.querySelectorAll('.look-names > span')].map(one => one.getBoundingClientRect()), last = rows.find(r => r.top < box.bottom - 1 && r.bottom > box.bottom + 1), does = piece.querySelector('.look-asked-does').getBoundingClientRect(), talk = $('messages').getBoundingClientRect(); return { all: rows.length, half: last ? Math.round((box.bottom - last.top) / last.height * 100) : 0, high: Math.round(box.height), seen: does.bottom <= talk.bottom }`);
