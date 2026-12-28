@@ -19,6 +19,171 @@ function results(changes, journal, artifacts = []) {
   return sideFiles(session, collectSessionArtifacts(session), journal);
 }
 
+async function showResults(talk, entries, overrides = {}) {
+  const { createMoves } = await page.load('look-moves.js');
+  const { resultBook } = await page.load('look-results.js');
+  const { make } = createMoves();
+  const actions = { activeTurns: new Map(), artifactGroupsOf: async () => collectSessionArtifacts(talk),
+    api: async () => ({ entries }), isTextishPath: () => true, async openChangeDiff() { return true; },
+    async renderFilePreviewInto() {}, sorry: assert.fail, ...overrides };
+  const button = (key, run) => Object.assign(make('button', '', {}, key), { onclick: run });
+  const book = resultBook({ make, button, acts: () => actions, session: () => talk, count() {} });
+  document.body.append(book.host);
+  await book.load();
+  const find = selector => book.host.querySelector(selector);
+  return { find, action: key => find('[data-action="' + key + '"]'), refresh: () => book.load(false, true),
+    close() { book.destroy(); book.host.remove(); } };
+}
+
+test('Undo describes the start of the turn for edit then delete, and the previous contents for delete alone', async () => {
+  const gone = { ...entry, op: 'delete', currentBytes: null };
+  const talk = { id: 'delete', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [gone] } }] };
+  const entries = [{ ...entry, entrySeq: 1, currentBytes: null }, gone];
+  const book = await showResults(talk, entries);
+  async function question() {
+    book.action('changes.revert').click();
+    const body = document.querySelector('.confirm-body').textContent;
+    document.querySelector('[data-confirm="cancel"]').click();
+    await tick();
+    return body;
+  }
+  try {
+    assert.match(await question(), /start of turn 4/);
+    entries.shift();
+    await book.refresh();
+    assert.match(await question(), /before the deletion/);
+  } finally { book.close(); }
+});
+
+test('A reverted absolute deletion cancels its relative alias and leaves the earlier output available', () => {
+  const gone = { ...entry, op: 'delete', reverted: true };
+  const alias = { path: './A.txt', op: 'delete', revertible: false };
+  for (const changes of [[alias, gone], [gone, alias]]) {
+    assert.deepEqual(results(changes, []), []);
+    const session = { messages: [
+      { turnSummary: { turnSeq: 1, filesChanged: [{ path: entry.path, op: 'create' }] } },
+      { turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: changes } },
+    ] };
+    assert.deepEqual(sideFiles(session, [], []).map(row => [row.turn, row.op, row.missing]), [[1, 'create', false]]);
+  }
+});
+
+test('The artifact of a reverted edit and deletion cannot displace an earlier output-only PDF', () => {
+  const path = 'C:/Reports/a.pdf';
+  const session = { messages: [
+    { turnSummary: { turnSeq: 1, cwd: 'C:/Reports', artifacts: [{ path: 'a.pdf' }] } },
+    { turnSummary: { turnSeq: 4, filesChanged: [{ path, op: 'delete', reverted: true }], artifacts: [{ path }] } },
+  ] };
+  const rows = sideFiles(session, collectSessionArtifacts(session));
+  assert.deepEqual(rows.map(row => [row.turn, row.path, row.missing]), [[1, path, false]]);
+});
+
+test('Restoring only a deletion leaves the matching edit available to open, reveal and compare', async () => {
+  const talk = { id: 'partial', messages: [{ turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: [
+    { path: 'a.txt', op: 'delete', revertible: false }, { ...entry, op: 'delete', revertible: true },
+  ] } }] };
+  const compared = [];
+  const book = await showResults(talk, [entry], { async openChangeDiff(file) { compared.push(file); return true; } });
+  try {
+    assert.doesNotMatch(book.find('.look-file').textContent, /Deleted/);
+    assert.ok(book.action('file.open') && book.action('look.side.reveal'));
+    assert.deepEqual(compared, [entry]);
+    assert.ok(book.action('changes.revert'));
+  } finally { book.close(); }
+});
+
+test('A command baseline comes before both edits even with the highest checkpoint number', async () => {
+  const baseline = { ...entry, beforeNative: true, tool: 'turn_baseline' };
+  const last = { ...entry, entrySeq: 1 };
+  const talk = { id: 'command', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [last] } }] };
+  const compared = [], reverted = [];
+  const book = await showResults(talk, [baseline, { ...entry, entrySeq: 0 }, last], {
+    async openChangeDiff(file, id, node, valid, options) { compared.push([file.entrySeq, options.review]); return true; },
+    async rollbackTurn(turn, index) { reverted.push([turn, index]); },
+  });
+  try {
+    assert.deepEqual(compared, [[2, false]]);
+    book.action('changes.revert').click();
+    document.querySelector('[data-confirm="ok"]').click(); await tick();
+    assert.deepEqual(reverted, [[4, 1]]);
+    talk.messages[0].turnSummary.filesChanged = [baseline];
+    await book.refresh();
+    assert.ok(!book.action('changes.revert'), 'a stale reference to the baseline cannot authorize undo');
+  } finally { book.close(); }
+});
+
+test('Files mentioned in a reply are separate from creations and edits', async () => {
+  const { mentionedDeliverables, resolveArtifactGroups, pathKey } = await page.load('artifact-changes.js');
+  const talk = { id: 'mentions', cwd: 'C:/Reports', messages: [{ role: 'assistant', content: 'Read source.pdf and edited a.txt.',
+    turnSummary: { turnSeq: 4, filesChanged: [entry, { path: 'C:/Reports/new.txt', op: 'create' }] } }] };
+  const listings = new Map([[pathKey(talk.cwd), new Set([pathKey(talk.cwd + '/source.pdf')])]]);
+  const book = await showResults(talk, [entry], {
+    artifactGroupsOf: async () => resolveArtifactGroups([], mentionedDeliverables(talk), listings, talk.cwd),
+  });
+  try {
+    assert.deepEqual([...book.find('.look-index').children].map(node => node.textContent),
+      ['Created', 'new.txt', 'Changed', 'a.txt', 'Other files', 'source.pdf']);
+  } finally { book.close(); }
+});
+
+test('Output-only names are resolved in their recorded folders before deduplication', () => {
+  const session = { messages: ['C:/Old', 'C:/Work', 'c:/WORK'].map((cwd, turnSeq) => ({
+    turnSummary: { turnSeq, cwd, artifacts: [{ path: 'x.pdf' }] },
+  })) };
+  const rows = sideFiles(session, collectSessionArtifacts(session));
+  assert.deepEqual(rows.map(row => [row.turn, row.key]), [[2, 'c:/work/x.pdf'], [0, 'c:/old/x.pdf']]);
+});
+
+for (const tag of ['audio', 'video']) test('Quiet refresh keeps the selected ' + tag + ' and its position', async () => {
+  const { createFileBrowserDomain } = await page.load('file-browser.js');
+  const { renderFilePreviewInto, renewFilePreview } = createFileBrowserDomain();
+  const file = { ...entry, path: tag === 'audio' ? 'C:/Reports/song.mp3' : 'C:/Reports/clip.mp4', op: 'create' };
+  const talk = { id: tag, messages: [{ turnSummary: { turnSeq: 4, filesChanged: [file] } }] };
+  const { api } = page, create = document.createElement, registry = globalThis.customElements;
+  globalThis.customElements = { get: () => HTMLElement };
+  document.createElement = function (name) {
+    const node = create.call(this, name);
+    if (name === tag) node.currentTime = 0;
+    return node;
+  };
+  let newer = false, book, refused = 0;
+  page.api = url => {
+    if (url.includes('version=1')) return { version: newer ? 'two' : 'one' };
+    if (newer) { refused++; return new Response(null, { status: 413 }); }
+    return new Response('clip', { headers: { 'content-type': tag + '/mpeg', 'x-file-version': 'one' } });
+  };
+  try {
+    book = await showResults(talk, [file], { renderFilePreviewInto, renewFilePreview, isTextishPath: () => false });
+    await tick();
+    const player = book.find(tag);
+    assert.ok(player);
+    player.currentTime = 37;
+    player.focus();
+    newer = tag === 'video';
+    talk.messages.push({ turnSummary: { turnSeq: 5, filesChanged: [
+      { path: 'C:/Reports/other.txt', op: 'create' }, ...(newer ? [{ path: file.path, op: 'modify' }] : []),
+    ] } });
+    await book.refresh(); await tick();
+    assert.ok(book.find(tag) === player && player.isConnected);
+    assert.equal(document.activeElement, player);
+    assert.ok(book.find('.look-file[title$="other.txt"]'));
+    if (newer) {
+      assert.ok(!book.action('changes.revert'));
+      book.find('.reference-newer button').click(); await tick();
+      assert.equal(refused, 1);
+      assert.ok(book.find(tag) === player);
+    }
+    assert.equal(player.currentTime, 37);
+  } finally {
+    book?.find('ruyi-reference')?.dispose?.();
+    book?.close();
+    page.api = api;
+    document.createElement = create;
+    if (registry === undefined) delete globalThis.customElements;
+    else globalThis.customElements = registry;
+  }
+});
+
 test('One path, one row. The turn created it and the latest saved write edited it.', () => {
   const rows = results([{ path: '.\\A.txt', op: 'create', lastOp: 'modify' }],
     [entry, { ...entry, entrySeq: 1, op: 'create' }], [{ path: 'C:/Reports/a.txt' }, { path: 'archive/a.txt' }]);

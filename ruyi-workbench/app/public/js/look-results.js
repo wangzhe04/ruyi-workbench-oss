@@ -11,6 +11,7 @@ import { popover, popoverAnchor, closePopover } from './popover.js';
 // A file mentioned in a reply supplies a name. Only a matching checkpoint can supply an undo.
 export function sideFiles(session, groups, journal = []) {
   const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Set(), summarized = new Set();
+  const changes = [];
   function put(file, turn, source) {
     if (typeof file?.path !== 'string' || !file.path) return;
     const path = sources.get(turn)?.(file.path) || file.path;
@@ -23,17 +24,24 @@ export function sideFiles(session, groups, journal = []) {
     if (undone.has(turn + ':' + key) || removed.get(key) >= turn) return;
     if ((source === 'artifact' && prior) || prior?.turn > turn) return;
     const same = prior?.turn === turn;
-    if (same && prior.index != null && (file.entrySeq == null || Number(prior.index) > Number(file.entrySeq))) return;
     const summary = source === 'summary' ? file : same ? prior.summary : null;
+    // A beforeNative baseline is inserted before edits with smaller IDs. Follow journal order
+    // for linked summaries. Only unnumbered summaries need the fallback for unordered edits.
+    const linked = source === 'journal' && summary?.entrySeq != null;
+    if (same && prior.index != null && !linked && !prior.entry?.beforeNative &&
+        (file.entrySeq == null || Number(prior.index) > Number(file.entrySeq))) return;
     // A summary leaves out temporary files. Keep its operation even when the last write was an edit.
     if (source === 'journal' && summarized.has(turn) && !summary) return;
     const unlocated = !absolute(path);
+    const matches = linked && /^\d+$/.test(summary.entrySeq) && Number(summary.entrySeq) === file.entrySeq;
     const saved = source === 'journal' && absolute(file.path) && Number.isSafeInteger(file.turnSeq) && Number.isSafeInteger(file.entrySeq) &&
       file.turnSeq >= 0 && file.entrySeq >= 0 && !file.skipped && !file.unsure && !file.unclear &&
-      (summary?.entrySeq == null || /^\d+$/.test(summary.entrySeq) && Number(summary.entrySeq) === file.entrySeq) &&
+      (!linked || matches) &&
       !summary?.unclear && !summary?.unsure && !summary?.partlyReverted && summary?.revertible !== false &&
       ['create', 'modify', 'delete'].includes(file.op);
-    const op = summary?.op || file.op;
+    // A single-entry restore advances the summary's pointer but leaves the original deletion label.
+    const restored = matches && summary.op === 'delete' && file.op === 'modify' && file.currentBytes != null;
+    const op = restored ? file.op : summary?.op || file.op;
     rows.set(key, { key, path, turn, index: file.entrySeq, summary, entry: saved ? file : null, op, unlocated,
       missing: op === 'delete' || file.currentBytes === null });
   }
@@ -44,10 +52,15 @@ export function sideFiles(session, groups, journal = []) {
     sources.set(turn, summarySources(info, msg.toolCalls).sourcePath);
     if (Array.isArray(info.filesChanged)) {
       summarized.add(turn);
-      for (const file of info.filesChanged) put(file, turn, 'summary');
+      for (const file of info.filesChanged) {
+        if (file?.reverted) put(file, turn, 'summary');
+        else changes.push([file, turn]);
+      }
     }
     if (Array.isArray(info.artifacts)) for (const file of info.artifacts) if (file?.reverted) put(file, turn, 'artifact');
   }
+  // A relative tool argument may precede its reverted absolute receipt.
+  for (const [file, turn] of changes) put(file, turn, 'summary');
   for (const file of journal) put(file, Number(file?.turnSeq) || 0, 'journal');
   for (const group of groups) for (const item of group.items) put(item, Number(group.turnSeq) || 0, 'artifact');
   // The latest entry selects the file. Its first before-image is what a whole-file undo restores.
@@ -56,7 +69,7 @@ export function sideFiles(session, groups, journal = []) {
     if (!row?.entry || row.turn !== file.turnSeq) continue;
     if (file.path !== row.path || file.skipped || file.unsure || file.unclear || file.undoPending || file.kept ||
         !Number.isSafeInteger(file.entrySeq) || file.entrySeq < 0 || !['create', 'modify', 'delete'].includes(file.op)) row.blocked = true;
-    if (!row.first || row.first.entrySeq > file.entrySeq) row.first = file;
+    if (!row.first || (row.summary?.entrySeq == null && !row.first.beforeNative && row.first.entrySeq > file.entrySeq)) row.first = file;
   }
   return [...rows.values()].filter(row => !(removed.get(row.key) >= row.turn)).sort((a, b) => b.turn - a.turn);
 }
@@ -165,16 +178,19 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     list.replaceChildren();
     if (failed) list.append(make('p', '', { role: 'status' }, t('look.side.noHistory')));
     if (!rows.length && !failed) list.append(make('p', '', { role: 'status' }, t('look.side.empty')));
-    const made = rows.filter(row => !changed(row)), edits = rows.filter(changed);
+    const sections = [
+      { heading: 'look.side.made', group: rows.filter(row => row.op === 'create') },
+      { heading: 'look.side.edited', group: rows.filter(changed) },
+      { heading: 'hl.file.others', group: rows.filter(row => !row.op) },
+    ].filter(section => section.group.length);
     const names = new Set(), repeated = new Set();
     for (const row of rows) {
       const name = fileBasename(row.key);
       if (names.has(name)) repeated.add(name);
       names.add(name);
     }
-    for (const group of [made, edits]) {
-      if (!group.length) continue;
-      if (made.length && edits.length) list.append(make('h3', '', {}, t(group === edits ? 'look.side.edited' : 'look.side.made')));
+    for (const { heading, group } of sections) {
+      if (sections.length > 1) list.append(make('h3', '', {}, t(heading)));
       for (const row of group) {
         const name = repeated.has(fileBasename(row.key)) ? row.path : fileBasename(row.path);
         const line = make('button', 'look-word look-file', { type: 'button', title: row.path, 'aria-label': row.path, 'aria-controls': 'lookPreview' },
@@ -191,28 +207,32 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     cut(list);
     list.scrollTop = scroll;
     const current = rows.find(row => row.key === selected);
-    select(current || made[0] || edits[0], current ? top : 0);
+    // Keep the player connected while replacing the list and its actions. It checks for a new
+    // version without releasing the playable copy.
+    const player = quiet && current && preview?.querySelector('ruyi-reference') ? preview : null;
+    select(current || sections[0]?.group[0], current ? top : 0, player);
     if (current && !focusedPath && !quiet) current.line.scrollIntoView?.({ block: 'nearest' });
-    if (inside) {
+    if (inside && !(player && reading)) {
       const target = files.find(row => row.key === focusedPath)?.line || (reading && desk.firstElementChild) ||
         [...foot.children].find(link => link.dataset.action === action && action) || (focus === more && more);
       (target || list.querySelector('[aria-current]') || more).focus({ preventScroll: true });
     }
   }
-  function select(row, top = 0) {
+  function select(row, top = 0, retained = null) {
     selected = row?.key || '';
     for (const item of files) {
       if (item === row) item.line.setAttribute('aria-current', 'true');
       else item.line.removeAttribute('aria-current');
     }
-    desk.replaceChildren(); foot.replaceChildren(more); desk.scrollTop = 0; currentUndo = currentPreview = null;
+    if (!retained) { desk.replaceChildren(); desk.scrollTop = 0; }
+    foot.replaceChildren(more); currentUndo = currentPreview = null;
     if (!row) return;
     const own = acts(), id = owner;
     const { path, entry } = row, label = fileBasename(path);
-    const preview = make('div', 'look-preview', { id: 'lookPreview', role: 'region', 'aria-label': label, tabindex: '0', 'aria-busy': 'true' });
+    const preview = retained || make('div', 'look-preview', { id: 'lookPreview', role: 'region', 'aria-label': label, tabindex: '0', 'aria-busy': 'true' });
     if (/\.docx$/i.test(label)) preview.classList.add('is-document');
     const still = () => session()?.id === id && selected === row.key && files.includes(row) && preview.isConnected;
-    desk.append(preview);
+    if (!retained) desk.append(preview);
     currentPreview = preview;
     if (row.unlocated) {
       preview.append(make('p', '', {}, t('changes.pathOriginUnknown')));
@@ -237,7 +257,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
         if (link.disabled || !canRestore()) return;
         const at = seq, before = revision;
         const bodyKey = row.op === 'create' ? row.first.tool === 'turn_baseline' ? 'changes.revert.confirm.createKept' : 'changes.revert.confirm.create'
-          : row.op === 'delete' ? 'changes.revert.confirm.delete' : 'look.side.undoFile';
+          : row.op === 'delete' && row.first === entry ? 'changes.revert.confirm.delete' : 'look.side.undoFile';
         if (!await confirmDanger({ titleKey: 'changes.revert.confirmTitle', okKey: 'changes.revert', bodyKey,
           bodyParams: { path, turn: row.turn } })) return;
         if (at !== seq || before !== revision || !canRestore()) return toast(t('changes.reviewRestore.reload'), 'err');
@@ -256,6 +276,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
           if (deferred) { deferred = false; load(true, true); }
         } });
     });
+    if (retained) { void own.renewFilePreview(preview); return; }
     async function read() {
       if (compare) {
         // Reviewed restore consumes one checkpoint. A comparison spanning several must use the file action.

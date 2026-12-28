@@ -39,11 +39,19 @@ export function collectSessionArtifacts(session) {
   const byPath = new Map();
   for (const message of ((session && session.messages) || [])) {
     const summary = message && message.turnSummary;
-    if (!summary || !Array.isArray(summary.artifacts)) continue;
+    if (!Array.isArray(summary?.artifacts) || !summary.artifacts.length) continue;
+    const { sourcePath } = summarySources(summary, message.toolCalls);
+    const reverted = new Set();
+    for (const file of Array.isArray(summary.filesChanged) ? summary.filesChanged : []) {
+      if (file?.reverted && file.path) reverted.add(summaryPathKey(sourcePath(file.path)));
+    }
     for (const artifact of summary.artifacts) {
       if (!artifact || !artifact.path) continue;
-      byPath.set(String(artifact.path), {
-        path: String(artifact.path),
+      const path = sourcePath(String(artifact.path)), key = summaryPathKey(path);
+      if (artifact.reverted) { byPath.delete(key); continue; }
+      if (reverted.has(key)) continue;
+      byPath.set(key, {
+        path,
         kind: artifact.kind || 'other',
         turnSeq: Number(summary.turnSeq) || 0,
       });

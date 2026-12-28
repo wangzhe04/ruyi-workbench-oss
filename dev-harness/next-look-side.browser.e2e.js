@@ -22,9 +22,22 @@ function sample() {
     const url = new URL(input.url || input, location.href);
     const reply = data => Promise.resolve(Response.json({ ok: true, ...data }));
     if (url.pathname === '/api/sessions/' + encodeURIComponent(talk.id) && url.searchParams.get('view') === 'transcript') return reply({ session: talk });
-    if (url.pathname === '/api/checkpoints') return reply({ entries });
-    if (url.pathname === '/api/checkpoints/diff') return reply({ isText: true, path: entries[0].path,
+    const journal = talk.messages.at(-1)?.checkpoints || entries;
+    if (url.pathname === '/api/checkpoints') return reply({ entries: journal });
+    if (url.pathname === '/api/checkpoints/diff') return reply({ isText: true, path: journal[0]?.path,
       before: url.searchParams.get('entrySeq') === '0' && !url.searchParams.has('review') ? 'before' : 'intermediate', after: 'after' });
+    if (url.pathname === '/api/file/preview' && url.searchParams.has('playback')) {
+      if (url.searchParams.has('version')) return reply({ version: 'two' });
+      if (talk.messages.at(-1).turnSummary.turnSeq === 5) return Promise.resolve(new Response(null, { status: 413 }));
+      // One second of silence, 8-bit mono at 8 kHz.
+      const wav = new Uint8Array(8044).fill(128, 44);
+      wav.set(new TextEncoder().encode('RIFF')); wav.set(new TextEncoder().encode('WAVEfmt '), 8);
+      wav.set(new TextEncoder().encode('data'), 36);
+      const view = new DataView(wav.buffer);
+      for (const [at, value] of [[4, 8036], [16, 16], [24, 8000], [28, 8000], [40, 8000]]) view.setUint32(at, value, true);
+      for (const [at, value] of [[20, 1], [22, 1], [32, 1], [34, 8]]) view.setUint16(at, value, true);
+      return Promise.resolve(new Response(wav, { headers: { 'content-type': 'audio/wav', 'x-file-version': 'one' } }));
+    }
     if (url.pathname === '/api/file/preview') return reply({ kind: 'text', content: 'Page A\fPage B' });
     if (url.pathname === '/api/file/office') {
       if (url.searchParams.get('path')?.endsWith('.docx')) return reply({ kind: 'office', blocks: [
@@ -233,6 +246,44 @@ function scrollSheet() {
       return !document.querySelector('.tools-fullscreen') && pane.right <= innerWidth &&
         pane.left === document.querySelector('.chat-pane').getBoundingClientRect().left;
     }), 'A desktop fullscreen panel becomes a drawer within the narrow window');
+    await read(() => {
+      const talk = window.state.currentSession, path = talk.cwd + '/report.txt';
+      const edit = { path, turnSeq: 4, entrySeq: 0, op: 'modify', currentBytes: null };
+      const gone = { ...edit, op: 'delete', entrySeq: 1 };
+      talk.messages.push({ role: 'assistant', checkpoints: [edit, gone], turnSummary: { turnSeq: 4, cwd: talk.cwd,
+        filesChanged: [{ path: 'report.txt', op: 'delete', revertible: false }, gone, { path: talk.cwd + '/clip.wav', op: 'create' }] } });
+      document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
+      return true;
+    });
+    await wait("!!document.querySelector('.look-file[title$=\"clip.wav\"]')");
+    await enter('.look-file[title$="report.txt"]');
+    await wait("document.querySelector('[data-action=\"changes.revert\"]')?.disabled === false");
+    await enter('[data-action="changes.revert"]');
+    ok(await wait("document.querySelector('.confirm-body')?.textContent.includes('start of turn 4')"),
+      'Undo of an edit and deletion describes the start of the turn');
+    await fx.escape();
+    await read(() => {
+      const msg = window.state.currentSession.messages.at(-1);
+      msg.turnSummary.filesChanged[1].reverted = true;
+      msg.checkpoints = [];
+      document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
+      return true;
+    });
+    ok(await wait("document.querySelector('.look-file[aria-current]')?.textContent === 'report.txt' && !!document.querySelector('[data-action=\"file.open\"]') && !!document.querySelector('[data-action=\"look.side.reveal\"]')"),
+      'The restored result is available again under its earlier name');
+    await enter('.look-file[title$="clip.wav"]');
+    await wait("document.querySelector('#lookPreview audio')?.readyState >= 1");
+    await read(() => {
+      const player = document.querySelector('#lookPreview audio'), talk = window.state.currentSession;
+      player.dataset.original = 'yes'; player.currentTime = 0.5;
+      talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 5, filesChanged: [{ path: talk.cwd + '/clip.wav', op: 'modify' }] } });
+      document.dispatchEvent(new CustomEvent('ruyi:side-refresh', { detail: { quiet: true } }));
+      return true;
+    });
+    await wait("!!document.querySelector('.reference-newer button')");
+    await enter('.reference-newer button');
+    ok(await wait("document.querySelector('.reference-newer')?.textContent.includes(" + JSON.stringify(en['media.size']) + ") && document.querySelector('#lookPreview audio[data-original]')?.currentTime >= 0.49"),
+      'A rejected replacement leaves the original audio at the selected position');
     await fx.escape();
     ok(!fx.exceptions.length, 'No browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
