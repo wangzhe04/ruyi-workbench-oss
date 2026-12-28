@@ -22,7 +22,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     const positions = () => piece(`return [...document.querySelectorAll('.look-return-title,.look-return-wait,.look-return-one,#stewardComposer')].map(node => {
       const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }).join('|')`);
     await fx.setLens('classic');
-    for (const [title, kind] of [[HOME, '图'], [DUTY, '两问'], [SCAN, '删']]) {
+    for (const [title, kind] of [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']]) {
       run(title, kind); ok(Boolean(await asked(title)), 'Waiting for ' + title);
     }
     await fx.setLens('steward');

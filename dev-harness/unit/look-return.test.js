@@ -33,6 +33,9 @@ test('one place per intervention, then outcomes with failures first, then active
 test('only short choices and a plain read can be answered at the end of the line', () => {
   const quick = item => report.rowChoice(item, cards).quick;
   assert.ok(quick(question('a', ['One', 'Two'])));
+  const withContext = question('context', ['One', 'Two']);
+  withContext.payload.context = 'Only the first day is confirmed.';
+  assert.ok(!quick(withContext));
   assert.ok(!quick(question('same', [{ label: 'Keep', description: 'Original' }, { label: 'Keep', description: 'New copy' }])));
   for (const item of [question('b', ['One', 'Two'], { multiSelect: true }), question('c', ['One', 'Two', 'Three']),
     question('d', ['This answer needs more room']), question('e', [{ label: 'See', image: 'one.png' }]), question('f', [])]) assert.ok(!quick(item));

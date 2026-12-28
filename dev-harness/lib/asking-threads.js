@@ -26,6 +26,7 @@ const question = questions => ['request_user_input', { questions }];
 const SAY = {
   图: ['三版都切好了。选一版，我就放上去。', ...question([{ id: 'q', question: '首页用哪一版大图？', answerMode: 'single', options: [one('air', '工厂航拍', '气派，但手机上看不清', '工厂航拍.png'), one('people', '客户合影', '亲切，要先拿到 3 位客户的授权', '客户合影.png'), one('plain', '纯色加标题', '最快，今天就能上线', '纯色加标题.png')] }])],
   两问: ['值班表排了一半。', ...question([duty(2), duty(3)])],
+  两短问: ['', ...question([duty(2), duty(3)])],
   选图: ['', ...question([{ id: 'q', question: '要保留哪些图片？', answerMode: 'multiple', allowOther: false, options: [one('a', '航拍版', '', '工厂航拍.png'), one('b', '纯色版', '', '纯色加标题.png')] }])],
   多选: ['', ...question([{ id: 'q', question: '周报里放哪几个区？', answerMode: 'multiple', options: [one('sh', '上海'), one('sz', '苏州'), one('nb', '宁波', '只有两家客户')] }])],
   删: ['删之前请你看一眼名单。', 'file_delete', { paths: SCANS.map(name => '扫描件/' + name) }],

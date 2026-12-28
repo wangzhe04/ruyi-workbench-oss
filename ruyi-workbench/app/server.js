@@ -128573,10 +128573,13 @@ async function stewardAwayReport(away, config) {
   const under = row => (row.watched && ['needs_you', 'running', 'dispatching'].includes(row.state) && Date.parse(row.createdAt) <= to) || (row.state === 'stopped' && changed(row));
   // A thread that he said to leave alone (170-6) is not carried on after a start (13p stewardRecoveryEvent). When the end of the program cut its round off,
   // nothing but this line tells him so in the morning: it is not finished. Without a hold the steward goes on with it, or says why it does not.
-  const heldCut = async row => row.state === 'done' && Boolean(await StewardHooks.holdOf?.(row.sessionId).catch(() => null)) && Boolean((await stewardUnfinishedFacts(row.sessionId))?.dangling);
+  const reportState = async row => {
+    const facts = row.state === 'done' && await StewardHooks.holdOf?.(row.sessionId).catch(() => null) && await stewardUnfinishedFacts(row.sessionId);
+    return facts?.dangling ? { state: 'stopped', heldCut: true, turnSeq: facts.turnSeq } : { state: row.digest.awaitingReview ? 'review' : row.state };
+  };
   const lines = [...known.values()].filter(row => threads.has(row.sessionId) || under(row)).map(row => ({ row, counts: threads.get(row.sessionId) || { rounds: 0, failed: 0 } }));
   report.threads = await Promise.all(lines.slice(0, STEWARD_AWAY_THREADS).map(async ({ row, counts }) => ({
-    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...(await heldCut(row) ? { state: 'stopped', heldCut: true, turnSeq: Number(row.relatedHead.turnSeq) || 0 } : { state: row.digest.awaitingReview ? 'review' : row.state }), updatedAt: row.updatedAt, ...counts,
+    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...await reportState(row), updatedAt: row.updatedAt, ...counts,
     said: String(await PrivacyGateway.displayText(row.sessionId, stewardSanitizeText(row.digest.lastSay), { json: true }).catch(() => '')).trim().slice(0, STEWARD_AWAY_SAID),
   })));
   report.threadsMore = Math.max(0, lines.length - STEWARD_AWAY_THREADS);

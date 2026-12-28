@@ -9149,7 +9149,7 @@
   ,"look.return.nod": "1 steward approval recorded while you were away"
   ,"look.return.nods": "{{n}} steward approvals recorded while you were away"
   ,"look.return.details": "Full report"
-  ,"look.return.box": "Talk to the steward. Use @ to hand a task to a chat."
+  ,"look.return.box": "Talk to the steward. Type @ to assign a task to a thread."
   ,"look.return.boxShort": "Talk to the steward"
   ,"look.ask.ownShort": "Or your answer"
   ,"look.ask.insteadShort": "What instead?",

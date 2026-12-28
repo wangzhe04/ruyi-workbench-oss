@@ -9149,7 +9149,7 @@
   ,"look.return.nod": "你不在时有 1 次管家代批记录"
   ,"look.return.nods": "你不在时有 {{n}} 次管家代批记录"
   ,"look.return.details": "查看完整记录"
-  ,"look.return.box": "跟管家说，@ 可以直接交给一个对话"
+  ,"look.return.box": "跟管家说，输入 @ 把任务交给一个对话"
   ,"look.return.boxShort": "跟管家说"
   ,"look.ask.ownShort": "或者写你的回答"
   ,"look.ask.insteadShort": "或者说怎么改",
