@@ -12,11 +12,11 @@ import { personAt } from './turn-folds.js';
 let box = null, runningBar = null;
 const dressed = new WeakMap();
 const operations = new WeakMap();
-const stopped = '.turn-stopped, .turn-budget-stop, .state-cancelled, .plan-card .state-rejected, .subagent-card[data-outcome="cancelled"]';
-const crewFailed = '.sa-err, .crew-card[data-outcome="error"], .crew-card[data-outcome="rejected"]';
+const stopped = '.turn-stopped, .turn-budget-stop, .plan-card .state-cancelled, .plan-card .state-rejected, .subagent-card[data-outcome="cancelled"]';
+const crewFailed = '.subagent-card[data-outcome="error"], .subagent-card[data-outcome="rejected"]';
 // Nested tools belong to the helper. Only its outcome is kept when the thread is reopened.
 const unfinished = [
-  stopped, crewFailed, '.msg-error, .error-card, .state-pending, .state-paused',
+  stopped, crewFailed, '.msg-error:not([data-outcome="repeated"] *), .error-card, .state-pending, .state-paused',
   '.tc-statusbar.running, .tc-status.err:not(.subagent-card *)',
   '.subagent-card:not(.sa-ok):not([data-outcome="repeated"])',
 ].join(', ');
@@ -30,6 +30,7 @@ export function openingWords(text) {
     const at = end.index + end[0].length, marks = end[1];
     if (/…|[.。]\s*[.。]/.test(marks)) continue;
     if (/^[.!?]/.test(marks) && at < text.length && !/\s/.test(text[at])) continue;
+    if (/\p{Quotation_Mark}/u.test(end[0]) && /^\s+\p{Ll}/u.test(text.slice(at))) continue;
     if (marks === '.' && abbreviation.test(text.slice(0, end.index))) continue;
     const lead = text.slice(0, at);
     const width = [...lead].reduce((sum, c) => sum + (c.codePointAt(0) < 256 ? .5 : 1), 0);

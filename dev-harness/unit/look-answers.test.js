@@ -35,11 +35,20 @@ test('Opening words stop at a complete sentence including its closing punctuatio
     ['「修正しました。」続けて確認してください。', '「修正しました。」'],
     ['已核对（详见《报告。》）继续。', '已核对（详见《报告。》）'],
     ['The reply was “Ready!” Next.', 'The reply was “Ready!”'],
+    ['“All changes saved.” is ', ''],
+    ['The reply was "Ready!" but ' + 'x'.repeat(40) + '.', ''],
     ['版本号为 3.5，修复了 No. 42。下一步。', '版本号为 3.5，修复了 No. 42。'],
     ['文'.repeat(29) + '。”', ''], ['A long description, e.g. ' + 'x'.repeat(40) + '.', ''],
   ];
   for (const [text, lead] of examples) assert.equal(openingWords(text), lead, text);
 });
+
+for (const claim of ['“All changes saved.” is incorrect.', 'Click “Delete all?” only to erase the entire folder.']) {
+  test('Opening words keep the qualification in ' + claim, async () => {
+    const { openingWords } = await import('../../ruyi-workbench/app/public/js/look-answers.js');
+    assert.equal(openingWords(claim + ' More.'), claim);
+  });
+}
 
 test('The transcript keeps the journal actions and restores the original nodes when the look is turned off', async () => {
   const page = installPage();
@@ -378,6 +387,60 @@ for (const [kind, status, expected] of [
     assert.equal(Boolean(host.querySelector('[data-mark="done"]')), expected === doneStep);
     assert.equal(Boolean(host.querySelector('.look-lead')), expected === doneStep);
   }
+});
+
+for (const view of ['live', 'stored']) test('A successful retry keeps the failed attempt in the ' + view + ' answer', async context => {
+  const { add, load, t, main, show } = await answerFixture(context);
+  const { el } = await load('util.js');
+  const { createLiveCrew, createStoredCrew } = await load('turn-crew.js');
+  const builder = (await load('turn-segments.js')).createTurnSegmentBuilder();
+  const deps = { el, t, wrapPreWithCopy: pre => pre }, crew = createLiveCrew(deps);
+  const turn = { narrative: main, helpers: new Map(), crews: new Map() };
+  const run = { type: 'agent_workflow', id: 'run' }, task = { type: 'subagent', runId: 'run', agentKey: 'a', task: 'Check' };
+  add('span', '', 'tc-status ok', add('details', '', 'tool-card', main));
+  for (const event of [
+    { ...run, state: 'start', nodeCount: 1 },
+    { ...task, state: 'start', id: 'first' }, { ...task, state: 'end', id: 'first', ok: false, result: 'Timed out' },
+    { ...run, state: 'node_retry', nodeId: 'a', attempt: 1, maxRetries: 1 },
+    { ...task, state: 'start', id: 'second' }, { ...task, state: 'end', id: 'second', ok: true, result: 'Ready' },
+    { ...run, state: 'node_end', nodeId: 'a', status: 'succeeded' },
+    { ...run, state: 'end', status: 'succeeded', succeeded: 1, failed: 0 },
+  ]) {
+    if (view === 'stored') builder.consume(event);
+    else if (event.type === 'subagent') crew.handleSubagentEvent(event, turn);
+    else crew.handleAgentWorkflowEvent(event, turn);
+  }
+  if (view === 'stored') {
+    builder.finalizeAll();
+    const copy = createStoredCrew(deps).storedCrew({ segments: builder.snapshot(), records: [], tools: new Map(), over: true });
+    main.append(copy.team(copy.flow[0]));
+  } else crew.endCrew(turn);
+  add('p', '', '', add('div', '', 'bubble md', main)).append('The report is ready.');
+  show();
+  assert.equal(main.querySelector('.sa-err .sa-result-text').textContent, 'Timed out');
+  assert.equal(main.querySelector('.crew-card .sa-ok .sa-result-text').textContent, 'Ready');
+  assert.equal(main.querySelector('.look-progress button').textContent, doneStep);
+  assert.ok(main.querySelector('[data-mark="done"]'));
+  assert.ok(main.querySelector('.look-lead'));
+});
+
+test('An expired question counts as a tool failure when the turn continues', async context => {
+  const { add, load, t, tCount, main, show } = await answerFixture(context);
+  const { el } = await load('util.js'), { icon } = await load('icons.js');
+  const { createStateCards } = await load('turn-pieces.js');
+  const { createChatRenderPrimitives } = await load('chat-render-primitives.js');
+  const { toolCard } = createChatRenderPrimitives({ el, icon, t, tCount, humanizeToolName: n => n });
+  const builder = (await load('turn-segments.js')).createTurnSegmentBuilder();
+  builder.consume({ type: 'ask_user', questionId: 'q' });
+  builder.consume({ type: 'question_answer', questionId: 'q', ok: false });
+  main.append(toolCard({ name: 'request_user_input', input: {}, result: 'Timed out', isError: true }).d,
+    createStateCards({ el, t }).narrativeQuestionCard(builder.snapshot()[0]),
+    toolCard({ name: 'file_read', input: { path: 'report.md' }, result: 'Ready' }).d);
+  add('p', '', '', add('div', '', 'bubble md', main)).append('The report is ready.');
+  show();
+  assert.ok(main.querySelector('.narrative-question .state-cancelled'));
+  assert.equal(main.querySelector('.look-progress button').textContent, '2 steps · 1 did not work');
+  assert.equal(Boolean(main.querySelector('[data-mark="done"], .look-lead')), false);
 });
 
 test('A cancelled helper with only reasoning to expand is stopped, without a tool count', async context => {

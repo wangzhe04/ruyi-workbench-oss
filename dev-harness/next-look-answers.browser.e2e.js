@@ -77,16 +77,24 @@ async function answerOpenings() {
   const { presentMessage, releaseMessage } = await import('/js/look-answers.js');
   const { createStoredCrew } = await import('/js/turn-crew.js');
   const { createPlanCard } = await import('/js/turn-plan.js');
+  const { createStateCards } = await import('/js/turn-pieces.js');
   const plan = createPlanCard({ el, t, renderMarkdown: s => s, highlightIn() {} });
   const rejected = { type: 'subagent', task: 'Check', status: 'rejected' };
-  const crew = createStoredCrew({ el, t }).storedCrew({ segments: [rejected], records: [], over: true });
+  const team = { type: 'workflow', workflowId: 'run', status: 'done', nodeCount: 1, succeeded: 1, failed: 0 };
+  const task = { type: 'subagent', task: 'Check', workflowId: 'run', agentKey: 'a' };
+  const crew = createStoredCrew({ el, t }).storedCrew({ records: [], tools: new Map(), over: true, segments: [
+    rejected, team, { ...task, toolCallId: 'first', status: 'error', error: 'Timed out' }, { ...task, toolCallId: 'second', status: 'done' },
+  ] });
+  const expired = el('div', 'turn-narrative'), failed = el('details', 'tool-card');
+  failed.append(el('span', 'tc-status err', t('status.error')));
+  expired.append(failed, createStateCards({ el, t }).narrativeQuestionCard({ status: 'cancelled' }));
   const read = (text, card, code) => {
     const row = el('article', 'message assistant'), main = el('div', 'msg-main');
     const bubble = el('div', 'bubble md'), p = el('p', '', text);
     if (code) p.append(el('code', '', code), '.');
     bubble.append(p);
     main.append(el('details', 'tool-card'), bubble);
-    if (card) main.append(card);
+    if (card) main.prepend(card);
     row.append(main);
     document.getElementById('messages').append(row);
     try {
@@ -99,6 +107,8 @@ async function answerOpenings() {
     read(words), read('Updated the files, e.g. ', null, 'app.js'),
     read(words, plan({ planId: 'p', status: 'pending' }, { over: true }).card),
     read(words, crew.helper(rejected)),
+    read(words, crew.team(team)), read(words, expired),
+    read('“All changes saved.” is incorrect. More.'), read('Click “Delete all?” only to erase the entire folder.'),
   ];
 }
 
@@ -218,7 +228,9 @@ function measure() {
     ok(JSON.stringify(openings) === JSON.stringify([
       ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['Done, 1 step', true, ''],
       ['Stopped after 1 step', false, ''], ['1 step · Failed', false, ''],
-    ]), 'G quoted text, inline code, expired plans and rejected tasks ' + JSON.stringify(openings));
+      ['Done, 1 step', true, '结果是：“已经修复完成。”'], ['2 steps · 1 did not work', false, ''],
+      ['Done, 1 step', true, '“All changes saved.” is incorrect.'], ['Done, 1 step', true, 'Click “Delete all?” only to erase the entire folder.'],
+    ]), 'G quoted text, inline code, plans, questions and helper outcomes ' + JSON.stringify(openings));
     await enter('#messages .user .look-more');
     ok(await ev(`(() => {
       if (!document.querySelector('.look-answer-menu')) return false;
