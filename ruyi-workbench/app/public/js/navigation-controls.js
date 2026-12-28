@@ -461,8 +461,7 @@ function appendEffortSelect(container, close, choice) {
       : await setClaudeThinkingEffort(select.value);
     if (save && control.parentNode !== container) return;
     if (saved) { close(); return; }
-    select.disabled = false;
-    if (save) { select.value = current; select.focus(); }
+    select.disabled = false; if (save) { select.value = current; select.focus(); }
   };
   container.appendChild(control);
   container.appendChild(el('div', 'mc-effort-hint', t('modelMenu.effortRebillHint')));
