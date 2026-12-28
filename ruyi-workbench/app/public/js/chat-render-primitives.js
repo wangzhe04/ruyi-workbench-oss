@@ -399,6 +399,13 @@ const sentAttachments = msg => (Array.isArray(msg?.attachments) ? msg.attachment
   .filter(a => a && (a.name || a.path))
   .map(a => { const { previewUrl: _dead, ...rest } = a; return rest; });
 const sentDraft = msg => ({ text: msg.content || '', attachments: sentAttachments(msg), work: msg.meta?.imported ? undefined : msg.meta?.workRef });
+
+// 回合还在跑时 sendPrompt 会把这句话当【插话】递进去(它判的是「此刻有回合在跑」)—— 那不是「重试」。
+function retryWouldSteer(state) {
+  const relay = state.sessionRelay;
+  return state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
+}
+
 // 回溯撤掉的那一轮，服务端还回来的是哪几句（02 lastUserText 同一条规矩：连着发、被顶掉的几句算一起），附件就取哪几句的。
 export function rewoundDraft(messages, msg, turnSeq) {
   const turn = (messages || []).filter(m => m?.role === 'user' && Number(m.turnSeq) === turnSeq);
@@ -1639,10 +1646,7 @@ export function createChatRenderPrimitives(deps = {}) {
       const retry = el('button', '', t('chat.retry'));
       retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
       retry.onclick = () => {
-        // 回合还在跑时 sendPrompt 会把这句话当【插话】递进去(它判的是「此刻有回合在跑」)—— 那不是「重试」。
-        const relay = state.sessionRelay;
-        const busy = state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
-        if (busy) { toast(t('chat.retryWaitTurn'), ''); return; }
+        if (retryWouldSteer(state)) { toast(t('chat.retryWaitTurn'), ''); return; }
         // 显式给 attachments(哪怕是空数组):不去动、也不会误带输入框托盘里别的附件。
         const draft = sentDraft(msg);
         sendPrompt(draft.text, { draft });
