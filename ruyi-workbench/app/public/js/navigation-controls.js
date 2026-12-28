@@ -37,6 +37,28 @@ function visionCapability({ vision, visionBy }) {
   return vision ? [t('capability.supported'), 'ok'] : [t('capability.unsupported'), 'muted'];
 }
 
+function makeEffortControl({ providerMode, values, current, scope }) {
+  const control = el('label', 'mc-effort-control');
+  const label = t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort');
+  const heading = el('span', 'mc-effort-label', label);
+  if (scope) {
+    const aside = el('span', '', scope); aside.dataset.scope = 'think';
+    heading.append(' · ', aside);
+  }
+  control.appendChild(heading);
+  const select = el('select', 'mc-effort-select');
+  const keyOf = value => (providerMode ? `provider.reasoningEffort.${value || 'default'}` : `thinkingEffort.${value || 'default'}`);
+  for (const value of values) {
+    const option = el('option');
+    option.value = value;
+    option.textContent = t(keyOf(value));
+    select.appendChild(option);
+  }
+  select.value = values.includes(current) ? current : '';
+  control.appendChild(select);
+  return { control, select };
+}
+
 export function createNavigationControlsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   newSession = async () => {}, refreshSessions = async () => {},
@@ -429,24 +451,9 @@ function appendEffortControl(container, close) {
   const current = providerMode ? String(provider.reasoningEffort || '') : String(state.config?.claudeThinkingEffort || '');
   appendEffortSelect(container, close, { providerMode, values, current, provider });
 }
-function appendEffortSelect(container, close, { providerMode, values, current, provider, save, scope }) {
-  const control = el('label', 'mc-effort-control');
-  const label = t(providerMode ? 'provider.reasoningEffort' : 'modelMenu.thinkingEffort');
-  const heading = el('span', 'mc-effort-label', label);
-  if (scope) {
-    const aside = el('span', '', scope); aside.dataset.scope = 'think';
-    heading.append(' · ', aside);
-  }
-  control.appendChild(heading);
-  const select = el('select', 'mc-effort-select');
-  const keyOf = value => (providerMode ? `provider.reasoningEffort.${value || 'default'}` : `thinkingEffort.${value || 'default'}`);
-  for (const value of values) {
-    const option = el('option');
-    option.value = value;
-    option.textContent = t(keyOf(value));
-    select.appendChild(option);
-  }
-  select.value = values.includes(current) ? current : '';
+function appendEffortSelect(container, close, choice) {
+  const { providerMode, current, provider, save } = choice;
+  const { control, select } = makeEffortControl(choice);
   select.onchange = async () => {
     select.disabled = true;
     const saved = save ? await save(select.value) : providerMode
@@ -457,7 +464,6 @@ function appendEffortSelect(container, close, { providerMode, values, current, p
     select.disabled = false;
     if (save) { select.value = current; select.focus(); }
   };
-  control.appendChild(select);
   container.appendChild(control);
   container.appendChild(el('div', 'mc-effort-hint', t('modelMenu.effortRebillHint')));
 }

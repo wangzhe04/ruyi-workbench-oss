@@ -502,8 +502,8 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
       if (body && Object.hasOwn(body, 'threadEffort')) {
-        if (!(await readConfig()).newLook) delete body.threadEffort;
-        else if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+        if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+        if (!(await readConfig()).newLook) return send(res, apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409));
       }
       // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
       // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
@@ -536,10 +536,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
+      let effortDefaultSaved;
       if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
         if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
         current.lastThreadEffort = body.threadEffort;
-      });
+      }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
@@ -563,7 +564,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
       // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
       const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
-      return send(res, json({ ok: true, session, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
+      return send(res, json({ ok: true, session, effortDefaultSaved, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,

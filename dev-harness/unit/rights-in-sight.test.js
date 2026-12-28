@@ -165,6 +165,33 @@ test('a save arriving before its echo retires a menu reopened with the previous 
   one.thread.chips.closeMenu();
 });
 
+test('service and CLI defaults from another window reach only threads that follow them', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a, { newLook: true });
+  const change = async reasoningEffort => {
+    await program.mutateConfig(config => {
+      config.newLook = true;
+      config.claudeThinkingEffort = 'low';
+      config.providers = [{ id: 'p', baseUrl: 'https://private.example', model: 'm1', reasoningEffort }];
+    });
+    const frame = program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data;
+    assert.ok(!JSON.stringify(frame).includes('private.example'));
+    one.settings(frame);
+  };
+  one.open('model');
+  await change('high');
+  assert.equal(one.menu('model').hidden, true);
+  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.equal(one.state.config.providers[0].label, 'P');
+  one.heard({ sessionId: 'a', choicesAt: 1, engineRoute: byApi, threadEffort: '' });
+  await change('low');
+  assert.ok(one.says('model').includes(zh['look.think.usual']));
+  one.heard({ sessionId: 'a', choicesAt: 2, engineRoute: { engine: 'agent', agentCliType: 'claude' } });
+  assert.ok(one.says('model').includes(zh['look.think.quick']));
+  one.open('model');
+  one.settings({ rights: { newLook: false } });
+  assert.equal(one.menu('model').hidden, true);
+});
+
 test('a failed effort change permits retry, and a competing choice closes the old menu', async () => {
   const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
   one.open('model'); one.press('model', zh['look.think.careful']); one.press('model', zh['look.think.usual']);
@@ -179,6 +206,20 @@ test('a failed effort change permits retry, and a competing choice closes the ol
   await one.change()[1].answer({ ok: true, choicesAt: 2, session: { ...a, threadEffort: 'high' } });
   assert.equal(a.threadEffort, '');
   assert.equal(one.menu('permission').hidden, false);
+});
+
+test('a partial save explains what persisted, and late errors stay out of another thread', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  const tray = page.add('div', 'toastTray');
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  await one.change()[0].answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 3, effortDefaultSaved: false });
+  assert.ok(tray.textContent.includes(zh['look.think.threadOnly']));
+  assert.equal(a.threadEffort, 'high');
+  one.press('model', zh['look.think.quick']);
+  one.state.currentSession = { id: 'b', engineRoute: byApi }; one.thread.render();
+  tray.replaceChildren();
+  await one.change()[1].refuse({ code: 'session.effort_unavailable' });
+  assert.equal(tray.childElementCount, 0);
 });
 
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {

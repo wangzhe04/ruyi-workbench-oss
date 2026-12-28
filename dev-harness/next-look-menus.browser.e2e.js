@@ -108,6 +108,10 @@ const { ok } = t;
     const service = reasoningEffort => fx.request('POST', '/api/config', { providerChange: { id: 'fake', fields: { reasoningEffort } } });
     await service('medium');
     ok(await ask(ids['旧事二']) === 'medium' && await ask(next.id) === 'high', 'E2a old threads still follow their service, inherited choices stay put');
+    await go('旧事二'); await open('model'); await service('low');
+    ok(await until('model', zh['look.think.quick']) && await on(`return document.querySelector('.look-say [data-kind="model"]').hidden`),
+      'E2b a service change in another window closes the stale menu and updates a thread following that service');
+    await service('medium'); await go('旧事一');
     await fx.request('PATCH', address, { threadEffort: '' });
     ok(await until('model', zh['look.think.usual']) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
     const bad = await fx.request('PATCH', address, { threadEffort: 'fast' });
@@ -116,8 +120,13 @@ const { ok } = t;
     await fx.request('PATCH', address, { threadEffort: 'high' });
     await fx.request('POST', '/api/config', { newLook: false });
     ok((await create()).threadEffort === undefined && await ask(ids['旧事一']) === 'medium', 'O2 the classic look follows the service again');
+    const stale = await fx.request('PATCH', address, { threadEffort: 'low' });
+    ok(stale.status === 409 && stale.json.error.code === 'session.effort_unavailable' && (await thread('旧事一')).threadEffort === 'high',
+      'O2a a menu left open in another window cannot change the saved choice after switching back');
     await service('');
     await fx.request('POST', '/api/config', { newLook: true });
+    await fx.waitForEval(`document.querySelector('.look-say [data-chip="model"]') ? 1 : null`, 100);
+    ok(await until('model', zh['look.think.careful']) && await ask(ids['旧事一']) === 'high', 'O2b the saved choice returns with the new look');
 
     /* ═════ S one name for one level ═════ */
     await fx.setLens('steward'); await sleep(500);

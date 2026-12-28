@@ -91,7 +91,7 @@ export function createQuietChoices({ t, state, openSettings = () => {}, api = as
         three.setAttribute('aria-busy', 'true');
         const saved = await save(effort);
         three.removeAttribute('aria-busy');
-        if (saved && three.parentNode === menu) own.again();
+        if (three.parentNode === menu && (saved || own.session()?.threadEffort === effort)) own.again();
       });
       one.setAttribute('aria-pressed', String(name === chosen)); one.dataset.think = name; three.append(one);
     }

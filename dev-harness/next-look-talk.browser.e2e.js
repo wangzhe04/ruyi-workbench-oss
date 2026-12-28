@@ -162,7 +162,13 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
       ok(!now.on.length && !now.out.length && now.reads && (width > 400 || now.gap >= 8) && now.third.includes('steerDeliveryMode'), `D5 ${width} ${locale}, running, with words in the box: nothing lies on anything (${JSON.stringify(now)})`);
     }
     ok(await on(`const mode = $('steerDeliveryMode'); return mode.title === mode.selectedOptions[0].textContent && mode.title.length > 0`), 'D5b the choice that is cut there says all of itself when one points at it');
+    await menuOf('model'); await open('model');
+    await on(`document.querySelector('.look-seg [data-think="quick"]').click(); return 1`);
+    ok(await fx.waitForEval(`window.state.streaming && window.state.currentSession.threadEffort === 'low' && document.querySelector('.look-seg [data-think="quick"]')?.getAttribute('aria-pressed') === 'true' || null`, 100),
+      'D5c a change while the model is answering is saved without ending the turn');
+    await fx.escape();
     await on(`$('talkStopBtn').click(); return 1`); await fx.waitForEval(`!window.state.streaming || null`, 300); await fx.resize(375, 740);
+    ok((await fx.request('GET', '/api/sessions/' + ids['检查'] + '?view=head')).json.session.threadEffort === 'low', 'D5d stopping the turn keeps the new setting');
     await on(`if ($('agentTeamBtn').getAttribute('aria-pressed') !== 'true') $('agentTeamBtn').click(); return 1`); await sleep(300); const asked = await crowded(); await on(`$('agentTeamBtn').click(); return 1`);
     ok(!asked.on.length && !asked.out.length && asked.reads && asked.third.includes('agentTeamBtn'), `D6 the same when helpers were asked for (${JSON.stringify(asked)})`);
     // The long catalog is local to this paint. No service is changed or contacted.

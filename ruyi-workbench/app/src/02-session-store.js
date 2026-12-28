@@ -472,8 +472,8 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
-// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。和上面同一条写链;写不了就算了(返回 false)。
-function changeSessionHead(sessionId, change) {
+// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。strict 时把写入错误交给调用方。
+function changeSessionHead(sessionId, change, strict = false) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
@@ -481,7 +481,7 @@ function changeSessionHead(sessionId, change) {
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
     return true;
-  }).catch(() => false);
+  }).catch(error => { if (strict) throw error; return false; });
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
@@ -491,7 +491,7 @@ const disarmMissionInHead = sessionId => changeSessionHead(sessionId, head => {
   head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
 });
 // 回合跑着的时候改的权限:整份要等回合收尾才存,一个回合可以跑几小时 —— 这期间程序关了、断电了,改严的那一档不能跟着没了。
-const saveRightsInHead = sessionId => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); applySessionEffort(head); });
+const saveRightsInHead = (sessionId, strict) => changeSessionHead(sessionId, head => { applySessionPermissionModeOverride(head); applySessionDesktopToolsOverride(head); applySessionEffort(head); }, strict);
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
 // 为什么频控放在写入端而不是读取端(收件箱):loop_recovery 每纠偏一次就是一条信号,一个卡住的
@@ -1524,7 +1524,7 @@ function sessionRecentUserRequest(o) {
 }
 function sessionMeta(o, config, options = {}) {
   // Idle index entries are authoritative; pending/in-flight index batches already overlay their writes.
-  if (!options.committedOnly && (activeChildren.has(o.id) || turnSettlers.has(o.id) || sessionMetaDeferChains.has(o.id))) o = applySessionTitleOverride({ ...o });
+  if (!options.committedOnly && (activeChildren.has(o.id) || turnSettlers.has(o.id) || sessionMetaDeferChains.has(o.id))) o = applySessionEffort(applySessionTitleOverride({ ...o }));
   const cfg = (config && typeof config === 'object') ? config : null;
   const recentUserRequest = sessionRecentUserRequest(o);
   return {
@@ -2037,7 +2037,6 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // (两者都只是 session.title),不记这一笔的话「线程改名后不再被摘要覆盖」这条需求无法实现。
   if (typeof patch.title === 'string') { session.title = patch.title.slice(0, 200); session.titleSource = 'user'; if (patch.titleSource !== 'steward') sessionTitleOverrides.set(id, { title: session.title, titleSource: 'user' }); }
   if (typeof patch.pinned === 'boolean') session.pinned = patch.pinned;
-  if (validThreadEffort(patch.threadEffort)) applySessionEffort(session, patch.threadEffort);
   if (Object.prototype.hasOwnProperty.call(patch, 'engineRoute')) {
     const route = normalizeSessionEngineRoute(patch.engineRoute);
     if (route && agentCliRetired(route.agentCliType)) throw agentCliRetiredError(route.agentCliType);   // a page that was left open, a script
@@ -2200,6 +2199,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
     session.cwd = moved;
     ThreadWorkspace.noteHead(session);
   }
+  if (Object.hasOwn(patch, 'threadEffort') && validThreadEffort(patch.threadEffort)) applySessionEffort(session, patch.threadEffort);
   return session;
 }
 
@@ -2284,13 +2284,20 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
-    const was = ActivityHooks.threadRights(loaded);
+    const was = ActivityHooks.threadRights(loaded), effort = Object.hasOwn(p, 'threadEffort'), previous = effort && sessionEffortOverrides.get(id);
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: withLiveChoices(loaded), was, deferred: true };
-    if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-    try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
-    catch (error) { return { session: loaded, error }; }
+    try {
+      if (activeChildren.has(id) || turnSettlers.has(id)) {
+        if (effort) await saveRightsInHead(id, true);
+        return { session: withLiveChoices(loaded), was, deferred: true };
+      }
+      if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
+      await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' });
+    } catch (error) {
+      if (effort) previous === undefined ? sessionEffortOverrides.delete(id) : sessionEffortOverrides.set(id, previous);
+      return { session: loaded, error };
+    }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     return { session: loaded, was };
   });
@@ -2316,7 +2323,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
   }
   logEvent({ kind: 'session_meta_deferred', sessionId: id, keys: Object.keys(p).slice(0, 8) });
   ActivityHooks.threadChanged(id, step.was, session, options.by || (options.external ? 'you' : 'ruyi')); tellThreadChoices(session, p);   // it holds from now on
-  if ('permissionMode' in p || 'desktopTools' in p || 'threadEffort' in p) await saveRightsInHead(id);
+  if (!('threadEffort' in p) && ('permissionMode' in p || 'desktopTools' in p)) await saveRightsInHead(id);
   // 交接事件现在就派,不等落盘:回合正停在一道提问上时,落盘要等那道题被答掉 —— 等它,管家就永远赶不上这道题。
   if (p.stewardWatch === true) RUYI_EVENTS.emit('thread.adopted', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || ''), by: 'user', ...(watchNote ? { note: watchNote } : {}) });
   const previous = sessionMetaDeferChains.get(id) || Promise.resolve();
@@ -5273,7 +5280,7 @@ function sanitizeImportedSessionMessages(raw) {
 // 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
 const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
 
-async function createSession({ title, cwd, origin, engineRoute, identity }) {
+async function createSession({ title, cwd, origin, engineRoute, threadEffort, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
@@ -5335,7 +5342,8 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
     ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
   if (!session.titleSource) delete session.titleSource;
-  if (config.newLook && session.origin === 'user' && !initialMessages.length && validThreadEffort(config.lastThreadEffort)) session.threadEffort = config.lastThreadEffort;
+  if (threadEffort === undefined && config.newLook && session.origin === 'user' && !initialMessages.length) threadEffort = config.lastThreadEffort;
+  if (validThreadEffort(threadEffort)) session.threadEffort = threadEffort;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -5365,11 +5373,11 @@ const THREAD_OPENERS = Object.freeze({
 });
 // titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
 // shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
-async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSource, shape }) {
+async function openThread({ by, title, cwd, messages, engineRoute, threadEffort, kind, titleSource, shape }) {
   if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
   const { origin, ...opener } = THREAD_OPENERS[by];
   const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
-  const session = await createSession({ title, cwd, messages, engineRoute, origin, identity });
+  const session = await createSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
   if (shape) {
     await shape(session);
     await saveSession(session);

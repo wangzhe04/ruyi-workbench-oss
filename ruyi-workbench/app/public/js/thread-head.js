@@ -123,10 +123,17 @@ export function createThreadHead({
   // The settings were saved, maybe in another window: what a thread without choices of its own goes by, and whether the steward may say yes (config.written, 13r).
   function settingsHeard(frame) {
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
-    const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key])); if (!news.length) return false;
+    const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key]));
     for (const key of news) config[key] = rights[key];
+    const efforts = new Map(frame.efforts);
+    for (const provider of config.providers || []) {
+      if (!efforts.has(provider.id) || efforts.get(provider.id) === (provider.reasoningEffort || '')) continue;
+      provider.reasoningEffort = efforts.get(provider.id);
+      news.push('providers');
+    }
+    if (!news.length) return false;
     const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules', 'useClaudeCode'].includes(key));
-    if (rightsToo || byId('threadChips')?.querySelector('[data-chip="model"][aria-expanded="true"]')) chips.closeMenu();
+    if (rightsToo || news.includes('newLook') || byId('threadChips')?.querySelector('[data-chip="model"][aria-expanded="true"]')) chips.closeMenu();
     render(); announceConfigChanged(rightsToo ? 'push' : 'model'); return true;   // push: what stands open about the rights elsewhere is written anew (steward-settings.js)
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, room: usedRoom,

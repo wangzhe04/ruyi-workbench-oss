@@ -442,6 +442,7 @@
   "error.api.historyChangedDuringCompact": "压缩期间对话又有了新内容，这次压缩没有应用。请稍后再试。",
   "error.api.sessionRequired": "请先选择一条线程",
   "error.api.invalidEffort": "请选择菜单里的思考强度。",
+  "error.api.effortUnavailable": "切换到新界面才能单独设置这个对话的思考强度。",
   "error.api.steerClaudeRequiresInteractive": "当前 Claude 回合不是 interactive 模式，无法插话；请切换后在下一回合使用",
   "error.cliMissing.configureApi": "配置 API 密钥",
   "error.cliMissing.configureCli": "配置 {{engine}} 路径",
@@ -6801,7 +6802,7 @@
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"
   ,"settings.agentCli.legacyThinkingHint": "新模型（Opus／Sonnet 4.6 起）用自适应思考，由「思考强度」控制；下面两项只影响不支持自适应思考的老模型或老版本 CLI，一般留空、不勾。"
   ,"net.disconnected": "与后台服务的连接断了（服务可能刚退出或正在重启），请稍候再试；一直这样就重启如意。"
-  ,"provider.reasoningEffort.hint": "要先打开上面的「推理链」才能选。选「按模型默认」就不额外指定；对话顶部的模型菜单里也能改这一项。"
+  ,"provider.reasoningEffort.hint": "先开启思考。没有单独设置思考强度的对话用这一档。选「按模型默认」就不发送强度。"
   ,"provider.audioBaseUrl": "语音转写地址"
   ,"provider.audioBaseUrl.placeholder": "留空 = 用上面的 Base URL"
   ,"provider.audioBaseUrl.hint": "语音识别的接口不在主地址上时才填，其余留空即可。"
@@ -8896,6 +8897,7 @@
   ,"look.think.title": "想多久"
   ,"look.think.scope": "这个对话和新对话"
   ,"look.think.scopeNext": "下一轮起，新对话也用"
+  ,"look.think.threadOnly": "这个对话的思考强度已保存。新对话的默认强度没能保存。"
   ,"look.think.quick": "快一点"
   ,"look.think.usual": "照常想"
   ,"look.think.careful": "仔细想"
