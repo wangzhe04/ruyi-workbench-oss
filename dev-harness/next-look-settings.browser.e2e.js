@@ -25,7 +25,8 @@ function measure() {
     fits: page.scrollWidth <= page.clientWidth + 1 && texts.every(n => rect(n).left >= 0 && rect(n).right <= innerWidth + 1 && n.scrollWidth <= n.clientWidth + 1),
     low: Math.min(...buttons.map(n => rect(n).height)), x: rect(search).left, width: rect(search).width, height: rect(search).height,
     ordered: rows.every((row, i) => !i || rect(rows[i - 1]).bottom <= rect(row).top),
-    aligned: rows.every(row => rect(row.firstChild).left === rect(search).left), colours
+    aligned: rows.every(row => rect(row.firstChild).left === rect(search).left), colours,
+    background: getComputedStyle(page.closest('.modal')).backgroundColor
   };
 }
 
@@ -94,7 +95,7 @@ function narrowRows() {
       for (const width of [1440, 1180, 900, 375]) {
         await fx.resize(width, width === 375 ? 780 : 900); await sleep(300);
         const label = [locale, theme, width].join(' '), m = await fx.evaluate(`(${measure})()`);
-        const ratio = Math.min(...m.colours.map(([ink, bg]) => contrast(ink, bg, {})));
+        const ratio = Math.min(...m.colours.map(([ink, bg]) => contrast(ink, bg, {}, m.background)));
         ok(m.names.length === 11 && m.names[0] === words['look.settings.services'] && m.names[8] === words['look.settings.appearance']
           && m.search === words['look.settings.find'] && m.accessible && m.chosen === 2, label + ' eleven named disclosures and two selections');
         ok(m.low >= 32 && m.fits && m.ordered && m.aligned && m.height === 40 && (width !== 1440 || m.x === 384 && m.width === 672) && ratio >= 4.5,

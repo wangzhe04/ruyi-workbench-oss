@@ -44,7 +44,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
       retireBodyBackup: async () => {}, paths: { data: directory, sessions }, sessionPath: id => path.join(sessions, id + '.json'), assertSessionIdForPath: id => id,
       readConfig: async () => ({ workDataEncryptionV1: false, schedulerEnabledV1: true, permissionMode: 'auto' }), nowIso: () => new Date(now).toISOString(),
       ensureDirs: () => fsp.mkdir(sessions, { recursive: true }), sessionOmittedProviderHistory: () => false,
-      sessionEngineRouteOverrides: new Map(), sessionEngineRouteScopeOverrides: new Map(), missionChangeSeqHighWater: new Map(),
+      sessionEngineRouteOverrides: new Map(), sessionEngineRouteScopeOverrides: new Map(), sessionEffortOverrides: new Map(), missionChangeSeqHighWater: new Map(),
       applySessionTitleOverride() {}, applySessionPermissionModeOverride() {}, applySessionDesktopToolsOverride() {}, applySessionEffort() {}, sessionRecentUserRequest: () => null,
       sessionMeta: s => ({ id: s.id, turnSeq: s.turnSeq }), sessionBodyState: new Map(), sessionWriteChains: new Map(), sessionRewindGenHighWater: new Map(),
       // Empty body arrays in these metadata controls: no body/tool result is
