@@ -49,7 +49,7 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
     await act('changeFolder'); ok(await on(`return Boolean(document.querySelector('.popover .wp-pop-input'))`), 'A8 another folder: the window of today'); await fx.escape();
     await act('crew'); ok(await on(`return document.querySelector('.chat-pane').dataset.mainView === 'canvas' && $('mainViewTabChat').checkVisibility()`), 'A9 the crew, and the way back to the talk'); await on(`$('mainViewTabChat').click(); return 1`);
     ok(first.startsWith('shut'), 'A0 the first time somebody sees the new look, the right side is shut');
-    const side = () => on(`const shell = document.querySelector('.app-shell'); return [shell.classList.contains('tools-collapsed') ? 'shut' : document.querySelector('.tool-tabs .active').dataset.tab, $('lookProcessBtn').getAttribute('aria-expanded'), $('lookResultBtn').getAttribute('aria-expanded'), document.activeElement.id].join()`);
+    const side = () => on(`return [$('toolPane').checkVisibility({ visibilityProperty: true }) ? document.querySelector('.tool-tabs .active').dataset.tab : 'shut', $('lookProcessBtn').getAttribute('aria-expanded'), $('lookResultBtn').getAttribute('aria-expanded'), document.activeElement.id].join()`);
     const go = async id => { await fx.evaluate(`document.getElementById('${id}').focus(), document.getElementById('${id}').click(), true`); await sleep(150); return side(); };
     ok((await side()).startsWith('shut,false,false'), 'A10 the right side is shut until somebody opens it');
     const before = await box(['threadNameBtn', 'promptInput']), result = await go('lookResultBtn'), during = await box(['threadNameBtn', 'promptInput']), process = await go('lookProcessBtn'), shut = await go('lookShutBtn');

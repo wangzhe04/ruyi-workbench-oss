@@ -271,8 +271,8 @@ for (const name of ['acceptanceItems', 'activeAcceptanceIndex', 'taskProgress', 
 // 权限档只有一个写口：chip 模块。抽屉里连 permissionMode 这个字面量都不该出现。
 ok(!/permissionMode/.test(drawerCode),
   'E6 抽屉不自己实现 PATCH permissionMode（线程权限的唯一写口是 steward-chips.js）');
-ok(/method: 'PATCH'/.test(chipsCode) && count(chipsCode, /method: 'PATCH'/g) === 1
-  && /async function patchSession\(patch\)/.test(chips),
+ok(count(chipsCode, /method: 'PATCH'/g) === 1
+  && /method: 'PATCH'/.test(functionBlock(chipsCode, 'patchSession')),
   'E7 chip 模块里也只有一处 PATCH（权限与引擎路由同端点同形状，不许各写一条）');
 // 2026-10 重钉 E8：bypass（全自动）回到界面成第五档，二次确认档随之成 auto＋bypass —— 与 01-config 的
 // PERMISSION_MODES／PERMISSION_MODES_REQUIRING_CONFIRM 同口径（后者本来就列着 bypass）。

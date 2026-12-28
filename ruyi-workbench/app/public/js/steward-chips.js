@@ -684,6 +684,10 @@ function bindChipKeys(menu) {
 }
 
 function paintChipValue(chip, value, model) {
+  if (!model && chip.button.dataset.modelName !== undefined) {
+    delete chip.button.dataset.modelName;
+    delete chip.button.dataset.modelTitle;
+  }
   const full = model && chip.button.dataset.modelTitle || value;
   if (chip.value.textContent !== value) {
     if (model && full !== value && value.startsWith(model)) chip.value.replaceChildren(el('span', 'look-model-name', model), value.slice(model.length));
