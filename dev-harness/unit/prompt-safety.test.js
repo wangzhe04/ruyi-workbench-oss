@@ -13,6 +13,40 @@ const t = (key, values = {}) => { assert.ok(Object.hasOwn(zh, key), key); return
 const humanizeToolName = name => ({ powershell_run: '执行命令', script_run: '执行命令', shell_start: '终端操作', shell_send: '终端操作' })[name] || name;
 const home = 'C:\\work\\销售资料';
 
+test('a CLI file summary needs details if whitespace changes the path', async () => {
+  const { describePermission } = await load('permission-summary.js');
+  const show = path => describePermission({ toolName: 'mcp__ruyi__file_write', tier: 'edit', revertible: true,
+    displayTarget: { name: 'file_write', input: { path, content: 'text' } } }, { t });
+  assert.equal(show('draft 1.txt').complete, true);
+  for (const path of ['draft  1.txt', 'draft\t1.txt', ' draft.txt', 'draft  folder/file.txt']) assert.equal(show(path).complete, false, path);
+});
+
+test('a CLI move needs both filenames for direct approval', async () => {
+  const { describePermission } = await load('permission-summary.js');
+  const input = { from: 'report.txt', to: 'final.txt' };
+  const payload = { toolName: 'mcp__ruyi__file_move', tier: 'edit', revertible: true, input };
+  const shown = describePermission({ ...payload, displayTarget: { name: 'file_move', input } }, { t });
+  assert.ok(shown.complete && shown.text.includes(input.from) && shown.text.includes(input.to));
+  assert.equal(describePermission(payload, { t }).complete, false);
+  assert.equal(describePermission({ ...payload, input: { ...input, path: 'extra.txt' } }, { t }).complete, false);
+  const wrapped = { name: 'file_move', arguments: input, path: 'extra.txt' };
+  assert.equal(describePermission({ ...payload, toolName: 'mcp__ruyi__tool_invoke_edit', input: wrapped }, { t }).complete, false);
+  const spaced = { ...input, to: 'final  copy.txt' };
+  const view = describePermission({ ...payload, displayTarget: { name: 'file_move', input: spaced } }, { t });
+  assert.ok(!view.complete || view.text.includes(spaced.to));
+});
+
+for (const [name, input] of [
+  ['archive_zip', { paths: ['report.txt'], dest: 'new.zip' }],
+  ['archive_unzip', { src: 'new.zip', destDir: 'unpacked' }],
+]) test(name + ' needs details when the summary omits the destination', async () => {
+  const { describePermission } = await load('permission-summary.js');
+  const view = describePermission({ toolName: 'mcp__ruyi__' + name, displayTarget: { name, input }, tier: 'edit', revertible: true }, { t });
+  assert.equal(view.complete, false);
+  const extra = { ...input, path: 'extra.txt' };
+  assert.equal(describePermission({ toolName: name, input: extra, tier: 'edit', revertible: true }, { t }).complete, false);
+});
+
 test('一条命令只有整句、文件夹和每个有用的字段都写出来了，才可以就地允许', async () => {
   const { describePermission } = await load('permission-summary.js');
   const see = (toolName, input, more = {}) => describePermission({ toolName, input, tier: 'exec', ...more }, { t, humanizeToolName, threadFolder: home });

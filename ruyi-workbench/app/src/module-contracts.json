@@ -12411,13 +12411,6 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "outsideThreadFolder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "privacyLocalIo",
           "kinds": [
             "call"
@@ -21325,6 +21318,7 @@
         "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
         "checkFileOriginal",
+        "checkReviewedFile",
         "checkpointListResult",
         "clampCatalogToolLimit",
         "claudePluginSkillDirs",
@@ -21356,6 +21350,7 @@
         "fileDeleteNotUndoableRefusal",
         "fileDeleteTooMuchRefusal",
         "fileDeleteUnaskedMode",
+        "fileEntryStat",
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
@@ -21445,6 +21440,7 @@
         "skillReadProgress",
         "stripLeadingBom",
         "suggestToolNames",
+        "symlinkRefused",
         "textFileWantsUtf8Bom",
         "toolArgPropertyLenient",
         "toolArgsMissingRequired",
@@ -45730,7 +45726,8 @@
       "file": "13af-internal-mcp-relay.js",
       "layer": "unclassified",
       "provides": [
-        "InternalMcpRelay"
+        "InternalMcpRelay",
+        "cliFileReview"
       ],
       "requires": [
         {
@@ -45806,6 +45803,13 @@
         {
           "provider": "01-config.js",
           "symbol": "commandForSelfMcp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configCanonicalJson",
           "kinds": [
             "call"
           ]

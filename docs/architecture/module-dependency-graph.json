@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 203,
-    "providedSymbols": 6229,
+    "providedSymbols": 6233,
     "requiredSymbols": 6412,
     "edges": 1444,
     "forwardEdges": 66,
@@ -12649,13 +12649,6 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "outsideThreadFolder",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "privacyLocalIo",
           "kinds": [
             "call"
@@ -21601,6 +21594,7 @@
         "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
         "checkFileOriginal",
+        "checkReviewedFile",
         "checkpointListResult",
         "clampCatalogToolLimit",
         "claudePluginSkillDirs",
@@ -21632,6 +21626,7 @@
         "fileDeleteNotUndoableRefusal",
         "fileDeleteTooMuchRefusal",
         "fileDeleteUnaskedMode",
+        "fileEntryStat",
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
@@ -21721,6 +21716,7 @@
         "skillReadProgress",
         "stripLeadingBom",
         "suggestToolNames",
+        "symlinkRefused",
         "textFileWantsUtf8Bom",
         "toolArgPropertyLenient",
         "toolArgsMissingRequired",
@@ -46106,7 +46102,8 @@
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
-        "InternalMcpRelay"
+        "InternalMcpRelay",
+        "cliFileReview"
       ],
       "requires": [
         {
@@ -46182,6 +46179,13 @@
         {
           "provider": "01-config.js",
           "symbol": "commandForSelfMcp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configCanonicalJson",
           "kinds": [
             "call"
           ]
@@ -57398,7 +57402,6 @@
         "CLI_WRITE_TOOLS",
         "WriteBoundaryHooks",
         "guardFileToolPath",
-        "outsideThreadFolder",
         "privacyLocalIo"
       ],
       "direction": "backward"
@@ -62113,6 +62116,7 @@
       "symbols": [
         "RUNTIME",
         "commandForSelfMcp",
+        "configCanonicalJson",
         "readConfig",
         "requestIsLoopback",
         "safeSessionId",
