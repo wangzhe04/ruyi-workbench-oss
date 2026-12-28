@@ -34,7 +34,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
   const track = count || !bridge && moving;
   const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
-  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, aliases = false, newest = 0;
   const budget = 240, end = performance.now() + budget;
   const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
   const record = (file, raw, stat, source) => {
@@ -44,6 +44,8 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
     if (!count || !stat && !deleting && name !== 'file_edit') return;
     if (source && stat?.isFile() && WriteBoundaryHooks.sameFileKind(source.file, file, source.stat, stat)) return;
     if (!stat?.isFile() || found.has(key)) { skipped = true; return; }
+    // In-place writes affect other names too. Keep the stamp for the name we inspected.
+    if (!moving && !deleting && stat.nlink > 1) aliases = true;
     if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
   };
@@ -121,7 +123,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   finally { stopped = true; clearTimeout(timer); }
   // Only the execution of this exact call gets the stamps. They never enter the event or the registry.
   if (reviewed && track && !partial) reviewed.files = stamps;
-  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
+  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial: partial || aliases }
     : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
   if (deleting && fileImpact && !partial && newest > 0) {
     const last = new Date(newest);

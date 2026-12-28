@@ -13,6 +13,14 @@ const t = (key, values = {}) => { assert.ok(Object.hasOwn(zh, key), key); return
 const humanizeToolName = name => ({ powershell_run: '执行命令', script_run: '执行命令', shell_start: '终端操作', shell_send: '终端操作' })[name] || name;
 const home = 'C:\\work\\销售资料';
 
+test('a CLI file summary needs details if whitespace changes the path', async () => {
+  const { describePermission } = await load('permission-summary.js');
+  const show = path => describePermission({ toolName: 'mcp__ruyi__file_write', tier: 'edit', revertible: true,
+    displayTarget: { name: 'file_write', input: { path, content: 'text' } } }, { t });
+  assert.equal(show('draft 1.txt').complete, true);
+  for (const path of ['draft  1.txt', 'draft\t1.txt', ' draft.txt', 'draft  folder/file.txt']) assert.equal(show(path).complete, false, path);
+});
+
 test('a CLI move needs both filenames for direct approval', async () => {
   const { describePermission } = await load('permission-summary.js');
   const input = { from: 'report.txt', to: 'final.txt' };

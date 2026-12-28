@@ -5875,7 +5875,8 @@ async function journalRemoveVerified(file, version, expected, finish, id = crypt
       await fsp.unlink(held);
     } catch (error) {
       try {
-        if (!(await fsp.lstat(held)).isFile()) throw error;
+        const entry = await fsp.lstat(held, { bigint: true });
+        if (!entry.isFile() && (expected || !entry.isSymbolicLink() || !journalSameFile(version, journalFileVersion(entry)))) throw error;
         if (await publishStagedFileExclusive(held, file) === 'copy' &&
             !journalImagesMatch(await journalCurrentFileImage(file), await journalCurrentFileImage(held))) throw error;
         await fsp.unlink(held);

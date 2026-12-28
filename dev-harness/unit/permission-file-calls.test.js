@@ -9,7 +9,7 @@ fs.mkdirSync(work);
 fs.mkdirSync(data);
 Object.assign(process.env, { HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root, RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data });
 const app = require('../lib/server-internals').loadServerInternals(['defaultConfig', 'SecondFolder', 'callQuestion', 'toolCall',
-  'InternalMcpRelay', 'activeChildren', 'turnSettlers', 'pendingPermissions', 'pendingInterventionItem', 'flushWorkbenchLogs']);
+  'InternalMcpRelay', 'activeChildren', 'turnSettlers', 'pendingPermissions', 'pendingInterventionItem', 'journalReadIndex', 'flushWorkbenchLogs']);
 after(async () => { await app.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
 const session = { id: 'sess_filecalls00001', cwd: work, turnSeq: 1 };
 const ctx = { session, sessionId: session.id, turnSeq: 1, workingDir: work, config: { ...app.defaultConfig(), permissionMode: 'default', defaultWorkspace: work } };
@@ -71,6 +71,23 @@ for (const stricter of [false, true]) test('CLI file review ' + (stricter ? 'dur
   assert.equal(result.code, 'workspace_file_changed');
   assert.equal(fs.readFileSync(file, 'utf8'), 'revised');
   if (!stricter) assert.equal((await rpc('file_write', input)).ok, true);
+});
+
+for (const name of ['file_write', 'file_edit', 'file_copy']) test('CLI ' + name + ' keeps the version check but cannot promise undo through hard links', async t => {
+  const dest = name + '-linked.txt', file = path.join(work, dest), alias = file + '.alias';
+  fs.writeFileSync(file, 'old');
+  fs.linkSync(file, alias);
+  const input = name === 'file_write' ? { path: dest, content: 'new' } : name === 'file_edit' ? { path: dest, oldText: 'old', newText: 'new' }
+    : { from: dest + '.source', to: dest, overwrite: true };
+  if (input.from) fs.writeFileSync(path.join(work, input.from), 'new');
+  let shown;
+  const rpc = cli(t, false, event => { shown = event; return { behavior: 'allow' }; });
+  await rpc('permission_prompt', { tool_name: 'mcp__ruyi__' + name, input });
+  assert.equal(shown.revertible, false);
+  assert.deepEqual(shown.fileImpact, { kind: 'overwrite', paths: [dest], bytes: 3, partial: true });
+  fs.writeFileSync(alias, 'revised');
+  assert.equal((await rpc(name, input)).code, 'workspace_file_changed');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'revised');
 });
 
 test('CLI questions show the native folder contents for direct and wrapped calls', async t => {
@@ -241,16 +258,63 @@ test('a link rename stops if a file arrives during checkpointing', async t => {
   assert.equal(fs.readFileSync(from, 'utf8'), 'source');
 });
 
-for (const overwrite of [false, true]) test('a reviewed link cannot fall back to a cross-volume copy, overwrite=' + overwrite, async t => {
-  const { from, to, real } = fileLink(t, 'volume-' + overwrite);
-  if (overwrite) fs.writeFileSync(to, 'old');
+test('a link move cannot replace a save at the destination operation', async t => {
+  const { from, to } = fileLink(t, 'last-save');
+  const { run } = await review('file_move', { from, to, overwrite: false });
+  for (const method of ['rename', 'link']) {
+    const original = fs.promises[method];
+    t.mock.method(fs.promises, method, async (source, dest) => {
+      if (source === from && dest === to) fs.writeFileSync(to, 'freshly saved', { flag: 'wx' });
+      return original(source, dest);
+    });
+  }
+  const result = await run();
+  assert.equal(fs.readFileSync(to, 'utf8'), 'freshly saved');
+  assert.equal(result.ok, false);
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  assert.ok(!(await app.journalReadIndex(session.id)).some(row => row.path === from || row.path === to));
+});
+
+test('a link move keeps the original name if the new name has already changed', async t => {
+  const { from, to, real } = fileLink(t, 'save-after-link');
+  const { run } = await review('file_move', { from, to });
+  const { link } = fs.promises;
+  t.mock.method(fs.promises, 'link', async (source, dest) => {
+    await link(source, dest);
+    if (source === from && dest === to) {
+      fs.renameSync(to, to + '.previous');
+      fs.writeFileSync(to, 'freshly saved', { flag: 'wx' });
+    }
+  });
+  const result = await run();
+  assert.equal(result.ok, false);
+  assert.equal(fs.readFileSync(to, 'utf8'), 'freshly saved');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  if (real) assert.ok(fs.lstatSync(from).isSymbolicLink());
+});
+
+test('a reviewed link cannot overwrite a regular file or leave move checkpoints', async t => {
+  const { from, to, real } = fileLink(t, 'existing');
+  fs.writeFileSync(to, 'old');
+  const { run } = await review('file_move', { from, to, overwrite: true });
+  const result = await run();
+  assert.equal(result.code, 'symlink_refused', JSON.stringify(result));
+  assert.equal(result.ok, false);
+  assert.equal(fs.readFileSync(to, 'utf8'), 'old');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  if (real) assert.ok(fs.lstatSync(from).isSymbolicLink());
+  assert.ok(!(await app.journalReadIndex(session.id)).some(row => row.path === from || row.path === to));
+});
+
+for (const code of ['EXDEV', 'ENOTSUP']) for (const overwrite of [false, true]) test('a link move has no fallback on ' + code + ', overwrite=' + overwrite, async t => {
+  const { from, to, real } = fileLink(t, code + overwrite);
   const { run } = await review('file_move', { from, to, overwrite });
-  const { rename } = fs.promises;
+  const { link } = fs.promises;
   let attempted = false;
-  t.mock.method(fs.promises, 'rename', async (source, dest) => {
-    if (source !== from || dest !== to) return rename(source, dest);
+  t.mock.method(fs.promises, 'link', async (source, dest) => {
+    if (source !== from || dest !== to) return link(source, dest);
     attempted = true;
-    throw Object.assign(Error('EXDEV'), { code: 'EXDEV' });
+    throw Object.assign(Error(code), { code });
   });
   const result = await run();
   assert.ok(attempted);
@@ -259,8 +323,7 @@ for (const overwrite of [false, true]) test('a reviewed link cannot fall back to
   assert.ok(!result.partial, JSON.stringify(result));
   assert.equal(fs.readFileSync(from, 'utf8'), 'source');
   if (real) assert.equal(fs.lstatSync(from).isSymbolicLink(), true);
-  if (overwrite) assert.equal(fs.readFileSync(to, 'utf8'), 'old');
-  else assert.equal(fs.existsSync(to), false);
+  assert.equal(fs.existsSync(to), false);
 });
 
 for (const name of ['file_delete', 'file_edit']) test(name + ' preserves a save between review verification and stat', async t => {
@@ -285,13 +348,14 @@ for (const name of ['file_delete', 'file_edit']) test(name + ' preserves a save 
 
 for (const overwrite of [false, true]) test('a reviewed file link keeps its identity on move, overwrite=' + overwrite, async t => {
   const { from, to, real } = fileLink(t, overwrite);
-  if (overwrite) fs.writeFileSync(to, 'old');
+  const before = fs.lstatSync(from, { bigint: true });
   const { run } = await review('file_move', { from, to, overwrite });
   const rename = t.mock.method(fs.promises, 'rename'), link = t.mock.method(fs.promises, 'link');
   const result = await run();
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.deepEqual(rename.mock.calls.filter(c => c.arguments[0] === from).map(c => c.arguments), [[from, to]]);
-  assert.ok(!link.mock.calls.some(c => c.arguments[0] === from));
+  assert.deepEqual(link.mock.calls.filter(c => c.arguments[0] === from).map(c => c.arguments), [[from, to]]);
+  assert.ok(!rename.mock.calls.some(c => c.arguments[1] === to));
+  assert.equal(fs.lstatSync(to, { bigint: true }).ino, before.ino);
   if (real) assert.equal(fs.lstatSync(to).isSymbolicLink(), true);
   assert.equal(fs.readFileSync(to, 'utf8'), 'source');
   assert.equal(fs.existsSync(from), false);

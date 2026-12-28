@@ -18694,7 +18694,8 @@ async function journalRemoveVerified(file, version, expected, finish, id = crypt
       await fsp.unlink(held);
     } catch (error) {
       try {
-        if (!(await fsp.lstat(held)).isFile()) throw error;
+        const entry = await fsp.lstat(held, { bigint: true });
+        if (!entry.isFile() && (expected || !entry.isSymbolicLink() || !journalSameFile(version, journalFileVersion(entry)))) throw error;
         if (await publishStagedFileExclusive(held, file) === 'copy' &&
             !journalImagesMatch(await journalCurrentFileImage(file), await journalCurrentFileImage(held))) throw error;
         await fsp.unlink(held);
@@ -68227,7 +68228,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
   const track = count || !bridge && moving;
   const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
-  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, aliases = false, newest = 0;
   const budget = 240, end = performance.now() + budget;
   const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
   const record = (file, raw, stat, source) => {
@@ -68237,6 +68238,8 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
     if (!count || !stat && !deleting && name !== 'file_edit') return;
     if (source && stat?.isFile() && WriteBoundaryHooks.sameFileKind(source.file, file, source.stat, stat)) return;
     if (!stat?.isFile() || found.has(key)) { skipped = true; return; }
+    // In-place writes affect other names too. Keep the stamp for the name we inspected.
+    if (!moving && !deleting && stat.nlink > 1) aliases = true;
     if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
   };
@@ -68314,7 +68317,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   finally { stopped = true; clearTimeout(timer); }
   // Only the execution of this exact call gets the stamps. They never enter the event or the registry.
   if (reviewed && track && !partial) reviewed.files = stamps;
-  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
+  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial: partial || aliases }
     : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
   if (deleting && fileImpact && !partial && newest > 0) {
     const last = new Date(newest);
@@ -70444,6 +70447,7 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
         const { file, target, stat, guarded } = result.value;
         if (review) await review.record(file, target, stat, at + offset, guarded);
         if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (stat.nlink > 1 && name !== 'file_move' && name !== 'file_delete') kept = false;
         if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
       }
     }
@@ -96594,7 +96598,7 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
 }
 // 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
-const fileToolStamp = st => st && [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join('/');
+const fileToolStamp = st => st && [st.dev, st.ino, st.nlink, st.size, st.mtimeMs, st.ctimeMs].join('/');
 // A prompt can stay open while a file changes. A missing destination was reviewed as null.
 function fileReviewConflict(ctx, file, stat) {
   const files = ctx?.agreed?.files;
@@ -97830,7 +97834,7 @@ const FILE_TOOL_HANDLERS = {
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
         const moveLink = entry?.isSymbolicLink(), destDir = path.dirname(to);
-        if (moveLink && (samePathKey(gf.absPath) === samePathKey(gt.absPath) || toSt && fromSt.dev === toSt.dev && fromSt.ino === toSt.ino)) return symlinkRefused(to);
+        if (moveLink && (toSt || samePathKey(gf.absPath) === samePathKey(gt.absPath))) return symlinkRefused(to);
         if (moveLink && path.dirname(from) !== destDir) {
           const parent = await privacyLocalIo(destDir, false, () => fsp.stat(destDir)).catch(e => { if (e.code !== 'ENOENT') throw e; });
           if (parent?.dev !== entry.dev || !path.isAbsolute(await privacyLocalIo(from, false, () => fsp.readlink(from)))) return symlinkRefused(to);
@@ -97882,17 +97886,15 @@ const FILE_TOOL_HANDLERS = {
             if (current.isSymbolicLink() !== moveLink) fileToolChanged();
             version = journalFileVersion(current);
             await checkFileOriginal(from, fromSt, fromBefore);
-            if (moveLink) {
-              if (fileToolStamp(await fileEntryStat(from)) !== fileToolStamp(entry) || fileToolStamp(await fileEntryStat(to)) !== fileToolStamp(toSt)) fileToolChanged();
-              await fsp.rename(from, to); target.receipt.version = version; renamed = true; return;
-            }
             if (caseOnly) return;
-            await fsp.rename(from, from);   // a file that another program holds cannot leave: said before anything appears at the new place
+            if (moveLink) {
+              if (fileToolStamp(await fileEntryStat(from)) !== fileToolStamp(entry) || await fileEntryStat(to)) fileToolChanged();
+            } else await fsp.rename(from, from);   // check for an open file before publishing a second name
             // A second name keeps open writers attached to the file and is refused when somebody has put a file there meanwhile.
             // A disk without second names (exFAT) renames, as ever: nobody waits for a copy of a large file on the same disk.
             if (!toExists) try { await fsp.link(from, to); target.receipt.version = version; linked = true; return; }
             catch (e) {
-              if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) throw e;
+              if (moveLink || !STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) throw e;
               if (e.code !== 'EXDEV') {
                 if (await fsp.lstat(to).catch(gone => { if (gone.code !== 'ENOENT') throw gone; })) fileToolChanged();
                 await fsp.rename(from, to); target.receipt.version = version; renamed = true; return;
@@ -97926,14 +97928,14 @@ const FILE_TOOL_HANDLERS = {
             // A locked source must not leave two names that silently write through to one another.
             if (linked) await privacyLocalIo([from, to], true, async () => {
               const now = await versionOf(from);   // perhaps a newer file by now, and that one has the second name
-              if (journalSameFile(now, await versionOf(to))) await journalRemoveVerified(to, now, null, held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
+              if (journalSameFile(now, await versionOf(to))) await journalRemoveVerified(to, now, null, moveLink ? undefined : held => fsp.copyFile(held, to, fs.constants.COPYFILE_EXCL));
             }).catch(error => { if (error.recoveryPath) e.recoveryPath = error.recoveryPath; });
             return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           }
         } catch (e) {
           if (e.targetTouched) return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           const dropped = await dropRecorded();
-          if (moveLink && e.code === 'EXDEV') return symlinkRefused(to);
+          if (moveLink && STAGED_PUBLISH_LINK_UNSUPPORTED.has(e.code)) return symlinkRefused(to);
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
         if (jrTo) checkpointWarn = (await checkpoints.confirm([jrFrom,jrTo])) || checkpointWarn;

@@ -2119,6 +2119,7 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
         const { file, target, stat, guarded } = result.value;
         if (review) await review.record(file, target, stat, at + offset, guarded);
         if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (stat.nlink > 1 && name !== 'file_move' && name !== 'file_delete') kept = false;
         if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
       }
     }

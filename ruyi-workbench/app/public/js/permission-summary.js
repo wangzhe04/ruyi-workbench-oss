@@ -197,7 +197,8 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
   const pathsShown = name === 'file_move' || name === 'file_copy'
     ? typeof input.from === 'string' && typeof input.to === 'string' && full.includes(fileBasename(input.from)) && full.includes(input.to)
     : !isToolProxy(name) && !/(?:^|__)(?:file_move|file_copy|archive_zip|archive_unzip)$/.test(name);
-  const whole = pathsShown && [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
+  const pathsExact = [input.path, input.dest, input.from, input.to].every(p => typeof p !== 'string' || oneLine(p) === p);
+  const whole = pathsShown && pathsExact && [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
   const told = Object.hasOwn(TOLD_FIELDS, name) && Object.entries(input).every(([key, value]) => TOLD_FIELDS[name].includes(key) || value === undefined || value === null || value === '' || value === false);
   const folder = ownFolder ? '' : permissionFolder(name, input, threadFolder);
   const files = reviewedFiles(payload), paths = files?.paths || [];

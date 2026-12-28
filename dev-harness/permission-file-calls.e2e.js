@@ -21,6 +21,18 @@ async function main() {
     await turn.done;
     t.ok(lab.steps.review[0].result?.code === 'workspace_file_changed' && fs.readFileSync(file, 'utf8') === 'revised', 'The revised file stays in place');
 
+    const shared = path.join(main, 'shared.txt'), alias = path.join(main, 'alias.txt');
+    fs.writeFileSync(shared, 'old');
+    fs.linkSync(shared, alias);
+    lab.plan.shared = [{ call: ['file_write', { path: shared, content: 'new' }] }];
+    const write = lab.turn(main, 'shared');
+    const approval = await lab.until('hard link question', () => write.events.find(event => event.type === 'permission_request'));
+    t.ok(approval.revertible === false && approval.fileImpact?.partial && approval.fileImpact.paths.includes(shared), 'The question marks the hard link list incomplete and withholds undo');
+    fs.writeFileSync(alias, 'revised');
+    await lab.api('/api/permission/decision', { requestId: approval.requestId, behavior: 'allow' });
+    await write.done;
+    t.ok(lab.steps.shared[0].result?.code === 'workspace_file_changed' && fs.readFileSync(shared, 'utf8') === 'revised', 'The reviewed name keeps a save through its hard link');
+
     const target = path.join(main, 'report.txt'), link = path.join(main, 'link.txt');
     fs.writeFileSync(target, 'old');
     try { fs.symlinkSync(target, link, 'file'); }
@@ -43,8 +55,11 @@ async function main() {
     fs.writeFileSync(final, 'new');
     const refused = await approveMove('replace', final, link);
     t.ok(refused?.code === 'symlink_refused' && fs.readFileSync(final, 'utf8') === 'new' && fs.lstatSync(link).isSymbolicLink(), 'A move cannot replace a link');
-    const renamed = await approveMove('rename', link, final);
-    t.ok(renamed?.ok && !fs.existsSync(link) && fs.lstatSync(final).isSymbolicLink() && fs.readFileSync(final, 'utf8') === 'old', 'A rename preserves the link and its target');
+    const overwrite = await approveMove('overwrite', link, final);
+    t.ok(overwrite?.code === 'symlink_refused' && fs.lstatSync(link).isSymbolicLink() && fs.readFileSync(final, 'utf8') === 'new', 'A link cannot replace an existing file');
+    const empty = path.join(main, 'renamed.txt');
+    const renamed = await approveMove('rename', link, empty);
+    t.ok(renamed?.ok && !fs.existsSync(link) && fs.lstatSync(empty).isSymbolicLink() && fs.readFileSync(empty, 'utf8') === 'old', 'A rename preserves the link and its target');
   } finally { await lab.close(); }
 }
 main().catch(error => t.fail(String(error.stack || error))).finally(() => t.done({ exit: true }));
