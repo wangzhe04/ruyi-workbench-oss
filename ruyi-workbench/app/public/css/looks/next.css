@@ -223,7 +223,7 @@
 :root[data-look="next"] .md > :is(p, ul, ol) { margin-bottom: 0; text-wrap: pretty; }
 :root[data-look="next"] .md > :first-child { margin-top: 0; }
 /* a table as in a good book: strong, fine, strong */
-:root[data-look="next"] .md table { display: table; width: 100%; border: 0; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); border-radius: 0; background: none; border-collapse: collapse; }
+:root[data-look="next"] .md table { display: table; width: 84%; border: 0; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); border-radius: 0; background: none; border-collapse: collapse; }
 :root[data-look="next"] .md:has(> table) { overflow: auto; }   /* a very wide one can be moved sideways */
 :root[data-look="next"] .md :is(th, td) { overflow-wrap: break-word; border: 0; background: none; padding: 4px 0; line-height: 27px; text-align: right; }
 :root[data-look="next"] .messages .md :is(th, td) { overflow-wrap: anywhere; }
@@ -519,7 +519,7 @@
 :root[data-look="next"] .app-shell[data-half="result"] .tool-pane > .tool-tabs button:not([data-tab="artifacts"], [data-tab="changes"]), :root[data-look="next"] .app-shell[data-half="process"] .tool-pane > .tool-tabs button:is([data-tab="artifacts"], [data-tab="changes"]) { display: none; }
 :root[data-look="next"] .workspace-assist { border: 0; background: var(--panel-2); border-radius: var(--r-lg); padding: 12px 16px; }
 :root[data-look="next"] .workspace-assist-mark { box-shadow: none; border-radius: var(--r-sm); }
-:root[data-look="next"] :is(.steward-drawer, .tool-pane) .md table { width: 100%; }
+:root[data-look="next"] :is(.messages, .steward-drawer, .tool-pane) .md table { width: 100%; }
 /* On the right it has the ground of that side. Where there is no room for a side it lies over the talk, with a ground of its own; the list, or in a window as narrow as a phone the
    top line, stays in sight beside it: another line can be pressed, and "stop all" too. */
 :root[data-look="next"] .steward-drawer[data-mount="docked"] { background: none; border: 0; box-shadow: none; }
@@ -811,9 +811,9 @@
   :root[data-look="next"] .app-shell .tool-pane { background: var(--look-side); box-shadow: none; }
 }
 @container frame (min-width: 1120px) and (max-width: 1180px) {
-  :root[data-look="next"] .app-shell .tool-pane { width: calc(100% - var(--lane-x) - var(--look-lane) - 12px); }
-  :root[data-look="next"] .app-shell.tools-open .look-sides { width: auto; left: calc(var(--lane-x) + var(--look-lane) + 20px); }
-  :root[data-look="next"] .app-shell.tools-open ~ .drawer-backdrop { background: transparent; }
+  :root[data-look="next"] .app-frame:not(.rail-board) .app-shell .tool-pane { width: calc(100% - var(--lane-x) - var(--look-lane) - 12px); }
+  :root[data-look="next"] .app-frame:not(.rail-board) .app-shell.tools-open .look-sides { width: auto; left: calc(var(--lane-x) + var(--look-lane) + 20px); }
+  :root[data-look="next"] .app-frame:not(.rail-board) .app-shell.tools-open ~ .drawer-backdrop { background: transparent; }
 }
 @container frame (min-width: 761px) and (max-width: 1119px) {
   :root[data-look="next"] .app-shell .tool-pane { width: 100%; }

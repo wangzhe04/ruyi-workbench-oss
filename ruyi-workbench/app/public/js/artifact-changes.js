@@ -490,7 +490,7 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
-function refreshPartialUndo(sessionId, reverted) {
+export function refreshPartialUndo(sessionId, reverted) {
   if (sessionId !== state.currentSession?.id) return;
   for (const row of reverted || []) if (row.partial && Number.isSafeInteger(row.remainingEntrySeq)) {
     for (const message of state.currentSession.messages || []) {

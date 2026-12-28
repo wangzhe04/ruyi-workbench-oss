@@ -620,8 +620,8 @@ export function createChatStreamRuntime(deps = {}) {
     const sid = state.currentSession?.id || '';
     const on = !!sid && activeTurns.has(sid);
     // 112c: 换会话即清状态条 —— 上一条会话的「正在调用 file_read」绝不能挂在新会话头上。
-    // 同会话内不清:回合结束后停在「等你拍板」是有效状态,settle() 已经保留了待决。
-    if (turnActivity && sid !== activityBoundSession) {
+    // 同一会话停止跟看时没有收尾事件。只清仍在走的钟，保留正常收尾后待批准的计划。
+    if (turnActivity && (sid !== activityBoundSession || !on && turnActivity.snapshot().turnActive)) {
       activityBoundSession = sid;
       turnActivity.reset();
       renderTurnActivityBar();
@@ -980,11 +980,11 @@ export function createChatStreamRuntime(deps = {}) {
     const planInvalid = endedBadly && !turn.following || Boolean(endedInfo && endedInfo.ok === false);   // 跟着看的那条流断了:断的只是看,批准还作数
     if (planInvalid) expirePendingPlanCards(turn.main);
     if (turnActivity && state.currentSession?.id === sessionId) { turnActivity.settle({ dropPlan: planInvalid }); renderTurnActivityBar(); }
-    if (turn.main?.isConnected) presentMessage(turn.main.parentElement, endedBadly || endedInfo?.ok === false, { keepPlace, maybeScrollToBottom });
     // 流内 'started' 起的压缩指示条随本回合收尾静默收掉(回合被停/断流时服务端的 completed 到不了)。
     if (compactState.active && compactState.stream === sessionId) endCompactIndicator();
     syncStreamingUi(); renderSessions(); updateSendBtn();   // 判据刚变，按钮要在同一拍从「插话」回到「发送」
     turn.ended = !turn.following && !endedBadly; turnCut(sessionId, turn);   // 说完的，手上的线程就是新的：这一行当场变成存下来的那一行
+    if (turn.main?.isConnected) presentMessage(turn.main.parentElement, endedBadly || endedInfo?.ok === false, { keepPlace, maybeScrollToBottom });
   }
 
   // v0.8-S7 steering (§4 A3) + Agent CLI adapters. Called when the composer sends WHILE a turn streams.
@@ -1372,7 +1372,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.state === 'tripped') {
           sealLiveTextSegment(live);
           live.noteShown = true;
-          main.appendChild(el('div', 'msg-note', describeTurnNotice({ key: 'budget_guard', data: evt }, t)));
+          main.appendChild(el('div', 'msg-note turn-budget-stop', describeTurnNotice({ key: 'budget_guard', data: evt }, t)));
         }
         break;
       case 'assistant_delta': addWords(live, evt.text || ''); break;

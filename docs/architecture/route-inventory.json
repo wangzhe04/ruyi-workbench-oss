@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-28T03:15:30.720Z",
+  "generatedAt": "2026-12-28T03:38:12.884Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -2739,6 +2739,7 @@
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
+        "dev-harness\\next-look-answers.browser.e2e.js",
         "dev-harness\\other-computer.e2e.js",
         "dev-harness\\subagent.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
@@ -4065,6 +4066,7 @@
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
+        "dev-harness\\next-look-answers.browser.e2e.js",
         "dev-harness\\other-computer.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
         "dev-harness\\turn-summary-collapse.browser.e2e.js",
@@ -5076,6 +5078,7 @@
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\http-request-addresses.test.js",
+        "dev-harness\\unit\\look-answers.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\office-preview.test.js",
@@ -5482,6 +5485,7 @@
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\http-request-addresses.test.js",
+        "dev-harness\\unit\\look-answers.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\office-preview.test.js",
@@ -5841,6 +5845,7 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\look-answers.test.js",
         "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\office-preview.test.js",
         "dev-harness\\unit\\page-thread-reads.test.js",

@@ -10,9 +10,10 @@ const { en, zh } = require('./lib/next-look-page');
 const t = createRunner('NEXT LOOK ANSWERS BROWSER'), { ok } = t;
 const ids = {}, files = ['report.md', 'totals.txt', 'regional-quarterly-sales-and-revenue-comparison-notes.md', 'index.txt', 'catalog.md'];
 const table = '| Area | Last | Now | Change |\n|---|---|---|---|\n' + '| East | 412 | 455 | +10.4% |\n'.repeat(6);
-let work, finishLive, finishPeer;
+let work, finishLive, finishPeer, finishStop;
 const liveGate = new Promise(resolve => { finishLive = resolve; });
 const peerGate = new Promise(resolve => { finishPeer = resolve; });
+const stopGate = new Promise(resolve => { finishStop = resolve; });
 async function prepare(fx) {
   work = fx.work;
   for (const key of ['pair', 'rows', 'live']) {
@@ -25,6 +26,13 @@ async function prepare(fx) {
 }
 async function provider(ctx) {
   const last = ctx.messages.findLastIndex(m => m.role === 'user');
+  if (JSON.stringify(ctx.messages[last]?.content || '').includes('stop-mid-answer')) {
+    if (!ctx.messages.slice(last).some(m => m.role === 'tool')) {
+      return ctx.toolCall('file_read', { path: path.join(work, 'live', files[0]) }, 'read_report');
+    }
+    ctx.text('Checking the report. The totals'); await stopGate;
+    ctx.stop(); return;
+  }
   if (JSON.stringify(ctx.messages[last]?.content || '').includes('from-elsewhere')) {
     ctx.text('Checking the report.'); await peerGate;
     ctx.text(' Nothing changed.'); ctx.stop(); return;
@@ -113,6 +121,13 @@ function measure() {
         const side = await ev("document.getElementById('toolPane').getBoundingClientRect().left");
         await ev("document.getElementById('lookShutBtn').click(), true"); await sleep(350);
         ok(before === during && before === await positions() && (width < 1120 || side >= width / 2 + 304), 'C the answer stays still at ' + width + ' ' + locale);
+        if (width === 1180) {
+          await ev("document.getElementById('railBoardBtn').click(), true");
+          await wait("!!document.querySelector('.app-frame.rail-board')");
+          await ev("document.getElementById('lookResultBtn').click(), true"); await sleep(350);
+          ok(await ev("document.getElementById('toolPane').clientWidth >= 300 && document.getElementById('lookShutBtn').getBoundingClientRect().right <= innerWidth"), 'C the wide board leaves room for results');
+          await ev("document.getElementById('lookShutBtn').click(), document.getElementById('railBoardBtn').click(), true"); await sleep(350);
+        }
         await ev("document.getElementById('messages').scrollTop = 10000"); await sleep(100);
         ok(await ev("Math.abs(document.querySelector('#messages .look-progress').getBoundingClientRect().top - document.getElementById('messages').getBoundingClientRect().top) <= 1"), 'D steps stay above the files');
       }
@@ -150,6 +165,14 @@ function measure() {
     await enter('.confirm-panel [data-confirm=ok]');
     await wait("!!document.querySelector('.look-made .reverted')");
     ok(await ev("!document.querySelector('.look-made .reverted .ts-file-action, .look-made .reverted button.ts-undo, .look-made .reverted .ts-diff')"), 'H a reverted creation has no stale actions');
+    await enter('.look-made button.ts-undo');
+    await wait("!!document.querySelector('.confirm-panel [data-confirm=ok]')");
+    const turnSeq = await ev('window.state.currentSession.messages.find(m => m.turnSummary).turnSummary.turnSeq');
+    const undone = await fx.request('POST', '/api/checkpoints/rollback', { sessionId: ids.pair, turnSeq });
+    ok(undone.json.ok && undone.json.reverted?.length === 1 && files.slice(0, 2).every(file => !fs.existsSync(path.join(work, 'pair', file))), 'H the second window undid the remaining file');
+    await enter('.confirm-panel [data-confirm=ok]');
+    await wait("document.querySelectorAll('.look-made .reverted').length === 2");
+    ok(await ev("!document.querySelector('.look-made .ts-file-action, .look-made button.ts-undo, .look-made .ts-diff')"), 'H stale confirmation reloads the saved file state');
     await visit('rows');
     await enter('#messages .look-changes summary');
     await enter('#messages .look-changes button.ts-undo');
@@ -157,6 +180,7 @@ function measure() {
     await enter('.confirm-panel [data-confirm=ok]');
     await wait("!!document.querySelector('.look-changes .reverted')");
     ok(await ev("document.querySelector('.look-first-diff').getAttribute('aria-label') === document.querySelector('.look-changes .ts-diff').getAttribute('aria-label')"), 'H the comparison follows the available change');
+    ok(await ev("document.querySelector('.look-changes strong').textContent") === en['look.answer.changed.one'], 'H the count follows the remaining file');
     await enter('#messages button.ts-undo-all');
     await wait("!!document.querySelector('.confirm-panel [data-confirm=ok]')");
     await enter('.confirm-panel [data-confirm=ok]');
@@ -185,8 +209,22 @@ function measure() {
     } finally { finishPeer(); await peer; }
     await wait("!window.state.streaming && !document.querySelector('#messages .live-turn') && document.querySelector('#messages button.ts-undo')?.getClientRects().length");
     ok(await ev("document.querySelectorAll('#messages .look-files').length === 1"), 'I following another client leaves one set of results');
+    await ev("document.getElementById('promptInput').focus(), true");
+    await fx.cdp.send('Input.insertText', { text: 'stop-mid-answer' }); await fx.enter();
+    await wait("document.querySelector('#messages .live-turn')?.textContent.includes('The totals')");
+    await ev("document.getElementById('talkStopBtn').click(), true");
+    await wait("!window.state.streaming && !!document.querySelector('#messages .assistant[data-message-key] .turn-stopped')");
+    finishStop();
+    await visit('pair'); await visit('live');
+    const stopped = '#messages .assistant:has(.turn-stopped)';
+    await wait(`!!document.querySelector('${stopped} .look-progress')`);
+    ok(await ev(`(() => {
+      const row = document.querySelector('${stopped}');
+      return row.textContent.includes('The totals') && row.querySelector('.turn-stopped-resume').checkVisibility()
+        && row.querySelectorAll('.msg-actions').length === 1 && !row.querySelector('.look-lead, [data-mark="done"], .turn-activity');
+    })()`), 'I the interrupted answer stays readable after reopening and still offers Resume');
     ok(fx.exceptions.length === 0, 'J no page errors ' + fx.exceptions.slice(0, 3).join(' '));
   } catch (error) { t.fail(error.stack || String(error)); }
-  finally { finishLive(); finishPeer(); if (fx) await fx.close({ keepRoot: t.failures > 0 }); }
+  finally { finishLive(); finishPeer(); finishStop(); if (fx) await fx.close({ keepRoot: t.failures > 0 }); }
   t.done({ exit: true });
 })();

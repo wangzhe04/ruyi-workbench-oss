@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath, refreshPartialUndo } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -187,6 +187,14 @@ function summaryFileButton(className,label,glyph) {
   button.append(image,el('span','ts-action-label',label));
   return button;
 }
+function appendSummaryFileActions(actions, fullPath, sessionId, revealArtifact) {
+  for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
+    const button = summaryFileButton('ts-file-action',label,mode === 'open' ? 'open' : 'folder');
+    button.dataset.mode = mode;
+    button.onclick = () => revealArtifact(String(fullPath), mode, sessionId);
+    actions.append(button);
+  }
+}
 function setSummaryButtonLabel(button,label) {
   const caption = button.querySelector('.ts-action-label');
   if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label',label); }
@@ -205,6 +213,12 @@ function beginRollback(button) {
 }
 function confirmEditOnly(files) {
   return { titleKey: 'changes.revert.edits', bodyKey: 'changes.revert.editOnly', bodyParams: { files }, okKey: 'changes.revert.edits' };
+}
+function revertFailureReason(reason) {
+  if (reason === 'journal_write_error') return t('changes.revert.reason.notSaved');
+  if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
+  if (/^(?:unclear|move_kept)/.test(String(reason || ''))) return t(String(reason).startsWith('unclear') ? 'changes.revert.reason.unclear' : 'changes.revert.reason.moveKept');
+  return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 
 function searchNoticeText({ key, params }) {
@@ -816,12 +830,13 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.title = t(expanded ? 'changes.collapse' : 'changes.expand');
   };
-  setExpanded((choiceKey ? turnSummaryExpanded.get(choiceKey) : undefined) ?? files.length < 4);
+  let chosen = turnSummaryExpanded.get(choiceKey);
+  setExpanded(chosen ?? files.length < 4);
   toggle.onclick = () => {
-    const expanded = body.hidden;
-    setExpanded(expanded);
+    chosen = body.hidden;
+    setExpanded(chosen);
     if (choiceKey) {
-      turnSummaryExpanded.delete(choiceKey); turnSummaryExpanded.set(choiceKey, expanded);
+      turnSummaryExpanded.delete(choiceKey); turnSummaryExpanded.set(choiceKey, chosen);
       if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
     }
   };
@@ -850,7 +865,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     const actions = el('div', 'ts-file-actions');
     // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
     if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
-    else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
+    else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId, revealArtifact);
     // The latest entry identifies the path. The confirmation describes the whole turn.
     if (f.partlyReverted) {
       actions.append(el('span', 'ts-undo done', t('changes.revert.partialDone')));
@@ -870,6 +885,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
         diff.onclick = () => {
           let preview = body.querySelector('.ts-diff-preview');
           if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
+          preview.dataset.path = f.path;
           openChangeDiff({...f,turnSeq,entrySeq:currentEntry()},sessionId,preview);
         };
         actions.append(diff);
@@ -891,15 +907,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
   if (!onlyWorks) card.append(body);
-  return rememberSummary(card, commands, turnSummaryExpanded.has(choiceKey));
-}
-function appendSummaryFileActions(actions, fullPath, sessionId) {
-  for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
-    const button = summaryFileButton('ts-file-action',label,mode === 'open' ? 'open' : 'folder');
-    button.dataset.mode = mode;
-    button.onclick = () => revealArtifact(String(fullPath), mode, sessionId);
-    actions.append(button);
-  }
+  return rememberSummary(card, { commands, setExpanded, chosen: () => chosen !== undefined });
 }
 // v1.0.2 (G2): POST /api/file/reveal {sessionId, path, mode}. 成功时:若响应带 degradedTo(可执行/脚本文件
 // 「打开」被降级为「定位」),toast 其 note;否则静默(资源管理器已弹出)。失败(400/403/404/非 win)toast 人话。
@@ -1046,8 +1054,10 @@ function cliMissingCard(name = '') {
 function markSummaryRowsReverted(card, reverted, failed) {
   if (!card) return;
   const key = file => summaryPathKey(file,card.dataset.workspace);
-  const paths = new Set(reverted.map(x => key(x && x.path)));
+  const paths = new Set(reverted.filter(x => !x.partial).map(x => key(x.path)));
   const partial = new Set(failed.filter(x => x.partial).map(x => key(x.path)));
+  const preview = card.querySelector('.ts-diff-preview');
+  if (preview && (partial.has(key(preview.dataset.path)) || reverted.some(x => key(x.path) === key(preview.dataset.path)))) preview.remove();
   for (const warning of card.querySelectorAll('.turn-summary-warn')) {
     if (partial.has(key(warning.dataset.editOnly))) warning.textContent = t('changes.revert.editOnlyDone', { files: warning.dataset.editOnly });
   }
@@ -1064,7 +1074,7 @@ function markSummaryRowsReverted(card, reverted, failed) {
     if (row.dataset.op === 'create') {
       for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
     } else if (row.dataset.op === 'delete' && actions && !actions.querySelector('.ts-file-action')) {
-      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId);
+      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId, revealArtifact);
     }
     const undo = row.querySelector('button.ts-undo');
     if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.lastDone')));
@@ -1072,12 +1082,6 @@ function markSummaryRowsReverted(card, reverted, failed) {
   const all = card.querySelector('button.ts-undo-all');
   if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t(partial.size ? 'changes.revert.partialDone' : 'changes.revert.summaryDone')));
   refreshSummary(card);
-}
-function revertFailureReason(reason) {
-  if (reason === 'journal_write_error') return t('changes.revert.reason.notSaved');
-  if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
-  if (/^(?:unclear|move_kept)/.test(String(reason || ''))) return t(String(reason).startsWith('unclear') ? 'changes.revert.reason.unclear' : 'changes.revert.reason.moveKept');
-  return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
 // becomes 「已撤销」+ disabled; on failure a toast surfaces the error. Uses api() (carries the UI token).
@@ -1091,16 +1095,22 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     const r = await api('/api/checkpoints/rollback', { method: 'POST', body: JSON.stringify(payload) });
     if (!r || !r.ok) {
       reset();
-      if (r?.error?.code === 'checkpoint.nothing_left') { toast(apiErrText(r.error)); return; }
+      if (r?.error?.code === 'checkpoint.nothing_left') {
+        toast(apiErrText(r.error));
+        if (state.currentSession?.id === sid) await reloadCurrentSessionAfterAway();
+        return;
+      }
       const reason = undoRecoveryMessage(r?.failed) || (r?.error === 'journal_write_error' ? revertFailureReason(r.error) : apiErrText(r?.error) || revertFailureReason(r?.failed?.[0]?.reason));
       toast(t('changes.revert.failed', { reason }), 'err');
       return;
     }
     // A successful request can include failed entries. Only mark the paths actually reverted.
-    const failed = Array.isArray(r.failed) ? r.failed : [];
-    const n = restoredFileCount(r.reverted, failed); toastKeptCopies(r.reverted);
-    markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, (r.reverted || []).filter(row => !row.partial), failed);
-    if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
+    const failed = Array.isArray(r.failed) ? r.failed : [], reverted = r.reverted || [];
+    const n = restoredFileCount(reverted, failed); toastKeptCopies(reverted);
+    refreshPartialUndo(sid, reverted);
+    markSummaryRowsReverted(btn?.closest?.('.turn-summary'), reverted, failed);
+    if (reverted.some(row => row.partial && Number.isSafeInteger(row.remainingEntrySeq))) reset();
+    else if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
     if (failed.length) {
       if (!n && failed.every(row => row.partial)) { toast(undoRecoveryMessage(failed), 'err'); return; }

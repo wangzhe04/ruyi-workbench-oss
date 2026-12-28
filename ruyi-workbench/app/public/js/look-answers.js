@@ -6,11 +6,14 @@ import { icon } from './icons.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 import { createMoves } from './look-moves.js';
 import { formatElapsedMs } from './turn-activity.js';
+import { personAt } from './turn-folds.js';
 
 // Work only on the transcript. The drawer, search and read-only views use the same renderer.
 let box = null, runningBar = null;
 const dressed = new WeakMap();
 const operations = new WeakMap();
+const stopped = '.turn-stopped, .turn-budget-stop';
+const unfinished = stopped + ', .msg-error, .error-card, .tc-statusbar.running, .state-pending, .state-paused';
 let serial = 0;
 
 // One short complete sentence. Include the next sentence after a brief opening.
@@ -58,10 +61,9 @@ function processLine(main, moves, interrupted) {
   if (!parts.length) return;
   const n = parts.reduce((count, part) => count + (part.matches('.tool-card') ? 1 : part.querySelectorAll('.tool-card').length), 0);
   const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
-  const stopped = main.querySelector('.turn-stopped');
-  const done = n && !failed && !interrupted && !main.querySelector('.msg-error, .error-card, .tc-statusbar.running, .state-pending, .state-paused');
+  const done = n && !failed && !interrupted;
   let words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess');
-  if (stopped && n) words = tCount('look.answer.stopped', n);
+  if (n && main.querySelector(stopped)) words = tCount('look.answer.stopped', n);
   else if (failed) words += ' · ' + tCount('chat.processDone.failed', failed);
   else if (done) words = tCount('look.answer.done', n);
   const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
@@ -72,11 +74,11 @@ function processLine(main, moves, interrupted) {
     if (!part.id) moves.set(part, 'id', 'look-step-' + ++serial);
     return part.id;
   }).join(' '));
-  if (done && !stopped) line.append(mark('done'));
+  if (done) line.append(mark('done'));
   button.append(icon('caret', 12));
   line.append(button);
   // A tool's raw input is an open nested details even when nobody has opened the tool.
-  const open = parts.some(part => part.open || part.contains(document.activeElement));
+  const open = parts.some(personAt);
   for (const part of parts) moves.set(part, 'data-look-step', '');
   const show = expanded => {
     button.setAttribute('aria-expanded', String(expanded));
@@ -155,13 +157,26 @@ function actions(main, bar, moves) {
 }
 
 // Keep the journal's rows, including its decisions about opening, diffing and reverting.
-export function rememberSummary(card, commands, chosen) {
-  operations.set(card, { commands, chosen });
+export function rememberSummary(card, state) {
+  operations.set(card, state);
   return card;
 }
 
 export function refreshSummary(card) {
   operations.get(card)?.refresh?.();
+}
+
+function presentFileActions(row, details, moves) {
+  for (const button of row.querySelectorAll('.ts-file-actions button')) {
+    moves.set(button, 'aria-label', button.title + ' · ' + row.dataset.path);
+    const move = button.matches('[data-mode="select"]') || button.matches('.ts-diff') && !row.closest('.look-changes');
+    if (!move) continue;
+    // Rollback can remove commands. Never bring one back when switching looks.
+    const slot = document.createComment('look');
+    button.before(slot);
+    details.append(button);
+    moves.later(() => { if (button.parentNode === details) slot.replaceWith(button); else slot.remove(); });
+  }
 }
 
 function presentFiles(card, bar, moves, state = {}) {
@@ -172,21 +187,10 @@ function presentFiles(card, bar, moves, state = {}) {
   const made = [], changed = [];
   for (const row of rows) (['create', 'unknown'].includes(row.dataset.op) ? made : changed).push(row);
   const toggle = head.querySelector('.ts-toggle');
-  if (body.hidden && rows.length && !state.chosen) {
-    body.hidden = false;
-    card.classList.remove('is-collapsed');
-    toggle.setAttribute('aria-expanded', 'true');
-    toggle.title = t('changes.collapse');
-    // A deliberate click in More belongs to both looks.
-    moves.later(() => {
-      if (state.chosen) return;
-      body.hidden = true;
-      card.classList.add('is-collapsed');
-      toggle.setAttribute('aria-expanded', 'false');
-      toggle.title = t('changes.expand');
-    });
+  if (body.hidden && rows.length && state.setExpanded && !state.chosen()) {
+    state.setExpanded(true);
+    moves.later(() => { if (!state.chosen()) state.setExpanded(false); });
   }
-  moves.listen(toggle, 'click', () => { state.chosen = true; });
   if (bar) {
     moves.move(bar, head, head.firstChild);
     moves.move(head, card); // Keep keyboard order in step with the files and their footer.
@@ -205,22 +209,16 @@ function presentFiles(card, bar, moves, state = {}) {
     const anchor = from.closest('.turn-summary-file')?.querySelector('.look-filename') || bar?.querySelector('.look-more');
     anchor?.focus({ preventScroll: true });
   });
-  if (undo && !undo.disabled && undo.textContent === t('changes.revertTurn')) {
-    const limited = rows.some(row => !row.classList.contains('reverted') && !row.querySelector('button.ts-undo'))
-      || body.querySelector('.turn-summary-warn:not([hidden])');
-    const original = undo.textContent, shorter = t(limited ? 'look.answer.undoRecorded' : 'look.answer.undo');
-    moves.set(undo, 'title', limited ? shorter : original);
-    undo.textContent = shorter;
-    moves.later(() => { if (undo.textContent === shorter) undo.textContent = original; });
+  if (undo && !undo.disabled && undo.textContent === t('changes.revertTurn') &&
+      (rows.some(row => !row.classList.contains('reverted') && !row.querySelector('button.ts-undo')) || body.querySelector('.turn-summary-warn:not([hidden])'))) {
+    const original = undo.textContent, label = t('look.answer.undoRecorded');
+    undo.textContent = label;
+    moves.later(() => { if (undo.textContent === label) undo.textContent = original; });
   }
   if (!rows.length) return;
   const tray = moves.add(el('div', 'look-files'), body, body.firstChild);
-  const counts = new Map();
-  const nameOf = row => fileBasename(row.dataset.path);
-  for (const row of rows) {
-    const key = nameOf(row).toLowerCase();
-    counts.set(key, (counts.get(key) || 0) + 1);
-  }
+  // The journal already disambiguates duplicate filenames and keeps unresolved paths intact.
+  const nameOf = row => row.querySelector('.ts-path').textContent;
   if (made.length) {
     const grid = el('div', made.length < 3 ? 'look-made' : 'look-rows');
     tray.append(grid);
@@ -230,24 +228,33 @@ function presentFiles(card, bar, moves, state = {}) {
     const group = el('div', 'look-change-group'), list = el('details', 'look-changes'), title = el('summary');
     const names = el('span'), action = el('button', 'look-word look-first-diff', t('changes.viewDiff'));
     action.type = 'button';
-    title.append(el('strong', '', tCount('look.answer.changed', changed.length)), names, icon('caret', 12));
+    const count = el('strong');
+    title.append(count, names, icon('caret', 12));
     list.append(title);
     group.append(list, action);
     tray.append(group);
     for (const row of changed) moves.move(row, list);
     // Use the same diff and checkpoint as the row. A reverted row loses its button in place.
     state.refresh = () => {
+      // Restoring a deleted file adds Open and Reveal to the row.
+      for (const select of list.querySelectorAll('.ts-file-actions [data-mode="select"]')) {
+        const row = select.closest('.turn-summary-file');
+        presentFileActions(row, row.querySelector('.look-file-details'), moves);
+      }
       const remaining = changed.filter(row => !row.classList.contains('reverted'));
       const diff = list.querySelector('button.ts-diff');
-      names.textContent = remaining.length ? remaining.map(nameOf).join(t('common.listSeparator')) : t('changes.revert.done');
+      count.textContent = remaining.length ? tCount('look.answer.changed', remaining.length) : t('changes.revert.done');
+      names.textContent = remaining.map(nameOf).join(t('common.listSeparator'));
       names.title = names.textContent;
       action.hidden = !diff;
       if (diff) {
         action.title = t('changes.viewDiff') + ' · ' + diff.closest('.turn-summary-file').dataset.path;
         action.setAttribute('aria-label', action.title);
+      } else {
+        action.removeAttribute('title');
+        action.removeAttribute('aria-label');
       }
     };
-    state.refresh();
     moves.later(() => { delete state.refresh; });
     action.onclick = () => list.querySelector('button.ts-diff')?.click();
     moves.listen(list, 'keydown', event => {
@@ -256,19 +263,10 @@ function presentFiles(card, bar, moves, state = {}) {
     });
   }
   for (const row of rows) {
-    const name = nameOf(row), path = row.dataset.path;
-    const op = row.querySelector('.ts-op'), buttons = row.querySelector('.ts-file-actions');
-    const ext = name.match(/^.+\.([^.\\/]{1,10})$/)?.[1];
+    const display = nameOf(row), path = row.dataset.path;
+    const op = row.querySelector('.ts-op');
+    const ext = fileBasename(path).match(/^.+\.([^.\\/]{1,10})$/)?.[1];
     if (ext) moves.add(el('span', 'look-ext', ext), row, op).setAttribute('aria-hidden', 'true');
-    if (op.classList.contains('create')) {
-      const was = op.textContent;
-      op.textContent = t('look.answer.created');
-      moves.later(() => { op.textContent = was; });
-    } else if (op.classList.contains('unknown')) {
-      const was = op.textContent;
-      if (was !== t('common.unknown')) { op.textContent = t('tool.artifacts'); moves.later(() => { op.textContent = was; }); }
-    }
-    const display = counts.get(name.toLowerCase()) > 1 ? row.querySelector('.ts-path').textContent : name || path;
     const title = moves.add(el('button', 'look-filename'), row, op);
     const chars = Array.from(display), tail = Math.min(12, Math.max(ext ? ext.length + 1 : 0, chars.length >> 1));
     const end = el('span');
@@ -287,48 +285,34 @@ function presentFiles(card, bar, moves, state = {}) {
       details.hidden = !details.hidden;
       title.setAttribute('aria-expanded', String(!details.hidden));
     };
-    for (const button of buttons.querySelectorAll('button')) {
-      moves.set(button, 'aria-label', button.title + ' · ' + path);
-    }
-    // Rollback removes some commands. Never bring one back when switching looks.
-    for (const button of buttons.querySelectorAll('.ts-diff, [data-mode="select"]')) {
-      if (row.closest('.look-changes') && button.matches('.ts-diff')) continue;
-      const slot = document.createComment('look');
-      button.before(slot);
-      details.append(button);
-      moves.later(() => { if (button.parentNode === details) slot.replaceWith(button); else slot.remove(); });
-    }
+    presentFileActions(row, details, moves);
     moves.listen(row, 'keydown', event => {
       if (event.key !== 'Escape' || event.isComposing || details.hidden || popoverAnchor()) return;
       event.preventDefault(); event.stopPropagation(); title.click(); title.focus({ preventScroll: true });
     });
   }
+  state.refresh?.();
 }
 
-// Run before measuring the transcript, and once on settlement for a streamed row.
+// Restore the direct children before takeOver matches them and removes old nodes.
+export function releaseMessage(row) {
+  dressed.get(row)?.();
+  dressed.delete(row);
+}
+
 export function presentMessage(row, interrupted = false, scroll) {
-  if (!box || !row?.matches('.message')) return;
+  if (!box || row?.parentElement !== box || dressed.has(row) || !row.matches('.message')) return;
   const main = row.querySelector(':scope > .msg-main');
   if (!main) return;
-  const bar = main.querySelector(':scope > .msg-actions, :scope > .turn-summary > .turn-summary-head > .msg-actions');
-  if (dressed.get(main)?.bar === bar) return;
+  const bar = main.querySelector(':scope > .msg-actions');
   scroll?.keepPlace();
-  dressed.get(main)?.back();
   const moves = createMoves();
-  dressed.set(main, { bar, back: moves.back });
-  // The provisional question gets its final commands once the message has been saved.
-  // A late response after an interruption can also supply a previously missing bar.
-  if (!row.dataset.messageKey && (row.matches('.user') || !bar && !row.dataset.live)) {
-    const watcher = new MutationObserver(changes => {
-      if (main.isConnected && changes.some(change => [...change.addedNodes].some(node => node.matches?.('.msg-actions')))) presentMessage(row, interrupted);
-    });
-    watcher.observe(main, { childList: true });
-    moves.later(() => watcher.disconnect());
-  }
+  dressed.set(row, moves.back);
   if (bar) actions(main, bar, moves);
   if (row.matches('.assistant')) {
+    interrupted ||= Boolean(row.dataset.live || main.querySelector(unfinished));
     processLine(main, moves, interrupted);
-    if (!interrupted && !main.querySelector('.state-pending, .state-paused, .msg-error, .error-card')) leadSentence(main, moves);
+    if (!interrupted) leadSentence(main, moves);
     const card = main.querySelector(':scope > .turn-summary');
     if (card) presentFiles(card, bar, moves, operations.get(card));
   }
@@ -372,11 +356,12 @@ export function placeActivity(bar, main, snapshot, view) {
 export function openAnswer(messages, release) {
   if (!box || box !== messages) return false;
   if (box.classList.contains('has-ask')) return false;
-  const row = [...box.children].findLast(node => node.matches('.message.user, .message.assistant'));
+  const row = [...box.children].findLast(node => node.matches('.message'));
   if (!row?.matches('.assistant:not(.live-turn):not([data-turn-of])')) return false;
   // Earlier prose and steers can precede the final answer. Leave space for the sticky line.
   const main = row.querySelector(':scope > .msg-main');
-  const words = main && !main.querySelector('.state-pending, .state-paused, .msg-error, .error-card') && lastWords(main);
+  if (!main || main.querySelector(unfinished)) return false;
+  const words = lastWords(main);
   const line = main?.querySelector('.look-progress');
   const top = box.scrollTop + (words || row).getBoundingClientRect().top - box.getBoundingClientRect().top
     - (words && line ? line.offsetHeight + 2 : 0) - 4;
@@ -403,14 +388,17 @@ export function furnishAnswers(moves) {
   presentTranscript(box);
   // Optimistic questions and steers are appended without going through the history window.
   const observer = new MutationObserver(records => {
-    for (const change of records) for (const row of change.addedNodes) if (row.nodeType === 1 && row.matches('.user')) presentMessage(row);
+    for (const change of records) {
+      for (const row of change.removedNodes) if (!box.contains(row)) releaseMessage(row);
+      for (const row of change.addedNodes) if (row.nodeType === 1 && row.matches('.user')) presentMessage(row);
+    }
     if (popoverAnchor()?.matches('.look-more') && !popoverAnchor().isConnected) closePopover();
   });
   observer.observe(box, { childList: true });
   moves.later(() => {
     observer.disconnect();
     if (runningBar) placeActivity(runningBar, null, {});
-    for (const main of box.querySelectorAll('.msg-main')) { dressed.get(main)?.back(); dressed.delete(main); }
+    for (const row of box.children) releaseMessage(row);
     box = null;
   });
 }

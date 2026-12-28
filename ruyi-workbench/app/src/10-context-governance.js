@@ -4942,9 +4942,8 @@ async function runSessionTurn(input) {
   // provider 回合用不到 CLI 路径,发送前那一路的配置读都不等探测。会话装载 / 新建之后一旦判出这一回合要走 CLI 引擎,就在任何
   // 派生之前关掉作用域、按会话 id 重进一遍(重进时等探测落定),CLI 回合拿到的仍是真路径;provider 回合发出第一次模型请求时关(09)。
   if (typeof bootCliPathProbesPending === 'function' && !cliPathsScopeEntered() && bootCliPathProbesPending()) {
-    const args = arguments;
     // 收尾无条件关作用域:含 try 之前的 4xx 闸门抛出(找不到会话 / 忙 / 交付已变 …),不让它起跑的后台活继续跳过等待。
-    return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...args); } finally { endProvisionalCliPaths(); } });
+    return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...arguments); } finally { endProvisionalCliPaths(); } });
   }
   // Read both settings and thread after startup has resolved automatic routes (13cc).
   await MigrationHooks.claudeCodeSought?.();

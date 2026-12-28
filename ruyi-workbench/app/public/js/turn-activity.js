@@ -226,6 +226,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         if (!toolKey) break;
         state.tools.set(toolKey, {
           name: String(evt.name || ''),
+          stepIndex: state.toolCalls,
           startedAt: at,
           elapsedMs: 0,
           budget: '',
@@ -483,7 +484,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       turnElapsedMs: state.turnActive ? Math.max(0, stamp - state.startedAt) : 0,
       sinceLastOutputMs: state.turnActive ? Math.max(0, stamp - state.lastOutputAt) : 0,
       toolCalls: state.toolCalls,
-      stepIndex: state.toolCalls,
+      stepIndex: activeTool?.stepIndex ?? state.toolCalls,
       tool: activeTool ? { name: activeTool.name, elapsedMs: toolElapsedMs, budget: activeTool.budget } : null,
       waiting: pending.length ? { ...pending[pending.length - 1] } : null,
       resourceWait: state.resourceWaits.size ? { ...state.resourceWaits.values().next().value } : null,

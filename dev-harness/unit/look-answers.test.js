@@ -79,7 +79,7 @@ test('The transcript keeps the journal actions and restores the original nodes w
     assert.equal(card.querySelectorAll('.look-made .turn-summary-file').length, 2);
     assert.equal(card.querySelectorAll('.look-changes .turn-summary-file').length, 2);
     assert.equal(card.querySelector('.look-made button.ts-undo'), undo);
-    assert.equal(card.querySelector('.look-made .ts-op').textContent, t('look.answer.created'));
+    assert.equal(card.querySelector('.look-made .ts-op').textContent, t('changes.create'));
     assert.equal(card.querySelector('.ts-undo-all').textContent, t('look.answer.undoRecorded'));
     assert.equal(original[2].querySelector('.ts-file-action'), null);
     assert.equal(original[3].querySelector('button.ts-undo'), null);
@@ -105,6 +105,9 @@ test('The transcript keeps the journal actions and restores the original nodes w
     assert.equal(openAnswer(box, () => released++), true);
     assert.equal(box.scrollTop, 171);
     assert.equal(released, 1);
+    const notice = add('article', '', 'message system', box);
+    assert.equal(openAnswer(box, () => released++), false, 'a later folder notice stays in view');
+    notice.remove();
     box.clientHeight = 1360;
     page.rect = () => ({ top: 0, height: 32 });
     assert.equal(openAnswer(box, () => released++), true);
@@ -167,11 +170,95 @@ test('The transcript keeps the journal actions and restores the original nodes w
   assert.equal(card.firstElementChild, card.querySelector('.turn-summary-head'));
   assert.equal(original[1].querySelector('.ts-file-action, .ts-diff'), null);
   assert.equal(card.querySelector('.turn-summary-body').hidden, true);
-  assert.equal(card.querySelector('button.ts-undo-all').textContent, 'Revert entire turn');
+  assert.equal(card.querySelector('button.ts-undo-all').textContent, t('changes.revertTurn'));
   assert.ok(original.every((file, i) => file === card.querySelectorAll('.turn-summary-file')[i]));
 });
 
-test('A change opens in one press and follows the remaining checkpoints through failure, undo and a thread switch', async () => {
+test('Leaving a followed turn on the same thread clears its clock', async () => {
+  const { load } = installPage();
+  const { createTurnActivity } = await load('turn-activity.js');
+  const { createChatStreamRuntime } = await load('chat-stream-runtime.js');
+  const activity = createTurnActivity(), state = { currentSession: { id: 'peer' } };
+  const runtime = createChatStreamRuntime({ state, createTurnActivity: () => activity, $: () => null, updateJumpLatest() {} });
+  runtime.activeTurns.set('peer', { following: true });
+  runtime.syncStreamingUi();
+  activity.start();
+  runtime.syncStreamingUi();
+  assert.equal(activity.snapshot().turnActive, true);
+  runtime.activeTurns.delete('peer');
+  runtime.syncStreamingUi();
+  assert.equal(activity.snapshot().turnActive, false);
+});
+
+test('Refreshing a saved answer keeps one set of actions bound to the current message', async () => {
+  const { add, load } = installPage();
+  const { createChatStaticRenderer } = await load('chat-static-renderer.js');
+  const { createTranscriptRows } = await load('thread-transcript.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { furnishAnswers, presentTranscript } = await load('look-answers.js');
+  const { createMoves } = await load('look-moves.js');
+  const { el } = await load('util.js');
+  const { t, tCount, setLocale } = await load('i18n.js');
+  await setLocale('en-US');
+  const box = add('div', 'messages', 'messages'), moves = createMoves();
+  const { renderStaticMessage } = createChatStaticRenderer({
+    el, t, tCount, metaFromMessage: () => null, renderMarkdown: text => text, highlightIn() {},
+    messageShell() {
+      const row = el('article', 'message assistant'), main = el('div', 'msg-main');
+      row.append(el('div', 'avatar'), main);
+      return { row, main };
+    },
+    msgActions(message) {
+      const bar = el('div', 'msg-actions');
+      bar.append(el('button', '', message.content), el('details', 'privacy-copy-options'));
+      return bar;
+    },
+    turnSummaryCard: createSessionExperienceDomain().turnSummaryCard,
+    toolCard: () => ({ d: el('details', 'tool-card') }), buildStaticToolGroup: () => null,
+  });
+  const paint = (content, budgetGuard) => {
+    const message = { id: 'saved', role: 'assistant', content, budgetGuard, toolCalls: [{ name: 'file_write' }],
+      turnSummary: { turnSeq: 1, filesChanged: [{ path: 'C:/work/test.md', op: 'create' }] } };
+    const rows = createTranscriptRows(box, { id: 'session', messages: [message] }, renderStaticMessage);
+    rows.put([rows.draw(message, 0)]);
+    presentTranscript(box);
+    return box.firstElementChild;
+  };
+  furnishAnswers(moves);
+  const row = paint('first'), card = row.querySelector('.turn-summary');
+  row.querySelector('.look-more').click();
+  assert.equal(paint('corrected'), row);
+  assert.equal(row.querySelector('.turn-summary'), card);
+  assert.equal(row.querySelectorAll('.msg-actions').length, 1);
+  assert.equal(row.querySelector('[data-look-copy]').textContent, 'corrected');
+  assert.equal(row.querySelectorAll('.look-progress').length, 1);
+  assert.equal(document.querySelector('.look-answer-menu'), null);
+  assert.equal(paint('corrected', { state: 'tripped', spent: 90, budget: 100, reserveEstimate: 30 }), row);
+  assert.equal(row.querySelector('.look-progress button').textContent, 'Stopped after 1 step');
+  moves.back();
+  assert.equal(row.querySelector(':scope > .msg-main > .msg-actions').firstElementChild.textContent, 'corrected');
+  assert.equal(row.querySelector('.look-files, .look-more, [data-look-step]'), null);
+});
+
+test('A stored stop keeps the partial words plain and the resume action in view', async () => {
+  const { add, load } = installPage();
+  await (await load('i18n.js')).setLocale('en-US');
+  const { createMoves } = await load('look-moves.js');
+  const { furnishAnswers, openAnswer } = await load('look-answers.js');
+  const box = add('div', 'messages', 'messages'), moves = createMoves();
+  const row = add('article', '', 'message assistant', box), main = add('div', '', 'msg-main', row);
+  add('p', '', '', add('div', '', 'bubble md', main)).append('I will check. The report');
+  add('details', '', 'tool-card', main);
+  add('div', '', 'turn-stopped', main);
+  Object.defineProperty(box, 'scrollHeight', { value: 1500 });
+  furnishAnswers(moves);
+  try {
+    assert.equal(Boolean(main.querySelector('.look-lead')), false);
+    assert.equal(openAnswer(box, () => {}), false);
+  } finally { moves.back(); }
+});
+
+test('A change opens in one press and follows the remaining checkpoints through failure, undo and a thread switch', async context => {
   let reply;
   const { add, load, calls } = installPage({ api: () => reply });
   const { furnishAnswers, presentMessage } = await load('look-answers.js');
@@ -181,8 +268,9 @@ test('A change opens in one press and follows the remaining checkpoints through 
   await setLocale('en-US');
   add('div', 'toastTray');
   const opened = [];
+  context.mock.timers.enable({ apis: ['setTimeout'] });
   const domain = createSessionExperienceDomain({ openChangeDiff: (entry, id) => opened.push([id, entry.turnSeq, entry.entrySeq]) });
-  const filesChanged = [1, 2].map(entrySeq => ({ path: 'C:/work/' + entrySeq + '/same.md', op: 'modify', entrySeq, revertible: true }));
+  const filesChanged = [1, 2].map(entrySeq => ({ path: 'C:/work/' + entrySeq + '/same.md', op: entrySeq === 1 ? 'delete' : 'modify', entrySeq, revertible: true }));
   const box = add('div', 'messages', 'messages'), moves = createMoves();
   furnishAnswers(moves);
   const show = id => {
@@ -197,6 +285,7 @@ test('A change opens in one press and follows the remaining checkpoints through 
     const other = show('two'), before = other.querySelector('.look-changes summary').textContent;
     const [a, b] = card.querySelectorAll('.look-filename');
     assert.notEqual(a.textContent, b.textContent);
+    assert.ok(before.includes(a.textContent) && before.includes(b.textContent));
     action.click();
     assert.deepEqual(opened, [['one', 8, 1]]);
     const undo = card.querySelector('button.ts-undo'), label = undo.getAttribute('aria-label');
@@ -207,16 +296,105 @@ test('A change opens in one press and follows the remaining checkpoints through 
     reply = { ok: true, reverted: [filesChanged[0]] };
     await domain.rollbackTurn(8, 1, undo, 'same.md', 'one');
     assert.equal(calls.at(-1).body.sessionId, 'one');
+    assert.equal(calls.at(-1).body.wholePath, true);
+    assert.equal(card.querySelector('.look-changes strong').textContent, t('look.answer.changed.one'));
+    assert.equal(card.querySelector('.ts-diff-preview'), null);
+    const restored = card.querySelector('.reverted');
+    assert.ok(restored.querySelector('[data-mode="open"]').getAttribute('aria-label').includes(filesChanged[0].path));
+    assert.ok(restored.querySelector('.look-file-details [data-mode="select"]'));
     action.click();
     assert.deepEqual(opened.at(-1), ['one', 8, 2]);
     reply = { ok: true, reverted: [filesChanged[1]] };
     await domain.rollbackTurn(8, undefined, card.querySelector('button.ts-undo-all'), '', 'one');
     assert.equal(action.hidden, true);
+    assert.equal(action.hasAttribute('aria-label'), false);
     assert.ok(card.querySelector('.look-changes summary').textContent.includes(t('changes.revert.done')));
     assert.equal(other.querySelector('.look-changes summary').textContent, before);
     other.querySelector('.look-first-diff').click();
     assert.deepEqual(opened.at(-1), ['two', 8, 1]);
   } finally { moves.back(); }
+});
+
+test('Undo completed elsewhere reloads only the thread that is still open', async context => {
+  const { add, calls, load } = installPage({ api: () => ({ ok: false, error: { code: 'checkpoint.nothing_left' } }) });
+  const { state } = await load('state.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const previous = state.currentSession, domain = createSessionExperienceDomain();
+  add('div', 'toastTray');
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    state.currentSession = { id: 'other' };
+    await domain.rollbackTurn(8, 1, null, 'data.md', 'one');
+    assert.deepEqual(calls.map(call => call.method), ['POST']);
+    state.currentSession = { id: 'one' };
+    await domain.rollbackTurn(8, 1, null, 'data.md', 'one');
+    assert.deepEqual(calls.map(call => call.method), ['POST', 'POST', 'GET']);
+    assert.equal(calls.at(-1).url, '/api/sessions/one?view=transcript');
+  } finally { state.currentSession = previous; }
+});
+
+test('A file list folded before changing looks stays folded', async () => {
+  const { add, load } = installPage();
+  const { createMoves } = await load('look-moves.js');
+  const { furnishAnswers } = await load('look-answers.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  await (await load('i18n.js')).setLocale('en-US');
+  const box = add('div', 'messages', 'messages'), moves = createMoves();
+  const main = add('div', '', 'msg-main', add('article', '', 'message assistant', box));
+  const card = createSessionExperienceDomain().turnSummaryCard({ turnSeq: 3, filesChanged: [{ path: 'notes.md' }] }, 'test');
+  main.append(card);
+  card.querySelector('.ts-toggle').click();
+  furnishAnswers(moves);
+  try {
+    assert.equal(card.querySelector('.turn-summary-body').hidden, true);
+    assert.equal(card.querySelector('.look-files button.ts-file-action, .look-files button.ts-undo'), null);
+    assert.equal(card.querySelector('.ts-op').textContent, 'Unknown');
+  } finally { moves.back(); }
+});
+
+test('After a partial undo the comparison and retry use the remaining checkpoint', async context => {
+  const file = { path: 'C:/work/data.md', op: 'modify', entrySeq: 5, editOnly: true };
+  const summary = { turnSeq: 8, filesChanged: [file] };
+  let reply = {
+    ok: true, reverted: [{ ...file, turnSeq: 8, partial: true, remainingEntrySeq: 3 }],
+    failed: [{ path: file.path, reason: 'workspace_file_changed' }],
+  };
+  const { add, calls, load } = installPage({ api: () => reply });
+  const { state } = await load('state.js');
+  const { createMoves } = await load('look-moves.js');
+  const { furnishAnswers } = await load('look-answers.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  await (await load('i18n.js')).setLocale('en-US');
+  const box = add('div', 'messages', 'messages'), moves = createMoves();
+  add('div', 'toastTray');
+  const main = add('div', '', 'msg-main', add('article', '', 'message assistant', box));
+  const seen = [], domain = createSessionExperienceDomain({ openChangeDiff: entry => seen.push(entry.entrySeq) });
+  const previous = state.currentSession;
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  state.currentSession = { id: 'test', messages: [{ turnSummary: summary }] };
+  const card = domain.turnSummaryCard(summary, 'test');
+  main.append(card);
+  furnishAnswers(moves);
+  try {
+    const compare = card.querySelector('.look-first-diff'), undo = card.querySelector('button.ts-undo');
+    compare.click();
+    await domain.rollbackTurn(8, 5, undo, 'data.md', 'test');
+    assert.equal(calls[0].body.entrySeq, 5);
+    assert.equal(undo.disabled, false);
+    assert.equal(card.querySelector('.reverted, .ts-diff-preview'), null);
+    compare.click();
+    assert.deepEqual(seen, [5, 3]);
+    const all = card.querySelector('button.ts-undo-all');
+    reply.reverted = [{ ...file, turnSeq: 8, partial: true, remainingEntrySeq: 1 }];
+    await domain.rollbackTurn(8, undefined, all, '', 'test');
+    assert.equal(all.disabled, false);
+    compare.click();
+    assert.equal(seen.at(-1), 1);
+    reply = { ok: true, reverted: [], failed: [{ path: file.path, partial: true, reason: 'command_before_edit' }] };
+    await domain.rollbackTurn(8, 1, undo, 'data.md', 'test');
+    assert.equal(card.querySelector('button.ts-undo, .ts-diff-preview'), null);
+    assert.equal(compare.hidden, true);
+  } finally { moves.back(); state.currentSession = previous; }
 });
 
 test('Empty results, a hundred long names and explicit file folding stay local to the turn', async () => {
