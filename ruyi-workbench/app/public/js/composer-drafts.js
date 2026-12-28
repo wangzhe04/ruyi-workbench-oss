@@ -600,9 +600,11 @@ function draftReceipts({ input, storage, flying, refusals, handed, started, sett
     if (!id || !owns(id, draft)) return;
     const sent = draft.text.trim(), rest = draftOf(id).trimStart(), current = flying.get(id);
     flying.delete(id);
-    if (current.edited || !rest.startsWith(sent)) return choose(id,undefined);
-    try { storage?.setItem(SENT, JSON.stringify([id, sent])); storage?.removeItem(SENT); } catch { /* 留给另一页确认 */ }
-    write(id, record(rest.slice(sent.length).trimStart()));
+    if (current.edited || !rest.startsWith(sent)) choose(id,undefined);
+    else {
+      try { storage?.setItem(SENT, JSON.stringify([id, sent])); storage?.removeItem(SENT); } catch { /* 留给另一页确认 */ }
+      write(id, record(rest.slice(sent.length).trimStart()));
+    }
     if (refusals.has(id)) retry(id);
   });
   function prepend(id, row, replace = false) {
