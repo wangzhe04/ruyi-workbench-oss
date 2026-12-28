@@ -126,7 +126,12 @@ export function bindNotifySettings({
     }
     if (start) start.value = settings.quietStart;
     if (end) end.value = settings.quietEnd;
-    if (status) status.textContent = statusText();
+    if (status) {
+      status.textContent = statusText();
+      if (status.dataset) status.dataset.summary = settings.enabled && permission() === 'granted'
+        ? t(settings.quietStart === settings.quietEnd ? 'look.settings.notify' : 'look.settings.quiet', { start: settings.quietStart, end: settings.quietEnd })
+        : status.textContent;
+    }
   }
 
   function save(patch) {
@@ -154,7 +159,13 @@ export function bindNotifySettings({
   // 走查 W1-2：「提醒」那一行状态文案是 syncControls 那一刻用 t() 焊死的；开机先按系统语言画、读到 config.locale 才切语言，
   // 运行时切语言也一样 —— 听 i18n.js setLocale 末尾派的那发全局 i18n:change，把状态行按新语言重算一遍（不动开关与时段的值）。
   try {
-    if (typeof globalThis.addEventListener === 'function') globalThis.addEventListener('i18n:change', syncControls);
+    if (typeof globalThis.addEventListener === 'function') {
+      globalThis.addEventListener('i18n:change', syncControls);
+      globalThis.addEventListener('storage', event => {
+        if (event.key !== NOTIFY_POLICY_STORAGE_KEY || documentRef?.documentElement?.getAttribute?.('data-look') !== 'next') return;
+        settings = readNotifySettings(storage); syncControls();
+      });
+    }
   } catch { /* 无 window（单测）时不挂 */ }
   return settings;
 }

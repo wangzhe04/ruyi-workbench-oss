@@ -164,6 +164,10 @@ export function mountDataBackupSettings() {
       // then asks by itself.
       if (next.restart || status?.restart) window.dispatchEvent(new CustomEvent('workdata:status', { detail: { maintenance: next.maintenance, job: next.job, restart: next.restart } }));
       status = next; render();
+      const summary = next.restart ? 'look.settings.restart' : next.job?.state === 'running' ? 'dataBackup.job.' + next.job.kind
+        : next.place.mode === 'encrypted' ? 'dataBackup.place.encrypted' : next.job?.kind !== 'backup' ? 'look.settings.backup'
+        : next.job.result?.complete ? 'look.settings.complete' : next.job.result ? 'look.settings.partial' : 'look.settings.incomplete';
+      if (host.dataset.summary !== summary) host.dataset.summary = summary;
     } catch (error) { if (!status) report(error); }
     if (status?.job?.state === 'running' || status?.restart) timer = setTimeout(() => void refresh(), status.restart ? 5000 : 700);
   }

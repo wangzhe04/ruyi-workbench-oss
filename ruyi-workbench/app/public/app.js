@@ -468,7 +468,7 @@ const {
   toggleToolPane,
 } = createNavigationControlsDomain({
   apiErrText,
-  fillSettings: () => fillSettings(), // 118b: 补上 openModal('settingsModal') 里一直缺的注入(原为自由标识符,每次开设置都抛错)
+  fillSettings: () => fillSettings(), onSettingsWritten: follow => eventStream.on('config.written', follow),
   buildModal: (...args) => buildModal(...args), // 118d: 帮助菜单的应用内日志面板
   newSession: startFromRail, refreshSessions: () => refreshSessions(),
   runTool: (...args) => runTool(...args),

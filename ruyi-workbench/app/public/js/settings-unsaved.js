@@ -42,8 +42,13 @@ export function createSettingsUnsaved({ doc = globalThis.document, showTab }) {
   modal.addEventListener('settings:clean', event => { for (const node of [...changed.keys()]) if (event.target.contains(node)) { changed.delete(node); entered.set(node, valueOf(node)); } });
 
   function goTo(form) {
-    const tab = tabOf(form), node = mine(form)[0]?.[0];
-    if (tab && !tab.classList.contains('active')) showTab(nameOf(tab));
+    const tab = tabOf(form), overview = modal.classList.contains('look-overview');
+    const node = mine(form)[0]?.[0] || (overview && doc.querySelector(form.root));
+    if (tab && (!tab.classList.contains('active') || overview)) showTab(nameOf(tab));
+    if (node && modal.querySelector('.look-settings')) {
+      for (let parent = node; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true;
+      if (node.tabIndex < 0) node.tabIndex = -1;
+    }
     if (node) { node.scrollIntoView({ block: 'center' }); node.focus(); }
   }
   function discard(forms, close) {

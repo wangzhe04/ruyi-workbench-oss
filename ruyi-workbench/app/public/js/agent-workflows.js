@@ -556,7 +556,7 @@ let agentRunsRenderSig = '';
 function agentRunsSignature(runs) {
   let data = '';
   try { data = JSON.stringify(runs); } catch { return ''; }
-  return `${getLocale()}\u0000${document.documentElement.getAttribute('data-ui-mode') || ''}\u0000${data}`;
+  return `${getLocale()}\u0000${document.documentElement.getAttribute('data-look') || document.documentElement.getAttribute('data-ui-mode') || ''}\u0000${data}`;
 }
 function renderAgentRuns(runs, quality = agentRunsQuality) {
   const host = $('agentRunsList'); if (!host) return;
@@ -643,7 +643,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
     if (run.summary) detail.appendChild(el('pre', 'agent-run-summary', run.summary));
     // 待批准任务直接可见；已处理任务随成员与运行详情折叠，保留原有审批动作。
     //    waiting_pool（宽限窗）显示剩余秒数。所有文本走 el()/textContent（XSS 安全，绝不 innerHTML）。 ──
-    const simpleMode = document.documentElement.getAttribute('data-ui-mode') === 'simple';
+    const simpleMode = document.documentElement.getAttribute('data-look') !== 'next' && document.documentElement.getAttribute('data-ui-mode') === 'simple';
     for (const listItems of [proposedItems, pool.filter(p => p && p.status !== 'proposed')]) {
       if (!listItems.length) continue;
       const pending = listItems === proposedItems;

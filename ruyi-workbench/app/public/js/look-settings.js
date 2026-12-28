@@ -1,0 +1,227 @@
+'use strict';
+
+import { $, CONFIG_CHANGED_EVENT, el } from './util.js';
+import { t, tCount } from './i18n.js';
+import { icon } from './icons.js';
+import { LOOK_EVENT, isNextLook } from './look.js';
+import { createMoves } from './look-moves.js';
+import { settingsLines } from './look-settings-lines.js';
+import { findSettings } from './look-settings-search.js';
+
+const lines = [
+  ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider']]],
+  ['ask', 'look.settings.ask', [['settings.security.waitTitle', 'security', 'cfgPermissionTimeout']], '#cfgStewardGroupPermission'],
+  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto']], '#cfgStewardGroupPower > label'],
+  ['cost', 'settings.limits.spendTitle', [['settings.limits.tab', 'limits']], '#settingsSecSpend > .field-grid:last-of-type, #settingsSecSpend > .field-help'],
+  ['reminders', 'look.knock.reminder', [], '#settingsFoldReminders .notify-settings'],
+  ['style', 'look.settings.style', [['settings.catalog.instructions.title', 'basic', 'setcat_appendSystemPrompt'], ['settings.steward.group.persona', 'steward', 'cfgStewardPersonaStyle']]],
+  ['folders', 'look.settings.folders', [['settings.defaultWorkspace', 'basic', 'workspaceInput'], ['settings.workspacePerm.add', 'basic', 'workspaceAddInput']]],
+  ['privacy', 'look.settings.privacy', [['privacy.title', 'security', 'privacyLevels'], ['privacy.trialTitle', 'security', 'privacyTrial']]],
+  ['appearance', 'look.settings.appearance', []],
+  ['backup', 'dataBackup.makeTitle', [['dataBackup.title', 'security', 'dataBackupSettings'], ['dataBackup.restoreTitle', 'security', 'dataBackupRestore']]],
+  ['update', 'look.settings.update', [['settings.update', 'update'], ['navigation.doctor', 'doctor']]],
+];
+const tabButton = name => document.querySelector('#settingsTabs button[data-stab="' + name + '"]');
+const button = (label, run, cls = 'look-word') => {
+  const node = el('button', cls, label); node.type = 'button'; node.onclick = run; return node;
+};
+const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+
+function land(node) {
+  if (!node) return;
+  for (let parent = node; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true;
+  if (!node.getClientRects().length) return;
+  const field = node.matches('label') ? node.control : node.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary');
+  const target = node.disabled ? node.closest('.setcat-row, .field-block, label') || node.parentElement : field?.getClientRects().length ? field : node;
+  if (target.tabIndex < 0) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  node.scrollIntoView({ block: 'center' });
+}
+
+// A visit lasts until the dialog closes. The tab panels stay mounted (including their unsaved forms).
+// Only immediate controls travel to a line. Restore them before looking up a field or navigating.
+export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
+  const visit = createMoves(), { listen, add, later } = visit;
+  const head = modal.querySelector('.modal-head'), main = modal.querySelector('.settings-main');
+  const page = add(el('div', 'look-settings'), main.parentElement, main);
+  const back = add(button('', () => home(true), 'look-word look-settings-back'), head, head.firstChild);
+  const search = el('input'), bar = el('div', 'look-settings-search'), list = el('div'), results = el('div', 'look-settings-results'), count = el('div', 'look-settings-count');
+  search.type = 'search'; search.autocomplete = 'off'; search.id = 'lookSettingsSearch';
+  count.setAttribute('role', 'status');
+  const all = button('', () => go('basic'), 'look-word look-settings-all');
+  const glyph = icon('search', 16); if (glyph) bar.append(glyph);
+  bar.append(search); page.append(bar, count, results, list, all);
+  const rows = new Map();
+  let expanded = null, moves = null, origin = all, reopen = null, top = 0;
+  const overview = () => modal.classList.contains('look-overview');
+  const closeQuestion = () => {
+    const cancel = modal.querySelector('.steward-settings-confirm:not([hidden]) [data-confirm="cancel"]');
+    if (!cancel?.getClientRects().length) return false;
+    cancel.click();
+    return true;
+  };
+  function fold() {
+    if (!expanded) return;
+    if (expanded.detail.contains(document.activeElement)) expanded.open.focus();
+    closeQuestion();
+    moves.back(); expanded.open.setAttribute('aria-expanded', 'false');
+    expanded.detail.replaceChildren(); expanded.detail.hidden = true;
+    expanded = null;
+  }
+  function panels() {
+    if (overview()) {
+      top = page.scrollTop;
+      const active = document.activeElement;
+      origin = page.contains(active) ? active : all;
+      reopen = expanded?.detail.contains(active) ? { row: expanded, link: [...expanded.detail.querySelectorAll('.look-settings-links button')].indexOf(active) } : null;
+      fold();
+    }
+    modal.classList.remove('look-overview');
+  }
+  function go(tab, target) {
+    panels();
+    if (tab === 'steward') tabButton(tab).click(); // loads schedules, decisions and memory
+    else switchTab(tab);
+    $('settingsBody').scrollTop = 0;
+    if (tab === 'security') window.dispatchEvent(new CustomEvent('privacy:open', { detail: { keepFocus: true } }));
+    const node = typeof target === 'string' ? $(target) : target;
+    tabButton(tab).focus();
+    if (node && !node.classList.contains('settings-tab')) land(node);
+  }
+  function home(returning) {
+    if (returning && main.contains(document.activeElement)) document.activeElement.blur();
+    modal.classList.add('look-overview');
+    paint();
+    if (returning && reopen) {
+      const { row, link } = reopen;
+      unfold(row);
+      origin = row.detail.querySelectorAll('.look-settings-links button')[link] || row.open;
+      reopen = null;
+    }
+    page.scrollTop = top;
+    if (returning && origin?.isConnected && origin.getClientRects().length) origin.focus();
+    else search.focus();
+  }
+
+  // The three short lists are views of the real select elements. Their own change handlers perform
+  // validation, saving, theme application and language changes, including the system choice.
+  function choices(key, id, configKey) {
+    const wrap = el('div', 'look-settings-choice'), label = el('span'), group = el('div', 'look-seg');
+    group.setAttribute('role', 'group'); wrap.append(label, group); expanded.detail.append(wrap);
+    for (const option of $(id).options) {
+      const value = option.value;
+      const pick = button('', () => {
+        const field = $(id);
+        if (field.disabled || state.config[configKey] === value) return;
+        field.value = value; field.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      pick.dataset.value = value; group.append(pick);
+    }
+    expanded.refresh.push(() => {
+      write(label, t(key)); group.setAttribute('aria-label', t(key));
+      for (const pick of group.children) {
+        const option = [...$(id).options].find(item => item.value === pick.dataset.value);
+        write(pick, option.textContent);
+        pick.setAttribute('aria-pressed', String(state.config[configKey] === option.value));
+        pick.disabled = option.disabled || $(id).disabled;
+      }
+    });
+  }
+  function unfold(row) {
+    const same = expanded === row; fold();
+    if (same) return;
+    expanded = row; moves = createMoves(); row.refresh = [];
+    row.open.setAttribute('aria-expanded', 'true'); row.detail.hidden = false;
+    if (row.selector) for (const node of main.querySelectorAll(row.selector)) moves.move(node, row.detail);
+    if (row.id === 'appearance') {
+      choices('settings.catalog.appearance.title', 'setcat_theme', 'theme');
+      choices('settings.language', 'cfgLocale', 'locale');
+    }
+    if (row.id === 'style') choices('settings.outputStyle', 'cfgOutputStyle', 'outputStyle');
+    const links = el('div', 'look-settings-links');
+    for (const [key, tab, target] of row.links) {
+      const link = button('', () => go(tab, target));
+      row.refresh.push(() => { write(link, t(key)); link.hidden = target === 'dataBackupRestore' && $(target)?.hidden; });
+      links.append(link);
+    }
+    if (links.childElementCount) row.detail.append(links);
+    paint(); row.wrap.scrollIntoView({ block: 'nearest' });
+  }
+  for (const [id, key, links, selector] of lines) {
+    const wrap = el('div', 'look-settings-row'), detail = el('div', 'look-settings-detail');
+    const open = button('', () => unfold(rows.get(id)), 'look-settings-line');
+    const name = el('strong'), value = el('span');
+    open.dataset.line = id; detail.id = 'lookSettings-' + id; detail.hidden = true;
+    name.id = detail.id + '-name'; detail.setAttribute('role', 'group'); detail.setAttribute('aria-labelledby', name.id);
+    open.setAttribute('aria-controls', detail.id); open.setAttribute('aria-expanded', 'false');
+    open.append(name, value); wrap.append(open, detail); list.append(wrap);
+    rows.set(id, { id, key, links, selector, wrap, open, name, value, detail });
+  }
+  function paint() {
+    if (!isNextLook()) return;
+    write(back, t('look.settings.back')); write(all, t('look.settings.all'));
+    search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder);
+    const notification = $('notifyStatus').dataset.summary;
+    const info = settingsLines(state.config, state.status, { t, tCount, notification, backup: t($('dataBackupSettings').dataset.summary || 'look.settings.backup') });
+    for (const row of rows.values()) { write(row.name, t(row.key)); write(row.value, info[row.id]); }
+    for (const refresh of expanded?.refresh || []) refresh();
+  }
+  function find() {
+    fold(); results.replaceChildren();
+    const query = search.value.trim();
+    list.hidden = Boolean(query); count.textContent = '';
+    if (!query) return;
+    for (const row of rows.values()) if (row.name.textContent.toLowerCase().includes(query.toLowerCase())) {
+      results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
+    }
+    for (const { name, tab, title, target } of findSettings(document, t, query)) {
+      const result = button(name, () => go(tab, target.id || target));
+      if (name !== title) result.append(el('span', '', title));
+      results.append(result);
+    }
+    count.textContent = results.childElementCount ? tCount('look.settings.matches', results.childElementCount) : t('look.settings.none');
+  }
+  function clear() { search.value = ''; find(); search.focus(); }
+  listen(search, 'input', find);
+  listen(modal, 'click', event => {
+    if (event.target.closest('#cfgStewardPermissionConfirm [data-confirm]')) $('cfgStewardDefaultPermission').focus();
+  });
+  listen(search, 'keydown', event => {
+    if (event.isComposing || event.keyCode === 229 || !results.firstChild) return;
+    if (event.key === 'Enter') { event.preventDefault(); results.firstChild.focus(); results.firstChild.click(); }
+    if (event.key === 'ArrowDown') { event.preventDefault(); results.firstChild.focus(); }
+  });
+  listen(results, 'keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling;
+      (next || search).focus();
+    }
+  });
+  listen(modal, 'keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        [...document.querySelectorAll('.modal-backdrop:not(.hidden)')].at(-1) !== modal) return;
+    if (closeQuestion()) { /* the question got it */ }
+    else if (!overview()) home(true);
+    else if (search.value) clear();
+    else if (expanded) { expanded.open.focus(); fold(); }
+    else return;
+    event.preventDefault(); event.stopPropagation();
+  });
+  // The push contains permission and routing choices only. A local save already brings back the
+  // complete configuration. Coalesce the other writes and let the normal draft-aware reader handle them.
+  let timer;
+  if (onWritten) later(onWritten(() => { clearTimeout(timer); timer = setTimeout(refresh, 250); }));
+  later(() => clearTimeout(timer));
+  listen(modal, 'settings:panels', panels);
+  listen(document, CONFIG_CHANGED_EVENT, event => { if (event.detail?.source === 'save') clearTimeout(timer); paint(); });
+  listen(window, 'i18n:change', () => { paint(); if (search.value) find(); });
+  const observer = new MutationObserver(paint);
+  observer.observe($('notifyStatus'), { attributeFilter: ['data-summary'] });
+  observer.observe($('dataBackupSettings'), { attributeFilter: ['data-summary'] });
+  later(() => observer.disconnect());
+  later(() => { fold(); modal.classList.remove('look-overview'); });
+  listen(document, LOOK_EVENT, () => { if (!isNextLook()) visit.back(); });
+  listen(modal, 'ruyi:modalclosed', visit.back);
+  home(false);
+}

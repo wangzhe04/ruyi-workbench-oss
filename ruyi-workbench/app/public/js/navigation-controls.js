@@ -1,5 +1,6 @@
 'use strict';
 import { isNextLook } from './look.js';
+import { openLookSettings } from './look-settings.js';
 import { helpersItem } from './look-talk.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
@@ -31,6 +32,17 @@ import { adoptInAllChips } from './steward-chips.js';
 import { rankPalette } from './command-palette.js';
 import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
 import { threadShownTitle } from './thread-facts.js';
+
+// A menu can close behind its dialog. On a narrow screen the whole list can close behind it.
+function modalReturnTarget(trigger) {
+  if (!trigger || typeof trigger.focus !== 'function') return null;
+  const opener = isNextLook() && trigger.closest?.('#sidebar') && document.querySelector('.app-frame:not(.rail-open) .look-open');
+  if (opener?.offsetParent) return opener;
+  if (trigger.isConnected && trigger.offsetParent !== null) return trigger;
+  const menu = trigger.closest ? trigger.closest('[role="menu"]') : null;
+  const owner = menu && menu.id ? document.querySelector(`[aria-controls="${menu.id}"]`) : null;
+  return owner && owner.offsetParent !== null ? owner : null;
+}
 
 function visionCapability({ vision, visionBy }) {
   if (['unknown', 'held', 'taken'].includes(visionBy)) return [t('capability.visionUnknown'), 'muted'];
@@ -75,6 +87,7 @@ export function createNavigationControlsDomain({
   // 118b: openModal('settingsModal') 一直在调一个从未注入的 fillSettings -- 领域拆分时漏掉的自由标识符,
   // 每次程序化打开设置都抛 ReferenceError,并把调用点后面的语句(例如「切到某个页签」)一起吃掉。
   fillSettings = () => {},
+  onSettingsWritten,
   openSkillPanel = async () => {},
   patchSession = async () => {},
   toggleUiMode = () => {},
@@ -821,25 +834,18 @@ function refreshSettingsStatus() {
 }
 function openModal(id) {
   const bd = $(id);
+  if (id === 'settingsModal' && isNextLook() && !bd.classList.contains('hidden')) return;
   _modalTriggers.set(bd, document.activeElement);
   bd.classList.remove('hidden');
   if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
-    fillSettings(); switchSettingsTab(state._settingsTab || 'basic');
+    fillSettings();
+    if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus);
+    else switchSettingsTab(state._settingsTab || 'basic');
     void refreshSettingsStatus();
   }
   const panel = bd.querySelector('.modal, .palette');
   // 打开者若已把焦点放进弹层（如左栏「定时任务」直达某一段），就不再抢回页首第一个控件——抢回会把滚动拽回顶部。
   setTimeout(() => { if (panel && panel.contains(document.activeElement)) return; focusFirstInteractive(panel)?.focus?.(); }, 0);
-}
-// 128d(keyboard-walkthrough K5):触发者可能已经看不见了 —— 齿轮菜单里的「设置」按下去菜单就收起,那一项跟着藏起来,
-// 往藏起来的节点上 focus() 是空操作,焦点于是掉到 body,键盘用户得从页首重新 Tab。退一步还给「拥有这张菜单的按钮」
-// (aria-controls 指向菜单的那一枚,就是齿轮钮)。
-function modalReturnTarget(trigger) {
-  if (!trigger || typeof trigger.focus !== 'function') return null;
-  if (trigger.isConnected && trigger.offsetParent !== null) return trigger;
-  const menu = trigger.closest ? trigger.closest('[role="menu"]') : null;
-  const owner = menu && menu.id ? document.querySelector(`[aria-controls="${menu.id}"]`) : null;
-  return owner && owner.offsetParent !== null ? owner : null;
 }
 function closeModal(id, later) {   // false：先问一句，窗口还开着；later 等它真的关上才跑
   if (id === 'settingsModal' && settingsHold?.(() => { if (closeModal(id, later) !== false) later?.(); })) return false; const bd = $(id);
@@ -973,6 +979,7 @@ try {
 // v1.5 (§1.2): 简易模式下,非白名单页签一律落回「基础」;force=true 供明确的开发者入口(如引导页
 // 「配置 Claude CLI」逃生门)绕过收敛,直达目标页签。
 function switchSettingsTab(name, force) {
+  if (isNextLook()) $('settingsModal')?.dispatchEvent(new Event('settings:panels'));
   if (Object.prototype.hasOwnProperty.call(SETTINGS_TAB_ALIASES, name)) name = SETTINGS_TAB_ALIASES[name];
   state._settingsTab = name;
   { const sw = $('stab-steward'); if (sw && sw.dataset.only) { delete sw.dataset.only; const bar = sw.querySelector(':scope > .steward-only-bar'); if (bar) bar.remove(); } }   // 走查 #6：「只看这一块」只活到下一次切页签／重开设置

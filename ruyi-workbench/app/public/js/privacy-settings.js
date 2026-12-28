@@ -382,7 +382,7 @@ export function mountPrivacySettings({ onSaved = async () => {} } = {}) {
   scroller?.addEventListener('scroll', () => { if (receiptAt !== null && Math.abs(scroller.scrollTop - receiptAt) > RECEIPT_SCROLL_PX) receiptAt = null; paintFooter(); }, { passive: true });
   host.addEventListener('toggle', paintFooter, true); window.addEventListener('resize', paintFooter);
   host.append(node('h4', 'title'), summary, recoveryNotice, withheldNotice, mode, levels, dependency, platformNotice, check('technical', technical), check('encryptionToggle', encryption), encryptionState, plaintextRow, advanced, trialFold, channels, backup);
-  const open = () => { if (!busy) void action(async () => { await load(); status.textContent = conflict ? t('privacy.settingsChanged') : ''; summary.tabIndex = -1; summary.focus({ preventScroll: true }); if (scroller) scroller.scrollTop = 0; }); };
+  const open = event => { if (!busy) void action(async () => { await load(); status.textContent = conflict ? t('privacy.settingsChanged') : ''; if (event?.detail?.keepFocus || host.closest('.look-overview')) return; summary.tabIndex = -1; summary.focus({ preventScroll: true }); if (scroller) scroller.scrollTop = 0; }); };
   document.querySelector('[data-stab="security"]')?.addEventListener('click', open);
   window.addEventListener('privacy:open', open);
   window.addEventListener('i18n:change', () => { renderSummary(); renderRuleList(); renderTrial(); render(); renderPrivacyIndicators(); });
