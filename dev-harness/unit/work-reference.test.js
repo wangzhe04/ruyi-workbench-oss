@@ -3,9 +3,9 @@ const { before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('../lib/motion-stage-fixture');
 
-let resolveWork, works;
+let resolveWork, workFor, works;
 before(async () => {
-  ({ resolveWork } = await load('work-reference.js'));
+  ({ resolveWork, workFor } = await load('work-reference.js'));
   const { collectSeries } = await load('hyperlink-versions.js');
   const ref = n => 'rlink:' + String(n).padStart(32,'0') + ':0';
   const row = (n,name,change,from) => ({ ref: ref(n), thread: 'a', profile: 'motion', type: 'motion.clip', at: n,
@@ -111,15 +111,16 @@ for (const [way,files,version] of [
   const row = source.snapshot(state.currentSession.id);
   assert.deepEqual({ ...row,attachments:row.attachments.map(({id,name}) => ({id,name})) },{ text:words, attachments:files ? [file] : [], work:version && work(version) });
   if (words && source===drafts && way!=='copy') {
-    assert.deepEqual(read(),version ? work(version) : undefined);
-    if (version===undefined) assert.ok(document.querySelector('.look-work-line .hl-thumb'));
+    const open = version === undefined && !way.startsWith('joined') ? { ref:works[1].cover.ref, number:2, name:'跑步', version:1 } : undefined;
+    assert.deepEqual(read(),version ? work(version) : open);
+    if (version===undefined && !open) assert.ok(document.querySelector('.look-work-line .hl-thumb'));
     if (['edit','old message','imported'].includes(way)) {
       page.type(input,input.value+' please');
-      assert.deepEqual(read(),version ? work(version) : undefined);
+      assert.deepEqual(read(),version ? work(version) : open);
     }
     steer(); fx.response = { promise:Promise.resolve({ channel:'answer',said:'' }) };
     const again = send(); await tick();
-    assert.deepEqual(fx.calls.at(-1).body.workRef,version && work(version));
+    assert.deepEqual(fx.calls.at(-1).body.workRef,open ?? (version && work(version)));
     await again;
     assert.equal(read()?.number,2);
   }
@@ -233,8 +234,7 @@ async function setupShelf(test,query,options,items=[],report=()=>{},locale='en-U
   test.after(() => life.abort());
   const shelf = mountWorks({ host,make,button,sessionId:'test',current: () => true,signal:life.signal,running: () => false,
     query: (_,params,signal) => params.threadOnly ? query(signal) : { items }, report });
-  const { workReference } = await page.load('work-reference.js');
-  return { page,shelf,host,input,drafts,box,life,workReference,read:() => workReference.read('test',input.value),find: selector => host.querySelector(selector),t };
+  return { page,shelf,host,input,drafts,box,life,workReference:drafts.line,read:() => drafts.line.read('test',input.value),find: selector => host.querySelector(selector),t };
 }
 
 const shelfRows = () => works.flatMap(g => g.versions.map(({ ref,work,at,profile,type }) => ({ ref,work,at,profile,type,here:true })));
@@ -255,11 +255,13 @@ test('a frame edit stays with its version through version changes, Back and File
   const edit = t('look.work.raise',{ frame:21,part:'left hand',cm:5 });
   workbenchThread().draft(edit,{ workRef:read() });
   assert.equal(read().ref,series[0].ref);
+  page.type(input,edit + ' Match the speed of work 2.');
+  assert.equal(read()?.ref,series[0].ref);
   host.querySelectorAll('.look-work-card')[1].click();
   assert.equal(read()?.ref,series[0].ref);
   find('.look-work-back').click();
   page.button(t('tool.files'),host).click();
-  assert.equal(read(),undefined);
+  assert.equal(read()?.ref,series[0].ref);
   page.button(t('works.title'),host).click();
   find('[data-number="2"]').click();
   page.type(input,edit + ' Match the speed of work 2.');
@@ -268,12 +270,14 @@ test('a frame edit stays with its version through version changes, Back and File
   assert.equal(read().number,2);
 });
 
-test('opening a version does not add another meaning to a number already picked on the shelf', async test => {
+test('opening a version asks again if a number now has two meanings', async test => {
   const { page,input,find,read } = await openShelf(test);
   page.type(input,'第二个');
   assert.equal(read().number,2);
   find('.look-work-card').click();
-  assert.equal(read()?.number,2);
+  assert.equal(read(),undefined);
+  assert.equal(document.querySelectorAll('.look-work-line .hl-thumb').length,2);
+  document.querySelector('.look-work-line button').click();
   page.type(input,'第二个再慢一点');
   assert.equal(read()?.number,2);
   page.type(input,'');
@@ -307,6 +311,150 @@ test('ordinals describing parts of the third work keep its reference', async tes
     page.type(input,words);
     assert.equal(read()?.number,2,words);
   }
+});
+
+test('each prefix and a paste give the same line and outgoing work', async test => {
+  const series = shelfRows().filter((_,i) => i !== 1 && i !== 2);
+  for (let n=5;n<=12;n++) series.push({ ...series[0], work:{ name:'Move '+n }, at:n+10, ref:'rlink:'+String(20+n).padStart(32,'0')+':0' });
+  const { shelf,find,page,input,box,drafts,read } = await setupShelf(test,() => ({series}));
+  await shelf.refresh();
+  find('[data-number="3"]').click();
+  const { works:groups } = (await page.load('hyperlink-versions.js')).collectSeries(series), open = groups[2].cover;
+  function check(words) {
+    page.type(input,words);
+    const work = read();
+    assert.equal(drafts.snapshot('test').work,undefined);
+    assert.deepEqual(work,workFor(words,{ groups,open }).work,words);
+    assert.deepEqual(drafts.capture('test',words,[]).work,work,words);
+    return [work,box.querySelector('.look-work-line').textContent];
+  }
+  for (const words of ['', '第三个','第三版','第 3 版','第一个','第二个','Version 2','the third one','the third work','第十二件',
+    '第三版和第一个','第九版','开心的那个','the happy one','The bowing one','the bow one','慢一点的那个再慢一点','拿枪的那个',
+    '手再举高一点','Raise the hand','再来一个跑步','/compact','Make a new one','This one',text,'Please change this one','把这个改慢一点',
+    'the happy one and the third one','the third one and the happy one','this one and work 2','第一个和这个',
+    '第 2 版','第二个再慢一点','让第二个角色跳起来','把第 2 个 人物移到左边','第二个镜头拉近',
+    '放慢第二个动作','第二个作品','让第二个慢一点','第二件作品','Work 12, slower','第三个和第一个','Work 1, slower',
+    'Work 3, slower','Change work 2','Match the speed of work 2.','Make that one slower']) {
+    const pasted = check(words);
+    let typed;
+    for (let i=0;i<=words.length;i++) typed = check(words.slice(0,i));
+    assert.deepEqual(typed,pasted,words);
+  }
+  assert.equal(check('让第二个角色跳起来')[0].number,3);
+  assert.equal(check('Work 12, slower')[0].number,12);
+  assert.equal(check('第三个和第一个')[0],undefined);
+});
+
+function replace(page,box,words) {
+  box.setSelectionRange(0,box.value.length);
+  page.fire(box,'beforeinput');
+  page.type(box,words);
+}
+
+test('removal survives replacement until a version is selected', async test => {
+  const { input,page,find,read,drafts } = await openShelf(test);
+  find('.look-work-card').click();
+  page.type(input,'This one');
+  document.querySelector('.look-work-line button').click();
+  replace(page,input,'Work 2');
+  assert.equal(drafts.capture('test',input.value,[]).work,null);
+  find('.look-work-card[aria-current]').click();
+  assert.equal(read().number,1);
+  assert.deepEqual(drafts.capture('test',input.value,[]).work,read());
+});
+
+test('a joined file uses the current label, including after restoration', async test => {
+  const series = [shelfRows()[0],shelfRows()[3]];
+  const { input,shelf,drafts,read,t,box } = await setupShelf(test,() => ({series}));
+  await shelf.refresh();
+  const old = { ref:series[1].ref, number:2, version:1, name:'跑步' };
+  const restore = () => drafts.handBack('test',{ text, work:old, attachments:[] });
+  restore();
+  assert.deepEqual(read(),old);
+  series[1].edits = [{ action:'join',ref:series[0].ref,at:200 }];
+  await shelf.refresh();
+  const joined = { ...old, number:1, version:2, name:'挥手' };
+  for (const again of [false,true]) {
+    if (again) restore();
+    assert.deepEqual(read(),joined);
+    assert.deepEqual(drafts.capture('test',input.value,[]).work,joined);
+    assert.equal(box.querySelector('.look-work-line span').title,t('look.work.reference',{ n:1,name:'挥手',version:2 }));
+  }
+});
+
+test('the closed shelf never sends a guess and still shows a removable pin', async test => {
+  const { life,box,page,input,read,drafts,put,work } = await writing(test);
+  page.type(input,'Work 1');
+  assert.equal(read().number,1);
+  life.abort();
+  replace(page,input,'Work 2');
+  assert.equal(drafts.capture('test',input.value,[]).work,undefined);
+  page.type(input,'');
+  put();
+  assert.deepEqual(read(),work(1));
+  box.querySelector('.look-work-line button').click();
+  assert.equal(drafts.capture('test',input.value,[]).work,null);
+});
+
+test('an invisible line or a stale label never supplies a guess', async test => {
+  const { page,input,box,drafts } = await openShelf(test);
+  page.type(input,'Work 1');
+  box.classList.add('hidden');
+  assert.equal(drafts.capture('test',input.value,[]).work,undefined);
+  box.classList.remove('hidden');
+  input.value = 'Work 2';
+  assert.equal(drafts.capture('test',input.value,[]).work,undefined);
+});
+
+test('a rejected steer restores the displayed version after the shelf closes', async test => {
+  const { page,input,life,read,steer,send,fx,drafts } = await writing(test);
+  page.type(input,'Work 1');
+  const pinned = read();
+  steer();
+  const first = send(); await tick();
+  life.abort();
+  fx.response.reject(rejected()); await first;
+  page.type(input,input.value+' Match work 2.');
+  assert.deepEqual(read(),pinned);
+  assert.deepEqual(drafts.capture('test',input.value,[]).work,pinned);
+});
+
+for (const change of ['partial','replace','remove']) test('column only sends the pin it displays / '+change, async test => {
+  const { page,drafts,put,work } = await writing(test);
+  const host = page.add('div'), row = page.add('div','','',host), input = page.add('textarea','stewardDrawerInput','',row);
+  const column = (await page.load('steward-thread-composer.js')).createThreadComposer({
+    byId:id => document.getElementById(id),id:()=>'test',note(){},fail:assert.fail,after(){} });
+  column.bind(row);
+  column.connect({ drafts });
+  put();
+  assert.ok(host.querySelector('.look-work-line span').title.includes('挥手'));
+  if (change==='partial') page.type(input,input.value+' Match the speed of work 2.');
+  else if (change==='replace') replace(page,input,'Change work 2');
+  else host.querySelector('.look-work-line button').click();
+  assert.equal(!!host.querySelector('.look-work-line'),change==='partial');
+  page.api = () => queued('column');
+  await column.submit();
+  assert.deepEqual(page.calls.at(-1).body.workRef,change==='partial' ? work(1) : change==='remove' ? null : undefined);
+});
+
+for (const change of ['replacement','same prefix','partial','rewrite','choice']) test('receipt consumes just its own objects / '+change, async test => {
+  const { page,input,fx,put,steer,send,state,drafts,work } = await writing(test);
+  put(); steer();
+  const first = send(); await tick();
+  const words = change==='replacement' ? 'Change work 2' : change==='rewrite' ? 'Please '+text : text+' again';
+  if (change==='partial' || change==='rewrite') page.type(input,words);
+  else if (change==='choice') drafts.choose('test',work(2));
+  else replace(page,input,words);
+  const late = { id:'b', name:'b.txt' };
+  state.attachments.push(late);
+  fx.response.resolve(queued('one')); await first;
+  assert.equal(input.value,change==='partial' ? 'again' : change==='choice' ? text : words);
+  assert.deepEqual(state.attachments,[late]);
+  assert.equal(state.attachments[0],late);
+  assert.deepEqual(drafts.snapshot('test').work,change==='choice' ? work(2) : undefined);
+  fx.response = { promise:Promise.resolve(queued('two')) };
+  await send();
+  assert.deepEqual(fx.calls.map(c => c.body.attachments.map(f => f.id)),[['clip'],['b']]);
 });
 
 test('a text-only answer hides the work line until the composer returns to messages', async test => {
@@ -366,17 +514,17 @@ for (const [from,to] of [[1,2],[2,1]]) test('an automatic cover change cannot re
   find('[data-number="'+from+'"]').click();
   page.type(input,text);
   find('.look-work-back').click(); find('[data-number="'+to+'"]').click();
-  assert.equal(read().number,from);
+  assert.equal(read().number,to);
   page.type(input,''); find('.look-work-back').click(); page.type(input,'Work 1, slower');
   steer();
   const first = send();
   series[0].edits = [{ action:'use',at:100 }];
   await shelf.refresh();
-  assert.equal(read().ref,series[2].ref);
+  assert.equal(read().ref,series[0].ref);
   await send();
   series.splice(2,1);
   await shelf.refresh();
-  assert.equal(read(),undefined);
+  assert.equal(read().ref,series[0].ref);
   await send();
   fx.response.resolve(queued('first')); await first;
   assert.deepEqual(fx.calls.map(c => c.body.workRef.ref),[works[0].cover.ref]);
@@ -438,6 +586,9 @@ test('a choice changed in another window cannot silently retarget a draft', asyn
   await shelf.refresh();
   page.type(input,'Work 1, slower');
   assert.equal(read().ref,series[2].ref);
+  find('.look-work-card').click();
+  find('.look-work-card[aria-current]').click();
+  find('.look-work-back').click();
   series[0].edits = [{ action:'use',at:100 }];
   await shelf.refresh();
   assert.equal(read().ref,series[2].ref);
@@ -457,9 +608,8 @@ test('a choice changed in another window cannot silently retarget a draft', asyn
 
 test('a stop request from the conversation does not refer to the unrelated open work', async test => {
   const series = [{ ref:works[0].cover.ref, here:true, profile:'motion' }];
-  const { page,shelf,input,find } = await setupShelf(test,() => ({series}));
+  const { page,shelf,input,find,workReference } = await setupShelf(test,() => ({series}));
   const { state } = await page.load('state.js'), { workbenchThread } = await page.load('hyperlink-open.js');
-  const { workReference } = await page.load('work-reference.js');
   const { worksList } = await page.load('turn-works.js');
   const run = '7'.repeat(32), job = { run,component:'motion',state:'running',jobId:'job-7',canStop:true };
   document.documentElement.dataset.look = 'next';

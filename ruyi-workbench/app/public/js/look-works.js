@@ -10,9 +10,8 @@ import { howFar, nameOf } from './hyperlink-making.js';
 import { openHyperLinkProject, workbenchThread } from './hyperlink-open.js';
 import { againDraft, canRepeat, causeText, whyDraft } from './work-causes.js';
 import { workMedia } from './look-work-media.js';
-import { workLine } from './look-work-line.js';
 import { draftsOf } from './composer-drafts.js';
-import { workReference } from './work-reference.js';
+import { describeWork } from './work-reference.js';
 import { motionExamples } from './look-work-start.js';
 
 function storyOf(v,grid,make,button,enlarge) {
@@ -37,6 +36,7 @@ function storyOf(v,grid,make,button,enlarge) {
 }
 
 export function mountWorks({ host, make, button, sessionId, current, query, report, signal, running }) {
+  const input = document.getElementById('promptInput'), drafts = draftsOf(input);
   const shelf = make('section','look-works',{ 'aria-label': t('works.title') });
   const tabs = make('div','look-work-tabs'), works = button('works.title', () => switchPage(false));
   const files = button('tool.files', () => switchPage(true));
@@ -77,10 +77,10 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
   }
   function draft(text,editing = false) {
     if (!alive()) return;
-    const workRef = editing && workReference.read(sessionId,document.getElementById('promptInput').value);
-    if (editing && workRef?.ref !== selected) return toast(t('look.work.otherDraft'),'warn');
-    const input = workbenchThread()?.draft(text,{ job: !editing && !first(), workRef });
-    if (input) focus(input);
+    const workRef = editing && drafts?.line.read(sessionId,input.value);
+    if (editing && (!workRef || snapshot.byRef.get(workRef.ref) !== snapshot.byRef.get(selected))) return toast(t('look.work.otherDraft'),'warn');
+    const box = workbenchThread()?.draft(text,{ job: !editing && !first(), workRef });
+    if (box) focus(box);
     else toast(t('hl.draftBusy'),'warn');
   }
   function enlarge(options,origin) {
@@ -127,7 +127,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     }
     return line;
   }
-  function render(origin,action) {
+  function render(origin) {
     if (modal || !alive()) return;
     const active = document.activeElement, restore = shelf.contains(active) || origin;
     const previous = origin || active.closest?.('[data-ref],[data-run]')?.dataset;
@@ -154,7 +154,6 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     };
     const options = { sessionId, query, current: alive, signal: page.signal, refresh, title: (item,row) => editionTitle(item,row || media.row(item)) };
     const media = workMedia({ ...options, taking, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
-    const reference = workLine({ ...options, make, button, groups, media, byRef });
     const title = options.title;
     const version = item => t('hl.versions.one',{ n: item.version });
     const chosen = item => item.group.chosen === item ? t('hl.versions.chosen') : '';
@@ -164,7 +163,12 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       if (!selected) top = shelf.scrollTop;
       const versionChange = item && selected;
       selected = item?.ref;
-      render(item ? versionChange ? 'version' : 'back' : v.ref,'navigate');
+      const row = drafts?.snapshot(sessionId);
+      // A cover opens the work. Re-select the displayed version to replace an existing frame edit's target.
+      const pick = versionChange && row?.text && (!row.work || item === v);
+      if (item && row && !media.limited(item) && (pick || drafts.pending(sessionId) || !row.text && row.work === null))
+        drafts.choose(sessionId,describeWork(item,title(item)));
+      render(item ? versionChange ? 'version' : 'back' : v.ref);
     }
     function card(item,detail) {
       const group = item.group;
@@ -213,7 +217,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const story = storyOf(v,grid,make,button,enlarge);
       shelf.append(view,...story.nodes);
       if (origin === 'record') story.show(true);
-      void media.show(v,view,delivery,row => { name.textContent = title(v,row); story.describe(row); reference(v); });
+      void media.show(v,view,delivery,row => { name.textContent = title(v,row); story.describe(row); drafts?.line.paint(); });
       target = ({ large, compare, record: story.record, version: cards.get(v.ref) })[origin] || back;
     } else {
       for (const g of groups) if (!onlyChosen || g.chosen) grid.append(card(g.cover,false));
@@ -229,7 +233,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const id = previous?.ref || previous;
       target = cards.get(byRef.get(id)?.group.cover.ref) || [...shelf.querySelectorAll('[data-run]')].find(node => node.dataset.run === (previous?.run || previous))?.firstChild;
     }
-    reference(v,action);
+    drafts?.line.show({ ...options, open:v, groups, media, limited:media.limited });
     shelf.scrollTop = origin ? v ? 0 : top : scroll;
     if (restore) {
       focus(target || shelf.querySelector('button'));
@@ -244,8 +248,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     const more = data.failedMore || 0, next = JSON.stringify([index,start,data.looking,data.away]), status = JSON.stringify([making,failed,more]);
     if (stamp !== next) {
       const { works: groups, byRef } = collectSeries(index);
-      const drafts = draftsOf(document.getElementById('promptInput')), work = drafts?.snapshot(sessionId).work;
-      if (work && (!byRef.has(work.ref) || byRef.get(work.ref).limited)) drafts.choose(sessionId,undefined,true);
+      drafts?.catalogue(sessionId,byRef);
       const item = byRef.get(selected), before = snapshot?.byRef.get(selected);
       const defer = page?.saving && item && !data.looking && !data.away && item.sha256 === before?.sha256 && !item.limited && !item.away;
       snapshot = { groups, byRef, making, failed, more, start };

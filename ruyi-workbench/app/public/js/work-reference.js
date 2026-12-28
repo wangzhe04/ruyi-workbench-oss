@@ -49,5 +49,20 @@ export function sharedWork(records) {
   return records.every(row => (row.work?.ref ?? row.work) === (work?.ref ?? work)) ? work : undefined;
 }
 
-// Only the visible line can supply a suggestion for an empty box.
-export const workReference = { read: () => undefined };
+export const describeWork = (v, name = v.group.name) => ({ ref:v.ref, number:v.group.number, name, version:v.version });
+
+export function workFor(text, { open, groups = [], pinned, removed, byRef, limited = v => v.limited, title }) {
+  if (removed) return {};
+  if (pinned) {
+    const v = byRef ? byRef.get(pinned.ref) : groups.flatMap(g => g.versions).find(v => v.ref === pinned.ref);
+    if (v && !limited(v)) return { work:{ ...describeWork(v,title?.(v) || v.group.name || pinned.name), ref:pinned.ref } };
+    if (!byRef && !groups.length) return { work:pinned };
+  }
+  if (!groups.length && !open) return {};
+  const found = pinned ? [] : resolveWork(text,groups,open) ?? (open ? [open] : []);
+  const usable = v => !limited(v);
+  if (found.length === 1 && usable(found[0])) return { work:describeWork(found[0],title?.(found[0])) };
+  const choices = found.filter(usable);
+  const ask = choices.length || !text ? choices : groups.map(g => g.cover).filter(usable);
+  return ask.length ? { ask } : {};
+}

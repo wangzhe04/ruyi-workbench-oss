@@ -48,7 +48,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
   const { createChatStreamRuntime: create } = load('chat-stream-runtime.js');
   const fx = { document: context.document, state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], loosened: [], seen: [], returned: [], renders: 0, ahead: 0, gone: [], back: [], offered: [], free: true, stored: [], busy: {}, receipt: { ok: true, stopped: true }, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
-  fx.workReference = load('work-reference.js').workReference;
+  fx.workReference = { read: () => undefined };
   function consume(id, draft) {
     if (state.currentSession?.id !== id) return;
     if (nodes.promptInput.value.trim() === draft.text) { nodes.promptInput.value = ''; store.delete('wcw.draft'); }

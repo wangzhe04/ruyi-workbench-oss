@@ -35,7 +35,7 @@ function measure() {
     const enter = async selector => { await evaluate('document.querySelector(' + q(selector) + ').focus(),true'); await fx.enter(); };
     const position = () => evaluate("['#threadNameBtn','.chat-pane .composer-box','#messages .message'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [b.x,b.y,b.width,b.height]}).join()");
     const type = words => evaluate("(()=>{const box=document.getElementById('promptInput');box.value=" + q(words) + ";box.dispatchEvent(new Event('input',{bubbles:true}));box.focus();return true})()");
-    const target = () => evaluate("import('/js/work-reference.js').then(m=>m.workReference.read(state.currentSession.id,document.getElementById('promptInput').value)?.ref || '')");
+    const target = () => evaluate("import('/js/composer-drafts.js').then(m=>{const box=document.getElementById('promptInput');return m.draftsOf(box).capture(state.currentSession.id,box.value,[]).work?.ref || ''})");
     await fx.setLens('classic');
     await page.press('独自一条');
     await wait("document.querySelector('#messages .message') && state.currentSession?.id===" + q(page.ids['独自一条']));
@@ -104,6 +104,9 @@ function measure() {
           await fx.enter();
           ok(await evaluate("document.activeElement.id==='promptInput' && document.activeElement.value.includes('5') && document.querySelector('.look-work-line')?.innerText.includes('2')"),tag + ' a draft for the paused version');
           const edit = await evaluate("document.getElementById('promptInput').value");
+          await type(edit + ' Match the speed of work 2.');
+          ok(await target() === second.ref,tag + ' comparing speeds keeps the edited frame on its version');
+          await type(edit);
           await enter('.look-work-card:first-child');
           await wait("document.querySelector('.look-work-player .ms-play')");
           if (await evaluate("document.querySelector('.look-work-player .ms-play').getAttribute('aria-label')===" + q(words['hl.stage.pause']))) await enter('.look-work-player .ms-play');
@@ -140,6 +143,12 @@ function measure() {
           await enter('.look-work-back');
           await enter('.look-work-card');
           ok(await target() === '' && await evaluate("document.querySelector('.look-work-line').hidden"),'Back keeps the mention removed');
+          await enter('.look-work-card[aria-current]');
+          ok(await target() === first.ref && await evaluate("document.querySelector('.look-work-line:not([hidden])')?.innerText.includes('挥手')"),'selecting the version restores the reference');
+          await type('');
+          await type('让第二个');
+          await type('让第二个角色跳起来');
+          ok(await target() === first.ref,'an ordinal describing a character keeps the open work');
           await type('');
         }
         await fx.escape();

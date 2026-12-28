@@ -5,6 +5,9 @@
 .steer-delivery-mode { flex: 0 0 8em; width: 8em; min-width: 0; max-width: min(260px, 42vw); min-height: 32px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--panel); color: var(--ink); font: inherit; padding: 4px 6px; text-overflow: ellipsis; }
 .steer-delivery-mode[hidden] { display: none; }
 /* ============================ composer ============================ */
+.look-work-line:not([hidden]) { display: flex; align-items: center; gap: 4px; font-size: var(--fs-sm); }
+.look-work-line .look-cut { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.look-work-line button:last-child { flex: none; width: 36px; min-height: 36px; }
 .composer { flex: 0 0 auto; position: relative; background: var(--glass-bg-1);
   -webkit-backdrop-filter: var(--glass-blur-2); backdrop-filter: var(--glass-blur-2); /* 第50波:框架族玻璃二档 */
   box-shadow: var(--glass-highlight);

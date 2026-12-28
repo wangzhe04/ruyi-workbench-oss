@@ -780,13 +780,13 @@ export function createChatStreamRuntime(deps = {}) {
     const selectedSeq = sessionSelectionSeq();
     const tray = !options.draft && !Array.isArray(options.attachments), composer = typed || !!options.composer;
     if (tray && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
-    const filesAtPress = options.draft ? null : (tray ? state.attachments : options.attachments).slice();
-    const draft = options.draft || (typed && words?.capture
-      ? words.capture(selectedId, $('promptInput').value, filesAtPress)
+    const filesAtPress = options.draft?.attachments || (tray ? state.attachments : options.attachments).slice();
+    const draft = options.draft || (typed && words?.capture ? words.capture(selectedId, $('promptInput').value, filesAtPress)
       : { text: (overrideText ?? $('promptInput').value).trim(), attachments: filesAtPress, work: options.workRef });
+    if (!composer && draft.work && words?.resolve) draft.work = words.resolve(selectedId,draft.text,null,draft.work).work;
     const { text: message, work: workRef, attachments: files } = draft;
     if (!message && !files.length) return;
-    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId) || [...pendingSteers.values()].some(press => press.sessionId === selectedId)))
+    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId) || [...pendingSteers].some(press => press.sessionId === selectedId)))
       return steerPrompt(draft, composer, options);
     if (sendPreflight) return;
     if (typed && selectedId) words?.sending(selectedId, draft);
@@ -1028,21 +1028,20 @@ export function createChatStreamRuntime(deps = {}) {
   };
 
   // 同一条插话在上传/排队期间连按发送仅交付一次。新附件或不同文字仍可立即发送。
-  const pendingSteers = new Map();
+  const pendingSteers = new Set();
   async function steerPrompt(draft, composer, options) {
     const { text: rawText, attachments: sentAttachments, work: workRef } = draft;
     const sessionId = state.currentSession.id, begun = composer ? words.begun(sessionId) : undefined;
-    const press = { sessionId, draft, at: sessionSelectionSeq() };
+    const press = { sessionId, draft, at: sessionSelectionSeq(), key:steerAttachmentKey(sentAttachments) };
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === press.at;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
     const delivery = $('steerDeliveryMode');
     const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
-    const key = JSON.stringify([sessionId, rawText, steerAttachmentKey(sentAttachments)]);
-    const pendingKey = JSON.stringify([key, workRef === null ? false : workRef?.ref]);
-    const before = pendingSteers.get(pendingKey) || workRef === undefined && [...pendingSteers.values()].find(sent => sent.key === key);
+    const choice = composer && words.snapshot ? words.snapshot(sessionId).work : workRef;
+    const before = [...pendingSteers].find(sent => sent.sessionId === sessionId && sent.key === press.key &&
+      sent.draft.text === rawText && (choice === undefined || (sent.draft.work?.ref ?? sent.draft.work) === (choice?.ref ?? choice)));
     if (before) { before.at = press.at; return; }
-    press.key = key;
-    pendingSteers.set(pendingKey, press);
+    pendingSteers.add(press);
     if (composer) { announceComposerTaken(); words.sending(sessionId, draft); }
     const title = state.currentSession.displayTitle || state.currentSession.title || '', took = () => { if (composer) words.gone(sessionId, draft); };
     try {
@@ -1077,7 +1076,7 @@ export function createChatStreamRuntime(deps = {}) {
       took(); updateSendBtn();
       showSaid(r, text, draft, receipt);
     } catch (e) { if (composer) words.release?.(sessionId, draft, true); toast(state.currentSession?.id !== sessionId ? t(composer ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason: apiErrText(e) }) : e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
-    finally { pendingSteers.delete(pendingKey); }
+    finally { pendingSteers.delete(press); }
   }
   function showSaid(r, text, draft, { queued, seen } = {}) {
     if (r.channel === 'answer') { if (r.said !== '') toast(r.said || t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
