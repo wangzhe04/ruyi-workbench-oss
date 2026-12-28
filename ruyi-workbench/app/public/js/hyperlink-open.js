@@ -18,6 +18,12 @@ export function warmHyperLink(entry) {
   entry.addEventListener('focus',early,{once:true});
 }
 
+function hasWorkDraft(drafts, id) {
+  const { text, attachments, work } = drafts.snapshot(id);
+  if (!text.trim() && !attachments.length) return false;
+  return Boolean(drafts.capture(id, text, attachments).work || work);
+}
+
 // The window belongs to one thread: {id, cwd, draft, stamp?}. It asks the server with this id and never looks which thread
 // the workbench has open, so it also works from the steward's view.
 //   draft(text)  puts a wish into the message box of that thread and returns the box, or nothing when it cannot be used.
@@ -34,8 +40,7 @@ export function workbenchThread() {
       const input=$('promptInput');
       if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
       const text=input.value+(input.value?'\n':'')+value, drafts=draftsOf(input);
-      const existing = job && drafts?.snapshot(session.id);
-      if (existing?.work && (existing.text.trim() || existing.attachments.length)) {
+      if (job && drafts && hasWorkDraft(drafts, session.id)) {
         toast(t('look.work.finishEdit'),'warn');
         return input;
       }

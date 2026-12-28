@@ -2,7 +2,7 @@
 
 // Each thread owns its words and decision. The tray owns live uploads and previews.
 // Disk copies omit the tray. In-flight records keep the uploaded files as well.
-import { createWordsInFlight } from './words-in-flight.js';
+import { createWordsInFlight, sameFiles } from './words-in-flight.js';
 import { sharedWork, workFor } from './work-reference.js';
 import { workLine } from './look-work-line.js';
 
@@ -208,7 +208,7 @@ export function createComposerDrafts({
   const making = () => owner && forNew(owner) && !creating.to;
   const ownerText = ahead => making() || ahead || creating?.replaced ? creating.text : String(input.value || '');
   // 在飞的那句：它是否还原样摆在草稿开头。被改短、换成别的字之后，到了也不从新写的字里裁。
-  const flying = new Map(), refusals = new Map();
+  const flying = new Map(), refusals = createRefusals();
   function touch(id, text) {
     const sent = flying.get(id);
     if (sent && !text.trimStart().startsWith(sent.draft.text.trim())) sent.edited = true;
@@ -402,7 +402,10 @@ export function createComposerDrafts({
       } else touch(owner, input.value);
       keep(owner, ownerText(ahead), true, !placing && !creating && !input.value ? {} : drafts[owner]);
     }
-    if (!placing) saveSoon();
+    if (!placing) {
+      saveSoon();
+      if (!creating && !input.value && refusals.has(owner)) retry(owner);
+    }
   });
   input.addEventListener('blur', save);
   documentRef.addEventListener('visibilitychange', save);   // 切走、最小化、关窗；下面那两件是关窗时没有这一件的宿主
@@ -459,7 +462,7 @@ export function createComposerDrafts({
   }
 
   const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
-  const receipts = draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
+  const { retry, ...receipts } = draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
     draftOf, snapshot, write, choose, holds });
   function fly(id, draft, seq) {
     if (!id || !draft.text && !draft.attachments.length) return '';
@@ -501,10 +504,54 @@ export function createComposerDrafts({
   return own;
 }
 
+// Reserve one waiting refusal at press time. An equal send already in flight
+// cannot consume a later refusal, and a draft from the stack is already out of it.
+function createRefusals() {
+  const threads = new Map();
+  const matches = (a, b) => same(a, b) && sameFiles(a.attachments, b.attachments);
+  function add(id, draft) {
+    if (!threads.has(id)) threads.set(id, { waiting: [] });
+    threads.get(id).waiting.push({ draft });
+  }
+  function take(id) {
+    const group = threads.get(id), at = group?.waiting.findLastIndex(row => !row.retry);
+    if (!group || at < 0) return;
+    const [{ draft }] = group.waiting.splice(at, 1);
+    if (!group.waiting.length) threads.delete(id);
+    else group.shown = draft;
+    return draft;
+  }
+  function reserve(id, draft) {
+    const group = threads.get(id);
+    if (!group) return;
+    const shown = group.shown;
+    group.shown = undefined;
+    if (shown && matches(shown, draft)) return;
+    const row = group.waiting.findLast(row => !row.retry && matches(row.draft, draft));
+    if (row) row.retry = draft;
+  }
+  function finish(id, draft, { cancelled, shown } = {}) {
+    const group = threads.get(id);
+    if (!group) return;
+    // A refused retry left in the box still represents the same copy.
+    if (shown) group.shown = draft;
+    const at = group.waiting.findIndex(row => row.retry === draft);
+    if (at < 0) return;
+    if (cancelled) group.waiting[at].retry = undefined;
+    else group.waiting.splice(at, 1);
+    if (!group.waiting.length) threads.delete(id);
+  }
+  return { add, take, reserve, finish, has:id => threads.has(id), delete:id => threads.delete(id) };
+}
+
 // Each receipt consumes its files. Only the current send may cut a prefix from the box.
 function draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
   draftOf, snapshot, write, choose, holds }) {
-  function sending(id, draft) { flying.set(id, { draft }); return draft; }
+  function sending(id, draft) {
+    refusals.reserve(id, draft);
+    flying.set(id, { draft });
+    return draft;
+  }
   const owns = (id, draft) => flying.get(id)?.draft === draft;
   function free(id) {
     const was = snapshot(id);
@@ -512,20 +559,19 @@ function draftReceipts({ input, storage, flying, refusals, handed, started, sett
   }
   // Keep overlapping refusals separate. Offer the most recent one when the box is free.
   const retry = settled(id => {
-    const stack = refusals.get(id);
-    if (!stack || !free(id)) return;
-    const draft = stack.pop();
-    if (!stack.length) refusals.delete(id);
+    if (!free(id)) return;
+    const draft = refusals.take(id);
+    if (!draft) return;
     write(id,record(draft.text,draft.work));
     filesBack(id,draft.attachments,{ refused:true });
     started.set(id,0);
   });
   function release(id, draft, refused = false, superseded = false) {
-    const current = flying.get(id);
-    if (!owns(id,draft)) {
+    const current = flying.get(id), mine = owns(id, draft);
+    refusals.finish(id, draft, { cancelled: !refused, shown: mine && refused });
+    if (!mine) {
       if (!refused || !current && !superseded) return;
-      if (!refusals.has(id)) refusals.set(id,[]);
-      refusals.get(id).push(draft);
+      refusals.add(id, draft);
       if (!current) retry(id);
       return;
     }
@@ -539,6 +585,7 @@ function draftReceipts({ input, storage, flying, refusals, handed, started, sett
     }
   }
   const gone = settled((id, draft, remove = filesGone) => {
+    refusals.finish(id, draft);
     if (id && draft.attachments) remove(id, draft.attachments);
     if (!id || !owns(id, draft)) return;
     const sent = draft.text.trim(), rest = draftOf(id).trimStart(), current = flying.get(id);
@@ -576,5 +623,5 @@ function draftReceipts({ input, storage, flying, refusals, handed, started, sett
     return true;
   }
   const offer = (id, draft) => !draftOf(id).trim() && back(id, draft);
-  return { sending, owns, release, pending:id => flying.has(id), gone, back, offer, handBack };
+  return { sending, owns, release, retry, pending:id => flying.has(id), gone, back, offer, handBack };
 }

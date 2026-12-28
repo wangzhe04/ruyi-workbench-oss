@@ -688,6 +688,85 @@ for (const order of [[1,2,3],[3,1,2],[2,3,1]]) test('two refused versions remain
   assert.equal(input.value,'');
 });
 
+async function overlap(test) {
+  const scene = await writing(test), { fx,page,input,steer,send } = scene;
+  steer();
+  async function press(n) {
+    replace(page,input,'Work '+n+', slower');
+    const reply = fx.response = Promise.withResolvers();
+    const sent = send(); await tick();
+    return async ok => { if (ok) reply.resolve(queued(String(n))); else reply.reject(rejected()); await sent; };
+  }
+  const first = await press(1), second = await press(2);
+  await first(false);
+  assert.equal(input.value,'Work 2, slower');
+  return { ...scene,press,second };
+}
+
+test('an accepted manual retry retires the earlier refusal', async test => {
+  const { fx,press,second,input,drafts } = await overlap(test);
+  const retry = await press(1);
+  await second(true);
+  await retry(true);
+  assert.deepEqual(fx.calls.map(c => c.body.workRef.number),[1,2,1]);
+  assert.equal(input.value,'');
+  assert.equal(drafts.snapshot('test').work,undefined);
+});
+
+test('a manual retry refused again leaves just one copy to send', async test => {
+  const { press,second,input } = await overlap(test);
+  const retry = await press(1);
+  await retry(false);
+  await second(true);
+  assert.equal(input.value,'Work 1, slower');
+  const again = await press(1);
+  await again(true);
+  assert.equal(input.value,'');
+});
+
+test('a superseded retry consumes one refusal with matching words, version and upload', async test => {
+  const { drafts,work,input,state } = await writing(test);
+  const row = (version,id,words=text) => ({ text:words, work:work(version), attachments:[{ ...file,id }] });
+  const copies = [row(1,'a'),row(1,'a'),row(1,'a')];
+  const others = [row(2,'a'),row(1,'b'),row(1,'a','Other words')];
+  const refused = [...copies,...others];
+  const start = draft => { drafts.write('test',draft); return drafts.sending('test',draft); };
+  refused.forEach(start);
+  const next = start(row(3,'c'));
+  for (const draft of refused) drafts.release('test',draft,true,true);
+  const retry = start(row(1,'a')), last = start(row(3,'d'));
+  for (const draft of [next,retry,last]) drafts.gone('test',draft);
+  const resend = () => drafts.sending('test',drafts.capture('test',input.value,state.attachments.slice()));
+  for (const draft of [...others.reverse(),copies[1],copies[0]]) {
+    assert.deepEqual(drafts.snapshot('test'),draft);
+    if (draft === copies[1]) drafts.release('test',resend(),true);
+    drafts.gone('test',resend());
+  }
+  assert.equal(input.value,'');
+  assert.deepEqual(state.attachments,[]);
+});
+
+for (const composing of [false,true]) test('clearing a refusal reveals the next one in its thread / IME '+composing, async test => {
+  const { page,input,second,go,read } = await overlap(test);
+  await second(false);
+  go('other');
+  assert.equal(input.value,'');
+  go('test');
+  assert.equal(input.value,'Work 2, slower');
+  input.focus();
+  if (composing) page.fire(input,'compositionstart');
+  replace(page,input,'');
+  if (composing) {
+    assert.equal(input.value,'');
+    page.fire(input,'compositionend');
+    await page.wait();
+  }
+  assert.equal(input.value,'Work 1, slower');
+  assert.equal(read().number,1);
+  replace(page,input,'');
+  assert.equal(input.value,'');
+});
+
 test('Take survives unrelated refresh and stops on lost access', async test => {
   const sha256 = require('node:crypto').createHash('sha256').update('file').digest('hex');
   const series = works.slice(0,2).map(({ cover }) => ({ ref:cover.ref, sha256, profile:'motion', here:true, at:cover.at }));
@@ -734,6 +813,21 @@ test('a choice changed in another window cannot silently retarget a draft', asyn
   await shelf.refresh();
   assert.ok(find('.look-work-player'));
   assert.equal(read(),undefined);
+});
+
+for (const filesOnly of [false,true]) test('a job stop preserves a resolved unpinned reference / files only '+filesOnly, async test => {
+  const { page,input,find,read,drafts,state,t } = await writing(test);
+  const { workbenchThread } = await page.load('hyperlink-open.js');
+  const notices = page.add('div','toastTray');
+  if (filesOnly) { find('[data-number="2"]').click(); state.attachments.push(file); }
+  else page.type(input,'Work 2, slower');
+  const before = drafts.snapshot('test'), visible = read();
+  assert.equal(visible.number,2);
+  assert.equal(before.work,undefined);
+  workbenchThread().draft('Stop job-7',{ job:true });
+  assert.deepEqual(drafts.snapshot('test'),before);
+  assert.deepEqual(read(),visible);
+  assert.equal(notices.textContent,t('look.work.finishEdit'));
 });
 
 test('a job stop leaves a frame edit and its original version in the composer', async test => {
