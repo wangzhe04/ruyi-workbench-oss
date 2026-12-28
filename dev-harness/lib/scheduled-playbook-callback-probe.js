@@ -7,7 +7,7 @@ const targets = new Set(JSON.parse(process.env.RUYI_FIXTURE_REPORT_PATHS));
 const log = process.env.RUYI_FIXTURE_WRITE_LOG;
 
 // Count successful publications of the report, including the in-place fallback.
-for (const [method, destination] of [['rename', 1], ['writeFile', 0]]) {
+for (const [method, destination] of [['rename', 1], ['link', 1], ['writeFile', 0]]) {
   const original = fs.promises[method];
   fs.promises[method] = async function (...args) {
     const result = await original.apply(this, args);
