@@ -248,12 +248,14 @@ async function stewardDecisionsRead(opts) {
   const { text, droppedHead } = await stewardReadDecisionsText();
   const lines = String(text || '').split('\n');
   const matched = [];
+  let incomplete = false;
   for (let i = droppedHead ? 1 : 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     const row = safeJsonParse(line, null);
-    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) continue;  // 坏行整行跳过
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) { incomplete = true; continue; }
     const at = String(row.at || '');
+    if (o.all === true && !Number.isFinite(Date.parse(at))) incomplete = true;
     if (sessionId && String(row.targetSessionId || '') !== sessionId) continue;
     if (since && !(at > since)) continue;
     matched.push({
@@ -271,7 +273,7 @@ async function stewardDecisionsRead(opts) {
     });
   }
   matched.reverse();
-  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}) };
+  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}), ...(o.all === true && incomplete ? { incomplete } : {}) };
 }
 
 // 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——

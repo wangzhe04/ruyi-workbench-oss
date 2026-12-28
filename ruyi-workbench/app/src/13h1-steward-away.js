@@ -121,7 +121,7 @@ async function stewardAwayReport(away, config) {
   const oldest = decisions.rows.at(-1);
   if (decisions.cut && oldest && Date.parse(oldest.at) > from) report.didSince = oldest.at;   // the list is long: only its end was read
   if (unsigned) report.didUnsigned = unsigned;
-  if (!unsigned && !report.didSince && !report.unread.includes('did') && nods !== null) report.nods = nods;
+  if (!unsigned && !decisions.incomplete && !report.unread.includes('did') && (!decisions.cut || Date.parse(oldest?.at) <= from) && nods !== null) report.nods = nods;
   report.still = stewardAwayStill(stewardSeen.still, decisions.rows, from, to);
   report.tasks = schedule.tasks.slice(0, STEWARD_AWAY_TASKS);
   report.upcoming = schedule.upcoming;

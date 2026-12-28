@@ -56,7 +56,7 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
       const { mark, need, word } = wordOf(row), id = String(row.sessionId), turn = `${mark}:${Math.max(0, Number(row.turnSeq) || 0)}`, was = before.get(id);
       const news = first || was === undefined && !need ? false : was === turn ? Boolean(before.get(id + ' news')) : true; before.set(id, turn); before.set(id + ' news', news);
       return { sessionId: id, origin: String(row.origin || ''), name: String(row.displayTitle || row.title || ''), mark: need || mark === 'wait' ? mark : '', kind: String(row.asksYou?.kind || ''), news, turn: Math.max(0, Number(row.turnSeq) || 0), since: Date.parse(row.updatedAt) || 0,
-        word, state: mark, says: mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : '' };
+        state: mark, word, says: mark === 'wait' ? stewardAskText(row.asksYou, t) : mark === 'done' ? String(row.lastSay || '') : '' };
     });
     if (rows.length) first = false; redraw();   // an empty list is one that has not been read yet
   };

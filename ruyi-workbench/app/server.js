@@ -116709,12 +116709,14 @@ async function stewardDecisionsRead(opts) {
   const { text, droppedHead } = await stewardReadDecisionsText();
   const lines = String(text || '').split('\n');
   const matched = [];
+  let incomplete = false;
   for (let i = droppedHead ? 1 : 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     const row = safeJsonParse(line, null);
-    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) continue;  // 坏行整行跳过
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) { incomplete = true; continue; }
     const at = String(row.at || '');
+    if (o.all === true && !Number.isFinite(Date.parse(at))) incomplete = true;
     if (sessionId && String(row.targetSessionId || '') !== sessionId) continue;
     if (since && !(at > since)) continue;
     matched.push({
@@ -116732,7 +116734,7 @@ async function stewardDecisionsRead(opts) {
     });
   }
   matched.reverse();
-  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}) };
+  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}), ...(o.all === true && incomplete ? { incomplete } : {}) };
 }
 
 // 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
@@ -120322,6 +120324,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       undoRef,
       basis: {
         interventionId, interventionVersion: Number(body.interventionVersion) || 0,
+        ...(type === 'permission' && action === 'allow' ? { byHand } : {}),
         // 127 波 2-quater B2:代批的依据整份进账本(行动流水 UI 读它画类别与理由)。tainted 恒 false ——
         // 走到这里说明闸 8 已经放行(命中不含两类外联时闸 8 根本不问,也记 false:这条命令不在污染规则的范围里)。
         ...(delegation ? {
@@ -126718,6 +126721,7 @@ async function stewardPendingList() {
         sessionId: sid,
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
+        requestedAt: iv.requestedAt, deadlineAt: iv.deadlineAt,
         type: String(iv.type || ''),
         title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),
@@ -129729,17 +129733,22 @@ function stewardAwayStill(noted, decisions, from, to) {
 // was reached is told above. 'user' on a scheduled task only says whose task it is. Lines of 3.3 do not say who it was: they are left out, and that is told.
 function stewardAwayDid(decisions, from, to) {
   const did = new Map();
-  let unsigned = '';
+  let unsigned = '', nods = 0;
   for (const row of decisions) {
     const at = Date.parse(row.at);
     if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || row.pressed || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
     if (row.pressed === undefined) { if (row.at > unsigned) unsigned = row.at; continue; }
+    // A typed instruction is the user's decision too. An unsigned allowance cannot support an exact total.
+    if (row.tool === 'steward_decide' && row.args?.type === 'permission' && row.args.action === 'allow') {
+      if (typeof row.basis?.byHand !== 'boolean') nods = null;
+      else if (!row.basis.byHand && nods !== null) nods++;
+    }
     const entry = did.get(row.tool) || { tool: row.tool, count: 0, threads: new Map() };
     did.set(row.tool, entry);
     entry.count += 1;
     if (row.targetSessionId) entry.threads.set(row.targetSessionId, (entry.threads.get(row.targetSessionId) || 0) + 1);
   }
-  return { did: [...did.values()].sort((a, b) => b.count - a.count), unsigned };
+  return { did: [...did.values()].sort((a, b) => b.count - a.count), unsigned, nods };
 }
 
 async function stewardAwayReport(away, config) {
@@ -129757,7 +129766,7 @@ async function stewardAwayReport(away, config) {
     part('spent', () => stewardSpent({ from, to }), null),
     part('tasks', async () => (typeof SchedulerHooks.notRun === 'function' ? SchedulerHooks.notRun(from, to) : { tasks: [], upcoming: 0 }), { tasks: [], upcoming: 0 }),
   ]);
-  const threads = stewardAwayThreads(rows), { did, unsigned } = stewardAwayDid(decisions.rows, from, to);
+  const threads = stewardAwayThreads(rows), { did, unsigned, nods } = stewardAwayDid(decisions.rows, from, to);
   const known = await part('threads', async () => new Map((await stewardThreadDigestRows(config, new Set(threads.keys()))).map(row => [row.sessionId, row])), new Map());
   const titles = new Map(), titleOf = async sessionId => {
     if (!titles.has(sessionId)) titles.set(sessionId, known.get(sessionId)?.displayTitle || await stewardDisplayTitleOf(sessionId));
@@ -129782,6 +129791,7 @@ async function stewardAwayReport(away, config) {
   const oldest = decisions.rows.at(-1);
   if (decisions.cut && oldest && Date.parse(oldest.at) > from) report.didSince = oldest.at;   // the list is long: only its end was read
   if (unsigned) report.didUnsigned = unsigned;
+  if (!unsigned && !decisions.incomplete && !report.unread.includes('did') && (!decisions.cut || Date.parse(oldest?.at) <= from) && nods !== null) report.nods = nods;
   report.still = stewardAwayStill(stewardSeen.still, decisions.rows, from, to);
   report.tasks = schedule.tasks.slice(0, STEWARD_AWAY_TASKS);
   report.upcoming = schedule.upcoming;

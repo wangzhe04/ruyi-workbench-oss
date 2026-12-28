@@ -164,7 +164,7 @@ function viewingCandidates() {
   const ids = promptQueue.viewingSessionIds();
   const drawer = document.getElementById('stewardDrawer');
   const sid = drawer && !drawer.hidden && document.documentElement.getAttribute('data-shell-mode') === 'steward' ? String(drawer.dataset.sessionId || '') : '';
-  if (sid && promptQueue.queuedSessionIds().includes(sid)) ids.push(sid);
+  if (sid && (!seats.on() || drawer.checkVisibility({ visibilityProperty: true })) && promptQueue.queuedSessionIds().includes(sid)) ids.push(sid);
   return ids;
 }
 let viewingStream = null;

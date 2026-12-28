@@ -2024,7 +2024,7 @@ export function createStewardBoard({
     // 2026-09-24：三态。「有可看的」（管家视角 ＋ 够宽 ＋ 有焦点）之上再问一次用户偏好 ——
     // 收起时那一栏不 hidden（窄条要在），但抽屉那一份照「没接住」处理：关掉 docked、回 overlay 挂法，
     // 表也随之停（抽屉零后台活动的纪律不因为藏在 44px 后面就破例）。
-    const inList = quietRail.on() && !pinnedId && threadViews().some(one => one.sessionId === focusId && one.state === 'needs_you');
+    const inList = quietRail.on() && stripAllowed() && !pinnedId && threadViews().some(one => one.sessionId === focusId && one.state === 'needs_you');
     const canShow = isStewardMode() && wideEnough() && Boolean(focusId) && !inList;
     const collapsed = canShow && sideCollapsed();
     const show = canShow && !collapsed;
@@ -2343,7 +2343,10 @@ export function createStewardBoard({
     // 右栏自己的开关：展开态是栏头那枚钮，收起态整条窄条就是一枚钮。两个都只调唯一那个写口。
     const sideToggle = byId('stewardSideToggleBtn');
     // 滑出层那一档它就是收起滑出层，不动「收起」偏好（修前屏上不变，偏好却记下了，换到宽窗口右栏就没了）。
-    if (sideToggle) sideToggle.onclick = () => { if (stripAllowed() || !slideSide(false)) setSideCollapsed(!sideCollapsedPref); };
+    if (sideToggle) sideToggle.onclick = () => {
+      if (isNextLook() && drawer?.currentSessionId()) drawer.closeDrawer({ focusComposer: true });
+      else if (stripAllowed() || !slideSide(false)) setSideCollapsed(!sideCollapsedPref);
+    };
     const sideStrip = byId('stewardSideStrip');
     if (sideStrip) sideStrip.onclick = () => { setSideCollapsed(false); };
     if (drawer && typeof drawer.setMissionRows === 'function') {
@@ -2370,7 +2373,7 @@ export function createStewardBoard({
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
-      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); });
+      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) syncNow(); });
       document_.addEventListener('visibilitychange', () => {
         if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); } else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();

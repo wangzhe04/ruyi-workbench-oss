@@ -8918,6 +8918,7 @@
   ,"look.return.nods": "While you were away I said yes for you {{n}} times"
   ,"look.return.details": "Full report"
   ,"look.return.box": "Talk to the steward. Use @ to hand a task to a chat."
+  ,"look.return.boxShort": "Talk to the steward"
   ,"look.ask.ownShort": "Or your answer"
   ,"look.ask.insteadShort": "What instead?"
 }

@@ -2645,6 +2645,7 @@ export function createStewardConversation({
     const stopped = since && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > since);   // 停下来的那一条先说，哪怕后来别的又做完了
     const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
     if (!row) return;
+    if (isNextLook() && digestRow?.isConnected) presentReturn(digestRow, digestVisit, null, false);
     digestRow = row; digestVisit = visit;
     row.appendChild(awayReport(visit, { t, open: openThread }));
     const acts = [];

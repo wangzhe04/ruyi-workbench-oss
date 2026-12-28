@@ -33,7 +33,14 @@ export const answerFailed = (error, say) => (error?.message === 'answer was not 
 //      canAlways(item) · peers(item) → [item] · answered(item, { said, no, left, gone }) · changed({ stepped, opened }) · errorText(error)
 export function createAskCard(own) {
   const memory = new Map(), drawn = new WeakMap(), press = createPressGuard(); let large = null;
-  const mind = item => { if (!memory.has(item.id)) memory.set(item.id, { at: 0, given: [], chosen: new Set(), text: '', all: false, raw: null, sending: false, taken: '', thread: false, always: false }); return memory.get(item.id); };
+  const mind = item => { if (!memory.has(item.id)) memory.set(item.id, { at: 0, given: [], chosen: new Set(), text: '', row: {}, sending: false, taken: '', thread: false, always: false }); return memory.get(item.id); };
+  // The same request may be visible in the report and the drawer. Share edits, but keep each list's height independent.
+  const drafts = new WeakMap();
+  function edited(node) {
+    for (const other of document.querySelectorAll('.look-asked')) {
+      if (node !== other && other.dataset.id === node.dataset.id) drafts.get(other)?.();
+    }
+  }
   const say = (key, params) => t('look.ask.' + key, params);
   const button = (cls, words, focus, run) => { const node = el('button', cls, words); node.type = 'button'; node.dataset.focus = focus; if (run) node.onclick = run; return node; };
   const forget = id => { memory.delete(String(id)); if (large?.id === String(id)) large.close(); };
@@ -113,7 +120,7 @@ export function createAskCard(own) {
         choice.onclick = byPress(item, 'choice' + i, () => {
           if (mode !== 'multiple') { void settle(item, [one], ''); return; }
           if (!m.chosen.delete(one.id)) m.chosen.add(one.id);
-          choice.setAttribute('aria-pressed', String(m.chosen.has(one.id))); done.disabled = !given().length;
+          choice.setAttribute('aria-pressed', String(m.chosen.has(one.id))); done.disabled = !given().length; edited(node);
         });
         list.append(choice);
       }
@@ -130,10 +137,18 @@ export function createAskCard(own) {
       const field = el('div', 'look-asked-field'), box = document.createElement('textarea'), go = button('look-asked-send', '', 'send', byPress(item, 'send', send)), glyph = icon('arrowUp', 16);
       press.watch(go, item.id + 'send');
       box.rows = 1; box.maxLength = 4000; box.value = m.text; box.placeholder = String(now.otherPlaceholder || say(options.length ? 'own' : 'ownOnly')); box.setAttribute('aria-label', box.placeholder); box.dataset.focus = 'own'; box.disabled = m.sending; if (glyph) go.append(glyph);
-      go.title = say('send'); go.setAttribute('aria-label', say('send')); go.disabled = m.sending; box.oninput = () => { m.text = box.value; autoGrow(box); };
+      go.title = say('send'); go.setAttribute('aria-label', say('send')); go.disabled = m.sending; box.oninput = () => { m.text = box.value; autoGrow(box); edited(node); };
       box.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); if (!event.repeat && press.settled()) send(); } };
       field.append(box, go); node.append(field);
     }
+    drafts.set(node, () => {
+      const box = node.querySelector('textarea');
+      if (box && box.value !== m.text) { box.value = m.text; autoGrow(box); }
+      if (!done) return;
+      const choices = node.querySelectorAll('.look-choice');
+      options.forEach((one, i) => choices[i].setAttribute('aria-pressed', String(m.chosen.has(one.id))));
+      done.disabled = m.sending || !given().length;
+    });
   }
 
   // A form of a connected service, or a question with a control: the fields are those of the page of today, one button sends all of it. It is drawn once, for its fields hold what was filled in.
@@ -146,8 +161,13 @@ export function createAskCard(own) {
     const guard = (control, key) => { press.watch(control, item.id + key); control.onclick = byPress(item, key, control.onclick); };
     if (from) guard(decline[0], 'decline');
     const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
-    const saved = own.drafts.get(item.id);
-    for (const state of states) { if (saved?.[state.questionId]) state.restore(saved[state.questionId]); state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); }); }
+    const restore = () => {
+      const saved = own.drafts.get(item.id);
+      for (const state of states) if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
+      sync();
+    };
+    drafts.set(node, restore); restore();
+    for (const state of states) state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); edited(node); });
     async function send(more = {}) {
       const answers = more.declined ? [] : states.map(state => state.answer());   // what was filled in halfway does not leave with a no
       if (m.sending || !one.begin()) return;
@@ -165,7 +185,7 @@ export function createAskCard(own) {
     }
     press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
     foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
-    node.append(body, foot); sync();
+    node.append(body, foot);
   }
 
   /* ───── a request for permission ───── */
@@ -178,7 +198,7 @@ export function createAskCard(own) {
     const got = await own.decide(item, yes ? 'allow' : 'deny', yes ? (m.thread ? { scope: 'session' } : undefined) : { message: said ? say('instead', { words: said }) : t('permission.request.denied') });
     if (!got) { Object.assign(m, { sending: false, taken: '' }); own.changed(); return ''; }
     if (got === 'told' && yes && (!current || current())) own.lasting(item, { thread: m.thread, always: m.always });
-    own.answered(item, { no: !yes, gone: got === 'gone', said: wordsOf(item)[yes ? 'yes' : 'no'] });
+    own.answered(item, { no: !yes, gone: got === 'gone' });
     return got;
   }
   // The same thing asked for more than once in this thread (reading and editing only): one yes for those that stand there now, no more.
@@ -189,12 +209,13 @@ export function createAskCard(own) {
     own.changed();
   }
   function request(item, at, m, node) {
-    const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = m.raw ?? w.bare; head(node, w.title, '');
+    const view = at === 'row' ? m.row : m;
+    const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = view.raw ?? w.bare; head(node, w.title, '');
     if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
     if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
     if (w.names.length > 1) {
-      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); for (const one of m.all ? w.names : w.names.slice(0, most)) { const name = el('span', 'look-cut', one.name); name.dataset.name = one.name; name.dataset.title = one.title; name.title = one.title; box.append(name); }
-      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', say('allNames')); }
+      const box = el('div', 'look-names' + (view.all ? ' is-all' : '')); for (const one of view.all ? w.names : w.names.slice(0, most)) { const name = el('span', 'look-cut', one.name); name.dataset.name = one.name; name.dataset.title = one.title; name.title = one.title; box.append(name); }
+      if (view.all) { box.tabIndex = 0; box.dataset.focus = 'names'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', say('allNames')); }
       node.append(box);
     }
     const block = (text, cls = '') => { const pre = el('pre', `look-pre ${cls}`.trim(), text); pre.tabIndex = 0; pre.dataset.focus = 'pre' + cls; return pre; };
@@ -206,8 +227,8 @@ export function createAskCard(own) {
       event.preventDefault(); hold.dataset.left = ''; hold.setAttribute('role', 'alert'); hold.textContent = say('notEnter');
     };
     const links = el('div', 'look-asked-links');
-    if (w.names.length > most) links.append(button('look-word', m.all ? say('fewer') : say('all', { n: w.names.length }), 'all', () => { m.all = !m.all; own.changed({ opened: item }); }));
-    links.append(button('look-word', say(raw ? 'rawShut' : 'raw'), 'raw', () => { m.raw = !raw; own.changed({ opened: item }); }));
+    if (w.names.length > most) links.append(button('look-word', view.all ? say('fewer') : say('all', { n: w.names.length }), 'all', () => { view.all = !view.all; own.changed({ opened: item }); }));
+    links.append(button('look-word', say(raw ? 'rawShut' : 'raw'), 'raw', () => { view.raw = !raw; own.changed({ opened: item }); }));
     if (peers.length > 1 && !m.thread) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; all.onkeydown = notByEnter; links.append(all); }
     node.append(links);
     if (raw) {
@@ -252,7 +273,8 @@ export function createAskCard(own) {
   const factsOf = (item, at) => {
     const m = mind(item), of = [getLocale(), item.id, m.sending, m.taken];
     if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id];
-    return [...of, m.all, m.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
+    const view = at === 'row' ? m.row : m;
+    return [...of, view.all, view.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
   };
   // node: what this function gave last time, or null. It is touched only when something in it has changed; the keyboard stays where it was.
   function draw(node, item, at) {

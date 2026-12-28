@@ -86,13 +86,17 @@ function stewardName({ later, make, add, move, listen }) {
   const down = icon('caret', 14); if (down) name.append(down);
   const menu = make('div', 'look-menu', { id: 'lookStewardMenu', role: 'dialog', hidden: '', 'data-i18n-attr': 'aria-label:shell.lens.steward' });
   anchor.append(name, menu);
-  for (const node of [header.querySelector('.steward-header-text'), $('stewardDecisionsBtn'), $('stewardNewConversation'), $('stewardOldTalks'), $('stewardUpNext')]) move(node, menu);
+  for (const node of [header.querySelector('.steward-header-text'), $('stewardSpent'), $('stewardDecisionsBtn'), $('stewardNewConversation'), $('stewardOldTalks'), $('stewardUpNext')]) move(node, menu);
   const kept = [...menu.children];
   listen(name, 'click', () => popover(name, () => menu.append(...kept), { layer: { mount: anchor, node: menu },
     onOpen: () => { name.setAttribute('aria-expanded', 'true'); $('stewardDecisionsBtn').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') }));
   listen(menu, 'click', event => { if (event.target.closest('button')) closePopover(); }, true);
   const place = () => { if (!menu.hidden) closePopover(); if (narrow?.matches) $('railOpenBtn').before(anchor); else header.prepend(anchor); };
-  if (narrow) listen(narrow, 'change', place);
+  if (narrow) listen(narrow, 'change', () => {
+    place();
+    const box = $('stewardComposerInput');
+    if ([t('look.return.box'), t('look.return.boxShort')].includes(box.placeholder)) box.placeholder = t('stewardShell.compose.placeholder');
+  });
   later(() => { if (!menu.hidden) closePopover(); });
   place(); applyTranslations(anchor);
 }

@@ -62,6 +62,7 @@ test('a night: thread by thread with its name, the rounds, what stood still, wha
   assert.deepEqual(visit.away.did.map(row => [row.tool, row.count, row.threads.map(t => [t.title, t.count])]), [
     ['steward_thread_continue', 3, [['合同清单', 2], ['月度分析', 1]]], ['steward_schedule_run_now', 1, []]], 'what the person pressed, typed to a thread or stopped is theirs, what was before they left is old');
   assert.equal(visit.away.didUnsigned, undefined);
+  assert.equal(visit.away.nods, 0);
   assert.deepEqual(visit.away.still, [{ why: 'cost', from: iso(left + 5 * HOUR), to: iso(left + 8 * HOUR), more: '5', spent: '5.1 CNY' }]);
   assert.deepEqual(visit.away.tasks, [{ taskId: 'sch_1', title: '半小时巡检', counts: { missed: 2, failed: 1, full: 1 } }]);
 });
@@ -149,6 +150,22 @@ test('only permission grants made by the steward in the absence interval count',
   assert.equal(count([{}, { at: iso(at - MIN) }, { at: iso(at - HOUR) }, { at: iso(at + MIN) }, { pressed: true },
     { basis: { byHand: true } }, { args: { type: 'permission', action: 'deny' } }, { args: { type: 'question', action: 'answer' } }]), 2);
   assert.equal(count([{}, { basis: {} }]), null);
+});
+
+test('the report counts recorded grants and withholds an uncertain total', async () => {
+  const now = Date.now(), span = { from: iso(now - HOUR), to: iso(now) }, config = await srv.readConfig();
+  const grant = { at: iso(now - MIN), tool: 'steward_decide', pressed: false, args: { type: 'permission', action: 'allow' }, basis: { byHand: false } };
+  const report = async extra => {
+    write(steward('decisions-v1.ndjson'), [grant, { ...grant, basis: { byHand: true } }, { ...grant, ...extra }]);
+    return srv.StewardHooks.awayReport(span, config);
+  };
+  assert.equal((await report({})).nods, 2);
+  assert.equal((await report({ pressed: true })).nods, 1);
+  assert.equal((await report({ basis: {} })).nods, undefined);
+  assert.equal((await report({ pressed: undefined })).nods, undefined);
+  assert.equal((await report({ at: 'invalid' })).nods, undefined);
+  write(steward('decisions-v1.ndjson'), [grant, null]);
+  assert.equal((await srv.StewardHooks.awayReport(span, config)).nods, undefined);
 });
 
 test('a usage ledger that cannot be read is told as unread, not as 0', async () => {
