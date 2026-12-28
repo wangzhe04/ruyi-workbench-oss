@@ -7,7 +7,7 @@ import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from '.
 // Only field names from our own vocabulary can appear in a diagnostic.
 const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
 const token = /^sk-[^\s"'<>]+$/i;
-const modelName = /^[\p{L}\p{N}_.:/@+-]{1,120}$/u;
+const modelName = /^[\p{L}\p{N}_.:/@+-]+$/u;
 const keyLike = /(?:^|[/?=&#])sk-[\w-]{4,}/i;
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
@@ -29,6 +29,9 @@ function readCurl(text, put, header, review) {
         if (data.model) put('model', data.model);
         if (Object.keys(data).some(key => !['model', 'messages', 'stream', 'input'].includes(key))) review();
       } catch { review(); }
+    } else if (['--max-time', '--connect-timeout', '-m'].includes(word)) {
+      const seconds = take();
+      review(/^\d{1,4}(?:\.\d{1,3})?$/.test(seconds) ? word + ' ' + seconds : word);
     } else if (word === '-X' || word === '--request') {
       if (take().toUpperCase() !== 'POST') review();
     } else if (!['-s', '-S', '-sS', '--silent', '--show-error'].includes(word)) review();
@@ -38,7 +41,8 @@ function readCurl(text, put, header, review) {
 export function readService(source) {
   const text = String(source || '').trim(), fields = {}, headers = new Map(), connection = {};
   let uncertain = false;
-  const review = () => { uncertain = true; };
+  const unused = new Set();
+  const review = option => { uncertain = true; if (option && unused.size < 5) unused.add(option); };
   function put(key, raw) {
     if (typeof raw !== 'string' || !raw.trim()) return review();
     const value = unquote(raw);
@@ -82,7 +86,7 @@ export function readService(source) {
       else if (token.test(value)) put('apiKey', value);
       else if (/^Bearer\s+\S+$/i.test(value)) header('Authorization', value);
       else if (match && !/^[\w.-]+:\d+[bBmM]?$/.test(value)) pair(match[1], unquote(match[2]));
-      else if (modelName.test(value) && /[a-z]/i.test(value) && /[.\d-]/.test(value) && !/^[\da-f]{16,}$/i.test(value)) put('model', value);
+      else if (value.length <= 120 && modelName.test(value) && /[a-z]/i.test(value) && /[.\d-]/.test(value) && !/^[\da-f]{16,}$/i.test(value)) put('model', value);
       else review();
     }
   }
@@ -104,7 +108,7 @@ export function readService(source) {
   }
   if (containsSecret(draft, draft.model)) { draft.model = ''; review(); }
   if (containsSecret(draft, draft.baseUrl)) { draft.baseUrl = ''; review(); }
-  return { draft, issue: serviceIssue(draft) || (uncertain || !text ? 'review' : '') };
+  return { draft, unused: [...unused], issue: serviceIssue(draft) || (uncertain || !text ? 'review' : '') };
 }
 
 export function splitAddress(value) {
@@ -120,15 +124,17 @@ export function splitAddress(value) {
 
 export function containsSecret(p, text) {
   if (!text) return false;
-  const values = [p.apiKey, ...Object.values(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.value)];
-  return values.some(value => value && value.length >= 4 && (text.includes(value) || text.includes(encodeURIComponent(value))));
+  const plain = new Set((p.connection?.plainHeaders || []).map(name => name.toLowerCase()));
+  const values = [p.apiKey, ...Object.entries(p.extraHeaders || {}).filter(([name]) => !plain.has(name.toLowerCase())).map(([, value]) => value),
+    ...(p.connection?.query || []).filter(row => !row.plain).map(row => row.value)];
+  return values.some(value => value && value.length >= 4 && (text.includes(value) || text.includes(encodeURIComponent(value.toWellFormed()))));
 }
 
 export function serviceIssue(p, requireKey = true) {
   const address = splitAddress(p.baseUrl);
-  if (!address || containsSecret(p, address.baseUrl) || address.query.length) return 'address';
-  if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => !splitAddress(url) || url.includes('?') || containsSecret(p, url))) return 'address';
-  if (p.model && (!modelName.test(p.model) || token.test(p.model) || containsSecret(p, p.model))) return 'model';
+  if (!address || p.baseUrl.length > 400 || containsSecret(p, address.baseUrl) || p.baseUrl.includes('?')) return 'address';
+  if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => url.length > 400 || !splitAddress(url) || url.includes('?') || containsSecret(p, url))) return 'address';
+  if (p.model && (p.model.length > 120 || !modelName.test(p.model) || token.test(p.model) || containsSecret(p, p.model))) return 'model';
   if (p.apiKey && [p.label, p.connection?.authHeader, ...Object.keys(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.name)]
     .some(value => value?.includes(p.apiKey))) return 'review';
   const optional = !requireKey || p.connection?.auth === 'none' || isLocalEndpointUrl(p.baseUrl) || !!Object.keys(p.extraHeaders || {}).length ||
@@ -139,12 +145,13 @@ export function serviceIssue(p, requireKey = true) {
 
 // A list is useful for choosing a model, never evidence of an answer. single keeps the probe on the chosen protocol.
 export async function askFirstService(p, send, otherPlaces = false) {
-  let result = await send({ provider: p, single: true, otherPlaces });
+  const probe = otherPlaces => send({ provider: p, single: true, sample: true, otherPlaces });
+  let result = await probe(otherPlaces);
   if (!p.model && result.ok && !result.answered && result.models?.length) {
-    const model = result.models[0]?.id;
-    if (typeof model !== 'string' || !model || serviceIssue({ ...p, model })) return { ok: false, code: 'provider.test_needs_model' };
+    const model = result.models.find(row => typeof row?.id === 'string' && row.id && !serviceIssue({ ...p, model: row.id }))?.id;
+    if (!model) return { ok: false, code: 'provider.test_needs_model' };
     p.model = model;
-    result = await send({ provider: p, single: true });
+    result = await probe(false);
   }
   return result;
 }

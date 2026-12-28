@@ -1,7 +1,7 @@
 {
   "_comment": "超过 300 行的函数，只减不增。说明见 function-size.js。",
   "functions": {
-    "public/js/provider-settings.js#createProviderSettingsDomain": 2325,
+    "public/js/provider-settings.js#createProviderSettingsDomain": 2324,
     "public/js/steward-conversation.js#createStewardConversation": 1740,
     "public/js/session-experience.js#createSessionExperienceDomain": 1661,
     "public/js/steward-board.js#createStewardBoard": 1480,

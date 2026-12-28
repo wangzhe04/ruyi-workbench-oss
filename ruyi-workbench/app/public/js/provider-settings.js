@@ -801,10 +801,9 @@ async function saveConfigPartial(patch, drawn = {}) {
     // Provider 重填一次密钥」。所以同一句话再写进设置页的状态行（常驻到下一次保存），并且按稳定码
     // 分支、不匹配中文。服务端已经给了完整人话，前端不另造第二份文案（也就不新增 i18n 键）。
     const info = apiErrorInfo(e);
-    if (info.code === 'config.masked_secret_vector_changed') {
-      const bar = $('settingsStatus');
-      if (bar) bar.textContent = info.message;
-    }
+    if (patch.addFirstProvider && info.code === 'config.conflict') throw e;
+    const bar = info.code === 'config.masked_secret_vector_changed' ? $('settingsStatus') : null;
+    if (bar) bar.textContent = info.message;
     toast(t("toast.saveFail", { p1: info.code === 'provider.connection_invalid' ? String(info.params?.label || '') + ' ' + problemsText(info.params?.problems) : apiErrText(e) }), 'err');
     return false;
   } finally {

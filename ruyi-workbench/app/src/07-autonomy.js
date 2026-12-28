@@ -105,7 +105,7 @@ function providerFailureCause(error) {
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
 // 内网网关也没有 /models)时,用填好的模型发一次最小的非流式补全来确认地址、密钥与模型都对。用短补全的编码(400 token、
 // 尽量关思考),失败时回 'HTTP <status>: <正文开头>' 供调用方分类。Never throws.
-async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
+async function probeProviderCompletion(provider, model, timeoutMs = 15000, withSample = false) {
   const wire = providerWireProtocol(provider);
   const url = wire.completionUrl(provider);
   if (!url || typeof fetch !== 'function') return { ok: false, error: url ? 'fetch unavailable' : 'no base URL' };
@@ -123,7 +123,8 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
-    return { ok: true, answered: Boolean(said) };
+    const sample = withSample && decoded?.text && redact(providerScrubSecrets(decoded.text, provider)).replace(/\s+/g, ' ').trim().slice(0, 120);
+    return { ok: true, answered: Boolean(said), ...(sample ? { sample } : {}) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e) };
   } finally { if (timer) clearTimeout(timer); }

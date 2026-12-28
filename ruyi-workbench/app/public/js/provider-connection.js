@@ -202,10 +202,10 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {},
   function touched() { drawn.forEach(({ one }) => one.say()); keySwitch(); changed(); ask(); }
   // The answer of the server for the draft as it is: the address and what is wrong. A later question makes an earlier answer void
   // (undefined); null = no answer.
-  async function askNow() {
+  async function askNow(signal) {
     const mine = ++asked; clearTimeout(timer);
     if (!String(p.baseUrl || '').trim()) { real.hidden = true; return null; }
-    const answer = await api('/api/provider/address', { method: 'POST', body: JSON.stringify({ provider: p }) }).catch(() => null);
+    const answer = await api('/api/provider/address', { method: 'POST', body: JSON.stringify({ provider: p }), signal }).catch(() => null);
     if (mine !== asked) return undefined;
     if (!answer?.address) return null;
     said.textContent = answer.address; real.hidden = false; check.checked = answer.exact === true;
@@ -245,7 +245,7 @@ export function reportText(payload, sentence) {
     line('reply', [status || '', reply || cause || t('provider.report.nothing')].filter(Boolean).join(' '))].join('\n');
 }
 // The next steps beside the sentence. again() tests once more, tryPlaces() asks with other places for the key.
-export function failureActions({ payload, sentence, p, again, tryPlaces, useExact }) {
+export function failureActions({ payload, sentence, p, again, tryPlaces, useExact, showReport = false }) {
   const out = [], button = (key, run, params) => { const node = el('button', 'btn-sm', t(key, params)); node.type = 'button'; node.onclick = () => run(node); out.push(node); return node; };
   if (payload.code === 'provider.test_not_found' && payload.canBeExact && !isExact(p)) button('provider.fix.exact', () => { useExact(); again(); }).dataset.fix = 'exact';
   if (Number(payload.others) > 0) button('provider.fix.otherPlace', node => { node.disabled = true; tryPlaces(); }, { count: Number(payload.others) }).dataset.fix = 'place';
@@ -254,6 +254,7 @@ export function failureActions({ payload, sentence, p, again, tryPlaces, useExac
   const copy = el('button', 'btn-sm', t('provider.report.copy')); copy.type = 'button';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(box.textContent); toast(t('common.copied')); } catch { toast(t('toast.copyFail'), 'err'); } };
   report.append(box, el('p', 'field-help muted', t('provider.report.note')), copy);
+  if (showReport) { report.hidden = false; copy.textContent = t('provider.report.show'); return [...out, report]; }
   const show = button('provider.report.show', () => { report.hidden = !report.hidden; show.setAttribute('aria-expanded', String(!report.hidden)); }); show.setAttribute('aria-expanded', 'false'); show.dataset.fix = 'report';
   return [...out, report];
 }

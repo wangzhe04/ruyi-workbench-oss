@@ -42,7 +42,9 @@ test('curl is data. Query values and headers stay secret, unknown options requir
   assert.deepEqual(draft.extraHeaders, { 'X-Department': 'east', 'X-Gateway-Token': 'another' });
   assert.deepEqual(draft.connection.plainHeaders, []);
   assert.deepEqual(draft.connection.query, [{ name: 'api-version', value: '2024' }, { name: 'token', value: 'opaque' }]);
-  assert.equal(readService(source + ' --max-time 60').issue, 'review');
+  const ignored = readService(source + ' --max-time 60 --connect-timeout ' + key + ' --unknown ' + key);
+  assert.equal(ignored.issue, 'review');
+  assert.deepEqual(ignored.unused, ['--max-time 60', '--connect-timeout']);
 });
 
 test('do not guess a destination or publish credentials as a model name or URL', () => {
@@ -56,6 +58,7 @@ test('do not guess a destination or publish credentials as a model name or URL',
     assert.equal(result.draft.baseUrl, '');
   }
   assert.equal(readService(address).issue, 'keyEmpty');
+  assert.equal(readService(valid + '\nmodel=' + 'a'.repeat(121)).issue, 'model');
   assert.equal(readService('http://127.0.0.1:11434/v1').issue, '');
 });
 
@@ -108,6 +111,7 @@ test('the real form stays local until asked, recovers in place and clears the ke
   assert.ok(find('.first-fields'));
   assert.equal(find('[data-prov-field="baseUrl"]').value, address);
   assert.equal(find('.first-status').textContent, t('look.first.keyEmpty'));
+  assert.equal(find('input[type="password"]').getAttribute('aria-invalid'), 'true');
   page.type(find('input[type="password"]'), key);
   await page.wait(300);
   assert.equal(page.calls.length, 0);
@@ -139,6 +143,9 @@ test('a service echo cannot reach the failure sentence or the copyable report', 
   result.request.reply = 'Denied';
   press('connect'); await tick();
   assert.equal(find('.first-status').textContent, t('look.first.rejected'));
+  assert.ok(find('[data-conn="place"].bad'));
+  assert.equal(find('.prov-report').hidden, false);
+  assert.equal(find('.prov-real code').textContent, address);
   assert.ok(find('.prov-report').textContent.includes('401'));
   assert.ok(!find('.prov-report').textContent.includes(key));
   document.querySelector('.look-first').__cancel();
@@ -147,13 +154,14 @@ test('a service echo cannot reach the failure sentence or the copyable report', 
 });
 
 test('closing during model discovery cancels the question and the save', async () => {
-  let finish, sent = 0;
+  let finish, signal, sent = 0;
   const opts = options();
-  page.api = () => { sent++; return new Promise(resolve => { finish = resolve; }); };
+  page.api = (url, options) => { signal = options.signal; sent++; return new Promise(resolve => { finish = resolve; }); };
   offerFirstService(opts, true);
   page.type(find('textarea'), address + '\n' + key);
   press('connect'); press('connect'); await tick();
   document.querySelector('.look-first').__cancel();
+  assert.equal(signal.aborted, true);
   finish({ ok: true, models: [{ id: 'fake-model' }] }); await tick();
   assert.equal(sent, 1);
   assert.equal(state.config.providers.length, 0);
@@ -191,4 +199,89 @@ test('keeps a concurrent service and never treats a late answer as permission to
   assert.equal(find('.first-status').textContent, t('look.first.changed'));
   assert.equal(state.config.providers.length, 0);
   document.querySelector('.look-first').__cancel();
+});
+
+test('blank input stays editable and overlong destinations cannot be silently truncated', async () => {
+  const opts = options();
+  page.calls.length = 0;
+  offerFirstService(opts, true); await tick();
+  page.type(find('textarea'), '   '); press('connect');
+  assert.equal(find('.first-status').textContent, t('look.first.empty'));
+  assert.equal(document.activeElement, find('textarea'));
+  const long = address + '/' + 'a'.repeat(400);
+  page.type(find('textarea'), long + '\n' + key); press('connect');
+  assert.equal(find('.first-status').textContent, t('look.first.address'));
+  assert.equal(find('[data-prov-field="baseUrl"]').value, long);
+  assert.equal(page.calls.length, 0);
+});
+
+test('company review keeps only safe options, a timeout leaves the model editable, then a real reply is shown', async () => {
+  const opts = options(), name = 'm'.repeat(120);
+  let count = 0;
+  page.api = async (url, { body }) => {
+    if (url === '/api/status') return { config: state.config };
+    if (url === '/api/provider/address') return { address, problems: [] };
+    assert.equal(body.sample, true);
+    count++;
+    if (count === 1) return { ok: true, models: [{ id: name + 'x' }, { id: name }] };
+    assert.equal(body.provider.model, name);
+    return count === 2 ? { ok: true, modelSlow: true } : { ok: true, answered: true, sample: 'pong' };
+  };
+  offerFirstService(opts, true); await tick();
+  page.type(find('textarea'), 'curl "' + address + '" -H "api-key: ' + key + '" --max-time 60 --user private-value');
+  press('connect');
+  assert.equal(find('.first-unused').textContent, '--max-time 60');
+  assert.ok(!find('.first-page').textContent.includes('private-value'));
+  await tick();
+  assert.equal(find('.prov-real code').textContent, address);
+  assert.equal(count, 0);
+  press('connect'); await tick();
+  assert.equal(find('.first-status').textContent, t('look.first.slow'));
+  assert.equal(find('input[list]').value, name);
+  assert.ok(find('.first-summary.bad').textContent.includes(name));
+  assert.equal(state.config.providers.length, 0);
+  press('connect'); await tick();
+  const receipt = find('.first-receipt').textContent;
+  for (const text of [name, 'service.example', key.slice(-4), 'ping', 'pong']) assert.ok(receipt.includes(text));
+  assert.ok(!receipt.includes(key));
+  assert.ok(!state.config.providers[0].sample);
+});
+
+test('a late conflict at the write keeps the edited service open', async () => {
+  const opts = options();
+  let attempted;
+  state.status.config = state.config;
+  opts.saveConfigPartial = settings.saveConfigPartial;
+  page.api = async (url, { body }) => {
+    if (url === '/api/status') return { config: state.config };
+    if (url === '/api/config') {
+      attempted = body;
+      return Response.json({ ok: false, error: { code: 'config.conflict' } }, { status: 409 });
+    }
+    return { ok: true, answered: true };
+  };
+  offerFirstService(opts, true); await tick();
+  page.type(find('textarea'), address + '\n' + key + '\nmodel=m'); press('connect'); await tick();
+  assert.equal(attempted.addFirstProvider, true);
+  assert.equal(find('.first-status').textContent, t('look.first.changed'));
+  assert.equal(find('input[type=password]').value, key);
+  assert.equal(state.config.providers.length, 0);
+});
+
+test('changing local presets starts with the chosen service and no stale credentials', async () => {
+  const opts = options();
+  const presets = ['ollama', 'lmstudio'].map((id, index) => ({ id, baseUrl: 'http://127.0.0.1:' + (11434 + index) + '/v1', keyOptional: true }));
+  state.status.providerPresets.push(...presets);
+  offerFirstService(opts, true); await tick();
+  press('local');
+  page.type(find('input[type=password]'), key);
+  page.type(find('input[list]'), 'old-model');
+  page.choose(find('select'), presets[1].baseUrl);
+  assert.equal(find('[data-prov-field="baseUrl"]').value, presets[1].baseUrl);
+  assert.equal(find('input[type=password]').value, '');
+  assert.equal(find('input[list]').value, '');
+  page.api = async url => url === '/api/status' ? { config: state.config } : { address, problems: [] };
+  press('save'); await tick();
+  assert.equal(state.config.providers[0].id, 'lmstudio');
+  assert.ok(!find('.first-receipt'));
 });

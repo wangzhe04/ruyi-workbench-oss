@@ -100,7 +100,20 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.setAttribute('data-theme', '${theme}'); return true; })`);
       for (const width of widths) {
         await fx.resize(width, width > 400 ? 800 : 740); await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids['首页']}"] .steward-board-thread-title').click(), true`); await sleep(400);
-        const wrong = await out(); for (const kind of ['model', 'permission']) { await menuOf(kind); await open(kind); wrong.push(...await out()); await fx.escape(); } await on(`$('threadNameBtn').click(); return 1`); await sleep(120); wrong.push(...await out()); await fx.escape();
+        const wrong = await out();
+        for (const kind of ['model', 'permission']) {
+          await menuOf(kind); await open(kind); wrong.push(...await out());
+          if (kind === 'model' && width === 375) {
+            ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'), row = menu.querySelector('.look-option[data-model-id]');
+              if (!row) return false;
+              const aside = document.createElement('span'); aside.className = 'look-aside'; aside.textContent = 'A'.repeat(80);
+              const original = row.querySelector('.look-aside'); original?.remove(); row.append(aside);
+              const fits = row.querySelector('.look-option-name').offsetWidth > 0 && menu.scrollWidth <= menu.clientWidth;
+              aside.remove(); if (original) row.append(original); return fits;`), 'D1b a long service label leaves room for the model in ' + locale);
+          }
+          await fx.escape();
+        }
+        await on(`$('threadNameBtn').click(); return 1`); await sleep(120); wrong.push(...await out()); await fx.escape();
         const tidy = await on(`const n = $('threadNameBtn').getBoundingClientRect(), s = [...document.querySelectorAll('.look-sides button')].find(node => node.checkVisibility()).getBoundingClientRect(), h = $('threadHead').getBoundingClientRect(); return { high: h.top + h.height, clear: s.left - n.right, wide: document.documentElement.scrollWidth }`);
         ok(!wrong.length && tidy.high === 48 && tidy.clear >= 0 && tidy.wide <= width, `D1 ${width} ${locale} ${theme}: one line, nothing out of the window${wrong.length ? ' → ' + wrong.join() : ''} (${JSON.stringify(tidy)})`);
       }

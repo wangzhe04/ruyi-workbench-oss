@@ -13,7 +13,7 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-first-', width: 1440, height: 900,
       config: { newLook: true, providers: [], activeProvider: undefined, engineMode: undefined, onboarding: undefined,
         useClaudeCode: false, theme: 'light', semanticRetrievalV1: false, stewardEnabledV1: false },
-      provider: ctx => { answers++; ctx.text('OK'); ctx.stop(); } });
+      provider: ctx => { if (ctx.body.model === 'silent') return; answers++; ctx.text('OK'); ctx.stop(); } });
     fx.provider.on('request', () => { requests++; });
     const on = body => fx.evaluate(`(() => { const root = document.querySelector('.look-first'), one = css => root.querySelector(css); ${body} })()`);
     const wait = selector => fx.waitForEval(`!!document.querySelector('.look-first ${selector}') || null`, 150);
@@ -44,6 +44,15 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
         ok(got.action && got.fits && Math.abs(got.centre - width / 2) <= 10 && got.aligned <= 1 && got.width === Math.min(560, width - 40), tag + ' centred, aligned, button clear of text');
         ok(got.colours.every(([ink, ground]) => contrast(ink, ground, {}, ground) >= 4.5), tag + ' text contrast at least 4.5');
       }
+      const long = 'https://example.invalid/' + 'a'.repeat(290);
+      const compact = await on(`
+        one('textarea').value = 'curl "${long}" -H "api-key: sk-long-fixture-only" -H "X-Department: private" --max-time 60';
+        one('button.primary').click();
+        const row = one('.first-summary > summary'), page = one('.modal-body');
+        return row?.textContent.includes('${long}') && page.scrollWidth <= page.clientWidth
+          && !root.innerText.includes('sk-long-fixture-only') && one('.first-unused')?.textContent === '--max-time 60';`);
+      ok(compact, locale + ' ' + theme + ' wraps a long service address at 375 and keeps the key hidden');
+      await fx.escape();
     }
     await on("one('textarea').focus(); return true");
     await fx.tab(); await fx.tab(); await fx.enter();
@@ -69,14 +78,26 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
       && one('[data-prov-field=baseUrl]').value.indexOf('?') === -1 && one('[data-prov-field=exact]').checked
       && one('.modal-body').scrollWidth <= one('.modal-body').clientWidth`), 'B5 curl keeps the exact endpoint, hides header and query values and fits at 375');
     ok(requests === 0, 'B6 no service request while pasting, reviewing or changing fields');
+    await on(`const model = one('input[list]'); model.value = 'silent'; model.dispatchEvent(new Event('input', { bubbles: true }));
+      one('.first-page button.primary').click(); return true`);
+    ok(await fx.waitForEval(`document.querySelector('.look-first .first-status')?.textContent === ${JSON.stringify(zh['look.first.silent'])} || null`, 150)
+      && await on(`return !window.state.config.activeProvider && one('input[list]').getAttribute('aria-invalid') === 'true'
+        && one('.modal-body').scrollWidth <= one('.modal-body').clientWidth`), 'B7 an empty response marks the model without saving');
+    await on(`const model = one('input[list]'); model.value = ''; model.dispatchEvent(new Event('input', { bubbles: true })); return true`);
     await on("one('.first-page button.primary').focus(); return true"); await fx.enter();
     ok(await fx.waitForEval(`document.querySelector('.look-first h1')?.textContent === ${JSON.stringify(zh['look.first.connected'])} || null`, 200) && answers === 1, 'C1 the list led to exactly one real question and answer');
     ok(await on(`return !root.textContent.includes('${secret}') && !root.textContent.includes('private-header') && !one('input,textarea')
       && window.state.config.providers.find(p => p.id === window.state.config.activeProvider)?.model === 'fake-model'`), 'C2 no secret left on the page and the selected model was saved');
+    ok(await on(`const lines = one('.first-receipt')?.innerText || ''; return ['fake-model', 'only', 'ping', 'OK'].every(word => lines.includes(word))
+      && one('.modal-body').scrollWidth <= one('.modal-body').clientWidth`), 'C2b receipt shows the model, key suffix and actual answer at 375');
     await fx.enter();
     ok(await fx.waitForEval("!document.querySelector('.look-first') && !!document.querySelector('#settingsModal #setcatOutbound') || null", 60), 'C3 Enter starts work and returns the network controls');
     await fx.reload(); await sleep(700);
     ok(await fx.evaluate("!document.querySelector('.look-first') && !!window.state.config.activeProvider"), 'C4 no first page for a configured service');
+    const stale = await fx.request('POST', '/api/config', { addFirstProvider: true, providers: [{ id: 'late', baseUrl: address, model: 'late' }] });
+    const current = (await fx.request('GET', '/api/status')).json.config;
+    ok(stale?.status === 409 && current.providers.some(p => p.id === current.activeProvider && p.model === 'fake-model')
+      && !current.providers.some(p => p.id === 'late'), 'C5 a late first-service write cannot replace the saved service');
     ok(fx.exceptions.length === 0, 'D no exceptions in the page');
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

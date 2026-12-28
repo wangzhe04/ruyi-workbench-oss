@@ -14,7 +14,7 @@ import { failureActions, problemsText, setKeyPlace } from './provider-connection
 import { networkSettingButtons, normalizeProviderDraftEndpoint, providerDraftFromPreset, providerTestErrorText } from './provider-settings.js';
 import { chatProviders, CONFIG_CHANGED_EVENT, el } from './util.js';
 
-const words = name => t('look.first.' + name);
+const words = (name, values) => t('look.first.' + name, values);
 function button(label, run, style = 'ghost') {
   const node = el('button', style, label);
   node.type = 'button'; node.onclick = run;
@@ -22,6 +22,24 @@ function button(label, run, style = 'ghost') {
 }
 function issueText(code) {
   return code.startsWith('key') && code !== 'keyEmpty' ? t('onboarding.wizard.validate.' + code) : words(code);
+}
+
+function receipt(p, sample) {
+  const lines = el('div', 'first-receipt'), endpoint = new URL(p.baseUrl).host;
+  const tail = p.connection?.auth !== 'none' && p.apiKey?.length > 8 ? words('keyTail', { tail: p.apiKey.slice(-4) }) : '';
+  const line = text => {
+    const row = el('p'), check = el('span', '', '✓');
+    check.setAttribute('aria-hidden', 'true'); row.append(check, text); lines.append(row);
+  };
+  line([endpoint, p.model, tail].filter(Boolean).join(' · '));
+  line(sample ? words('reply', { reply: sample }) : words('answered'));
+  return lines;
+}
+
+function fieldOf(editor, code = '') {
+  if (code.startsWith('key') || ['provider.test_key_place', 'provider.test_unauthorized', 'provider.test_no_place'].includes(code)) return editor.ki;
+  if (['address', 'provider.test_not_found', 'provider.test_redirected'].includes(code)) return editor.bi;
+  if (['model', 'provider.test_needs_model', 'provider.test_model_rejected', 'silent', 'slow'].includes(code)) return editor.model;
 }
 
 export function offerFirstService(options, automatic = false) {
@@ -55,10 +73,11 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   const presets = state.status?.providerPresets || [], locals = presets.filter(row => row.keyOptional && row.baseUrl);
   const custom = presets.find(row => !row.keyOptional) || { id: 'openai-compatible' };
   const draft = preset => providerDraftFromPreset(preset, state.config.providers.map(row => row.id));
-  let editor, service, busy = false, closed = false;
+  let editor, service, pending, busy = false, closed = false;
   const paste = el('textarea'), box = el('div', 'first-box');
   paste.autocomplete = 'off'; paste.spellcheck = false; paste.rows = 3;
   paste.placeholder = words('example'); paste.setAttribute('aria-label', words('paste'));
+  paste.oninput = () => { paste.removeAttribute('aria-invalid'); say(); };
   const connect = () => button(words('connect'), () => void run(), 'primary');
   box.append(paste, connect());
   paste.onkeydown = event => {
@@ -67,21 +86,24 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   const company = button(words('company'), () => {
     if (editor?.local) { forget(); service = draft(custom); return edit(''); }
     if (editor) return start();
-    const { issue } = take();
-    edit(issue ? issueText(issue) : '');
+    const { issue, unused } = take();
+    edit(issue || '', false, unused);
   });
   const local = button(words('local'), () => {
     if (editor?.local) return start();
-    forget(); service = draft(locals[0]); edit('', true);
+    useLocal(locals[0]);
   });
+  function useLocal(preset) { forget(); service = draft(preset); edit('', true); }
   links.append(company);
   if (locals.length) links.append(local);
+  const help = el('details', 'first-help');
+  help.append(el('summary', '', words('help')), el('p', '', words('getKey')));
   const exits = el('div', 'first-actions first-exits');
-  exits.append(button(t('settings.title'), () => leave(settings)), button(t('onboarding.wizard.start'), () => leave(guide)),
+  exits.append(help, button(t('onboarding.wizard.start'), () => leave(guide)),
     button(t('onboarding.wizard.skip'), () => {
       if (shouldShowOnboarding(state.config, state.sessions)) void saveConfigPartial({ onboarding: { completedAt: null, version: ONBOARDING_VERSION, skipped: true } });
       leave();
-    }));
+    }), button(t('settings.title'), () => leave(settings), 'ghost first-settings'));
   page.append(mark, title, hint, status, fixes, stage, cost, links, exits);
   document.addEventListener(LOOK_EVENT, lookChanged);
   backdrop.addEventListener('keydown', event => {
@@ -104,16 +126,20 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   }
   function forget() {
     paste.value = '';
+    paste.removeAttribute('aria-invalid');
     service = null;
     clearEditor();
   }
   function dispose() {
     closed = true;
+    pending?.abort();
     document.removeEventListener(LOOK_EVENT, lookChanged);
     forget();
   }
   function leave(next) { dispose(); frame.close(); next?.(); }
   function say(text = '', bad = false) {
+    editor?.mark();
+    stage.querySelector('.prov-report')?.remove();
     fixes.replaceChildren(); status.textContent = text; status.classList.toggle('bad', bad);
     if (bad) status.focus();
   }
@@ -122,7 +148,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     forget(); say();
     company.setAttribute('aria-expanded', 'false'); local.setAttribute('aria-expanded', 'false');
     page.insertBefore(links, exits);
-    page.classList.remove('editing'); stage.append(box);
+    page.classList.remove('editing', 'simple'); stage.append(box);
     (back || paste).focus();
   }
   function take() {
@@ -134,35 +160,55 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     Object.assign(service, parsed.draft);
     return parsed;
   }
-  function edit(message, here = false) {
+  function edit(issue, here = false, unused = []) {
     clearEditor();
     page.classList.add('editing');
+    const simple = issue === 'address' || issue.startsWith('key');
+    page.classList.toggle('simple', simple);
     company.setAttribute('aria-expanded', String(!here)); local.setAttribute('aria-expanded', String(here));
-    page.insertBefore(links, status);
-    const changed = () => { say(); editor.conn.real.hidden = true; };
-    editor = firstFields(service, firstProviderFields, changed, here, locals);
+    page.insertBefore(links, simple ? exits : status);
+    const changed = () => { say(); editor.conn.ask(); };
+    const compact = !here && !simple && !!service.baseUrl;
+    editor = firstFields(service, firstProviderFields, changed, { local: here, presets: locals, switchLocal: useLocal, compact, simple });
     editor.local = here;
     const actions = el('div', 'first-actions');
-    actions.append(connect(), button(words('save'), () => void run('save'), ''), button(words('preview'), () => void run('preview')), button(words('back'), start));
+    actions.append(connect(), button(words('save'), () => void run('save'), ''), el('span', 'first-untested', words('untested')),
+      button(words('preview'), () => void run('preview')), button(words('back'), start));
     stage.append(editor.host, actions);
-    say(message, !!message);
-    if (!message) (here ? editor.host.querySelector('select') : editor.bi).focus();
+    say(issue ? issueText(issue) : '', !!issue && !unused.length);
+    editor.mark(fieldOf(editor, issue));
+    if (unused.length) fixes.append(el('p', '', words('unused')), el('code', 'first-unused', unused.join('\n')));
+    if (compact && issue === 'review' && !serviceIssue(service)) void editor.conn.askNow(AbortSignal.timeout(5000));
+    if (issue) status.focus();
+    else (here ? editor.host.querySelector('select') : compact ? editor.host.querySelector('summary') : editor.bi).focus();
   }
-  function fail(message, result) {
-    if (!editor) edit(message); else say(message, true);
+  function fail(message, result, code = result?.code) {
+    if (!editor) edit('');
+    say(message, true);
+    editor.mark(fieldOf(editor, code));
     if (!result) return;
+    if (result.request?.method === 'POST' && result.request.address) {
+      editor.conn.real.querySelector('code').textContent = result.request.address;
+      editor.conn.real.hidden = false;
+    }
     const again = () => void run();
-    if (editor.network) fixes.append(...networkSettingButtons(result, () => { editor.network.node.open = true; }));
+    if (editor.network) fixes.append(...networkSettingButtons(result, () => {
+      if (editor.options) editor.options.open = true;
+      editor.network.node.open = true;
+    }));
     fixes.append(
-      ...failureActions({ payload: result, sentence: message, p: service, again, tryPlaces: () => void run('other'),
+      ...failureActions({ payload: result, sentence: message, p: service, again, showReport: true, tryPlaces: () => void run('other'),
         useExact: () => { service.connection.exact = true; editor.conn.redraw(); } }));
+    const report = fixes.querySelector('.prov-report');
+    if (report) stage.append(report);
   }
-  function done(answered) {
+  function done(answered, p, sample) {
     forget(); say();
-    page.classList.remove('editing');
+    page.classList.remove('editing', 'simple'); page.classList.add('finished');
     title.textContent = words(answered ? 'connected' : 'saved');
     modal.setAttribute('aria-label', title.textContent);
-    hint.textContent = words(answered ? 'answered' : 'unverified');
+    hint.textContent = words(answered ? 'ready' : 'unverified');
+    if (answered) stage.append(receipt(p, sample));
     const finish = button(words(answered ? 'begin' : 'manage'), () => leave(answered ? null : settings), 'primary');
     stage.append(finish); links.remove(); exits.remove(); cost.remove();
     stage.inert = false; finish.focus();
@@ -171,56 +217,73 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   async function run(action = 'test') {
     if (busy || closed) return;
     if (!editor) {
-      const { issue } = take();
-      if (issue) return edit(issueText(issue));
+      if (!paste.value.trim()) {
+        say(words('empty'), true); paste.setAttribute('aria-invalid', 'true'); paste.focus();
+        return;
+      }
+      const { issue, unused } = take();
+      if (issue) return edit(issue, false, unused);
     }
     const issue = serviceIssue(service, action !== 'preview' && action !== 'save');
-    if (issue) return fail(issueText(issue));
-    if (editor?.conn.invalid()) return fail(words('review'));
+    if (issue) return fail(issueText(issue), null, issue);
+    if (editor?.conn.invalid()) {
+      if (editor.options) editor.options.open = true;
+      return fail(words('review'));
+    }
     busy = true;
+    pending = new AbortController();
+    const signal = AbortSignal.any([pending.signal, AbortSignal.timeout(action === 'other' ? 100000 : 50000)]);
     stage.inert = links.inert = exits.inert = true;
     say(action === 'test' || action === 'other' ? t('onboarding.wizard.provider.testing') : words('checking'));
     fixes.append(button(t('common.cancel'), frame.cancel));
     status.focus();
     try {
       if (editor) {
-        const check = await editor.conn.askNow();
+        const check = await editor.conn.askNow(signal);
         if (closed) return;
         if (!check) throw new Error();
-        if (check.problems?.length) return fail(problemsText(check.problems));
+        if (check.problems?.length) {
+          if (editor.options) editor.options.open = true;
+          return fail(problemsText(check.problems));
+        }
         if (action === 'preview') { say(); stage.inert = false; editor.conn.real.tabIndex = -1; editor.conn.real.focus(); return; }
       }
       const p = normalizeProviderDraftEndpoint(structuredClone(service));
+      let sample;
       if (action !== 'save') {
         const result = await askFirstService(p, body => {
           if (closed) throw new Error();
-          return api('/api/provider/test', { method: 'POST', body: JSON.stringify(body) });
+          return api('/api/provider/test', { method: 'POST', body: JSON.stringify(body), signal });
         }, action === 'other');
         if (closed) return;
         if (containsSecret(p, JSON.stringify(result))) return fail(words('failed'));
-        if (!service.model && p.model) {
-          service.model = p.model;
-          if (editor) editor.model.value = p.model;
-        }
+        if (!service.model && p.model) service.model = p.model;
+        if (result.models?.length) service.models = mergeModels(result.models, service.models);
+        editor?.syncModel();
         if (!result.ok) {
           const message = result.code === 'provider.test_unauthorized' ? words('rejected') : result.code ? providerTestErrorText({ ...result, error: '' }) : words('failed');
           return fail(message, result);
         }
-        if (result.answered !== true || !p.model) return fail(words(result.modelSlow ? 'slow' : 'silent'));
+        if (result.answered !== true || !p.model) {
+          const code = result.modelSlow ? 'slow' : 'silent';
+          return fail(words(code), null, code);
+        }
+        sample = result.sample;
         if (action === 'other') setKeyPlace(p, result.auth, result.authHeader);
-        p.models = mergeModels(result.models, p.models);
+        p.models = service.models;
       }
-      const current = (await api('/api/status')).config;
+      const current = (await api('/api/status', { signal })).config;
       if (closed) return;
       if (!Array.isArray(current?.providers) || chatProviders(current).length || current.providers.some(row => row.id === p.id)) return fail(words('changed'));
       fixes.replaceChildren();
-      const saved = await saveConfigPartial({ providers: [...current.providers, p], ...(action === 'save' ? {} : { activeProvider: p.id }) });
+      const saved = await saveConfigPartial({ addFirstProvider: true, providers: [p], ...(action === 'save' ? {} : { activeProvider: p.id }) });
       if (closed) return;
       if (!saved) return fail(words('notSaved'));
-      done(action !== 'save'); updated();
-    } catch {
-      if (!closed) fail(words('failed'));
+      done(action !== 'save', p, sample); updated();
+    } catch (error) {
+      if (!closed) fail(words(error.status === 409 ? 'changed' : signal.aborted ? 'slow' : 'failed'));
     } finally {
+      pending = null;
       busy = false;
       stage.inert = links.inert = exits.inert = false;
     }

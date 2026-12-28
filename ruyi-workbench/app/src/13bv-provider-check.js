@@ -81,7 +81,7 @@ const ProviderCheck = (() => {
 
   // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
   // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-  async function test(service, single = false) {
+  async function test(service, single = false, sample = false) {
     let probe = await fetchOpenAiModels(service, 6000, { reply: true });
     // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
     const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
@@ -95,8 +95,8 @@ const ProviderCheck = (() => {
     if (speech && probe.ok) return { ok: true, models: probe.models || [], model, apiStyle };
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
-      const reach = await probeProviderCompletion(service, model, 15000);
-      if (reach.ok) return { ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle };
+      const reach = await probeProviderCompletion(service, model, 15000, sample);
+      if (reach.ok) return { ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle, ...(sample && reach.sample ? { sample: reach.sample } : {}) };
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return { ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true };
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
@@ -117,14 +117,14 @@ const ProviderCheck = (() => {
     return [{ auth: 'bearer' }, { auth: 'x-api-key' }, { auth: 'api-key' }, { auth: 'header', authHeader: 'Authorization' }, { auth: 'header', authHeader: 'Token' },
       ...(Object.keys(service.extraHeaders || {}).length ? [{ auth: 'none' }] : [])].filter(place => at(place) !== now).slice(0, OTHER_PLACES_MAX);
   }
-  async function tryOtherPlaces(service, usesSavedKey) {
+  async function tryOtherPlaces(service, usesSavedKey, sample) {
     const model = String(service.model || service.models?.[0]?.id || '').trim();
     if (!model) return misconfigured('provider.test_needs_model', '请先填写模型名再测试', { models: [] });
     let asked = 0, reach = null;
     for (const place of otherPlaces(service)) {
       asked++;
-      reach = await probeProviderCompletion({ ...service, connection: { ...service.connection, authHeader: undefined, ...place } }, model, OTHER_PLACE_MS);
-      if (reach.ok) return { ok: true, ...place, asked, model, answered: reach.answered === true, remembered: usesSavedKey && await remember(service, place) };
+      reach = await probeProviderCompletion({ ...service, connection: { ...service.connection, authHeader: undefined, ...place } }, model, OTHER_PLACE_MS, sample);
+      if (reach.ok) return { ok: true, ...place, asked, model, answered: reach.answered === true, ...(sample && reach.sample ? { sample: reach.sample } : {}), remembered: usesSavedKey && await remember(service, place) };
       if (!reach.status) break;   // nobody answers there: more questions would say nothing
     }
     return misconfigured('provider.test_no_place', '换了 ' + asked + ' 种给法,它都不认', { asked, models: [], ...(reach ? { request: requestReport(service, { ...reach, probe: 'completion', reply: String(reach.error || '').replace(/^HTTP \d{3}(?:: )?/, '') }, model) } : {}) });
@@ -158,7 +158,7 @@ const ProviderCheck = (() => {
     if (req.method === 'POST' && pathname === '/api/provider/test') {
       // Test a provider's base URL + key. Body: { provider } (saved or draft) or a bare provider; otherPlaces: true tries other places for the key.
       const body = await readJsonBody(req), { service, usesSavedKey, refused } = await serviceOf((body && body.provider) || body);
-      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service, body.single === true))));
+      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true) : await test(service, body.single === true, body.sample === true))));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {
