@@ -1029,6 +1029,38 @@ for (const archived of [0, 4]) test('focus confirms the preview without replacin
   assert.ok(!page.feed.textContent.includes(t('stewardShell.away.upcoming', { count: 1 })));
 });
 
+test('the open report targets the confirmed priority thread', async context => {
+  const { createReturnSeat } = await load('look-return.js');
+  context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));
+  await (await load('i18n.js')).initI18n('zh-CN');
+  document.documentElement.setAttribute('data-look', 'next');
+  const seat = createReturnSeat({ rows: () => [], redraw: () => seat.paint([]), waitTime: () => '', settled: () => false });
+  const weekly = { sessionId: 'sess_T', title: 'Weekly', state: 'running' };
+  const budget = { sessionId: 'sess_B', title: 'Budget', state: 'needs_you' };
+  page.visit = isBack(AWAY.to, { threads: [weekly] }); await open();
+  const details = page.feed.querySelector('.look-return-more'), primary = () => details.querySelector('.steward-act.is-primary');
+  details.open = true;
+  assert.match(primary().textContent, /Weekly/);
+  primary().focus();
+  page.visit = isBack('2026-12-26T06:02:00.000Z', { threads: [weekly, budget] });
+  await move();
+  assert.ok(details.isConnected && details.open && document.activeElement === primary());
+  const label = primary().textContent;
+  primary().click(); await tick();
+  const sent = page.calls.find(([url]) => url === '/api/steward/act')[1].act;
+  assert.deepEqual([label, sent.sessionId, ...page.opened], [t('stewardShell.chat.openFocus', { title: 'Budget' }), 'sess_B', 'sess_B']);
+  page.press(t('stewardShell.chat.gotIt'), details); await tick();
+  const receipt = details.querySelector('.steward-receipt');
+  primary().focus();
+  page.visit = isBack('2026-12-26T06:04:00.000Z');
+  await move();
+  assert.ok(receipt.isConnected && !primary() && document.activeElement === details.querySelector('summary'));
+  page.visit = isBack('2026-12-26T06:06:00.000Z', { threads: [weekly] });
+  await move();
+  assert.ok(details.contains(receipt));
+  assert.deepEqual(page.buttons(details), [t('stewardShell.chat.openFocus', { title: 'Weekly' })]);
+});
+
 test('an open report keeps focus on its thread and shows unread data on confirmation', async context => {
   const { createReturnSeat } = await load('look-return.js');
   context.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(zh)));

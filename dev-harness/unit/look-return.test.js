@@ -256,6 +256,65 @@ test('confirmation reveals a focused thread pushed past the sixth row', async ()
   assert.ok(details.contains(page.document.activeElement));
 });
 
+test('focus follows a main thread across running, done and waiting groups', async () => {
+  const { row, confirm } = await preview(absence([], [thread('work', 'running')]));
+  row.querySelector('.look-return-one').focus();
+  for (const state of ['done', 'needs_you', 'running']) {
+    confirm(absence([], [thread('work', state)]));
+    const current = row.querySelector(state === 'needs_you' ? '.look-return-name' : '.look-return-one');
+    assert.ok(current && current === page.document.activeElement, state);
+  }
+});
+
+for (const [old, state, mark, words] of [['done', 'running', 'run', '1 still running'], ['run', 'done', 'done', '1 done']]) {
+  test('a receipt uses the newer confirmed outcome: ' + state, async () => {
+    const a = question('work', ['Yes']), b = { ...a, id: 'second' };
+    const { seat, row, refresh, confirm, heading, open } = await preview(absence([pending(a), pending(b)]), [a, b]);
+    const since = Date.now() + 1000, rail = { sessionId: 'work', state: old, word: 'rail.word.' + old, since };
+    seat.answered(a, { said: 'Yes' });
+    seat.answered(b, { said: 'Yes' });
+    refresh([], [rail]);
+    const visit = confirm(absence([pending(a)], [{ ...thread('work', state), updatedAt: new Date(since + 1000).toISOString() }]));
+    for (const view of ['confirmed', 'remounted']) {
+      if (view === 'remounted') report.presentReturn(row, visit, open, true);
+      assert.equal(heading(), 'Welcome back. ' + words + '.', view);
+      assert.deepEqual(row.querySelectorAll('.past .rail-mark').map(dot => dot.dataset.mark), [mark, mark]);
+      assert.equal(row.querySelectorAll('.look-return-one').length, 0);
+    }
+    refresh([], [{ ...rail, since: since + 2000 }]);
+    assert.equal(heading(), old === 'run' ? 'Welcome back. 1 still running.' : 'Welcome back. 1 done.');
+  });
+}
+
+test('a confirmed thread can finish after an answer before the rail arrives', async () => {
+  const item = question('work', ['Yes']);
+  const { seat, refresh, confirm, heading } = await preview(absence([pending(item)]), [item]);
+  seat.answered(item, { said: 'Yes' });
+  refresh([]);
+  confirm({ ...absence([]), threads: [thread('work', 'done')] });
+  assert.equal(heading(), 'Welcome back. 1 done.');
+  const since = Date.now() + 1000, updatedAt = new Date(since + 1000).toISOString();
+  refresh([], [{ sessionId: 'work', state: 'queue', word: 'rail.word.queue', since }]);
+  confirm(absence([], [{ ...thread('work', 'running'), updatedAt }]));
+  assert.equal(heading(), 'Welcome back. 1 still running.');
+});
+
+test('settling a request keeps the waiting list count, expansion and focused link', async () => {
+  const items = Array.from({ length: 10 }, (_, i) => question('day' + i, ['Yes']));
+  const { seat, details, confirm } = await preview(absence([]));
+  confirm(absence(items.map(pending)));
+  const more = details.querySelector('.steward-away-part .steward-act');
+  seat.answered(items[9], { said: 'Yes' });
+  seat.answered(items[0], { said: 'Yes' });
+  assert.equal(more.textContent, i18n.t('stewardShell.away.more', { count: 2 }));
+  assert.equal(details.querySelectorAll('.steward-away-thread').length, 6);
+  more.click();
+  seat.answered(items[1], { said: 'Yes' });
+  assert.equal(details.querySelectorAll('.steward-away-thread').length, 7);
+  assert.equal(page.document.activeElement.dataset.returnTarget, 'request:day7');
+  assert.ok(details.open && details.contains(page.document.activeElement));
+});
+
 test('a receipt follows the current thread without declaring an all-clear', async () => {
   await i18n.setLocale('en-US');
   const item = question('work', ['Yes']), { seat, row, heading, refresh } = show({}, [item]);
@@ -405,6 +464,32 @@ function stewardPage(context, size = 1440) {
   return { doc, rect, feed, above, row };
 }
 
+test('a permission moved up by confirmation rejects a hurried press', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js'), { createPromptQueue } = await page.load('prompt-queue.js');
+  const { row, doc } = stewardPage(context), decisions = [];
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  const item = { id: 'b', sessionId: 'read', type: 'permission', payload: { toolName: 'Read', tier: 'read', input: { file_path: 'note.txt' } } };
+  const seats = createAskSeats({ state: {}, drafts: new Map(), column: () => '', queue: () => queue, folder: () => '',
+    describe: () => ({}), toolName: name => name, title: one => one.id, canAlways: () => false,
+    decide(one, behavior) { decisions.push([one.id, behavior]); return ''; } });
+  const queue = createPromptQueue({ seats, doc: () => doc, api: async () => ({ pending: [] }) });
+  queue.offer(item);
+  report.presentReturn(row, absence([{ ...proposal, requestedAt: new Date(now - 1000).toISOString() }, pending(item)]), () => {}, true);
+  assert.equal(row.querySelector('.look-return-wait').dataset.id, proposal.interventionId);
+  const allow = row.querySelector('.compact [data-answer="yes"]');
+  allow.focus();
+  now += 1000;
+  report.refreshReturn(row, absence([pending(item)]), page.add('section'));
+  assert.ok(allow.isConnected && row.querySelector('.look-return-wait').dataset.id === item.id);
+  const press = () => { allow.onpointerdown(); allow.onclick({ currentTarget: allow, detail: 1 }); };
+  now += 50; press();
+  assert.deepEqual(decisions, []);
+  now += 550; press();
+  assert.deepEqual(decisions, [['b', 'allow']]);
+});
+
 test('an undeliverable visit row directs back to the thread and leaves the waiting count', async context => {
   const { createAskSeats } = await page.load('ask-seats.js'), { createPromptQueue } = await page.load('prompt-queue.js');
   const { row, doc } = stewardPage(context);
@@ -413,13 +498,21 @@ test('an undeliverable visit row directs back to the thread and leaves the waiti
   const seats = createAskSeats({ state: {}, drafts: new Map(), column: () => '', queue: () => queue });
   const queue = createPromptQueue({ seats, doc: () => doc, api: async () => ({ pending }) });
   let opened;
-  report.presentReturn(row, { pending: [{ sessionId: item.sessionId, interventionId: item.id, type: item.type }] }, id => { opened = id; }, true);
+  const visit = absence([{ sessionId: item.sessionId, interventionId: item.id, type: item.type }]);
+  const { awayReport } = await page.load('steward-away.js');
+  report.presentReturn(row, visit, id => { opened = id; }, true);
+  const details = row.querySelector('.look-return-more');
+  details.open = true;
+  report.refreshReturn(row, visit, v => awayReport(v, { t: i18n.t, open() {}, previous: row }));
+  details.querySelector('.steward-away-thread').focus();
   assert.deepEqual(seats.reported(), [item.id]);
   await queue.reconcile();
   assert.deepEqual(seats.reported(), []);
   assert.deepEqual(seats.viewing(), []);
   assert.equal(row.querySelector('.past .look-return-line').textContent, i18n.t('look.return.unavailable'));
   assert.doesNotMatch(row.querySelector('.look-return-title').textContent, /needs you|等你/);
+  assert.ok(!details.textContent.includes(i18n.t('stewardShell.away.waiting')));
+  assert.ok(details.open && doc.activeElement === details.querySelector('summary'));
   row.querySelector('.past .look-word').click();
   assert.equal(opened, item.sessionId);
 });

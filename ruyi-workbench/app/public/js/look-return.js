@@ -4,14 +4,22 @@ import { inPictures, isPlain, modeOfQuestion, optionsOf, questionsOf } from './a
 import { getLocale, t } from './i18n.js';
 import { orderQueue, promptDeadline } from './prompt-queue.js';
 import { ROW_WORDS } from './rail-rows.js';
+import { settleAwayRequest } from './steward-away.js';
 import { button, el, stewardReadableContent } from './steward-chips.js';
 import { threadShownTitle } from './thread-facts.js';
 
+// A held, interrupted turn can appear done on the rail until another turn actually starts.
+function currentRail(row, live) {
+  if (!live || live.since < Date.parse(row.updatedAt)) return;
+  if (!row.heldCut || live.turn > row.turnSeq || ['run', 'queue', 'wait'].includes(live.state)) return live;
+}
+
 // The visit decides membership and order. Between visits new arrivals knock. A prompt belongs to its intervention,
 // even if another question with the same words arrives for that thread.
-export function returnGroups(visit, list, rows, now = Date.now()) {
+export function returnGroups(visit, list, rows, now = Date.now(), receipts = []) {
   const live = new Map(list.map(item => [item.id, item])), rail = new Map(rows.map(row => [row.sessionId, row]));
-  const pending = [], included = new Set();
+  const pending = [], included = new Set(receipts.map(row => row.id));
+  const answered = new Map(receipts.map(row => [row.sessionId, null]));
   const add = row => {
     const id = row?.interventionId, item = live.get(id);
     if (!id || !row.sessionId || included.has(id) || item && item.sessionId !== row.sessionId) return;
@@ -26,26 +34,32 @@ export function returnGroups(visit, list, rows, now = Date.now()) {
   for (const row of visit.threads || []) {
     if (row.state === 'dispatching' || threads.has(row.sessionId)) continue;
     const news = rail.get(row.sessionId)?.mark;
-    if (['running', 'needs_you'].includes(row.state) || news === 'fail' || news === 'done') threads.set(row.sessionId, row);
+    if (answered.has(row.sessionId) || ['running', 'needs_you'].includes(row.state) || news === 'fail' || news === 'done') threads.set(row.sessionId, row);
   }
   for (const one of rows) {
-    if (threads.has(one.sessionId) || waiting.has(one.sessionId)) continue;
+    if (threads.has(one.sessionId) || waiting.has(one.sessionId) || answered.has(one.sessionId)) continue;
     const state = { run: 'running', queue: 'running', wait: 'needs_you', done: 'done', fail: 'stopped' }[one.mark || one.state];
     if (state && (one.mark || state === 'running')) threads.set(one.sessionId, { sessionId: one.sessionId, title: one.name, state });
   }
   for (const thread of threads.values()) {
     if (waiting.has(thread.sessionId)) continue;
-    const one = rail.get(thread.sessionId);
+    const one = currentRail(thread, rail.get(thread.sessionId));
     const row = thread.state === 'done' && one?.word === ROW_WORDS.review ? { ...thread, state: 'review' } : thread;
     const mark = row.state === 'stopped' ? (!row.heldCut && one?.state === 'fail' ? 'fail' : '') :
       row.state === 'needs_you' ? 'wait' : row.state === 'running' ? (one?.state === 'queue' ? 'queue' : 'run') :
       ['review', 'done'].includes(row.state) ? 'done' : null;
     if (mark === null) continue;
-    if (mark === 'wait') pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || one?.since || now });
-    else (mark === 'fail' ? failed : mark === 'run' || mark === 'queue' ? running : done).push({ ...row, mark,
-      word: row.state === 'review' ? ROW_WORDS.review : ROW_WORDS[mark || 'stopped'], said: row.said || one?.says });
+    if (mark === 'wait') {
+      pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || one?.since || now });
+      continue;
+    }
+    const result = { ...row, mark, word: row.state === 'review' ? ROW_WORDS.review : ROW_WORDS[mark || 'stopped'], said: row.said || one?.says };
+    if (answered.has(row.sessionId)) answered.set(row.sessionId, result);
+    else (mark === 'fail' ? failed : mark === 'run' || mark === 'queue' ? running : done).push(result);
   }
-  return [orderQueue(pending, now), [...failed, ...done], running];
+  // A receipt keeps its place and carries the result instead of adding a second row for the thread.
+  const kept = receipts.map(row => ({ ...row, outcome: answered.get(row.sessionId) }));
+  return [orderQueue(pending, now).concat(kept), [...failed, ...done], running];
 }
 
 const say = (key, params) => t('look.return.' + key, params);
@@ -117,11 +131,17 @@ function renderLinks(links, away) {
 export function refreshReturn(row, visit, draw) {
   const links = row.querySelector('.look-return-links'), old = row.querySelector('.steward-away');
   const active = document.activeElement, restore = links.contains(active) || old.contains(active);
+  const main = row.querySelector('.look-return').contains(active) && active.closest('[data-thread]');
   const confirmed = returnSeat.confirm(visit);
   const report = typeof draw === 'function' ? draw(confirmed) : draw;
-  old.replaceChildren(...report.children);
+  old.replaceWith(report);
   renderLinks(links, visit.away);
-  if (restore) {
+  if (main && !main.isConnected) {
+    const entries = [...row.querySelectorAll('.look-return-wait, .look-return-one')];
+    const same = entries.find(node => main.dataset.id && node.dataset.id === main.dataset.id) ||
+      entries.find(node => node.dataset.thread === main.dataset.thread);
+    (same?.querySelector('button') || same || row.querySelector('.look-return-more summary')).focus({ preventScroll: true });
+  } else if (restore) {
     const target = [...row.querySelectorAll('[data-return-target]')].find(node => node.dataset.returnTarget === active.dataset.returnTarget);
     (target || row.querySelector('.look-return-more summary')).focus({ preventScroll: true });
   }
@@ -148,7 +168,7 @@ export function presentReturn(row, visit, open, on) {
     event.preventDefault(); event.stopPropagation(); details.open = false; details.firstChild.focus();
   };
   row.append(title, box, links, details);
-  returnSeat.show({ box, title, visit, open, piles: [] });
+  returnSeat.show({ box, title, details, visit, open, piles: [] });
 }
 
 export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unavailable, select }) {
@@ -223,7 +243,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
         const id = key(entry.row), row = fresh.get(id);
         if (!row || row.sessionId !== entry.row.sessionId) { entry.node.remove(); return false; }
         fresh.delete(id);
-        if (!entry.past) entry.row = row;
+        entry.row = row;
         return true;
       });
       for (const row of fresh.values()) pile.entries.push(index ? addOutcome(pile.node, row) : addWait(pile.node, row));
@@ -244,10 +264,8 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
   function updateThreads(all) {
     const rail = new Map(all.map(row => [row.sessionId, row]));
     for (const outcome of outcomes) {
-      const { row, node: one } = outcome, live = rail.get(row.sessionId);
-      // A held, interrupted turn can appear done on the rail until another turn actually starts.
-      const current = live?.word && !(live.since < Date.parse(row.updatedAt)) &&
-        (!row.heldCut || live.turn > row.turnSeq || ['run', 'queue', 'wait'].includes(live.state));
+      const { row, node: one } = outcome, live = currentRail(row, rail.get(row.sessionId));
+      const current = live?.word;
       const mark = current ? live.state : row.mark, key = current ? live.word : row.word;
       const word = t(key), name = current && live.name || nameOf(row);
       const said = current ? live.says || (mark === row.mark ? row.said : '') : row.said;
@@ -261,8 +279,11 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       if (mark !== 'run' && mark !== 'queue') one.append(el('span', 'look-return-go', t('look.knock.go')));
     }
     for (const slot of slots) {
-      const live = rail.get(slot.row.sessionId);
-      if (!live?.word || live.since < slot.row.requestedAt) continue;
+      const { outcome, sessionId, requestedAt } = slot.row;
+      let live = rail.get(sessionId);
+      if (!live?.word || live.since < requestedAt) live = null;
+      if (outcome && !currentRail(outcome, live)) live = { state: outcome.mark, word: outcome.word };
+      if (!live) continue;
       if (!slot.row.id && !slot.past && live.state !== 'wait') settle(slot);
       slot.live = live;
       if (slot.past) slot.dot.dataset.mark = live.state === 'wait' ? '' : live.state;
@@ -284,6 +305,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
       dot.dataset.mark = slot.live?.state === 'wait' ? '' : slot.live?.state || ''; time.remove(); fold.hidden = false; fold.removeAttribute('aria-expanded');
       set(fold, t('look.knock.go')); fold.setAttribute('aria-label', label(nameOf(row), fold.textContent));
       title.setAttribute('aria-label', nameOf(row));
+      if (row.id) settleAwayRequest(page.details, row.id);
       if (focus) {
         const remaining = visible();
         const next = remaining.find(one => slots.indexOf(one) > slots.indexOf(slot)) || remaining[0];
@@ -365,9 +387,11 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, unava
   returnSeat.show = next => { page = next; slots = []; outcomes = []; mounted = false; lastRows = null; if (next) redraw(); };
   returnSeat.confirm = visit => {
     if (mounted) {
-      // Keep live drafts and receipts even if the visit no longer lists the request.
-      const keep = slots.filter(s => s.row.id && (s.item || s.past)).map(s => s.row);
-      visits.set(visit, { ...snapshot, groups: returnGroups(visit, keep, rows()) });
+      // Confirmation can move a reused control without redrawing its card.
+      if (slots.some(s => s.card)) cards.uncover();
+      const keep = slots.filter(s => s.row.id && s.item && !s.past).map(s => s.row);
+      const past = slots.filter(s => s.row.id && s.past).map(s => s.row);
+      visits.set(visit, { ...snapshot, groups: returnGroups(visit, keep, rows(), Date.now(), past) });
       mounted = false; lastRows = null;
     }
     page.visit = visit;

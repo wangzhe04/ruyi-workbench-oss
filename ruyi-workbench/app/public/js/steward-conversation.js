@@ -858,6 +858,35 @@ function stewardFailureView(errorClass, raw, config) {
   return view && { ...view, providerId: namedProviderId(raw, cfg.providers) || String(cfg.stewardProviderId || cfg.activeProvider || '') };
 }
 
+function visitFocusOf(visit) { return focusThreadFor(visit?.threads); }
+
+function renderDigestActs(row, visit, t, onboarding, renderActs) {
+  const since = visit.away?.from, lead = visitFocusOf(visit);
+  const stopped = since && (visit.threads || []).find(one => one?.state === 'stopped' && String(one.updatedAt || '') > since);
+  const focus = lead?.state === 'needs_you' ? lead : stopped || lead;
+  const previous = row.querySelector('.steward-act-group'), receipt = previous?.querySelector('.steward-receipt');
+  const active = document.activeElement, restore = previous?.contains(active);
+  const acts = [];
+  if (focus?.sessionId) {
+    const sessionTitle = threadShownTitle(focus, t('session.untitled'));
+    acts.push({ kind: 'open_thread', sessionId: String(focus.sessionId), primary: true, sessionTitle,
+      label: t('stewardShell.chat.openFocus', { title: stewardShortTitle(sessionTitle) }) });
+  }
+  acts.push(...onboarding);
+  if (!receipt) acts.push({ kind: 'dismiss', label: t('stewardShell.chat.gotIt') });
+  const buttons = renderActs(row, acts);
+  if (!previous) return;
+  if (buttons) {
+    if (receipt) buttons.before(receipt);
+    previous.replaceWith(buttons.parentNode);
+  } else previous.querySelector('.steward-acts')?.remove();
+  if (restore) {
+    const target = [...(buttons?.children || [])].find(button => active.classList.contains(STEWARD_PRIMARY_CLASS)
+      ? button.classList.contains(STEWARD_PRIMARY_CLASS) : button.textContent === active.textContent);
+    (target || row.querySelector('.look-return-more summary')).focus({ preventScroll: true });
+  }
+}
+
 export function createStewardConversation({
   api = async () => null,
   state = null,
@@ -2644,36 +2673,14 @@ export function createStewardConversation({
     for (const row of [...(feedEl()?.children || [])]) if (goes(row)) row.remove();
   }
 
-  // 124 还债④（40 号文 §8.5 ④）：问候语那枚「打开这一件」挑哪一条，与右栏「现在这一件」是**同一个
-  // 问题**，所以走**同一份纯函数** —— thread-facts.js 的 focusThreadFor（等你 ＞ 在跑 ＞ 最近发生的
-  // 那一件；unit 真值表 ＋ focus-rail B1 两道锁）。服务端 13q 修前自己也挑一条回在 `visit.focus` 里，
-  // 且第三档与这边不一样（它的行序把 dispatching 顶在「其余」之前），现在它只投影 `visit.threads`。
-  // 本文件恰有【一处】调用它：下面 renderDigest 与 enterVisit 的「什么都没有」判据都读这个出口。
-  function visitFocusOf(visit) { return focusThreadFor(visit?.threads); }
-
   // 问候 ＋「你不在的时候」（170-9；事实由服务端从记录里拼，不调模型）＋ 一行按钮。等你回答的几件也在里面，不另外各画一行。
   function renderDigest(visit) {
-    const since = String((visit.away && visit.away.from) || '');
-    const stopped = since && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > since);   // 停下来的那一条先说，哪怕后来别的又做完了
-    const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
+    const row = appendSteward(t('stewardShell.chat.greeting'), '');
     if (!row) return; if (isNextLook() && digestRow?.isConnected) presentReturn(digestRow, digestVisit, null, false);
     digestRow = row; digestVisit = visit;
     row.appendChild(awayReport(visit, { t, open: openThread }));
-    const acts = [];
-    if (focus && focus.sessionId) {
-      acts.push({
-        kind: 'open_thread', sessionId: String(focus.sessionId), primary: true,
-        // UX-F5：按钮全文与线程名分开带 —— 回执读后者。
-        sessionTitle: String(threadShownTitle(focus, t('session.untitled'))),   // 走查 U4：服务端默认名「New session」不直接印出来，与左栏同一句「未命名线程」
-        label: t('stewardShell.chat.openFocus', { title: stewardShortTitle(threadShownTitle(focus, t('session.untitled'))) }),
-      });
-    }
-    // 122-L1b（§2.13）：向导还没走完就在问候行下多一枚「开始引导」。位置在「知道了」之前
-    // ——K6b 的 `.steward-acts ≤2` 预算由 renderActs 的 slice 执行，所以有焦点线程时被切掉的
-    // 是最后那枚「知道了」（表态可以不点，配置没配完却是新用户此刻唯一该做的事）。
-    for (const act of onboardingActs()) acts.push(act);
-    acts.push({ kind: 'dismiss', label: t('stewardShell.chat.gotIt') });
-    renderActs(row, acts); if (isNextLook()) presentReturn(row, visit, openReturnThread, true);
+    renderDigestActs(row, visit, t, onboardingActs(), renderActs);
+    if (isNextLook()) presentReturn(row, visit, openReturnThread, true);
   }
 
   // 「开始引导」那一枚（零到一枚）。两个入口共用同一份判据与同一份文案：
@@ -2991,7 +2998,10 @@ export function createStewardConversation({
     if (generation !== conversationGeneration || (isNextLook() && revision !== visitRevision) || resetBusy || !visit?.visit || visit.visit.startedAt === visitStartedAt) return;
     // Confirming the same absence must leave the interactive report mounted, even during archival.
     const feed = feedEl(), place = feed.scrollTop, same = digestRow?.isConnected && String(digestVisit?.away?.from || '') === visit.away?.from, keepReport = same && isNextLook() && returnInUse(digestRow);
-    if (keepReport) digestVisit = refreshReturn(digestRow, visit, v => awayReport(v, { t, open: openThread, previous: digestRow }));
+    if (keepReport) {
+      digestVisit = refreshReturn(digestRow, visit, v => awayReport(v, { t, open: openThread, previous: digestRow }));
+      renderDigestActs(digestRow, digestVisit, t, onboardingActs(), renderActs);
+    }
     if (visit.archive?.archived > 0) { layVisit(visit, [], row => sinceReturn(row, visit), keepReport); if (same) feed.scrollTop = place; return; }
     visitStartedAt = String(visit.visit.startedAt || ''); pickerThreads = visit.threads || [];
     if (!visit.away || keepReport) return;
