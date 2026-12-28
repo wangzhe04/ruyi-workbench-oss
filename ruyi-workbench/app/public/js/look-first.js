@@ -201,7 +201,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     editor.mark(fieldOf(editor, issue));
     if (unused.length) fixes.append(el('p', '', words('unused')), el('code', 'first-unused', unused.join('\n')));
     if (issue) status.focus();
-    else (here ? editor.host.querySelector('select') : editor.host.querySelector('.first-summary summary') || editor.bi).focus();
+    else (here ? editor.host.querySelector('select') : editor.bi.closest('.first-summary')?.querySelector('summary') || editor.bi).focus();
   }
   function fail(message, result, code = result?.code) {
     if (!editor) edit('');

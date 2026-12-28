@@ -136,7 +136,7 @@ export function readService(source) {
   }
   if (fields.model && safeModel(draft, fields.model)) draft.model = fields.model;
   else if (fields.model) review();
-  if (containsSecret(draft, draft.baseUrl)) { draft.baseUrl = ''; review(); }
+  if (addressContainsSecret(draft, draft.baseUrl)) { draft.baseUrl = ''; review(); }
   for (const name of Object.keys(draft.extraHeaders)) {
     if (containsSecret(draft, name)) { delete draft.extraHeaders[name]; review(); }
   }
@@ -158,12 +158,21 @@ export function splitAddress(value) {
 
 export function serviceTarget(p) {
   const address = splitAddress(p.baseUrl);
-  if (!address || containsSecret(p, address.baseUrl)) return null;
+  if (!address || addressContainsSecret(p, address.baseUrl)) return null;
   const url = new URL(address.baseUrl), key = p.connection?.auth === 'none' ? '' : p.apiKey;
   const vendor = /^sk-ant-/.test(key) ? 'api.anthropic.com' : /^sk-(?:proj|svcacct)-/.test(key) ? 'api.openai.com' : '';
   const secret = !!(key || Object.keys(p.extraHeaders || {}).length || p.connection?.query?.some(row => !row.plain));
   const insecure = secret && url.protocol === 'http:' && !providerBaseIsLocalOrLan(url.href);
   return { host: url.host, origin: url.origin, secret, insecure, mismatch: !!vendor && url.hostname !== vendor };
+}
+
+// A protocol header can match the fixed endpoint suffix, e.g. X-Mode: chat and /chat/completions.
+function addressContainsSecret(p, url) {
+  if (!containsSecret(p, url)) return false;
+  const style = inferProviderApiStyleFromUrl(url);
+  if (!style || stripProviderEndpointSuffix(url).includes(style)) return true;
+  const extraHeaders = Object.fromEntries(Object.entries(p.extraHeaders || {}).filter(([, value]) => value !== style));
+  return containsSecret({ ...p, extraHeaders }, url);
 }
 
 export function containsSecret(p, text) {
@@ -180,8 +189,8 @@ export function containsSecret(p, text) {
 
 export function serviceIssue(p, requireKey = true) {
   const address = splitAddress(p.baseUrl);
-  if (!address || p.baseUrl.length > 400 || containsSecret(p, address.baseUrl) || p.baseUrl.includes('?')) return 'address';
-  if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => url.length > 400 || !splitAddress(url) || url.includes('?') || containsSecret(p, url))) return 'address';
+  if (!address || p.baseUrl.length > 400 || addressContainsSecret(p, address.baseUrl) || p.baseUrl.includes('?')) return 'address';
+  if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => url.length > 400 || !splitAddress(url) || url.includes('?') || addressContainsSecret(p, url))) return 'address';
   if ((p.model && !safeModel(p, p.model)) || p.models?.some(row => !safeModel(p, row.id))) return 'model';
   if (p.apiKey && [p.label, p.connection?.authHeader, ...Object.keys(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.name)]
     .some(value => value?.includes(p.apiKey))) return 'review';
