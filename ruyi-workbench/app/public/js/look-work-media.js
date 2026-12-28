@@ -8,7 +8,7 @@ import { artifactBlob } from './hyperlink-files.js';
 import { rows } from './hyperlink-core.js';
 
 // One shelf page. Read receipts in batches as pictures enter the viewport. Only one stage can be alive.
-export function workMedia({ sessionId, query, current, signal, refresh, title, edit, autoplay, taking }) {
+export function workMedia({ sessionId, query, current, signal, refresh, title, edit, autoplay, currentVersion }) {
   const cache = new Map(), targets = new Map(), pending = new Set();
   let scheduled = false, playing, hover;
   const alive = () => !signal.aborted && current();
@@ -144,7 +144,16 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
     button.onpointerleave = button.onblur = stop;
     return thumb;
   }
-  async function show(v,host,delivery,describe) {
+  async function show(v,player,delivery,describe,retry) {
+    const host = retry ? player.firstChild : el('div');
+    if (!retry) player.replaceChildren(host);
+    function ready() {
+      if (retry && document.activeElement === retry) {
+        player.tabIndex = -1;
+        player.focus({ preventScroll:true });
+      }
+      retry?.remove();
+    }
     stop();
     const s = (playing = new AbortController()).signal;
     const active = () => !s.aborted && alive();
@@ -154,24 +163,22 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
       if (!active()) return;
       const item = cache.get(v);
       if (!item) throw Error();
-      const row = editionRow(v,item.row);
+      const row = editionRow(currentVersion?.() || v,item.row);
       describe(row);
       const ctx = { sessionId, query, signal: s, current: active, downloadOnly: true,
         taken: async file => {
           if (!row.digest || !row.catalog || row.catalog.unavailable) return;
-          try { await fileEdition(query,v,row,{ action: 'take', file }); if (alive()) refresh(); }
+          try { await fileEdition(query,currentVersion?.() || v,row,{ action: 'take', file }); if (alive()) refresh(); }
           catch { if (active()) delivery.append(el('span','',t('hl.versions.failed'))); }
         } };
       host.replaceChildren();
-      if (item.away) { host.append(picture(v),el('span','muted',t('hl.away.bar'))); return; }
+      if (item.away) { host.append(picture(v),el('span','muted',t('hl.away.bar'))); return ready(); }
       if (v.profile === 'motion') {
         const { mountDelivery } = await import('./hyperlink-delivery.js');
         if (!active()) return;
         mountDelivery(delivery,row,ctx);
       } else delivery.append(fileActions(row,ctx));
       const take = delivery.querySelector('[data-download]');
-      const save = take.onclick;
-      take.onclick = () => taking(save());
       take.textContent = t('look.work.take');
       take.className = 'look-word look-primary';
       if (v.profile === 'motion') await motion(host,v,row,s,true);
@@ -183,12 +190,23 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
         }
       }
       if (active() && limited(v)) host.append(el('p','muted',t('hl.looking')));
+      if (active()) ready();
     } catch {
       if (!active()) return;
-      const retry = el('button','look-word',t('hl.retry'));
-      retry.type = 'button';
-      retry.onclick = () => { cache.delete(v); delivery.replaceChildren(); void show(v,host,delivery,describe); };
-      host.replaceChildren(picture(v),el('span','muted',t(v.profile === 'motion' ? 'hl.look.failedAlone' : 'hl.file.failed')),retry);
+      host.replaceChildren(picture(v),el('span','muted',t(v.profile === 'motion' ? 'hl.look.failedAlone' : 'hl.file.failed')));
+      if (!retry) {
+        retry = el('button','look-word',t('hl.retry'));
+        retry.type = 'button';
+        player.append(retry);
+      }
+      retry.removeAttribute('aria-disabled');
+      retry.onclick = () => {
+        if (!active() || retry.getAttribute('aria-disabled') === 'true') return;
+        retry.setAttribute('aria-disabled','true');
+        cache.delete(v);
+        delivery.replaceChildren();
+        void show(v,player,delivery,describe,retry);
+      };
     }
   }
   return { picture, show, limited, row: v => cache.get(v)?.row };

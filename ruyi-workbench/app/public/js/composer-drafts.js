@@ -175,6 +175,16 @@ function createSettled(documentRef, later) {
 const composer = Symbol('composer');
 export const draftsOf = box => box?.[composer] || null;
 
+// A returned draft may arrive after its shelf closes. Prefer evicting unpinned catalogues.
+function rememberCatalogue(entries, id, byRef, drafts) {
+  entries.delete(id);
+  entries.set(id, byRef);
+  if (entries.size > MAX_THREADS) {
+    const oldest = [...entries.keys()].find(key => key !== id && !drafts[key]?.work);
+    if (oldest !== undefined) entries.delete(oldest);
+  }
+}
+
 export function createComposerDrafts({
   input,
   currentId = () => '',
@@ -412,7 +422,7 @@ export function createComposerDrafts({
   try { for (const name of ['pagehide', 'beforeunload']) globalThis.addEventListener?.(name, save); } catch { /* 没有窗口的宿主 */ }
   const mark = () => { const text = String(input.value || ''); creating = { owner, text, first: text, typed: false }; };
   // 一条线程被删了：它的草稿、还没有定论的话跟着走。它若正在眼前，框里此刻的字（left）是写给它的，不带进下一条；人在这之后又接着写，才归接下来打开的那一条。
-  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); boxUnsaved = true; } flight.drop(id); flying.delete(id); refusals.delete(id); keep(id, '', false, {}); });
+  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); boxUnsaved = true; } flight.drop(id); flying.delete(id); refusals.delete(id); catalogues.delete(id); keep(id, '', false, {}); });
   documentRef.addEventListener('ruyi:thread-opening', event => {
     leaveAhead();
     const to = String(event.detail?.id || '');
@@ -434,14 +444,14 @@ export function createComposerDrafts({
   // 此刻正摆在这个输入框里的那条，以框里的字为准：模板、引用直接写进框里，没有 input 事件。
   const draftOf = id => String((id && forNew(id) ? creating.text : id && id === owner ? input.value : drafts[String(id || '')]?.text) || '');
   const snapshot = (id, attachments = filesOf(id).slice()) => record(draftOf(id), drafts[id]?.work, attachments);
-  let index;
+  const catalogues = new Map();
   function catalogue(id, byRef) {
-    index = { id, byRef };
+    rememberCatalogue(catalogues, id, byRef, drafts);
     const pinned = drafts[id]?.work, text = draftOf(id);
     if (pinned) keep(id,text,true,{ work:resolve(id,text).work || pinned });
   }
   function resolve(id, text, shelf, pinned = drafts[id]?.work) {
-    return workFor(text, { ...shelf, pinned, removed:pinned === null, byRef:index?.id === id ? index.byRef : undefined });
+    return workFor(text, { ...shelf, pinned, removed:pinned === null, byRef:catalogues.get(id) });
   }
   function capture(id, text, attachments, source = line) {
     const pin = drafts[id]?.work;
@@ -615,7 +625,8 @@ function draftReceipts({ input, storage, flying, refusals, handed, started, sett
     handed.set(id, { was, now: snapshot(id), attachments: row.attachments });
     if (holds(id)) input.focus?.();
   });
-  const inFront = settled(prepend);
+  // Returning an older turn must not displace a pending send from the start of the box.
+  const inFront = settled((id, row) => flying.has(id) ? refusals.add(id, row) : prepend(id, row));
   function back(id, draft, key) {
     if (key && !flight.landed(id, key)) return false;
     if (id && draft.partial) failedFiles(id,draft);

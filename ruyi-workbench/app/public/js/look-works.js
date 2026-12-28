@@ -5,7 +5,7 @@ import { date } from './hyperlink-controls.js';
 import { sizeOf } from './hyperlink-cards.js';
 import { refRun, rows, runId } from './hyperlink-core.js';
 import { collectSeries } from './hyperlink-versions.js';
-import { change, editionTitle } from './hyperlink-collection.js';
+import { change, editionRow, editionTitle } from './hyperlink-collection.js';
 import { howFar, nameOf } from './hyperlink-making.js';
 import { openHyperLinkProject, workbenchThread } from './hyperlink-open.js';
 import { againDraft, canRepeat, causeText, whyDraft } from './work-causes.js';
@@ -18,12 +18,17 @@ function storyOf(v,grid,make,button,enlarge) {
   const history = button('hl.versions.story', () => show(false)), details = button('chat.details', () => show(true));
   const story = make('div','look-work-story'), facts = make('div','look-work-facts');
   const record = button('hl.making.record', () => enlarge({ run: refRun(v.ref), history: true },'record'));
-  const info = make('p','muted',{},date(v.at));
-  facts.append(info,record);
-  if (v.fileName) facts.append(make('p','',{},t('hl.versions.taken',{ file: v.fileName })));
-  const said = v.group.versions[0].work?.said;
-  if (said && said !== change(v)) story.append(make('p','muted',{},t('hl.name.said',{ said })));
-  story.append(grid);
+  const info = make('p','muted'), taken = make('p'), quote = make('p','muted');
+  facts.append(info,record,taken);
+  story.append(quote,grid);
+  function describe(item,row) {
+    const said = item.group.versions[0].work?.said;
+    quote.hidden = !said || said === change(item);
+    if (!quote.hidden) quote.textContent = t('hl.name.said',{ said });
+    taken.hidden = !item.fileName;
+    if (!taken.hidden) taken.textContent = t('hl.versions.taken',{ file:item.fileName });
+    info.textContent = [date(item.at),row && sizeOf(row),row?.frames && t('hl.frames',{ n: row.frames })].filter(Boolean).join(' · ');
+  }
   function show(on) {
     history.setAttribute('aria-pressed',String(!on));
     details.setAttribute('aria-pressed',String(on));
@@ -31,8 +36,28 @@ function storyOf(v,grid,make,button,enlarge) {
     facts.hidden = !on;
   }
   show(false);
-  return { nodes: [make('div','look-work-sections',{},history,details),story,facts], record, show,
-    describe(row) { info.textContent = [date(v.at),sizeOf(row),row.frames && t('hl.frames',{ n: row.frames })].filter(Boolean).join(' · '); } };
+  return { nodes: [make('div','look-work-sections',{},history,details),story,facts], record, show, describe };
+}
+
+function focusRemaining(host,input) {
+  for (const control of host.querySelectorAll('button,input,select,textarea,a[href]')) {
+    if (control.disabled || control.closest('[hidden],[inert],[aria-disabled="true"]')) continue;
+    control.focus({ preventScroll:true });
+    if (document.activeElement === control) return;
+  }
+  input?.focus({ preventScroll:true });
+}
+
+function reviseCards(grid,cards,versions,card) {
+  const refs = new Set(versions.map(item => item.ref));
+  for (const [ref,node] of cards) if (!refs.has(ref)) {
+    node.remove();
+    cards.delete(ref);
+  }
+  versions.forEach((item,i) => {
+    const node = card(item,true), at = grid.children[i];
+    if (node !== at) grid.insertBefore(node,at || null);
+  });
 }
 
 export function mountWorks({ host, make, button, sessionId, current, query, report, signal, running }) {
@@ -135,25 +160,22 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     page?.abort();
     shelf.replaceChildren();
     const { groups, byRef, making, failed, more } = snapshot;
-    const v = byRef.get(selected);
+    let v = byRef.get(selected);
     if (!v) selected = null;
     if (!fileCount || !present) onFiles = false;
     filter.replaceChildren(make('option','',{ value: 'all' },all()),make('option','',{ value: 'chosen' },t('hl.versions.only')));
     filter.value = onlyChosen ? 'chosen' : 'all';
     layout();
-    if (shelf.hidden) return;
-    if (first()) { shelf.append(motionExamples(make,button,draft)); return; }
+    if (shelf.hidden || first()) {
+      if (first()) shelf.append(motionExamples(make,button,draft));
+      if (restore) focusRemaining(host,input);
+      return;
+    }
     page = new AbortController();
-    const panel = page;
-    const taking = async saving => {
-      panel.saving = true;
-      try { await saving; } finally {
-        panel.saving = false;
-        if (!panel.signal.aborted && snapshot.byRef !== byRef) render();
-      }
-    };
-    const options = { sessionId, query, current: alive, signal: page.signal, refresh, title: (item,row) => editionTitle(item,row || media.row(item)) };
-    const media = workMedia({ ...options, taking, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
+    const panel = page, playing = v, mediaKey = item => item === v ? playing : item;
+    const options = { sessionId, query, current: alive, signal: page.signal, refresh, title: (item,row) => editionTitle(item,row || media.row(mediaKey(item))) };
+    const media = workMedia({ ...options, currentVersion: () => v, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
+    const reference = { ...options, open:v, groups, media, limited:item => media.limited(mediaKey(item)) };
     const title = options.title;
     const version = item => t('hl.versions.one',{ n: item.version });
     const chosen = item => item.group.chosen === item ? t('hl.versions.chosen') : '';
@@ -166,17 +188,21 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const row = drafts?.snapshot(sessionId);
       // A cover opens the work. Re-select the displayed version to replace an existing frame edit's target.
       const pick = versionChange && row?.text && (!row.work || item === v);
-      if (item && row && !media.limited(item) && (pick || drafts.pending(sessionId) || !row.text && row.work === null))
+      if (item && row && !reference.limited(item) && (pick || drafts.pending(sessionId) || !row.text && row.work === null))
         drafts.choose(sessionId,describeWork(item,title(item)));
       render(item ? versionChange ? 'version' : 'back' : v.ref);
     }
     function card(item,detail) {
       const group = item.group;
-      const node = button('works.title', () => open(item));
+      const node = cards.get(item.ref) || button('works.title');
+      node.onclick = () => open(item);
       node.classList.add('look-work-card');
+      node.classList.remove('look-work-revision');
       node.dataset.ref = item.ref;
       cards.set(item.ref,node);
-      const frame = make('span','look-work-face',{},media.picture(item,detail ? null : node));
+      const frame = detail && node.firstElementChild && node.dataset.sha256 === (item.sha256 || '')
+        ? node.firstElementChild : make('span','look-work-face',{},media.picture(mediaKey(item),detail ? null : node));
+      node.dataset.sha256 = item.sha256 || '';
       if (!detail && group.versions.length > 1) frame.append(make('span','look-work-count',{},t('hl.versions.count',{ n: group.versions.length })));
       node.replaceChildren(frame);
       if (detail) {
@@ -201,23 +227,40 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     if (v) {
       const back = button('hl.versions.back', () => open(null));
       back.id = 'lookWorkBack';
-      back.textContent = onlyChosen ? t('hl.versions.only') : all();
       back.classList.add('look-work-back');
       const launch = compare => enlarge({ run: refRun(v.ref), piece: { ref: v.ref, profile: v.profile, sha256: v.sha256, compare } },compare ? 'compare' : 'large');
       const large = button('look.side.large', () => launch(false)), compare = button('look.work.compare', () => launch(true));
       const delivery = make('div','look-work-take'), view = make('div','look-work-player');
-      const name = make('strong','',{},title(v));
-      const heading = make('h3','',{},v.group.number + ' ',name,' ' + [version(v),chosen(v)].filter(Boolean).join(' · '));
-      const actions = make('div','look-work-tools',{},heading);
-      if (v.group.versions.length > 1) actions.append(compare);
-      actions.append(delivery);
-      shelf.append(make('div','look-work-tools',{},back,large),actions);
-      if (change(v)) shelf.append(make('p','',{},change(v)));
-      grid.append(...v.group.versions.map(item => card(item,true)));
+      const name = make('strong'), heading = make('h3'), note = make('p');
+      const actions = make('div','look-work-tools',{},heading,delivery);
       const story = storyOf(v,grid,make,button,enlarge);
-      shelf.append(view,...story.nodes);
+      shelf.append(make('div','look-work-tools',{},back,large),actions,note,view,...story.nodes);
+      let receipt;
+      function describe(row) {
+        receipt = row;
+        name.textContent = title(v,row);
+        story.describe(v,row);
+      }
+      // Only the catalogue has changed. Keep the live stage, download and section controls attached.
+      panel.revise = item => {
+        const active = document.activeElement, focused = grid.contains(active);
+        v = reference.open = item;
+        reference.groups = snapshot.groups;
+        back.textContent = onlyChosen ? t('hl.versions.only') : all();
+        heading.replaceChildren(v.group.number + ' ',name,' ' + [version(v),chosen(v)].filter(Boolean).join(' · '));
+        if (v.group.versions.length < 2) compare.remove();
+        else if (!compare.parentNode) delivery.before(compare);
+        note.hidden = !change(v);
+        note.textContent = change(v);
+        if (receipt) receipt.work = editionRow(v,receipt).work;
+        describe(receipt);
+        reviseCards(grid,cards,v.group.versions,card);
+        if (focused) focus(cards.get(active.dataset.ref) || cards.get(v.ref));
+        if (!compare.parentNode && active === compare) focus(large);
+      };
+      panel.revise(v);
       if (origin === 'record') story.show(true);
-      void media.show(v,view,delivery,row => { name.textContent = title(v,row); story.describe(row); drafts?.line.paint(); });
+      void media.show(playing,view,delivery,row => { describe(row); drafts?.line.paint(); });
       target = ({ large, compare, record: story.record, version: cards.get(v.ref) })[origin] || back;
     } else {
       for (const g of groups) if (!onlyChosen || g.chosen) grid.append(card(g.cover,false));
@@ -233,7 +276,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const id = previous?.ref || previous;
       target = cards.get(byRef.get(id)?.group.cover.ref) || [...shelf.querySelectorAll('[data-run]')].find(node => node.dataset.run === (previous?.run || previous))?.firstChild;
     }
-    drafts?.line.show({ ...options, open:v, groups, media, limited:media.limited });
+    drafts?.line.show(reference);
     shelf.scrollTop = origin ? v ? 0 : top : scroll;
     if (restore) {
       focus(target || shelf.querySelector('button'));
@@ -250,14 +293,18 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       const { works: groups, byRef } = collectSeries(index);
       drafts?.catalogue(sessionId,byRef);
       const item = byRef.get(selected), before = snapshot?.byRef.get(selected);
-      const defer = page?.saving && item && !data.looking && !data.away && item.sha256 === before?.sha256 && !item.limited && !item.away;
-      snapshot = { groups, byRef, making, failed, more, start };
+      const { looking, away } = data;
+      const same = page?.revise && item && item.ref === before?.ref && item.sha256 === before.sha256 &&
+        item.profile === before.profile && item.type === before.type && item.limited === before.limited &&
+        item.away === before.away && looking === snapshot.looking && away === snapshot.away;
+      snapshot = { groups, byRef, making, failed, more, start, looking, away };
       count = groups.length;
       if (!count) onlyChosen = false;
       present = !!(count || making.length || failed.length);
       stamp = next;
       progress = status;
-      if (!defer) render();
+      if (same) { page.revise(item); layout(); drafts?.line.paint(); }
+      else render();
     } else if (progress !== status) {
       progress = status;
       const jobs = list => JSON.stringify(list.map(({ progress, stage, queue, updated, ...job }) => job));
