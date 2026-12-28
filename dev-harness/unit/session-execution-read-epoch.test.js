@@ -62,7 +62,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
   Object.assign(c, {
     api: async url => { reads.push(url); return url.startsWith('/api/status') ? {} : c.response; },
     steerPendingList: [], steeredSeen: [], currentChangedWhileAway: false, localStorage: { setItem() {} }, $: () => null,
-    resetStickyScroll: noop, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
+    resetStickyScroll: noop, releaseSticky: noop, openAnswer: () => false, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
     syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
     liveTurnRuns: () => false, liveTurnEnding: () => false, liveTurnVisible: () => false, cutTurns: { forget: noop, pending: () => false, read: noop, shell: () => null }, captureLiveTurn: noop, rememberMessagesStamp: noop,

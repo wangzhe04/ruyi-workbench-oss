@@ -2150,7 +2150,7 @@ export function createStewardDrawer({
   // 是唯一那道宽度门），再判一次是第二处判据。
   function applyModal() {
     const drawer = byId('stewardDrawer');
-    if (!drawer) return;
+    if (!drawer || drawer.hidden) return;
     if (mountMode === 'docked') drawer.removeAttribute('aria-modal');
     else drawer.setAttribute('aria-modal', 'true'); if (isNextLook()) drawer.removeAttribute('aria-modal');   // there it leaves the list or the top line in use beside it
   }

@@ -283,7 +283,7 @@
 :root[data-look="next"] .messages .look-files .ts-file-actions > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 :root[data-look="next"] .messages .look-files .ts-file-actions > .muted { flex: 1 1 100%; padding: 0; min-height: 0; white-space: normal; }
 :root[data-look="next"] .messages .turn-summary :is(.ts-file-action, button.ts-undo, button.ts-undo-all, .ts-diff):hover { background: var(--look-on); }
-:root[data-look="next"] .look-files > :first-child > .turn-summary-file:first-child [data-mode="open"] { background: var(--accent); color: var(--accent-ink); min-width: 52px; }
+:root[data-look="next"] .look-files > :first-child > .turn-summary-file:first-child [data-mode="open"] { background: var(--accent); color: var(--accent-ink); transition: none; min-width: 52px; }
 :root[data-look="next"] .look-files > :first-child > .turn-summary-file:first-child [data-mode="open"]:hover { background: var(--accent-hover); }
 :root[data-look="next"] .look-files .look-file-details { grid-column: 1 / -1; overflow-wrap: anywhere; padding: 6px 0; }
 :root[data-look="next"] .look-files .look-file-details:not([hidden]) { grid-row: 4; }
@@ -296,7 +296,7 @@
 :root[data-look="next"]:lang(zh) .look-files .look-changes:not([open]):has(+ button:not([hidden])) > summary { padding-right: calc(6em + 12px); }
 :root[data-look="next"] .look-files .look-changes[open] + .look-first-diff, :root[data-look="next"] .look-first-diff[hidden] { display: none; }
 :root[data-look="next"] .look-files .look-first-diff { position: absolute; top: 4px; right: 8px; max-width: 10em; color: var(--ink); }
-:root[data-look="next"] .look-files > :first-child > .look-first-diff { background: var(--accent); color: var(--accent-ink); }
+:root[data-look="next"] .look-files > :first-child > .look-first-diff { background: var(--accent); color: var(--accent-ink); transition: none; }
 :root[data-look="next"] .look-files .look-changes > summary:hover { background: var(--look-hover); }
 :root[data-look="next"] .look-files > * + .look-change-group { border-top: 1px solid var(--line); }
 :root[data-look="next"] .look-changes[open] > summary { border-bottom: 1px solid var(--line); }
@@ -805,6 +805,7 @@
 @media (max-width: 1500px) { :root[data-look="next"][data-shell-mode="classic"] .toast-tray { bottom: 152px; } }
 /* No room beside the talk: 过程 and 成果 stand at the right end of the line, and what they open lies over the talk, below them. */
 @container frame (max-width: 1180px) {
+  :root[data-look="next"] .app-body { --rail-w: max(224px, calc(var(--beside) - 24px)); }
   :root[data-look="next"] .look-sides { left: auto; right: 12px; }
   :root[data-look="next"] .app-shell.tools-open .look-sides { width: calc(min(var(--right-w), 100%) - 24px); }
   :root[data-look="next"] .topbar.thread-head { padding-right: calc(var(--look-sides, 112px) + 24px); }
