@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 203 | 6229 | 6412 | 1444 | 66 | 0 | 1 |
+| 203 | 6229 | 6414 | 1444 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -105,7 +105,7 @@
 | 87 | `04kb-motion-module.js` | unclassified | 2 | 19 | 14 |
 | 88 | `04kc-media-modules.js` | unclassified | 0 | 8 | 6 |
 | 89 | `05a-cli-live-rights.js` | engine | 4 | 0 | 0 |
-| 90 | `05b-cli-turn-prep.js` | engine | 9 | 8 | 3 |
+| 90 | `05b-cli-turn-prep.js` | engine | 9 | 9 | 3 |
 | 91 | `05-claude-engine.js` | engine | 94 | 160 | 31 |
 | 92 | `06-provider-engine.js` | engine | 187 | 97 | 21 |
 | 93 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
@@ -129,7 +129,7 @@
 | 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 112 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
 | 113 | `07-permission-files.js` | orchestration | 2 | 12 | 5 |
-| 114 | `07-autonomy.js` | orchestration | 193 | 187 | 31 |
+| 114 | `07-autonomy.js` | orchestration | 193 | 188 | 31 |
 | 115 | `08-agent-runs.js` | orchestration | 176 | 203 | 33 |
 | 116 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 117 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -510,7 +510,7 @@
 | `05-claude-engine.js` | `12-tool-dispatch.js` | forward | `effectiveSkillSelection`, `resolveEnabledSkillEntries` |
 | `05-claude-engine.js` | `13-http-router.js` | forward | `buildModelHint`, `discoverModels`, `offlineModelList` |
 | `05b-cli-turn-prep.js` | `02-session-store.js` | backward | `loadSession`, `mutateSession`, `wordsWereNotRead`, `wordsWereRead` |
-| `05b-cli-turn-prep.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt` |
+| `05b-cli-turn-prep.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt` |
 | `05b-cli-turn-prep.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact` |
 | `06-provider-engine.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `DEFAULT_PORT`, `EventStreamHooks`, `OVERLAY_ID`, `RUYI_EVENTS`, `RuyiHyperLink`, `VERSION`, `WorkDataMaintenanceHooks`, `bookAuxUsage`, `cachedInputTokensFromUsage`, `cp`, `crypto`, `dataRoot`, `externalRoot`, `fsp`, `isPkg`, `neutralizeFenceTag`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `text` |
 | `06-provider-engine.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_CLI_TOOL_PREFIX` |
@@ -608,7 +608,7 @@
 | `07-autonomy.js` | `02d-session-overrides.js` | backward | `configAtCall`, `helperPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
 | `07-autonomy.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute` |
 | `07-autonomy.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `unprefixedBridgedName`, `unwrapToolInvokeCall` |
-| `07-autonomy.js` | `03-bridge-guard.js` | backward | `ASK_PATH_ARGS`, `SecondFolderHooks`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `privacyLocalIo`, `writeTargetsOfCall` |
+| `07-autonomy.js` | `03-bridge-guard.js` | backward | `ASK_PATH_ARGS`, `SecondFolderHooks`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `privacyLocalIo`, `writeTargetsOfCall` |
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `07-autonomy.js` | `03d-component-words.js` | backward | `ComponentWords` |
 | `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `clearPendingPlans`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |

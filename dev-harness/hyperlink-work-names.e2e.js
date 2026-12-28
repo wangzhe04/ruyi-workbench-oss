@@ -139,6 +139,14 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const beside = { action: 'library', series: true, threadOnly: true, limit: 1 };
     const local = await library(beside), elsewhere = await ask(other, beside);
     ok(local.canStartMotion === true, 'The thread with motion enabled can start from a sample');
+    const stoppable = async () => (await ask(mine, { action:'works', runs:[going.run] })).works?.[0]?.canStop;
+    ok(!local.making?.[0]?.canStop && !await stoppable(), 'No stop request without a cancellation tool');
+    client.tools.push({ name:'kimodo_cancel' });
+    ok((await library(beside)).making?.[0]?.canStop && await stoppable(), 'Both views can request cancellation for this job');
+    client.dead = true;
+    ok(!await stoppable(), 'A disconnected component cannot stop a job');
+    delete client.dead;
+    client.tools.pop();
     ok(local.series?.some(v => v.ref === item.ref) && local.series.every(v => v.here) &&
       local.making?.some(v => v.run === going.run) && local.failed?.some(v => v.run === card.run) &&
       elsewhere.series?.some(v => v.ref.includes(theirs.run)) && !elsewhere.series.some(v => v.ref === item.ref) &&

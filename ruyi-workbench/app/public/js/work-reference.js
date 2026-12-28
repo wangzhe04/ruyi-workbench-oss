@@ -13,11 +13,13 @@ export function resolveWork(text, groups, open) {
   const input = text.trim().toLowerCase();
   if (/^(?:再来一个|新建|做一个新的|(?:make |create )?(?:a )?new\b|\/)|\brlink:/.test(input)) return [];
   const mentions = [...input.matchAll(/第\s*([零一二三四五六七八九十百\d]+)\s*(个|件|版)|\b(version|work|item)\s*#?(\d+)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(one|work|item|version)\b/g)];
+  if (/那个.*那个|\bone\b.*\bone\b/s.test(input)) return [];
+  if (/\bthis one\b|这(?:个|件|版)/.test(input)) return mentions.length || input.includes('那个') ? [] : null;
   const named = /^(?:把|让|选|用|改|换成|请把)?([^，。！？、\n]{1,48}?)的那个/.exec(input) ||
     /^(?:use |make |change |pick )?(?:the )?([a-z][a-z0-9 '-]{0,47}?) one\b/.exec(input);
   if (mentions.length) {
-    if (mentions.length !== 1 || input.includes('那个')) return [];
     const [,zh,unit,kind,n,en,what] = mentions[0];
+    if (mentions.length !== 1 || input.includes('那个') || named && what !== 'one') return [];
     const number = ordinal(zh || n || en), type = unit || kind || what;
     const work = groups.find(g => g.number === number)?.cover;
     const version = open?.group.versions.find(v => v.version === number);
@@ -27,7 +29,7 @@ export function resolveWork(text, groups, open) {
   }
   if (!named) return null;
   const word = named[1].trim();
-  if (!word || /那个.*那个|\bone\b.*\bone\b/.test(input)) return [];
+  if (!word) return [];
   const has = value => typeof value === 'string' && (/[a-z]/.test(word)
     ? (' ' + value.toLowerCase().replace(/[^a-z0-9'-]+/g,' ') + ' ').includes(' ' + word + ' ')
     : value.includes(word));

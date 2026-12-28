@@ -8905,7 +8905,7 @@
   ,"look.work.stopDraft": "Please stop “{{name}}” (job {{job}})."
   ,"look.work.reference": "Referring to {{n}} {{name}}, version {{version}}"
   ,"look.work.remove": "Remove work reference"
-  ,"look.work.otherDraft": "Select this version in the message box before adding the change."
+  ,"look.work.otherDraft": "The draft doesn’t refer to this version. Select it again."
   ,"look.work.adjust": "Move the {{part}} with ↑ or ↓, then press Enter to draft the change."
   ,"look.work.pose": "Pause and drag a dot up or down to draft a change. Drag the background to rotate."
   ,"look.work.joint": "{{side}} {{part}}"

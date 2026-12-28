@@ -104,6 +104,9 @@ function measure() {
           ok(await wait("!document.querySelector('.look-work-story').hidden && document.querySelector('.look-work-card[aria-current]').dataset.ref===" + q(second.ref)),tag + ' history keeps the version');
         }
         if (width === 1440 && theme === 'light') {
+          await type('Make this one slower');
+          ok(await evaluate("document.querySelector('.look-work-line:not([hidden])')?.innerText.includes('挥手')"),'This one keeps the open version');
+          await type('');
           await enter('.look-work-tools h3 + button');
           ok(await wait("document.querySelectorAll('.hl-dialog .hl-compare-facts .hl-column').length===2 && !document.querySelector('.look-works canvas')"),'Compare opens both versions');
           await enter('.hl-dialog .modal-head button');
@@ -152,11 +155,15 @@ function measure() {
       return true;
     })()`);
     ok(await wait("document.querySelector('#sampleWorks .hl-audio .ms-play') && document.querySelector('#sampleWorks .turn-work[data-state=running]').innerText.includes('46%')"),'conversation rows show a sound player and current progress');
+    await enter('#lookResultBtn');
+    await wait(grid);
+    await enter('.look-work-card');
+    await wait("document.querySelector('.look-work-line:not([hidden])')");
     await enter('#sampleWorks .turn-work[data-state=running] .turn-work-open');
-    ok(await evaluate("document.getElementById('promptInput').value.includes('job-7')"),'a stop request from the conversation names the job');
+    ok(await evaluate("document.getElementById('promptInput').value.includes('job-7') && document.querySelector('.look-work-line').hidden"),'a stop request names the job without referring to the open work');
     await type('');
     await evaluate("document.getElementById('sampleWorks').remove();true");
-    await enter('#lookResultBtn');
+    await enter('.look-work-back');
     await wait(grid);
     const send = async text => {
       await type(text);

@@ -819,6 +819,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
     const composerDraft = overrideText == null ? $('promptInput').value : options.composerDraft;
     const message = (overrideText != null ? overrideText : composerDraft).trim();
+    const workRef = typed ? workReference.read(selectedId, composerDraft) : options.workRef;
     const tray = !Array.isArray(options.attachments), files = (tray ? state.attachments : options.attachments).slice();   // 按下那一刻的；等下面这几步时又加的，归下一句
     if (!message && !files.length || sendPreflight) return;
     sendPreflight = true;
@@ -850,7 +851,6 @@ export function createChatStreamRuntime(deps = {}) {
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
-    const workRef = workReference.read(turnSessionId, composerDraft);
     if (composerDraft != null) clearSentComposerDraft(composerDraft, message);   // 接着写的字留在框里
 
     const box = $('messages');
@@ -1093,12 +1093,12 @@ export function createChatStreamRuntime(deps = {}) {
     if (!rawText && !sentAttachments.length) return;
     if (!state.currentSession?.id) return;
     const sessionId = state.currentSession.id, begun = composerDraft != null ? words.begun(sessionId) : undefined;   // 按钮替他说的话没有动笔的时候
-    const press = { sessionId, at: sessionSelectionSeq() };
+    const press = { sessionId, at: sessionSelectionSeq() }, workRef = overrideText == null ? workReference.read(sessionId, composerDraft) : options.workRef;
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === press.at;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
     const delivery = $('steerDeliveryMode');
     const mode = delivery && !delivery.hidden ? delivery.value : 'queue';
-    const pendingKey = JSON.stringify([sessionId, rawText, steerAttachmentKey(sentAttachments)]), before = pendingSteers.get(pendingKey);
+    const pendingKey = JSON.stringify([sessionId, rawText, steerAttachmentKey(sentAttachments), workRef?.ref]), before = pendingSteers.get(pendingKey);
     if (before) { before.at = press.at; return; }
     pendingSteers.set(pendingKey, press);
     if (composerDraft != null) { announceComposerTaken(); words.sending(sessionId, rawText); }
@@ -1110,7 +1110,7 @@ export function createChatStreamRuntime(deps = {}) {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
       Object.assign(press, { turn: activeTurns.get(sessionId), text, typed: rawText, files: sentAttachments, observed: new Set() });
-      const r = await sayToThread({ sessionId, message: text, workRef: workReference.read(sessionId, composerDraft), mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
+      const r = await sayToThread({ sessionId, message: text, workRef, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
       const receipt = acceptSteerReceipt(press, r, ownQueued);
       if (receipt.queued && composerDraft != null && !Array.isArray(options.attachments)) words.queued?.(sessionId, r.queueId, sentAttachments);
@@ -1125,7 +1125,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (r.channel === 'turn') {
         if (state.sessionRelay && state.sessionRelay.sessionId === sessionId) state.sessionRelay = null;
         updateSendBtn();
-        return sendPrompt(rawText, { ...options, attachments: sentAttachments,
+        return sendPrompt(rawText, { ...options, attachments: sentAttachments, workRef,
           ...(!Array.isArray(options.attachments) ? { composerAttachments: sentAttachments } : {}), skipSteer: true, composerDraft, begun });
       }
       if (composerDraft != null) clearSentComposerDraft(composerDraft, text);

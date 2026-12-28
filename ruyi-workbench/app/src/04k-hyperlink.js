@@ -975,7 +975,8 @@ Object.assign(RuyiHyperLink, (() => {
     return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
       offset,total:media.length});
   }
-  const canStopJob=(row,component)=>!!row.jobId && HyperLinkThreads.pending.includes(row.state) && row.state!=='cancelling' && !component.limited && offered(component).includes(component.module.cancelTool);
+  const canStopJob=(row,component)=>!!row.jobId && HyperLinkThreads.pending.includes(row.state) && row.state!=='cancelling' && !component.limited &&
+    !!connected(component)?.some(tool=>tool.name===component.module.cancelTool && mcpToolAllowed(component.entry,tool.name));
   function threadShelf(page,shelf,open,id) {
     const own=new Set(shelf.work.series().filter(v=>v.thread===id).map(v=>v.row.run));
     const status=HyperLinkShelf.underWay(page,row=>own.has(row.run),{of:open.of,visible:open.visible,...shelf});
@@ -984,8 +985,9 @@ Object.assign(RuyiHyperLink, (() => {
       item.able=!!component?.entry && !component.limited && !component.away;
       item.canStop=item.able && canStopJob(item,component);
     }
-    const motion=open.get('motion');
-    return {ok:true,series:shelf.series().filter(v=>v.here),canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
+    const motion=open.get('motion'), series=shelf.series().filter(v=>v.here);
+    for (const item of series) if (open.get(item.profile)?.limited) item.limited=true;
+    return {ok:true,series,canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
   }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }

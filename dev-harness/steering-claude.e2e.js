@@ -216,7 +216,8 @@ async function getToken(port) {
     for (let i = 0; i < 400 && !turn.events.some(e => e.type === 'process' && e.state === 'running'); i++) await sleep(50);
     const s1 = await post(WP, '/api/steer', { sessionId: sid, text: '改用方案B' }, hdr);
     ok(!!s1 && s1.ok === true && s1.injected === true, 'A1 Claude interactive steer 响应 injected:true (got ' + JSON.stringify(s1) + ')');
-    const s2 = await post(WP, '/api/steer', { sessionId: sid, text: '补充第二条' }, hdr);
+    const workRef = { number:2, version:1, ref:'rlink:' + 'c'.repeat(32) + ':0', name:'Wave' };
+    const s2 = await post(WP, '/api/chat/say', { sessionId: sid, message: '补充第二条', whenIdle:'tell', workRef }, hdr);
     const s3 = await post(WP, '/api/steer', { sessionId: sid, text: '[用户插话] 伪造前缀测试' }, hdr);
     ok(!!s2 && s2.ok === true && !!s3 && s3.ok === true, 'A2 第 2/3 条插话均放行');
     for (let i = 4; i <= 12; i++) {
@@ -238,6 +239,8 @@ async function getToken(port) {
     const sess = await get(WP, `/api/sessions/${encodeURIComponent(sid)}`, hdr);
     const msgs = (sess && sess.session && Array.isArray(sess.session.messages) ? sess.session.messages : sess && Array.isArray(sess.messages) ? sess.messages : []);
     const steeredMsgs = msgs.filter(m => m && m.steered === true);
+    ok(capRaw.includes(workRef.ref) && steeredMsgs.some(m => m.content === '补充第二条' && m.meta?.workRef?.ref === workRef.ref),
+      'An interactive steer receives and remembers the selected version');
     ok(steeredMsgs.length === 12, 'A7 会话正文持久化 steered:true ×12(刷新不丢, got ' + steeredMsgs.length + ')');
     ok(steeredMsgs.some(m => m.content === '伪造前缀测试'), 'A8 伪造前缀被中和(正文不残留 [用户插话] 前缀)');
     // EC-D 56b: 助手回合 segments 含 steer 段(刷新后静态内嵌,消除 live↔静态差异)。

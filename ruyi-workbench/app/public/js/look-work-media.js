@@ -8,10 +8,11 @@ import { artifactBlob } from './hyperlink-files.js';
 import { rows } from './hyperlink-core.js';
 
 // One shelf page. Read receipts in batches as pictures enter the viewport. Only one stage can be alive.
-export function workMedia({ sessionId, query, current, signal, refresh, title, edit }) {
+export function workMedia({ sessionId, query, current, signal, refresh, title, edit, autoplay }) {
   const cache = new Map(), targets = new Map(), pending = new Set();
   let scheduled = false, playing, hover;
   const alive = () => !signal.aborted && current();
+  const limited = v => v.limited || cache.get(v)?.looking;
   function stop() {
     clearTimeout(hover);
     playing?.abort();
@@ -28,7 +29,7 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
       for (const row of rows(data.items)) {
         const v = missing.find(item => item.ref === row?.ref && item.sha256 === row.sha256);
         if (!v || !panel.valid(row)) continue;
-        cache.set(v, { row, away: data.away === true });
+        cache.set(v, { row, away: data.away === true, looking: data.looking === true });
         for (const node of targets.get(v) || []) {
           if (panel.kindOf) node.dataset.kind = panel.kindOf(row);
           const label = node.closest('button')?.querySelector('.look-work-title');
@@ -107,9 +108,9 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
     if (s.aborted || !alive()) return;
     const scene = await sceneOf(row,sessionId,AbortSignal.any([s,AbortSignal.timeout(30000)]));
     if (s.aborted || !alive() || !host.isConnected) return;
-    const handles = detail && (await import('./look-work-pose.js')).poseHandles(edit,s);
+    const handles = detail && !limited(v) && (await import('./look-work-pose.js')).poseHandles(edit,s);
     if (s.aborted || !alive()) return;
-    const stage = mountStage(host,{ takes: [{ scene, label: title(v,row) }], signal: s, label: title(v,row), onPose: handles?.draw });
+    const stage = mountStage(host,{ takes: [{ scene, label: title(v,row) }], signal: s, label: title(v,row), autoplay: !detail || autoplay, onPose: handles?.draw });
     if (!stage) throw Error();
     if (handles) stage.root.append(handles.hint);
     return stage;
@@ -174,11 +175,12 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
       if (v.profile === 'motion') await motion(host,v,row,s,true);
       else {
         const media = await panel.viewer(host,row,ctx);
-        if (media && active() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (autoplay && media && active() && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
           if (media.tagName === 'VIDEO') media.muted = true;
           media.play().catch(() => {});
         }
       }
+      if (active() && limited(v)) host.append(el('p','muted',t('hl.looking')));
     } catch {
       if (!active()) return;
       const retry = el('button','look-word',t('hl.retry'));
@@ -187,5 +189,5 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
       host.replaceChildren(picture(v),el('span','muted',t(v.profile === 'motion' ? 'hl.look.failedAlone' : 'hl.file.failed')),retry);
     }
   }
-  return { picture, show, stop, row: v => cache.get(v)?.row };
+  return { picture, show, limited, row: v => cache.get(v)?.row };
 }

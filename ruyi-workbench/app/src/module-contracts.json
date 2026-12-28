@@ -7583,6 +7583,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "10-context-governance.js",
           "symbol": "agentConversationContextMeta",
           "kinds": [
@@ -8192,8 +8199,7 @@
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -13196,6 +13202,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildDeliveryRevisionPrompt",
           "kinds": [
             "call"
           ]

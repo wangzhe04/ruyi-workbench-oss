@@ -83,10 +83,13 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       const workRef = { ref: 'rlink:' + (who === 'user' ? 'a' : 'b').repeat(32) + ':1', number: 3, version: 2, name: '挥手' };
       const streamed = await say(id, '第一句', 'stream', { workRef });
       ok(q(note('stream', shape(streamed))) === q([200, 'stream']) && streamed.events.some(e => e.type === 'result') && texts(await idle(id)).includes('第一句'), `S1 ${who} stream:这一发就是那一回合的流(got ${q(streamed.events.map(e => e.type))})`);
-      const ran = await say(id, '第二句', 'run'), after = await until(async () => { const s = await idle(id); return texts(s).includes('第二句') && s.messages.at(-1).role === 'assistant' ? s : null; });
+      const other = { ...workRef, ref:workRef.ref.slice(0,-1) + '3', version:3 };
+      const ran = await say(id, '第二句', 'run', { workRef:other }), after = await until(async () => { const s = await idle(id); return texts(s).includes('第二句') && s.messages.at(-1).role === 'assistant' ? s : null; });
       const turns = fake.requests.filter(r => JSON.stringify(r.messages).includes(workRef.ref));
       const rows = r => r?.messages.filter(m => JSON.stringify(m.content || '').includes(workRef.ref)) || [];
       const original = rows(turns[0])[0], repeated = rows(turns.at(-1));
+      ok(turns.at(-1)?.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes(other.ref) && JSON.stringify(m.content).includes('第二句')) &&
+        after?.messages.some(m => m.content === '第二句' && m.meta?.workRef?.ref === other.ref), 'A background turn keeps its own work reference for retry');
       ok(turns.length >= 2 && original?.role === 'user' && JSON.stringify(original.content).includes('第一句') && JSON.stringify(original.content).includes('挥手') &&
         repeated.length === 1 && JSON.stringify(original) === JSON.stringify(repeated[0]), 'The work belongs to one user message, unchanged when the next message follows');
       ok(q(note('run', shape(ran))) === q([200, 'turn']) && ran.json.started !== false && Boolean(after), `S1 ${who} run:回「开跑了」,回合自己跑完(got ${q(ran.json)})`);
@@ -131,6 +134,7 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       ok(queuedIds.every((steerId, i) => steerId && echoed[i]?.steerId === steerId), 'S2 delivery echoes carry the queue receipt IDs in order');
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
       const steeredRef = workRef.ref.slice(0,-1) + '2';
+      ok(steeredRows.some(m => m.content === '插一句1' && m.meta?.workRef?.ref === steeredRef), 'A saved steer keeps its version for replay');
       ok(fake.requests.some(r => r.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes(steeredRef) && JSON.stringify(m.content).includes('插一句1'))),
         'A queued message can refer to a version alongside its attachment');
       ok(queueId && drained.events.some(e => e.type === 'steered' && e.text === '插一句1' && e.queueId === queueId) &&

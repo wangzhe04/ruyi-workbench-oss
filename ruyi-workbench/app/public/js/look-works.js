@@ -66,7 +66,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     files.setAttribute('aria-pressed',String(onFiles));
     host.classList.toggle('has-works',!shelf.hidden);
     host.classList.toggle('has-work-detail',!!selected);
-    prompt(shelf.hidden ? '' : first() ? 'look.work.example' : selected ? 'look.work.edit' : 'look.work.find');
+    prompt(shelf.hidden || snapshot?.byRef.get(selected)?.limited ? '' : first() ? 'look.work.example' : selected ? 'look.work.edit' : 'look.work.find');
     report(count);
   }
   function switchPage(toFiles) {
@@ -79,8 +79,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     if (!alive()) return;
     if (editing && workReference.read(sessionId,document.getElementById('promptInput').value)?.ref !== selected)
       return toast(t('look.work.otherDraft'),'warn');
-    if (!editing && !first()) state.dismissed = true;
-    const input = workbenchThread()?.draft(text);
+    const input = workbenchThread()?.draft(text,{ job: !editing && !first() });
     if (input) focus(input);
     else toast(t('hl.draftBusy'),'warn');
   }
@@ -145,7 +144,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     if (first()) { shelf.append(motionExamples(make,button,draft)); return; }
     page = new AbortController();
     const options = { sessionId, query, current: alive, signal: page.signal, refresh, title: (item,row) => editionTitle(item,row || media.row(item)) };
-    const media = workMedia({ ...options, edit: text => draft(text,true) });
+    const media = workMedia({ ...options, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
     const reference = workLine({ ...options, make, button, groups, media, state });
     const title = options.title;
     const version = item => t('hl.versions.one',{ n: item.version });
@@ -276,7 +275,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       if (!active()) return;
       const code = apiErrorInfo(reason?.detail || reason).code;
       error.hidden = code === 'rlink.disabled' || code === 'rlink.home';
-      if (error.hidden || code === 'rlink.changed' || reason?.status === 403) update({ series: [] });
+      if (error.hidden || code === 'rlink.changed' || [403,404].includes(reason?.status)) update({ series: [] });
     } finally { if (active()) retry.removeAttribute('aria-disabled'); }
     if (active() && (snapshot?.making.length || running())) timer = setTimeout(refresh,4000);
   }

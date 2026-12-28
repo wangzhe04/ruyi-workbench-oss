@@ -44,6 +44,14 @@ test('quoted descriptors use actual words, with no action inferred', () => {
   for (const text of ['再来一个跑步','/compact','Make a new one']) assert.deepEqual(resolveWork(text,works,wave.cover),[]);
 });
 
+test('this one means the open version, even if a different work happens to be called This', () => {
+  const open = works[0].versions[0], groups = [...works,{ ...works[1], name:'This' }];
+  for (const text of ['This one','Make this one slower','Please change this one','把这个改慢一点'])
+    assert.equal(resolveWork(text,groups,open),null,text);
+  for (const text of ['the happy one and the third one','the third one and the happy one','this one and work 2','第一个和这个'])
+    assert.deepEqual(resolveWork(text,works,open),[],text);
+});
+
 test('the message only takes a visible unambiguous choice from its own shelf', async () => {
   const { openPage } = require('../lib/page-dom');
   const page = openPage(), { mountWorks } = await page.load('look-works.js');
@@ -132,6 +140,87 @@ async function setupShelf(test,query) {
   return { page,shelf,host,input,find: selector => host.querySelector(selector),t };
 }
 
+test('a steer takes the version visible at Send, even while another version opens', async test => {
+  const series = works[0].versions.map(({ ref,work,at,profile }) => ({ ref,work,at,profile,here:true }));
+  const { page,shelf,find,input,host } = await setupShelf(test,() => ({series}));
+  await shelf.refresh();
+  find('.look-work-card').click();
+  page.type(input,'Raise the hand');
+  const { createChatStreamRuntime } = await page.load('chat-stream-runtime.js');
+  const sent = [], sessionId = 'test';
+  const runtime = createChatStreamRuntime({
+    state:{ currentSession:{ id:sessionId }, sessionRelay:{ sessionId, channel:'steer' }, attachments:[] },
+    $:id => document.getElementById(id), words:{ begun:() => 1, sending() {}, gone() {} },
+    sayToThread:async body => { sent.push(body); return { channel:'answer', said:'' }; },
+    autoGrow() {}, apiErrText: String, t:(_,args) => args.p1, toast:assert.fail,
+  });
+  const first = runtime.sendPrompt();
+  host.querySelectorAll('.look-work-card')[0].click();
+  const second = runtime.sendPrompt();
+  await Promise.all([first,second]);
+  assert.deepEqual(sent.map(row => row.workRef?.ref),[series[2].ref,series[0].ref]);
+});
+
+test('a choice changed in another window cannot silently retarget a draft', async test => {
+  const series = works[0].versions.map(({ ref,work,at,profile }) => ({ ref,work,at,profile,here:true }));
+  const { page,shelf,input,find } = await setupShelf(test,() => ({series}));
+  const { workReference } = await page.load('work-reference.js');
+  const read = () => workReference.read('test',input.value);
+  await shelf.refresh();
+  page.type(input,'Work 1, slower');
+  assert.equal(read().ref,series[2].ref);
+  series[0].edits = [{ action:'use',at:100 }];
+  await shelf.refresh();
+  assert.equal(read(),undefined);
+  document.querySelector('.look-work-line button').click();
+  assert.equal(read().ref,series[0].ref);
+  find('.look-work-card').click();
+  page.type(input,'Make this one slower');
+  assert.equal(read().ref,series[0].ref);
+  for (const item of series) item.limited = true;
+  await shelf.refresh();
+  assert.ok(find('.look-work-player'));
+  assert.equal(read(),undefined);
+});
+
+test('Retry uses the original reference only inside the original thread', async () => {
+  const page = require('../lib/page-dom').openPage(), calls = [];
+  const { createChatRenderPrimitives } = await page.load('chat-render-primitives.js');
+  const { el } = await page.load('util.js');
+  const { msgActions } = createChatRenderPrimitives({ state:{}, el, t:key => key, sendPrompt:(text,options) => calls.push(options.workRef) });
+  const workRef = { ref:works[0].cover.ref, name:'Wave', number:1, version:3 };
+  for (const meta of [{workRef},{workRef,imported:true},undefined])
+    msgActions({ role:'user', content:'this one', meta }).querySelector('[data-act="retry"]').click();
+  assert.deepEqual(calls,[workRef,undefined,undefined]);
+});
+
+test('a stop request from the conversation does not refer to the unrelated open work', async test => {
+  const series = [{ ref:works[0].cover.ref, here:true, profile:'motion' }];
+  const { page,shelf,input,find } = await setupShelf(test,() => ({series}));
+  const { state } = await page.load('state.js'), { workbenchThread } = await page.load('hyperlink-open.js');
+  const { workReference } = await page.load('work-reference.js');
+  const { worksList } = await page.load('turn-works.js');
+  const run = '7'.repeat(32), job = { run,component:'motion',state:'running',jobId:'job-7',canStop:true };
+  document.documentElement.dataset.look = 'next';
+  state.currentSession = { id:'test' };
+  test.after(() => { state.currentSession = null; delete document.documentElement.dataset.look; });
+  page.api = () => ({ ok:true,works:[job] });
+  await shelf.refresh();
+  find('.look-work-card').click();
+  assert.equal(workReference.read('test','').ref,series[0].ref);
+  const observer = globalThis.IntersectionObserver;
+  let list;
+  try {
+    globalThis.IntersectionObserver = undefined;
+    list = worksList([job],{ thread:workbenchThread });
+  } finally { globalThis.IntersectionObserver = observer; }
+  document.body.append(list);
+  for (let i=0;i<40 && list.querySelectorAll('button').length < 2;i++) await page.wait();
+  list.querySelector('button').click();
+  assert.match(input.value,/job-7/);
+  assert.equal(workReference.read('test',input.value),undefined);
+});
+
 test('only an empty thread with motion available offers sample moves and a keyboard-adjustable hand', async test => {
   let data = { series:[] };
   const { shelf,host,find,t } = await setupShelf(test,() => data);
@@ -180,6 +269,12 @@ test('a newer answer wins, a timeout keeps the shelf, and loss of access clears 
   await page.wait();
   assert.equal(find('.look-work-title').textContent,'Renamed');
   assert.equal(find('.look-work-error').hidden,true);
+  answer = () => { throw Object.assign(Error(),{ status:404 }); };
+  await shelf.refresh();
+  assert.equal(find('.look-work-card'),null);
+  answer = () => ({series:[row]});
+  await shelf.refresh();
+  assert.ok(find('.look-work-card'));
   answer = () => { throw Object.assign(Error(),{ detail:{code:'rlink.disabled'} }); };
   await shelf.refresh();
   assert.equal(find('.look-work-error').hidden,true);

@@ -23375,7 +23375,7 @@ function stewardAssignmentReceipt(session, seq) {
 }
 
 function buildDeliveryRevisionPrompt(meta) {
-  if (typeof meta?.workNote === 'string') return meta.workNote;
+  if (meta?.workRef && !meta.imported) return '\n\n[Work reference] ' + JSON.stringify(meta.workRef);
   const ref = meta && meta.revisionOf;
   if (!ref || !Number.isSafeInteger(ref.turnSeq) || ref.turnSeq <= 0 || typeof ref.sessionId !== 'string') return '';
   return '\n\n[交付修订来源 / Delivery revision source]\n' + JSON.stringify({ sessionId: ref.sessionId, turnSeq: ref.turnSeq,
@@ -45975,7 +45975,8 @@ Object.assign(RuyiHyperLink, (() => {
     return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
       offset,total:media.length});
   }
-  const canStopJob=(row,component)=>!!row.jobId && HyperLinkThreads.pending.includes(row.state) && row.state!=='cancelling' && !component.limited && offered(component).includes(component.module.cancelTool);
+  const canStopJob=(row,component)=>!!row.jobId && HyperLinkThreads.pending.includes(row.state) && row.state!=='cancelling' && !component.limited &&
+    !!connected(component)?.some(tool=>tool.name===component.module.cancelTool && mcpToolAllowed(component.entry,tool.name));
   function threadShelf(page,shelf,open,id) {
     const own=new Set(shelf.work.series().filter(v=>v.thread===id).map(v=>v.row.run));
     const status=HyperLinkShelf.underWay(page,row=>own.has(row.run),{of:open.of,visible:open.visible,...shelf});
@@ -45984,8 +45985,9 @@ Object.assign(RuyiHyperLink, (() => {
       item.able=!!component?.entry && !component.limited && !component.away;
       item.canStop=item.able && canStopJob(item,component);
     }
-    const motion=open.get('motion');
-    return {ok:true,series:shelf.series().filter(v=>v.here),canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
+    const motion=open.get('motion'), series=shelf.series().filter(v=>v.here);
+    for (const item of series) if (open.get(item.profile)?.limited) item.limited=true;
+    return {ok:true,series,canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
   }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
@@ -48321,7 +48323,7 @@ async function tellWords(session, rows, told = true) {
 // 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
 function unheardWords(session, slashCommand) {
   const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
-  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}\n\n`).join('') };
+  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') };
 }
 
 
@@ -49011,7 +49013,7 @@ async function runClaudeTurn({
   } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
-  const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
+  const reg = { buildSteerAttachmentPrompt: (files, meta) => buildAttachmentPrompt(files) + buildDeliveryRevisionPrompt(meta), child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, get permissionMode() { return permissionModeNow(session.id, config); }, permissionModeAtSpawn: String(config.permissionMode || ''), permissionModeFromRequest: config.permissionModeFromRequest === true, liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合的解析档(请求级 > 会话级 > 全局),中途改过就是此刻的;13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
   // MCP-triggered workflows report progress through the active turn registry rather than through Claude's
   // stdout.  Count those events as activity too; otherwise Claude can be quietly waiting on an active DAG while
   // the parent CLI watchdog mistakes it for an idle process.
@@ -71114,6 +71116,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
     const t = String((typeof text === 'string' ? text : text.text) || ''), queueId = text.queueId;
+    const work = text.meta ? buildDeliveryRevisionPrompt(text.meta) : '';
     let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content, failedAttachmentIds;
     // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
     try {
@@ -71122,17 +71125,17 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
         try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
         catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
       }
-      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments) + (text.workNote || '');
+      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments) + work;
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)' + (text.workNote || '');
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)' + work;
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
     session.providerHistory.push({ role: 'user', content });
     reg.pendingPictures?.add(session.providerHistory.at(-1));
-    session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    session.messages.push({ role: 'user', content: t, ...(text.meta ? { meta: text.meta } : {}), ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', steerId: text.steerId, text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
@@ -84671,7 +84674,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -84743,7 +84746,7 @@ async function runSessionTurn(input) {
     }
     for (const words of overtaken) {
       if (session.messages.some(m => m.role === 'user' && m.content === words.content && String(m.createdAt || '') >= words.createdAt)) continue;
-      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
+      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, meta: words.meta, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
     }
     // perf(前端长会话):经典壳(只有 source 'http' 这条流有它在读)把这一份会话当作回合收尾时增量取的底子 ——
     // messagesStamp 是 02 sessionMessagesStamp 对【这一刻】messages 的前缀戳,与下面这次同步序列化是同一拍
@@ -85224,7 +85227,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
-      messageMeta: typeof body.stillThere === 'function' && body.workNote ? { workNote: body.workNote } : undefined,
+      messageMeta: typeof body.stillThere === 'function' && body.workRef ? { workRef: body.workRef } : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
@@ -109389,7 +109392,7 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
-  const steerId = makeId('steer');
+  const steerId = makeId('steer'), meta = o.workRef && { workRef: o.workRef };
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -109405,8 +109408,8 @@ async function steerSessionCore(input) {
     reg.claudeSteerCount = Number(reg.claudeSteerCount) || 0;
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
-    if (attachments.length && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
-    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : '') + (o.workNote || ''));
+    if ((attachments.length || meta) && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
+    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length || meta ? reg.buildSteerAttachmentPrompt(attachments, meta) : ''));
     if (VisualPipeline.hasImageAttachment(attachments)) {
       const parts = await VisualPipeline.buildUserContentParts(envelope.message.content[0].text, attachments);
       envelope.message.content = parts.map(part => part.type === 'image_url'
@@ -109422,7 +109425,7 @@ async function steerSessionCore(input) {
     reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
     // 持久呈现(与 provider drain 同形):插话入会话正文 + steered 事件,静态重渲染可见、刷新不丢。
     if (reg.session) {
-      reg.session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
+      reg.session.messages.push({ role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
     try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
@@ -109433,7 +109436,7 @@ async function steerSessionCore(input) {
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
   const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
-  reg.steerQueue.push({ steerId, text, mode, ...(o.workNote ? { workNote: o.workNote } : {}), ...(attachments.length ? { attachments, queueId } : {}) });
+  reg.steerQueue.push({ steerId, text, mode, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
@@ -126142,7 +126145,7 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workNote: o.workNote } : {}) });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workRef: o.workRef } : {}) });
     if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
     if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
@@ -126766,9 +126769,9 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   // Only the new utterance carries this label. A name is quoted data, including when it came from a file.
   const w = body.workRef;
-  const workNote = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
+  const workRef = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
     [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
-    ? '\n\n[Work reference] ' + JSON.stringify({ work: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref }) : '';
+    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
@@ -126780,18 +126783,18 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
   async function stream() {
     stewardLaunchingTurns.add(sid);
-    try { keepJsonBody(req, { ...body, workNote, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
+    try { keepJsonBody(req, { ...body, workRef, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
-    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef && { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workNote, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workRef, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
   // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:
@@ -126840,7 +126843,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
-  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, sendId: said.sendId, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, sendId: said.sendId, meta: said.meta, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;

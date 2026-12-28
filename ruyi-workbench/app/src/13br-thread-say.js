@@ -29,9 +29,9 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   // Only the new utterance carries this label. A name is quoted data, including when it came from a file.
   const w = body.workRef;
-  const workNote = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
+  const workRef = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
     [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
-    ? '\n\n[Work reference] ' + JSON.stringify({ work: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref }) : '';
+    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
@@ -43,18 +43,18 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
   async function stream() {
     stewardLaunchingTurns.add(sid);
-    try { keepJsonBody(req, { ...body, workNote, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
+    try { keepJsonBody(req, { ...body, workRef, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
-    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef && { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workNote, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workRef, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
   // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:
@@ -103,7 +103,7 @@ ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
   const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
-  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, sendId: said.sendId, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, sendId: said.sendId, meta: said.meta, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }, ...(code ? [{ id: 'segment-2', type: 'error', text: code, errorClass: '', code }] : [])] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
   if (isUntitledSessionTitle(thread.title) && owner.userWords.length) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;

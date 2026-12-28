@@ -29,10 +29,11 @@ export function workbenchThread() {
   const now=()=>state.currentSession, folder=()=>now()?.cwd || state.config?.defaultWorkspace || '';
   return {id:session.id,cwd:folder(),
     stamp:()=>JSON.stringify([now()?.id,folder(),now()?.mcpServers,now()?.permissionMode,state.config?.permissionMode]),
-    draft(value) {
+    draft(value,{job=false}={}) {
       const input=$('promptInput');
       if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
       input.value+=(input.value?'\n':'')+value;
+      if (job) input.dispatchEvent(new Event('ruyi:job-draft'));
       input.dispatchEvent(new Event('input',{bubbles:true}));
       autoGrow(input);
       return input;

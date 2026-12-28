@@ -2090,7 +2090,7 @@ function stewardAssignmentReceipt(session, seq) {
 }
 
 function buildDeliveryRevisionPrompt(meta) {
-  if (typeof meta?.workNote === 'string') return meta.workNote;
+  if (meta?.workRef && !meta.imported) return '\n\n[Work reference] ' + JSON.stringify(meta.workRef);
   const ref = meta && meta.revisionOf;
   if (!ref || !Number.isSafeInteger(ref.turnSeq) || ref.turnSeq <= 0 || typeof ref.sessionId !== 'string') return '';
   return '\n\n[交付修订来源 / Delivery revision source]\n' + JSON.stringify({ sessionId: ref.sessionId, turnSeq: ref.turnSeq,

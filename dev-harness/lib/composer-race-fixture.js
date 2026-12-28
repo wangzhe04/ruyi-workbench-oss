@@ -44,9 +44,11 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     Date: class extends Date { static now() { return Date.now() + fx.ahead; } },   // fx.ahead: so much later it is for the page
     AbortController, TextDecoder, setTimeout, clearTimeout, setInterval: (...args) => setInterval(...args).unref(), clearInterval, performance, requestAnimationFrame: run => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
   };
-  const { createChatStreamRuntime: create } = pageModules(context, { './attachment-tray.js': imageBindings(state, imageApi) })('chat-stream-runtime.js');
+  const load = pageModules(context, { './attachment-tray.js': imageBindings(state, imageApi) });
+  const { createChatStreamRuntime: create } = load('chat-stream-runtime.js');
   const fx = { document: context.document, state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], loosened: [], seen: [], returned: [], renders: 0, ahead: 0, gone: [], back: [], offered: [], free: true, stored: [], busy: {}, receipt: { ok: true, stopped: true }, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
+  fx.workReference = load('work-reference.js').workReference;
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),

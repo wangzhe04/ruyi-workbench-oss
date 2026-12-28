@@ -23,11 +23,17 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
   function paint() {
     if (state.dismissed && last && !input.value) state.dismissed = false;
     last = input.value;
-    const matches = resolveWork(last,groups,open) ?? (open ? [open] : []);
+    const found = resolveWork(last,groups,open) ?? (open ? [open] : []);
+    const matches = found.filter(v => !media.limited(v));
     const key = matches.map(v => v.ref).join();
-    if (key !== state.key) state.choice = null;
+    if (key !== state.key) {
+      // A refresh can change which version a work number points to while the draft stays the same.
+      state.confirm = !!last && last === state.words;
+      state.choice = null;
+    }
+    state.words = last;
     state.key = key;
-    selected = !state.dismissed && (matches.length === 1 ? matches[0] : matches.find(v => v.ref === state.choice));
+    selected = !state.dismissed && (found.length === 1 && !state.confirm ? matches[0] : matches.find(v => v.ref === state.choice));
     const next = state.dismissed ? '' : selected ? label(selected) : key;
     if (stamp === next) return;
     stamp = next;
@@ -46,14 +52,15 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
     if (selected) cut(line);
   }
   const read = (id,words) => {
-    if (!current() || id !== sessionId || last !== words || !selected || !line.isConnected || line.hidden ||
+    if (!current() || id !== sessionId || last !== words || !selected || media.limited(selected) || !line.isConnected || line.hidden ||
         !line.getClientRects().length || getComputedStyle(line).visibility === 'hidden') return;
     return { ref: selected.ref, number: selected.group.number, name: title(selected), version: selected.version };
   };
   workReference.read = read;
+  input.addEventListener('ruyi:job-draft', () => { state.dismissed = true; },{ signal });
   input.addEventListener('input',paint,{ signal });
   input.addEventListener('ruyi:composer-sent', () => queueMicrotask(() => {
-    if (signal.aborted) return;
+    if (signal.aborted || input.value) return;
     state.dismissed = false;
     state.choice = null;
     paint();

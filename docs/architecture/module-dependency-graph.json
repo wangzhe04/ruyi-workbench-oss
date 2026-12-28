@@ -5,7 +5,7 @@
   "summary": {
     "modules": 203,
     "providedSymbols": 6229,
-    "requiredSymbols": 6412,
+    "requiredSymbols": 6414,
     "edges": 1444,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -7775,6 +7775,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "10-context-governance.js",
           "symbol": "agentConversationContextMeta",
           "kinds": [
@@ -8386,8 +8393,7 @@
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -13436,6 +13442,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildDeliveryRevisionPrompt",
           "kinds": [
             "call"
           ]
@@ -56040,7 +56053,8 @@
       "from": "05b-cli-turn-prep.js",
       "to": "03-bridge-guard.js",
       "symbols": [
-        "buildAttachmentPrompt"
+        "buildAttachmentPrompt",
+        "buildDeliveryRevisionPrompt"
       ],
       "direction": "backward"
     },
@@ -57144,6 +57158,7 @@
         "SecondFolderHooks",
         "WriteBoundaryHooks",
         "buildAttachmentPrompt",
+        "buildDeliveryRevisionPrompt",
         "existsExecutableAsync",
         "guardFileToolPath",
         "guardWorkspacePath",

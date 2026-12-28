@@ -137,14 +137,14 @@ function paint(list) {
       const stop=make('button','turn-work-open',t('look.work.stop'));
       stop.type='button';
       stop.setAttribute('aria-label',t('look.work.askStop',{name}));
-      stop.onclick=()=>thread()?.draft?.(t('look.work.stopDraft',{name,job:live.jobId}))?.focus();
+      stop.onclick=()=>thread()?.draft?.(t('look.work.stopDraft',{name,job:live.jobId}),{job:true})?.focus?.();
       row.append(stop);
     }
     if (live && canRepeat(live) && !live.limited && thread()?.draft) {
       const again=make('button','turn-work-open turn-work-again',t('hl.making.again'));
       again.type='button';
       again.setAttribute('aria-label',t('hl.making.again_named',{name}));
-      again.onclick=()=>{ const field=thread()?.draft?.(againDraft(live,name)); field?.focus?.(); };
+      again.onclick=()=>thread()?.draft?.(againDraft(live,name),{job:true})?.focus?.();
       row.append(again);
     }
     row.append(open);
@@ -170,7 +170,7 @@ async function refresh(list) {
   // Drawn anew only where nobody is at work in it. The focus stays on its row.
   const at=list.contains(document.activeElement)?document.activeElement.closest('.turn-work')?.dataset.run:'';
   paint(list);
-  if (at) list.querySelector(`[data-run="${at}"] .turn-work-open:not(.turn-work-again)`)?.focus({preventScroll:true});
+  if (at) list.querySelector(`[data-run="${at}"] [aria-haspopup="dialog"]`)?.focus({preventScroll:true});
   const life=new AbortController();
   for (const live of lives) {
     if (!list.isConnected) { life.abort(); return; }

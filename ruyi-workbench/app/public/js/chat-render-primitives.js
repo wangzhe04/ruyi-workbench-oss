@@ -1641,7 +1641,7 @@ export function createChatRenderPrimitives(deps = {}) {
         const busy = state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
         if (busy) { toast(t('chat.retryWaitTurn'), ''); return; }
         // 显式给 attachments(哪怕是空数组):不去动、也不会误带输入框托盘里别的附件。
-        sendPrompt(msg.content || '', { attachments: sentAttachments(msg) });
+        sendPrompt(msg.content || '', { attachments: sentAttachments(msg), workRef: msg.meta?.imported ? undefined : msg.meta?.workRef });
       };
       bar.append(edit, retry);
       // v0.8-S4b B2: 「⏪ 回溯到此处」— rewind the conversation to just before this message.

@@ -4,6 +4,25 @@ const assert = require('node:assert/strict');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('starting an idle turn or retrying a steer keeps the reference from the original press', async () => {
+  for (const steering of [false,true]) {
+    const fx = fixture(), before = { ref:'a' }, after = { ref:'b' };
+    if (!steering) fx.choose('A');
+    fx.workReference.read = () => before;
+    fx.preflight = deferred();
+    const sending = fx.send('this one');
+    await tick();
+    fx.workReference.read = () => after;
+    if (steering) fx.response.resolve({ ok:true, channel:'turn', started:false });
+    fx.preflight.resolve();
+    await tick();
+    const [stream] = fx.streams;
+    assert.equal(stream.body.workRef,before);
+    stream.reject(Object.assign(Error('refused'),{ status:409 }));
+    await sending;
+  }
+});
+
 // What a person sends is what stood there when Enter was pressed.
 test('Enter while the new thread is being made: only the words of that moment go out, what was typed or added later stays and the page says so', async () => {
   const old = { id: 'old', name: 'old.pdf' }, late = { id: 'late', name: 'late.pdf' };
