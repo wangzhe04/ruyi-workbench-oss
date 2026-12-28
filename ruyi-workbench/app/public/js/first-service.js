@@ -1,0 +1,150 @@
+'use strict';
+
+import { inferProviderApiStyleFromUrl, isProviderApiStyle, stripProviderEndpointSuffix } from './provider-api-styles.js';
+import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from './onboarding-wizard.js';
+
+// Read data only. Unknown words, two destinations or two keys require review before any test.
+// Only field names from our own vocabulary can appear in a diagnostic.
+const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
+const token = /^sk-[^\s"'<>]+$/i;
+const modelName = /^[\p{L}\p{N}_.:/@+-]{1,120}$/u;
+const keyLike = /(?:^|[/?=&#])sk-[\w-]{4,}/i;
+const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
+
+function readCurl(text, put, header, review) {
+  const words = text.replace(/(?:\\|\^|\x60)\s*\r?\n/g, ' ').match(/"(?:\\.|[^"\\])*"|'[^']*'|[^\s]+/g) || [];
+  let index = 0;
+  const take = () => unquote(words[index++] || '').replace(/\\"/g, '"');
+  take();
+  while (index < words.length) {
+    const word = take();
+    if (/^https?:\/\//i.test(word)) put('baseUrl', word);
+    else if (word === '--url') put('baseUrl', take());
+    else if (word === '-H' || word === '--header') {
+      const pair = take().match(/^([^:]+):\s*(.+)$/);
+      if (pair) header(pair[1], pair[2]); else review();
+    } else if (['-d', '--data', '--data-raw', '--data-binary', '--json'].includes(word)) {
+      try {
+        const data = JSON.parse(take());
+        if (data.model) put('model', data.model);
+        if (Object.keys(data).some(key => !['model', 'messages', 'stream', 'input'].includes(key))) review();
+      } catch { review(); }
+    } else if (word === '-X' || word === '--request') {
+      if (take().toUpperCase() !== 'POST') review();
+    } else if (!['-s', '-S', '-sS', '--silent', '--show-error'].includes(word)) review();
+  }
+}
+
+export function readService(source) {
+  const text = String(source || '').trim(), fields = {}, headers = new Map(), connection = {};
+  let uncertain = false;
+  const review = () => { uncertain = true; };
+  function put(key, raw) {
+    if (typeof raw !== 'string' || !raw.trim()) return review();
+    const value = unquote(raw);
+    if (!value || /[\r\n$<>]|••••/.test(value) || (fields[key] && fields[key] !== value)) return review();
+    fields[key] = value;
+  }
+  function header(rawName, value) {
+    const name = rawName.trim(), lower = name.toLowerCase();
+    if (typeof value !== 'string' || !value.trim() || /[\r\n$<>]/.test(value)) return review();
+    if (lower === 'content-type' && /^application\/json\b/i.test(value)) return;
+    if (['authorization', 'api-key', 'x-api-key'].includes(lower)) {
+      const bearer = lower === 'authorization' && /^Bearer\s+/i.test(value);
+      const auth = bearer ? 'bearer' : lower === 'authorization' ? 'header' : lower;
+      if (connection.auth && connection.auth !== auth) return review();
+      connection.auth = auth;
+      if (auth === 'header') connection.authHeader = name;
+      put('apiKey', bearer ? value.replace(/^Bearer\s+/i, '') : value);
+    } else {
+      if (!/^[\w.-]+$/.test(name) || token.test(name) || headers.has(lower)) return review();
+      headers.set(lower, [name, value]);
+    }
+  }
+  function pair(name, value) {
+    const label = name.trim().toLowerCase().replace(/[\s_-]/g, '').replace(/^(openai|anthropic|deepseek)/, '');
+    if (['address', 'baseurl', 'apibase', 'apiurl', 'endpoint', 'url', '地址', '网址', '接口地址', 'api地址', '服务地址'].includes(label)) put('baseUrl', value);
+    else if (/^api-key$/i.test(name)) header(name, value);
+    else if (['apikey', 'key', 'token', '密钥', 'api密钥', '令牌'].includes(label)) put('apiKey', value);
+    else if (label === 'apistyle' && isProviderApiStyle(value)) put('apiStyle', value);
+    else if (['model', 'modelid', 'modelname', '模型', '模型名', '模型名称'].includes(label)) put('model', value);
+    else if (['headers', 'extraheaders'].includes(label) && plainObject(value)) Object.entries(value).forEach(entry => header(...entry));
+    else if (/^(?:authorization|x-[\w-]+|content-type)$/i.test(name)) header(name, value);
+    else review();
+  }
+  if (/^curl(?:\.exe)?\s/i.test(text)) readCurl(text, put, header, review);
+  else if (text.startsWith('{')) {
+    try { Object.entries(JSON.parse(text)).forEach(entry => pair(...entry)); } catch { review(); }
+  } else {
+    for (const line of text.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+      const value = unquote(line), match = line.match(/^(?:export\s+|set\s+)?([^=：:]+?)\s*[=：:]\s*(.+)$/i);
+      if (/^https?:\/\//i.test(value)) put('baseUrl', value);
+      else if (token.test(value)) put('apiKey', value);
+      else if (/^Bearer\s+\S+$/i.test(value)) header('Authorization', value);
+      else if (match && !/^[\w.-]+:\d+[bBmM]?$/.test(value)) pair(match[1], unquote(match[2]));
+      else if (modelName.test(value) && /[a-z]/i.test(value) && /[.\d-]/.test(value) && !/^[\da-f]{16,}$/i.test(value)) put('model', value);
+      else review();
+    }
+  }
+  const draft = { baseUrl: '', apiKey: fields.apiKey || '', model: '', connection, extraHeaders: Object.fromEntries(headers.values()) };
+  if (headers.size) connection.plainHeaders = [];
+  if (fields.baseUrl) {
+    const address = splitAddress(fields.baseUrl);
+    if (address) {
+      draft.baseUrl = address.baseUrl;
+      if (address.query.length) connection.query = address.query;
+      if (stripProviderEndpointSuffix(draft.baseUrl) !== draft.baseUrl.replace(/\/+$/, '')) connection.exact = true;
+      const style = fields.apiStyle || inferProviderApiStyleFromUrl(draft.baseUrl);
+      if (style) draft.apiStyle = style;
+    } else review();
+  }
+  if (fields.model) {
+    if (modelName.test(fields.model) && !token.test(fields.model)) draft.model = fields.model;
+    else review();
+  }
+  if (containsSecret(draft, draft.model)) { draft.model = ''; review(); }
+  if (containsSecret(draft, draft.baseUrl)) { draft.baseUrl = ''; review(); }
+  return { draft, issue: serviceIssue(draft) || (uncertain || !text ? 'review' : '') };
+}
+
+export function splitAddress(value) {
+  try {
+    if (!validateBaseUrlShape(value).ok || /[\\#]/.test(value)) return null;
+    const url = new URL(value), baseUrl = value.split('?')[0];
+    if (url.username || url.password || keyLike.test(decodeURIComponent(baseUrl))) return null;
+    const query = [...url.searchParams].map(([name, data]) => ({ name, value: data }));
+    if (query.some(row => !row.name || token.test(row.name))) return null;
+    return { baseUrl, query };
+  } catch { return null; }
+}
+
+export function containsSecret(p, text) {
+  if (!text) return false;
+  const values = [p.apiKey, ...Object.values(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.value)];
+  return values.some(value => value && value.length >= 4 && (text.includes(value) || text.includes(encodeURIComponent(value))));
+}
+
+export function serviceIssue(p, requireKey = true) {
+  const address = splitAddress(p.baseUrl);
+  if (!address || containsSecret(p, address.baseUrl) || address.query.length) return 'address';
+  if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => !splitAddress(url) || url.includes('?') || containsSecret(p, url))) return 'address';
+  if (p.model && (!modelName.test(p.model) || token.test(p.model) || containsSecret(p, p.model))) return 'model';
+  if (p.apiKey && [p.label, p.connection?.authHeader, ...Object.keys(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.name)]
+    .some(value => value?.includes(p.apiKey))) return 'review';
+  const optional = !requireKey || p.connection?.auth === 'none' || isLocalEndpointUrl(p.baseUrl) || !!Object.keys(p.extraHeaders || {}).length ||
+    p.connection?.query?.some(row => /key|token|auth|sig/i.test(row.name));
+  const check = validateApiKeyShape('', p.apiKey, optional);
+  return check.ok ? '' : check.code;
+}
+
+// A list is useful for choosing a model, never evidence of an answer. single keeps the probe on the chosen protocol.
+export async function askFirstService(p, send, otherPlaces = false) {
+  let result = await send({ provider: p, single: true, otherPlaces });
+  if (!p.model && result.ok && !result.answered && result.models?.length) {
+    const model = result.models[0]?.id;
+    if (typeof model !== 'string' || !model || serviceIssue({ ...p, model })) return { ok: false, code: 'provider.test_needs_model' };
+    p.model = model;
+    result = await send({ provider: p, single: true });
+  }
+  return result;
+}

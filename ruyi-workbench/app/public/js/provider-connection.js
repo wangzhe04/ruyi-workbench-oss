@@ -111,7 +111,7 @@ function pairEditor(kind, p, changed) {
   }
   if (!rows.length) rows.push({ name: '', value: '', secret: true });
   paint();
-  return { box, problems: list => { fromServer = list.filter(problem => problem.field === kind); mark(); } };
+  return { box, invalid: () => own().some(Boolean), problems: list => { fromServer = list.filter(problem => problem.field === kind); mark(); } };
 }
 
 function backupEditor(p, changed) {
@@ -165,9 +165,10 @@ const openRows = new Map();   // service id -> open rows; kept while the cards a
 export function forgetConnectionRows(id) { openRows.delete(id); }
 
 // The parts of one card. addressInput is the Base URL field of the card, keyInput its key field; changed() lights the save bar.
-export function connectionParts({ p, addressInput, keyInput, changed = () => {} }) {
+export function connectionParts({ p, addressInput, keyInput, changed = () => {}, manual = false }) {
   const real = el('p', 'field-help prov-real'), said = el('code'), general = el('p', 'field-help prov-conn-bad'), exact = el('label', 'check prov-exact'), check = el('input'), rows = el('div', 'prov-conn');
-  const open = openRows.get(p.id) || new Set(); openRows.set(p.id, open);
+  const open = manual ? new Set() : openRows.get(p.id) || new Set();
+  if (!manual) openRows.set(p.id, open);
   let asked = 0, timer = null, wrong = [];
   real.append(t('provider.connection.asks'), said); real.hidden = true; real.setAttribute('aria-live', 'polite');
   check.type = 'checkbox'; check.dataset.provField = 'exact'; check.checked = isExact(p); exact.append(check, ' ' + t('provider.connection.exact'));
@@ -213,13 +214,16 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     for (const { id, one } of drawn) { if (wrong.some(problem => problem.field === id || id === 'place' && problem.field === 'authHeader') && !open.has(id)) { open.add(id); one.show(); } one.editor?.problems(wrong); }
     return answer;
   }
-  const ask = () => { clearTimeout(timer); timer = setTimeout(() => void askNow(), 250); };
+  const ask = () => {
+    if (manual) { ++asked; real.hidden = true; return; }
+    clearTimeout(timer); timer = setTimeout(() => void askNow(), 250);
+  };
   // The address was left: parameters typed behind the '?' move into their row. When something else was asked in between, the draft
   // has changed: ask once more, however slow the server is.
   let left = 0;
   async function addressLeft() {
     const typed = String(p.baseUrl || '');
-    if (!typed.includes('?')) { ask(); return; }
+    if (manual || !typed.includes('?')) { ask(); return; }
     const mine = ++left; let answer;
     do answer = await askNow(); while (answer === undefined && mine === left && p.baseUrl === typed);
     if (!answer || mine !== left || p.baseUrl !== typed || answer.baseUrl === typed || answer.baseUrl.includes(MASK)) return;
@@ -227,8 +231,9 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     open.add('query'); draw(); changed(); toast(t('provider.connection.taken'));
   }
   draw(); general.hidden = true; keyInput.addEventListener('input', () => { if (String(p.apiKey || '').length > 400) ask(); });
-  whenSeen(rows, () => void askNow());
-  return { real, exact, rows, general, ask, addressLeft, redraw: () => { check.checked = isExact(p); draw(); ask(); } };
+  if (!manual) whenSeen(rows, () => void askNow());
+  return { real, exact, rows, general, ask, askNow, addressLeft, invalid: () => drawn.some(({ one }) => one.editor?.invalid?.()),
+    redraw: () => { check.checked = isExact(p); draw(); ask(); } };
 }
 
 // ── A failed test ──

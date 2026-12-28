@@ -2170,12 +2170,10 @@ function renderProviders() {
   if (!list.length) { box.appendChild(el('div', 'muted', t('provider.empty'))); return; }
   list.forEach((p, idx) => box.appendChild(providerCard(p, idx)));
 }
-function providerCard(p, idx) {
-  const card = el('div', 'prov-card');
-  const head = el('div', 'prov-head');
+function providerCard(p, idx, first = null) {
+  const card = el('div', 'prov-card'), head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
-  const idTag = el('span', 'prov-id', p.id);
-  const modChip = el('span', 'prov-modct', tCount('provider.modelCount', providerModels(p).length));
+  const idTag = el('span', 'prov-id', p.id), modChip = el('span', 'prov-modct', tCount('provider.modelCount', providerModels(p).length));
   const testBtn = el('button', 'file-label', t('provider.testConnection')); testBtn.type = 'button'; testBtn.onclick = () => testProvider(idx, testBtn);
   const delBtn = el('button', 'file-label prov-del', t('common.delete')); delBtn.type = 'button';
   // A6: deleting a provider also drops its API key — confirm so a misclick can't silently lose it.
@@ -2387,7 +2385,7 @@ function providerCard(p, idx) {
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);
-  conn = connectionParts({ p, addressInput: bi, keyInput: ki, changed: markProvidersDirty }); connections.set(p, conn);
+  conn = connectionParts({ p, addressInput: bi, keyInput: ki, changed: first || markProvidersDirty, manual: !!first }); connections.set(p, conn);
   b2.append(bi, conn.exact, conn.real, conn.general, styleLbl, urlNote);
   if (keyOptional) kb.append(el('p', 'field-help muted prov-key-optional', t('provider.apiKeyOptionalHint')));
   const mb = el('div', 'field-block'); mb.append(el('label', '', t('provider.model')));
@@ -2600,7 +2598,7 @@ function providerCard(p, idx) {
     const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
     const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
     for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
+    remove.onclick = () => { row.remove(); syncPricing(); (first || markProvidersDirty)(); };
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
   for (const row of initialModelPrices) appendModelPriceRow(row);
@@ -2618,6 +2616,7 @@ function providerCard(p, idx) {
 
   const status = el('div', 'prov-status muted'); status.id = `provStatus_${idx}`;
   // 第三波 M6：测试结果紧跟卡头（「测试连接」钮就在卡头）。原先在卡片最底，卡高 ~900px 时结果在视口外，像「点了没反应」。
+  if (first) return { labelIn, bi, ki, keyWrap, conn, styleLbl, urlNote, anthropicBox, mi, more: [modelListB, cap, cwB, visualBudget, priceB, adv] };
   card.append(head, status, b2, anthropicBox, grid, conn.rows, modelListB, cap, cwB, visualBudget, priceB, adv);
   return card;
 }
@@ -2988,7 +2987,7 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     openPermPopover,
     refreshModels,
     refreshStatus,
-    renderProviders,
+    renderProviders, firstProviderFields: (p, changed) => providerCard(p, null, changed),
     focusProviderKey,
     renderStatusLine, renderStartNotice,
     saveConfigPartial, settingsRead,
