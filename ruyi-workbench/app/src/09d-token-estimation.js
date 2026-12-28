@@ -292,7 +292,7 @@ function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
     if (!m || typeof m !== 'object') continue;
     t += 40; // per-message structural overhead (role/formatting/delimiters)
     t += estimateContentTokensBy(m.content, textTokens);
-    if (Array.isArray(m.meta?.folderNews)) for (const news of m.meta.folderNews) t += textTokens(String(news));   // sent behind the text, 06z showFolderNews
+    if (Array.isArray(m.meta?.folderNews)) for (const news of m.meta.folderNews) t += typeof news === 'string' ? textTokens(news) : Math.ceil(Math.min(16000, Math.max(0, Number(news?.chars) || 0)) / 2);
     // DeepSeek Responses thinking mode requires prior reasoning to be replayed after a
     // tool call. It is therefore part of the real next-request payload and budget.
     if (typeof m.reasoning_content === 'string' && m.reasoning_content) {

@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 203(精确 178 / 前缀 13 / 正则 12),ROUTE_AUTH 192 条,生成于 2026-12-28T04:36:29.342Z。
+> 判定点 203(精确 178 / 前缀 13 / 正则 12),ROUTE_AUTH 192 条,生成于 2026-12-28T04:47:33.045Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -102,7 +102,7 @@
 | * | `/api/autonomy/grants` | exact | token self | 13-http-router.js · `handleApi` | autonomy-grant.e2e.js |
 | POST | `/api/autonomy/grant` | exact | token self | 13-http-router.js · `handleApi` | activity-record.e2e.js, autonomy-grant.e2e.js |
 | POST | `/api/autonomy/revoke` | exact | token self | 13-http-router.js · `handleApi` | activity-record.e2e.js, autonomy-grant.e2e.js |
-| POST | `/api/agent-workflow/launch` | exact | body-token | 13-http-router.js · `handleApi` | activity-record.e2e.js, agent-deadlock-watchdog.e2e.js, agent-failed-node-retry.e2e.js 等 45 件 |
+| POST | `/api/agent-workflow/launch` | exact | body-token | 13-http-router.js · `handleApi` | activity-record.e2e.js, agent-deadlock-watchdog.e2e.js, agent-failed-node-retry.e2e.js 等 46 件 |
 | GET | `/api/thread-relays` | exact | token | 13-http-router.js · `handleApi` | thread-relay-nested.e2e.js, thread-relay.browser.e2e.js, thread-relay.e2e.js |
 | POST | `/api/thread-relays` | exact | body-token | 13-http-router.js · `handleApi` | thread-relay-nested.e2e.js, thread-relay.browser.e2e.js, thread-relay.e2e.js |
 | POST | `/api/agent-workflow/wait` | exact | body-token self | 13-http-router.js · `handleApi` | agent-node-limits.e2e.js |

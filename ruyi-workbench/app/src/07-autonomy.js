@@ -2427,7 +2427,7 @@ const failoverStickyBase = Object.assign(new Map(), {
 });
 function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '') && failoverStickyBase.delete(id) ? 'refused' : null; }
 
-// 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
+// 04i 协议登记表要用的环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
 Object.assign(ProviderWireHooks, { makeId, redact, cachedInputTokensFromUsage, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
@@ -2558,18 +2558,21 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // 重打至多 8 次:每次都少带一样,一发里先后拒几样的网关才不会让回合失败。保留媒体的禁止重放开关、同一出站断言、取消及用量回调。
   const dropped = [];
   let builtInOnly = false;
+  // A compatibility retry may already have removed the closing tool list.
+  const overflowFailure = () => allowCompatibilityRetry && !nativeMedia && body.tools?.length && toolChoiceDisabled(body.tool_choice)
+    ? { contextOverflow: true, retryWithoutTools: true } : { contextOverflow: true };
   for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
     const failed = extra => withPictures({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
-    if (definiteOverflow) return failed({ contextOverflow: true });
+    if (definiteOverflow) return failed(overflowFailure());
     if (ModelSight.refuses(t) && ModelSight.pictures(body).length) return failed({ picturesRefused: true });   // 13cc sends it again without them
     const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
     let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
     if (!retryBody) {
       const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;
       if (requestHasTools && providerToolsUnsupported(t, body)) return failed({ toolsRejected: true });
-      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed({ contextOverflow: true });
+      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed(overflowFailure());
       retryBody = left > 0 ? wire.retryOn400(body, t, ctx) || retryVagueRefusal(body, t, ctx) : null;
       // 办法用完、说的还是工具:先只带内置工具再试一次;连这也不行就让调用方不带工具把话答完(toolsUnclear:不当成「这家不支持工具」记住)。
       if (!retryBody && allowCompatibilityRetry && requestHasTools && !builtInOnly) { builtInOnly = true; retryBody = retryWithBuiltInTools(body, t, dropped, talkKeys.turn); }
@@ -2593,7 +2596,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsRejectedStatus = !overflow && Boolean(res && [400, 404, 422].includes(res.status));   // 404:OpenRouter 的「No endpoints found that support tool use」
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
+    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? overflowFailure() : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
   }
   rememberProviderRejections(chatUrl, body.model, dropped);
   const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」

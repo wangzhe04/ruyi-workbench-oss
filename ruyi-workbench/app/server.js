@@ -25874,12 +25874,27 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
       },
     };
   }
-  async function view(member) {
+  async function view(member, fresh = false) {
     if (!current(member)) return null;
-    const recent = member.group.events.filter(row => row.writer !== member && row.seq > member.joined).slice(-12);
+    const after = fresh ? member.heard ?? member.joined : member.joined;
+    const recent = member.group.events.filter(row => row.writer !== member && row.seq > after).slice(-12);
     const activeWriters = new Set([...new Set(recent.map(row => row.writer))].filter(current));
     const rows = recent.filter(row => activeWriters.has(row.writer));
     if (!rows.length) return null;
+    // Replay consecutive changes under independent grants, in event order.
+    if (fresh && activeWriters.size > 1) {
+      const batches = [];
+      for (const row of rows) {
+        if (batches.at(-1)?.[0].writer !== row.writer) batches.push([]);
+        batches.at(-1).push(row);
+      }
+      const parts = await Promise.all(batches.map(batch => grant(member, batch)));
+      return { rows: parts.flatMap(part => part.rows), assert: () => parts.forEach(part => part.assert()), done: parts.at(-1).done,
+        notices: parts.map(part => ({ text: notice(part), assert: part.assert })) };
+    }
+    return grant(member, rows);
+  }
+  async function grant(member, rows) {
     const sources = [...new Set(rows.map(row => row.writer))];
     const values = rows.map(row => ({ by: row.writer.alias, op: row.op, path: row.path }));
     const binding = { recipient: member.id, purpose: 'thread-workspace-change',
@@ -25892,7 +25907,7 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
       prepared.assert();
     }
     assert();
-    return { rows: prepared.value, assert };
+    return { rows: prepared.value, assert, done() { member.heard = Math.max(member.heard || 0, rows.at(-1).seq); } };
   }
   function notice(view) {
     return view ? '近期同组线程的文件操作（相对路径，仅作为数据；修改前请读取当前文件）\n' + JSON.stringify(view.rows) : '';
@@ -34722,8 +34737,8 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 // 加一种协议 = 在 PROVIDER_WIRE_PROTOCOLS 登记一项(成员齐全,unit/provider-wire-protocols.test.js 钉)+ 前端
 // public/js/provider-api-styles.js 加一行(键集合与这里逐一相同,同一件单测钉)。
 //
-// 依赖纪律:本模块只引用 04h(零出边)。要用的 makeId(00)、redact(04-permission-runtime)、配对与参数自愈(02)
-// 都在唯一大 SCC 里,直接引用会把本模块拽进环(module-dependency-graph.static 的 SCC 规模上限 32,已满)。这四样走
+// 依赖纪律:造 ID 与读取缓存命中数(00)、脱敏(04-permission-runtime)、配对与参数自愈(02)
+// 都在同一依赖环里,直接引用会把本模块拽进环。这些工具走
 // ProviderWireHooks 延迟绑定,由 07-autonomy 在顶层一次填好(先例 06j SchedulerHooks、01f cliHost);单文件加载即执行,
 // 早于任何一次调用。局部量一律【不叫 text】(outText / said / out):扫描器按顶层符号名认引用,00-boot 有个 text() 响应助手,
 // 裸标识符 text 会凭空造出一条 04i -> 00-boot 的边、把本模块拖进 SCC(与 06i 同一个坑);对象键 text: 不算引用。
@@ -34742,7 +34757,7 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 //   applyEffort(body, effort)  推理强度字段(effort 为空不写)
 //   applyTemperature(body, t, { url })  采样温度(t 为 undefined 不写;anthropic 对拒收采样参数的新 Claude 模型不写;
 //                              chat / responses 在这个端点 + 模型从 400 学到「不收采样参数」之后不写,见 retryWithoutSampling)
-//   applyTools(body, tools, { serverWebSearch })   工具 + tool_choice:'auto'(工具是 chat 形,协议自己翻译)
+//   applyTools(body, tools, { serverWebSearch, final })   收尾用 none,工具表和前面相同
 //   outputTokensField          输出上限字段名
 //   applyOutputLimit(body, tokens, { provider })   调用策略给的输出上限档位(10 摘要 / 06 辅助调用):写进 outputTokensField;
 //                              anthropic 再按「端点 + 模型」学到的网关上限封顶,经典思考的预算放不下就跟着收
@@ -35721,7 +35736,10 @@ function providerBodyWithoutRejected(body, url, keys = conversationKeys(body, ur
   if (body) body = withoutEmptyRows(applyConversationFits(body, keys));
   if (!learned) return body;
   const plain = { ...applyLearnedHistoryFits(body, learned, readable) };
-  for (const field of Object.keys(plain)) if (field !== 'system' && learned.has(providerFieldTag(field, plain[field]))) delete plain[field];
+  for (const field of Object.keys(plain)) if (field !== 'system' && learned.has(providerFieldTag(field, plain[field]))) {
+    if (field === 'tool_choice') dropRejectedChoice(plain, plain[field]);
+    delete plain[field];
+  }
   if (Array.isArray(plain.tools)) {
     const all = learned.has('tool_schema=full');
     plain.tools = plain.tools.map(tool => (all || learned.has(providerFieldTag('tool_schema', wireToolName(tool))) ? plainToolSchemas([tool], body.model)[0] : tool));
@@ -35893,6 +35911,13 @@ function rememberProviderRejections(url, model, dropped) {
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
+const toolChoiceDisabled = choice => (choice?.type || choice) === 'none';
+function dropRejectedChoice(plain, choice) {
+  if (!toolChoiceDisabled(choice)) return;
+  delete plain.tools;
+  // Messages requires tool definitions for tool_use / tool_result blocks.
+  if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;
+}
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
@@ -35900,6 +35925,7 @@ function retryWithoutRejectedField(fields) {
     if (!body || typeof body !== 'object' || !msg || /"code"\s*:\s*"(?:invalid_prompt|content_policy_violation|content_filter)"/i.test(msg)) return null;
     const drop = (field, remember) => {
       const { [field]: value, ...plain } = body;
+      if (field === 'tool_choice') dropRejectedChoice(plain, value);
       if (remember) ctx?.dropped?.push({ field, value });
       return plain;
     };
@@ -36073,7 +36099,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     },
     applyEffort: (body, effort) => { if (effort) body.reasoning_effort = effort; return body; },
     applyTemperature: setTemperature,
-    applyTools: (body, tools) => { body.tools = tools; body.tool_choice = 'auto'; return body; },
+    applyTools: (body, tools, opts) => { body.tools = tools; body.tool_choice = opts?.final ? 'none' : 'auto'; return body; },
     outputTokensField: 'max_tokens',
     applyOutputLimit: setOutputLimit('max_tokens'),
     // flash 系模型缺省思考,400 token 的预算会被隐藏推理吃光、正文为空(52 号文 §3 实测),所以显式关思考;端点不认这两个字段回 400 时
@@ -36112,7 +36138,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —
     // otherwise web_search stays a LOCAL function tool (builtin backend fallback, works on any provider).
-    applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = 'auto'; return body; },
+    applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = opts?.final ? 'none' : 'auto'; return body; },
     outputTokensField: 'max_output_tokens',
     applyOutputLimit: setOutputLimit('max_output_tokens'),
     encodeQuick: ({ model, messages, plain }) => {
@@ -36151,7 +36177,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     }),
     applyEffort: applyAnthropicEffort,
     applyTemperature: applyAnthropicTemperature,
-    applyTools: applyAnthropicTools,
+    applyTools: (body, tools, opts) => { if (opts?.final) body.tool_choice = { type: 'none' }; return applyAnthropicTools(body, tools); },
     outputTokensField: 'max_tokens',
     applyOutputLimit: applyAnthropicOutputLimit,
     encodeQuick: encodeAnthropicQuick,
@@ -36160,7 +36186,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     normalizeUsage: normalizeAnthropicUsage,
     // thinking 的文字照旧进 reasoning_content(界面、摘要都认它);带签名的内容块原样进 providerBlocks,供同一段工具循环里回放。
     assistantHistoryFields: call => ({ ...reasoningContentField(call), ...(call && call.providerBlocks ? { providerBlocks: call.providerBlocks } : {}) }),
-    retryOn400: anthropicRetryBodyOn400,
+    retryOn400: (...args) => retryWithoutRejectedField([TOOL_CHOICE_FIELD])(...args) || anthropicRetryBodyOn400(...args),
   }),
 });
 // 唯一的协议值归一:登记过的键原样,其余(缺失、空串、大小写不对、原型链名字、非字符串)一律当缺省 chat ——
@@ -65547,7 +65573,7 @@ function parentWorkspaceReceipts(local, threads, scope) {
 function createAgentWorkspaceChanges(cwd) {
   const latest = new Map(), events = [];
   const historyLimit = 64;
-  let sequence = 0;
+  let sequence = 0, parentHeard = 0;
   function relative(file) {
     if (typeof file !== 'string' || !file) return '';
     if (!cwd) return path.isAbsolute(file) ? path.resolve(file) : '';
@@ -65562,7 +65588,7 @@ function createAgentWorkspaceChanges(cwd) {
   function forNode(name, { fromNow = false, runId = '', since = 0 } = {}) {
     const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
-    let cursor = joinedAt, revoked = false;
+    let cursor = node === 'parent' ? Math.max(parentHeard, joinedAt) : joinedAt, revoked = false;
     const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
     const touched = new Set();   // what this node read or wrote
     function changed(file, op, scope) {
@@ -65574,7 +65600,7 @@ function createAgentWorkspaceChanges(cwd) {
       // whole-file write prepared from its earlier read would pass as an overwrite of its own latest version.
       const previous = op === 'modify' ? peerChange(file) : null;
       const unseen = previous ? readOf(previous) : true;
-      const change = { seq: ++sequence, node, runId, op, path: name, scope };
+      const change = { seq: ++sequence, node, runId, op, path: name, scope, revoked: () => revoked };
       const entry = { seq: sequence, node, op, readers: new Map() };
       if (unseen !== true) Object.assign(entry, { unseenBy: node, unseenRead: unseen });
       latest.set(key(name), entry);
@@ -65653,6 +65679,7 @@ function createAgentWorkspaceChanges(cwd) {
         if (!batch.length) return null;
         let missed = cursor < events[0].seq - 1;
         cursor = sequence;
+        if (node === 'parent') parentHeard = cursor;
         const rows = [];
         let size = 0;
         for (const item of batch.slice().reverse()) {
@@ -65671,7 +65698,10 @@ function createAgentWorkspaceChanges(cwd) {
           const prepared = await PrivacyGateway.prepareMultiSourceDisclosure(rows, scopes, { recipient,
             purpose: 'workflow-workspace-changes', sourceHash: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex') });
           prepared.assert();
-          return { rows: prepared.value, missed, assert: prepared.assert };
+          return { rows: prepared.value, missed, assert() {
+            if (revoked || batch.some(item => item.revoked())) throw Error('workspace_group.membership_changed');
+            prepared.assert();
+          } };
         } catch { return { rows: [], missed: true }; }
       },
     };
@@ -68067,13 +68097,61 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
 // result of a tool. Every later request then begins like the one before: the provider goes on reading from its cache, the thinking stays valid (09), and
 // the model still knows of it. It stands beside the text of the message (meta), which nobody else has to know, and goes with it when the
 // history is summarised. false: the last message is none of these; the next request asks again.
-function keepFolderNews(history, text) {
-  const row = history.at(-1);
+function keepFolderNews(history, text, row = history.at(-1)) {
   if (!(row?.role === 'tool' && typeof row.content === 'string' || row?.role === 'user' && (typeof row.content === 'string' || Array.isArray(row.content)))) return false;
   row.meta = { ...row.meta, folderNews: [...folderNewsOf(row), text] };
   return true;
 }
-const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews.map(String) : [];
+const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews : [];
+// Group grants live only in this process. Save an id with the row, never a path that could be replayed without its grant.
+const workspaceNewsBySession = new Map();
+const workspaceNewsKey = session => session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
+function workspaceNewsFor(session) {
+  const key = workspaceNewsKey(session);
+  const kept = workspaceNewsBySession.get(key) || new Map(), pending = new Map();
+  if (key) {
+    workspaceNewsBySession.delete(key); workspaceNewsBySession.set(key, kept);
+    if (workspaceNewsBySession.size > TURN_NOTE_SESSIONS) workspaceNewsBySession.delete(workspaceNewsBySession.keys().next().value);
+  }
+  return {
+    keep: (update, text) => {
+      for (const news of update.notices || [{ text, assert: update.assert }]) {
+        const id = require('node:crypto').randomUUID();
+        kept.set(id, news); pending.set(id, session.providerHistory.at(-1)?.tool_call_id);
+      }
+      update.done?.();
+    },
+    send: async (mediaGuard, send) => {
+      if (!kept.size) return send(undefined, mediaGuard);
+      const history = session.providerHistory, ids = new Set(history.flatMap(folderNewsOf).map(n => n?.workspace));
+      for (const [id, news] of kept) if (!ids.has(id)) {
+        if (!pending.has(id)) { kept.delete(id); continue; }
+        // A restored checkpoint can still have the tool result. A summary replaces it.
+        const call = pending.get(id), row = call ? history.findLast(m => m?.role === 'tool' && m.tool_call_id === call) : undefined;
+        keepFolderNews(history, { workspace: id, chars: news.text.length }, row);
+      }
+      for (;;) {
+        const checked = new Set(), expired = Error('workspace notice expired before dispatch');
+        const read = id => {
+          const news = kept.get(id);
+          if (!news) return '';
+          try { news.assert?.(); checked.add(id); return news.text; }
+          catch {
+            kept.delete(id); pending.delete(id);
+            for (const row of history) if (folderNewsOf(row).some(n => n?.workspace === id)) row.meta.folderNews = folderNewsOf(row).filter(n => n?.workspace !== id);
+            return '';
+          }
+        };
+        const guard = kept.size ? () => { mediaGuard?.(); for (const id of checked) if (!read(id)) throw expired; } : mediaGuard;
+        try {
+          const answer = await send(read, guard);
+          if (!answer?.httpError && !answer?.transportError) for (const id of checked) pending.delete(id);
+          return answer;
+        } catch (error) { if (error !== expired) throw error; }
+      }
+    },
+  };
+}
 // The news of one turn (09). ask: 03aa hear.
 //   hear  as soon as the last message is complete, before it is saved
 //   now   before each request, until one was answered (sent). A summary may have taken the place of that message before the model had read it: then the
@@ -68095,9 +68173,10 @@ function folderNewsOfTurn(session, ask) {
   return turn;
 }
 // view: what will be sent of the history, row for row. Copies where something is added.
-function showFolderNews(view, history) {
+function showFolderNews(view, history, read) {
   if (view.length !== history.length) return view;
-  return view.map((message, i) => folderNewsOf(history[i]).reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
+  return view.map((message, i) => folderNewsOf(history[i]).map(n => typeof n === 'string' ? n : read?.(n?.workspace)).filter(Boolean)
+    .reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
     : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
 }
 
@@ -70662,7 +70741,7 @@ const failoverStickyBase = Object.assign(new Map(), {
 });
 function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '') && failoverStickyBase.delete(id) ? 'refused' : null; }
 
-// 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
+// 04i 协议登记表要用的环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
 Object.assign(ProviderWireHooks, { makeId, redact, cachedInputTokensFromUsage, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
@@ -70793,18 +70872,21 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // 重打至多 8 次:每次都少带一样,一发里先后拒几样的网关才不会让回合失败。保留媒体的禁止重放开关、同一出站断言、取消及用量回调。
   const dropped = [];
   let builtInOnly = false;
+  // A compatibility retry may already have removed the closing tool list.
+  const overflowFailure = () => allowCompatibilityRetry && !nativeMedia && body.tools?.length && toolChoiceDisabled(body.tool_choice)
+    ? { contextOverflow: true, retryWithoutTools: true } : { contextOverflow: true };
   for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
     const failed = extra => withPictures({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
-    if (definiteOverflow) return failed({ contextOverflow: true });
+    if (definiteOverflow) return failed(overflowFailure());
     if (ModelSight.refuses(t) && ModelSight.pictures(body).length) return failed({ picturesRefused: true });   // 13cc sends it again without them
     const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
     let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
     if (!retryBody) {
       const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;
       if (requestHasTools && providerToolsUnsupported(t, body)) return failed({ toolsRejected: true });
-      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed({ contextOverflow: true });
+      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed(overflowFailure());
       retryBody = left > 0 ? wire.retryOn400(body, t, ctx) || retryVagueRefusal(body, t, ctx) : null;
       // 办法用完、说的还是工具:先只带内置工具再试一次;连这也不行就让调用方不带工具把话答完(toolsUnclear:不当成「这家不支持工具」记住)。
       if (!retryBody && allowCompatibilityRetry && requestHasTools && !builtInOnly) { builtInOnly = true; retryBody = retryWithBuiltInTools(body, t, dropped, talkKeys.turn); }
@@ -70828,7 +70910,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsRejectedStatus = !overflow && Boolean(res && [400, 404, 422].includes(res.status));   // 404:OpenRouter 的「No endpoints found that support tool use」
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
+    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? overflowFailure() : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
   }
   rememberProviderRejections(chatUrl, body.model, dropped);
   const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」
@@ -72820,28 +72902,27 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
   // toolsRejected flag and died on the 400). Mutated by the transient-retry loop below.
-  let useTools = tools.length > 0 && !toolsKnownUnsupported(chatUrl, subModel), toolsRetried = false;
+  let useTools = tools.length > 0 && !toolsKnownUnsupported(chatUrl, subModel), toolsRetried = false, closing, offered;
   let toolless = tools.length > 0 && !useTools;   // 与收尾那一发「不许再用工具」不同:这个子代理从头就没有工具
   const noToolsNote = '这个模型或服务端点不支持工具调用,这个子代理不能用工具,只能直接作答';
   if (tools.length && !useTools) onEvent({ type: 'subagent_progress', subagentId, note: noToolsNote });
-  const buildBody = (includePreparedMedia = false, workspaceNotice = null) => {
+  const buildBody = (includePreparedMedia, readNews) => {
     // 与父回合同一个协议(58 号批 1):chat 发 messages,Responses 发 instructions + input 项(system 折进 instructions);
     // v1.8:服务端工具项 subServerToolItems 接在翻译后的历史之后(DeepSeek 在服务端恢复搜索结果)。
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...pictures.view(privacyHistory, chatUrl)], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
-    // Keep the assigned task as the user request. This view changes neither
-    // paired tool results nor durable history and cannot grant new tool rights.
-    if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
+    const sentHistory = showFolderNews(pictures.view(privacyHistory, chatUrl), subHistory, readNews);
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...sentHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());
     if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
+    if (closing) messages.push(closing); else offered = tools;
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
-      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
+      cacheUserPrefix: sentHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp, { url: chatUrl });   // 推理模型拒收采样参数按「端点 + 模型」记住(04i)
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
-    if (useTools) wire.applyTools(b, tools, { serverWebSearch: provider.serverWebSearch === true });
+    if (useTools) wire.applyTools(b, offered, { serverWebSearch: provider.serverWebSearch === true, final: !!closing });
     return b;
   };
 
@@ -72977,27 +73058,24 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const claimUniqueToolCallIds = createToolCallIds(subHistory);   // 06x
   const runFinalizerWithoutTools = async () => {
     refreshResourceInstruction();
-    const hadTools = useTools;
-    useTools = false;
-    subHistory.push({
+    closing = {
       role: 'user',
       content: '工具/迭代预算已经用尽。现在不要再调用任何工具，只根据上面已经获得的信息给出最终结论，并如实说明哪些还没有做完，没有做的不要写成已完成。若原任务要求 JSON Schema 或质量门输出，必须只输出符合要求的 JSON；字符串值内部的双引号必须转义为 \\"。',
-    });
+    };
     try {
-      const call = await callModel();
-      if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError && call.text && String(call.text).trim()) {
-        addSpoken(call.text);
-        subErr = '';
-        subOk = true;
+      if (await receiveWorkspaceChanges()) await preparedToolMedia.clear();
+      let call = await callModel();
+      if (call.retryWithoutTools && !preparedToolMedia.recordings?.endpoint() && !ctrl?.signal.aborted) {
+        useTools = false;
+        call = await callModel();
+      }
+      if (!call.httpError && !call.transportError && call.text && String(call.text).trim()) {
+        addSpoken(call.text); subErr = ''; subOk = true;
         return true;
       }
       subErr = call.httpError || call.transportError || subErr;
       return false;
-    } finally {
-      useTools = hadTools;
-      await preparedToolMedia.clear();
-    }
+    } finally { await preparedToolMedia.clear(); }
   };
   const drainInbox = () => {
     let count = 0;
@@ -73027,13 +73105,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return count;
   };
   const workspaceScope = workspaceFiles ? PrivacyGateway.active()?.scopeId || String(parentSession.id) : '';
-  let workspaceNotice = null;
+  const workspaceNews = workspaceNewsFor({ providerHistory: subHistory });
   const receiveWorkspaceChanges = async () => {
     if (!workspaceFiles?.pending()) return false;
     const update = await workspaceFiles.read(workspaceScope);
     if (!update) return false;
-    workspaceNotice = { assert: update.assert, text: '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
-      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。' };
+    workspaceNews.keep(update, '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
+      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。');
     onEvent({ type: 'subagent_progress', subagentId, note: '收到同组文件更新，' + update.rows.length + ' 条可见记录。' });
     return true;
   };
@@ -73045,30 +73123,17 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const call = await sendToModel();
     const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
-      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', useTools ? tools : []);
+      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
     }
     return call;
   };
-  const sendToModel = () => preparedToolMedia.send(async mediaGuard => {
-    // Borrow the projection only for this request. The transport invokes this
-    // check immediately before fetch; the notice never enters history or compaction.
-    const expired = Error('workspace notice expired before dispatch');
-    const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
+  const sendToModel = () => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, assertRequest) =>
+    openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, readNews),
       recordings: preparedToolMedia.recordings,
       ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
       markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
-      allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
-        mediaGuard?.();
-        try { notice.assert(); } catch { throw expired; }
-      } : mediaGuard });
-    try { return await send(workspaceNotice); }
-    catch (error) {
-      if (error !== expired) throw error;
-      workspaceNotice = null;
-      return send(null);
-    }
-  },
+      allowCompatibilityRetry: !mediaGuard, assertRequest })),
   () => hasPendingInbox?.() === true || workspaceFiles?.pending() === true,
   async () => { await receiveWorkspaceChanges(); drainInbox(); });
   try {
@@ -73078,7 +73143,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // about to make even when this iteration exits via `break` without tools.
       iters = iter + 1;
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
-      workspaceNotice = null;
       const receivedChanges = await receiveWorkspaceChanges();
       if (drainInbox() || receivedChanges) await preparedToolMedia.clear();
       refreshResourceInstruction();
@@ -73506,7 +73570,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending(true))) {
         finished = resultText.slice(reportAt).trim() || finished; resultText = earlierReports = ''; reportLong = false; // The next conclusion replaces this provisional answer (including strict JSON).
         // 请求不能以助手消息收尾(DeepSeek 思考模式回 400,做完的帮手因此被记成失败)。收件箱的来信自己就是一条用户消息;
-        // 只有「同组改了文件」时,通知是临时附在最后一条【用户】消息上的 —— 给它一条新的来附着。
+        // 只有「同组改了文件」时,给通知一条新的用户消息来附着。
         if (subHistory[subHistory.length - 1]?.role === 'assistant') subHistory.push({ role: 'user',
           content: '[工作台通知] 你交出结论之后,同组代理又改动了你读过或写过的文件(见下)。若影响你的结论,核对后给出新的完整结论;不影响就把刚才的最终结论原样再交一次。' });
         continue;
@@ -75967,7 +76031,7 @@ function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
     if (!m || typeof m !== 'object') continue;
     t += 40; // per-message structural overhead (role/formatting/delimiters)
     t += estimateContentTokensBy(m.content, textTokens);
-    if (Array.isArray(m.meta?.folderNews)) for (const news of m.meta.folderNews) t += textTokens(String(news));   // sent behind the text, 06z showFolderNews
+    if (Array.isArray(m.meta?.folderNews)) for (const news of m.meta.folderNews) t += typeof news === 'string' ? textTokens(news) : Math.ceil(Math.min(16000, Math.max(0, Number(news?.chars) || 0)) / 2);
     // DeepSeek Responses thinking mode requires prior reasoning to be replayed after a
     // tool call. It is therefore part of the real next-request payload and budget.
     if (typeof m.reasoning_content === 'string' && m.reasoning_content) {
@@ -78360,8 +78424,8 @@ async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, o
         providerId: provider.id, model, iteration: iter, withTools: useTools,
         toolCount: useTools ? toolLoading.current().length : 0, estimatedContextTokens: estBeforeCall,
       });
-      const requestBody = async (workspaceNotice, endpoint) => {
-        const body = await request.build(useTools, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
+      const requestBody = async (readNews, endpoint) => {
+        const body = await request.build(useTools, !!mediaEndpoint, readNews, endpoint, turnPromptAnchors);
         statistics.sent(body, estBeforeCall);
         return body;
       };
@@ -102512,10 +102576,18 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
     return sealed;
   };
   // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
-    const cached = converted.get(row);
-    return cached && cached.sourceContent === row.content ? cached.row : row;
-  }) : rows;
+  const budgetRows = (rows = session.providerHistory) => {
+    if (!converted.size && !rows.some(row => row?.meta?.folderNews?.length)) return rows;
+    const kept = workspaceNewsBySession.get(workspaceNewsKey(session));
+    return rows.map(row => {
+      const cached = converted.get(row);
+      const view = cached && cached.sourceContent === row.content ? cached.row : row;
+      const news = folderNewsOf(view);
+      if (!news.length) return view;
+      const folderNews = news.filter(n => typeof n === 'string' || kept?.has(n?.workspace));
+      return folderNews.length === news.length ? view : { ...view, meta: { ...view.meta, folderNews } };
+    });
+  };
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;
@@ -102566,7 +102638,7 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 forSummaries)。
-  const build = async (withTools, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
+  const build = async (withTools, includePreparedMedia = false, readNews, cacheEndpoint, anchors, summary) => {
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
@@ -102593,7 +102665,7 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
       }
     }
     const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;
-    const sentHistory = showFolderNews(viewHistory, session.providerHistory), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
+    const sentHistory = showFolderNews(viewHistory, session.providerHistory, readNews), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
     // 51d C1b 现状(开关关): volatile 前插历史第一条 user,不持久化(每回合动态)。Do not assume
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
     // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
@@ -102645,8 +102717,10 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
     }
     // 只处理最终请求副本，保留审计视图中的参数及工具配对。
     fitHistoryRows(msgs, freezeRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 别家的签名、思考、怪编号不带到这一家(04ha)
-    if (includePreparedMedia && provider.vision) media().append(msgs);
-    if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
+    if (includePreparedMedia && provider.vision) {
+      // Check the original reply identities before adding the samples. News makes copies of the replies.
+      const batch = viewHistory.slice(); media().append(batch); msgs.push(...batch.slice(viewHistory.length));
+    }
     if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
@@ -102689,7 +102763,7 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
-    : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
+    : { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary) }));
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });
@@ -103084,14 +103158,14 @@ function createTurnStatistics({ session, config, provider, model, apiStyle, trac
 // One call of the model, until it has answered or nothing helps any more: the addresses of the service one after the other, and after a pause
 // all of them again when the failure is one that passes.
 //   askModel(requestBody, mediaEndpoint, tooLong)    gives { result } or { aborted } (04h withTransientRetry)
-//     requestBody(notice, address)    makes the request for one address; notice: what others have changed in the folder
+//     requestBody(readNews, address)  makes the request for one address and checks the grants for earlier notices
 //     mediaEndpoint                   recordings lie at this address: no other one is asked, and this one only once
 //     tooLong(call)                   the line broke because the request is too long: it is not tried again as it is
 // What the user has read of the answer stands in said.step from its first word on. A line that breaks later throws, and the end of the turn keeps
 // those words. files() is asked at each call, because the turn joins the folder after this part has been made.
 function createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
   files, onEvent, touch, separateNextIterationText }) {
-  const rawSeqRef = { n: 0 };
+  const rawSeqRef = { n: 0 }, workspaceNews = workspaceNewsFor(session);
   const { pictures = send => send() } = route;
   const selfCheckEvents = () => {
     const held = said.held = { text: '', open: false, release() { if (held.open) return; held.open = true; if (held.text) { separateNextIterationText(); onEvent({ type: 'assistant_delta', text: held.text }); } } };
@@ -103137,14 +103211,12 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
       }
       await prompt.refreshMemory();
       const call = await preparedToolMedia.send(async assertRequest => {
-        const changes = await ThreadWorkspace.view(workspaceMember), news = await folderNews.now();
+        await folderNews.now();
+        const changes = await ThreadWorkspace.view(workspaceMember, true).catch(() => null);
+        if (changes) workspaceNews.keep(changes, ThreadWorkspace.notice(changes));
         const updates = await files().read(workspaceScope);
-        const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
+        if (updates) workspaceNews.keep(updates, '同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
           JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
-        const told = [ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), body = await buildRequestBody(told, assertRequest ? undefined : cand.chatUrl);
-        // Not the line about the folder: now() has checked it, and as a part of the request it goes through beforeModelRequest like the rest.
-        // Asked again here it would end the turn whenever the person's own message has just taught the thread a new private value.
-        const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         route.provider = cand.provider;
         const deliver = said.selfCheck ? selfCheckEvents() : onEvent;
         const step = said.step = { text: '', thinking: '', shown: false };
@@ -103154,9 +103226,10 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
           deliver(evt);
         };
         route.triedUrl = cand.chatUrl;
-        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
+        return workspaceNews.send(assertRequest, async (readNews, guard) => openAiStreamOnce({ chatUrl: cand.chatUrl, headers,
+          body: await buildRequestBody(readNews, assertRequest ? undefined : cand.chatUrl), ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
-          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }).then(folderNews.sent);
+          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard })).then(folderNews.sent);
       },
       () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
       // Decide if this outcome is a failover trigger (pre-first-byte only).
