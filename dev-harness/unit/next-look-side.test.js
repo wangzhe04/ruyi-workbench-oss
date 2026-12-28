@@ -78,6 +78,19 @@ test('The artifact of a reverted edit and deletion cannot displace an earlier ou
   assert.deepEqual(rows.map(row => [row.turn, row.path, row.missing]), [[1, path, false]]);
 });
 
+test('A file brought back stays among the results although the answer that deleted it names it', async () => {
+  const { mentionedDeliverables, resolveArtifactGroups, pathKey } = await page.load('artifact-changes.js'), path = 'C:/Reports/a.pdf';
+  const shown = reverted => {
+    const session = { cwd: 'C:/Reports', messages: [
+      { role: 'assistant', content: 'Made it.', turnSummary: { turnSeq: 1, cwd: 'C:/Reports', artifacts: [{ path: 'a.pdf' }] } },
+      { role: 'assistant', content: 'Deleted C:/Reports/a.pdf', turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: [{ path, op: 'delete', reverted }] } },
+    ] };
+    const there = new Map([[pathKey('C:/Reports'), new Set([pathKey(path)])]]);
+    return sideFiles(session, resolveArtifactGroups(collectSessionArtifacts(session), mentionedDeliverables(session), there, session.cwd)).map(row => [row.turn, row.path]);
+  };
+  assert.deepEqual(shown(true), [[1, path]]);
+});
+
 test('Restoring only a deletion leaves the matching edit available to open, reveal and compare', async () => {
   const talk = { id: 'partial', messages: [{ turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: [
     { path: 'a.txt', op: 'delete', revertible: false }, { ...entry, op: 'delete', revertible: true },

@@ -159,7 +159,8 @@ export function mentionedDeliverables(session) {
   for (const message of ((session && session.messages) || [])) {
     if (!message || message.role !== 'assistant' || typeof message.content !== 'string') continue;
     const turnSeq = Number(message.turnSummary && message.turnSummary.turnSeq != null ? message.turnSummary.turnSeq : message.turnSeq) || 0;
-    const text = message.content.slice(0, 60000);
+    const text = message.content.slice(0, 60000), { sourcePath } = summarySources(message.turnSummary || {}, message.toolCalls);
+    const undone = new Set((message.turnSummary?.filesChanged || []).filter(file => file?.reverted && file.path).map(file => pathKey(sourcePath(file.path))));
     const abs = text.match(MENTION_ABS) || [];
     const rest = text.replace(MENTION_ABS, ' ');
     const quoted = [...text.matchAll(MENTION_QUOTED)].map(match => match[1].trim());
@@ -168,7 +169,7 @@ export function mentionedDeliverables(session) {
       const key = turnSeq + '|' + pathKey(ref);
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ turnSeq, ref, ...(message.turnSummary?.cwd ? { cwd: String(message.turnSummary.cwd) } : {}) });
+      out.push({ turnSeq, ref, ...(undone.size ? { undone } : {}), ...(message.turnSummary?.cwd ? { cwd: String(message.turnSummary.cwd) } : {}) });
     }
   }
   return out;
@@ -184,12 +185,12 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
       byPath.set(pathKey(item.path), { ...item, turnSeq: group.turnSeq });
     }
   }
-  for (const { turnSeq, ref, cwd: at } of mentions) {
+  for (const { turnSeq, ref, cwd: at, undone } of mentions) {
     const full = resolveMention(ref, at || cwd);
     if (!full || !listings.get(pathKey(dirOf(full)))?.has(pathKey(full))) continue;
     const key = pathKey(full);
     const prior = byPath.get(key);
-    if (prior && prior.turnSeq >= turnSeq) continue;
+    if (prior && (prior.turnSeq >= turnSeq || undone?.has(key))) continue;   // what that turn did to it was taken back: it is the earlier result again
     byPath.set(key, { path: full, kind: artifactKindOf(full), turnSeq });
   }
   const byTurn = new Map();
