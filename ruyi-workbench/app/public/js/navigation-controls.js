@@ -827,7 +827,7 @@ const _modalTriggers = new WeakMap(); let settingsHold = null;   // js/settings-
 let settingsStatusRefresh = null;
 function refreshSettingsStatus() {
   if (!settingsStatusRefresh) {
-    settingsStatusRefresh = refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'))
+    settingsStatusRefresh = refreshStatus().catch(() => { toast(t('settingsReceipt.refreshFailed'), 'err'); return false; })
       .finally(() => { settingsStatusRefresh = null; });
   }
   return settingsStatusRefresh;
@@ -840,8 +840,7 @@ function openModal(id) {
   if (id === 'settingsModal') { settingsHold ||= createSettingsUnsaved({ showTab: name => switchSettingsTab(name) });
     fillSettings();
     if (isNextLook()) openLookSettings(bd, state, switchSettingsTab, onSettingsWritten, refreshSettingsStatus);
-    else switchSettingsTab(state._settingsTab || 'basic');
-    void refreshSettingsStatus();
+    else { switchSettingsTab(state._settingsTab || 'basic'); void refreshSettingsStatus(); }
   }
   const panel = bd.querySelector('.modal, .palette');
   // 打开者若已把焦点放进弹层（如左栏「定时任务」直达某一段），就不再抢回页首第一个控件——抢回会把滚动拽回顶部。

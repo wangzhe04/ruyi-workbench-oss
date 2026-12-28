@@ -29,6 +29,40 @@ function measure() {
   };
 }
 
+function appearanceGeometry() {
+  const rect = selector => document.querySelector(selector).getBoundingClientRect();
+  const search = rect('#lookSettingsSearch'), row = rect('[data-line="appearance"]');
+  const choice = rect('.look-settings-choice .look-seg button');
+  const chosen = document.querySelector('.look-settings-choice [aria-pressed="true"]');
+  const close = rect('#settingsModal .modal-head [data-close-modal]');
+  return [search.top, row.left, row.width, rect('[data-line="appearance"] span').left,
+    choice.left, choice.height, rect('#lookSettings-appearance').height, close.left + close.width / 2,
+    getComputedStyle(chosen, '::after').content];
+}
+
+function narrowRows() {
+  const root = document.querySelector('.look-settings'), before = window.state.config;
+  const name = 'LongName'.repeat(64) + '末尾';
+  const repaint = config => {
+    window.state.config = config;
+    document.dispatchEvent(new CustomEvent('ruyi:config-changed'));
+  };
+  try {
+    repaint({ ...before, activeProvider: 'long', newThreadEngine: 'global', providers: [{ id: 'long', label: name, model: name }],
+      defaultWorkspace: 'C:/' + name, workspaces: [{ path: 'C:/' + name }] });
+    const rows = [...root.querySelectorAll('[data-line]')], bad = [];
+    for (const row of rows) {
+      const label = row.dataset.line, value = row.lastChild;
+      if (label === 'appearance') continue;
+      row.click();
+      if (root.scrollWidth > root.clientWidth + 1 || (['folders', 'services'].includes(label)
+          && (!value.textContent.includes(name) || value.scrollHeight > value.clientHeight + 1))) bad.push(label);
+    }
+    root.querySelector('[data-line="appearance"]').click();
+    return bad;
+  } finally { repaint(before); }
+}
+
 (async () => {
   let fx;
   try {
@@ -48,10 +82,13 @@ function measure() {
     await fx.key('Tab', { keyCode: 9 });
     ok(await on("return document.activeElement.dataset.line === 'services'"), 'Tab goes from search to the first sentence');
     await enter('[data-line=appearance]');
+    const geometry = await fx.evaluate(`(${appearanceGeometry})()`);
+    ok(geometry.join() === '80,372,696,492,588,32,92,1024,none', 'the search, open row, choices and close button line up ' + geometry.join());
     await enter('.look-settings-choice [data-value=dark]');
     ok(await wait("window.state.config.theme === 'dark' && document.documentElement.dataset.theme === 'dark' && document.querySelector('[data-line=appearance]').textContent.includes('深色')"), 'the inline choice saves and changes the sentence');
     await enter('.look-settings-choice [data-value=en-US]');
     ok(await wait("window.state.config.locale === 'en-US' && document.activeElement.dataset.value === 'en-US'"), 'switching language keeps the keyboard on that choice');
+    await sleep(400);
     for (const [locale, words] of [['en-US', en], ['zh-CN', zh]]) for (const theme of ['light', 'dark']) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => { document.documentElement.dataset.theme = '${theme}'; return true; })`);
       for (const width of [1440, 1180, 900, 375]) {
@@ -62,6 +99,10 @@ function measure() {
           && m.search === words['look.settings.find'] && m.accessible && m.chosen === 2, label + ' eleven named disclosures and two selections');
         ok(m.low >= 32 && m.fits && m.ordered && m.aligned && m.height === 40 && (width !== 1440 || m.x === 384 && m.width === 672) && ratio >= 4.5,
           label + ' ordered, aligned, no overflow, contrast ' + ratio.toFixed(2) + ' ' + JSON.stringify({ ...m, colours: undefined }));
+        if (width === 375) {
+          const bad = await fx.evaluate(`(${narrowRows})()`);
+          ok(!bad.length, label + ' every row fits and long names open in full ' + bad.join());
+        }
         const was = await bounds();
         await on("$('lookResultBtn').click(); return true"); await sleep(300);
         const during = await bounds(), open = await on("return $('lookResultBtn').getAttribute('aria-expanded')");
@@ -79,8 +120,9 @@ function measure() {
     ok(await on("return $('settingsTabs').checkVisibility() && $('settingsTabs').querySelectorAll('[data-stab]').length === 18 && !$('cfgUiMode').checkVisibility() && window.state.config.uiMode === 'simple'"), 'all tabs, no mode control, saved choice unchanged');
     await focus('#workspaceAddInput'); await type('draft-folder'); await fx.escape();
     await enter('[data-line=ask]'); await fx.escape();
-    await fx.request('POST', '/api/config', { stewardMaxCostPerDay: 17 });
+    await fx.request('POST', '/api/config', { stewardMaxCostPerDay: 17, locale: 'en-US' });
     ok(await wait("document.querySelector('[data-line=cost]').textContent.includes('17')"), 'a write from elsewhere updates spending');
+    ok(await wait("document.documentElement.lang === 'en-US' && document.querySelector('[data-line=services] strong').textContent === 'AI services'"), 'the other window’s language reaches the open overview');
     await fx.escape();
     ok(await wait("document.querySelectorAll('.modal-backdrop:not(.hidden)').length === 2"), 'closing still asks about an unsaved form behind the overview');
     await sleep(150); await fx.escape();
@@ -88,6 +130,21 @@ function measure() {
     await on("$('workspaceAddInput').value = ''; $('workspaceAddInput').dispatchEvent(new Event('input', { bubbles: true })); return true");
     await fx.escape(); await fx.escape();
     ok(await wait("document.getElementById('settingsModal').classList.contains('hidden') && document.activeElement.id === 'openSettingsBtn'"), 'focus returns to the opener');
+    await on(`
+      const fetch = window.fetch;
+      window.fetch = (url, options) => {
+        if (url !== '/api/status' || !options?.signal) return fetch(url, options);
+        window.fetch = fetch;
+        return Promise.reject(new DOMException('Timed out', 'TimeoutError'));
+      };
+      return true;`);
+    await enter('#openSettingsBtn');
+    ok(await wait("document.querySelector('.look-settings-notice button')?.checkVisibility() && document.querySelector('[data-line=cost]').textContent.includes('17')"),
+      'a timeout identifies stale settings and keeps the last known value');
+    await enter('.look-settings-notice button');
+    ok(await wait("document.querySelector('.look-settings-notice').hidden && document.activeElement.id === 'lookSettingsSearch'"),
+      'retry reads the settings and returns to search');
+    await fx.escape();
     ok(fx.exceptions.length === 0, 'no page errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal: ' + (error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

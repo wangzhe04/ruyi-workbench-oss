@@ -81,7 +81,12 @@ export function mountDataBackupSettings() {
   const cancel = button('cancel', 'dataBackupCancel', () => void act('/api/data-backup/cancel', { id: status?.job?.id }));
   const runText = line('', ''), runBar = node('progress'), runDetail = line(''), runActions = actions(cancel);
   const typed = new Set();   // boxes a person has written in: the suggestion does not come back into them
-  host.append(heading, place, banner, progress, notice, home, make, restore, copies);
+  const retry = node('button', null, 'btn btn-sm');
+  retry.type = 'button'; retry.hidden = true; retry.dataset.i18n = 'chat.retry'; retry.textContent = t('chat.retry');
+  retry.onclick = () => { retry.hidden = true; notice.focus(); void refresh(); };
+  host.append(heading, place, banner, progress, notice, retry, home, make, restore, copies);
+  home.hidden = make.hidden = restore.hidden = copies.hidden = true;
+  say(t('common.loading'));
 
   async function act(route, body) { try { await api(route, { method: 'POST', body: JSON.stringify(body || {}) }); } catch (error) { report(error); } await refresh(); }
   async function submit(kind, body) {
@@ -151,30 +156,56 @@ export function mountDataBackupSettings() {
     removeAsk.disabled = busy || !chosen().length; if (removeAsk.disabled) confirmBox.hidden = true;
   }
   async function leave() { try { await api('/api/data-backup/exit', { method: 'POST', body: '{}' }); banner.replaceChildren(line(t('dataBackup.closed'), '')); disposed = true; clearTimeout(timer); } catch (error) { report(error); } }
-  let measured = '';
+  let measured = '', revision = 0;
   async function refresh() {
     clearTimeout(timer); if (disposed) return;
+    const current = ++revision;
+    function unavailable() {
+      if (current !== revision || disposed) return;
+      host.dataset.summary = 'look.settings.backupUnknown';
+      retry.hidden = false;
+      if (!status) say(t('look.settings.backupUnknown'), true);
+    }
+    const slow = setTimeout(unavailable, 15000);
     try {
       // Sizes of the old copies take a walk through them: once for each list, not with every look.
       const known = new Map((status?.oldCopies || []).map(row => [row.path, row])), next = await api('/api/data-backup/status'), names = (next.oldCopies || []).map(row => row.path).join('\n');
-      if (names && names !== measured && next.job?.state !== 'running') { measured = names; next.oldCopies = (await api('/api/data-backup/status?measure=1')).oldCopies; } else for (const row of next.oldCopies || []) { const last = known.get(row.path); Object.assign(row, { bytes: row.bytes ?? last?.bytes, files: row.files ?? last?.files }); if (row.why === 'unmeasured' && last && next.job?.state !== 'running') Object.assign(row, { why: last.why, removable: last.removable, only: last.only }); }
+      if (current !== revision || disposed) return;
+      if (!next.place || !next.suggested) throw new Error('Incomplete backup status');
+      if (names && names !== measured && next.job?.state !== 'running') {
+        next.oldCopies = (await api('/api/data-backup/status?measure=1')).oldCopies;
+        if (current !== revision || disposed) return;
+        measured = names;
+      } else for (const row of next.oldCopies || []) { const last = known.get(row.path); Object.assign(row, { bytes: row.bytes ?? last?.bytes, files: row.files ?? last?.files }); if (row.why === 'unmeasured' && last && next.job?.state !== 'running') Object.assign(row, { why: last.why, removable: last.removable, only: last.only }); }
       // The message box (work-data-maintenance-gate.js) is told at once that Ruyi has to be opened again, and that a switch was
       // taken back. It is not told of the few seconds at the end of a backup: somebody may be typing just then. The box finds
       // out by itself when a message is refused. After a reload this page is not there before the settings are opened: the box
       // then asks by itself.
       if (next.restart || status?.restart) window.dispatchEvent(new CustomEvent('workdata:status', { detail: { maintenance: next.maintenance, job: next.job, restart: next.restart } }));
+      retry.hidden = true;
+      if (!status) { lastError = null; say(''); }
       status = next; render();
       const summary = next.restart ? 'look.settings.restart' : next.job?.state === 'running' ? 'dataBackup.job.' + next.job.kind
         : next.place.mode === 'encrypted' ? 'dataBackup.place.encrypted' : next.job?.kind !== 'backup' ? 'look.settings.backup'
         : next.job.result?.complete ? 'look.settings.complete' : next.job.result ? 'look.settings.partial' : 'look.settings.incomplete';
       if (host.dataset.summary !== summary) host.dataset.summary = summary;
-    } catch (error) { if (!status) report(error); }
+    } catch (error) {
+      if (current !== revision || disposed) return;
+      unavailable();
+      if (!status) report(error);
+    } finally { clearTimeout(slow); }
     if (status?.job?.state === 'running' || status?.restart) timer = setTimeout(() => void refresh(), status.restart ? 5000 : 700);
   }
   for (const control of [directory, target]) control.addEventListener('input', () => typed.add(control));
   for (const control of [directory, protect.box, password, again, file, filePassword, target, keyPackage, cache.box, trees.box, skip.box, skipBad.box]) for (const kind of ['input', 'change']) control.addEventListener(kind, render);
   file.addEventListener('change', () => { if (file.value.trim()) void readAbout(); });
   // Texts made when something happened are made again in the new language.
-  window.addEventListener('i18n:change', () => { drawFacts(); if (lastError) say(dataBackupErrorText(lastError), true); else say(''); render(); });
+  window.addEventListener('i18n:change', () => {
+    drawFacts();
+    if (lastError) say(dataBackupErrorText(lastError), true);
+    else if (!status) say(t(retry.hidden ? 'common.loading' : 'look.settings.backupUnknown'), !retry.hidden);
+    else say('');
+    render();
+  });
   const panel = { refresh }; panels.set(host, panel); void refresh(); return panel;
 }

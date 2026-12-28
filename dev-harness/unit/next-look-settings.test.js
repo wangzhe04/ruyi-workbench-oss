@@ -30,8 +30,21 @@ for (const lang of ['zh-CN', 'en-US']) test(lang + ' reads the effective route, 
   assert.ok(Object.values(now).every(text => text && !text.includes('{{') && !text.includes('[')));
   assert.match(now.services, /B2/);
   assert.match(read({ newThreadEngine: 'global' }).services, /A1/);
+  const fast = { providerId: 'first', model: 'Quick' };
+  assert.match(read({ stewardThreadModels: { fast } }).services, /B2.*A.*Quick/);
+  assert.doesNotMatch(read({ stewardThreadModels: { fast: { ...fast, providerId: 'removed' } } }).services, /Quick/);
+  assert.equal(read({ providers: [] }).services, i18n.t('modelChoice.noneShort'));
+  assert.equal(read({ workspaces: [] }).folders, i18n.t('settings.workspacePerm.empty'));
+  assert.ok(read({ theme: 'system' }).appearance.includes(i18n.t('look.settings.system')));
+  assert.equal(now.privacy, i18n.t('privacy.levelHelp.basic'));
+  assert.equal(now.style, i18n.t('look.settings.concise'));
+  assert.match(read({ stewardGlobalMaxCostPerDay: 22 }).cost, /7.*22/);
+  const check = health => settingsLines(config, { version: '3.5.0', health }, i18n).update;
+  assert.ok(check([{ id: 'data-writable', ok: true }]).includes(i18n.t('look.settings.healthy')));
+  for (const health of [[], undefined, [{ id: 'data-writable', ok: false }]]) assert.ok(!check(health).includes(i18n.t('look.settings.healthy')));
   assert.ok(now.ask.includes(i18n.t('look.rights.default')) && now.ask.includes(i18n.tCount('settings.security.wait.minutes', 1)));
   assert.ok(read({ permissionTimeoutMs: 0 }).ask.includes(i18n.t('settings.security.wait.none')));
+  assert.equal(read({ permissionMode: 'bypass' }).ask, i18n.t('look.settings.level', { level: i18n.t('look.rights.bypass') }));
   assert.match(now.cost, /7/);
   assert.equal(read({ stewardMaxCostPerDay: 0 }).cost, i18n.t('look.settings.noCap'));
   assert.equal(read({ stewardEnabledV1: false }).steward, i18n.t('look.settings.off'));
@@ -52,7 +65,13 @@ test('the overview keeps the original form, restores controls and follows config
   const line = name => modal.querySelector('[data-line="' + name + '"]');
   assert.equal(document.activeElement, node('lookSettingsSearch'));
   const group = node('cfgStewardGroupPermission'), parent = group.parentNode;
+  const stop = node('cfgStewardStopBtn'), stopParent = stop.parentNode;
+  stop.dataset.stopped = 'true';
+  line('steward').click();
+  assert.equal(line('steward').lastChild.textContent, i18n.t('settings.steward.stateStopped'));
+  assert.equal(stop.parentNode, node('lookSettings-steward'));
   line('ask').click(); assert.notEqual(group.parentNode, parent);
+  assert.equal(stop.parentNode, stopParent);
   line('appearance').click(); assert.equal(group.parentNode, parent);
   const dark = modal.querySelector('.look-settings-choice [data-value="dark"]');
   dark.focus(); dark.click();
@@ -66,6 +85,36 @@ test('the overview keeps the original form, restores controls and follows config
   page.fire(modal, 'settings:panels');
   assert.equal(node('workspaceAddInput'), input); assert.equal(input.value, 'draft-not-in-index-328');
   page.fire(modal, 'ruyi:modalclosed'); assert.equal(node('lookSettingsSearch'), null);
+});
+test('a write during a pending read is followed once, and a retry keeps the search and the draft', async () => {
+  const modal = node('settingsModal'), state = { config: { ...config } };
+  await i18n.setLocale('en-US');
+  node('workspaceAddInput').value = 'draft-not-in-index-328';
+  let wrote, reads = 0, release;
+  const pending = new Promise(done => { release = done; });
+  openLookSettings(modal, state, () => {}, fn => { wrote = fn; return () => { wrote = null; }; }, async () => {
+    if (++reads === 1) return pending;
+    if (reads === 2) throw new Error('unavailable');
+    state.config.locale = 'zh-CN'; state.config.stewardMaxCostPerDay = 19;
+    page.fire(document, 'ruyi:config-changed', { detail: { source: 'status' } });
+  });
+  const search = node('lookSettingsSearch'), notice = modal.querySelector('.look-settings-notice');
+  page.type(search, i18n.t('look.settings.systemLanguage'));
+  assert.equal(modal.querySelector('.look-settings-results button').textContent, i18n.t('look.settings.appearance'));
+  page.type(search, 'no-result-2727');
+  assert.equal(modal.querySelector('.look-settings-count').textContent, i18n.t('look.settings.none'));
+  wrote(); wrote(); page.fire(document, 'ruyi:config-changed', { detail: { source: 'save' } });
+  await page.wait(280);
+  assert.equal(reads, 1);
+  release(); await page.wait();
+  assert.equal(reads, 2); assert.equal(notice.hidden, false);
+  const retry = notice.querySelector('button'); retry.focus(); retry.click(); await page.wait();
+  assert.equal(notice.hidden, true); assert.equal(document.activeElement, search);
+  assert.equal(i18n.getLocale(), 'zh-CN'); assert.equal(search.value, 'no-result-2727');
+  assert.equal(node('workspaceAddInput').value, 'draft-not-in-index-328');
+  assert.match(modal.querySelector('[data-line="cost"]').textContent, /19/);
+  wrote(); page.fire(modal, 'ruyi:modalclosed'); assert.equal(wrote, null);
+  await page.wait(280); assert.equal(reads, 3);
 });
 test('search covers catalogue labels and folded sections in both languages and ignores drafts and the mode switch', async () => {
   for (const lang of ['zh-CN', 'en-US']) {
@@ -127,4 +176,29 @@ test('a deep link, a nested confirmation and a draft return focus through the re
   assert.equal(document.activeElement, field); assert.equal(field.value, 'in progress');
   page.type(field, ''); nav.closeModal('settingsModal');
   assert.equal(document.activeElement, opener); assert.equal(active, false);
+});
+
+test('saving the language switches only on success, including the current system language', async () => {
+  const { state } = await page.load('state.js');
+  const { createProviderSettingsDomain } = await page.load('provider-settings.js');
+  await i18n.setLocale('zh-CN');
+  state.config = { ...config, providers: [], workspaces: [] };
+  state.status = { config: state.config, health: [] };
+  let accept = false;
+  page.api = (url, { body }) => {
+    if (url !== '/api/config') return { ok: true };
+    if (!accept) throw new Error('unavailable');
+    return { ok: true, config: { ...state.config, ...body } };
+  };
+  const domain = createProviderSettingsDomain({ buildEmptyState: () => document.createElement('div') });
+  domain.fillSettings();
+  const field = node('cfgLocale');
+  page.choose(field, 'en-US'); await page.wait(20);
+  assert.deepEqual([field.value, i18n.getLocale()], ['zh-CN', 'zh-CN']);
+  accept = true;
+  page.choose(field, 'en-US'); await page.wait(20);
+  assert.deepEqual([field.value, i18n.getLocale()], ['en-US', 'en-US']);
+  page.choose(field, 'auto'); await page.wait(20);
+  assert.equal(state.config.locale, i18n.detectLocale());
+  assert.equal(field.value, i18n.getLocale());
 });

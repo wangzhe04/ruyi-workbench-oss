@@ -706,31 +706,37 @@
 :root[data-look="next"] #settingsModal.look-overview :is(.settings-main, .modal-foot, .look-settings-back) { display: none; }
 :root[data-look="next"] #settingsModal.look-overview .modal-head { flex: none; margin-left: var(--settings-left); width: min(672px, 100% - var(--settings-left) - 16px); height: var(--look-head); padding: 0; border: 0; }
 :root[data-look="next"] #settingsModal.look-overview h3 { display: block; color: var(--look-full); font-size: var(--look-fs-head); }
-:root[data-look="next"] #settingsModal.look-overview .modal-head button { width: var(--tap-min); height: var(--tap-min); }
-:root[data-look="next"] .look-settings { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 32px max(16px, 100% - var(--settings-left) - 672px) 32px var(--settings-left); font-size: var(--fs-sm); line-height: 22px; --setting-label: 116px; }
+:root[data-look="next"] #settingsModal.look-overview .modal-head button { width: var(--tap-min); height: var(--tap-min); margin-right: calc(32px - var(--tap-min) / 2); }
+:root[data-look="next"] .look-settings { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 32px max(16px, 100% - var(--settings-left) - 672px) 32px var(--settings-left); font-size: var(--look-fs-note); line-height: 1.6; --setting-label: 108px; }
 :root[data-look="next"] .look-settings:lang(en) { --setting-label: 152px; }
 :root[data-look="next"] .look-settings-search { position: relative; display: flex; align-items: center; margin-bottom: 12px; }
 :root[data-look="next"] .look-settings-search svg { position: absolute; left: 14px; pointer-events: none; }
-:root[data-look="next"] .look-settings-search input { width: 100%; height: 40px; padding: 0 12px 0 40px; background: var(--panel-2); color: var(--ink); border: 0; border-radius: var(--r-md); font-size: var(--fs-sm); }
-:root[data-look="next"] .look-settings-row { margin: 0 -8px; border-radius: var(--r-lg); }
+:root[data-look="next"] .look-settings-search input { min-width: 0; width: 100%; height: 40px; padding: 0 12px 0 36px; background: var(--panel-2); color: var(--ink); border: 0; border-radius: var(--r-md); font-size: var(--fs-sm); }
+:root[data-look="next"] .look-settings-row { margin: 0 -12px; border-radius: 14px; }
 :root[data-look="next"] .look-settings-row:has([aria-expanded="true"]), :root[data-look="next"] .look-settings-row:hover { background: var(--panel-2); }
 :root[data-look="next"] .look-settings [hidden] { display: none; }
-:root[data-look="next"] .look-settings-line { display: grid; grid-template-columns: var(--setting-label) minmax(0, 1fr); width: 100%; min-height: 40px; padding: 9px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; background: none; border: 0; font-size: var(--fs-sm); line-height: 22px; }
+:root[data-look="next"] .look-settings-line { display: grid; grid-template-columns: var(--setting-label) minmax(0, 1fr); width: 100%; min-height: 40px; padding: 10px 12px; white-space: normal; overflow-wrap: anywhere; text-align: left; background: none; border: 0; font: inherit; }
+:root[data-look="next"] .look-settings-line:is([data-line="services"], [data-line="folders"])[aria-expanded="false"] > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 :root[data-look="next"] .look-settings-line strong { padding-right: 12px; }
-:root[data-look="next"] .look-settings-detail { padding: 4px 8px 12px calc(var(--setting-label) + 8px); }
+:root[data-look="next"] .look-settings-detail { padding: 4px 12px 16px calc(var(--setting-label) + 12px); overflow-wrap: anywhere; }
+:root[data-look="next"] .look-settings-detail :is(select, input, button) { min-width: 0; max-width: 100%; }
+:root[data-look="next"] .look-settings-detail button { white-space: normal; }
 :root[data-look="next"] .look-settings-detail :is(.notify-settings, .field-block) { margin: 0; padding: 0; background: none; border: 0; }
 :root[data-look="next"] #settingsModal .look-settings-detail .steward-settings-group { padding: 0; border: 0; background: none; margin: 0; }
 :root[data-look="next"] .look-settings-detail :is(.notify-settings-head, .look-settings-links, .look-seg) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 :root[data-look="next"] .look-settings-detail .look-settings-links { margin-left: -8px; }
 :root[data-look="next"] .look-settings-links button { white-space: normal; padding: 4px 8px; color: var(--accent); }
 :root[data-look="next"] .look-settings-choice { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; color: var(--ink-2); }
-:root[data-look="next"] .look-settings-choice + .look-settings-choice { margin-top: 4px; }
+:root[data-look="next"] .look-settings-choice + .look-settings-choice { margin-top: 8px; }
 :root[data-look="next"] .look-settings-choice .look-seg { padding: 0; }
-:root[data-look="next"] .look-settings-choice .look-seg button { flex: none; max-width: 100%; height: auto; white-space: normal; padding: 4px 12px; }
-:root[data-look="next"] .look-settings-choice button[aria-pressed="true"] { background: var(--bg); }
-:root[data-look="next"] .look-settings-all { margin: 8px 0 0 -12px; }
+:root[data-look="next"] .look-settings-choice .look-seg button { flex: none; min-height: 32px; height: auto; padding: 4px 12px; font: inherit; }
+:root[data-look="next"] .look-settings-choice button[aria-pressed="true"] { background: var(--bg); font-weight: 700; }
+:root[data-look="next"] .look-settings-choice .look-seg button[aria-pressed="true"]::after { content: none; }
+:root[data-look="next"] .look-settings-all { margin: 10px 0 0 -12px; font: inherit; }
 :root[data-look="next"] .look-settings-all::after { content: "›"; margin-left: 8px; }
 :root[data-look="next"] .look-settings-count { color: var(--muted); }
+:root[data-look="next"] .look-settings-notice { color: var(--warn-fg); margin-bottom: 8px; }
+:root[data-look="next"] .look-settings-notice button { color: var(--accent); }
 :root[data-look="next"] .look-settings-results button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
 :root[data-look="next"] .look-settings-results button span { color: var(--muted); }
 :root[data-look="next"] .look-settings :is(button, input):focus-visible { box-shadow: var(--ring); }
@@ -741,7 +747,7 @@
   :root[data-look="next"] #settingsModal:has(.look-settings) { --settings-rail: 0px; }
 }
 @media (max-width: 880px) {
-  :root[data-look="next"] .look-settings-detail { padding-left: 8px; }
+  :root[data-look="next"] .look-settings-detail { padding-left: 12px; }
   :root[data-look="next"] .look-settings-choice { grid-template-columns: 1fr; gap: 4px; }
   :root[data-look="next"] .look-settings-detail .look-seg button { padding-inline: 8px; }
 }
@@ -750,6 +756,9 @@
   :root[data-look="next"] #settingsModal:has(.look-settings) .setcat-control select { min-width: 0; max-width: 100%; }
   :root[data-look="next"] #settingsModal:has(.look-settings) .modal-foot { flex-wrap: wrap; }
   :root[data-look="next"] .look-settings { padding-top: 12px; }
+  :root[data-look="next"] #settingsModal.look-overview .modal-head button { margin-right: 0; }
+  :root[data-look="next"] .look-settings-row { margin: 0 -8px; }
+  :root[data-look="next"] .look-settings-line, :root[data-look="next"] .look-settings-detail { padding-inline: 8px; }
   :root[data-look="next"] .look-settings-line { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   :root[data-look="next"] #settingsModal .look-settings-detail .field-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 import { $, CONFIG_CHANGED_EVENT, el } from './util.js';
-import { t, tCount } from './i18n.js';
+import { getLocale, setLocale, t, tCount } from './i18n.js';
 import { icon } from './icons.js';
 import { LOOK_EVENT, isNextLook } from './look.js';
 import { createMoves } from './look-moves.js';
@@ -9,16 +9,16 @@ import { settingsLines } from './look-settings-lines.js';
 import { findSettings } from './look-settings-search.js';
 
 const lines = [
-  ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider']]],
+  ['services', 'look.settings.services', [['settings.providers', 'providers'], ['settings.models.title', 'models', 'cfgMainProvider'], ['settings.steward.threadModels.fastModel', 'models', 'cfgStewardFastProviderId']]],
   ['ask', 'look.settings.ask', [['settings.security.waitTitle', 'security', 'cfgPermissionTimeout']], '#cfgStewardGroupPermission'],
-  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto']], '#cfgStewardGroupPower > label'],
+  ['steward', 'settings.steward.tab', [['settings.steward.group.auto', 'steward', 'cfgStewardGroupAuto']], '#cfgStewardGroupPower > label, #cfgStewardStopBtn'],
   ['cost', 'settings.limits.spendTitle', [['settings.limits.tab', 'limits']], '#settingsSecSpend > .field-grid:last-of-type, #settingsSecSpend > .field-help'],
   ['reminders', 'look.knock.reminder', [], '#settingsFoldReminders .notify-settings'],
   ['style', 'look.settings.style', [['settings.catalog.instructions.title', 'basic', 'setcat_appendSystemPrompt'], ['settings.steward.group.persona', 'steward', 'cfgStewardPersonaStyle']]],
   ['folders', 'look.settings.folders', [['settings.defaultWorkspace', 'basic', 'workspaceInput'], ['settings.workspacePerm.add', 'basic', 'workspaceAddInput']]],
   ['privacy', 'look.settings.privacy', [['privacy.title', 'security', 'privacyLevels'], ['privacy.trialTitle', 'security', 'privacyTrial']]],
   ['appearance', 'look.settings.appearance', []],
-  ['backup', 'dataBackup.makeTitle', [['dataBackup.title', 'security', 'dataBackupSettings'], ['dataBackup.restoreTitle', 'security', 'dataBackupRestore']]],
+  ['backup', 'dataBackup.makeTitle', [['dataBackup.makeTitle', 'security', 'dataBackupMake'], ['dataBackup.restoreTitle', 'security', 'dataBackupRestore'], ['dataBackup.title', 'security', 'dataBackupSettings']]],
   ['update', 'look.settings.update', [['settings.update', 'update'], ['navigation.doctor', 'doctor']]],
 ];
 const tabButton = name => document.querySelector('#settingsTabs button[data-stab="' + name + '"]');
@@ -26,6 +26,32 @@ const button = (label, run, cls = 'look-word') => {
   const node = el('button', cls, label); node.type = 'button'; node.onclick = run; return node;
 };
 const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+
+// A push carries only a few settings. If it arrives during a read, that read can still have
+// the old values. Keep one more read queued, even if a local save also finishes in between.
+function followSettings(visit, page, search, onWritten, refresh) {
+  let busy = false, again = false, closed = false, timer;
+  const notice = el('div', 'look-settings-notice'), message = el('span'), retry = button('', read);
+  notice.hidden = true; message.setAttribute('role', 'status');
+  notice.append(message, retry); page.insertBefore(notice, page.children[1]);
+  function translate() { write(message, t('look.settings.stale')); write(retry, t('chat.retry')); }
+  async function read() {
+    if (closed) return;
+    if (busy) { again = true; return; }
+    busy = true; retry.setAttribute('aria-busy', 'true');
+    let ok = false;
+    try { ok = await refresh() !== false; } catch { /* leave the saved values in place */ }
+    if (closed) return;
+    busy = false; retry.removeAttribute('aria-busy');
+    if (ok && document.activeElement === retry) search.focus();
+    notice.hidden = ok;
+    if (again) { again = false; void read(); }
+  }
+  if (onWritten) visit.later(onWritten(() => { clearTimeout(timer); timer = setTimeout(read, 250); }));
+  visit.later(() => { closed = true; clearTimeout(timer); });
+  visit.listen(window, 'i18n:change', translate);
+  translate(); void read();
+}
 
 function land(node) {
   if (!node) return;
@@ -112,7 +138,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       const value = option.value;
       const pick = button('', () => {
         const field = $(id);
-        if (field.disabled || state.config[configKey] === value) return;
+        if (field.disabled || state.config?.[configKey] === value) return;
         field.value = value; field.dispatchEvent(new Event('change', { bubbles: true }));
       });
       pick.dataset.value = value; group.append(pick);
@@ -121,8 +147,9 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       write(label, t(key)); group.setAttribute('aria-label', t(key));
       for (const pick of group.children) {
         const option = [...$(id).options].find(item => item.value === pick.dataset.value);
-        write(pick, option.textContent);
-        pick.setAttribute('aria-pressed', String(state.config[configKey] === option.value));
+        write(pick, configKey === 'theme' && option.value === 'system' ? t('look.settings.system')
+          : configKey === 'locale' && option.value === 'auto' ? t('look.settings.systemLanguage') : option.textContent);
+        pick.setAttribute('aria-pressed', String(state.config?.[configKey] === option.value));
         pick.disabled = option.disabled || $(id).disabled;
       }
     });
@@ -141,7 +168,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     const links = el('div', 'look-settings-links');
     for (const [key, tab, target] of row.links) {
       const link = button('', () => go(tab, target));
-      row.refresh.push(() => { write(link, t(key)); link.hidden = target === 'dataBackupRestore' && $(target)?.hidden; });
+      row.refresh.push(() => { write(link, t(key)); link.hidden = row.id === 'backup' && Boolean($(target)?.hidden); });
       links.append(link);
     }
     if (links.childElementCount) row.detail.append(links);
@@ -162,7 +189,8 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     write(back, t('look.settings.back')); write(all, t('look.settings.all'));
     search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder);
     const notification = $('notifyStatus').dataset.summary;
-    const info = settingsLines(state.config, state.status, { t, tCount, notification, backup: t($('dataBackupSettings').dataset.summary || 'look.settings.backup') });
+    const info = settingsLines(state.config, state.status, { t, tCount, notification,
+      stopped: $('cfgStewardStopBtn').dataset.stopped === 'true', backup: t($('dataBackupSettings').dataset.summary || 'common.loading') });
     for (const row of rows.values()) { write(row.name, t(row.key)); write(row.value, info[row.id]); }
     for (const refresh of expanded?.refresh || []) refresh();
   }
@@ -171,7 +199,10 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     const query = search.value.trim();
     list.hidden = Boolean(query); count.textContent = '';
     if (!query) return;
-    for (const row of rows.values()) if (row.name.textContent.toLowerCase().includes(query.toLowerCase())) {
+    for (const row of rows.values()) {
+      const titles = [row.name.textContent];
+      if (row.id === 'appearance') titles.push(t('look.settings.system'), t('look.settings.systemLanguage'));
+      if (!titles.some(title => title.toLowerCase().includes(query.toLowerCase()))) continue;
       results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
     }
     for (const { name, tab, title, target } of findSettings(document, t, query)) {
@@ -208,20 +239,21 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     else return;
     event.preventDefault(); event.stopPropagation();
   });
-  // The push contains permission and routing choices only. A local save already brings back the
-  // complete configuration. Coalesce the other writes and let the normal draft-aware reader handle them.
-  let timer;
-  if (onWritten) later(onWritten(() => { clearTimeout(timer); timer = setTimeout(refresh, 250); }));
-  later(() => clearTimeout(timer));
   listen(modal, 'settings:panels', panels);
-  listen(document, CONFIG_CHANGED_EVENT, event => { if (event.detail?.source === 'save') clearTimeout(timer); paint(); });
+  listen(document, CONFIG_CHANGED_EVENT, event => {
+    const lang = state.config?.locale;
+    if (event.detail?.source === 'status' && lang && lang !== 'auto' && lang !== getLocale()) void setLocale(lang);
+    paint();
+  });
   listen(window, 'i18n:change', () => { paint(); if (search.value) find(); });
   const observer = new MutationObserver(paint);
   observer.observe($('notifyStatus'), { attributeFilter: ['data-summary'] });
   observer.observe($('dataBackupSettings'), { attributeFilter: ['data-summary'] });
+  observer.observe($('cfgStewardStopBtn'), { attributeFilter: ['data-stopped'] });
   later(() => observer.disconnect());
   later(() => { fold(); modal.classList.remove('look-overview'); });
   listen(document, LOOK_EVENT, () => { if (!isNextLook()) visit.back(); });
   listen(modal, 'ruyi:modalclosed', visit.back);
   home(false);
+  if (refresh) followSettings(visit, page, search, onWritten, refresh);
 }

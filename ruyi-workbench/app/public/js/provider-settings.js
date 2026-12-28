@@ -14,7 +14,7 @@ import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, pres
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { createSettingsGate, REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
-import { getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
+import { detectLocale, getLocale, hasTranslation, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentFailure, componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 import { componentWordsParts, keepComponentsPlace, toolboxSaver, withName } from './component-words.js';   // 组件带来的触发词、短规则、只读申请
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -306,7 +306,7 @@ function followDesktopMcpProbe() {
 let configWriteSeq = 0, configWritesInFlight = 0;
 function refreshStatus() { return gate.refreshStatus(); }
 async function readStatus() {
-  const seqAtRequest = configWriteSeq, fresh = await api('/api/status');
+  const seqAtRequest = configWriteSeq, fresh = await api('/api/status', isNextLook() && $('lookSettingsSearch') ? { signal: AbortSignal.timeout(15000) } : {});
   const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
   if (writeRaced && state.config && fresh) fresh.config = state.config;
   state.status = fresh; state.config = state.status.config || {};
@@ -1912,7 +1912,6 @@ async function addWorkspace() {
 // 还没保存的输入冲掉。现在除服务商卡片外，每个控件（或必须一起写的一组）一条补丁构造器，改了（change）就存。
 // 补丁构造器的内容原样搬自修前的页脚保存（钳位与缺省值一个没改）；after 是存成功之后要跟着刷的那一面。
 const lineList = id => ($(id) ? $(id).value.split('\n').map(s => s.trim()).filter(Boolean) : []);
-const refreshAfterSave = () => refreshStatus();
 // 走查 W1：最大轮次 / 思考预算是纯文本框，填 abc 会原样落盘并变成 `--max-turns abc` 传给 CLI。留空 = 不限/自适应；
 // 其余必须是正整数 —— 不是就不写盘，toast 说明并把框回填成落盘值。
 function digitsOrEmptyPatch(id, key) {
@@ -1933,14 +1932,14 @@ function claudeEndpointPatch() {
 }
 // 写盘要多做一步的字段；其余按类型直接取控件的值（settings-catalog.js formStored）。
 const SAVE_PATCH = Object.freeze({
-  locale: async () => ({ locale: await setLocale($('cfgLocale').value || 'auto') }),
+  locale: () => ({ locale: $('cfgLocale').value === 'auto' ? detectLocale() : $('cfgLocale').value }),
   maxTurns: () => digitsOrEmptyPatch('cfgMaxTurns', 'maxTurns'),
   thinkingBudget: () => digitsOrEmptyPatch('cfgThinkBudget', 'thinkingBudget'),
 });
 const AFTER_SAVE = Object.freeze({
-  locale: () => fillSettings(),
+  locale: async patch => { await setLocale(patch.locale); fillSettings(); },
   uiMode: patch => applyUiMode(patch.uiMode),   // v0.9-S1 (C1)
-  claudePath: refreshAfterSave,
+  claudePath: refreshStatus,
   discoverModelsFromProxy: () => refreshModels(),
   extraModels: () => refreshModels(),
 });
@@ -1999,7 +1998,7 @@ const INSTANT_SETTINGS = Object.freeze([
       cwd: $('cfgDesktopMcpCwd') ? $('cfgDesktopMcpCwd').value.trim() : '',
       autodetect: true,
     },
-  }), after: refreshAfterSave },
+  }), after: refreshStatus },
   { ids: ['cfgBrowserMode', 'cfgBrowserExecutable', 'cfgBrowserCdpUrl'], patch: () => ({
     browserAutomation: {
       mode: $('cfgBrowserMode') ? $('cfgBrowserMode').value : 'system',
@@ -2037,6 +2036,7 @@ async function saveInstantSetting(entry) {
   if (entry.save) return entry.save(entry.patch());
   const patch = await entry.patch(); if (!patch) return false;
   const saved = await saveConfigPartial(patch);
+  if (!saved && patch.locale) $('cfgLocale').value = state.config.locale || 'auto';
   if (saved && typeof entry.after === 'function') {
     try { await entry.after(patch); } catch (error) { console.warn('[settings] after-save failed', error); }
   }
