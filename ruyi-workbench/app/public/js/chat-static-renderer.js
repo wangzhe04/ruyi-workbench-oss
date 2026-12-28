@@ -307,7 +307,7 @@ export function createChatStaticRenderer(deps = {}) {
     }
     for (const record of made ? made.agentsLeft : nativeAgents.filter(Boolean)) main.appendChild(recordCard(record));
     if (made) add(turnToolIndexCard(made.pieces.flatMap(piece => piece.record || []), host, held));
-    if (msg.role === 'assistant' && msg.budgetGuard) main.appendChild(el('div', 'msg-note', describeTurnNotice({ key: 'budget_guard', data: msg.budgetGuard }, t)));
+    if (msg.role === 'assistant' && msg.budgetGuard) main.appendChild(el('div', msg.budgetGuard.state === 'tripped' ? 'msg-note turn-budget-stop' : 'msg-note', describeTurnNotice({ key: 'budget_guard', data: msg.budgetGuard }, t)));
     if (msg.turnSummary && !options.readonly) add(keepOr(held, changesFrom(msg.turnSummary), () => turnSummaryCard(msg.turnSummary, options.sessionId, visibleToolCalls)));
     if (msg.role === 'assistant' && wasStopped(msg)) main.appendChild(stoppedNote(msg.stoppedBy));
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。

@@ -73,11 +73,13 @@ const PAYLOAD_FILES = [
   'app/public/js/look-talk.js',
   'app/public/js/look-side.js',
   'app/public/js/look-results.js',
+  'app/public/js/look-answers.js',
   'app/public/js/ask-words.js',
   'app/public/js/ask-card.js',
   'app/public/js/ask-seats.js',
   'app/public/js/look-knock.js',
   'app/public/js/quiet-choices.js',
+  'app/public/js/thread-effort.js',
   'app/public/js/steward-rest.js',   // "stop all" and "wake" in the new look: the steward's own part
   'app/public/js/rail-rows.js',
   'app/public/js/command-palette.js',
@@ -215,6 +217,7 @@ const PAYLOAD_FILES = [
   'app/public/js/session-search.js', // 3.3: session-experience.js imports it; a missing file is a blank page
   'app/public/js/rail-search.js', // 3.3: steward-board.js imports it
   'app/public/js/interaction-prompts.js',
+  'app/public/js/permission-files.js',
   'app/public/js/permission-summary.js',
   'app/public/js/prompt-press.js',
   'app/public/js/thread-consent.js',

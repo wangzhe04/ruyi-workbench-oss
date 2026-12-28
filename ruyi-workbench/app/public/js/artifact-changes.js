@@ -553,7 +553,7 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
-function refreshPartialUndo(sessionId, reverted) {
+export function refreshPartialUndo(sessionId, reverted) {
   if (sessionId !== state.currentSession?.id) return;
   for (const row of reverted || []) if (row.partial && Number.isSafeInteger(row.remainingEntrySeq)) {
     for (const message of state.currentSession.messages || []) {
@@ -825,7 +825,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     }
   }
 
-  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, embedded = false) {
+  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, embedded = false, updateSummary) {
     if (!sessionId) return;
     const standalone = embedded ? null : diffWindow(entry);
     const box = standalone?.host || inlinePreview;
@@ -848,11 +848,11 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       return false;
     }
     pending.remove();
-    paintInto(box, diff, entry, standalone, sessionId, still);
+    paintInto(box, diff, entry, standalone, sessionId, still, updateSummary);
     return true;
   }
 
-  function paintInto(box, diffData, entry, standalone, sessionId, still) {
+  function paintInto(box, diffData, entry, standalone, sessionId, still, updateSummary) {
     const head = el('div', 'cdiff-head');
     head.append(el('span', 'cdiff-name', fileBasename(entry.path)));
     if (entry.op !== 'delete') {
@@ -932,9 +932,12 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
             if (recovery) { review.append(el('p', '', recovery)); return; }
             throw Error();
           }
-          review.replaceChildren(el('p','',recovery || t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
           toastKeptCopies(result.reverted);
           refreshPartialUndo(sessionId, result.reverted);
+          updateSummary?.(result.reverted, result.failed);
+          const message = recovery || t('toast.rollbackDone', { p1: fileBasename(entry.path) });
+          if (review.isConnected) review.replaceChildren(el('p', '', message));
+          else toast(message, recovery ? 'err' : 'ok');
           onRestored(sessionId);
           document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
         } catch {

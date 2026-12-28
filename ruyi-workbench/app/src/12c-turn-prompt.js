@@ -242,7 +242,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -365,9 +365,9 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
-        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage });
+        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage, route: freezeRoute, was: session.prefixCache.notesRoute });
       msgs.splice(1, limit, ...rows.slice(0, limit));
-      if (!summary) saveTurnNotes(session);
+      if (!summary) { saveTurnNotes(session); session.prefixCache.notesRoute = freezeRoute; }
     } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
@@ -436,7 +436,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 route.lastUrl),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || route.lastUrl });
-    applyProviderReasoningEffort(b, provider, wire.id);
+    if (!config.newLook || !wire.thinkingOff(provider)) applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { reasoningEffort: turnEffort }, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;

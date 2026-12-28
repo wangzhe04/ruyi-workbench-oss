@@ -466,6 +466,7 @@
       "provides": [
         "AGENT_CLI_DEFAULT_TYPE",
         "AGENT_CLI_TYPES",
+        "CLAUDE_THINKING_EFFORTS",
         "agentCliRetired",
         "agentCliRetiredError",
         "isAgentCliType",
@@ -562,7 +563,6 @@
         "BROWSER_AUTOMATION_MODES",
         "CLAUDEPATH_CACHE_MS",
         "CLAUDE_NPM_EXE_REL",
-        "CLAUDE_THINKING_EFFORTS",
         "CONFIG_BOOKKEEPING_KEYS",
         "CONFIG_CACHE_MIN_AGE_MS",
         "CONFIG_EXPLICIT_KEY_MAX",
@@ -1246,6 +1246,13 @@
         },
         {
           "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
           "symbol": "isAgentCliType",
           "kinds": [
             "call"
@@ -1713,6 +1720,7 @@
         "CONSENT_RUN",
         "LiveRightsHooks",
         "applySessionDesktopToolsOverride",
+        "applySessionEffort",
         "applySessionPermissionModeOverride",
         "cliBehindThread",
         "cliEngineMode",
@@ -1733,6 +1741,7 @@
         "roundRights",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
+        "sessionEffortOverrides",
         "sessionEngineRouteOverrides",
         "sessionEngineRouteScopeOverrides",
         "sessionPermissionModeOf",
@@ -1797,7 +1806,9 @@
         "sessionModelRefusal",
         "sessionModelState",
         "sessionServiceGone",
-        "unroutedThreadRoute"
+        "threadTurnEffort",
+        "unroutedThreadRoute",
+        "validThreadEffort"
       ],
       "requires": [
         {
@@ -1812,6 +1823,13 @@
           "symbol": "agentCliRetired",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "01f-agent-cli-types.js",
+          "symbol": "CLAUDE_THINKING_EFFORTS",
+          "kinds": [
             "read"
           ]
         },
@@ -2120,6 +2138,7 @@
         "journalWriteTargetWitness",
         "keepSessionRows",
         "kindForPath",
+        "lastEffortAt",
         "lastUsedEngineRouteUsable",
         "listMissionContainerIds",
         "listMissionContainers",
@@ -2823,6 +2842,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
           "kinds": [
             "call"
@@ -2859,6 +2885,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOverrides",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionEffortOverrides",
           "kinds": [
             "read"
           ]
@@ -2943,6 +2976,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelState",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]
@@ -5518,6 +5558,7 @@
         "firstTools",
         "forgetReplayBlocks",
         "isConnectorTool",
+        "joinUsage",
         "leadingThinkSplitter",
         "normalizeProviderApiStyle",
         "openAiPromptHints",
@@ -5776,6 +5817,13 @@
           "symbol": "encodeAnthropicQuick",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04i-provider-anthropic.js",
+          "symbol": "normalizeAnthropicThinking",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -12292,6 +12340,100 @@
       "requires": []
     },
     {
+      "file": "07-permission-files.js",
+      "layer": "orchestration",
+      "provides": [
+        "permissionFileReview",
+        "permissionNamedFiles"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "samePathKey",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "BRIDGED_WRITE_PATH_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "guardFileToolPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "outsideThreadFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "privacyLocalIo",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "WriteBoundaryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "PermissionWaitHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptBareName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardExemptStructuredDelete",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "07-autonomy.js",
       "layer": "orchestration",
       "provides": [
@@ -12357,7 +12499,6 @@
         "TOOL_SCHEMA_NAMES_MAX",
         "TOOL_SEARCH_EMPTY_NOTE",
         "TOOL_SEARCH_FULL_ARGS_TOP",
-        "UNDO_TARGET_ARGS",
         "WEB_PAYLOAD_LIMITS",
         "WEB_PAYLOAD_QUERY_TOOLS",
         "WEB_PAYLOAD_URL_TOOLS",
@@ -12515,6 +12656,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "AwakeTime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cachedInputTokensFromUsage",
           "kinds": [
             "read"
           ]
@@ -12908,6 +13056,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "JOURNAL_MAX_BEFORE_BYTES",
           "kinds": [
             "read"
@@ -13013,6 +13168,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "ASK_PATH_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
           "kinds": [
             "call"
@@ -13069,14 +13231,14 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "SecondFolderHooks",
+          "symbol": "privacyLocalIo",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "WRITE_PATH_ARGS",
+          "symbol": "SecondFolderHooks",
           "kinds": [
             "read"
           ]
@@ -18652,6 +18814,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "applySessionEffort",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "permissionModeBasisOf",
           "kinds": [
             "call"
@@ -18716,6 +18885,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "sessionModelRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "threadTurnEffort",
           "kinds": [
             "call"
           ]
@@ -21141,6 +21317,7 @@
         "execResultCacheBySession",
         "expandFileToolPathVars",
         "fileBatchCheckpoints",
+        "fileBatchSource",
         "fileDeleteLiveTurnMode",
         "fileDeleteNotUndoableRefusal",
         "fileDeleteTooMuchRefusal",
@@ -21149,6 +21326,7 @@
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
         "filePutOptions",
+        "fileReviewConflict",
         "fileToolBatch",
         "fileToolBeforeForCheckpoint",
         "fileToolChanged",
@@ -25771,7 +25949,8 @@
           "provider": "07-autonomy.js",
           "symbol": "sanitizeToolSchemaNames",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -29247,6 +29426,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "mutateConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -29397,6 +29583,13 @@
           "symbol": "journalReadIndex",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "lastEffortAt",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -29745,6 +29938,13 @@
         {
           "provider": "02e-session-engine-route.js",
           "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "validThreadEffort",
           "kinds": [
             "call"
           ]

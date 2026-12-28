@@ -94,6 +94,32 @@ it('a slow final page cannot settle a live question offered during reconciliatio
   assert.ok(queue.has('live') && !queue.isSettled('live'));
 });
 
+it('two windows fill missing file facts once and drop a settled request even on replay', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const fileImpact = { kind: 'delete', paths: ['a.pdf', 'b.pdf'], bytes: 10, partial: false };
+  const iv = { id: 'files', sessionId: 's', type: 'permission', toolName: 'file_delete', input: { paths: fileImpact.paths } };
+  let now = 1000, pending = [iv];
+  const open = () => createPromptQueue({ api: async () => ({ pending }), doc: fakeDoc, now: () => now,
+    seats: { on: () => true, paint() {}, viewing: () => [] } });
+  const a = open(), b = open();
+  await a.reconcile(); await b.reconcile();
+  const event = { ...iv, payload: { toolName: iv.toolName, input: iv.input, fileImpact } };
+  a.offer(event);
+  pending = [{ ...iv, fileImpact }];
+  await b.reconcile();
+  for (const queue of [a, b]) {
+    queue.offer({ ...event, payload: { fileImpact: { paths: [] } } });
+    assert.deepEqual(queue.list()[0].payload.fileImpact, fileImpact);
+  }
+  a.settle(iv.id);
+  pending = []; now += 10000; await b.reconcile();
+  for (const queue of [a, b]) {
+    queue.offer(event);
+    assert.ok(queue.isSettled(iv.id) && !queue.has(iv.id));
+  }
+});
+
 describe('prompt-queue 纯函数', () => {
   it('formatDuration: m:ss 与 h:mm:ss', async () => {
     const { formatDuration } = await load();
@@ -139,6 +165,14 @@ describe('prompt-queue 纯函数', () => {
     ];
     const got = bulkAllowCandidates(rows);
     assert.deepEqual(got.map(c => [c.tool, c.items.map(i => i.id)]), [['file_write', ['p1', 'p2']]]);
+  });
+
+  it('a file request that needs details cannot be approved through a group shortcut', async () => {
+    const { bulkAllowCandidates } = await load();
+    for (const fileImpact of [{ kind: 'delete', paths: [], partial: true }, { kind: 'delete', paths: ['a', 'b'] }, { kind: 'send', paths: ['file'] }]) {
+      const rows = ['a', 'b'].map(id => perm(id, 's', { payload: { toolName: 'file_delete', tier: 'edit', fileImpact } }));
+      assert.deepEqual(bulkAllowCandidates(rows), []);
+    }
   });
 });
 

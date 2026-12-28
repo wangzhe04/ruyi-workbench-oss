@@ -142,7 +142,7 @@ const {
   refreshLocalizedUsage,
 } = createUsageDashboardDomain({
   apiErrText,
-  openSession: sessionId => openSession(sessionId),
+  openSession: sessionId => openSession(sessionId), providers: () => state.config?.providers || [],
 });
 
 const {

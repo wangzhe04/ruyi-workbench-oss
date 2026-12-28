@@ -29,7 +29,7 @@ fs.rmSync(HOME, { recursive: true, force: true });
 fs.mkdirSync(CWD, { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
   configSchema: 7, version: '1.0.0', permissionMode: 'bypass', engineMode: 'print',
-  claudeThinkingEffort: 'xhigh',
+  claudeThinkingEffort: 'xhigh', newLook: true,
   appendSystemPrompt: MARKER + ' ' + '用户自定义系统提示。'.repeat(80), // ~800 字用户 append,最高优先级
 }, null, 2));
 function writeSkill(id, descLen) {
@@ -42,10 +42,10 @@ for (let i = 0; i < 4; i++) writeSkill(`guard-skill-${i}`, 6); // 技能段合�
 // ---- http helpers ---------------------------------------------------------------------------------------
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function health(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
-function postJson(port, p, payload) {
+function postJson(port, p, payload, method = 'POST') {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(payload);
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
       let b = ''; res.on('data', c => (b += c)); res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(b) }); } catch { resolve({ status: res.statusCode, body: null }); } });
     });
     req.on('error', reject); req.write(data); req.end();
@@ -176,11 +176,14 @@ function fenceBalance(text) {
     wbB = B.wb;
     ok(!!B.h, '(C0) 无缝工作台 listening :' + PORT_B);
     const sessB = (await postJson(PORT_B, '/api/sessions', { cwd: CWD })).body.session;
+    const picked = await postJson(PORT_B, '/api/sessions/' + sessB.id, { threadEffort: 'minimal' }, 'PATCH');
+    ok(picked.status === 200 && picked.body?.session?.threadEffort === 'minimal', '(C0a) 对话记住选定的思考强度');
     await postJson(PORT_B, '/api/session/skills', { sessionId: sessB.id, skills: ['guard-skill-0', 'guard-skill-1', 'guard-skill-2', 'guard-skill-3'] });
     const evtsC = await postStream(PORT_B, { sessionId: sessB.id, message: 'hello guard', cwd: CWD });
     let argvC = [];
     for (let i = 0; i < 20 && !fs.existsSync(ARGV_CAP); i++) await sleep(100);
     try { argvC = JSON.parse(fs.readFileSync(ARGV_CAP, 'utf8')); } catch { /* left empty */ }
+    ok(argvC.includes('--effort') && argvC[argvC.indexOf('--effort') + 1] === 'low', '(C0b) CLI 用对话所选强度最接近的一档');
     const aiC = argvC.indexOf('--append-system-prompt');
     const appendC = aiC >= 0 ? String(argvC[aiC + 1] || '') : '';
     let stdinC = ''; for (let i = 0; i < 20 && !fs.existsSync(STDIN_CAP); i++) await sleep(100);
