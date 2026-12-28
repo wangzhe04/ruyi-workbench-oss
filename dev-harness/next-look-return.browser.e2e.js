@@ -14,7 +14,6 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     w = await openAskingThreads({ ok, prefix: 'ruyi-next-return-' });
     const { fx, ids, run, asked, until, piece } = w;
     const line = title => '.look-return-wait[data-thread="' + ids[title] + '"]';
-    const see = (selector, more = '') => until(`document.querySelector('${selector}')${more}`);
     const press = async selector => {
       await piece(`const b = document.querySelector('${selector}'); b.focus(); return document.activeElement === b`);
       await fx.enter();
@@ -27,7 +26,12 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     }
     await fx.setLens('steward');
     const pics = line(HOME) + ' .look-pic img', short = line(DUTY) + ' .look-choice', files = line(SCAN) + ' > .look-word';
-    ok(await until(`document.querySelectorAll('${pics}').length === 3 && document.querySelectorAll('${short}').length === 2`), 'Three pictures and two short answers in the report');
+    // The old report stays on screen while the visit loads, including its already complete pictures.
+    const ready = `$('stewardFeed').getAttribute('aria-busy') === 'false'`;
+    const waitForPictures = async () => {
+      if (!await until(`${ready} && document.querySelector('${pics}')?.complete`)) throw new Error('Report pictures did not load');
+    };
+    ok(await until(`${ready} && document.querySelectorAll('${pics}').length === 3 && document.querySelectorAll('${short}').length === 2`), 'Three pictures and two short answers in the report');
     ok(await piece(`return !document.querySelector('.look-return-one[data-thread="${ids['产品页翻译']}"]')`), 'The untouched thread stays out of the report');
     await sleep(750);
     ok(await piece(`return !$('stewardAbove').querySelector('.look-knock')?.checkVisibility() && document.querySelector('.look-return-title').textContent.includes('三件等你')`), 'Visible requests do not knock again');
@@ -51,7 +55,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
 
     for (const [locale, words] of [['zh-CN', zh], ['en-US', en]]) {
       await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => true)`);
-      await see(pics, '?.complete');
+      await waitForPictures();
       for (const width of [1440, 1180, 900, 375]) {
         await fx.resize(width, width === 375 ? 812 : 900); await sleep(350);
         for (const theme of ['light', 'dark']) {
@@ -85,7 +89,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
           await press(from);
           ok(await w.shown(SCAN) && await until(`document.documentElement.dataset.shellMode === 'classic' && piece?.querySelectorAll('.look-names > span').length === 6`), 'The phone opens the requested thread and full preview in the workbench');
           await fx.setLens('steward');
-          await see(pics, '?.complete');
+          await waitForPictures();
         }
         const opener = width === 375 ? '#railOpenBtn' : from;
         await piece(`const b = document.querySelector('${opener}'); b.focus(); return true`); await sleep(100);
