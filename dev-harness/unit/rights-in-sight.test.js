@@ -115,6 +115,154 @@ test('a turn of Claude Code that does not go by the new level yet: the sentence 
   one.state.currentSession = { ...a, updatedAt: at(3) }; one.thread.render(); turn.reset(); turn.start(); turn.consume({ type: 'process', state: 'running', pid: null, engine: 'openai' }); sayRights(bar, turn.snapshot()); assert.ok(!one.open('permission').includes(zh['look.rights.running.cli']), 'and the other way round');
 });
 
+test('the effort echo can precede the answer, a change elsewhere can follow it', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  const tray = page.add('div', 'toastTray');
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  const save = one.change().at(-1);
+  assert.deepEqual(save.body, { threadEffort: 'high' });
+  const echo = { sessionId: a.id, choicesAt: 8, engineRoute: byApi, threadEffort: 'high' };
+  one.heard(echo);
+  await save.answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 8 });
+  assert.equal(tray.childElementCount, 1);
+  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.equal(one.menu('model').hidden, false);
+  assert.equal(one.menu('model').querySelector('[data-think="careful"]').getAttribute('aria-pressed'), 'true');
+  one.heard({ ...echo, choicesAt: 9, threadEffort: '' }); one.heard(echo);
+  assert.equal(one.menu('model').hidden, true);
+  assert.equal(a.threadEffort, '');
+  assert.ok(one.says('model').includes(zh['look.think.usual']));
+});
+
+test('an old effort receipt stays out of another thread and a new service invalidates the open menu', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  const tray = page.add('div', 'toastTray');
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.state.currentSession = { id: 'b' }; one.thread.render();
+  one.open('model');
+  await one.change()[0].answer({ ok: true, choicesAt: 8, session: { ...a, threadEffort: 'high' } });
+  assert.equal(tray.childElementCount, 0);
+  assert.equal(one.menu('model').hidden, false);
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'usual');
+  one.settings({ rights: { activeProvider: 'q' } });
+  assert.equal(one.menu('model').hidden, true);
+  assert.ok(one.says('model').includes('q1'));
+  one.open('model');
+  assert.equal(one.menu('model').querySelector('[aria-checked="true"]').dataset.modelId, 'q1');
+  one.thread.chips.closeMenu();
+});
+
+test('a save arriving before its echo retires a menu reopened with the previous effort', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  one.open('model');
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'quick');
+  await one.change()[0].answer({ ok: true, choicesAt: 8, session: { ...a, threadEffort: 'high' } });
+  assert.equal(one.menu('model').hidden, true);
+  one.open('model');
+  one.heard({ sessionId: 'a', engineRoute: byApi, threadEffort: 'high', choicesAt: 8 });
+  assert.equal(one.menu('model').querySelector('[aria-pressed="true"]').dataset.think, 'careful');
+  one.thread.chips.closeMenu();
+});
+
+test('a model change in another window follows the service only for an unpinned model', async () => {
+  const route = { ...byApi, model: '' }, one = await head({ id: 'a', engineRoute: route }, { newLook: true });
+  const change = async model => {
+    await program.mutateConfig(config => {
+      config.newLook = true;
+      config.lastUsedEngineRoute = { ...route, model };
+      config.providers = [{ id: 'p', baseUrl: 'https://private.example', model }];
+    });
+    one.settings(program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data);
+  };
+  assert.ok(one.says('model').includes('m1'));
+  await change('m2');
+  assert.ok(one.says('model').includes('m2'), one.says('model'));
+  one.heard({ sessionId: 'a', choicesAt: 1, engineRoute: route, threadEffort: 'high' });
+  assert.ok(one.says('model').includes('m2') && one.says('model').includes(zh['look.think.careful']));
+  assert.equal(one.state.currentSession.engineRoute.model, '');
+  one.heard({ sessionId: 'a', choicesAt: 2, engineRoute: byApi });
+  await change('m3');
+  assert.ok(one.says('model').includes('m1'));
+});
+
+test('thinking Off in another window replaces effort controls without erasing the choice', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'max' }, one = await head(a, { newLook: true });
+  const change = async anthropicThinking => {
+    await program.mutateConfig(config => {
+      config.newLook = true;
+      config.providers = [{ id: 'p', baseUrl: 'https://private.example', model: 'm1', apiStyle: 'anthropic', anthropicThinking }];
+    });
+    one.settings(program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data);
+  };
+  one.open('model');
+  await change('off');
+  assert.ok(one.says('model').includes(zh['look.think.off']), one.says('model'));
+  assert.ok(one.open('model').includes(zh['look.think.off.hint']));
+  assert.equal(one.menu('model').querySelector('[data-think]'), null);
+  await change('adaptive');
+  assert.equal(one.menu('model').hidden, true);
+  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.equal(a.threadEffort, 'max');
+});
+
+test('service and CLI defaults from another window reach only threads that follow them', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a, { newLook: true });
+  const change = async reasoningEffort => {
+    await program.mutateConfig(config => {
+      config.newLook = true;
+      config.claudeThinkingEffort = 'low';
+      config.providers = [{ id: 'p', baseUrl: 'https://private.example', model: 'm1', reasoningEffort }];
+    });
+    const frame = program.eventStreamRing.filter(row => row.event === 'config.written').at(-1).data;
+    assert.ok(!JSON.stringify(frame).includes('private.example'));
+    one.settings(frame);
+  };
+  one.open('model');
+  await change('high');
+  assert.equal(one.menu('model').hidden, true);
+  assert.ok(one.says('model').includes(zh['look.think.careful']));
+  assert.equal(one.state.config.providers[0].label, 'P');
+  one.heard({ sessionId: 'a', choicesAt: 1, engineRoute: byApi, threadEffort: '' });
+  await change('low');
+  assert.ok(one.says('model').includes(zh['look.think.usual']));
+  one.heard({ sessionId: 'a', choicesAt: 2, engineRoute: { engine: 'agent', agentCliType: 'claude' } });
+  assert.ok(one.says('model').includes(zh['look.think.quick']));
+  one.open('model');
+  one.settings({ rights: { newLook: false } });
+  assert.equal(one.menu('model').hidden, true);
+});
+
+test('a failed effort change permits retry, and a competing choice closes the old menu', async () => {
+  const a = { id: 'a', engineRoute: byApi, threadEffort: 'low' }, one = await head(a);
+  one.open('model'); one.press('model', zh['look.think.careful']); one.press('model', zh['look.think.usual']);
+  assert.equal(one.change().length, 1);
+  await one.change()[0].refuse({ code: 'session.invalid_effort' });
+  assert.equal(a.threadEffort, 'low');
+  one.press('model', zh['look.think.careful']);
+  assert.equal(one.change().length, 2);
+  one.heard({ sessionId: a.id, engineRoute: byApi, threadEffort: '', choicesAt: 3 });
+  assert.equal(one.menu('model').hidden, true);
+  one.open('permission');
+  await one.change()[1].answer({ ok: true, choicesAt: 2, session: { ...a, threadEffort: 'high' } });
+  assert.equal(a.threadEffort, '');
+  assert.equal(one.menu('permission').hidden, false);
+});
+
+test('a partial save explains what persisted, and late errors stay out of another thread', async () => {
+  const a = { id: 'a', engineRoute: byApi }, one = await head(a);
+  const tray = page.add('div', 'toastTray');
+  one.open('model'); one.press('model', zh['look.think.careful']);
+  await one.change()[0].answer({ ok: true, session: { ...a, threadEffort: 'high' }, choicesAt: 3, effortDefaultSaved: false });
+  assert.ok(tray.textContent.includes(zh['look.think.threadOnly']));
+  assert.equal(a.threadEffort, 'high');
+  one.press('model', zh['look.think.quick']);
+  one.state.currentSession = { id: 'b', engineRoute: byApi }; one.thread.render();
+  tray.replaceChildren();
+  await one.change()[1].refuse({ code: 'session.effort_unavailable' });
+  assert.equal(tray.childElementCount, 0);
+});
+
 test('the program tells every window what holds from now on, also while a turn runs, and says nothing of keys', async () => {
   const told = name => program.eventStreamRing.filter(frame => frame.event === name).map(frame => frame.data), made = await program.createSession({ title: 'x', cwd: root }), id = made.id;
   await program.updateSessionMeta(id, { title: 'y' }); assert.deepEqual(told('thread.choices'), [], 'a new name is no choice');
@@ -124,7 +272,8 @@ test('the program tells every window what holds from now on, also while a turn r
   program.activeChildren.set(id, { session: { id } });
   try {
     // Two changes in the same turn: neither the news nor the answer brings back what the file still says.
-    await program.updateSessionMeta(id, { engineRoute: byOther }); await program.updateSessionMeta(id, { stewardWatch: true }); const answer = await program.updateSessionMeta(id, { permissionMode: 'acceptEdits' }), both = told('thread.choices').at(-1);
+    await program.updateSessionMeta(id, { engineRoute: byOther }); await program.updateSessionMeta(id, { threadEffort: 'max' }); await program.updateSessionMeta(id, { stewardWatch: true }); const answer = await program.updateSessionMeta(id, { permissionMode: 'acceptEdits' }), both = told('thread.choices').at(-1);
+    for (const one of [answer, both]) assert.equal(one.threadEffort, 'max');
     for (const one of [answer, both]) assert.deepEqual([one.permissionMode, one.engineRoute, one.stewardWatch], ['acceptEdits', byOther, true]);
     const stamps = told('thread.choices').map(frame => frame.choicesAt); assert.deepEqual(stamps, [...new Set(stamps)].sort((x, y) => x - y)); assert.equal(program.choicesAt(answer), both.choicesAt, 'the answer carries the number of its own change'); assert.ok(both.choicesAt >= Date.now() - 60000, 'and goes on counting upwards after a start');
     await program.updateSessionMeta(id, { permissionMode: null, stewardWatch: false }); const last = told('thread.choices').at(-1); assert.deepEqual([last.permissionMode, last.stewardWatch], [null, false]); } finally { program.activeChildren.delete(id); }

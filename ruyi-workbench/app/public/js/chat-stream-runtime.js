@@ -2,6 +2,7 @@
 import { describeTurnNotice } from './turn-activity.js';
 import { prepareProtectedImages } from './attachment-tray.js';
 import { createTurnSegmentBuilder, errorSegmentFacts } from './turn-segments.js';
+import { placeActivity, presentMessage } from './look-answers.js';
 import { createFailureCard } from './turn-error.js';
 import { offerProposal } from './thread-proposal.js';
 import { createLiveCrew } from './turn-crew.js';
@@ -184,6 +185,29 @@ function foldEvent(live, evt, at) {
   const fold = live.folds.get(evt.traceId);
   fold.consume(evt, at);
   if (evt.type === 'result') fold.finalizeAll('', at);
+}
+
+function activityDetails(bar, view, el) {
+  const partsEl = bar.querySelector('.ta-parts');
+  if (partsEl && partsEl.dataset.signature !== view.parts.join('|')) {
+    partsEl.dataset.signature = view.parts.join('|');
+    partsEl.replaceChildren(...view.parts.map(part => el('span', 'ta-part', part)));
+  }
+  const noticeEl = bar.querySelector('.ta-notices');
+  if (!noticeEl) return;
+  const notices = view.notices.slice(-2);
+  const signature = notices.map(n => `${n.severity}:${n.text}`).join('|');
+  if (noticeEl.dataset.signature !== signature) {
+    noticeEl.dataset.signature = signature;
+    noticeEl.replaceChildren(...notices.map(n => el('span', `ta-notice ${n.severity}`, n.text)));
+  }
+}
+
+function clearActivity(bar, el) {
+  bar.querySelector('.ta-text').textContent = '';
+  bar.querySelector('.ta-acts')?.remove();
+  activityDetails(bar, { parts: [], notices: [] }, el);
+  sayRights(bar, null);
 }
 
 // The running turn does not go by the thread's level yet (05 followClaudeTurn): the sentence below the box says from when on it holds (thread-head.js). snapshot null: no turn, nothing to add.
@@ -456,8 +480,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (evt.type === 'permission_decision') settlePrompt(evt.requestId);
       else if (evt.type === 'question_answer') settlePrompt(evt.questionId || evt.id);
     }
-    // 重放只重建画面:toast、调试面板追加、授权刷新这类「一次性副作用」在第一次到达时已经发生过,不再重来
-    // (修前每切回一次就再弹一遍「已切换备用服务商」「权限已暂停」、调试面板再追加一份 meta/stderr)。
+    // Replay paints the turn without repeating notifications or appending to the log.
     replayingStream = true;
     try {
       for (let index = Number(turn.eventHead) || 0; index < turn.eventLines.length; index++) {
@@ -472,6 +495,7 @@ export function createChatStreamRuntime(deps = {}) {
       }
       flush();
     } finally { replayingStream = false; replayEventAt = 0; }
+    renderTurnActivityBar();   // Even a turn still waiting for its first event needs its clock back.
     maybeScrollToBottom();
     // 还排着队的插话不在事件里：照先后画回来，撤回它的 × 也还在。
     for (const item of turn.queued || []) {
@@ -596,8 +620,8 @@ export function createChatStreamRuntime(deps = {}) {
     const sid = state.currentSession?.id || '';
     const on = !!sid && activeTurns.has(sid);
     // 112c: 换会话即清状态条 —— 上一条会话的「正在调用 file_read」绝不能挂在新会话头上。
-    // 同会话内不清:回合结束后停在「等你拍板」是有效状态,settle() 已经保留了待决。
-    if (turnActivity && sid !== activityBoundSession) {
+    // 同一会话停止跟看时没有收尾事件。只清仍在走的钟，保留正常收尾后待批准的计划。
+    if (turnActivity && (sid !== activityBoundSession || !on && turnActivity.snapshot().turnActive)) {
       activityBoundSession = sid;
       turnActivity.reset();
       renderTurnActivityBar();
@@ -679,11 +703,11 @@ export function createChatStreamRuntime(deps = {}) {
     if (!bar) return;
     const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName, tokens: fmtTokens });
     const visible = snapshot.phase !== 'idle' && Boolean(view.text);
+    placeActivity(bar, visible && activeTurns.get(state.currentSession?.id)?.main, snapshot, view);
     bar.classList.toggle('hidden', !visible);
     if (!visible) {
       // 收起时把文本清掉:留着上一回合的「正在调用 powershell_run」既没意义,也可能被读屏器读到。
-      bar.querySelector('.ta-text').textContent = '';
-      bar.querySelector('.ta-parts').replaceChildren(); sayRights(bar, null);
+      clearActivity(bar, el);
       activityClock(false);
       return;
     }
@@ -691,20 +715,7 @@ export function createChatStreamRuntime(deps = {}) {
     bar.dataset.severity = view.severity; sayRights(bar, snapshot);
     const textEl = bar.querySelector('.ta-text');
     if (textEl && textEl.textContent !== view.head) textEl.textContent = view.head; folderWait(bar, view.folder);
-    const partsEl = bar.querySelector('.ta-parts');
-    if (partsEl && partsEl.dataset.signature !== view.parts.join('|')) {
-      partsEl.dataset.signature = view.parts.join('|');
-      partsEl.replaceChildren(...view.parts.map(part => el('span', 'ta-part', part)));
-    }
-    const noticeEl = bar.querySelector('.ta-notices');
-    if (noticeEl) {
-      const notices = view.notices.slice(-2);
-      const signature = notices.map(n => `${n.severity}:${n.text}`).join('|');
-      if (noticeEl.dataset.signature !== signature) {
-        noticeEl.dataset.signature = signature;
-        noticeEl.replaceChildren(...notices.map(n => el('span', `ta-notice ${n.severity}`, n.text)));
-      }
-    }
+    activityDetails(bar, view, el);
     // 只在真的有活动回合时开秒表(每秒重画一行文本,零请求);等你拍板/空闲态不空转。
     activityClock(snapshot.turnActive);
   }
@@ -973,6 +984,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (compactState.active && compactState.stream === sessionId) endCompactIndicator();
     syncStreamingUi(); renderSessions(); updateSendBtn();   // 判据刚变，按钮要在同一拍从「插话」回到「发送」
     turn.ended = !turn.following && !endedBadly; turnCut(sessionId, turn);   // 说完的，手上的线程就是新的：这一行当场变成存下来的那一行
+    if (turn.main?.isConnected) presentMessage(turn.main.parentElement, endedBadly || endedInfo?.ok === false, { keepPlace, maybeScrollToBottom });
   }
 
   // v0.8-S7 steering (§4 A3) + Agent CLI adapters. Called when the composer sends WHILE a turn streams.
@@ -1360,7 +1372,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (evt.state === 'tripped') {
           sealLiveTextSegment(live);
           live.noteShown = true;
-          main.appendChild(el('div', 'msg-note', describeTurnNotice({ key: 'budget_guard', data: evt }, t)));
+          main.appendChild(el('div', 'msg-note turn-budget-stop', describeTurnNotice({ key: 'budget_guard', data: evt }, t)));
         }
         break;
       case 'assistant_delta': addWords(live, evt.text || ''); break;

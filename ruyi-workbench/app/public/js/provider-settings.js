@@ -2192,7 +2192,7 @@ function providerCard(p, idx) {
   cap.addEventListener('toggle', () => providerCapOpen.set(p.id, cap.open));
   const reason = el('label', 'check prov-reason'); const rc = el('input'); rc.type = 'checkbox'; rc.checked = !!p.reasoning;
   reason.appendChild(rc); reason.appendChild(document.createTextNode(' ' + t('provider.reasoning')));
-  // 2026-10 补字段：思考强度（providers[].reasoningEffort）。与线程头模型菜单里的那一个是同一个字段、同一组候选；
+  // 服务商的默认思考强度。对话单独选过强度时，使用对话的选择。
   // 只有「支持思考」打开时才会被发出去 → 关着时置灰不隐藏（用户能看见它存在、知道先开哪个）。空 = 按模型默认、不发送。
   const effortLbl = el('label', 'prov-cap-field prov-effort');
   effortLbl.append(el('span', 'prov-cap-caption', t('provider.reasoningEffort')));

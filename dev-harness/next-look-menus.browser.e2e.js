@@ -19,7 +19,9 @@ const { ok } = t;
 (async () => {
   let fx = null;
   try {
-    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-menus-', config: { newLook: true, permissionMode: 'default' } });
+    const sent = [];
+    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-menus-', config: { newLook: true, permissionMode: 'default' },
+      observeRequest: body => { if (body.stream) sent.push(body.reasoning_effort ?? 'omitted'); } });
     fx = page.fx; const { ids, press, wait } = page, on = body => fx.evaluate(`(() => { const $ = id => document.getElementById(id); ${body} })()`);
     const go = async title => { await press(title); await fx.waitForEval(`window.state.currentSession?.id === '${ids[title]}' || null`, 200); await sleep(300); };
     const open = async kind => { await fx.evaluate(`document.querySelector('.look-say [data-chip="${kind}"]').click(), true`); await fx.waitForEval(`document.querySelector('.look-say [data-kind="${kind}"]:not([hidden])') ? 1 : null`, 60); };
@@ -32,9 +34,16 @@ const { ok } = t;
 
     /* ═════ K the keyboard ═════ */
     await go('旧事一'); const route = JSON.stringify((await thread('旧事一')).engineRoute || null);
-    await open('model'); const there = await reach(zh['look.think.careful'], true); await fx.enter();
-    const thought = await wait(async () => (await config()).providers?.some(one => one.reasoningEffort === 'high'), 50); await sleep(300);
+    await open('model'); const there = await reach(zh['look.think.careful'], true);
+    await fx.key('ArrowRight', { keyCode: 39 });
+    ok(await on(`return document.activeElement.dataset.think === 'quick' && document.activeElement.getAttribute('aria-pressed') === 'false'`), 'K0 arrows move focus without changing the effort');
+    await fx.key('ArrowLeft', { keyCode: 37 }); await fx.enter();
+    const thought = await wait(async () => (await thread('旧事一')).threadEffort === 'high', 50); await sleep(300);
     ok(there && thought && JSON.stringify((await thread('旧事一')).engineRoute || null) === route, `K1 Enter on 仔细想: it thinks longer, and the thread keeps its model (${JSON.stringify((await thread('旧事一')).engineRoute || null)})`);
+    ok(await on(`return document.activeElement.dataset.think === 'careful' && document.activeElement.getAttribute('aria-pressed') === 'true'`), 'K1a the selected button keeps the keyboard');
+    const create = async () => (await fx.request('POST', '/api/sessions', { title: '新任务', cwd: fx.work })).json.session;
+    const next = await create();
+    ok(next.threadEffort === 'high' && (await thread('旧事二')).threadEffort === undefined && !(await config()).providers[0].reasoningEffort, 'K1b new tasks inherit the choice, existing threads and the service stay as they were');
     await fx.escape(); await on(`window.tidied = 0; $('compactBtn').addEventListener('click', event => { window.tidied++; event.stopImmediatePropagation(); }, { capture: true }); return 1`);
     await open('model'); const tidy = await reach(zh['look.room.tidy']); await fx.enter(); await sleep(400);
     ok(tidy && await on(`return window.tidied === 1 && document.querySelector('.look-say [data-kind="model"]').hidden`) && JSON.stringify((await thread('旧事一')).engineRoute || null) === route, 'K2 Enter on 整理一下: it tidies up, once, and nothing else has changed');
@@ -52,6 +61,10 @@ const { ok } = t;
     const here = await ringed(`$('promptInput')`, 6);
     ok(!here.bare.length && ['composerMoreBtn', 'sendBtn', 'model', 'permission'].every(name => here.seen.includes(name)), `K5 reached with Tab, every button in the box and below it shows a ring (${JSON.stringify(here)})`);
     await on(`$('promptInput').value = ''; $('promptInput').dispatchEvent(new Event('input', { bubbles: true })); $('lookResultBtn').click(); return 1`); await sleep(300);
+    await on(`$('toolPane').querySelector('.look-more').focus(); return 1`); await fx.enter();
+    await fx.waitForEval("document.activeElement.matches('.look-links button:first-child')", 60);
+    await fx.tab(); await fx.enter();
+    ok(await fx.waitForEval("document.activeElement.matches('.look-back') && document.getElementById('tab-artifacts').checkVisibility()", 60), 'K6a More opens the original gallery with the keyboard');
     const tabs = await on(`$('toolPane').querySelector('.tool-tabs button:not(.active)'); return 1`) && await (async () => { await fx.tab(); await on(`[...$('toolPane').querySelectorAll('.tool-tabs button')].find(node => node.checkVisibility()).focus(); return 1`); await sleep(180); return on(`return getComputedStyle(document.activeElement).boxShadow !== 'none'`); })();
     ok(tabs, 'K6 and so do the words above the results'); await on(`$('lookShutBtn').click(); return 1`);
 
@@ -81,6 +94,53 @@ const { ok } = t;
     const watch = async want => { await on(`$('threadNameBtn').click(); return 1`); await sleep(150); await on(`if ($('threadStewardWatch').checked !== ${want}) $('threadStewardWatch').click(); return 1`); await wait(async () => (await thread('旧事一')).stewardWatch === want); await sleep(300); await fx.escape(); }; await watch(true); await watch(false); await open('permission'); const alone = await menu('permission'); await fx.escape();
     ok(nods.includes(zh['look.rights.nods.what']) && !alone.includes(zh['look.rights.nods.what']) && alone.includes(zh['look.rights.waits.all']), 'A3 the steward is told to leave the thread alone: the menu does not say any longer that he says yes');
     await fx.request('PATCH', '/api/sessions/' + ids['旧事一'], { permissionMode: 'default' }); await fx.request('POST', '/api/config', { permissionMode: 'auto', confirm: true }); await until('permission', zh['look.rights.default']);
+
+    /* Exact levels, another window and the actual request on each thread. */
+    await open('model');
+    const exact = await on(`document.querySelector('.look-say [data-chip-action="all"]').click();
+      const select = document.querySelector('.look-say .mc-effort-select'), before = select.value;
+      select.focus(); select.value = 'minimal'; select.dispatchEvent(new Event('change', { bubbles: true })); return before`);
+    ok(exact === 'high' && await wait(async () => (await thread('旧事一')).threadEffort === 'minimal') &&
+      await until('model', zh['look.think.quick']) && await on(`return document.activeElement.dataset.chip === 'model'`), 'E1 the exact setting starts at high and can be changed here alone');
+    const ask = async sessionId => {
+      sent.length = 0;
+      await fx.request('POST', '/api/chat/stream', { sessionId, message: '说一句', cwd: fx.work }, 60000);
+      return sent[0];
+    };
+    ok(await ask(ids['旧事一']) === 'minimal' && await ask(next.id) === 'high', 'E2 the same service receives two different efforts');
+    const address = '/api/sessions/' + ids['旧事一'];
+    const service = reasoningEffort => fx.request('POST', '/api/config', { providerChange: { id: 'fake', fields: { reasoningEffort } } });
+    await service('medium');
+    ok(await ask(ids['旧事二']) === 'medium' && await ask(next.id) === 'high', 'E2a old threads still follow their service, inherited choices stay put');
+    await go('旧事二'); await open('model'); await service('low');
+    ok(await until('model', zh['look.think.quick']) && await on(`return document.querySelector('.look-say [data-kind="model"]').hidden`),
+      'E2b a service change in another window closes the stale menu and updates a thread following that service');
+    const previousModel = (await config()).providers.find(one => one.id === 'fake').model;
+    const changeModel = model => fx.request('POST', '/api/config', { providerChange: { id: 'fake', fields: { model } } });
+    await fx.request('PATCH', '/api/sessions/' + ids['旧事二'], { engineRoute: { engine: 'openai', providerId: 'fake', model: '' }, engineRouteScope: 'thread' });
+    await fx.waitForEval(`window.state.currentSession?.engineRoute?.model === '' || null`, 60);
+    await changeModel('updated-model');
+    ok(await until('model', 'updated-model') && (await thread('旧事二')).engineRoute.model === '', 'E2c a new service model reaches a following thread without pinning it');
+    await changeModel(previousModel);
+    await service('medium'); await go('旧事一');
+    await fx.request('PATCH', address, { threadEffort: '' });
+    ok(await until('model', zh['look.think.usual']) && (await create()).threadEffort === '' && await ask(ids['旧事一']) === 'omitted', 'E3 the explicit default arrives from another window and omits the parameter');
+    const bad = await fx.request('PATCH', address, { threadEffort: 'fast' });
+    ok(bad.status === 400 && (await fx.request('GET', address + '?view=head')).json.session.threadEffort === '' &&
+      (await create()).threadEffort === '', 'E4 a bad level cannot replace the explicit default in the head or in a new task');
+    const mixed = await fx.request('PATCH', address, { threadEffort: 'max', permissionMode: 'acceptEdits' });
+    ok(mixed.status === 400 && mixed.json.error.code === 'session.effort_with_rights' && await level('旧事一') === 'default' &&
+      (await thread('旧事一')).threadEffort === '', 'E4a a combined save changes neither permissions nor effort');
+    await fx.request('PATCH', address, { threadEffort: 'high' });
+    await fx.request('POST', '/api/config', { newLook: false });
+    ok((await create()).threadEffort === undefined && await ask(ids['旧事一']) === 'medium', 'O2 the classic look follows the service again');
+    const stale = await fx.request('PATCH', address, { threadEffort: 'low' });
+    ok(stale.status === 409 && stale.json.error.code === 'session.effort_unavailable' && (await thread('旧事一')).threadEffort === 'high',
+      'O2a a menu left open in another window cannot change the saved choice after switching back');
+    await service('');
+    await fx.request('POST', '/api/config', { newLook: true });
+    await fx.waitForEval(`document.querySelector('.look-say [data-chip="model"]') ? 1 : null`, 100);
+    ok(await until('model', zh['look.think.careful']) && await ask(ids['旧事一']) === 'high', 'O2b the saved choice returns with the new look');
 
     /* ═════ S one name for one level ═════ */
     await fx.setLens('steward'); await sleep(500);

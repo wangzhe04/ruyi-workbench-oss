@@ -62,6 +62,17 @@ describe('turn-activity: 阶段判定', () => {
     assert.equal(activity.snapshot().toolCalls, 2);
   });
 
+  it('parallel calls keep their own step numbers when the later call finishes first', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now });
+    activity.consume({ type: 'tool_use', id: 'a', name: 'file_read' });
+    activity.consume({ type: 'tool_use', id: 'b', name: 'file_list' });
+    assert.equal(activity.snapshot().stepIndex, 2);
+    activity.consume({ type: 'tool_result', id: 'b' });
+    const { tool, toolCalls, stepIndex } = activity.snapshot();
+    assert.deepEqual([tool.name, stepIndex, toolCalls], ['file_read', 1, 2]);
+  });
+
   it('子代理自己的 tool_use 不计主线步数', async () => {
     const { createTurnActivity } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });

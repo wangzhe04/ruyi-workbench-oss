@@ -65,7 +65,7 @@ ok(/kind: 'tool_byte_budget_shadow'/.test(src), 'S 13a-t 字节轴只计数不�
 ok(/runtimeVolatileTailLayoutV1: true/.test(src) && /runtimeAppendOnlyToolSchemasV1: true/.test(src), 'S #1 默认使用尾部布局和追加式工具顺序');
 ok(/function volatileTailLayoutEnabled\(config\)/.test(src) && /function appendOnlyToolSchemasEnabled\(config\)/.test(src), 'S #1 两开关唯一判定点存在');
 ok(/if \(turnVolatile && useVolatileTail\) appendPromptToLastUserMessage\(msgs, turnVolatile\)/.test(src), 'S G1 尾部布局复用 appendPromptToLastUserMessage(与 recall/notes 同位)');
-ok(/const build = async \(withTools, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary\) =>/.test(src) && !/layoutOverride/.test(src),
+ok(/const build = async \(withTools, includePreparedMedia = false, readNews, cacheEndpoint, anchors, summary\) =>/.test(src) && !/layoutOverride/.test(src),
   'S G1 请求只按要发的布局造一次,没有别的排法可要');
 ok(!/econLog\('layout_shadow'/.test(src), 'S G1 不再为一行日志另造一份请求');
 ok(/function toolSchemaFreezeFor\(freezeKey\)/.test(src) && /kind: 'tool_schema_freeze'/.test(src), 'S G2 会话级冻结表与冻结事件存在(init/append/cache_break)');

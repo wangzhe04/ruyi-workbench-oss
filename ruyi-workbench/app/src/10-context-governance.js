@@ -4942,9 +4942,8 @@ async function runSessionTurn(input) {
   // provider 回合用不到 CLI 路径,发送前那一路的配置读都不等探测。会话装载 / 新建之后一旦判出这一回合要走 CLI 引擎,就在任何
   // 派生之前关掉作用域、按会话 id 重进一遍(重进时等探测落定),CLI 回合拿到的仍是真路径;provider 回合发出第一次模型请求时关(09)。
   if (typeof bootCliPathProbesPending === 'function' && !cliPathsScopeEntered() && bootCliPathProbesPending()) {
-    const args = arguments;
     // 收尾无条件关作用域:含 try 之前的 4xx 闸门抛出(找不到会话 / 忙 / 交付已变 …),不让它起跑的后台活继续跳过等待。
-    return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...args); } finally { endProvisionalCliPaths(); } });
+    return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...arguments); } finally { endProvisionalCliPaths(); } });
   }
   // Read both settings and thread after startup has resolved automatic routes (13cc).
   await MigrationHooks.claudeCodeSought?.();
@@ -5308,25 +5307,23 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
+      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider);
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
-      const atts = driverAuto ? [] : attachments;
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
       try {
-        const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0;
-        // 116f: messageMeta 透传给引擎(管家收件箱回合的 {origin:'inbox'}、管家递话 {origin:'steward'}、后台代理唤醒
-        // {origin:'agent_wake'})。driverAuto 续跑回合不带它(那条消息是驱动器发的,不是任何外部来源)。管家【会话】解析到
-        // CLI 引擎时在 13h 就返回 unsupported_engine;CLI 引擎的普通线程(管家递话、唤醒)照样把出身标落在用户消息上。
-        const turnMessageMeta = driverAuto ? null : (body.messageMeta || null);
+        // 两个引擎都保留消息来源（inbox、steward、agent_wake）。自动续跑有自己的消息，不沿用来源和附件。
+        const turn = { session, message: String(msg || ''), attachments: driverAuto ? [] : attachments, cwd: body.cwd, onEvent: emit, driverAuto, executionOwner: settleEntry,
+          agentTeam: turnAgentTeam, messageMeta: driverAuto ? null : (body.messageMeta || null) };
         if (source === 'thread_relay' && body.relayLifecycle && !settleEntry.dispatchAccepted) {
           settleEntry.prepareDispatch = body.relayLifecycle.beforeDispatch;
           const fence = await settleEntry.prepareDispatch();
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
-          else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
+          if (provider) await runOpenAiTurn({ ...turn, provider, config, turnEffort: effort, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          else await runClaudeTurn({ ...turn, config: effort === undefined ? config : { ...config, claudeThinkingEffort: effort } });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
@@ -5336,8 +5333,7 @@ async function runSessionTurn(input) {
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
     // 真正的那一发在 finally 的 settleThreadBrief 里、主回合收工之后才发(06 threadBriefOnce 头注)。
-    const briefFirstTurn = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
-    briefSettleCandidate = briefFirstTurn;
+    briefSettleCandidate = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
     briefSettleProvider = provider;
     await runTurn(String(body.message || ''), false);
     // until-done 驱动器:仅当会话有活动账本才进(非账本会话零行为变化,与旧单回合完全等价)。

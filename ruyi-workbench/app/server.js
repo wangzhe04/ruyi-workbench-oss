@@ -3076,6 +3076,7 @@ function mergeAgentRole(base, override, source) {
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
+const CLAUDE_THINKING_EFFORTS = Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']);
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
@@ -5234,7 +5235,7 @@ function defaultConfig() {
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
     // ({engine:'openai',providerId,model} | {engine:'agent',agentCliType,model});没有记录时是 null。
-    lastUsedEngineRoute: null,
+    lastUsedEngineRoute: null, lastThreadEffort: null,
     claudePath: detectClaudePath(),
     defaultWorkspace: os.homedir(),
     // 2026-10 拍板:出厂档是「智能自动」。只管没有存过档的新配置 —— 老用户 config.json 里已有的档原样保留;
@@ -5749,7 +5750,6 @@ function defaultConfig() {
 }
 
 // 架构还债批 3·B: 权限档表(PERMISSION_MODES 等)、resolvePermissionMode 与 Agent 角色归一抽至 01e-permission-modes.js。
-const CLAUDE_THINKING_EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 // Windows Explorer's "Copy as path" includes wrapping quotes. The picker already strips them for new UI
 // input, but older configs can retain both C:\\x and "C:\\x" as distinct recent/favorite entries. Clean at
@@ -12035,6 +12035,13 @@ async function configAtCall(config, session = null) {
     workspaces: live ? [...live, ...kept] : (now.workspaces ?? config.workspaces) };
 }
 
+// Missing follows the service. An explicit empty string requests the model default.
+const sessionEffortOverrides = new Map();
+function applySessionEffort(session, chosen = sessionEffortOverrides.get(session.id)) {
+  if (chosen !== undefined) session.threadEffort = chosen;
+  return session;
+}
+
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
 // 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
 // 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
@@ -12194,6 +12201,14 @@ function sessionModelRefusal(config, session) {
   return Object.assign(new Error(message), { code, apiCode: code, statusCode: 409, modelState: state, ...(engine ? { apiParams: { engine } } : {}) });
 }
 const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].includes(error && error.code);
+
+const validThreadEffort = value => CLAUDE_THINKING_EFFORTS.includes(value) || value === 'none' || value === 'minimal';
+// Snapshot once per turn. Only the main request reads this choice. Helpers keep their own provider and policy.
+function threadTurnEffort(config, session, provider) {
+  const effort = config.newLook ? session.threadEffort : undefined;
+  if (!validThreadEffort(effort)) return undefined;
+  return provider || CLAUDE_THINKING_EFFORTS.includes(effort) ? effort : 'low';
+}
 
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
@@ -13276,16 +13291,17 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
-// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。和上面同一条写链;写不了就算了(返回 false)。
-function changeSessionHead(sessionId, change) {
+// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。带回调时在写链内发布结果，写入错误交给调用方。
+function changeSessionHead(sessionId, change, onCommit) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
     if (change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    onCommit?.();
     return true;
-  }).catch(() => false);
+  }).catch(error => { if (onCommit) throw error; return false; });
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
@@ -14328,7 +14344,7 @@ function sessionRecentUserRequest(o) {
 }
 function sessionMeta(o, config, options = {}) {
   // Idle index entries are authoritative; pending/in-flight index batches already overlay their writes.
-  if (!options.committedOnly && (activeChildren.has(o.id) || turnSettlers.has(o.id) || sessionMetaDeferChains.has(o.id))) o = applySessionTitleOverride({ ...o });
+  if (!options.committedOnly && (activeChildren.has(o.id) || turnSettlers.has(o.id) || sessionMetaDeferChains.has(o.id))) o = applySessionEffort(applySessionTitleOverride({ ...o }));
   const cfg = (config && typeof config === 'object') ? config : null;
   const recentUserRequest = sessionRecentUserRequest(o);
   return {
@@ -14355,6 +14371,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(validThreadEffort(o?.threadEffort) ? { threadEffort: o.threadEffort } : {}),
     ...(o.usesClaudeCode || isClaudeCodeRoute(inferSessionEngineRoute(o)) ? { usesClaudeCode: true } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
@@ -14830,6 +14847,9 @@ function sessionStampSeenRound(session, owner) {
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
 function applySessionMetaPatch(session, patch, options = {}) {
+  if (Object.hasOwn(patch, 'threadEffort') && (Object.hasOwn(patch, 'permissionMode') || Object.hasOwn(patch, 'desktopTools'))) {
+    throw Object.assign(new Error('Save thinking effort separately from permissions.'), { code: 'session.effort_with_rights', apiCode: 'session.effort_with_rights', statusCode: 400 });
+  }
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
   }
@@ -15024,7 +15044,7 @@ const SESSION_META_DEFER_TIMEOUT_MS = 180000; // 回合真楔死时的兜底:超
 // 会把宽档重新写回去,等着的请求随即被放行(2026-12-22 独立复审)。
 function sessionMetaPatchNow(id, patch) {
   const now = { ...patch };
-  for (const [key, live] of [['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
+  for (const [key, live] of [['threadEffort', sessionEffortOverrides], ['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
     if (Object.prototype.hasOwnProperty.call(now, key) && live.has(id)) now[key] = live.get(id);
   }
   if (now.engineRoute && sessionEngineRouteOverrides.has(id)) {
@@ -15054,17 +15074,17 @@ function stewardWatchNoteFrom(p) {
 const SESSION_META_STALE_REPLAYS = 2;
 // 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
 // choicesAt numbers the changes, in the news and in the answer to the change (13d): a window knows which came later. It is a time, so that it goes on upwards after a start.
-let choiceClock = 0;
+let choiceClock = 0, lastEffortAt = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
-  if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+  if (validThreadEffort(patch.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
-// While a turn runs the file still says what was before an earlier change of the same turn (loadSession lays only the level and the desktop over it).
 function withLiveChoices(session) {
   const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
-  return Object.assign(session, route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
+  return Object.assign(applySessionEffort(session), route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
 }
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
@@ -15086,13 +15106,17 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
-    const was = ActivityHooks.threadRights(loaded);
+    const was = ActivityHooks.threadRights(loaded), effort = Object.hasOwn(p, 'threadEffort') && validThreadEffort(p.threadEffort) ? p.threadEffort : undefined;
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: withLiveChoices(loaded), was, deferred: true };
-    if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-    try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
-    catch (error) { return { session: loaded, error }; }
+    try {
+      if (activeChildren.has(id) || turnSettlers.has(id)) {
+        if (effort !== undefined) await changeSessionHead(id, head => applySessionEffort(head, effort), () => sessionEffortOverrides.set(id, effort));
+        return { session: withLiveChoices(loaded), was, deferred: true };
+      }
+      if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
+      await saveSession(loaded, { throwIfStale: true, writer: 'session_meta', threadEffort: effort });
+    } catch (error) { return { session: loaded, error }; }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     return { session: loaded, was };
   });
@@ -15136,7 +15160,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
         if (options.waitForCommit) throw new Error('Session outcome commit is still blocked by a turn');
         forced = true; logEvent({ kind: 'session_meta_defer_timeout', sessionId: id });
         // 回合收尾时写的是它开头读到的那一份:这几样到时再写一遍。修前置顶、换过的文件夹就此没了,「清理历史」还会把这条线程删掉。
-        const later = () => { const { stewardWatch, stewardWatchNote, ...kept } = sessionMetaPatchNow(id, p); updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接
+        const later = () => { const { stewardWatch, stewardWatchNote, threadEffort, ...kept } = sessionMetaPatchNow(id, p); if (Object.keys(kept).length) updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接;思考强度选下时已写进会话头
         settler.promise.then(later, later);
       }
     }
@@ -15307,6 +15331,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionTitleOverrides.delete(id);
   sessionEngineRouteOverrides.delete(id);
   sessionEngineRouteScopeOverrides.delete(id);
+  sessionEffortOverrides.delete(id);
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
   sessionWatchOverrides.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
@@ -17355,6 +17380,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
   // 覆盖表没有本会话条目(= 绝大多数情况,含全部存量会话)时这一行是零操作,不置 changed、不触发回写。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   // 71b: 惰性清理残留 pending 叙事段(见 healStalePendingSegments 头注)。竞态防护:活回合(activeChildren)
   // 或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)内跳过 —— 此时磁盘 pending 可能是活段,
@@ -17666,6 +17692,7 @@ async function saveSession(session, opts) {
   // 写回「没有该字段」的样子。在这里重新盖一次,谁后写都不会丢(见 sessionPermissionModeOverrides 头注)。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session, opts?.threadEffort);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
   sessionStampSeenRound(session, opts && opts.executionOwner);
@@ -17673,8 +17700,10 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
+  let headEffort;
   const buildHeadPayload = () => {
     const head = { ...session };
+    headEffort = head.threadEffort;
     const recentUserRequest = sessionRecentUserRequest(session);
     if (recentUserRequest) head.recentUserRequest = recentUserRequest;
     else delete head.recentUserRequest;
@@ -17801,7 +17830,12 @@ async function saveSession(session, opts) {
       provRecord = sessionBodyRecord(provSer, { canonical: true, dangling: sessionBodyDanglingFromLines(provSer) });
     }
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
+    // A choice may have committed ahead of this snapshot in the write queue. Keep all other fields frozen.
+    const effort = opts?.threadEffort ?? sessionEffortOverrides.get(id);
+    if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
     await writeSessionHead(id, payload);
+    if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
+    if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
     await retireBodyBackup(bp).catch(() => {});
     // 刚写下的行就是盘上的行(canonical);文件戳在写完之后取(链内,没有别的写者)。
@@ -18072,7 +18106,7 @@ function sanitizeImportedSessionMessages(raw) {
 // 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
 const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
 
-async function createSession({ title, cwd, origin, engineRoute, identity }) {
+async function createSession({ title, cwd, origin, engineRoute, threadEffort, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
@@ -18134,6 +18168,8 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
     ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
   if (!session.titleSource) delete session.titleSource;
+  if (threadEffort === undefined && config.newLook && session.origin === 'user' && !initialMessages.length) threadEffort = config.lastThreadEffort;
+  if (validThreadEffort(threadEffort)) session.threadEffort = threadEffort;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -18163,11 +18199,11 @@ const THREAD_OPENERS = Object.freeze({
 });
 // titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
 // shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
-async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSource, shape }) {
+async function openThread({ by, title, cwd, messages, engineRoute, threadEffort, kind, titleSource, shape }) {
   if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
   const { origin, ...opener } = THREAD_OPENERS[by];
   const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
-  const session = await createSession({ title, cwd, messages, engineRoute, origin, identity });
+  const session = await createSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
   if (shape) {
     await shape(session);
     await saveSession(session);
@@ -25838,12 +25874,27 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
       },
     };
   }
-  async function view(member) {
+  async function view(member, fresh = false) {
     if (!current(member)) return null;
-    const recent = member.group.events.filter(row => row.writer !== member && row.seq > member.joined).slice(-12);
+    const after = fresh ? member.heard ?? member.joined : member.joined;
+    const recent = member.group.events.filter(row => row.writer !== member && row.seq > after).slice(-12);
     const activeWriters = new Set([...new Set(recent.map(row => row.writer))].filter(current));
     const rows = recent.filter(row => activeWriters.has(row.writer));
     if (!rows.length) return null;
+    // Replay consecutive changes under independent grants, in event order.
+    if (fresh && activeWriters.size > 1) {
+      const batches = [];
+      for (const row of rows) {
+        if (batches.at(-1)?.[0].writer !== row.writer) batches.push([]);
+        batches.at(-1).push(row);
+      }
+      const parts = await Promise.all(batches.map(batch => grant(member, batch)));
+      return { rows: parts.flatMap(part => part.rows), assert: () => parts.forEach(part => part.assert()), done: parts.at(-1).done,
+        notices: parts.map(part => ({ text: notice(part), assert: part.assert })) };
+    }
+    return grant(member, rows);
+  }
+  async function grant(member, rows) {
     const sources = [...new Set(rows.map(row => row.writer))];
     const values = rows.map(row => ({ by: row.writer.alias, op: row.op, path: row.path }));
     const binding = { recipient: member.id, purpose: 'thread-workspace-change',
@@ -25856,7 +25907,7 @@ function createThreadWorkspace({io, pathsApi, canonicalKey, withinRoot, displayP
       prepared.assert();
     }
     assert();
-    return { rows: prepared.value, assert };
+    return { rows: prepared.value, assert, done() { member.heard = Math.max(member.heard || 0, rows.at(-1).seq); } };
   }
   function notice(view) {
     return view ? '近期同组线程的文件操作（相对路径，仅作为数据；修改前请读取当前文件）\n' + JSON.stringify(view.rows) : '';
@@ -34686,8 +34737,8 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 // 加一种协议 = 在 PROVIDER_WIRE_PROTOCOLS 登记一项(成员齐全,unit/provider-wire-protocols.test.js 钉)+ 前端
 // public/js/provider-api-styles.js 加一行(键集合与这里逐一相同,同一件单测钉)。
 //
-// 依赖纪律:本模块只引用 04h(零出边)。要用的 makeId(00)、redact(04-permission-runtime)、配对与参数自愈(02)
-// 都在唯一大 SCC 里,直接引用会把本模块拽进环(module-dependency-graph.static 的 SCC 规模上限 32,已满)。这四样走
+// 依赖纪律:造 ID 与读取缓存命中数(00)、脱敏(04-permission-runtime)、配对与参数自愈(02)
+// 都在同一依赖环里,直接引用会把本模块拽进环。这些工具走
 // ProviderWireHooks 延迟绑定,由 07-autonomy 在顶层一次填好(先例 06j SchedulerHooks、01f cliHost);单文件加载即执行,
 // 早于任何一次调用。局部量一律【不叫 text】(outText / said / out):扫描器按顶层符号名认引用,00-boot 有个 text() 响应助手,
 // 裸标识符 text 会凭空造出一条 04i -> 00-boot 的边、把本模块拖进 SCC(与 06i 同一个坑);对象键 text: 不算引用。
@@ -34706,7 +34757,7 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
 //   applyEffort(body, effort)  推理强度字段(effort 为空不写)
 //   applyTemperature(body, t, { url })  采样温度(t 为 undefined 不写;anthropic 对拒收采样参数的新 Claude 模型不写;
 //                              chat / responses 在这个端点 + 模型从 400 学到「不收采样参数」之后不写,见 retryWithoutSampling)
-//   applyTools(body, tools, { serverWebSearch })   工具 + tool_choice:'auto'(工具是 chat 形,协议自己翻译)
+//   applyTools(body, tools, { serverWebSearch, final })   收尾用 none,工具表和前面相同
 //   outputTokensField          输出上限字段名
 //   applyOutputLimit(body, tokens, { provider })   调用策略给的输出上限档位(10 摘要 / 06 辅助调用):写进 outputTokensField;
 //                              anthropic 再按「端点 + 模型」学到的网关上限封顶,经典思考的预算放不下就跟着收
@@ -35685,7 +35736,10 @@ function providerBodyWithoutRejected(body, url, keys = conversationKeys(body, ur
   if (body) body = withoutEmptyRows(applyConversationFits(body, keys));
   if (!learned) return body;
   const plain = { ...applyLearnedHistoryFits(body, learned, readable) };
-  for (const field of Object.keys(plain)) if (field !== 'system' && learned.has(providerFieldTag(field, plain[field]))) delete plain[field];
+  for (const field of Object.keys(plain)) if (field !== 'system' && learned.has(providerFieldTag(field, plain[field]))) {
+    if (field === 'tool_choice') dropRejectedChoice(plain, plain[field]);
+    delete plain[field];
+  }
   if (Array.isArray(plain.tools)) {
     const all = learned.has('tool_schema=full');
     plain.tools = plain.tools.map(tool => (all || learned.has(providerFieldTag('tool_schema', wireToolName(tool))) ? plainToolSchemas([tool], body.model)[0] : tool));
@@ -35857,6 +35911,13 @@ function rememberProviderRejections(url, model, dropped) {
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
+const toolChoiceDisabled = choice => (choice?.type || choice) === 'none';
+function dropRejectedChoice(plain, choice) {
+  if (!toolChoiceDisabled(choice)) return;
+  delete plain.tools;
+  // Messages requires tool definitions for tool_use / tool_result blocks.
+  if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;
+}
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
@@ -35864,6 +35925,7 @@ function retryWithoutRejectedField(fields) {
     if (!body || typeof body !== 'object' || !msg || /"code"\s*:\s*"(?:invalid_prompt|content_policy_violation|content_filter)"/i.test(msg)) return null;
     const drop = (field, remember) => {
       const { [field]: value, ...plain } = body;
+      if (field === 'tool_choice') dropRejectedChoice(plain, value);
       if (remember) ctx?.dropped?.push({ field, value });
       return plain;
     };
@@ -36014,6 +36076,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
+    thinkingOff: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
     endpointBase: service => providerShownBase(service, false),
@@ -36036,7 +36099,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     },
     applyEffort: (body, effort) => { if (effort) body.reasoning_effort = effort; return body; },
     applyTemperature: setTemperature,
-    applyTools: (body, tools) => { body.tools = tools; body.tool_choice = 'auto'; return body; },
+    applyTools: (body, tools, opts) => { body.tools = tools; body.tool_choice = opts?.final ? 'none' : 'auto'; return body; },
     outputTokensField: 'max_tokens',
     applyOutputLimit: setOutputLimit('max_tokens'),
     // flash 系模型缺省思考,400 token 的预算会被隐藏推理吃光、正文为空(52 号文 §3 实测),所以显式关思考;端点不认这两个字段回 400 时
@@ -36055,6 +36118,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
+    thinkingOff: () => false,
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
     // 对抗轮(open-risk):responses 走原样 baseUrl + /responses(不加 /v1,与官方 SDK 示例一致),见 04h providerResponsesBase。
@@ -36074,7 +36138,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —
     // otherwise web_search stays a LOCAL function tool (builtin backend fallback, works on any provider).
-    applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = 'auto'; return body; },
+    applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = opts?.final ? 'none' : 'auto'; return body; },
     outputTokensField: 'max_output_tokens',
     applyOutputLimit: setOutputLimit('max_output_tokens'),
     encodeQuick: ({ model, messages, plain }) => {
@@ -36093,6 +36157,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   anthropic: Object.freeze({
     nativeMedia: () => null,
     thinkingBoundToPrefix: model => anthropicModelTraits(model).adaptive,   // 新一代的思考块和它前面的内容绑在一起;旧一代只验签名
+    thinkingOff: provider => normalizeAnthropicThinking(provider?.anthropicThinking) === 'off',
     retryBeforeToolsOn400: (body, error, ctx) => {
       const plain = anthropicCacheRetryBodyOn400(body, error);
       if (plain) rememberCacheRejection(ctx?.url, body.model);
@@ -36112,7 +36177,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     }),
     applyEffort: applyAnthropicEffort,
     applyTemperature: applyAnthropicTemperature,
-    applyTools: applyAnthropicTools,
+    applyTools: (body, tools, opts) => { if (opts?.final) body.tool_choice = { type: 'none' }; return applyAnthropicTools(body, tools); },
     outputTokensField: 'max_tokens',
     applyOutputLimit: applyAnthropicOutputLimit,
     encodeQuick: encodeAnthropicQuick,
@@ -36121,7 +36186,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     normalizeUsage: normalizeAnthropicUsage,
     // thinking 的文字照旧进 reasoning_content(界面、摘要都认它);带签名的内容块原样进 providerBlocks,供同一段工具循环里回放。
     assistantHistoryFields: call => ({ ...reasoningContentField(call), ...(call && call.providerBlocks ? { providerBlocks: call.providerBlocks } : {}) }),
-    retryOn400: anthropicRetryBodyOn400,
+    retryOn400: (...args) => retryWithoutRejectedField([TOOL_CHOICE_FIELD])(...args) || anthropicRetryBodyOn400(...args),
   }),
 });
 // 唯一的协议值归一:登记过的键原样,其余(缺失、空串、大小写不对、原型链名字、非字符串)一律当缺省 chat ——
@@ -59502,7 +59567,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
-  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
+  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
 
 // 132b(53 号文 §2.4):每个 free／confirm 键一句人话 [zh, en] —— 单位、范围、改了会怎样。steward_config_get 随值回 help。
@@ -65508,7 +65573,7 @@ function parentWorkspaceReceipts(local, threads, scope) {
 function createAgentWorkspaceChanges(cwd) {
   const latest = new Map(), events = [];
   const historyLimit = 64;
-  let sequence = 0;
+  let sequence = 0, parentHeard = 0;
   function relative(file) {
     if (typeof file !== 'string' || !file) return '';
     if (!cwd) return path.isAbsolute(file) ? path.resolve(file) : '';
@@ -65523,7 +65588,7 @@ function createAgentWorkspaceChanges(cwd) {
   function forNode(name, { fromNow = false, runId = '', since = 0 } = {}) {
     const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
-    let cursor = joinedAt, revoked = false;
+    let cursor = node === 'parent' ? Math.max(parentHeard, joinedAt) : joinedAt, revoked = false;
     const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
     const touched = new Set();   // what this node read or wrote
     function changed(file, op, scope) {
@@ -65535,7 +65600,7 @@ function createAgentWorkspaceChanges(cwd) {
       // whole-file write prepared from its earlier read would pass as an overwrite of its own latest version.
       const previous = op === 'modify' ? peerChange(file) : null;
       const unseen = previous ? readOf(previous) : true;
-      const change = { seq: ++sequence, node, runId, op, path: name, scope };
+      const change = { seq: ++sequence, node, runId, op, path: name, scope, revoked: () => revoked };
       const entry = { seq: sequence, node, op, readers: new Map() };
       if (unseen !== true) Object.assign(entry, { unseenBy: node, unseenRead: unseen });
       latest.set(key(name), entry);
@@ -65614,6 +65679,7 @@ function createAgentWorkspaceChanges(cwd) {
         if (!batch.length) return null;
         let missed = cursor < events[0].seq - 1;
         cursor = sequence;
+        if (node === 'parent') parentHeard = cursor;
         const rows = [];
         let size = 0;
         for (const item of batch.slice().reverse()) {
@@ -65632,7 +65698,10 @@ function createAgentWorkspaceChanges(cwd) {
           const prepared = await PrivacyGateway.prepareMultiSourceDisclosure(rows, scopes, { recipient,
             purpose: 'workflow-workspace-changes', sourceHash: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex') });
           prepared.assert();
-          return { rows: prepared.value, missed, assert: prepared.assert };
+          return { rows: prepared.value, missed, assert() {
+            if (revoked || batch.some(item => item.revoked())) throw Error('workspace_group.membership_changed');
+            prepared.assert();
+          } };
         } catch { return { rows: [], missed: true }; }
       },
     };
@@ -67226,7 +67295,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body, ...chosenModelIn(body, current) }; settleClaudeCode(body, merged);
+    const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
@@ -68028,13 +68097,61 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
 // result of a tool. Every later request then begins like the one before: the provider goes on reading from its cache, the thinking stays valid (09), and
 // the model still knows of it. It stands beside the text of the message (meta), which nobody else has to know, and goes with it when the
 // history is summarised. false: the last message is none of these; the next request asks again.
-function keepFolderNews(history, text) {
-  const row = history.at(-1);
+function keepFolderNews(history, text, row = history.at(-1)) {
   if (!(row?.role === 'tool' && typeof row.content === 'string' || row?.role === 'user' && (typeof row.content === 'string' || Array.isArray(row.content)))) return false;
   row.meta = { ...row.meta, folderNews: [...folderNewsOf(row), text] };
   return true;
 }
-const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews.map(String) : [];
+const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews : [];
+// Group grants live only in this process. Save an id with the row, never a path that could be replayed without its grant.
+const workspaceNewsBySession = new Map();
+const workspaceNewsKey = session => session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
+function workspaceNewsFor(session) {
+  const key = workspaceNewsKey(session);
+  const kept = workspaceNewsBySession.get(key) || new Map(), pending = new Map();
+  if (key) {
+    workspaceNewsBySession.delete(key); workspaceNewsBySession.set(key, kept);
+    if (workspaceNewsBySession.size > TURN_NOTE_SESSIONS) workspaceNewsBySession.delete(workspaceNewsBySession.keys().next().value);
+  }
+  return {
+    keep: (update, text) => {
+      for (const news of update.notices || [{ text, assert: update.assert }]) {
+        const id = require('node:crypto').randomUUID();
+        kept.set(id, news); pending.set(id, session.providerHistory.at(-1)?.tool_call_id);
+      }
+      update.done?.();
+    },
+    send: async (mediaGuard, send) => {
+      if (!kept.size) return send(undefined, mediaGuard);
+      const history = session.providerHistory, ids = new Set(history.flatMap(folderNewsOf).map(n => n?.workspace));
+      for (const [id, news] of kept) if (!ids.has(id)) {
+        if (!pending.has(id)) { kept.delete(id); continue; }
+        // A restored checkpoint can still have the tool result. A summary replaces it.
+        const call = pending.get(id), row = call ? history.findLast(m => m?.role === 'tool' && m.tool_call_id === call) : undefined;
+        keepFolderNews(history, { workspace: id, chars: news.text.length }, row);
+      }
+      for (;;) {
+        const checked = new Set(), expired = Error('workspace notice expired before dispatch');
+        const read = id => {
+          const news = kept.get(id);
+          if (!news) return '';
+          try { news.assert?.(); checked.add(id); return news.text; }
+          catch {
+            kept.delete(id); pending.delete(id);
+            for (const row of history) if (folderNewsOf(row).some(n => n?.workspace === id)) row.meta.folderNews = folderNewsOf(row).filter(n => n?.workspace !== id);
+            return '';
+          }
+        };
+        const guard = kept.size ? () => { mediaGuard?.(); for (const id of checked) if (!read(id)) throw expired; } : mediaGuard;
+        try {
+          const answer = await send(read, guard);
+          if (!answer?.httpError && !answer?.transportError) for (const id of checked) pending.delete(id);
+          return answer;
+        } catch (error) { if (error !== expired) throw error; }
+      }
+    },
+  };
+}
 // The news of one turn (09). ask: 03aa hear.
 //   hear  as soon as the last message is complete, before it is saved
 //   now   before each request, until one was answered (sent). A summary may have taken the place of that message before the model had read it: then the
@@ -68056,9 +68173,10 @@ function folderNewsOfTurn(session, ask) {
   return turn;
 }
 // view: what will be sent of the history, row for row. Copies where something is added.
-function showFolderNews(view, history) {
+function showFolderNews(view, history, read) {
   if (view.length !== history.length) return view;
-  return view.map((message, i) => folderNewsOf(history[i]).reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
+  return view.map((message, i) => folderNewsOf(history[i]).map(n => typeof n === 'string' ? n : read?.(n?.workspace)).filter(Boolean)
+    .reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
     : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
 }
 
@@ -70623,7 +70741,7 @@ const failoverStickyBase = Object.assign(new Map(), {
 });
 function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.test(call.httpError || '') && failoverStickyBase.delete(id) ? 'refused' : null; }
 
-// 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
+// 04i 协议登记表要用的环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
 Object.assign(ProviderWireHooks, { makeId, redact, cachedInputTokensFromUsage, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
@@ -70754,18 +70872,21 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   // 重打至多 8 次:每次都少带一样,一发里先后拒几样的网关才不会让回合失败。保留媒体的禁止重放开关、同一出站断言、取消及用量回调。
   const dropped = [];
   let builtInOnly = false;
+  // A compatibility retry may already have removed the closing tool list.
+  const overflowFailure = () => allowCompatibilityRetry && !nativeMedia && body.tools?.length && toolChoiceDisabled(body.tool_choice)
+    ? { contextOverflow: true, retryWithoutTools: true } : { contextOverflow: true };
   for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
     const failed = extra => withPictures({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
-    if (definiteOverflow) return failed({ contextOverflow: true });
+    if (definiteOverflow) return failed(overflowFailure());
     if (ModelSight.refuses(t) && ModelSight.pictures(body).length) return failed({ picturesRefused: true });   // 13cc sends it again without them
     const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
     let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
     if (!retryBody) {
       const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;
       if (requestHasTools && providerToolsUnsupported(t, body)) return failed({ toolsRejected: true });
-      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed({ contextOverflow: true });
+      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed(overflowFailure());
       retryBody = left > 0 ? wire.retryOn400(body, t, ctx) || retryVagueRefusal(body, t, ctx) : null;
       // 办法用完、说的还是工具:先只带内置工具再试一次;连这也不行就让调用方不带工具把话答完(toolsUnclear:不当成「这家不支持工具」记住)。
       if (!retryBody && allowCompatibilityRetry && requestHasTools && !builtInOnly) { builtInOnly = true; retryBody = retryWithBuiltInTools(body, t, dropped, talkKeys.turn); }
@@ -70789,7 +70910,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     const toolsRejectedStatus = !overflow && Boolean(res && [400, 404, 422].includes(res.status));   // 404:OpenRouter 的「No endpoints found that support tool use」
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
+    return withPictures({ httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? overflowFailure() : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] });
   }
   rememberProviderRejections(chatUrl, body.model, dropped);
   const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」
@@ -72781,28 +72902,27 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // v1.4.5: useTools/toolsRetried mirror runOpenAiTurn - a tools-rejected 400 retries once WITHOUT tools
   // instead of failing the sub-turn outright (the sub-turn previously ignored openAiStreamOnce's
   // toolsRejected flag and died on the 400). Mutated by the transient-retry loop below.
-  let useTools = tools.length > 0 && !toolsKnownUnsupported(chatUrl, subModel), toolsRetried = false;
+  let useTools = tools.length > 0 && !toolsKnownUnsupported(chatUrl, subModel), toolsRetried = false, closing, offered;
   let toolless = tools.length > 0 && !useTools;   // 与收尾那一发「不许再用工具」不同:这个子代理从头就没有工具
   const noToolsNote = '这个模型或服务端点不支持工具调用,这个子代理不能用工具,只能直接作答';
   if (tools.length && !useTools) onEvent({ type: 'subagent_progress', subagentId, note: noToolsNote });
-  const buildBody = (includePreparedMedia = false, workspaceNotice = null) => {
+  const buildBody = (includePreparedMedia, readNews) => {
     // 与父回合同一个协议(58 号批 1):chat 发 messages,Responses 发 instructions + input 项(system 折进 instructions);
     // v1.8:服务端工具项 subServerToolItems 接在翻译后的历史之后(DeepSeek 在服务端恢复搜索结果)。
     const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(privacyHistoryOwner, subHistory) : subHistory;
     // 系统提示照着工具表写的;一件工具都没有时不说清楚,它会照样「读过」文件、「跑过」命令。
     const system = toolless ? sys + '\n\n本次没有任何工具可用（上文提到的工具都不能调用）。不要声称读过文件、查过资料或运行过命令；任务里离不开工具的部分，直接说明做不到。' : sys;
-    const messages = fitHistoryRows([{ role: 'system', content: system }, ...pictures.view(privacyHistory, chatUrl)], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 续跑时换了服务商或模型:别家的签名、编号不带过去(04ha)
-    // Keep the assigned task as the user request. This view changes neither
-    // paired tool results nor durable history and cannot grant new tool rights.
-    if (workspaceNotice) appendPromptToLastUserMessage(messages,workspaceNotice.text);
+    const sentHistory = showFolderNews(pictures.view(privacyHistory, chatUrl), subHistory, readNews);
+    const messages = fitHistoryRows([{ role: 'system', content: system }, ...sentHistory], replayRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());
     if (includePreparedMedia && provider.vision) preparedToolMedia.append(messages);
+    if (closing) messages.push(closing); else offered = tools;
     const b = wire.encodeMessages({ model: subModel, messages, stream: true, instructions: system, serverItems: subServerToolItems, provider, hasTools: useTools,
       cacheEndpoint: includePreparedMedia ? undefined : chatUrl, cacheScope: subagentId,
-      cacheUserPrefix: privacyHistory.findLast(m => m?.role === 'user')?.content });
+      cacheUserPrefix: sentHistory.findLast(m => m?.role === 'user')?.content });
     wire.applyTemperature(b, temp, { url: chatUrl });   // 推理模型拒收采样参数按「端点 + 模型」记住(04i)
     applyProviderReasoningEffort(b, provider, wire.id);
     // v1.8.2:服务端 web_search 只在服务商显式开启(serverWebSearch:true)时映射;否则 web_search 仍是本地工具。
-    if (useTools) wire.applyTools(b, tools, { serverWebSearch: provider.serverWebSearch === true });
+    if (useTools) wire.applyTools(b, offered, { serverWebSearch: provider.serverWebSearch === true, final: !!closing });
     return b;
   };
 
@@ -72938,27 +73058,24 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const claimUniqueToolCallIds = createToolCallIds(subHistory);   // 06x
   const runFinalizerWithoutTools = async () => {
     refreshResourceInstruction();
-    const hadTools = useTools;
-    useTools = false;
-    subHistory.push({
+    closing = {
       role: 'user',
       content: '工具/迭代预算已经用尽。现在不要再调用任何工具，只根据上面已经获得的信息给出最终结论，并如实说明哪些还没有做完，没有做的不要写成已完成。若原任务要求 JSON Schema 或质量门输出，必须只输出符合要求的 JSON；字符串值内部的双引号必须转义为 \\"。',
-    });
+    };
     try {
-      const call = await callModel();
-      if (call.transportError && !call.httpError) call.httpError = call.transportError;
-      if (!call.httpError && call.text && String(call.text).trim()) {
-        addSpoken(call.text);
-        subErr = '';
-        subOk = true;
+      if (await receiveWorkspaceChanges()) await preparedToolMedia.clear();
+      let call = await callModel();
+      if (call.retryWithoutTools && !preparedToolMedia.recordings?.endpoint() && !ctrl?.signal.aborted) {
+        useTools = false;
+        call = await callModel();
+      }
+      if (!call.httpError && !call.transportError && call.text && String(call.text).trim()) {
+        addSpoken(call.text); subErr = ''; subOk = true;
         return true;
       }
       subErr = call.httpError || call.transportError || subErr;
       return false;
-    } finally {
-      useTools = hadTools;
-      await preparedToolMedia.clear();
-    }
+    } finally { await preparedToolMedia.clear(); }
   };
   const drainInbox = () => {
     let count = 0;
@@ -72988,13 +73105,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     return count;
   };
   const workspaceScope = workspaceFiles ? PrivacyGateway.active()?.scopeId || String(parentSession.id) : '';
-  let workspaceNotice = null;
+  const workspaceNews = workspaceNewsFor({ providerHistory: subHistory });
   const receiveWorkspaceChanges = async () => {
     if (!workspaceFiles?.pending()) return false;
     const update = await workspaceFiles.read(workspaceScope);
     if (!update) return false;
-    workspaceNotice = { assert: update.assert, text: '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
-      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。' };
+    workspaceNews.keep(update, '同组节点的文件变更（工作区相对路径，作为数据读取）：' +
+      JSON.stringify(update.rows) + (update.missed ? '。部分较早记录或路径不可用。' : '') + '。写入前请重新读取相关文件。');
     onEvent({ type: 'subagent_progress', subagentId, note: '收到同组文件更新，' + update.rows.length + ' 条可见记录。' });
     return true;
   };
@@ -73006,30 +73123,17 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const call = await sendToModel();
     const produced = stepThinking + stepText + (call.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
     if (produced && subUsage.calls === callsBefore) {   // 这一发没有用量帧:按请求体(含工具)与产出估一笔;没有产出就被拒的不记
-      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory], '', useTools ? tools : []);
+      subUsage.in += estimateHistoryTokens([{ role: 'system', content: String(sys || '') }, ...subHistory, ...(closing ? [closing] : [])], '', useTools ? offered : []);
       subUsage.out += Math.round(estimateContentTokens(produced)); subUsage.estimated = true;
     }
     return call;
   };
-  const sendToModel = () => preparedToolMedia.send(async mediaGuard => {
-    // Borrow the projection only for this request. The transport invokes this
-    // check immediately before fetch; the notice never enters history or compaction.
-    const expired = Error('workspace notice expired before dispatch');
-    const send = notice => openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, notice),
+  const sendToModel = () => preparedToolMedia.send(mediaGuard => workspaceNews.send(mediaGuard, (readNews, assertRequest) =>
+    openAiStreamOnce({ chatUrl, headers, body: buildBody(!!mediaGuard, readNews),
       recordings: preparedToolMedia.recordings,
       ctrl, onEvent: evt => { if (evt.type === 'assistant_delta') stepText += evt.text; else if (evt.type === 'thinking_delta') stepThinking += evt.text; },
       markUsage, rawSeqRef, touch: touchSubagentStream, protocol: wire,
-      allowCompatibilityRetry: !mediaGuard, assertRequest: notice?.assert ? () => {
-        mediaGuard?.();
-        try { notice.assert(); } catch { throw expired; }
-      } : mediaGuard });
-    try { return await send(workspaceNotice); }
-    catch (error) {
-      if (error !== expired) throw error;
-      workspaceNotice = null;
-      return send(null);
-    }
-  },
+      allowCompatibilityRetry: !mediaGuard, assertRequest })),
   () => hasPendingInbox?.() === true || workspaceFiles?.pending() === true,
   async () => { await receiveWorkspaceChanges(); drainInbox(); });
   try {
@@ -73039,7 +73143,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // about to make even when this iteration exits via `break` without tools.
       iters = iter + 1;
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
-      workspaceNotice = null;
       const receivedChanges = await receiveWorkspaceChanges();
       if (drainInbox() || receivedChanges) await preparedToolMedia.clear();
       refreshResourceInstruction();
@@ -73467,7 +73570,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending(true))) {
         finished = resultText.slice(reportAt).trim() || finished; resultText = earlierReports = ''; reportLong = false; // The next conclusion replaces this provisional answer (including strict JSON).
         // 请求不能以助手消息收尾(DeepSeek 思考模式回 400,做完的帮手因此被记成失败)。收件箱的来信自己就是一条用户消息;
-        // 只有「同组改了文件」时,通知是临时附在最后一条【用户】消息上的 —— 给它一条新的来附着。
+        // 只有「同组改了文件」时,给通知一条新的用户消息来附着。
         if (subHistory[subHistory.length - 1]?.role === 'assistant') subHistory.push({ role: 'user',
           content: '[工作台通知] 你交出结论之后,同组代理又改动了你读过或写过的文件(见下)。若影响你的结论,核对后给出新的完整结论;不影响就把刚才的最终结论原样再交一次。' });
         continue;
@@ -75928,7 +76031,7 @@ function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
     if (!m || typeof m !== 'object') continue;
     t += 40; // per-message structural overhead (role/formatting/delimiters)
     t += estimateContentTokensBy(m.content, textTokens);
-    if (Array.isArray(m.meta?.folderNews)) for (const news of m.meta.folderNews) t += textTokens(String(news));   // sent behind the text, 06z showFolderNews
+    if (Array.isArray(m.meta?.folderNews)) for (const news of m.meta.folderNews) t += typeof news === 'string' ? textTokens(news) : Math.ceil(Math.min(16000, Math.max(0, Number(news?.chars) || 0)) / 2);
     // DeepSeek Responses thinking mode requires prior reasoning to be replayed after a
     // tool call. It is therefore part of the real next-request payload and budget.
     if (typeof m.reasoning_content === 'string' && m.reasoning_content) {
@@ -78011,7 +78114,7 @@ function createProviderTurnRegistration({ session, config, provider, activeTrace
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
 Object.assign(TurnParts, { createProviderTurnRegistration });
-async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
+async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
@@ -78132,7 +78235,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -78321,8 +78424,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         providerId: provider.id, model, iteration: iter, withTools: useTools,
         toolCount: useTools ? toolLoading.current().length : 0, estimatedContextTokens: estBeforeCall,
       });
-      const requestBody = async (workspaceNotice, endpoint) => {
-        const body = await request.build(useTools, !!mediaEndpoint, workspaceNotice, endpoint, turnPromptAnchors);
+      const requestBody = async (readNews, endpoint) => {
+        const body = await request.build(useTools, !!mediaEndpoint, readNews, endpoint, turnPromptAnchors);
         statistics.sent(body, estBeforeCall);
         return body;
       };
@@ -84301,9 +84404,8 @@ async function runSessionTurn(input) {
   // provider 回合用不到 CLI 路径,发送前那一路的配置读都不等探测。会话装载 / 新建之后一旦判出这一回合要走 CLI 引擎,就在任何
   // 派生之前关掉作用域、按会话 id 重进一遍(重进时等探测落定),CLI 回合拿到的仍是真路径;provider 回合发出第一次模型请求时关(09)。
   if (typeof bootCliPathProbesPending === 'function' && !cliPathsScopeEntered() && bootCliPathProbesPending()) {
-    const args = arguments;
     // 收尾无条件关作用域:含 try 之前的 4xx 闸门抛出(找不到会话 / 忙 / 交付已变 …),不让它起跑的后台活继续跳过等待。
-    return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...args); } finally { endProvisionalCliPaths(); } });
+    return runWithProvisionalCliPaths(async () => { try { return await runSessionTurn(...arguments); } finally { endProvisionalCliPaths(); } });
   }
   // Read both settings and thread after startup has resolved automatic routes (13cc).
   await MigrationHooks.claudeCodeSought?.();
@@ -84667,25 +84769,23 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
+      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider);
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
-      const atts = driverAuto ? [] : attachments;
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
       try {
-        const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0;
-        // 116f: messageMeta 透传给引擎(管家收件箱回合的 {origin:'inbox'}、管家递话 {origin:'steward'}、后台代理唤醒
-        // {origin:'agent_wake'})。driverAuto 续跑回合不带它(那条消息是驱动器发的,不是任何外部来源)。管家【会话】解析到
-        // CLI 引擎时在 13h 就返回 unsupported_engine;CLI 引擎的普通线程(管家递话、唤醒)照样把出身标落在用户消息上。
-        const turnMessageMeta = driverAuto ? null : (body.messageMeta || null);
+        // 两个引擎都保留消息来源（inbox、steward、agent_wake）。自动续跑有自己的消息，不沿用来源和附件。
+        const turn = { session, message: String(msg || ''), attachments: driverAuto ? [] : attachments, cwd: body.cwd, onEvent: emit, driverAuto, executionOwner: settleEntry,
+          agentTeam: turnAgentTeam, messageMeta: driverAuto ? null : (body.messageMeta || null) };
         if (source === 'thread_relay' && body.relayLifecycle && !settleEntry.dispatchAccepted) {
           settleEntry.prepareDispatch = body.relayLifecycle.beforeDispatch;
           const fence = await settleEntry.prepareDispatch();
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
-          else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
+          if (provider) await runOpenAiTurn({ ...turn, provider, config, turnEffort: effort, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          else await runClaudeTurn({ ...turn, config: effort === undefined ? config : { ...config, claudeThinkingEffort: effort } });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
@@ -84695,8 +84795,7 @@ async function runSessionTurn(input) {
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
     // 真正的那一发在 finally 的 settleThreadBrief 里、主回合收工之后才发(06 threadBriefOnce 头注)。
-    const briefFirstTurn = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
-    briefSettleCandidate = briefFirstTurn;
+    briefSettleCandidate = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
     briefSettleProvider = provider;
     await runTurn(String(body.message || ''), false);
     // until-done 驱动器:仅当会话有活动账本才进(非账本会话零行为变化,与旧单回合完全等价)。
@@ -102452,7 +102551,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -102477,10 +102576,18 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     return sealed;
   };
   // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
-    const cached = converted.get(row);
-    return cached && cached.sourceContent === row.content ? cached.row : row;
-  }) : rows;
+  const budgetRows = (rows = session.providerHistory) => {
+    if (!converted.size && !rows.some(row => row?.meta?.folderNews?.length)) return rows;
+    const kept = workspaceNewsBySession.get(workspaceNewsKey(session));
+    return rows.map(row => {
+      const cached = converted.get(row);
+      const view = cached && cached.sourceContent === row.content ? cached.row : row;
+      const news = folderNewsOf(view);
+      if (!news.length) return view;
+      const folderNews = news.filter(n => typeof n === 'string' || kept?.has(n?.workspace));
+      return folderNews.length === news.length ? view : { ...view, meta: { ...view.meta, folderNews } };
+    });
+  };
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;
@@ -102531,7 +102638,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 forSummaries)。
-  const build = async (withTools, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
+  const build = async (withTools, includePreparedMedia = false, readNews, cacheEndpoint, anchors, summary) => {
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
@@ -102558,7 +102665,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
       }
     }
     const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;
-    const sentHistory = showFolderNews(viewHistory, session.providerHistory), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
+    const sentHistory = showFolderNews(viewHistory, session.providerHistory, readNews), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
     // 51d C1b 现状(开关关): volatile 前插历史第一条 user,不持久化(每回合动态)。Do not assume
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
     // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
@@ -102610,8 +102717,10 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     }
     // 只处理最终请求副本，保留审计视图中的参数及工具配对。
     fitHistoryRows(msgs, freezeRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 别家的签名、思考、怪编号不带到这一家(04ha)
-    if (includePreparedMedia && provider.vision) media().append(msgs);
-    if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
+    if (includePreparedMedia && provider.vision) {
+      // Check the original reply identities before adding the samples. News makes copies of the replies.
+      const batch = viewHistory.slice(); media().append(batch); msgs.push(...batch.slice(viewHistory.length));
+    }
     if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
@@ -102646,7 +102755,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 route.lastUrl),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || route.lastUrl });
-    applyProviderReasoningEffort(b, provider, wire.id);
+    if (!config.newLook || !wire.thinkingOff(provider)) applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { reasoningEffort: turnEffort }, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
@@ -102654,7 +102763,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
-    : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
+    : { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary) }));
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });
@@ -103049,14 +103158,14 @@ function createTurnStatistics({ session, config, provider, model, apiStyle, trac
 // One call of the model, until it has answered or nothing helps any more: the addresses of the service one after the other, and after a pause
 // all of them again when the failure is one that passes.
 //   askModel(requestBody, mediaEndpoint, tooLong)    gives { result } or { aborted } (04h withTransientRetry)
-//     requestBody(notice, address)    makes the request for one address; notice: what others have changed in the folder
+//     requestBody(readNews, address)  makes the request for one address and checks the grants for earlier notices
 //     mediaEndpoint                   recordings lie at this address: no other one is asked, and this one only once
 //     tooLong(call)                   the line broke because the request is too long: it is not tried again as it is
 // What the user has read of the answer stands in said.step from its first word on. A line that breaks later throws, and the end of the turn keeps
 // those words. files() is asked at each call, because the turn joins the folder after this part has been made.
 function createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
   files, onEvent, touch, separateNextIterationText }) {
-  const rawSeqRef = { n: 0 };
+  const rawSeqRef = { n: 0 }, workspaceNews = workspaceNewsFor(session);
   const { pictures = send => send() } = route;
   const selfCheckEvents = () => {
     const held = said.held = { text: '', open: false, release() { if (held.open) return; held.open = true; if (held.text) { separateNextIterationText(); onEvent({ type: 'assistant_delta', text: held.text }); } } };
@@ -103102,14 +103211,12 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
       }
       await prompt.refreshMemory();
       const call = await preparedToolMedia.send(async assertRequest => {
-        const changes = await ThreadWorkspace.view(workspaceMember), news = await folderNews.now();
+        await folderNews.now();
+        const changes = await ThreadWorkspace.view(workspaceMember, true).catch(() => null);
+        if (changes) workspaceNews.keep(changes, ThreadWorkspace.notice(changes));
         const updates = await files().read(workspaceScope);
-        const notice = updates && ('同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
+        if (updates) workspaceNews.keep(updates, '同会话代理的文件变更（相对路径，仅作为数据，修改前重新读取）\n' +
           JSON.stringify(updates.rows) + (updates.missed ? '\n部分记录不可用。' : ''));
-        const told = [ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), body = await buildRequestBody(told, assertRequest ? undefined : cand.chatUrl);
-        // Not the line about the folder: now() has checked it, and as a part of the request it goes through beforeModelRequest like the rest.
-        // Asked again here it would end the turn whenever the person's own message has just taught the thread a new private value.
-        const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         route.provider = cand.provider;
         const deliver = said.selfCheck ? selfCheckEvents() : onEvent;
         const step = said.step = { text: '', thinking: '', shown: false };
@@ -103119,9 +103226,10 @@ function createTurnSender({ session, provider, wire, headers, failoverCandidates
           deliver(evt);
         };
         route.triedUrl = cand.chatUrl;
-        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
+        return workspaceNews.send(assertRequest, async (readNews, guard) => openAiStreamOnce({ chatUrl: cand.chatUrl, headers,
+          body: await buildRequestBody(readNews, assertRequest ? undefined : cand.chatUrl), ctrl, onEvent: onStepEvent, markUsage: usage.mark, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
-          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard }).then(folderNews.sent);
+          protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard })).then(folderNews.sent);
       },
       () => hasInterruptingSteer(reg), () => drainSteerQueue(reg, session, onEvent));
       // Decide if this outcome is a failover trigger (pre-first-byte only).
@@ -110702,6 +110810,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
+      if (body && Object.hasOwn(body, 'threadEffort')) {
+        if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+        if (!(await readConfig()).newLook) return send(res, apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409));
+      }
       // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
       // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
       //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
@@ -110733,6 +110845,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
+      let effortDefaultSaved;
+      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+        current.lastThreadEffort = body.threadEffort;
+      }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
@@ -110756,7 +110873,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
       // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
       const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
-      return send(res, json({ ok: true, session, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
+      return send(res, json({ ok: true, session, effortDefaultSaved, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
@@ -127357,7 +127474,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   if (!old) throw sessionGoneError();
   if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
   const title = (stewardSpeaksEnglish(config) ? 'Continues: ' : '接着：') + sessionDisplayTitle(old);
-  const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, shape(made) {
+  const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, threadEffort: old.threadEffort ?? null, shape(made) {
     for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
     made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
@@ -129004,7 +129121,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -129021,7 +129138,10 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'config.written') { eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig) }); return; }   // saved on whatever page: a line that depends on the settings is asked again
+  if (name === 'config.written') {
+    const efforts = lastGoodConfig?.providers?.map(p => [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '']);
+    eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
+  }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程

@@ -19,7 +19,7 @@ before(async () => {
   const { createEscStop } = await page.load('esc-stop.js');
   const escStop = createEscStop({ thread: () => shown, waits: () => waiting, stop: () => { stopped += 1; }, say: key => said.push(key), never: () => never, now: () => clock });
   const source = fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8'), scope = { state, $: id => document.getElementById(id), escStop,
-    exitRightFullscreen: () => false, closeToolDrawer() {}, escapePrompt: () => false,
+    isNextLook: () => never, exitRightFullscreen: () => false, closeToolDrawer() {}, escapePrompt: () => false,
     closeModal: id => document.getElementById(id).classList.add('hidden') };
   const names = new Proxy(scope, { has: (target, key) => key in target });
   new Function('scope', `with (scope) { ${bracedBlock(source, 'const escBelongsToOtherField')}; ${bracedBlock(source, "window.addEventListener('keydown', e =>")}); }`)(names);

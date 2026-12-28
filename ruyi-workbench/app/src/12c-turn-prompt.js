@@ -242,7 +242,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -267,10 +267,18 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     return sealed;
   };
   // Level 1 shortens tool results in place. Count only unchanged copies and always recheck privacy before sending.
-  const budgetRows = (rows = session.providerHistory) => converted.size ? rows.map(row => {
-    const cached = converted.get(row);
-    return cached && cached.sourceContent === row.content ? cached.row : row;
-  }) : rows;
+  const budgetRows = (rows = session.providerHistory) => {
+    if (!converted.size && !rows.some(row => row?.meta?.folderNews?.length)) return rows;
+    const kept = workspaceNewsBySession.get(workspaceNewsKey(session));
+    return rows.map(row => {
+      const cached = converted.get(row);
+      const view = cached && cached.sourceContent === row.content ? cached.row : row;
+      const news = folderNewsOf(view);
+      if (!news.length) return view;
+      const folderNews = news.filter(n => typeof n === 'string' || kept?.has(n?.workspace));
+      return folderNews.length === news.length ? view : { ...view, meta: { ...view.meta, folderNews } };
+    });
+  };
   const refreshNotes = async phase => {
     converted.clear();
     const inject = sessionNotesInjectEnabled(config), notes = inject ? await readSessionNotes(session.id) : null;
@@ -321,7 +329,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // 106 #1 G1: 布局看开关或协议缓存布局(useVolatileTail)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
   // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 forSummaries)。
-  const build = async (withTools, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
+  const build = async (withTools, includePreparedMedia = false, readNews, cacheEndpoint, anchors, summary) => {
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
     const actionAuditMap = (config.actionArgumentModelViewV1 === true && Array.isArray(session.actionAudit))
@@ -348,7 +356,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
       }
     }
     const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;
-    const sentHistory = showFolderNews(viewHistory, session.providerHistory), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
+    const sentHistory = showFolderNews(viewHistory, session.providerHistory, readNews), msgs = [{ role: 'system', content: sys }, ...sentHistory.slice(0,limit)];   // 06z
     // 51d C1b 现状(开关关): volatile 前插历史第一条 user,不持久化(每回合动态)。Do not assume
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
     // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
@@ -400,8 +408,10 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     }
     // 只处理最终请求副本，保留审计视图中的参数及工具配对。
     fitHistoryRows(msgs, freezeRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 别家的签名、思考、怪编号不带到这一家(04ha)
-    if (includePreparedMedia && provider.vision) media().append(msgs);
-    if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
+    if (includePreparedMedia && provider.vision) {
+      // Check the original reply identities before adding the samples. News makes copies of the replies.
+      const batch = viewHistory.slice(); media().append(batch); msgs.push(...batch.slice(viewHistory.length));
+    }
     if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
@@ -436,7 +446,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 route.lastUrl),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || route.lastUrl });
-    applyProviderReasoningEffort(b, provider, wire.id);
+    if (!config.newLook || !wire.thinkingOff(provider)) applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { reasoningEffort: turnEffort }, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
@@ -444,7 +454,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
   // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
   // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
   const forSummaries = (useTools, headers, anchors) => summaryRequestBuilders.set(session, async summary => (serverToolItems.length || media().endpoint() ? null
-    : { url: route.lastUrl, headers, body: await build(useTools(), false, '', route.lastUrl, anchors, summary) }));
+    : { url: route.lastUrl, headers, body: await build(useTools(), false, null, route.lastUrl, anchors, summary) }));
   return { build, refreshNotes, budget, budgetRows, forSummaries };
 }
 Object.assign(TurnParts, { createTurnPrompt, createTurnRequest });
