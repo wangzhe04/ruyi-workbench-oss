@@ -2948,7 +2948,7 @@ export function createStewardConversation({
     let rendered = 0; around = kept; rowPlace = kept[0] || null;
     try {
       // 170-9：「你不在的时候」在这一次到访里一直在最上面，刷新、切一次视角都不丢；这一次说过的话接在它下面。
-      if (visit.away || visit.newVisit === true) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
+      if (visit.away || visit.newVisit === true || (isNextLook() && pending.length)) { if (!nothing) renderDigest(visit); else if (!kept.length) renderFirstRun(); }
       rendered = renderHistorySince(speaking ? messages.filter(m => !(String(m?.createdAt || '') >= speaking)) : messages, visitStartedAt);
     } finally { around = []; rowPlace = null; }
     if (!rendered && !kept.length) {
