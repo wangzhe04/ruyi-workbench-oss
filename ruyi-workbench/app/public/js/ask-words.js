@@ -5,7 +5,7 @@
 // Every sentence was held against the program (07 toolCallCanUndo, 12 file_delete, 13l stewardDecide); unit/asks.test.js asks it again.
 import { isCommandTool, permissionFolder, permissionPlainSummary, permissionPreviewText, permissionTier, permissionVerb, stewardExemptCategoryLabel, visibleText } from './permission-summary.js';
 import { levelOf, shortName } from './quiet-choices.js';
-import { fileNote } from './permission-files.js';
+import { fileNote, reviewedFiles } from './permission-files.js';
 
 const KIND = Object.freeze({
   file_delete: 'delete', file_write: 'write', Write: 'write', file_edit: 'edit', Edit: 'edit', MultiEdit: 'edit', NotebookEdit: 'edit', file_move: 'move', file_copy: 'copy',
@@ -38,11 +38,11 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
   const tier = permissionTier(payload?.tier), own = payload?.ownFolder === true, plain = view.title ? null : permissionPlainSummary(name, input, { t, humanizeToolName, ownFolder: own });
   const kind = view.title ? 'job' : own || input.valuesUnknown ? 'other' : askKind(name, input), say = (key, params) => t('look.ask.' + key, params);
   const path = name === 'NotebookEdit' ? input.notebook_path : ['Read', 'Write', 'Edit', 'MultiEdit'].includes(name) ? input.file_path : input.path, file = shortName(leaf(path), 40);
-  const impact = !own && kind !== 'job' && payload?.fileImpact || null, checked = impact?.paths || [];
+  const impact = !own && kind !== 'job' && reviewedFiles(payload), checked = impact?.paths || [];
   const partial = Boolean(impact?.partial), outbound = impact?.kind === 'send', kept = payload?.revertible === true && !partial;
   const list = kind === 'delete' ? (!input.recursive && impact ? checked : Array.isArray(input.paths) ? input.paths : [input.path]) : ['move', 'copy'].includes(kind) ? (Array.isArray(input.items) ? input.items : [{ from: input.from, to: input.to }]) : [];
   const names = namesOf(list), many = names.length > 1, n = names.length, place = together(list) ? folderPath(from(list[0])) : '', folder = place ? shortName(leaf(place), 24) : '', deep = Boolean(input.recursive);
-  const source = place ? from(list[0]) : path, outside = permissionFolder('file_delete', { path: source }, threadFolder);
+  const source = place ? from(list[0]) : n ? '' : path, outside = permissionFolder('file_delete', { path: source }, threadFolder);
   const location = outside && (!many || deep || kind !== 'delete' || outside !== folder) ? t('permission.plain.folder', { folder: outside }) : '';
 
   let title = '', rest = '';
@@ -66,7 +66,7 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
   const about = seen.filter(key => key !== 'delete_data' || lost !== 'removed' && lost !== 'deleted').map(key => stewardExemptCategoryLabel(key, t));   // what the red sentence says is not said twice
   const notes = [rest, ...(view.facts || []), (kind === 'copy' || kind === 'move') && input.overwrite ? say('overwrite') : '',
     kept && !sends && !own && !view.harmless ? say('kept') : '', kind === 'read' && !sends ? say('looks') : '',
-    BLIND.includes(kind) ? say('blind') : fileNote(impact, t, !deep, kept),
+    BLIND.includes(kind) ? say('blind') : fileNote(impact, t, kind === 'delete' && !deep, kept),
     about.length ? say('about', { what: about.join(t('common.listSeparator')) }) : '', view.title && view.warning, n || file && ['read', 'edit', 'write'].includes(kind) ? location : view.folder].filter(Boolean).map(text => visibleText(text));
 
   // Extra arguments must not replace the command, script, terminal input or address in the preview.

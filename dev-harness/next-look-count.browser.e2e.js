@@ -102,6 +102,9 @@ function measure(piece) {
     await fx.request('POST', '/api/config', { newLook: false });
     await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = false; m.announceConfigChanged('test'); return true; })`);
     ok(await until(`!piece && document.querySelector('.permission-modal .perm-revert.no') && [...document.querySelectorAll('.permission-modal .perm-plain')].some(node => node.textContent.includes('23') && node.textContent.includes('${SCANS[0]}'))`), 'the classic prompt has the count, first name and recovery warning');
+    ok(await piece(`const files = document.querySelector('.permission-modal .perm-files');
+      files.querySelector('summary').click();
+      return files.open && files.querySelector('pre').textContent === ${JSON.stringify(paths.join('\n'))}`), 'the classic prompt expands to the same checked names in order');
     await fx.request('POST', '/api/config', { newLook: true });
     await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = true; m.announceConfigChanged('test'); return true; })`);
     await until(`piece?.dataset.id === '${request.id}'`); await key('all');
@@ -110,6 +113,14 @@ function measure(piece) {
     ok(await until(`!piece && !card && document.activeElement.id === 'promptInput'`) &&
       !(await pending()).some(iv => iv.id === request.id) && paths.every(file => fs.existsSync(path.join(dirs[scan], file))),
       'a denial from another client returns focus, closes the list and leaves every file intact');
+    await goTo(other, '删');
+    const next = await w.asked(other);
+    ok(next?.fileImpact?.paths.length === paths.length && !next.fileImpact.partial, 'the second thread has its own review');
+    const changed = path.join(dirs[other], paths.at(-1));
+    fs.appendFileSync(changed, ' changed');
+    await fx.request('POST', '/api/permission/decision', { requestId: next.id, behavior: 'allow' });
+    ok(await w.heard('workspace_file_changed') && paths.every(file => fs.existsSync(path.join(dirs[other], file))) &&
+      fs.readFileSync(changed, 'utf8') === 'x changed', 'a change during the wait stops the approved batch before the first deletion');
     ok(!fx.exceptions.length, 'no page errors ' + fx.exceptions.slice(0, 2).join(' '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }

@@ -9071,6 +9071,7 @@
   ,"look.ask.kept": "按当前文件状态，如意预计可撤销这次改动。"
   ,"look.ask.looks": "只是看，不会改动。"
   ,"look.ask.blind": "说不准会动到哪些文件。"
+  ,"look.ask.files.partial": "已确认至少 {{n}} 个文件。"
   ,"look.ask.delete.some": "要删除文件"
   ,"look.ask.lost.outbound": "发出的数据无法收回。"
   ,"look.ask.files.delete": "要删掉 {{count}} 个文件。"

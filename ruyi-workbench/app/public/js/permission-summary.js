@@ -8,7 +8,7 @@
 import { fileBasename } from './util.js';
 import { tCount as countedText, getLocale } from './i18n.js';
 import { motionCard } from './motion-card.js';
-import { fileNote, fileWarning } from './permission-files.js';
+import { fileNote, fileWarning, needsFileDetails, reviewedFiles } from './permission-files.js';
 
 export const PERMISSION_PREVIEW_MAX_LINES = 12;
 // 预览再加一道字数顶：一行几万字的命令不该把清单撑成一整屏（按码点截，不劈开代理对）。
@@ -60,9 +60,10 @@ const splitLines = value => String(value ?? '').split(LINE_BREAK);
 export const visibleText = value => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,
   c => '⟨U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '⟩');
 const oneLine = value => visibleText(splitLines(String(value ?? '').trim()).join(' ⏎ ')).replace(/\s+/g, ' ').trim();
+const fileLine = value => visibleText(splitLines(value).join(' ⏎ '));
 
 // 会执行一段文字的几种工具：屏上要看得见那段文字本身。
-const COMMAND_TOOLS = Object.freeze({ powershell_run: 'command', script_run: 'code', shell_start: 'command', shell_send: 'input' });
+const COMMAND_TOOLS = Object.freeze({ powershell_run: 'command', Bash: 'command', PowerShell: 'command', script_run: 'code', shell_start: 'command', shell_send: 'input' });
 // 把一个网址或一句查询发到网上去的工具：问的就是「这一串要不要发出去」，所以那一串也得看得见。带 mcp__xx__ 前缀的同样是它。
 // 只收除了这一串再没有别的内容会发出去的：http_request 与各家的 fetch 还可能带方法和正文，它们照旧看技术详情。
 const WEB_TOOLS = Object.freeze({ web_fetch: 'url', WebFetch: 'url', FetchURL: 'url', browser_open: 'url', web_search: 'query', WebSearch: 'query' });
@@ -87,7 +88,7 @@ const folderOf = value => { const p = winPath(value), at = p.lastIndexOf('\\'); 
 // 这一步在哪个文件夹：就是线程自己的文件夹时不说（回空串），不知道线程在哪儿时照说。
 export function permissionFolder(tool, input, threadFolder = '') {
   const i = input && typeof input === 'object' ? input : {};
-  const at = isCommandTool(tool) ? i.cwd : tool === 'file_move' || tool === 'file_copy' ? folderOf(i.from) : folderOf(i.path || i.dest);
+  const at = isCommandTool(tool) ? i.cwd : tool === 'file_move' || tool === 'file_copy' ? folderOf(i.items ? i.items.length === 1 && i.items[0]?.from : i.from) : folderOf(i.path || i.dest);
   const folder = typeof at === 'string' ? at.trim() : '';
   return !folder || folder === '.' || threadFolder && samePlace(folder, threadFolder) ? '' : visibleText(splitLines(folder).join(' ⏎ '));
 }
@@ -113,9 +114,12 @@ export function permissionPlainSummary(tool, input, { t, humanizeToolName = name
   if (tool === 'orchestrate_agents' && Array.isArray(i.providers)) return { text: t('permission.plain.helperProvider', { provider: i.providers.join(', ') }), preview: (Array.isArray(i.nodes) ? i.nodes : []).map(n => [n?.id, n?.provider, n?.model, n?.toolTier, n?.task].filter(Boolean).join(' · ')).join('\n') };
   if (tool === 'file_write' && i.path) return { text: t('permission.plain.write', { file: file(i.path), lines: lineCount(i.content) }), preview: String(i.content ?? '') };
   if (tool === 'file_edit' && i.path) return { text: t('permission.plain.edit', { file: file(i.path) }), preview: i.newText != null ? String(i.newText) : '' };
-  if (tool === 'file_delete' && i.path) return { text: t('permission.plain.delete', { file: file(i.path) }), preview: '' };
-  if ((tool === 'file_move' || tool === 'file_copy') && (i.from || i.to)) return { text: t(tool === 'file_move' ? 'permission.plain.move' : 'permission.plain.copy', { from: file(i.from), to: String(i.to || '') }), preview: '' };
-  if (tool === 'powershell_run' && i.command) return { text: t('permission.plain.command'), preview: String(i.command) };
+  if (tool === 'file_delete') return i.path && !i.paths ? { text: t(i.recursive ? 'look.ask.delete.whole' : 'permission.plain.delete', { file: fileLine(file(i.path)) }), preview: '' } : null;
+  if (tool === 'file_move' || tool === 'file_copy') {
+    const item = i.items ? i.items.length === 1 && i.items[0] : i;
+    return item?.from && item.to ? { text: t(tool === 'file_move' ? 'permission.plain.move' : 'permission.plain.copy', { from: file(item.from), to: String(item.to) }), preview: '' } : null;
+  }
+  if (['powershell_run', 'Bash', 'PowerShell'].includes(tool) && i.command) return { text: t('permission.plain.command'), preview: String(i.command) };
   if (tool === 'shell_start') return { text: t(i.command ? 'permission.plain.shellRun' : 'permission.plain.shellStart'), preview: String(i.command || '') };
   if (tool === 'shell_send' && i.input) return { text: t('permission.plain.shellSend', { shell: visibleText(i.shellId || '') }), preview: String(i.input) };
   if (tool === 'script_run' && i.code) return { text: t('permission.plain.script', { language: String(i.language || '') }), preview: String(i.code) };
@@ -151,11 +155,12 @@ export function permissionHeadline(tool, input, { t, humanizeToolName = name => 
 }
 function headlineOf(tool, input, { t, humanizeToolName, ownFolder }) {
   const plain = permissionPlainSummary(tool, input, { t, humanizeToolName, ownFolder });
-  const detail = oneLine(plain && (isCommandTool(tool) && plain.preview || plain.text) || '');
+  const command = isCommandTool(tool) && !input?.valuesUnknown && plain?.preview;
+  const detail = oneLine(command || plain?.text);
   // 脚本用什么语言跑也是内容的一部分。
   const language = tool === 'script_run' && input?.language && !/^powershell$/i.test(input.language) ? ' ' + visibleText(input.language) : '';
   const verb = (permissionVerb(tool, { humanizeToolName, ownFolder }) || String(tool || '')) + language;
-  return !detail || !isCommandTool(tool) || !plain.preview ? detail || verb : t('decisions.permission.headline', { verb, detail });
+  return !detail || !command ? detail || verb : t('decisions.permission.headline', { verb, detail });
 }
 
 // 为什么停下来问：删数据、关程序……，或者这一次带着大段数据往外发。弹窗、小窗、右栏与「事项待决」同一份说法。
@@ -190,15 +195,17 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
   const full = headlineOf(name, input, { t, humanizeToolName, ownFolder }), whole = [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
   const told = Object.hasOwn(TOLD_FIELDS, name) && Object.entries(input).every(([key, value]) => TOLD_FIELDS[name].includes(key) || value === undefined || value === null || value === '' || value === false);
   const folder = ownFolder ? '' : permissionFolder(name, input, threadFolder);
-  const files = payload?.fileImpact, command = Object.hasOwn(COMMAND_TOOLS, name) || ['Bash', 'PowerShell'].includes(name);
-  const count = command ? t('look.ask.blind') : fileNote(files, t, false, payload?.revertible);
-  const paths = files?.paths || [];
+  const files = reviewedFiles(payload), paths = files?.paths || [];
+  const count = Object.hasOwn(COMMAND_TOOLS, name) ? t('look.ask.blind') : fileNote(files, t, false, payload?.revertible);
+  const preview = count && [count, ...paths.slice(0, 3).map(fileLine), ...(paths.length > 3 ? ['…'] : [])].join(' · ');
+  const brief = clipText(preview, 240), warning = fileWarning(payload, files, t);
   return {
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
-    brief: count && clipText([count, ...paths.slice(0, 3).map(oneLine), ...(paths.length > 3 ? ['…'] : [])].join(' · '), 240),
-    warning: fileWarning(payload, t),
+    ...(brief && { brief }), ...(warning && { warning }),
+    ...(files?.partial && { partial: true }),
+    ...(paths.length > 3 || paths.length && brief !== preview ? { fileList: paths.map(fileLine) } : {}),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
     note: permissionReasons(payload, t),
-    complete: whole && !files?.partial && files?.kind !== 'send' && paths.length <= 1 && !input.items && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+    complete: whole && !needsFileDetails(files) && brief === preview && !input.items && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
   };
 }

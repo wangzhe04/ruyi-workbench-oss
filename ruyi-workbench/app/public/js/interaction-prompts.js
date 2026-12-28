@@ -6,6 +6,7 @@ import { api } from './net.js';
 import { $, el, toast } from './util.js';
 import { bundledToolName, consentLasts, describePermission as describeRequest, isCommandTool, isToolProxy, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { t } from './i18n.js';
+import { appendFileList, showFileArguments } from './permission-files.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
 // 3.0 管家壳的危险操作确认与这里共用同一份。
 import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from './modal.js';
@@ -48,12 +49,16 @@ function appendJobWords(body, job, preStyle) {   // 发给引擎的原话，一�
   words.textContent = job.words.join('\n');
   body.append(el('div', 'perm-words-label', t('permission.motion.words')), words);
 }
-function appendTechArgs(tech, { job, input, preStyle }) {
+function appendTechArgs(body, evt, { job, plain, tool, preStyle }) {
+  const tech = el('details', 'perm-tech');
+  tech.open = !job && (showFileArguments(evt) || !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro'));
+  tech.append(el('summary', '', t('permission.plain.techDetails')), el('div', 's-title perm-rawname', tool));
   if (job?.sent) tech.appendChild(el('div', 'perm-words-label', t('permission.motion.sent')));
   const pre = el('pre'); pre.style.cssText = preStyle;
-  const raw = job?.sent || input;   // 有最终发出去的那一份就给那一份
+  const raw = job?.sent || evt.input;   // 有最终发出去的那一份就给那一份
   pre.textContent = (() => { try { return typeof raw === 'string' ? raw : JSON.stringify(raw, null, 2); } catch { return String(raw); } })();
   tech.appendChild(pre);
+  body.append(tech);
 }
 function appendLasting(body, sessBox, id) {
   const lasting = el('p', 'perm-lasting', t('permission.motion.lasting'));
@@ -500,6 +505,7 @@ function renderPermissionModal(item, ctx) {
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
   if (!job && view.warning) body.append(el('div', 'perm-revert no', view.warning));
   else appendRevertLine(body, { revertible, own, job });
+  appendFileList(body, view, t);
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
@@ -507,14 +513,7 @@ function renderPermissionModal(item, ctx) {
     body.appendChild(preview);
   }
   if (job?.words.length) appendJobWords(body, job, preStyle);
-  const tech = document.createElement('details');
-  tech.className = 'perm-tech';
-  // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
-  tech.open = !job && !plain?.preview && (evt.fileImpact?.kind === 'send' || evt.fileImpact?.partial || !plain && (evt.carriesData === true || ['Bash', 'PowerShell'].includes(display.name) || document.documentElement.getAttribute('data-ui-mode') === 'pro'));
-  tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
-  tech.appendChild(el('div', 's-title perm-rawname', tool));
-  appendTechArgs(tech, { job, input: evt.input, preStyle });
-  body.appendChild(tech);
+  appendTechArgs(body, evt, { job, plain, tool, preStyle });
   const consent = appendConsentOptions(body, item, job, canAlways);
 
   const foot = el('div'); foot.style.cssText = 'display:flex;gap:8px';

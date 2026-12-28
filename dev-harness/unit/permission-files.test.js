@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-permission-files-'));
 const work = path.join(root, 'work'), data = path.join(root, 'data');
-Object.assign(process.env, { HOME: root, USERPROFILE: root, RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data, APPDATA: root, LOCALAPPDATA: root });
+Object.assign(process.env, { HOME: root, USERPROFILE: root, RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data, APPDATA: root, LOCALAPPDATA: root, RUYI_JOURNAL_GLOBAL_MAX_BYTES: '6291456' });
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 fs.mkdirSync(data);
 fs.mkdirSync(path.join(work, 'scans', 'old'), { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['permissionFileReview', 'permissionCardFacts', 'toolCallCanUndo', 'defaultConfig', 'callQuestion']);
+const app = require('../lib/server-internals').loadServerInternals(['permissionFileReview', 'permissionCardFacts', 'toolCallCanUndo', 'defaultConfig', 'callQuestion', 'askAboutCall', 'toolCall', 'requestNativePermission', 'pendingPermissions']);
 const { openPage, PUBLIC } = require('../lib/page-dom'), page = openPage({});
 const ctx = { workingDir: work, session: { id: 'sess_filecount0001', cwd: work }, config: { ...app.defaultConfig(), defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true }] } };
 const review = (name, input) => app.permissionFileReview(name, input, ctx, check => app.toolCallCanUndo(name, input, ctx, check));
@@ -90,6 +90,18 @@ test('a batch keeps request order and counts past the first file too large to un
   assert.equal(facts.canUndo, false);
 });
 
+test('two files can each fit a checkpoint and still exceed the total budget', async () => {
+  const paths = ['big-one', 'big-two'];
+  for (const file of paths) {
+    fs.writeFileSync(path.join(work, file), '');
+    fs.truncateSync(path.join(work, file), 4 * 1024 * 1024);
+    assert.equal((await review('file_delete', { path: file })).canUndo, true);
+  }
+  const facts = await review('file_delete', { paths });
+  assert.equal(facts.canUndo, false);
+  assert.deepEqual(facts.fileImpact, { kind: 'delete', paths, bytes: 8 * 1024 * 1024, partial: false });
+});
+
 test('only existing destinations are at risk of replacement', async () => {
   const input = { overwrite: true, items: [{ from: first, to: second }, { from: first, to: 'new' }] };
   const { fileImpact } = await review('file_copy', input);
@@ -109,6 +121,8 @@ test('incomplete counts never become exact or promise recovery', async () => {
   for (const lang of ['zh-CN', 'en-US']) {
     const w = await words({ ...facts, toolName: 'file_delete', tier: 'edit', input }, lang);
     assert.match(w.notes.join(''), /至少 1|at least 1/);
+    assert.match(w.notes.join(''), /说不准|which files/i);
+    assert.match(w.classic.brief, /说不准|which files/i);
     assert.ok(w.bare && !w.yes.includes('1') && w.lost && !w.classic.complete);
   }
   const unknown = await review('file_delete', { path: 'missing' });
@@ -117,15 +131,140 @@ test('incomplete counts never become exact or promise recovery', async () => {
   assert.deepEqual((await review('file_delete', { paths: ['missing', second] })).fileImpact.paths, [second]);
 });
 
-test('a stalled inspection cannot delay a question or change the snapshot afterwards', async () => {
+test('a file added or replaced while the question is open stops the entire deletion before the first write', async () => {
+  const name = 'file_delete';
+  for (const recursive of [true, false]) {
+    const folder = recursive ? 'growing' : 'changed', dir = path.join(work, folder);
+    fs.mkdirSync(dir);
+    const paths = ['one', 'two'].map(file => path.join(folder, file));
+    for (const file of paths) fs.writeFileSync(path.join(work, file), 'old');
+    const input = recursive ? { path: folder, recursive } : { paths };
+    const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', put: async (_, origin) => {
+      const { fileImpact } = await origin();
+      assert.deepEqual(fileImpact.paths.slice().sort(), paths);
+      assert.equal(fileImpact.partial, false);
+      fs.writeFileSync(path.join(dir, recursive ? 'three' : 'two'), 'new content');
+      return { behavior: 'allow' };
+    } });
+    const { args, agreed } = await app.askAboutCall(input, q);
+    const result = await app.toolCall(name, args, { ...ctx, sessionId: ctx.session.id, turnSeq: 1, agreed });
+    assert.equal(result.code, 'workspace_file_changed');
+    assert.equal(result.partial, false);
+    assert.equal(fs.readFileSync(path.join(dir, 'one'), 'utf8'), 'old');
+    assert.equal(fs.readFileSync(path.join(dir, recursive ? 'three' : 'two'), 'utf8'), 'new content');
+  }
+});
+
+test('a new destination cannot silently become an overwrite during permission wait', async () => {
+  const name = 'file_write', input = { path: 'late.txt', content: 'overwrite' };
+  const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', put: async (_, origin) => {
+    assert.equal((await origin()).fileImpact, undefined);
+    fs.writeFileSync(path.join(work, input.path), 'keep');
+    return { behavior: 'allow' };
+  } });
+  const { args, agreed } = await app.askAboutCall(input, q);
+  const result = await app.toolCall(name, args, { ...ctx, sessionId: ctx.session.id, turnSeq: 2, agreed });
+  assert.equal(result.code, 'workspace_file_changed');
+  assert.equal(fs.readFileSync(path.join(work, input.path), 'utf8'), 'keep');
+});
+
+test('repeating the same input with an approval cannot replace a changed destination', async () => {
+  for (const name of ['file_copy', 'file_move', 'file_edit']) {
+    const to = name + '.txt', dest = path.join(work, to);
+    fs.writeFileSync(dest, 'x');
+    const input = name === 'file_edit' ? { path: to, oldText: 'x', newText: 'y' } : { from: first, to, overwrite: true };
+    const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', put: async (_, origin) => {
+      assert.deepEqual((await origin()).fileImpact.paths, [to]);
+      fs.appendFileSync(dest, ' saved');
+      return { behavior: 'allow', updatedInput: Object.fromEntries(Object.entries(input).reverse()) };
+    } });
+    const { args, agreed } = await app.askAboutCall(input, q);
+    const result = await app.toolCall(name, args, { ...ctx, sessionId: ctx.session.id, turnSeq: 4, agreed });
+    assert.equal(result.code, 'workspace_file_changed', name);
+    assert.equal(fs.readFileSync(dest, 'utf8'), 'x saved');
+    assert.equal(fs.readFileSync(path.join(work, first), 'utf8'), '1234');
+  }
+});
+
+test('stopping during a review cannot publish a late permission or leave it waiting', async () => {
+  let stopped = false, sent = false;
+  const name = 'file_delete', sessionId = ctx.session.id;
+  const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', stopped: () => stopped, put: async (input, origin) => {
+    const reviewing = origin();
+    stopped = true;
+    const answer = app.requestNativePermission(sessionId, name, input, () => { sent = true; }, 5000, 'edit', undefined, await reviewing);
+    for (const [id, entry] of app.pendingPermissions) {
+      clearTimeout(entry.timer); app.pendingPermissions.delete(id); entry.resolve({ behavior: 'deny' });
+    }
+    return answer;
+  } });
+  const { decision } = await app.askAboutCall({ path: first }, q);
+  assert.equal(decision.behavior, 'deny');
+  assert.equal(sent, false);
+});
+
+test('a recursive destination that is a file cannot be counted as an empty folder', async () => {
+  fs.mkdirSync(path.join(work, 'empty-source'));
+  const facts = await review('file_copy', { from: 'empty-source', to: first, recursive: true, overwrite: true });
+  assert.ok(facts.fileImpact?.partial && !facts.canUndo);
+});
+
+test('a batch preview never describes the unused top-level move or copy', async () => {
+  const input = { from: 'ignore/source', to: 'ignore/dest', items: [{ from: first, to: second }], overwrite: true };
+  for (const toolName of ['file_move', 'file_copy']) {
+    const w = await words({ toolName, input, ...await review(toolName, input), tier: 'edit' });
+    assert.ok(![w.classic.text, w.classic.folder, w.title, ...w.notes].join('').includes('ignore'));
+    assert.ok(w.classic.brief.includes(second) && !w.classic.complete);
+  }
+});
+
+test('a stalled inspection cannot delay a question or change the snapshot afterwards', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
   let finish;
-  const start = performance.now();
-  const facts = await app.permissionFileReview('file_delete', { path: first }, ctx, check => new Promise(resolve => {
+  const pending = app.permissionFileReview('file_delete', { path: first }, ctx, check => new Promise(resolve => {
     finish = () => { assert.throws(() => check.record(first, first, fs.statSync(path.join(work, first)), 0)); resolve(true); };
   }));
-  assert.ok(performance.now() - start < 300);
+  context.mock.timers.tick(299);
+  const facts = await pending;
   finish();
   assert.deepEqual(facts, { canUndo: false, fileImpact: { kind: 'delete', partial: true, bytes: 0, paths: [] } });
+});
+
+test('a replay without review data shows the request, never a count taken from its arguments', async () => {
+  const paths = [first, second], input = { paths, count: 99, fileImpact: { kind: 'delete', paths, partial: false } };
+  for (const lang of ['en-US', 'zh-CN']) {
+    const w = await words({ toolName: 'file_delete', input, tier: 'edit', revertible: true }, lang);
+    assert.ok(w.partial && w.bare && w.lost && !w.names.length && !w.classic.complete && w.classic.warning);
+    assert.doesNotMatch(w.title + w.yes + w.classic.brief, /2|99/);
+    assert.match(w.classic.brief, /说不准|which files/i);
+  }
+});
+
+test('the classic folder prompt shows the whole checked list separately from the root argument', async () => {
+  const input = { path: 'scans', recursive: true }, paths = ['a  b', 'a b', 'c', 'd'].map(p => 'scans/' + p);
+  const { appendFileList } = await page.load('permission-files.js');
+  for (const lang of ['en-US', 'zh-CN']) {
+    const { classic } = await words({ toolName: 'file_delete', input, fileImpact: { kind: 'delete', paths, partial: false } }, lang);
+    assert.match(classic.text, /里面|all that is in it/);
+    const body = page.document.createElement('div');
+    appendFileList(body, classic, (key, { n }) => key + n);
+    assert.equal(body.querySelector('summary').textContent, 'look.ask.all4');
+    assert.equal(body.querySelector('pre').textContent, paths.join('\n'));
+  }
+});
+
+test('an unchanged review allows normal execution and does not attach file stamps to the question', async () => {
+  const name = 'file_delete', folder = 'confirmed';
+  fs.mkdirSync(path.join(work, folder));
+  fs.writeFileSync(path.join(work, folder, 'only'), 'a');
+  const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', put: async (_, origin) => {
+    const facts = await origin();
+    assert.ok(!facts.files && !facts.fileImpact.partial && facts.fileImpact.paths.length === 1);
+    return { behavior: 'allow' };
+  } });
+  const { args, agreed } = await app.askAboutCall({ path: folder, recursive: true }, q);
+  const result = await app.toolCall(name, args, { ...ctx, sessionId: ctx.session.id, turnSeq: 3, agreed });
+  assert.ok(result.ok && result.files === 1 && !fs.existsSync(path.join(work, folder)), JSON.stringify(result));
 });
 
 test('outgoing requests list explicit paths only, never infer files from a command or message', async () => {

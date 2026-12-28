@@ -1557,6 +1557,11 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
 // 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
 const fileToolStamp = st => st && [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join('/');
+// A prompt can stay open while a file changes. A missing destination was reviewed as null.
+function fileReviewConflict(ctx, file, stat) {
+  const files = ctx?.agreed?.files;
+  if (files && fileToolStamp(files.get(samePathKey(file))) !== fileToolStamp(stat)) return { ok: false, code: 'workspace_file_changed', error: 'workspace_file_changed' };
+}
 function fileToolChanged() { throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' }); }
 async function checkFileOriginal(file, stat, bytes) {
   if (Buffer.isBuffer(bytes) && !journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), journalBytesImage(bytes))) fileToolChanged();
@@ -1830,6 +1835,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (st.isSymbolicLink()) fail('symlink_refused', 'Directory/batch operations do not follow symlinks: ' + from);
     const dest = to ? await privacyLocalIo(to, false, () => fsp.lstat(to)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; }) : null;
     if (dest?.isSymbolicLink()) fail('symlink_refused', 'Destination is a symlink: ' + to);
+    if (operation !== 'file_copy' && fileReviewConflict(ctx, from, st) || to && st.isFile() && fileReviewConflict(ctx, to, dest)) fileToolChanged();
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
       if (operation !== 'file_copy' && (inside(realFrom, workspace) || second && inside(realFrom, second) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
@@ -2434,6 +2440,7 @@ const FILE_TOOL_HANDLERS = {
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+        const conflict = fileReviewConflict(ctx, p, st); if (conflict) return conflict;
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
         // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
         const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
@@ -2566,6 +2573,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, p); if (f) return f;
           throw e;
         }
+        const conflict = fileReviewConflict(ctx, p, stBefore); if (conflict) return conflict;
         let rawBytes;
         if (!(stBefore.isFile() && stBefore.size > FILE_EDIT_MAX_BYTES)) {
           try { rawBytes = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
@@ -2695,6 +2703,7 @@ const FILE_TOOL_HANDLERS = {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
+        const conflict = fileReviewConflict(ctx, p, st); if (conflict) return conflict;
         if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
         // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
         if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
@@ -2756,6 +2765,7 @@ const FILE_TOOL_HANDLERS = {
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+        const conflict = fileReviewConflict(ctx, from, fromSt) || fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -2881,6 +2891,7 @@ const FILE_TOOL_HANDLERS = {
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+        const conflict = fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
@@ -3181,6 +3192,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
       const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      const conflict = fileReviewConflict(ctx, dest, destSt); if (conflict) return conflict;
       const destExists = !!destSt;
       const refused = destExists && await fileOverwriteRefusal(ctx, dest, destSt.size);
       if (refused) return refused;
@@ -3815,6 +3827,10 @@ const DESKTOP_TOOL_HANDLERS = {
         const gShot = await guardFileToolPath(outPathRaw, ctx, { tool: 'desktop_screenshot', write: true });
         if (!gShot.ok) return { ok: false, error: gShot.error, code: gShot.code, path: outPathRaw };
         outPath = gShot.absPath;
+        if (ctx?.agreed?.files) {
+          const stat = await privacyLocalIo(outPathRaw, false, () => fsp.lstat(outPathRaw)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+          const conflict = fileReviewConflict(ctx, outPathRaw, stat); if (conflict) return conflict;
+        }
       }
       const monitor = args.monitor == null ? '' : String(args.monitor).replace(/\s/g, '').toLowerCase();
       if (!/^(?:|all|-?\d{1,6},-?\d{1,6})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all',或那块屏幕上的一个点 'x,y'(桌面坐标);这里不认屏幕序号", hint: "要看刚才点过的地方,就给那一下的坐标,如 monitor:'2700,500';省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的位置" };
@@ -3964,6 +3980,7 @@ const NETWORK_TOOL_HANDLERS = {
       let exists = false, before = null, jctx = null, jr = null;
       try {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const conflict = fileReviewConflict(ctx, pathForJournal, st2); if (conflict) return conflict;
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
         const refused = exists && await fileOverwriteRefusal(ctx, dest, st2.size);

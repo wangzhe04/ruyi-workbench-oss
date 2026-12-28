@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 203 | 6217 | 6392 | 1442 | 66 | 0 | 1 |
+| 203 | 6217 | 6393 | 1442 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -128,8 +128,8 @@
 | 110 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 112 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 113 | `07-permission-files.js` | orchestration | 2 | 12 | 5 |
-| 114 | `07-autonomy.js` | orchestration | 194 | 185 | 31 |
+| 113 | `07-permission-files.js` | orchestration | 2 | 13 | 5 |
+| 114 | `07-autonomy.js` | orchestration | 193 | 185 | 31 |
 | 115 | `08-agent-runs.js` | orchestration | 176 | 202 | 32 |
 | 116 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 117 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
@@ -147,7 +147,7 @@
 | 129 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 130 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 131 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 132 | `12-tool-dispatch.js` | tools | 214 | 316 | 35 |
+| 132 | `12-tool-dispatch.js` | tools | 215 | 316 | 35 |
 | 133 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 134 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
 | 135 | `12d-turn-send.js` | tools | 8 | 33 | 12 |
@@ -608,7 +608,7 @@
 | `07-autonomy.js` | `02d-session-overrides.js` | backward | `configAtCall`, `helperPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf`, `threadConsentMark` |
 | `07-autonomy.js` | `02e-session-engine-route.js` | backward | `inferSessionEngineRoute` |
 | `07-autonomy.js` | `02f-turn-effect-kinds.js` | backward | `ACC_DESKTOP_WRITE_TOOLS`, `unprefixedBridgedName`, `unwrapToolInvokeCall` |
-| `07-autonomy.js` | `03-bridge-guard.js` | backward | `SecondFolderHooks`, `WRITE_PATH_ARGS`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `privacyLocalIo`, `writeTargetsOfCall` |
+| `07-autonomy.js` | `03-bridge-guard.js` | backward | `ASK_PATH_ARGS`, `SecondFolderHooks`, `WriteBoundaryHooks`, `buildAttachmentPrompt`, `existsExecutableAsync`, `guardFileToolPath`, `guardWorkspacePath`, `isDesktopComponentTool`, `nativeWriteAlwaysAsks`, `normalizeCwd`, `pathWithinRoot`, `privacyLocalIo`, `writeTargetsOfCall` |
 | `07-autonomy.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `07-autonomy.js` | `03d-component-words.js` | backward | `ComponentWords` |
 | `07-autonomy.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `PermissionWaitHooks`, `ToolboxHooks`, `assertSessionExecutionOwner`, `bridgedToolFunctionName`, `clearPendingPlans`, `componentUpdateNote`, `enabledToolboxComponents`, `killChildTree`, `logEvent`, `parseClaudeEvent`, `pendingPermissions`, `pendingPlans`, `promptWaitMs`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `resolveExternalMcpServersForTurn`, `revalidateSessionExecutionPermission`, `runAutomaticInterventionDecision`, `sanitizeServerId`, `scanToolboxComponents`, `schemaPointerTarget`, `turnSettlers` |
@@ -628,7 +628,7 @@
 | `07-autonomy.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS`, `PROVIDER_SESSION_TOOL_SCHEMAS` |
 | `07-permission-files.js` | `00-boot.js` | backward | `DataBackupHooks`, `fsp`, `path`, `samePathKey` |
 | `07-permission-files.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS` |
-| `07-permission-files.js` | `03-bridge-guard.js` | backward | `WriteBoundaryHooks`, `guardFileToolPath`, `outsideThreadFolder`, `privacyLocalIo` |
+| `07-permission-files.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `WriteBoundaryHooks`, `guardFileToolPath`, `outsideThreadFolder`, `privacyLocalIo` |
 | `07-permission-files.js` | `04-permission-runtime.js` | backward | `PermissionWaitHooks` |
 | `07-permission-files.js` | `06i-steward-core.js` | backward | `stewardExemptBareName`, `stewardExemptStructuredDelete` |
 | `08-agent-runs.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `EventStreamHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `SubAgentMemoryHooks`, `SubWorkspaceHooks`, `TOOL_TIER_RANK`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fsp`, `makeId`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `zlib` |

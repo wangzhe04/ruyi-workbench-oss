@@ -166,6 +166,14 @@ describe('prompt-queue 纯函数', () => {
     const got = bulkAllowCandidates(rows);
     assert.deepEqual(got.map(c => [c.tool, c.items.map(i => i.id)]), [['file_write', ['p1', 'p2']]]);
   });
+
+  it('a file request that needs details cannot be approved through a group shortcut', async () => {
+    const { bulkAllowCandidates } = await load();
+    for (const fileImpact of [{ kind: 'delete', paths: [], partial: true }, { kind: 'delete', paths: ['a', 'b'] }, { kind: 'send', paths: ['file'] }]) {
+      const rows = ['a', 'b'].map(id => perm(id, 's', { payload: { toolName: 'file_delete', tier: 'edit', fileImpact } }));
+      assert.deepEqual(bulkAllowCandidates(rows), []);
+    }
+  });
 });
 
 describe('prompt-queue 队列本体', () => {

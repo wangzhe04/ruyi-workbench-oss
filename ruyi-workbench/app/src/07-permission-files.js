@@ -5,14 +5,13 @@ function permissionNamedFiles(name, input, reasons) {
   const args = input || {}, bare = stewardExemptBareName(name);
   const command = ['powershell_run', 'script_run', 'shell_start', 'shell_send', 'Bash', 'PowerShell'].includes(bare);
   const send = reasons.exemptCategories?.includes('outbound_send') || /^(?:send|upload|post|publish)(?:_|$)/i.test(bare) && bare !== 'send_to_agent';
-  const cli = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name);
+  const cli = CLI_WRITE_TOOLS.includes(name), deleting = stewardExemptStructuredDelete(name);
   const spec = Object.hasOwn(BRIDGED_WRITE_PATH_ARGS, bare) && BRIDGED_WRITE_PATH_ARGS[bare];
-  if (!send && !cli && !stewardExemptStructuredDelete(name) && !spec) return {};
+  if (!send && !cli && !deleting && !spec) return {};
   const keys = command ? [] : send ? ['attachments', 'attachment', 'files', 'file_paths', 'filePaths', 'file', 'file_path', 'filePath', 'paths', 'path']
     : cli ? [name === 'NotebookEdit' ? 'notebook_path' : 'file_path']
-    : spec && !stewardExemptStructuredDelete(name) ? (spec.multi || [spec]).map(place => place.field) : ['file_path', 'paths', 'path', 'files'];
-  const names = new Set();
-  let partial = false, length = 0;
+    : spec && !deleting ? (spec.multi || [spec]).map(place => place.field) : ['file_path', 'paths', 'path', 'files'];
+  const names = new Set(); let partial = false, length = 0;
   for (const key of keys) {
     if (args[key] == null) continue;
     const values = Array.isArray(args[key]) ? args[key] : [args[key]];
@@ -28,23 +27,23 @@ function permissionNamedFiles(name, input, reasons) {
 
 // Share the checkpoint inspection for individual files. A folder needs a walk, never a promise
 // about recovery. A slow read can outlive the deadline but cannot add to the returned snapshot.
-async function permissionFileReview(name, input, ctx, undo, bridge) {
+async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const args = input || {}, deleting = name === 'file_delete', moving = name === 'file_move', copying = name === 'file_copy';
   const tree = !bridge && args.recursive && (deleting || moving || copying);
   const output = !bridge && (name === 'acceptance_report' ? args.path : name === 'desktop_screenshot' && args.outputPath);
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
-  const kind = deleting ? 'delete' : 'overwrite', found = new Map();
+  const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
   let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
   const budget = 240, end = performance.now() + budget;
-  const check = () => { if (stopped || performance.now() >= end) throw new Error('timeout'); };
+  const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
   const record = (file, raw, stat, index) => {
     check();
-    if (!count || moving && index % 2 === 0) return;
-    if (!stat && !deleting && name !== 'file_edit') return;
-    if (!stat?.isFile()) { skipped = true; return; }
-    if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
+    if (!count) return;
     const key = samePathKey(file);
-    if (found.has(key)) { skipped = true; return; }
+    stamps.set(key, stat);
+    if (moving && index % 2 === 0 || !stat && !deleting && name !== 'file_edit') return;
+    if (!stat?.isFile() || found.has(key)) { skipped = true; return; }
+    if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
   };
   const inspect = async (file, write, missing = false) => {
@@ -58,9 +57,10 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
   };
   async function walk(from, to, raw, depth) {
     if (++entries > 1000 || depth > 32) throw new Error('limit');
-    const stat = await inspect(from, !copying);
-    if (stat.isFile()) return record(to || from, raw, to ? await inspect(to, true, true) : stat, 1);
-    if (!stat.isDirectory()) throw new Error('unsupported');
+    const stat = await inspect(from, !copying), dest = to && await inspect(to, true, true);
+    if (!copying) stamps.set(samePathKey(from), stat);
+    if (stat.isFile()) return record(to || from, raw, to ? dest : stat, 1);
+    if (!stat.isDirectory() || dest && !dest.isDirectory()) throw new Error('unsupported');
     check();
     const dir = await privacyLocalIo(from, false, () => fsp.opendir(from));
     for await (const entry of dir) {
@@ -69,6 +69,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
     }
   }
   const run = async () => {
+    check();
     if (output) {
       if (typeof output !== 'string') throw new Error('path');
       const file = await WriteBoundaryHooks.resolvePath(output, ctx);
@@ -101,6 +102,8 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
     canUndo = result === true;
   } catch { /* only report the files already verified */ }
   finally { stopped = true; clearTimeout(timer); }
+  // Only the execution of this exact call gets the stamps. They never enter the event or the registry.
+  if (reviewed && count && !partial) reviewed.files = stamps;
   const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
     : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
   if (deleting && fileImpact && !partial && newest > 0) {
