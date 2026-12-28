@@ -1565,10 +1565,11 @@ function fileReviewConflict(ctx, file, stat) {
   const files = ctx?.agreed?.files;
   if (files && fileToolStamp(files.get(samePathKey(file))) !== fileToolStamp(stat)) return { ok: false, code: 'workspace_file_changed', error: 'workspace_file_changed' };
 }
+const fileEntryStat = file => privacyLocalIo(file, false, () => fsp.lstat(file)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+const symlinkRefused = file => ({ ok: false, code: 'symlink_refused', error: 'symlink_refused', path: file });
 async function checkReviewedFile(ctx, file) {
-  if (!ctx?.agreed?.files) return;
-  const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
-  return fileReviewConflict(ctx, file, stat);
+  const stat = await fileEntryStat(file);
+  return fileReviewConflict(ctx, file, stat) || (stat?.isSymbolicLink() && symlinkRefused(file));
 }
 function fileToolChanged() { throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' }); }
 async function checkFileOriginal(file, stat, bytes) {
@@ -2781,8 +2782,9 @@ const FILE_TOOL_HANDLERS = {
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
-        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-        const conflict = await checkReviewedFile(ctx, from) || await checkReviewedFile(ctx, to); if (conflict) return conflict;
+        const entry = await fileEntryStat(from), toSt = await fileEntryStat(to);
+        const conflict = fileReviewConflict(ctx, from, entry) || fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
+        if (toSt?.isSymbolicLink()) return symlinkRefused(to);
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -2792,8 +2794,12 @@ const FILE_TOOL_HANDLERS = {
         const caseOnly = sameKind === 'case-only';
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
-        const reviewedLink = ctx?.agreed?.files?.get(samePathKey(from))?.isSymbolicLink();
-        if (toExists && reviewedLink && samePathKey(gf.absPath) === samePathKey(gt.absPath)) return { ok: false, code: 'symlink_refused', error: 'symlink_refused', path: to };
+        const moveLink = entry?.isSymbolicLink(), destDir = path.dirname(to);
+        if (moveLink && (samePathKey(gf.absPath) === samePathKey(gt.absPath) || toSt && fromSt.dev === toSt.dev && fromSt.ino === toSt.ino)) return symlinkRefused(to);
+        if (moveLink && path.dirname(from) !== destDir) {
+          const parent = await privacyLocalIo(destDir, false, () => fsp.stat(destDir)).catch(e => { if (e.code !== 'ENOENT') throw e; });
+          if (parent?.dev !== entry.dev || !path.isAbsolute(await privacyLocalIo(from, false, () => fsp.readlink(from)))) return symlinkRefused(to);
+        }
         const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
         if (refused) return refused;
         // F10:超过检查点上限的只给 skippedBytes 标记,不把 300MB 读进内存只为记一条「存不下」。
@@ -2830,15 +2836,21 @@ const FILE_TOOL_HANDLERS = {
           await dropRecorded();
           return { ok: false, error: checkpointWarn || 'journal_write_error', from, to, checkpointWarn: true };
         }
-        await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
+        if (!moveLink) await privacyLocalIo(destDir, true, () => fsp.mkdir(destDir, { recursive: true }), 'mkdir');
         try {
           const source = Buffer.isBuffer(fromBefore) ? journalBytesImage(fromBefore) : await journalCurrentFileImage(from);
           if (source?.state !== 'file') fileToolChanged();
           const target = jrTo?.receipt ? jrTo : { receipt: {}, afterImage: source };
           let version, linked, renamed;
           await privacyLocalIo([from, to], true, async () => {
-            version = journalFileVersion(await fsp.lstat(from, { bigint: true }));
+            const current = await fsp.lstat(from, { bigint: true });
+            if (current.isSymbolicLink() !== moveLink) fileToolChanged();
+            version = journalFileVersion(current);
             await checkFileOriginal(from, fromSt, fromBefore);
+            if (moveLink) {
+              if (fileToolStamp(await fileEntryStat(from)) !== fileToolStamp(entry) || fileToolStamp(await fileEntryStat(to)) !== fileToolStamp(toSt)) fileToolChanged();
+              await fsp.rename(from, to); target.receipt.version = version; renamed = true; return;
+            }
             if (caseOnly) return;
             await fsp.rename(from, from);   // a file that another program holds cannot leave: said before anything appears at the new place
             // A second name keeps open writers attached to the file and is refused when somebody has put a file there meanwhile.
@@ -2853,8 +2865,6 @@ const FILE_TOOL_HANDLERS = {
             }
             await FileTextIo.writeFileAtomic(to, async file => {
               linked = await publishStagedFileExclusive(from, file) === 'link';
-              // A staged name for the reviewed link has the same identity. Only regular files have a journal image.
-              if (linked && reviewedLink && journalFileVersion(await fsp.lstat(file, { bigint: true })) === version) return;
               if (!journalImagesMatch(await journalCurrentFileImage(file, linked ? version : ''), source)) fileToolChanged();
             }, { ...filePutOptions(to, toSt, toBefore, target), inPlace: false, keepSourceMode: true });
             linked = linked && target.receipt.version === version;
@@ -2888,6 +2898,7 @@ const FILE_TOOL_HANDLERS = {
         } catch (e) {
           if (e.targetTouched) return { ok: false, code: e.code, error: e.message, from, to, partial: true, checkpointRetained: !!jrTo, recoveryPath: e.recoveryPath };
           const dropped = await dropRecorded();
+          if (moveLink && e.code === 'EXDEV') return symlinkRefused(to);
           return { ok: false, code: e.code, error: e.message, from, to, ...fileToolFsFailure(e, from), checkpointRolledBack: !!dropped?.ok, phantomJournal: !dropped?.ok };
         }
         if (jrTo) checkpointWarn = (await checkpoints.confirm([jrFrom,jrTo])) || checkpointWarn;
@@ -2907,8 +2918,9 @@ const FILE_TOOL_HANDLERS = {
       if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
-      const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      const fromSt = await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
+      if (fromSt.isSymbolicLink()) return symlinkRefused(from);
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });

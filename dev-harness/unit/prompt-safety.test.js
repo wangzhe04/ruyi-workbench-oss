@@ -20,6 +20,12 @@ test('a CLI move needs both filenames for direct approval', async () => {
   const shown = describePermission({ ...payload, displayTarget: { name: 'file_move', input } }, { t });
   assert.ok(shown.complete && shown.text.includes(input.from) && shown.text.includes(input.to));
   assert.equal(describePermission(payload, { t }).complete, false);
+  assert.equal(describePermission({ ...payload, input: { ...input, path: 'extra.txt' } }, { t }).complete, false);
+  const wrapped = { name: 'file_move', arguments: input, path: 'extra.txt' };
+  assert.equal(describePermission({ ...payload, toolName: 'mcp__ruyi__tool_invoke_edit', input: wrapped }, { t }).complete, false);
+  const spaced = { ...input, to: 'final  copy.txt' };
+  const view = describePermission({ ...payload, displayTarget: { name: 'file_move', input: spaced } }, { t });
+  assert.ok(!view.complete || view.text.includes(spaced.to));
 });
 
 for (const [name, input] of [
@@ -29,6 +35,8 @@ for (const [name, input] of [
   const { describePermission } = await load('permission-summary.js');
   const view = describePermission({ toolName: 'mcp__ruyi__' + name, displayTarget: { name, input }, tier: 'edit', revertible: true }, { t });
   assert.equal(view.complete, false);
+  const extra = { ...input, path: 'extra.txt' };
+  assert.equal(describePermission({ toolName: name, input: extra, tier: 'edit', revertible: true }, { t }).complete, false);
 });
 
 test('一条命令只有整句、文件夹和每个有用的字段都写出来了，才可以就地允许', async () => {

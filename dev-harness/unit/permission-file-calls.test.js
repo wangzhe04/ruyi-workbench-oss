@@ -129,20 +129,23 @@ test('a CLI write allowed by mode has no file question or review', async t => {
   assert.equal((await rpc('file_write', input)).ok, true);
 });
 
-function fileLink(t, kind) {
+function fileLink(t, kind, relative = false) {
   const dir = path.join(work, 'move-' + kind);
   fs.mkdirSync(dir);
   const target = path.join(dir, 'source.txt'), from = path.join(dir, 'link.txt'), to = path.join(dir, 'moved.txt');
   fs.writeFileSync(target, 'source');
   let real = true;
-  try { fs.symlinkSync(target, from, 'file'); }
+  const pointsTo = relative ? path.basename(target) : target;
+  try { fs.symlinkSync(pointsTo, from, 'file'); }
   catch (error) {
     if (error.code !== 'EPERM') throw error;
     real = false;
     t.diagnostic('File links unavailable. Using distinct link metadata for the review and comparison.');
     fs.copyFileSync(target, from);
-    const { lstat, realpath } = fs.promises, id = fs.statSync(from, { bigint: true }).ino;
+    const { lstat, realpath, readlink, stat } = fs.promises, id = fs.statSync(from, { bigint: true }).ino;
     t.mock.method(fs.promises, 'realpath', file => realpath(file === from && fs.existsSync(from) ? target : file));
+    t.mock.method(fs.promises, 'stat', (file, options) => stat(file === from && fs.existsSync(from) ? target : file, options));
+    t.mock.method(fs.promises, 'readlink', async file => file === from ? pointsTo : readlink(file));
     t.mock.method(fs.promises, 'lstat', async (file, options) => {
       const st = await lstat(file, options);
       if (options?.bigint ? st.ino === id : st.ino === Number(id)) {
@@ -158,26 +161,100 @@ test('a reviewed link cannot replace its own target', async t => {
   const { from, target, real } = fileLink(t, 'self');
   const { run } = await review('file_move', { from, to: target, overwrite: true });
   const result = await run();
-  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.equal(result.code, 'symlink_refused', JSON.stringify(result));
+  assert.equal(result.ok, false);
   assert.ok(!result.partial);
   assert.equal(fs.readFileSync(target, 'utf8'), 'source');
   assert.equal(fs.readFileSync(from, 'utf8'), 'source');
   if (real) assert.equal(fs.lstatSync(from).isSymbolicLink(), true);
 });
 
+test('an automatic move cannot replace a link target either', async t => {
+  const { from, target } = fileLink(t, 'automatic');
+  const result = await app.toolCall('file_move', { from, to: target, overwrite: true }, ctx);
+  assert.equal(result.code, 'symlink_refused', JSON.stringify(result));
+  assert.equal(fs.readFileSync(target, 'utf8'), 'source');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+});
+
+for (const name of ['file_move', 'file_copy', 'file_write', 'file_edit', 'file_delete']) test(name + ' refuses a link destination', async t => {
+  const { from, to, target } = fileLink(t, name);
+  fs.writeFileSync(to, 'new');
+  const { run } = await review(name, name === 'file_move' || name === 'file_copy' ? { from: to, to: from, overwrite: true }
+    : name === 'file_edit' ? { path: from, oldText: 'source', newText: 'new' } : { path: from, content: 'new' });
+  assert.equal((await run()).code, 'symlink_refused');
+  assert.equal(fs.readFileSync(to, 'utf8'), 'new');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'source');
+});
+
+test('a copy cannot turn a link into a regular file', async t => {
+  const { from, to } = fileLink(t, 'copy-source');
+  const { run } = await review('file_copy', { from, to });
+  assert.equal((await run()).code, 'symlink_refused');
+  assert.equal(fs.existsSync(to), false);
+});
+
+test('a link move cannot create a missing destination folder', async t => {
+  const { from, to } = fileLink(t, 'missing');
+  const { run } = await review('file_move', { from, to: path.join(to, 'new.txt') });
+  assert.equal((await run()).code, 'symlink_refused');
+  assert.equal(fs.existsSync(to), false);
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+});
+
+for (const kind of ['absolute', 'relative', 'volume']) test('moving a link to another folder, ' + kind, async t => {
+  const { from, target, real } = fileLink(t, kind, kind === 'relative');
+  const dir = path.join(path.dirname(from), 'other'), to = path.join(dir, 'source.txt');
+  fs.mkdirSync(dir);
+  const { run } = await review('file_move', { from, to });
+  const { stat } = fs.promises;
+  if (kind === 'volume') t.mock.method(fs.promises, 'stat', async (file, options) => {
+    const st = await stat(file, options);
+    if (file === dir && !options?.bigint) st.dev++;
+    return st;
+  });
+  const rename = t.mock.method(fs.promises, 'rename');
+  const result = await run();
+  if (kind === 'absolute') {
+    assert.ok(result.ok, JSON.stringify(result));
+    if (real) assert.equal(fs.readlinkSync(to), target);
+    assert.equal(fs.readFileSync(to, 'utf8'), 'source');
+  } else {
+    assert.equal(result.code, 'symlink_refused');
+    assert.ok(!rename.mock.calls.some(c => c.arguments[0] === from));
+    assert.equal(fs.existsSync(to), false);
+    assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  }
+});
+
+test('a link rename stops if a file arrives during checkpointing', async t => {
+  const { from, to } = fileLink(t, 'arrival');
+  const { run } = await review('file_move', { from, to });
+  const { readFile } = fs.promises;
+  t.mock.method(fs.promises, 'readFile', async (file, ...args) => {
+    if (file === from) fs.writeFileSync(to, 'arrival');
+    return readFile(file, ...args);
+  });
+  assert.equal((await run()).code, 'workspace_file_changed');
+  assert.equal(fs.readFileSync(to, 'utf8'), 'arrival');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+});
+
 for (const overwrite of [false, true]) test('a reviewed link cannot fall back to a cross-volume copy, overwrite=' + overwrite, async t => {
   const { from, to, real } = fileLink(t, 'volume-' + overwrite);
   if (overwrite) fs.writeFileSync(to, 'old');
   const { run } = await review('file_move', { from, to, overwrite });
-  const { link } = fs.promises;
+  const { rename } = fs.promises;
   let attempted = false;
-  t.mock.method(fs.promises, 'link', async (source, dest) => {
-    if (source !== from) return link(source, dest);
+  t.mock.method(fs.promises, 'rename', async (source, dest) => {
+    if (source !== from || dest !== to) return rename(source, dest);
     attempted = true;
     throw Object.assign(Error('EXDEV'), { code: 'EXDEV' });
   });
   const result = await run();
   assert.ok(attempted);
+  assert.equal(result.code, 'symlink_refused');
   assert.equal(result.ok, false);
   assert.ok(!result.partial, JSON.stringify(result));
   assert.equal(fs.readFileSync(from, 'utf8'), 'source');
@@ -210,8 +287,11 @@ for (const overwrite of [false, true]) test('a reviewed file link keeps its iden
   const { from, to, real } = fileLink(t, overwrite);
   if (overwrite) fs.writeFileSync(to, 'old');
   const { run } = await review('file_move', { from, to, overwrite });
+  const rename = t.mock.method(fs.promises, 'rename'), link = t.mock.method(fs.promises, 'link');
   const result = await run();
   assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(rename.mock.calls.filter(c => c.arguments[0] === from).map(c => c.arguments), [[from, to]]);
+  assert.ok(!link.mock.calls.some(c => c.arguments[0] === from));
   if (real) assert.equal(fs.lstatSync(to).isSymbolicLink(), true);
   assert.equal(fs.readFileSync(to, 'utf8'), 'source');
   assert.equal(fs.existsSync(from), false);

@@ -29,12 +29,22 @@ async function main() {
       console.log('SKIP File links require additional privileges');
       return;
     }
-    lab.plan.move = [{ call: ['file_move', { from: link, to: target, overwrite: true }] }];
-    const move = lab.turn(main, 'move');
-    const prompt = await lab.until('move question', () => move.events.find(event => event.type === 'permission_request'));
-    await lab.api('/api/permission/decision', { requestId: prompt.requestId, behavior: 'allow' });
-    await move.done;
-    t.ok(lab.steps.move[0].result?.code === 'symlink_refused' && fs.lstatSync(link).isSymbolicLink() && fs.readFileSync(target, 'utf8') === 'old', 'A link cannot replace its own target');
+    async function approveMove(id, from, to) {
+      lab.plan[id] = [{ call: ['file_move', { from, to, overwrite: true }] }];
+      const turn = lab.turn(main, id);
+      const prompt = await lab.until(id + ' question', () => turn.events.find(event => event.type === 'permission_request'));
+      await lab.api('/api/permission/decision', { requestId: prompt.requestId, behavior: 'allow' });
+      await turn.done;
+      return lab.steps[id][0].result;
+    }
+    const move = await approveMove('move', link, target);
+    t.ok(move?.code === 'symlink_refused' && fs.lstatSync(link).isSymbolicLink() && fs.readFileSync(target, 'utf8') === 'old', 'A link cannot replace its own target');
+    const final = path.join(main, 'final.txt');
+    fs.writeFileSync(final, 'new');
+    const refused = await approveMove('replace', final, link);
+    t.ok(refused?.code === 'symlink_refused' && fs.readFileSync(final, 'utf8') === 'new' && fs.lstatSync(link).isSymbolicLink(), 'A move cannot replace a link');
+    const renamed = await approveMove('rename', link, final);
+    t.ok(renamed?.ok && !fs.existsSync(link) && fs.lstatSync(final).isSymbolicLink() && fs.readFileSync(final, 'utf8') === 'old', 'A rename preserves the link and its target');
   } finally { await lab.close(); }
 }
 main().catch(error => t.fail(String(error.stack || error))).finally(() => t.done({ exit: true }));
