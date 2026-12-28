@@ -207,10 +207,21 @@ export function createAskCard(own) {
     const w = wordsOf(item), most = NAMES[at], peers = own.peers(item), raw = m.raw ?? w.bare; head(node, w.title, '');
     if (w.lost) node.append(el('p', 'look-asked-lost', w.lost));
     if (w.notes.length) node.append(el('p', 'look-asked-note', w.notes.join(getLocale() === 'en-US' ? ' ' : '')));
-    if (w.names.length > 1) {
-      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); for (const one of m.all ? w.names : w.names.slice(0, most)) { const name = el('span', 'look-cut', one.name); name.dataset.name = one.name; name.dataset.title = one.title; name.title = one.title; box.append(name); }
-      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', say('allNames')); }
+    if (w.names.length > 1 || w.showChecked) {
+      const box = el('div', 'look-names' + (m.all ? ' is-all' : '')); box.id = 'lookNames-' + at;
+      box.setAttribute('role', 'list'); box.setAttribute('aria-label', say(w.partial || !m.all && w.names.length > most ? 'checkedNames' : 'allNames'));
+      for (const one of m.all ? w.names : w.names.slice(0, most)) {
+        const name = el('span', 'look-cut', one.name);
+        name.dataset.name = one.name; name.dataset.title = name.title = one.title;
+        name.setAttribute('role', 'listitem'); name.setAttribute('aria-label', one.title); box.append(name);
+      }
+      if (m.all) {
+        box.tabIndex = 0; box.dataset.focus = 'names';
+        box.onscroll = () => { if (box.isConnected) m.listTop = box.scrollTop; };
+      } else m.listTop = 0;
       node.append(box);
+      // A change from two columns to one can give a long name more space even in a narrower window.
+      if (globalThis.ResizeObserver) new ResizeObserver(([entry]) => cut(entry.target)).observe(box);
     }
     const block = (text, cls = '') => { const pre = el('pre', `look-pre ${cls}`.trim(), text); pre.tabIndex = 0; pre.dataset.focus = 'pre' + cls; return pre; };
     if (w.command) node.append(block(w.command)); if (w.sent) node.append(block(w.sent, 'is-sent'));
@@ -221,8 +232,15 @@ export function createAskCard(own) {
       event.preventDefault(); hold.dataset.left = ''; hold.setAttribute('role', 'alert'); hold.textContent = say('notEnter');
     };
     const links = el('div', 'look-asked-links');
-    if (w.names.length > most) links.append(button('look-word', m.all ? say('fewer') : say('all', { n: w.names.length }), 'all', () => { m.all = !m.all; own.changed({ opened: item }); }));
-    links.append(button('look-word', say(raw ? 'rawShut' : 'raw'), 'raw', () => { m.raw = !raw; own.changed({ opened: item }); }));
+    const toggle = (key, label, expanded) => {
+      const link = button('look-word', label, key, () => { m[key] = !expanded; m.lastToggle = key; own.changed({ opened: item }); });
+      link.setAttribute('aria-expanded', String(expanded));
+      if (key === 'all') link.setAttribute('aria-controls', 'lookNames-' + at);
+      links.append(link);
+    };
+    if (w.names.length > most) toggle('all', m.all ? say('fewer') : say(w.partial ? 'checked' : 'all', { n: w.names.length }), m.all);
+    toggle('raw', say(raw ? 'rawShut' : 'raw'), raw);
+    node.dataset.lastToggle = m.lastToggle || '';
     if (peers.length > 1 && !m.thread) { const all = button('look-word', say('peers', { n: peers.length }), 'peers', byPress(item, 'peers', () => { void allowAll(peers); })); press.watch(all, item.id + 'peers'); all.disabled = m.sending; all.onkeydown = notByEnter; links.append(all); }
     node.append(links);
     if (raw) {
@@ -305,13 +323,33 @@ export function createAskCard(own) {
     const all = [...(list || pair).querySelectorAll('button:not(:disabled)')]; if (!all.length) return;
     const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
   }
-  // A name that is too long loses its middle, never its end: the end says which of three alike it is.
+  // Measure the whole list in rounds so a long batch takes one layout per round.
   function cut(node) {
-    for (const one of node.querySelectorAll('.look-cut')) {
-      const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
-      const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
-      while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
-      one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
+    const top = memory.get(node.dataset.id)?.listTop;
+    const list = top && node.isConnected && node.querySelector('.look-names.is-all');
+    if (list) list.scrollTop = top;
+    const rows = [...node.querySelectorAll('.look-cut')].map(one => ({ one, room: one.clientWidth }))
+      .filter(({ one, room }) => room && one.dataset.fit !== String(room));
+    for (const { one, room } of rows) {
+      one.dataset.fit = String(room);
+      if (one.textContent !== one.dataset.name) one.textContent = one.dataset.name;
+    }
+    let pending = rows.filter(({ one, room }) => one.scrollWidth > room).map(({ one, room }) => {
+      const chars = [...one.dataset.name];
+      return { one, room, chars, low: 0, high: chars.length - 1, best: '…' };
+    });
+    while (pending.length) {
+      for (const row of pending) {
+        const keep = row.keep = Math.ceil((row.low + row.high) / 2);
+        const tail = Math.min(12, row.chars.length >> 1, Math.max(1, keep - 1));
+        row.one.textContent = row.chars.slice(0, keep - tail).join('').trimEnd() + '…' + row.chars.slice(row.chars.length - tail).join('');
+      }
+      for (const row of pending) {
+        if (row.one.scrollWidth > row.room) row.high = row.keep - 1;
+        else { row.low = row.keep; row.best = row.one.textContent; }
+      }
+      for (const row of pending) if (row.low >= row.high) row.one.textContent = row.best;
+      pending = pending.filter(row => row.low < row.high);
     }
   }
 

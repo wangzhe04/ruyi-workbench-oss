@@ -470,7 +470,10 @@
 :root[data-look="next"] .look-asked-note { color: var(--ink-2); overflow-wrap: anywhere; }
 :root[data-look="next"] .look-asked-title + .look-asked-note { margin-top: 4px; }
 :root[data-look="next"] .look-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 24px; margin: 12px 0 4px; padding: 8px 0; border: solid var(--line-2); border-width: 1px 0; font-size: var(--fs-sm); line-height: 26px; }
-:root[data-look="next"] .look-names > span { overflow: hidden; white-space: nowrap; }
+:root[data-look="next"] .look-names > span { overflow: hidden; white-space: pre; }
+:root[data-look="next"] .look-names > span:only-child { grid-column: 1 / -1; }
+:root[data-look="next"] .look-names + .look-asked-links { margin-top: 4px; }
+:root[data-look="next"] .look-names:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root[data-look="next"] .look-names.is-all { max-height: 192px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }   /* the last line is cut in half: more follows, and the two answers stay where they are */
 :root[data-look="next"] .look-pre { max-height: 200px; margin: 12px 0 0; padding: 8px 12px; overflow: auto; border: 0; border-radius: var(--r-md); background: var(--panel-2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 22px; white-space: pre-wrap; word-break: break-word; }
 :root[data-look="next"] .look-asked-does { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
