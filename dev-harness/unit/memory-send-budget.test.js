@@ -281,14 +281,12 @@ test('L2 editing one memory re-encodes only that header', async () => {
 function driver({ entries, config = { semanticRetrievalV1: true, runtimeMemoryVectorRecallV1: true } }) {
   const f = setup({ msPerText: 1 });
   let library = 'v1';
-  const authority = 'test-authority';
   const live = new Map(entries.map(e => [e.id, e]));
   const fileStamps = new Map(entries.map(e => [e.id, 1]));
   Object.assign(f.c, {
     SemanticRuntimeHooks: f.c.testRuntime, readConfig: async () => ({ ...config }), memoryVectorRecallEnabled: c => c?.runtimeMemoryVectorRecallV1 === true,
     memorySnapshotToken: async () => ({ library, config: 'c', capturedAt: Date.now(), libraryTrusted: true, configTrusted: true }),
-    loadMemoryRegistry: async () => Object.assign(Array.from(live.values()), { authority }), memoryIsExpired: () => false,
-    memoryBodyAuthority: async () => authority,
+    loadMemoryRegistry: async () => Object.assign(Array.from(live.values()), { folder: true }), memoryIsExpired: () => false,
     memoryStatBaseline: registry => new Map(registry.map(e => [e.id, fileStamps.get(e.id)])),
     memoryEntriesUnchanged: async (batch, baseline) => batch.every(e => baseline.get(e.id) === fileStamps.get(e.id)),
     memoryRetrievalKey: e => e.id, memoryExplicitRetrievalText: e => e.text, memoryRetrievalText: e => e.text, memoryProjectKey: cwd => 'project:' + cwd,
@@ -392,25 +390,6 @@ test('prewarm rechecks the file at encode time after an in-place edit that leave
   a.ok(!encoded.includes(entries[1].text), 'the revoked text never reaches the encoder');
   a.ok(encoded.includes(changed.text), 'the restarted pass encodes the revised version');
 });
-
-test('a work-data key that locks before the background send prevents inference', async () => {
-  const entries = headers(2), d = driver({ entries });
-  const encode = d.f.c.testRuntime.encode;
-  let locked = false;
-  d.f.c.testRuntime.encode = async (texts, options) => {
-    if (!locked) {
-      locked = true;
-      d.f.c.memoryBodyAuthority = async () => { throw Object.assign(Error('work_data_key.absent'), { code: 'work_data_key.absent' }); };
-    }
-    return encode(texts, options);
-  };
-  d.prewarm.schedule('C:/p', entries);
-  await d.settle();
-  a.ok(locked);
-  a.equal(d.f.calls.length, 0);
-  a.equal(d.prewarm.pending(), 0);
-});
-
 test('background memory batches honor the lease estimate and check every source before publishing', async () => {
   const f=setup({msPerText:1}),entries=headers(11),memory=recall(f,entries);
   f.c.testRuntime.estimateEncodingBudget=(_role,n)=>n*60;

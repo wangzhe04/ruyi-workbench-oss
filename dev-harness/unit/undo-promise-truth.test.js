@@ -94,6 +94,13 @@ for (const [title, name, argsOf, expected, prepare] of NATIVE) {
     const before = filesOf(here.ws);
     const said = await promiseOf(name, args, here);
     const result = await I.toolCall(name, args, here.ctx);
+    if (name === 'file_move' && args.overwrite && !expected) {
+      assert.equal(said, false);
+      assert.equal(result.ok, false);
+      assert.ok(result.checkpointWarn);
+      assert.deepEqual(filesOf(here.ws), before, 'an overwrite without both snapshots is refused');
+      return;
+    }
     assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
     assert.notDeepEqual(filesOf(here.ws), before, 'the call did change something');
     await I.journalRollback(here.sid, 1);
@@ -231,10 +238,16 @@ test('[R] the window says it before the click and does not show a success after'
       { role: 'assistant', turnSummary: { turnSeq, filesChanged: [{ path: `C:\\w\\f${turnSeq}.txt`, revertible: true }] } });
     const toasts = [], asked = [], modals = [], prompt = new Node('textarea');
     const ui = createChatRenderPrimitives({ el, t: key => key, tCount: (key, count) => key + ':' + count, $: () => prompt, autoGrow() {}, apiErrText: String, icon: () => new Node('i'),
-      state: { currentSession: { id: 's', messages } }, isProviderMode: () => false, toast: (text, kind) => toasts.push([text, kind]),
+      state: { currentSession: { id: 's', turnSeq: 3, rewindGen: 1, messages } }, isProviderMode: () => false, toast: (text, kind) => toasts.push([text, kind]),
       buildModal: (title, body, foot) => { modals.push({ body, foot }); return { close() {} }; }, refreshSessions: async () => {}, renderCurrentSession() {}, renderResumeBanner() {}, refreshToolPane() {},
-      api: async url => {
+      api: async (url, options) => {
         asked.push(url);
+        if (url.endsWith('?view=live')) return { execution: null, executionObservation: { serverInstanceId: 'here', lastDriverRunId: null, evictionGeneration: 0 } };
+        if (url === '/api/session/rewind') {
+          const posted = JSON.parse(options.body);
+          assert.equal(posted.expectedExecution, null);
+          assert.deepEqual(posted.expectedIdleState, { turnSeq: 3, rewindGen: 1, executionObservation: { serverInstanceId: 'here', lastDriverRunId: null, evictionGeneration: 0 } });
+        }
         if (url.startsWith('/api/checkpoints')) return { ok: true, entries: [{ turnSeq: 2 }, { turnSeq: 3 }] };
         if (url === '/api/session/rewind') return { ok: true, removedTurns: 6, filesReverted: [{}, {}], filesFailed: [], filesNotRestored: ['C:\\w\\f1.txt'] };
         return { session: { id: 's', messages: [] } };

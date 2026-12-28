@@ -46,6 +46,13 @@ async function memoryFolderMovedNow(error, at, shown, reload) {
   await reload();
   return now?.project?.key ? t('memory.folder.movedSaveAgain', { name: now.project.label }) : '';
 }
+function appendMemoryPolicy(list, memoryLimitValue) {
+  const core = memoryLimitValue('coreItemMax', 'coreMemoryMaxItemsV1', 200) > 0 && memoryLimitValue('coreCharBudget', 'coreMemoryCharBudgetV1', 16000) > 0;
+  list.appendChild(el('div', 'memory-hint muted', t(core ? 'memory.coreOn' : 'memory.coreOff')));
+  const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
+  list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
+}
+
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -692,8 +699,8 @@ function insertSkill(cmd) {
 
 /* ---------------- workbench memory panel (v2 跨会话记忆) ---------------- */
 // 「工作台记忆」面板:global / 当前项目两组,启停 toggle(POST /api/session/memories,串行化仿 toggleSkill)、
-// 删除(confirm)、编辑、「迁移到当前项目」、手写新建、「从当前会话起草」(provider 才显示)。幽灵启用项可移除。
-let memoryRegistry = [], memoryOtherProjects = [];
+// 删除(confirm)、编辑、手写新建、「从当前会话起草」(provider 才显示)。幽灵启用项可移除。
+let memoryRegistry = [], memoryLoadSeq = 0;
 let memoryCurrentProjectKey = '', memoryProjectKeys = [''], memoryListAsked = '';   // the last: folder and thread the list is of; the second: all folder keys that mean this project (3.4, joined folders)
 let memoryCoreStats = null;
 let memoryLimits = null;   // GET /api/memory 回的 { relevanceMax, fixedSelectionMax }(来自配置;设置页「每回合带几条相关记忆」「会话固定选择上限」可调)
@@ -711,21 +718,27 @@ function enabledMemoryKeySet() {
     .map(m => ((m.scope === 'global') ? 'global' : 'project') + ':' + m.id));
   return new Set((memoryRegistry || []).filter(e => e && e.id && !excluded.has(e.scope + ':' + e.id)).map(e => e.scope + ':' + e.id));
 }
-async function loadMemoryData() {
+async function loadMemoryData(seq) {
+  const asked = memoryListUrl(currentWorkspace());
   try {
-    const asked = memoryListUrl(currentWorkspace()), r = await api(asked);
-    if (memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
-    memoryRegistry = (r && r.memories) || []; memoryOtherProjects = (r && r.otherProjects) || [];
+    const r = await api(asked);
+    if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;   // another thread by now: its own answer fills the list
+    memoryRegistry = (r && r.memories) || [];
     memoryCurrentProjectKey = (r && r.projectKey) || ''; memoryProjectKeys = r?.projectKeys || [memoryCurrentProjectKey];
     memoryCoreStats = (r && r.core) || null;
     memoryLimits = (r && r.limits) || null; memoryListAsked = asked;
-  } catch { memoryListAsked = ''; memoryRegistry = []; memoryOtherProjects = []; memoryCurrentProjectKey = ''; memoryCoreStats = null; memoryLimits = null; }
+    return r;
+  } catch {
+    if (seq !== memoryLoadSeq || memoryListUrl(currentWorkspace()) !== asked) return;
+    memoryListAsked = ''; memoryRegistry = []; memoryCurrentProjectKey = ''; memoryCoreStats = null; memoryLimits = null;
+    return {};
+  }
 }
 // Goes along with every change of a project note that is already there: the project whose list is on the screen (3.4). If the folder uses
 // another one by now the server refuses, for there the same id can be another note.
 const shownProject = scope => (scope !== 'global' && memoryCurrentProjectKey ? { projectKey: memoryCurrentProjectKey } : {});
 // 面板里出现的记忆数量上限一律读配置,不再各写一份旧常量(修前文案写死「每轮最多补充 3 条」「最多同时启用 12 条」、
-// 核心预算兜底 4200/24,而后端默认早已是 8 / 64 / 16000 / 200 且设置页都能调)。优先用后端随 /api/memory 回的值,
+// 而后端默认已是 8 / 64 且设置页都能调)。优先用后端随 /api/memory 回的值,
 // 其次前端已有的配置,最后才是与后端默认一致的兜底。
 function memoryLimitValue(serverKey, configKey, fallback) {
   const pick = value => (value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null);
@@ -739,8 +752,10 @@ function renderMemoryViews() {
   renderMemoryToolbox();
 }
 async function refreshMemoryViews() {
-  void folderPanel(); await loadMemoryData();
-  renderMemoryViews();
+  const library = loadMemoryData(++memoryLoadSeq);
+  const panel = folderPanel({ library, migrate: migrateGroupToCurrent });
+  if (await library) renderMemoryViews();
+  await panel;
 }
 async function openMemoryPanel() {
   openModal('memoryModal');
@@ -773,10 +788,7 @@ function renderMemoryList() {
   list.appendChild(actions);
   if (!session) list.appendChild(el('div', 'muted', t('memory.needSessionHint')));
   const explicit = session && session.memoriesExplicit === true;
-  if (session && !explicit) {
-    const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
-    list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
-  }
+  if (session && !explicit) appendMemoryPolicy(list, memoryLimitValue);
   if (session && explicit) list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint', { count: memoryFixedMax() }) : t('memory.sessionDisabledHint')));
   const enabled = enabledMemoryKeySet();
   const globals = (memoryRegistry || []).filter(e => e.scope === 'global');
@@ -804,11 +816,6 @@ function renderMemoryList() {
       for (const g of ghosts) list.appendChild(buildMemoryGhostRow(g));
     }
   }
-  // 其它项目组(迁移到当前项目)
-  if ((memoryOtherProjects || []).length) {
-    list.appendChild(el('div', 'skill-group-title', t('memory.otherProjects')));
-    for (const p of memoryOtherProjects) list.appendChild(buildOtherProjectRow(p));
-  }
 }
 function memoryTypeLabel(type) {
   if (type === 'preference') return t('memory.type.preference');
@@ -831,9 +838,7 @@ function memoryShortDate(value) {
 function renderMemoryToolbox() {
   const host = $('memoryToolboxList'), overview = $('memoryToolboxOverview');
   if (!host || !overview) return;
-  const coreCharFallback = memoryLimitValue('coreCharBudget', 'coreMemoryCharBudgetV1', 16000), coreItemFallback = memoryLimitValue('coreItemMax', 'coreMemoryMaxItemsV1', 200);
-  const stats = memoryCoreStats || { total: memoryRegistry.length, active: 0, standby: 0, reviewDue: 0, charsUsed: 0, charLimit: coreCharFallback, itemLimit: coreItemFallback };
-  const pct = Math.min(100, Math.round((Number(stats.charsUsed) || 0) / Math.max(1, Number(stats.charLimit) || coreCharFallback) * 100));
+  const stats = memoryCoreStats || { total: memoryRegistry.length };
   overview.innerHTML = '';
   const overviewTop = el('div', 'memory-overview-top');
   for (const [value, label, cls] of [
@@ -846,13 +851,7 @@ function renderMemoryToolbox() {
     metric.append(el('strong', '', String(value)), el('span', '', label));
     overviewTop.appendChild(metric);
   }
-  const budget = el('div', 'memory-budget');
-  const budgetLine = el('div', 'memory-budget-line');
-  budgetLine.append(el('span', '', t('memory.toolbox.budget')), el('span', '', `${stats.charsUsed || 0} / ${stats.charLimit || coreCharFallback}`));
-  const track = el('div', 'memory-budget-track');
-  const fill = el('span', 'memory-budget-fill'); fill.style.width = pct + '%'; track.appendChild(fill);
-  budget.append(budgetLine, track, el('p', '', t('memory.toolbox.lruHint', { count: stats.itemLimit || coreItemFallback })));
-  overview.append(overviewTop, budget);
+  overview.append(overviewTop);
 
   const query = memoryToolboxFold($('memoryToolboxSearch')?.value).trim();
   let items = (memoryRegistry || []).filter(m => {
@@ -968,19 +967,6 @@ function buildMemoryGhostRow(m) {
   it.appendChild(el('div', 'skill-reason', t('memory.notInRepo')));
   return it;
 }
-// 其它项目组行:显示 label/path/条目数 + 「全部迁移到当前项目」。
-function buildOtherProjectRow(p) {
-  const it = el('div', 'skill-item');
-  const head = el('div', 'skill-head');
-  head.appendChild(el('span', 'skill-name', p.label || p.projectKey));
-  head.appendChild(el('span', 'skill-type', tCount('memory.otherProjectCount', p.count)));
-  const btn = el('button', 'skill-toggle', t('memory.migrateToCurrent'));
-  btn.onclick = e => { e.stopPropagation(); migrateGroupToCurrent(p); };
-  head.appendChild(btn);
-  it.appendChild(head);
-  if (p.path) it.appendChild(el('div', 'skill-reason', p.path));
-  return it;
-}
 function toggleMemory(m) {
   if (!state.currentSession) { toast(t("toast.needSession"), 'err'); return; }
   memoryToggles.enqueue(m.scope + ':' + m.id, session => doToggleMemory(m, session));
@@ -1062,17 +1048,18 @@ async function deleteMemoryRow(m) {
   } catch (e) { toast(t("toast.deleteFail", { p1: apiErrText(e) }), 'err'); await memoryFolderMovedNow(e, null, null, refreshMemoryViews); return; }
   await refreshMemoryViews();
 }
-async function migrateGroupToCurrent(p) {
+async function migrateGroupToCurrent(p, at, target, button) {
   if (!(p.items || []).length) return;
-  if (!confirm(t('memory.migrateConfirm', { label: p.label || p.projectKey, count: p.count }))) return;
+  if (!confirm(t('memory.migrateConfirm', { label: p.label, count: p.items.length, target }))) return;
   // P2-4: 逐条结果上浮,不静默——迁移 N 条、M 条冲突(目标已有同名 → 409）跳过、K 条其它失败。
-  let okCount = 0, conflictCount = 0, errCount = 0; const at = { cwd: currentWorkspace() || '', sessionId: state.currentSession?.id || '' };   // all of them to the folder asked for
+  let okCount = 0, conflictCount = 0, errCount = 0; button.disabled = true;
   for (const item of p.items) {
     try {
       const r = await api('/api/memory/migrate', { method: 'POST', body: JSON.stringify({ id: item.id, fromKey: p.projectKey, ...at }) });
       if (r && r.ok) okCount++; else errCount++;
     } catch (e) {
       // api() 对非 2xx 抛错,错误体(JSON)带 conflict 标记 → 归入「冲突跳过」,其它失败单列。
+      if (apiErrorInfo(e).code === 'memory.folder_moved') { toast(apiErrText(e), 'err'); await refreshMemoryViews(); return; }   // not into a project that the question did not name
       let conflict = false; try { const j = JSON.parse((e && e.message) || ''); conflict = j && j.conflict === true; } catch { /* not json */ }
       if (conflict) conflictCount++; else errCount++;
     }

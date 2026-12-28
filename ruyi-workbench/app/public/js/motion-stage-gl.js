@@ -62,10 +62,19 @@ const sources={
 uniform mat4 uCamera;
 out vec3 vPoint,vNormal,vRest;
 out vec2 vSkin;
-void main() { skin(vPoint,vNormal); vRest=aPoint; vSkin=aSkin; gl_Position=uCamera*vec4(vPoint,1.); }`,
+uniform float uChange[${boneCount}];
+out float vChange;
+void main() {
+  skin(vPoint,vNormal); vRest=aPoint; vSkin=aSkin;
+  vChange=0.;
+  for (int i=0;i<4;i++) if (aWeight[i]>0.) vChange+=aWeight[i]*uChange[int(aIndex[i])];
+  gl_Position=uCamera*vec4(vPoint,1.);
+}`,
   head+light+`
 in vec3 vPoint,vNormal,vRest;
 in vec2 vSkin;
+in float vChange;
+uniform float uContrast;
 uniform vec3 uTint,uLegs,uShoe,uGlove,uLeft,uRight,uFace,uWaist;
 uniform vec3 uWrist[2],uArm[2],uFaceAt;
 uniform float uAnkle,uSize,uGhost,uMarkSides;
@@ -95,6 +104,11 @@ void main() {
   base=mix(base,uFace,visor);
   float gloss=mix(.16,.85,visor)+shoe*.12;
   color=vec4(display(lit(base,n,vPoint,mix(.30,1.,vSkin.x),gloss)),1.);
+  if (uContrast!=0.) {
+    float ink=smoothstep(.12,.75,vChange);
+    float amount=uContrast>0.?mix(.78,.08,ink):mix(.43,.98,ink);
+    color.rgb=vec3(amount)*(.84+.16*max(dot(n,uSun),0.));
+  }
 }`],
   bodyDepth:[head+skin+`uniform mat4 uCamera; void main() { vec3 p,n; skin(p,n); gl_Position=uCamera*vec4(p,1.); }`,onlyDepth],
   rod:[head+`
@@ -299,6 +313,15 @@ function solids() {
 
 export const canDraw=()=>{ try { return typeof WebGL2RenderingContext==='function'; } catch { return false; } };
 
+function uniforms(gl,program) {
+  const at={};
+  for (let i=0,n=gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i<n;i++) {
+    const name=gl.getActiveUniform(program,i).name.replace(/\[0\]$/,'');
+    at[name]=gl.getUniformLocation(program,name);
+  }
+  return at;
+}
+
 // Returns null when this browser gives no WebGL 2 context. The page then keeps the film.
 export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:false});
@@ -317,14 +340,6 @@ export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
     }
     gl.linkProgram(program);
     return program;
-  }
-  function uniforms(program) {
-    const at={};
-    for (let i=0,n=gl.getProgramParameter(program,gl.ACTIVE_UNIFORMS);i<n;i++) {
-      const name=gl.getActiveUniform(program,i).name.replace(/\[0\]$/,'');
-      at[name]=gl.getUniformLocation(program,name);
-    }
-    return at;
   }
   const buffer=(target,data,usage=gl.STATIC_DRAW)=>{ const b=gl.createBuffer(); gl.bindBuffer(target,b); gl.bufferData(target,data,usage); return b; };
   function attribute(at,size,type,stride,offset,{normalized=false,each=0}={}) {
@@ -345,7 +360,7 @@ export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
         if (gl.isContextLost()) { compiled=null; return false; }
         throw Error('shader '+k+': '+(gl.getAttachedShaders(p).map(s=>gl.getShaderInfoLog(s)).filter(Boolean).join(' ') || gl.getProgramInfoLog(p)));
       }
-      programs[k]={program:p,at:uniforms(p)};
+      programs[k]={program:p,at:uniforms(gl,p)};
     }
     owned={buffers:[],arrays:[]};
     const keep=(vao,...buffers)=>{ owned.arrays.push(vao); owned.buffers.push(...buffers); return vao; };
@@ -472,6 +487,7 @@ export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
     return p.at;
   }
 
+  const unchanged=new Float32Array(boneCount);
   function drawFigures(list,camera,depthOnly,pane) {
     if (!list.length) return;
     const at=use(depthOnly?'bodyDepth':'body',camera,pane);
@@ -481,6 +497,8 @@ export function createRenderer(canvas,{onLost=()=>{},onBack=()=>{}}={}) {
       if (!depthOnly) {
         v3(at.uTint,f.tint);
         gl.uniform1f(at.uGhost,f.ghost||0);
+        gl.uniform1fv(at.uChange,f.change || unchanged);
+        gl.uniform1f(at.uContrast,f.change?(pane.look.suit<1?1:-1):0);
         if (!f.ghost) {
           for (const k of ['legs','shoe','glove','face','left','right']) v3(at['u'+k[0].toUpperCase()+k.slice(1)],f.colors[k]);
           v3(at.uWrist,f.marks.wrist.flat());

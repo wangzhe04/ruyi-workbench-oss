@@ -25,8 +25,8 @@ def sequential_thinking(thought: str, thought_number: int, total_thoughts: int,
         链式记录让思考过程可审计、可回退。
     何时别用: 简单一步能答的问题(徒增往返);真正的计算/检索(这不是执行工具,只记录思考)。
 
-    Usage: one call per step (thought_number 1..N, next_thought_needed=true until the last step). Revise with
-    is_revision=True + revises_thought=2; branch with branch_from_thought=2 + branch_id="方案B".
+    Usage: one call per step. Revise with is_revision=True + revises_thought=2; branch with
+    branch_from_thought=2 + branch_id="方案B".
 
     Args:
         thought: Content of this step.

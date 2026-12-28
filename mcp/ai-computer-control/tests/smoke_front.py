@@ -13,7 +13,7 @@ import time
 import types
 
 from stop_key_fakes import CTRL, SHIFT, STOP, V, FakeWindows, HANDS, check, downs, fresh, run
-from front_fakes import CAPTION, POPUP, Desk, front, plug
+from front_fakes import CAPTION, NO_KEYBOARD, POPUP, Desk, front, plug
 from ai_computer_control.tools import act_and_verify, batch, keyboard, uia
 
 ENTER, TAB = 0x0D, 0x09
@@ -114,13 +114,13 @@ def test_letters():
     check("rest" not in out and out.get("rest_begins", "").startswith("the end") and "text of your call" in out["error"] and len(json.dumps(out)) < 700,
           "a long one: the answer says where to go on, and does not call a part of it the rest")
 
-    def dialog_then_mail(desk):      # its own dialog takes some letters, then another program comes
-        desk.at = desk.add("Restore?", owner=desk.word, cls="NUIDialog")
+    def list_then_mail(desk):      # its completion list takes some letters, then another program comes
+        desk.at = desk.add("Names", style=POPUP, extra=NO_KEYBOARD)
         fake.after, fake.then = 6, lambda: setattr(desk, "at", desk.mail)
-    desk, fake = desk_and_hands(3, dialog_then_mail)
+    desk, fake = desk_and_hands(3, list_then_mail)
     out = keyboard.type_text("abcdefghij", interval=0)
-    check(out.get("characters") == 6 and [w["title"] for w in out.get("then", [])] == ["Restore?"] and "'then'" in out["error"],
-          "a dialog of the program took a part of the letters: the answer names it, also when it ends badly")
+    check(out.get("characters") == 6 and [w["title"] for w in out.get("then", [])] == ["Names"] and "'then'" in out["error"],
+          "a list of the program took a part of the letters: the answer names it, also when it ends badly")
 
 
 def test_answer_names_the_window():
@@ -154,14 +154,11 @@ def test_no_reason():
         check(not there or [n.get("handle") for n in out.get("then", [])] == [desk.at], f"{what}: the answer names it, too")
         return out
 
-    goes_on("a dialog of the same program", lambda d: setattr(d, "at", d.add("Find", owner=d.word, cls="bosa_sdm")))
-    goes_on("a dialog that another process shows for it", lambda d: setattr(d, "at", d.add("Open", "PickerHost.exe", 77, owner=d.word)))
-    goes_on("a dialog without an owner that holds the program", lambda d: (d.rows[d.word].update(enabled=False), setattr(d, "at", d.add("Really?"))))
-    goes_on("a message box without an owner", lambda d: setattr(d, "at", d.add("Word", cls="#32770")))
     goes_on("a menu", lambda d: setattr(d, "at", d.add("", cls="#32768", style=POPUP)))
-    goes_on("a completion list", lambda d: setattr(d, "at", d.add("", cls="Net UI Tool Window", style=POPUP)))
+    goes_on("a completion list", lambda d: setattr(d, "at", d.add("", cls="Net UI Tool Window", style=POPUP, extra=NO_KEYBOARD)))
+    goes_on("a completion list that is not in front, as they usually are", lambda d: d.add("", cls="Net UI Tool Window", style=POPUP), there=False)
     goes_on("the window of an input method", lambda d: setattr(d, "at", d.add("Windows 输入体验", "TextInputHost.exe", 5, cls="Windows.UI.Core.CoreWindow", style=POPUP)))
-    goes_on("a popup that never takes the keyboard", lambda d: d.add("New message", "Teams.exe", 30, style=POPUP, extra=0x08000000), there=False)
+    goes_on("a popup that never takes the keyboard", lambda d: d.add("New message", "Teams.exe", 30, style=POPUP, extra=NO_KEYBOARD), there=False)
 
     def start(desk):      # the first letter in the Start menu of Windows 11 brings the search to the front, which is a program of its own
         desk.at = desk.add("搜索", "SearchHost.exe", 61, cls="Windows.UI.Core.CoreWindow", style=POPUP)
@@ -174,12 +171,36 @@ def test_no_reason():
         desk.at, real, end = 0, desk.front, time.perf_counter() + 0.05
         desk.front = lambda: (setattr(desk, "at", desk.word) if time.perf_counter() > end else None, real())[1]
     goes_on("no window for a moment", away, there=False)
-    desk = plug()
-    find = desk.add("Find", owner=desk.word)
-    fake = fresh(Typed(desk, 2, lambda: setattr(desk, "at", desk.word)))
-    desk.at = find
+
+
+def test_dialogs():
+    print("a dialog of the same program comes while Ruyi types")
+    for what, comes in (("its own", lambda d: d.add("Find", owner=d.word, cls="bosa_sdm")), ("one that another process shows for it", lambda d: d.add("Open", "PickerHost.exe", 77, owner=d.word)),
+                        ("one without an owner that holds the program", lambda d: (d.rows[d.word].update(enabled=False), d.add("Really?"))[1]),
+                        ("a message box without an owner", lambda d: d.add("Word", cls="#32770")),
+                        ("one without a title bar", lambda d: d.add("Really?", owner=d.word, style=POPUP))):
+        desk, fake = desk_and_hands(3, lambda desk: setattr(desk, "at", comes(desk)))
+        out = keyboard.type_text("abcdefgh\n", interval=0)
+        check(out["ok"] is False and out.get("window_changed") is True and out.get("characters") == 3 and out.get("rest") == "defgh\n" and not fake.got.get(desk.at),
+              f"{what}: no letter and no Enter goes there {fake.got.get(desk.at)}")
+        check(out.get("in_front", {}).get("handle") == desk.at and same(out.get("window"), WORD) and "A dialog" in out.get("error", "") and "'window'" in out["error"], f"{what}: the answer names both, and how to type there ({out.get('error', 'ok')[:60]})")
+        check(keyboard.type_text("yes", interval=0, window=desk.at)["ok"] and len(fake.got[desk.at]) == 3, f"{what}: named in the next call, it gets the text")
+    with Clipboard():
+        desk, fake = desk_and_hands(1, lambda desk: setattr(desk, "at", desk.add("Replace the file?", owner=desk.word, cls="#32770")))
+        out = keyboard.type_text("搜索词\n")
+        check(out["ok"] is False and out.get("rest") == "\n" and not fake.got.get(desk.at), f"after a paste: its button is not pressed by the Enter {fake.got.get(desk.at)}")
+    desk, fake = desk_and_hands(3, lambda desk: setattr(desk, "at", desk.add("Really?", owner=desk.word)))
+    out = asyncio.run(batch.batch_actions([{"tool": "type_text", "args": {"text": "abc", "interval": 0}}, {"tool": "press_key", "args": {"key": "enter"}}]))
+    check(out["success"] is False and not fake.got.get(desk.at), "the Enter of a batch neither")
+    desk, fake = desk_and_hands(2)
+    desk.at = find = desk.add("Find", owner=desk.word)
     fake.then = lambda: (desk.gone(find), setattr(desk, "at", desk.word))
-    check(keyboard.type_text("abcd", interval=0)["ok"], "a dialog that closes and gives the keyboard back to its own window")
+    out = keyboard.type_text("abcd", interval=0)
+    check(out["ok"] is False and out.get("characters") == 2 and not fake.got.get(desk.word), "one that closes while Ruyi types into it: the rest does not go into the document behind it")
+
+    desk, fake = desk_and_hands(3, lambda desk: setattr(desk, "at", desk.add("", style=POPUP, extra=NO_KEYBOARD)))
+    out = keyboard.type_text("abcde\n", interval=0)
+    check(out["ok"] is False and out.get("rest") == "\n" and ENTER not in fake.got[desk.at], f"a completion list that is in front gets the letters, but no Enter: it would choose something {fake.got[desk.at]}")
 
 
 def test_reasons():
@@ -199,17 +220,13 @@ def test_reasons():
     stops("the program is gone, another window of it is there", lambda d: (d.gone(d.word), setattr(d, "at", d.add("Start", cls="OpusApp"))))
     stops("the keyboard belongs to nobody any more (locked)", lambda d: setattr(d, "at", 0), "No window")
 
-    def two_documents(desk):      # older Delphi programs: one hidden window owns all others
-        desk.at = desk.add("Letter 2", owner=desk.rows[desk.word]["owner"])
-    desk, fake = desk_and_hands(3)
-    desk.rows[desk.word]["owner"] = desk.add("TApplication", hidden=True)
-    fake.then = lambda: two_documents(desk)
+    stops("a popup of the same program that has taken the keyboard", lambda d: setattr(d, "at", d.add("", style=POPUP)))
+
+    desk, fake = desk_and_hands(3)      # older Delphi programs: one hidden window owns all others
+    desk.rows[desk.word]["owner"] = desk.add("TApplication")
+    fake.then = lambda: setattr(desk, "at", desk.add("Letter 2", owner=desk.rows[desk.word]["owner"]))
     out = keyboard.type_text("abcdefgh", interval=0)
-    check(out["ok"] is False and out.get("characters") == 3, "another document, when both belong to a hidden window")
-    desk, fake = desk_and_hands(3)
-    desk.rows[desk.word]["owner"] = desk.add("TApplication", hidden=True)
-    fake.then = lambda: setattr(desk, "at", desk.add("Find", owner=desk.word))
-    check(keyboard.type_text("abcdefgh", interval=0)["ok"], "but not a dialog of the document there")
+    check(out["ok"] is False and out.get("characters") == 3 and "Another window" in out.get("error", ""), "another document, when both belong to a hidden window")
 
     def apps(desk):      # two apps from the store share the process that draws their frames
         desk.rows[desk.word].update(program="Calculator.exe", pid=50, inside=51, cls="ApplicationFrameWindow")
@@ -264,6 +281,28 @@ def test_paste():
         check(out["ok"] is False and clip.text == "the person's", "a key that cannot be sent: the person's text comes back into the clipboard")
 
 
+def test_paste_release():
+    for release in (False, True):
+        with Clipboard("old") as clip:
+            _, fake = desk_and_hands()
+            send, field = fake.key, []
+
+            def key(vk, scan, flags, release=release, clip=clip, send=send, field=field):
+                if vk == V:
+                    if bool(flags & 2) == release:
+                        return False
+                    field.append(clip.text)
+                return send(vk, scan, flags)
+            fake.key = key
+            out = keyboard.type_text("hello", use_clipboard=True)
+            check(not out["ok"] and clip.text == "old" and out.get("of") == 5, "a rejected paste key restores the clipboard")
+            if release:
+                check(field == ["hello"] and out["characters"] is None and "check the field" in out.get("hint", "").lower()
+                      and "retry" in out["hint"], "V was pressed but its release failed: check the field before retrying")
+            else:
+                check(not field and out["characters"] == 0, "V was refused before the paste")
+
+
 def test_shortcuts():
     print("press_key and hotkey between the look and the press")
     desk, fake = desk_and_hands()
@@ -313,7 +352,12 @@ def test_no_window_for_text():
     check(out["ok"] is False and not fake.log and same(out.get("in_front"), MAIL), "nor pressed, with a handle")
     check(keyboard.type_text("a", window="inbox")["ok"] and keyboard.press_key("enter", window=desk.mail)["ok"] and keyboard.press_key("enter", window=str(desk.mail))["ok"], "the right one, by a part of its title or its handle")
     desk.at = desk.add("Find", owner=desk.word)
-    check(keyboard.type_text("a", window="Document1 - Word")["ok"], "a dialog of the named window counts")
+    n = len(fake.log)
+    check(keyboard.type_text("a", window="Document1 - Word")["ok"] is False and keyboard.press_key("enter", window=desk.word)["ok"] is False and len(fake.log) == n, "a dialog of the named window is not that window")
+    check(keyboard.type_text("a", window="find")["ok"] and keyboard.press_key("enter", window=desk.at)["ok"], "it is named itself")
+    desk.at, n = desk.add("Microsoft Word", owner=desk.word, cls="#32770"), len(fake.log)
+    check(keyboard.press_key("enter", window="word")["ok"] is False and len(fake.log) == n, "words that stand in both titles do not name a dialog")
+    check(keyboard.press_key("enter", window="Microsoft Word")["ok"], "its whole title does")
 
 
 # ------------------------------------------------------------------------------------------ the tools that type through these
@@ -451,7 +495,7 @@ def test_other_ways():
 
     class Field:
         """A field that can only be filled with keys."""
-        NativeWindowHandle = 0
+        NativeWindowHandle, ControlTypeName = 0, "EditControl"
 
         def GetValuePattern(self):  # noqa: N802
             raise RuntimeError("none")
@@ -461,12 +505,19 @@ def test_other_ways():
             return types.SimpleNamespace(NativeWindowHandle=self.home, GetParentControl=lambda: None)
 
         def SetFocus(self):  # noqa: N802
+            keyboard_in.append(self)
             return True
 
-        def SendKeys(self, text, interval=0.01, waitTime=0.5):  # noqa: N802,N803
-            auto.SendKeys(text, 0, 0)
+    field, keyboard_in = Field(), []
+    typed, focused, same_one = uia.auto.SendKeys, uia.focused, uia.same
+    uia.auto.SendKeys, uia.focused, uia.same = lambda text, waitTime: auto.SendKeys(text, 0, 0), lambda: keyboard_in[-1], lambda one, other: one is other
+    try:
+        fill_with_keys(field)
+    finally:
+        uia.auto.SendKeys, uia.focused, uia.same = typed, focused, same_one
 
-    field = Field()
+
+def fill_with_keys(field):
     desk, fake = desk_and_hands()
     field.home = desk.word
     desk.at = desk.mail      # SetFocus did not bring the window to the front
@@ -475,7 +526,7 @@ def test_other_ways():
         out = uia._perform("set_value", field, "abc", info)
     except Exception as e:  # noqa: BLE001 — ui_invoke makes its answer of it
         out = {"error": str(e)}
-    check(not fake.log and out.get("window_changed") and same(out.get("in_front"), MAIL),
+    check(not fake.log and out["ok" if "ok" in out else "window_changed"] is False and same(out.get("in_front"), MAIL),
           f"ui_invoke: Ctrl+A and the text do not go to the window that happens to be in front ({len(fake.log)} events)")
     desk.at = desk.word
     out = uia._perform("set_value", field, "abc", info)
@@ -505,22 +556,23 @@ def test_real_windows():
     try:
         one, other = window("one", CAPTION), window("two", CAPTION)
         dialog, listed = window("dialog", CAPTION, one), window("list", POPUP - (1 << 32))
+        win32gui.SetWindowLong(listed, -20, NO_KEYBOARD)
         place = front.Place(one)
         check(place.names["title"] == "one" and place.names["process"].lower().startswith("python"), f"title and program {place.names}")
-        said = {what: front.belongs(handle, place) for what, handle in (("dialog", dialog), ("list", listed), ("two", other))}
-        check(said == {"dialog": "", "list": "", "two": "same"}, f"what belongs to it: {said}")
+        said = {what: front.stranger(handle, place) for what, handle in (("dialog", dialog), ("list", listed), ("two", other))}
+        check(said == {"dialog": "dialog", "list": "", "two": "same"} and front.stranger(listed, place, enter=True) == "list", f"what may take the rest of the letters: {said}")
         desktop = win32gui.FindWindow("Progman", None)      # a server without a desktop has none
-        check(not desktop or front.belongs(desktop, place) == "other" and front.names(desktop)["process"].lower() == "explorer.exe", "the desktop of Windows is another program")
+        check(not desktop or front.stranger(desktop, place) == "other" and front.names(desktop)["process"].lower() == "explorer.exe", "the desktop of Windows is another program")
         hidden = window("TApplication", CAPTION)
         first, second = window("letter 1", CAPTION, hidden), window("letter 2", CAPTION, hidden)
-        check(not real.seen(hidden) and front.belongs(second, front.Place(first)) == "same" and front.belongs(window("find", CAPTION, first), front.Place(first)) == "",
-              "two documents that a hidden window owns are two, a dialog of one is not")
+        check(front.stranger(second, front.Place(first)) == "same" and front.stranger(window("find", CAPTION, first), front.Place(first)) == "dialog",
+              "two documents that a hidden window owns are two, and a dialog of one is called a dialog")
         check(real.field(one) == "", "no control in a window that is not in front has the keyboard")
         win32gui.EnableWindow(one, False)
-        check(front.belongs(other, place) == "" and not real.enabled(one), "a dialog without an owner holds the first one")
+        check(front.stranger(other, place) == "dialog" and not real.enabled(one), "a dialog without an owner holds the first one")
         win32gui.DestroyWindow(dialog), win32gui.DestroyWindow(one)
         made.remove(dialog), made.remove(one)
-        check(not real.exists(one) and front.belongs(other, place) == "same", "the first one is gone")
+        check(not real.exists(one) and front.stranger(other, place) == "same", "the first one is gone")
         front.WINDOWS.front = lambda: other
         try:
             place.look()
@@ -557,5 +609,5 @@ def test_costs():
 
 
 if __name__ == "__main__":
-    run(test_letters, test_answer_names_the_window, test_no_reason, test_reasons, test_paste, test_no_window_for_text, test_shortcuts,
-        test_rows_of_steps, test_shortcuts_that_bring_a_window, test_other_ways, test_real_windows, test_costs)
+    run(test_letters, test_answer_names_the_window, test_no_reason, test_dialogs, test_reasons, test_paste, test_no_window_for_text, test_shortcuts,
+        test_rows_of_steps, test_shortcuts_that_bring_a_window, test_other_ways, test_real_windows, test_costs, test_paste_release)

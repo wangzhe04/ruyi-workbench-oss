@@ -1833,7 +1833,15 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("document.activeElement.matches('[data-group=restoreTrack][open] input[type=file]')"),
       'the file input becomes a tab stop only after expansion');
     await fx.resize(1280,900);
-    await fx.escape();
+    // Drafting the lookup leaves edits in other preflight modes.
+    await evaluate(`import('/js/i18n.js').then(({t})=>{
+      hlTest.savedConfirm=window.confirm;
+      hlTest.discards=0;
+      window.confirm=message=>message===t('modal.discardConfirm') && ++hlTest.discards===1;
+    })`);
+    try { await fx.escape(); }
+    finally { await evaluate('window.confirm=hlTest.savedConfirm; delete hlTest.savedConfirm'); }
+    ok(await evaluate('hlTest.discards===1'),'Escape asks once before discarding the other unfinished plans');
     ok(await wait("!document.querySelector('.hl-dialog') && document.activeElement.id==='hyperlinkProjectBtn'"),
       'Escape returns to the keyboard launcher');
     await evaluate('hlTest.blank=false');

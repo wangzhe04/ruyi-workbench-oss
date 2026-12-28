@@ -143,12 +143,13 @@ test('a batch that stops half way says what is done, and keeps checkpoints for t
   assert.equal(f.read('old.txt'), 'OLD');
 });
 
-test('a file that changes while the batch runs is saved as it was at that moment', async () => {
-  const f = folder({ 'a.txt': 'A', 'b.txt': 'B' }), sid = 'sess_r3_' + n, unlink = fs.promises.unlink;
-  fs.promises.unlink = function (file) { if (String(file).endsWith('a.txt')) fs.writeFileSync(path.join(f.ws, 'b.txt'), 'B2'); return unlink.apply(this, arguments); };
-  try { assert.equal((await f.call('file_delete', { paths: ['a.txt', 'b.txt'] })).ok, true); } finally { fs.promises.unlink = unlink; }
+test('a file that somebody changes while the batch runs is not deleted, and the answer says so', async () => {
+  const f = folder({ 'a.txt': 'A', 'b.txt': 'B' }), sid = 'sess_r3_' + n, rename = fs.promises.rename;
+  fs.promises.rename = function (file) { if (String(file).endsWith('a.txt')) fs.writeFileSync(path.join(f.ws, 'b.txt'), 'B2'); return rename.apply(this, arguments); };
+  let r; try { r = await f.call('file_delete', { paths: ['a.txt', 'b.txt'] }); } finally { fs.promises.rename = rename; }
   const undone = await journalRollback(sid, 1);
-  assert.deepEqual([undone.reverted.length, undone.failed, f.read('b.txt')], [2, [], 'B2']);
+  assert.deepEqual([r.ok, r.partial, r.code, r.names], [false, true, 'workspace_file_changed', ['a.txt']], JSON.stringify(r));
+  assert.deepEqual([undone.reverted.length, undone.failed, f.read('a.txt'), f.read('b.txt')], [1, [], 'A', 'B2']);
 });
 
 test('file_delete asks for a path, and takes only one way to name it', async () => {

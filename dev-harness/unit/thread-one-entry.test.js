@@ -18,6 +18,7 @@ test.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(HOME, { recursi
 // 每一格都写明为什么允许不同(155 §3.3 与 02 THREAD_OPENERS)。
 const DIFFERENCES = {
   id: '编号', missionId: '建的时候等于自己的编号', createdAt: '时间', updatedAt: '时间', writeSeq: '第几次落盘', savedAt: '时间',
+  bodyCommit: '每次保存时随机生成，用来核对正文备份',
   origin: '谁开的', createdBy: '谁开的(放宽权限只读它)', launchedBy: '收件箱管不管它', kind: '任务还是随口一问', titleSource: '名字是谁起的',
 };
 
@@ -26,6 +27,7 @@ test('the three openers differ on disk only in the listed fields, and carry them
   const made = {};
   for (const by of ['user', 'steward', 'schedule']) made[by] = onDisk((await s.openThread({ by, title: '同一件事', cwd: WORK, ...(by === 'user' ? {} : { kind: 'mission', titleSource: 'steward' }) })).id);
   leave();
+  for (const head of seen) assert.match(head.bodyCommit, /\S/, head.origin);
   for (const by of ['steward', 'schedule']) {
     const keys = new Set([...Object.keys(made.user), ...Object.keys(made[by])]);
     const different = [...keys].filter(key => JSON.stringify(made.user[key]) !== JSON.stringify(made[by][key]));
@@ -114,6 +116,20 @@ test('while words wait for their place, a page that goes takes them along', asyn
     let looks = 0; const page = Object.defineProperty({ on() {}, write() {}, flushHeaders() {} }, 'destroyed', { get: () => ++looks > 1 });
     await assert.rejects(sayTo(s, id, '装载时走掉的', { whenIdle: 'stream' }, page), /JSON/, '没有人在等回话'); assert.ok(looks > 1);
     assert.deepEqual([await said(), s.turnSettlers.has(id), s.stewardLaunchingTurns.has(id)], [['留下的那句'], false, false]);
+  } finally { await fake.close(); }
+});
+
+// 165 point 138: Claude Code has given its answer and is closing. Its input is shut already, the turn is not over yet: the sentence waits for a moment and begins the next turn.
+test('a sentence sent in the seconds in which Claude Code closes is not refused', async () => {
+  const fake = await startFakeProvider({ handler: () => textFrames('好') });
+  try {
+    await s.writeConfig({ ...(await s.readConfig()), activeProvider: 'f', providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'M' }] }] });
+    const { id } = await s.openThread({ by: 'user', title: '正在关', cwd: WORK }), wait = ms => new Promise(go => setTimeout(go, ms));
+    s.activeChildren.set(id, { kind: 'claude', state: 'running', interactive: true, session: await s.loadSession(id), claudeSteerCount: 0, buildSteerAttachmentPrompt: () => '', onEvent() {}, child: { stdin: { destroyed: true, writable: false, writableEnded: true, write() { return false; } } } });
+    setTimeout(() => s.activeChildren.delete(id), 600);
+    const said = await sayTo(s, id, '还有一句'); assert.deepEqual([said.ok, said.error, said.channel], [true, undefined, 'turn']);
+    for (let i = 0; i < 1200 && (s.turnSettlers.has(id) || s.turnOutcomePending.has(id) || s.stewardLaunchingTurns.has(id)); i++) await wait(25);
+    assert.deepEqual((await s.loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content), ['还有一句']);
   } finally { await fake.close(); }
 });
 

@@ -23,7 +23,7 @@ for (const name of fs.readdirSync(path.join(repo, accDir)).filter(row => row.end
 const native = new Set(Object.keys(TOOL_HANDLERS));
 const reader = read('ruyi-workbench/resources/native-file-read.py') + read('ruyi-workbench/app/src/11c-file-visual-io.js');
 // 写进做法里的不是工具名、而是返回字段或错误码的,在这里登记它属于谁;归属的源码里没有这个词就红。
-const FIELDS = { next_range: 'excel_read', next_start_row: 'excel_read', total_pages: 'pdf_read_pages', next_pages: 'pdf_read_pages', no_text_pages: 'pdf_read_pages', cut_pages: 'pdf_read_pages', max_chars_per_page: 'pdf_read_pages', not_read: 'read_document',
+const FIELDS = { next_range: 'excel_read', next_start_row: 'excel_read', next_columns: 'excel_read', next_cell: 'excel_read', total_pages: 'pdf_read_pages', next_pages: 'pdf_read_pages', no_text_pages: 'pdf_read_pages', cut_pages: 'pdf_read_pages', max_chars_per_page: 'pdf_read_pages', not_read: 'read_document',
   next_offset: 'read_document', reader_unavailable: 'file_read', document_hidden_content: 'file_read', document_invalid: 'file_read', file_too_large: 'file_read', document_read_failed: 'file_read' };
 // 组件「扫描件识字」(工具箱仓 scan-text)的工具:不随包,装了才有。点它名的做法要说清没有它怎么办。
 const SCAN_TOOLS = new Set(['scan_read', 'scan_status', 'scan_text']);

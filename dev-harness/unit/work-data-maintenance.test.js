@@ -49,7 +49,7 @@ test('a late writer invalidates an idle receipt; retirement requires a fresh qui
 });
 test('actual runSessionTurn gate runs before its initial config await and new turn IO',async()=>{
  const f=fixture(),hold=deferred(),sentinel=Error('finish admitted turn');let reads=0;
- const run=vm.runInNewContext(functionBlock(source('10-context-governance.js'),'runSessionTurn')+'\nrunSessionTurn',{WorkDataMaintenanceHooks:f.m,readConfig:async()=>{reads++;await hold.promise;throw sentinel;}});
+ const run=vm.runInNewContext(functionBlock(source('10-context-governance.js'),'runSessionTurn')+'\nrunSessionTurn',{MigrationHooks:{},WorkDataMaintenanceHooks:f.m,readConfig:async()=>{reads++;await hold.promise;throw sentinel;}});
  const task=run({});const lease=f.m.begin();await assert.rejects(run({}),/maintenance_busy/);assert.equal(reads,1);hold.resolve();await assert.rejects(task,error=>error===sentinel);await lease.idle();lease.resume();
 });
 test('actual scheduler dispatch cannot claim a new task while intake is paused',()=>{

@@ -44,7 +44,7 @@ const FLIPPED = ['runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'run
 const fullOldFile = (patch = {}) => ({ ...JSON.parse(JSON.stringify(DEFAULTS)), configExplicitKeysV1: undefined, configSchema: 12, version: '2.8.0', ...patch });
 
 test('前提:schema 已抬到 14(13 是稀疏落盘,14 是出厂权限档翻成智能自动),默认表里有簿记键 configExplicitKeysV1', () => {
-  assert.equal(CONFIG_SCHEMA, 14);
+  assert.equal(CONFIG_SCHEMA, 15);
   assert.deepEqual(srv.defaultConfig().configExplicitKeysV1, []);
 });
 

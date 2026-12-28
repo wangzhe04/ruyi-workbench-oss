@@ -248,6 +248,9 @@ const MediaGeneration = (() => {
     return { provider:'zetta_ai', model:model+':'+kind, imageNum:1, params };
   }
 
+  // 做好了、也付过钱了:下载断了就再取,一共三次。
+  const paidFor = (load, signal, left = 2) => load().then(got => (got.ok || !left ? got : Promise.reject(new Error('download'))))
+    .catch(async error => { if (!left || signal?.aborted) throw error; await new Promise(done => setTimeout(done, 1000)); return paidFor(load, signal, left - 1); });
   async function generate(args, { provider, model, protocol, base, signal, assertAllowed, getAsset, save, autoLimit, turn, initialRoute }) {
     const { kind, preset = 'custom', voice = 'alloy' } = args;
     const video = kind === 'video', sound = kind === 'sound', image = kind === 'image';
@@ -352,7 +355,7 @@ const MediaGeneration = (() => {
       }
       assertAllowed();
       stage = 'download';
-      const got = await getAsset(url.href, { maxBytes, rejectOverMaxBytes: true, timeoutMs: 30000, totalTimeoutMs: 120000, signal });
+      const got = await paidFor(() => getAsset(url.href, { maxBytes, rejectOverMaxBytes: true, timeoutMs: 30000, totalTimeoutMs: 120000, signal }), signal);
       if (!got.ok || got.truncated || !got.body) throw new Error('download');
       return got.body;
     }

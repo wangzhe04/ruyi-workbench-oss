@@ -26,8 +26,8 @@ const folder = name => { const dir = path.join(work, name + ++count); fs.mkdirSy
 // One turn of one conversation, with the leases and the end of a real one.
 async function turn(id, cwd, body, turnSeq = 1) {
   await I.ensureDirs(); await I.ensureDataRootReal();
-  const config = await I.readConfig(), session = I.normalizeSession({ id, title: id, cwd, turnSeq, messages: [] });
-  await I.saveSession(session).catch(() => {});
+  const config = await I.readConfig(), { session } = I.normalizeSession({ id, title: id, cwd, turnSeq, createdAt: new Date().toISOString(), messages: [] });
+  await I.saveSession(session);
   const leave = I.registerWorkspaceAttribution(id, cwd, cwd), group = I.joinAgentWorkspace({ id, createdAt: 'x' }, await I.realpathForContainment(cwd));
   const files = I.parentWorkspaceReceipts(group.files('parent'), null, id), calls = [];
   // noLease: as a CLI agent or the HTTP interface calls it. seq: a helper that an earlier turn started.
@@ -38,7 +38,7 @@ async function turn(id, cwd, body, turnSeq = 1) {
   };
   const node = (code, options) => call('script_run', { language: 'node', code: "const fs=require('node:fs');" + code }, options);
   const end = async baseline => { await I.reconcileWorkspaceTurnBaseline(baseline || null, id, turnSeq); return I.buildTurnSummary(turnSeq, calls, 'openai', await entriesOf(id, turnSeq), cwd); };
-  try { return await body({ call, node, end, session, config }); } finally { leave(); group.release(); }
+  try { return await body({ call, node, end, session, config, calls }); } finally { leave(); group.release(); }
 }
 const list = summary => summary.filesChanged.map(row => [path.basename(row.path), row.op, row.revertible]).sort();
 
@@ -46,21 +46,26 @@ test('documents that a command made or changed are in the list, helper scripts a
   const cwd = folder('office');
   fs.mkdirSync(path.join(cwd, '资料')); fs.mkdirSync(path.join(cwd, 'node_modules')); fs.mkdirSync(path.join(cwd, 'dist'));
   fs.writeFileSync(path.join(cwd, '资料', 'old.xlsx'), 'before'); fs.writeFileSync(path.join(cwd, 'same.docx'), 'same');
-  const summary = await turn('sess_office', cwd, async ({ call, node, end }) => {
+  const summary = await turn('sess_office', cwd, async ({ call, node, end, session }) => {
     assert.equal((await call('file_write', { path: path.join(cwd, '.tmp_build.py'), content: 'print(1)' })).ok, true);
     assert.equal((await call('file_write', { path: path.join(cwd, 'gone.py'), content: 'print(2)' })).ok, true);
     assert.equal((await node("fs.writeFileSync('资料/new.xlsx','1');fs.writeFileSync('资料/old.xlsx','after!');fs.writeFileSync('node_modules/x.pdf','1');fs.writeFileSync('dist/app.js','1');fs.writeFileSync('dist/report.pdf','1');fs.writeFileSync('_tmp.csv','1');fs.writeFileSync('~$new.xlsx','1');fs.unlinkSync('gone.py')")).ok, true);
     await node("fs.writeFileSync('资料/new.xlsx','12');fs.writeFileSync('notes.md','x')");
     assert.equal((await call('file_edit', { path: path.join(cwd, 'notes.md'), oldText: 'x', newText: 'y' })).ok, true);
     await node("fs.writeFileSync('later.csv','1');fs.unlinkSync('later.csv')");
-    return end();
+    const turnSummary = await end();
+    session.messages.push({ role: 'assistant', content: 'done', turnSeq: 1, turnSummary });
+    await I.saveSession(session);
+    return turnSummary;
   });
-  assert.deepEqual(list(summary), [['new.xlsx', 'create', false], ['notes.md', 'create', true], ['old.xlsx', 'modify', false], ['report.pdf', 'create', false]]);
+  assert.deepEqual(list(summary), [['new.xlsx', 'create', false], ['notes.md', 'create', false], ['old.xlsx', 'modify', false], ['report.pdf', 'create', false]]);
+  assert.deepEqual(summary.filesChanged.filter(row => row.editOnly).map(row => path.basename(row.path)), ['notes.md']);
   assert.deepEqual(summary.artifacts.map(row => path.basename(row.path)).sort(), ['new.xlsx', 'notes.md', 'old.xlsx', 'report.pdf']);
   const undone = await I.journalRollback('sess_office', 1);
   assert.equal(fs.readFileSync(path.join(cwd, '资料', 'old.xlsx'), 'utf8'), 'after!');
   assert.equal(fs.readFileSync(path.join(cwd, 'notes.md'), 'utf8'), 'x', 'the edit by a file tool is undone, the file stays');
-  assert.deepEqual(undone.failed.map(row => path.basename(row.path)).sort(), ['gone.py', 'new.xlsx', 'old.xlsx', 'report.pdf']);
+  assert.deepEqual(undone.failed.filter(row => !row.partial).map(row => path.basename(row.path)).sort(), ['gone.py', 'new.xlsx', 'old.xlsx', 'report.pdf']);
+  assert.deepEqual(undone.failed.filter(row => row.partial).map(row => path.basename(row.path)), ['notes.md']);
 });
 
 const undo = async (id, rows) => { const result = await I.journalRollback(id, 1); assert.equal(result.ok, false); assert.equal(result.reverted.length, 0); assert.equal(result.failed.length, rows); };
@@ -125,14 +130,16 @@ test('a file read while a command or connector runs and changed by it unseen mus
 
 test('conversations in one folder: each has what its own command made, and an old read cannot replace what a command changed', async () => {
   const cwd = folder('shared'); fs.writeFileSync(path.join(cwd, 'plan.md'), 'one');
-  let first, second;
+  let first, second, editFirst;
   await turn('sess_one', cwd, a => turn('sess_two', cwd, async b => {
     assert.equal((await b.call('file_read', { path: path.join(cwd, 'plan.md') })).ok, true);
     await Promise.all([a.node("fs.writeFileSync('a.xlsx','1');fs.writeFileSync('plan.md','two')"), b.node("fs.writeFileSync('b.xlsx','1')"), b.call('file_write', { path: path.join(cwd, 'b.md'), content: '1' })]);
     assert.equal((await b.call('file_write', { path: path.join(cwd, 'plan.md'), content: 'one!' })).code, 'workspace_file_changed');
     first = await a.end(); second = await b.end();
+    editFirst = b.calls.find(c => c.name === 'script_run' || c.name === 'file_write').name === 'file_write';
   }));
-  assert.deepEqual([list(first), list(second)], [[['a.xlsx', 'create', false], ['plan.md', 'modify', false]], [['b.md', 'create', true], ['b.xlsx', 'create', false]]]);
+  assert.deepEqual([list(first), list(second)], [[['a.xlsx', 'create', false], ['plan.md', 'modify', false]], [['b.md', 'create', editFirst], ['b.xlsx', 'create', false]]]);
+  assert.equal(!!second.filesChanged.find(row => row.path === path.join(cwd, 'b.md')).editOnly, !editFirst);
 });
 
 test('a background command and a connector count when nobody else has written in the folder; otherwise nothing is claimed', async () => {

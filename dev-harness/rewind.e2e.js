@@ -176,7 +176,7 @@ function spawnFake(seq, extraEnv) {
 
     // (e) 第69波:乐观 user 行的操作条在回合落盘后换成真身的(「无法定位该消息的回合」)—— unit/turn-while-it-runs.test.js。
 
-    // ============ (f) 3.2.1: own text and an own new file, written while the turn ran ============
+    // Changes without a matching tool call stay in the working folder.
     const notes = path.join(WORK, 'notizen.md'), offer = path.join(WORK, 'angebot.txt');
     fs.rmSync(WORK, { recursive: true, force: true }); fs.mkdirSync(WORK, { recursive: true });
     fs.writeFileSync(notes, 'old\n');
@@ -190,11 +190,11 @@ function spawnFake(seq, extraEnv) {
     fs.writeFileSync(notes, 'my new words\n'); fs.writeFileSync(offer, 'my offer\n');
     await coding; killp(f6); await waitFakeDown();
     const back = (await postJson(WB_PORT, '/api/session/rewind', { sessionId: own, targetTurnSeq: 1, rollbackFiles: true }, { 'x-wcw-token': token })).body;
-    ok(back.ok === true && (back.filesReverted || []).length === 2 && !(back.filesFailed || []).length, '(f) both files are taken back (got ' + JSON.stringify(back).slice(0, 600) + ')');
-    ok(fs.readFileSync(notes, 'utf8') === 'old\n' && !fs.existsSync(offer), '(f) the folder is as it was before the turn');
-    const kept = file => { try { return fs.readFileSync(back.filesReverted.find(row => row.path === file).keptCopy, 'utf8'); } catch (e) { return String(e && e.message); } };
-    ok(kept(notes) === 'my new words\n', '(f) the own text stands in the place that the answer names (got ' + kept(notes) + ')');
-    ok(kept(offer) === 'my offer\n', '(f) so does the own new file (got ' + kept(offer) + ')');
+    ok(back.ok === true && back.filesReverted?.length === 0 && back.filesFailed?.length === 2, '(f) rewind reports both uncertain changes');
+    for (const [file, content] of [[notes, 'my new words\n'], [offer, 'my offer\n']]) {
+      ok(back.filesFailed?.some(row => row.path === file && row.reason.startsWith('unclear')), '(f) explains why it left ' + file);
+      ok(fs.readFileSync(file, 'utf8') === content, '(f) preserved ' + file);
+    }
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of procs) killp(c);

@@ -143,6 +143,12 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'stewardReadBudgetChars', type: 'number', min: 4000, max: 400000, step: 1000, unitKey: 'settings.catalog.unit.chars', fallback: 48000 },
     ],
   },
+  // ── 模型分配 ──
+  // 这台电脑上的程序（167）：没用过 Claude Code 的人看不到它，这里是把它叫回来的唯一一处；Ctrl+K 里搜它的名字也到这里。
+  {
+    id: 'setcatPrograms', tab: 'models', titleKey: 'settings.catalog.programs.title',
+    fields: [{ key: 'useClaudeCode', type: 'toggle', fallback: true, status: 'claudeCode' }],   // the line below it: js/claude-code-use.js
+  },
   // ── Agent CLI ──
   {
     id: 'setcatCliDirs', tab: 'claude', titleKey: 'settings.catalog.cliDirs.title', hintKey: 'settings.catalog.cliDirs.hint',
@@ -173,7 +179,7 @@ export const SETTINGS_CATALOG = Object.freeze([
   {
     id: 'setcatMcpExtra', tab: 'integrations', titleKey: 'settings.catalog.mcpExtra.title', before: 'toolboxSettingsHost',
     fields: [
-      { key: 'includeWorkbenchMcp', type: 'toggle', fallback: true },
+      { key: 'includeWorkbenchMcp', type: 'toggle', fallback: true, claudeOnly: true },
       { key: 'enableMcpDropIn', type: 'toggle', fallback: true },
       { key: 'toolCatalogCacheTtlMs', type: 'number', scale: SEC, min: 5, max: 600, unitKey: 'settings.catalog.unit.seconds', fallback: 60000 },
     ],
@@ -710,7 +716,7 @@ function renderValueControl(doc, field, t) {
 function renderRow(doc, field, t) {
   const wide = field.type === 'textarea' || field.type === 'lines' || field.type === 'text';
   const row = make(doc, 'div', 'setcat-row' + (wide ? ' setcat-row-wide' : ''));
-  row.dataset.key = field.key;
+  row.dataset.key = field.key; if (field.claudeOnly) row.dataset.claudeOnly = '';
   const text = make(doc, 'div', 'setcat-text');
   const label = make(doc, 'label', 'setcat-label', t(catalogLabelKey(field)));
   label.htmlFor = catalogFieldId(field);

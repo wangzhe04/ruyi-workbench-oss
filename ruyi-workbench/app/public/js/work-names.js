@@ -22,7 +22,7 @@ export const workElsewhere=(work,say)=>{ const title=plain(work?.elsewhere,40); 
 // The name of a file: that of the work without what Windows does not allow, "Wave.glb", and "Wave-2.glb" for the second one.
 export function workFile(work,ext,fallback) {
   const kind=/^[a-z0-9]{1,5}$/i.test(ext||'')?'.'+ext.toLowerCase():'', name=plain(work?.name,48).replace(/[<>:"/\\|?*]+/g,'').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');
-  if (!name) return fallback+kind;
-  return name.replace(/^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?= *(?:\.|$))/i,'$&_')+(positive(work.n) && work.n>1?'-'+work.n:'')+kind;
+  const title=name?name.replace(/^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?= *(?:\.|$))/i,'$&_')+(positive(work.n) && work.n>1?'-'+work.n:''):fallback;
+  return title+(typeof work?.edition==='string' && /^[\p{L}\d]{1,24}$/u.test(work.edition)?'-'+work.edition:'')+kind;
 }
 export const extensionOf=file=>/\.([A-Za-z0-9]{1,5})$/.exec(typeof file==='string'?file:'')?.[1] || '';

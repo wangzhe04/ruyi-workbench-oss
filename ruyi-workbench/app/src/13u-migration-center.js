@@ -41,10 +41,7 @@ function migrationSerial(fn) {
 function migrationLogStore(id) {
   if (!/^[0-9TZ-]+$/.test(String(id || ''))) throw Object.assign(new Error('work_data_store.binding'), { code: 'work_data_store.binding', apiCode: 'work_data_store.binding', statusCode: 503 });
   return WorkDataStore.createText({
-    file: () => path.join(migrationDir(), id + '.json'), purpose: 'migration', schema: MIGRATION_LOG_SCHEMA,
-    scopeId: 'global', recordId: 'migration-log:' + id, chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    enabled: () => false,
-    writeJson: atomicWriteJson,
+    file: () => path.join(migrationDir(), id + '.json'), passReadError: true, writeJson: atomicWriteJson,
   });
 }
 async function writeMigrationLog(log) { await migrationLogStore(log.id).write(JSON.stringify(log, null, 2)); }
@@ -1140,10 +1137,10 @@ async function migrationSendToRecycleBin(root) {
   return { via: 'recycle-bin' };
 }
 // The files a package has at its top (tools/package-offline.ps1 of all versions, Manage-Overlay.ps1), and what Windows itself puts anywhere.
-// Its folders are PROGRAM_FOLDERS (03).
+// Its folders are PROGRAM_FOLDERS (03). A half backup an interrupted overlay run left at the top (.overlay-pending-<stamp>) is not the person's either.
 const MIGRATION_PACKAGE_FILES = Object.freeze(['ruyi.exe', 'winclaudeworkbench.exe', 'ruyidesktop.exe', 'ruyitower.exe', 'ruyitower-private.cmd', 'webview2loader.dll',
   'start-workbench.cmd', 'motion-studio.cmd', 'convert-encrypted-data.cmd', 'package.json', 'readme-start-here.txt', 'license', 'third-party-notices.md', 'security.md', 'support.md',
-  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', 'desktop.ini', 'thumbs.db']);
+  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', '.overlay.lock', 'desktop.ini', 'thumbs.db']);
 // The recycle bin takes the whole folder. What in it is the person's? A folder in use is named first, then what no package has at its top.
 async function migrationForeignInPackage(root, config) {
   const real = p => /^[\\/]{2}/.test(p) ? p : fsp.realpath(p).catch(() => p);   // never ask another computer
@@ -1156,7 +1153,7 @@ async function migrationForeignInPackage(root, config) {
     const keys = [samePathKey(folder), samePathKey(await real(folder))];
     if (keys.some(key => rootKeys.some(at => migrationPathInside(key, at))) && fs.existsSync(folder)) return { ok: false, error: 'contains-workspace', status: 409, params: { folder } };
   }
-  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()));
+  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()) && !/^\.overlay-pending-\d{8}-\d{6}/.test(name.toLowerCase()));
   if (!names.length) return null;
   return { ok: false, error: 'unknown-entries', status: 409, params: { names: names.slice(0, 5).join(', ') + (names.length > 5 ? ' … +' + (names.length - 5) : '') } };
 }
