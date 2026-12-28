@@ -937,7 +937,7 @@
 :root[data-look="next"] .look-legend { width: 100%; padding: 0 8px; margin: 0 0 4px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
 :root[data-look="next"] .look-actions .look-word { padding: 0 8px; min-height: 32px; white-space: normal; }
 :root[data-look="next"] .look-actions .look-primary { color: var(--accent); }
-:root[data-look="next"] .look-actions .look-more { margin-left: auto; }
+:root[data-look="next"] .look-actions .look-side-more { margin-left: auto; }
 :root[data-look="next"] .look-actions .look-word[hidden] { display: none; }
 :root[data-look="next"] .look-index .look-file { gap: 8px; }
 :root[data-look="next"] .look-overview { flex: none; }

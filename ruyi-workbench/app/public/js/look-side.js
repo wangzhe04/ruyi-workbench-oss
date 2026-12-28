@@ -63,7 +63,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   const back = add(button('look.side.back', () => {
     const which = half(), tab = back.dataset.page;
     show(which, opener);
-    (facts.querySelector('[data-page="' + tab + '"]') || book.host.querySelector('.look-more') || anchor(which)).focus();
+    (facts.querySelector('[data-page="' + tab + '"]') || book.host.querySelector('.look-side-more') || anchor(which)).focus();
   }), pane, overview);
   back.classList.add('look-back');
   let mode = '', shown = '', owner, language, number, timer, signature, opener, elapsed, helpers = '', latest, cwd;

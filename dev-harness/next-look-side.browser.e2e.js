@@ -134,10 +134,10 @@ function scrollSheet() {
             ok(await wait("document.activeElement.closest('.look-enlarged') && document.querySelector('.look-enlarged #lookPreview') !== null"), 'The same preview is enlarged');
             await fx.escape();
             ok(await wait("document.activeElement.dataset.action === 'look.side.large' && !!document.querySelector('.look-desk #lookPreview')"), 'Escape returns to Enlarge');
-            await enter('.look-more');
+            await enter('.look-side-more');
             ok(await wait("document.querySelectorAll('.look-links button').length === 3"), 'Refresh, artifacts and change history are reachable');
             await fx.escape();
-            ok(await wait("document.activeElement.matches('.look-more')"), 'Escape closes only the menu');
+            ok(await wait("document.activeElement.matches('.look-side-more')"), 'Escape closes only the menu');
             await enter('.look-file:last-child');
             ok(await wait("document.querySelector('.cdiff-line.del') && document.querySelector('.cdiff-line.add') && !!document.querySelector('.look-legend')"), 'Inline comparison of saved changes');
             ok(await read(() => document.querySelector('#lookPreview .cdiff-line.del').textContent.includes('before')),
