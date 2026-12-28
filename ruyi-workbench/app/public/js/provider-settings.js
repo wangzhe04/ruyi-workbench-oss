@@ -25,8 +25,9 @@ import { openSharedHelpDoc } from './help-viewer.js';
 // 事实源在 onboarding-wizard.js(零 import 的纯函数层),设置页与向导共用同一口径,不各写一份。
 import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONBOARDING_MANUAL_DOC_ID, validateBaseUrlShape } from './onboarding-wizard.js';
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
-import { AGENT_CLI_DEFAULT_ID, OFFERED_AGENT_CLI_IDS, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli } from './agent-cli-registry.js';
-import { answererOf, modelStateOf, unroutedRoute } from './model-choice.js';
+import { AGENT_CLI_DEFAULT_ID, agentCliMeta, agentCliRetired, knownAgentCliMeta, normalizeAgentCliType, offeredAgentCli, offeredAgentCliIds } from './agent-cli-registry.js';
+import { claudeCodeHidden, paintClaudeCodeStatus, showClaudeLeftBehind } from './claude-code-use.js';
+import { answererOf, modelStateOf, settingsChoose, unroutedRoute } from './model-choice.js';
 import { createAgentCliFollow } from './boot-failure.js'; import { showDesktopHands } from './desktop-hands.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
@@ -161,6 +162,20 @@ async function importMcpAsked(send, confirmed = '', id = '') {
 }
 const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
 const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
+// visionNow describes the selected model. Only the service-wide choice is saved.
+function visionChoice(p) {
+  const box = el('label', 'prov-cap-field prov-effort prov-vision'), pick = el('select'), note = el('p', 'field-help muted prov-cap-hint');
+  for (const mode of ['auto', 'on', 'off']) { const one = el('option', '', t('provider.media.' + mode)); one.value = mode; pick.append(one); }
+  pick.value = p.vision === undefined ? 'auto' : p.vision ? 'on' : 'off';
+  box.say = () => {
+    const now = p.visionNow || {}, model = p.model || providerModels(p)[0]?.id || '', known = model && now.model === model && now.by !== 'person';
+    note.textContent = pick.value === 'off' ? t('provider.vision.off') : pick.value === 'on' ? '' : (known ? t(`provider.vision.now.${now.by}.${now.vision ? 'yes' : 'no'}`, { model }) + ' ' : '') + t('provider.vision.auto');
+  };
+  // A choice of the person is not an old card: the snapshot it was made against goes, or a save would take it for one.
+  pick.onchange = () => { if (pick.value === 'auto') delete p.vision; else { p.vision = pick.value === 'on'; delete p.visionNow; } box.say(); };
+  box.append(el('span', 'prov-cap-caption', t('provider.vision')), pick, note); box.say();
+  return box;
+}
 // 没起来的那一句人话；机器自己的话（代号、它最后打印的几行）收在「技术详情」里。
 function failureParts(failure) {
   if (!failure) return [];
@@ -196,8 +211,12 @@ function keepCliSearch(state, fresh, writing) {
   const paths = formFields().filter(field => field.cliPath).map(field => ({ field, node: $(field.id), shown: formShown(field, state.config, state.status) }));
   for (const key of ['health', 'detectedClaudePath']) state.status[key] = fresh[key];
   delete state.status.agentCliSearching;
-  if (!writing) state.config.claudePath = fresh.config?.claudePath ?? state.config.claudePath;
+  // A switch change from another window can arrive while the path probe is in flight.
+  const keys = ['claudePath'];
+  if (state.config.useClaudeCode == null) keys.push('useClaudeCode', 'activeProvider', 'lastUsedEngineRoute');
+  if (!writing) for (const key of keys) if (fresh.config?.[key] !== undefined) state.config[key] = fresh.config[key];
   for (const { field, node, shown } of paths) if (node && node !== document.activeElement && node.value === shown) node.value = formShown(field, state.config, state.status);
+  paintClaudeCodeStatus({ t, config: state.config, status: state.status });
   return true;
 }
 export function createProviderSettingsDomain({
@@ -455,9 +474,9 @@ function fillMainEngineSelects() {
   if (!provSel || !modelSel) return;
   const c = state.config || {};
   const cur = String(c.activeProvider || '');
-  const pid = cur && cur !== 'claude-cli' ? cur : '', none = !pid && agentCliRetired(c.agentCliType);
+  const pid = cur && cur !== 'claude-cli' ? cur : '', none = !settingsChoose(c);
   fillProviderSelect(provSel, {
-    follow: none ? t('modelChoice.noneShort') : null, lead: OFFERED_AGENT_CLI_IDS.map(type => ({ value: cliEngineValue(type), label: t('settings.models.cliOption', { name: agentCliMeta(type).label }) })),
+    follow: none ? t('modelChoice.noneShort') : null, lead: offeredAgentCliIds(c).map(type => ({ value: cliEngineValue(type), label: t('settings.models.cliOption', { name: agentCliMeta(type).label }) })),
     providers: chatProviders(c),
     value: pid || (none ? '' : cliEngineValue(settingsAgentCliType())),
     savedLabel: value => t('settings.steward.providerSaved', { value }),
@@ -590,7 +609,7 @@ function updateEngineDependentUI() {
   // §5.2 (v0.7b): compactBtn is now visible in BOTH engines (provider goes through the server summary
   // endpoint). skillBtn stays Claude-only (A2: /skill is a CLI concept). Titles follow the engine.
   const compactBtn = $('compactBtn');
-  if (compactBtn) { compactBtn.classList.remove('hidden'); compactBtn.title = prov ? t('chat.compactContextProvider') : t('chat.compactContextClaude'); }
+  if (compactBtn) { compactBtn.classList.remove('hidden'); const route = currentConversationRoute(); compactBtn.title = t(route.engine === 'agent' && !agentCliRetired(route.agentCliType) ? 'chat.compactContextClaude' : 'chat.compactContextProvider'); }
   // v1 技能体系: 「技能库」在两个引擎都可用(技能面板承载技能开关 + 命令 + Playbook),不再 Claude-only 隐藏。
   const skillBtn = $('skillBtn'); if (skillBtn) skillBtn.classList.remove('hidden');
   updateSkillBadge();
@@ -1994,13 +2013,13 @@ const INSTANT_SETTINGS = Object.freeze([
 async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { if (field.refusedKey) toast(t(field.refusedKey), 'err'); refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
-  if (saved && field.key === 'theme') applyTheme(stored);
+  if (saved && field.key === 'theme') applyTheme(stored); if (saved && field.key === 'useClaudeCode') void refreshStatus().then(() => showClaudeLeftBehind({ t, api, toast, config: () => state.config, errText: apiErrText }));   // the server looks for the program now
   refreshSettingsCatalog(); if (saved && ['allowCommandTools', 'allowDesktopTools'].includes(field.key)) void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });
   return saved;
 }
 function refreshSettingsCatalog() {
-  mountSettingsCatalog({ t, onSave: saveCatalogField, lang: document.documentElement.lang + (isNextLook() ? '+next' : '') }); mountReadAloudSettings();
-  fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null });   // 150 U10：语义模型状态句读 status.semanticRuntime
+  mountSettingsCatalog({ t, onSave: saveCatalogField, lang: document.documentElement.lang + (isNextLook() ? '+next' : '') + (claudeCodeHidden() ? '+plain' : '') }); mountReadAloudSettings();
+  fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null }); paintClaudeCodeStatus({ t, config: state.config, status: state.status });   // 150 U10：语义模型状态句读 status.semanticRuntime
 }
 let instantSettingsBound = false;
 function bindInstantSettings() {
@@ -2165,7 +2184,7 @@ function providerCard(p, idx) {
   head.append(labelIn, idTag, modChip, testBtn, delBtn);
 
   // v1.8.2 重构:把零散的「协议与能力」开关(reasoning / vision / apiStyle / serverWebSearch)从头部收进
-  // 一个折叠分组,头部只留身份 + 操作按钮。原有文本模式( p.vision = / checked = !!p.vision / t('provider.vision')
+  // 一个折叠分组,头部只留身份 + 操作按钮。原有文本模式( t('provider.vision')
   // / card.append(...priceB) )全部保留,不破坏前端契约断言。
   const cap = el('details', 'prov-cap'); cap.append(el('summary', '', t('provider.capabilities')));
   // 对抗轮(critic B):重绘后恢复 open 状态;toggle 时写入记忆 Map(按 provider id)。
@@ -2230,9 +2249,7 @@ function providerCard(p, idx) {
   const styleHint = el('p', 'field-help muted prov-style-hint');
   const urlNote = el('p', 'field-help prov-url-note'); urlNote.hidden = true;   // 「已按地址切到 X 协议」「已去掉端点后缀」
   styleLbl.appendChild(styleHint);
-  // v1.0-S3 (B2): per-provider vision 开关（能力矩阵/视觉回路读 provider.vision）。同 reasoning 开关的模式。
-  const visionLbl = el('label', 'check prov-reason'); const vc = el('input'); vc.type = 'checkbox'; vc.checked = !!p.vision; vc.onchange = () => { p.vision = vc.checked; };
-  visionLbl.appendChild(vc); visionLbl.appendChild(document.createTextNode(' ' + t('provider.vision')));
+  const visionLbl = visionChoice(p);
   // v1.8.2: serverWebSearch —— 仅 DeepSeek Responses 端点支持服务端 web_search({type:'web_search'})。
   // 开启后 web_search 由服务端执行(更省一轮往返);关闭/不支持时自动回退本地内置搜索(builtin/searxng/…)。
   ssc.onchange = () => { p.serverWebSearch = ssc.checked; };
@@ -2432,7 +2449,7 @@ function providerCard(p, idx) {
     modelListI.value = providerModels(p).map(m => m.id).join('\n');
     if (!listDirty) listBaseline = providerModels(p).map(m => m.id);
   } });
-  mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); };
+  mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); visionLbl.say(); };
   mb.append(mi); grid.append(kb, mb);
 
   // A provider can be used even when its /models endpoint is unavailable or incomplete. Keep a manual list
@@ -2942,8 +2959,9 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     globalThis.addEventListener('ruyi:settings-refresh', () => {
       void refreshStatus().catch(() => toast(t('settingsReceipt.refreshFailed'), 'err'));
     });
-    globalThis.addEventListener('i18n:change', () => {
-      if (typeof document !== 'undefined' && document.querySelector('.setcat-section') && state.config) refreshSettingsCatalog();
+    globalThis.addEventListener('i18n:change', event => {
+      // config.written can arrive before the save reply or come from another window.
+      if (typeof document !== 'undefined' && document.querySelector('.setcat-section') && state.config) { refreshSettingsCatalog(); if (event.detail?.claudeCodeChanged) fillMainEngineSelects(); }
     });
   } catch { /* 无 window（单测）时不挂 */ }
 

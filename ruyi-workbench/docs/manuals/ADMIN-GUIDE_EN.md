@@ -297,7 +297,7 @@ Kimi Code stays in the Migration center.
 
 ### Claude CLI
 
-`activeProvider` empty or `'claude-cli'` (the default). Ruyi spawns the internal `claude` CLI over `stream-json`.
+`activeProvider` is `'claude-cli'`, or empty while `useClaudeCode` is not `false`. Since 3.5 the first start after an update finds out once whether anybody uses it here and writes that into `useClaudeCode`. It is used (`true`, and all stays as it was) if the settings hold its path, address or arguments, if the usage ledger (`usage/*.jsonl`) has a row of it, or if a thread has an answer of it. Otherwise it is `false`: an empty `activeProvider` then means that no model is chosen (where providers are connected already, the one that answered last is written there as the default, or the only one), the page does not mention it, and nothing is written into `~/.claude`. That it is installed does not count. To set it up beforehand for a whole site, write `"useClaudeCode": true` or set the environment variable `CLAUDE_CLI_PATH`. Ruyi spawns the internal `claude` CLI over `stream-json`.
 Point Settings to an internal Claude CLI executable or configure it during installation. Ruyi generates and can
 register its workbench MCP configuration. If PowerShell JSON quoting breaks Claude's add-json command, use the
 non-JSON add form or import the file printed by mcp-config. This internal entry requires a Ruyi-launched CLI session; it does not authorize an independent app.
@@ -425,7 +425,8 @@ Provider fields (normalized by `sanitizeProvider`):
 | `extraBaseUrls` | Backup endpoints (≤ 3, for failover, below) |
 | `apiKey` | Key (masked in responses, section 7) |
 | `model` / `models` | Current model / model list |
-| `vision` / `reasoning` | Vision loop / reasoning-chain switches |
+| `vision` | `true` allows pictures and `false` blocks them. Omit the field on a new service for automatic detection per model. Existing services with pictures disabled keep `false`. Ruyi stores its findings in `model-sight.json` in the data folder. |
+| `reasoning` | Reasoning-chain switch |
 | `contextWindow` | Context window size (used by automatic compaction) |
 | `systemPrompt` | Provider-layer addition to the system prompt |
 | `subagentModel` | Model for sub-agents (empty means the main model) |

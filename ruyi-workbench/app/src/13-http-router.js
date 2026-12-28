@@ -330,7 +330,7 @@ async function readCheckpointDiffCurrent(file, limit) {
       offset += bytesRead;
     }
     if (!same(initial,await handle.stat({bigint:true})) || !same(initial,await fsp.lstat(file,{bigint:true}))) return unavailable;
-    return {state:'file',bytes:content.length,content};
+    return {state:'file',bytes:content.length,content,version:journalFileVersion(initial)};
   } catch (error) {
     return !initial && error.code === 'ENOENT' ? {state:'missing',bytes:0,content:null} : unavailable;
   } finally { if (handle) await handle.close(); }
@@ -367,6 +367,26 @@ function serveApi(req, res, pathname) {
   const first = req.method === 'GET' && SEEN_FIRST.has(pathname.replace(/^(\/api\/sessions)\/[^/]+$/, '$1'));   // the list, and one thread of it
   return first && bootCliPathProbesPending() ? runWithProvisionalCliPaths(() => handleApi(req, res, pathname)) : handleApi(req, res, pathname);
 }
+async function sendFilePlayback(res, q, real) {
+  const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
+  const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+  const handle = await fsp.open(real, 'r');
+  try {
+    const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+    if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
+    if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
+      return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
+    }
+    res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
+    await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
+    return;
+  } catch (error) {
+    if (res.headersSent) { res.destroy(); return; }
+    throw error;
+  } finally { await handle.close(); }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -400,7 +420,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, token: RUNTIME.token || '' }));
   }
   if (req.method === 'GET' && pathname === '/api/status') {
-    const config = await readConfig();
+    const sought = Boolean(MigrationHooks.claudeCodeSought?.()), config = await readConfig();   // in this order: a page is told that it is still being looked for (13cc), or gets the answer
     const statusQuery = new URL(req.url, 'http://127.0.0.1').searchParams;
     let conversationConfig = config;
     try {
@@ -445,7 +465,7 @@ async function handleApi(req, res, pathname) {
       exePath: exePath(),
       // v1.0-S9 exe 改名 Ruyi.exe;双名兼容探测——先探新名,再探旧名(兼容窗口:存量安装/旧 launcher,建议 v2.0 收口)。
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
-      isPkg: isPkg(), ...(agentCliSearching ? { agentCliSearching } : {}),   // neither found nor missing yet: the page says so and asks again
+      isPkg: isPkg(), ...(agentCliSearching || sought ? { agentCliSearching: true } : {}),   // neither found nor missing yet: the page says so and asks again
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
       network: OutboundNetworkHooks.support(), semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
       permissionModes: PERMISSION_MODES,
@@ -679,14 +699,14 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
     const scope = body && body.scope === 'project' ? 'project' : 'global';
-    const roles = (Array.isArray(body && body.roles) ? body.roles : []).map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean).slice(0, 32);
+    const given = Array.isArray(body && body.roles) ? body.roles : [], refused = agentRolesRefused(given, scope); if (refused) return send(res, refused);
+    const roles = given.map(r => normalizeAgentRole(r, { source: scope })).filter(Boolean);
     if (scope === 'project') {
       const cwdRaw = String(body && body.cwd || '');
       if (!cwdRaw || !path.isAbsolute(cwdRaw)) return send(res, json({ ok: false, error: 'project scope requires an absolute cwd' }, 400));
       const cwdBad = await projectCwdDirectoryFailure(cwdRaw);   // 不存在/是文件:400 人话,不再 500 + ENOTDIR 原文
       if (cwdBad) return send(res, cwdBad);
-      const saved = await saveProjectAgentRoles(path.resolve(cwdRaw), roles);
-      return send(res, json({ ok: true, scope, roles: saved, file: projectAgentRoleFile(cwdRaw) }));
+      return send(res, json({ ok: true, scope, roles: await saveProjectAgentRoles(path.resolve(cwdRaw), roles), file: projectAgentRoleFile(cwdRaw) }));
     }
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig:与并发的
     // /api/config 保存互吞 —— 存角色的那一下能把刚存的 Provider 整份回滚成读时的旧值)。
@@ -785,8 +805,9 @@ async function handleApi(req, res, pathname) {
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
-    try { await fsp.rm(actual, { recursive: true, force: true }); }
-    catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) })); }
+    // 先整个改名,再删:里面有文件被别的程序占着时改不了名,一个文件都不会少。修前是边删边遇到它,留下半个技能。
+    try { const gone = path.join(paths.skills, '.removing-' + id + '-' + Date.now()); await fsp.rename(actual, gone); await fsp.rm(gone, { recursive: true, force: true, maxRetries: 5 }); }
+    catch (e) { return send(res, json({ ok: false, error: '删除失败: ' + ((e && e.message) || String(e)) }, 500)); }
     logEvent({ kind: 'skill_delete', id }); ActivityHooks.record('you', 'skill', { did: 'removed', name: id });
     return send(res, json({ ok: true, id, removed: true }));
   }
@@ -908,8 +929,8 @@ async function handleApi(req, res, pathname) {
   // POST /api/memory/migrate {id, fromKey, cwd} —— 迁移一条项目记忆到当前 cwd 的项目组。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/migrate') {   // 对抗轮 P3: 放行删除约定穿透
     const body = await readJsonBody(req);
-    const { cwd, allowed } = await memoryRequestFolder(body);
-    if (!allowed) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
+    const { cwd, allowed, moved } = await memoryRequestFolder(body);
+    if (!allowed || moved) return send(res, allowed ? memoryFolderMoved() : json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));   // the question named the project it goes to
     const r = await migrateMemory(String(body && body.id || ''), String(body && body.fromKey || ''), cwd);
     // P2-4: 同名冲突返回 409(Conflict),与一般失败 400 区分,供前端汇总「N 条冲突跳过」。
     return send(res, json(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
@@ -1231,7 +1252,7 @@ async function handleApi(req, res, pathname) {
     if (entry.op !== 'create' && !entry.skipped) {
       try { beforeBuf = await journalReadBefore(sessionId, turnSeq, entrySeq); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; beforeBuf = null; }
     }
-    const {state:afterState,bytes:afterSize,content:afterBuf} = targetAtStart === checkedTarget
+    const {state:afterState,bytes:afterSize,content:afterBuf,version} = targetAtStart === checkedTarget
       ? await readCheckpointDiffCurrent(gate.absPath,DIFF_TEXT_MAX) : {state:'unavailable',bytes:null,content:null};
     const targetAtEnd = await journalPhysicalTarget(p, anchor).catch(() => null);
     if (targetAtEnd !== targetAtStart) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'The checkpoint directory changed during comparison', 409));
@@ -1250,14 +1271,14 @@ async function handleApi(req, res, pathname) {
           beforeState !== 'unavailable' && afterState !== 'unavailable' && exactText(beforeBuf,out.before) && exactText(afterBuf,out.after)) {
         const current = afterState === 'missing' ? {state:'missing'} : journalBytesImage(afterBuf);
         out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {...current,
-          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, version, kept:entry.kept, undoPending:entry.undoPending, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
       }
     } else {
       out.isText = false; out.binary = true;
       // 图片、大文件没法并排看,但原处什么都没有的时候放回去不会盖掉任何东西。
       if (q.get('review') === '1' && session && targetAtEnd && typeof entry.ts === 'string' && !entry.skipped && ['modify','delete'].includes(entry.op) && beforeBuf && afterState === 'missing') {
         out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {state:'missing',
-          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:journalBytesImage(beforeBuf).sha256}});
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, kept:entry.kept, undoPending:entry.undoPending, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:journalBytesImage(beforeBuf).sha256}});
       }
     }
     return send(res, json(out, 200, {'cache-control':'no-store'}));
@@ -1345,7 +1366,8 @@ async function handleApi(req, res, pathname) {
   // through the mutating auth block). SECOND闸: `path` must be absolute and resolve INSIDE one of the session's
   // allowed roots (cwd ∪ defaultWorkspace ∪ recentWorkspaces ∪ dataRoot) — else 403. This prevents a
   // token-holding page from reading arbitrary files (C:\Windows\win.ini etc.). See fileAllowedRoots.
-  if (req.method === 'GET' && pathname === '/api/file/preview') {
+  if ((req.method === 'GET' && pathname === '/api/file/preview')
+    || (req.method === 'GET' && pathname === '/api/file/office')) {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const q = new URL(req.url, 'http://x').searchParams;
     const rawPath = q.get('path') || '';
@@ -1362,7 +1384,7 @@ async function handleApi(req, res, pathname) {
     // allowed root but pointing OUTSIDE it would otherwise pass the lexical containment check and leak an
     // arbitrary file. ENOENT/EPERM (missing/unresolvable) → fall back to `target` so readFilePreview surfaces a
     // normal "not found". Resolve the roots too so a root that is itself a symlink still matches.
-    const real = await fsp.realpath(target).catch(() => target);
+    const resolved = await fsp.realpath(target).catch(() => null), real = resolved || target;
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
@@ -1379,25 +1401,11 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
     try {
-      if (q.get('playback') === '1') {
-        const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
-          '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
-        const handle = await fsp.open(real, 'r');
-        try {
-          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
-          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
-          if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
-            return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
-          }
-          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
-          await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
-          return;
-        } catch (error) {
-          if (res.headersSent) { res.destroy(); return; }
-          throw error;
-        } finally { await handle.close(); }
+      if (pathname.endsWith('/office')) {
+        res.setHeader('cache-control', 'no-store');
+        return resolved ? send(res, json(await DocumentReadingHooks.officePreview(resolved))) : send(res, apiFailure('file.missing', {}, 'file not found', 404));
       }
+      if (q.get('playback') === '1') return await sendFilePlayback(res, q, real);
       return send(res, json(await readFilePreview(target, null, q.get('known') || '')));
     } catch (e) {
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
@@ -1652,7 +1660,7 @@ async function listenOnNextFreePort(server, port, host, why) {
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
-  try { await attempt(); return port; }
+  try { await attempt(); return server.address().port; }
   catch (e) {
     // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
     if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
@@ -1774,7 +1782,7 @@ async function resetOrphanedMissionDrivers() {
 function resolveBindHost(opts) {
   const raw = opts && opts.host;
   const host = typeof raw === 'string' && raw.trim() ? raw.trim() : '127.0.0.1';
-  if (isLoopbackBindHost(host)) return host;
+  if (isLoopbackBindHost(host)) return host.replace(/^\[|\]$/g, '').toLowerCase();
   const flag = opts && opts['allow-remote'];
   const allowed = flag === true || (typeof flag === 'string' && !/^(0|false|off|no)$/i.test(flag.trim()));
   if (allowed) return host;
@@ -1824,7 +1832,7 @@ async function noteProcessStart(file, record) {
 }
 
 async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
-  beginBootCliPathProbes();
+  AwakeTime.watch(); beginBootCliPathProbes();
   try {
     await ensureDirs();
   } catch (error) {
@@ -1875,9 +1883,11 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
   if (!accMemoryMigration.ok) logEvent({ kind: 'acc_memory_import_failed', error: accMemoryMigration.error || 'unknown error' });
-  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup
-  await syncClaudeCliSettings(config);
-  await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
+  config = await MigrationHooks.whoUsesClaudeCode?.(config) || config;   // 13cc: before anything is written into its folder
+  // v1.4.3: sync settings, agent roles, and MCP servers to Claude CLI's own config on startup. While it is still being looked for who uses it,
+  // the start goes on and this waits, with the settings as they are then.
+  const intoClaudeFolder = async now => { await syncClaudeCliSettings(now); await syncAgentRolesToClaude(now.defaultWorkspace || os.homedir(), now); }, sought = MigrationHooks.claudeCodeSought?.();
+  if (sought) void sought.then(() => readConfig()).then(intoClaudeFolder).catch(() => {}); else await intoClaudeFolder(config);
   // 122-§2.5:syncMcpServersToClaude／getCapabilities 两处 fire-and-forget
   // 与 MCP 配置预热【整体挪到 listen 之后】(见下方 setImmediate 段)。
   // 病根:它们虽然是 fire-and-forget,函数体在【第一个 await 之前】仍是同步跑的 ——
@@ -1905,7 +1915,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // v1.9 数据管家: boot sweep(fire-and-forget —— 慢盘/清理失败绝不阻塞 boot;结果落审计账 storage_sweep)。
   void storageSweep(config.storagePolicy).catch(() => {});
   void sweepStaleScriptFiles().catch(() => {});   // 走查 W1·F10:script_run 遗留的脚本明文(强杀 / 杀毒占着没删成的)按龄清掉
-  const requestedPort = Number(opts.port || process.env.PORT || DEFAULT_PORT);
+  const requestedPort = Number(opts.port ?? (process.env.PORT || DEFAULT_PORT));
   const host = bindHost;
   if (!isLoopbackBindHost(host)) console.log(`[warn] --allow-remote:正在监听非回环地址 ${host}。非本机对端拿不到页面 token(须自带头 token);请用防火墙限制来源,不要用同机反向代理转发(转发来的请求会被当成本机)。`);
   const server = http.createServer(async (req, res) => {
@@ -1953,7 +1963,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
   const port = await listenWithFallback(server, requestedPort, host, config);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
-  const url = `http://${host}:${port}/`;
+  const url = listenerUrl(host, port);
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
@@ -1968,6 +1978,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   console.log(`Server source: ${externalServerJs() || '(baked exe)'}`);
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
+  const servingRoot = await ServerOwnership.canonicalRoot(dataRoot()).catch(() => null);
+  ServerOwnership.Hooks.serving = root => root === servingRoot && server.listening && !ServerOwnership.Hooks.dataMoves?.()
+    ? 'holds:' + [process.pid, OVERLAY_ID, host, port].join(':') : '';
   void noteProcessStart(runtimeFile, runtimeRecord);
   config = await readConfig();
   // Fixed public warm input is encoded by the resident transport itself. No
@@ -2069,50 +2082,17 @@ const PROXY_MODELS_CACHE_PATH = () => path.join(paths.data, 'proxy-models-cache.
 let proxyModelsCacheMemo = null;
 let proxyModelsCacheMemoState = null;
 const proxyModelsCacheChains = new Map();
-function proxyModelsCacheFailure(error) {
-  if (String(error?.code || '').startsWith('work_data')) return error;
-  return Object.assign(new Error('work_data_store.storage_unavailable'), { code: 'work_data_store.storage_unavailable', apiCode: 'work_data_store.storage_unavailable', statusCode: 503 });
-}
-function proxyModelsCacheStore(onSealed) {
-  return WorkDataStore.createText({
-    file: PROXY_MODELS_CACHE_PATH, purpose: 'cache', schema: 1, scopeId: 'global', recordId: 'proxy-models-cache',
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const value = JSON.parse(text);
-      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['at', 'models'].includes(key))
-        || typeof value.at !== 'string' || !Array.isArray(value.models) || value.models.length > 50
-        || value.models.some(model => !model || typeof model !== 'object' || Array.isArray(model)
-          || Object.keys(model).some(key => !['id', 'label'].includes(key)) || typeof model.id !== 'string' || !model.id
-          || typeof model.label !== 'string')) return false;
-      if (onSealed) onSealed();
-      return true;
-    },
-  });
-}
+const proxyModelsCacheStore = () => WorkDataStore.createText({ file: PROXY_MODELS_CACHE_PATH, passReadError: true, writeJson: atomicWriteJson });
 async function readProxyModelsCache() {
-  let enabled, authority = 'off';
   try {
-    try { enabled = (await readConfig()).workDataEncryptionV1 === true; } catch (error) { throw proxyModelsCacheFailure(error); }
-    // Plain memo can survive enabling, but never bypass current key/instance authority once ON.
-    if (enabled) {
-      const credential = await WorkDataStore.acquireSnapshot();
-      try { authority = 'on:' + credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex'); }
-      finally { await credential.release(); }
-    }
     const file = PROXY_MODELS_CACHE_PATH();
     const stat = await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     const signature = file + ':' + (stat ? [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : 'absent');
-    // Sealed data is deliberately reauthenticated on every use. Its plaintext is never served from
-    // a warm process memo, even if filesystem timestamps and the previously-unlocked key match.
-    if (proxyModelsCacheMemo && proxyModelsCacheMemoState && !proxyModelsCacheMemoState.sealed
-      && proxyModelsCacheMemoState.signature === signature && proxyModelsCacheMemoState.authority === authority) return proxyModelsCacheMemo;
-    let sealed = false, value = { at: '', models: [] };
+    if (proxyModelsCacheMemo && proxyModelsCacheMemoState === signature) return proxyModelsCacheMemo;
+    let value = { at: '', models: [] };
     if (stat) {
       let raw;
-      try { raw = await proxyModelsCacheStore(() => { sealed = true; }).read(); }
+      try { raw = await proxyModelsCacheStore().read(); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
       if (raw !== undefined) {
         let parsed;
@@ -2121,7 +2101,7 @@ async function readProxyModelsCache() {
           models: parsed.models.filter(model => model && model.id).map(model => ({ id: String(model.id), label: String(model.label || model.id) })).slice(0, 50) };
       }
     }
-    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = { signature, authority, sealed };
+    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = signature;
     return value;
   } catch (error) {
     proxyModelsCacheMemo = null; proxyModelsCacheMemoState = null;
@@ -2308,7 +2288,7 @@ async function startMcp() {
 
 async function installIntegration() {
   await ensureDirs();
-  const config = await readConfig();
+  const config = { ...await readConfig(), useClaudeCode: true };   // asked for by hand
   const mcpPath = await generateMcpConfig();
   const installer = path.join(externalRoot(), 'resources', 'scripts', 'install-workbench.ps1');
   console.log(`${APP_NAME} integration`);
@@ -2337,7 +2317,7 @@ async function installIntegration() {
   // v1.4.3: full sync — settings.json + agent roles + MCP servers
   await syncClaudeCliSettings(config);
   await syncAgentRolesToClaude(config.defaultWorkspace || os.homedir(), config);
-  await syncMcpServersToClaude(config);
+  await syncMcpServersToClaudeNow(config, () => false);   // The install command explicitly enables this sync.
   console.log('Claude CLI synced: settings+agents+mcp (permissionMode=' + config.permissionMode + ')');
 }
 

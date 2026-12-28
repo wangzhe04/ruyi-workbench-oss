@@ -590,7 +590,8 @@
    "reasoning": "",
    "finishReason": null,
    "toolCalls": [],
-   "providerResponseId": ""
+   "providerResponseId": "",
+   "httpError": "stream ended unexpectedly (a piece of it could not be read)"
   },
   "thrown": null,
   "events": [
@@ -895,7 +896,7 @@
     {
      "id": "call_<id>",
      "name": "file_read",
-     "rawArgs": "{\"x\":2}"
+     "rawArgs": "…"
     }
    ],
    "providerResponseId": ""
@@ -2788,7 +2789,7 @@
    "reasoning": "",
    "finishReason": "error",
    "toolCalls": [],
-   "httpError": "Responses failed: boom «redacted»",
+   "httpError": "HTTP 500: Responses failed: boom «redacted»",
    "providerResponseId": ""
   },
   "thrown": null,

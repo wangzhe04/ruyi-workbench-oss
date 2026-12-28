@@ -233,23 +233,30 @@ def test_uiautomation():
     check(not downs(fake.events()), "a key that uiautomation holds is released")
 
     class Ctl:
-        Name = ClassName = AutomationId = ""
+        Name, ClassName, AutomationId = "x", "", ""
         ControlTypeName = "ButtonControl"
         BoundingRectangle = types.SimpleNamespace(left=0, top=0, right=9, bottom=9)
-        IsEnabled, IsOffscreen = True, False
+        IsEnabled, IsOffscreen, Element, NativeWindowHandle = True, False, None, 0
 
         def GetInvokePattern(self):  # noqa: N802
             raise RuntimeError("none")
 
-    old = uia._locate, uia._root
+        def GetParentControl(self):  # noqa: N802
+            return None
+
+    from front_fakes import Desk
+    old = uia._locate, uia._root, uia._meant, uia._hit, uia._window_of, uia.front.WINDOWS
+    uia.front.WINDOWS = Desk()
+    uia._window_of = lambda _: uia.front.WINDOWS.front()
+    uia._meant, uia._hit = lambda *_: types.SimpleNamespace(changed=lambda **_: None), lambda *_: None
     fake = fresh()
     uia._root = lambda title: object()
-    uia._locate = lambda root, **kw: ({"controls": [Ctl()], "control_types": set(), "nodes_scanned": 1, "more": False, "node_cap": False,
+    uia._locate = lambda root, **kw: ({"controls": [Ctl()], "line_of": [None], "lines": [], "control_types": set(), "nodes_scanned": 1, "more": False, "node_cap": False,
                                        "depth_cut": False, "skipped_offscreen": 0, "skipped_disabled": 0}, None)
     try:
         run_and_stop("ui_invoke", uia.ui_invoke, action="click", name="x", events=1)
     finally:
-        uia._locate, uia._root = old
+        uia._locate, uia._root, uia._meant, uia._hit, uia._window_of, uia.front.WINDOWS = old
 
 
 # ------------------------------------------------------------------------------------------ the stop

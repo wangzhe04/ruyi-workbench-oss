@@ -49,4 +49,12 @@ function openFolderTurns({ waits = 2500, opens = 400, more = [] } = {}) {
   const close = () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ } };
   return { I, root, work, folder, flag, raise, until, turn, notes, close, read: (cwd, name) => fs.readFileSync(path.join(cwd, name), 'utf8'), write: (cwd, name, text) => fs.writeFileSync(path.join(cwd, name), text), there: name => fs.existsSync(flag(name)) };
 }
-module.exports = { openFolderTurns };
+// Keep simulated writes inside the CLI call even when file times and Date.now() tick separately.
+async function duringCliCall(write) {
+  const delay = require('node:timers/promises').setTimeout;
+  await delay(25);
+  write();
+  await delay(25);
+}
+
+module.exports = { openFolderTurns, duringCliCall };

@@ -569,10 +569,11 @@ function isSensitiveDataPath(p) {
   // migrations/(迁移日志:含从别的 CLI 搬过来的配置片段)、engine-transcripts.json(各引擎回合转写索引)。逐个读过码:全是数据根下
   // 工作台自己拥有的内部数据,没有任何文件工具的合法读取场景 —— 界面与管家工具走各自的 API,不经 guardFileToolPath。
   // quarantine-v1/:3.1 / 3.2 的检查把崩溃残留挪到这里(<时间>/data/…,例如带密钥的 config.json.corrupt-*、会话、记忆),原来的位置受保护,挪过来的也一样。
+  // composer-drafts.json:输入框里还没发出去的话(每人每条线程一份,明文、带时间)。只属于人和那把输入框,界面走 /api/composer-drafts,与文件工具无关。
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'quarantine-v1', 'kimi-mcp-sync.json', 'composer-drafts.json'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
@@ -593,9 +594,10 @@ function isSensitiveDataPath(p) {
   // 2026-09-06：config.json 的备份族（config.json.prev / config.json.bak-<日期> / config.json.bak-providers-<ts>）
   // 与正本一样含明文密钥；audit-w23 P1#2 探针实测 file_search 能把 .prev 里的 apiKey 搜出来。
   // 凡是直接落在 dataRoot 下、文件名以 config.json 开头的，一律视为敏感。
+  // composer-drafts.json 的副本与临时写文件(.corrupt / .<pid>.<hex>.tmp)装的是同一批没发出去的话,同样算。
   try {
     const base = path.basename(p);
-    if (/^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json|work-data-key-v1\.json|\.work-data-key-rewrap-[a-f0-9]{24}\.tmp)(\.|$)/i.test(base)) {
+    if (/^(?:config\.json|credential-vault-v1\.json|credential-import-v1\.json|external-bot-credentials\.json|work-data-key-v1\.json|composer-drafts\.json|\.work-data-key-rewrap-[a-f0-9]{24}\.tmp)(\.|$)/i.test(base)) {
       const dir = path.resolve(path.dirname(p));
       for (const b of bases) if (dir.toLowerCase() === path.resolve(b).toLowerCase()) return true;
     }
@@ -689,7 +691,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'claude-mcp-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'model-sight.json', 'component-tools.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -1694,6 +1696,9 @@ function isDesktopComponentTool(bridgedName, config) {
   const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
   return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
 }
+function hasDesktopMcpServer(servers) {
+  return Object.entries(servers || {}).some(([id, entry]) => id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry));
+}
 // v2.7 (workspace permissions): exec gate. A configured workspace with execute === false denies the exec-tier
 // command/shell tools (powershell_run / script_run / shell_*) when their effective cwd resolves inside it.
 // Backward compatible: no workspace entries, or every entry execute:true, leaves behavior unchanged (exec
@@ -2128,7 +2133,12 @@ function buildAttachmentPrompt(attachments, { past = false, names = false } = {}
       lines.push('  <attachment kind="audio-transcript" untrusted>');
       lines.push(fence(file.transcript));
       lines.push('  </attachment>');
-      cut(file.transcript, file.transcriptChars);
+      let whole = '';
+      if (file.path && file.transcriptBytes) try {
+        const name = transcriptFileOf(file), stat = fs.statSync(name);
+        if (stat.isFile() && stat.size === file.transcriptBytes) whole = '; the whole of it is in the file ' + name;
+      } catch { /* only the preview is available */ }
+      cut(file.transcript, file.transcriptChars, whole);
     } else if (/^[a-z][a-z0-9_.]{0,60}$/.test(String(file.transcribeError || ''))) lines.push(`  (this recording could not be written down (${file.transcribeError}); what is said in it is not known here)`);
     // v1.9 图片 OCR 文本兜底:图片没随消息发像素时(端点不收图/图超限),OCR 文本走同款围栏＋中和,
     // 纯文本模型也能拿到图里的文字。只有 OCR 真跑过的才落 record.ocrText(13b maybeOcrImageAttachment)。

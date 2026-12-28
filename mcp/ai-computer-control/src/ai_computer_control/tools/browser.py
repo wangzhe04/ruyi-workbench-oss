@@ -32,6 +32,7 @@ async_playwright = None  # type: ignore  # bound on first use
 # Global browser state (only ever touched under _lock, once _AVAILABLE is True).
 _browser = None
 _page = None
+_cdp_pages = []  # Only pages this connection created, independent of the selected tab.
 _playwright = None
 _backend = ""
 _lock = asyncio.Lock()  # Py3.10+: not bound to a loop at construction; safe at module import.
@@ -112,6 +113,13 @@ def _unavailable(mode: str | None = None) -> dict:
     return out
 
 
+async def _new_page():
+    page = await _browser.new_page()
+    if _backend == "cdp":
+        _cdp_pages.append(page)
+    return page
+
+
 async def _ensure_browser(mode: str | None = None):
     """Ensure the browser is launched and return the active page.
 
@@ -136,6 +144,7 @@ async def _ensure_browser(mode: str | None = None):
                 if chosen == "cdp":
                     endpoint = os.environ.get("ACC_BROWSER_CDP_URL", "http://127.0.0.1:9222").strip()
                     _browser = await _playwright.chromium.connect_over_cdp(endpoint)
+                    _cdp_pages.clear()
                 else:
                     executable = _managed_executable(chosen)
                     if chosen in {"managed", "custom"} and not executable:
@@ -150,7 +159,7 @@ async def _ensure_browser(mode: str | None = None):
                     f"browser backend '{chosen}' is not available: " + str(e)
                 ) from e
         pages = _all_pages()
-        _page = pages[-1] if pages else await _browser.new_page()
+        _page = pages[-1] if pages else await _new_page()
     return _page
 
 
@@ -218,7 +227,7 @@ async def browser_open(url: str, new_tab: bool = True, mode: str | None = None) 
             page = await _ensure_browser(chosen)
             preserved_workbench = await _is_workbench_page(page)
             if new_tab or preserved_workbench:
-                _page = await _browser.new_page()
+                _page = await _new_page()
             await _page.goto(url, wait_until="domcontentloaded", timeout=30000)
             return {
                 "success": True, "url": _page.url, "title": await _page.title(), "mode": chosen,
@@ -537,45 +546,39 @@ async def browser_switch_tab(index: int) -> dict:
 
 @mcp.tool()
 async def browser_close() -> dict:
-    """Close the browser instance.
-    """
+    """Close a managed browser. For CDP, close only tabs opened by this connection and detach."""
     global _browser, _page, _playwright, _backend
-    if (_backend or _configured_mode()) == "system":
-        return {"success": True, "mode": "system", "closed": False,
-                "hint": "The user's browser is not owned by this tool and was left open."}
-    if (_backend or _configured_mode()) == "cdp":
-        # b2-P0: CDP 连接的是用户真实浏览器 —— Playwright 对 connectOverCDP 的 close() 会连带关闭用户
-        # 整个浏览器(全部标签、未保存表单)。绝不 close();仅关闭本工具打开的标签并断开连接。
+    async with _lock:
+        mode = _backend or _configured_mode()
+        if mode == "system":
+            return {"success": True, "mode": "system", "closed": False,
+                    "hint": "The user's browser is not owned by this tool and was left open."}
         if not _AVAILABLE:
             return _unavailable()
-        async with _lock:
-            try:
-                if _page and not _page.is_closed():
-                    await _page.close()
-                if _playwright:
-                    await _playwright.stop()
-                _browser = None
-                _page = None
-                _playwright = None
-                _backend = ""
-                return {"success": True, "mode": "cdp", "closed": False,
-                        "hint": "The user's browser (CDP-attached) was left open; only the tool's page/tab was closed and the connection detached."}
-            except Exception as e:
-                return {"error": str(e)}
-    if not _AVAILABLE:
-        return _unavailable()
-    async with _lock:
+        closed, failed = 0, 0
         try:
-            if _page and not _page.is_closed():
-                await _page.close()
-            if _browser and _browser.is_connected():
+            if mode == "cdp":
+                for page in _cdp_pages:
+                    try:
+                        if not page.is_closed():
+                            await page.close()
+                            closed += 1
+                    except Exception:
+                        failed += 1
+            elif _browser and _browser.is_connected():
                 await _browser.close()
             if _playwright:
                 await _playwright.stop()
+            _cdp_pages.clear()
             _browser = None
             _page = None
             _playwright = None
             _backend = ""
+            if mode == "cdp":
+                result = {"success": not failed, "mode": "cdp", "closed": False, "tabs_closed": closed}
+                if failed:
+                    result["error"] = f"已断开连接，{failed} 个标签页可能仍打开。 Disconnected. {failed} tabs may still be open."
+                return result
             return {"success": True}
         except Exception as e:
             return {"error": str(e)}

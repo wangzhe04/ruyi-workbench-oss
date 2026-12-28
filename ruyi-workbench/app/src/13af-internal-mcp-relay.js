@@ -99,7 +99,7 @@ const InternalMcpRelay = (() => {
     const state = contextOwner(ctx), grant = state.grant;
     if (grant.nodeContext) return name === 'permission_prompt' ? { behavior: 'deny', message: 'permission bridge requires a main CLI turn' }
       : { ok: false, error: 'this tool requires a main CLI workbench turn' };
-    const body = { ...args, sessionId: grant.sessionId }, options = { ownerReg: grant.reg, trusted: false,
+    const body = { ...args, sessionId: grant.sessionId }, options = { ownerReg: grant.reg, trusted: false, signal: state.signal,
       ownerCheck: () => contextOwner(ctx), isClosed: () => state.signal.aborted };
     let response;
     if (name === 'permission_prompt') response = await cliPermissionService({ sessionId: grant.sessionId,
@@ -199,6 +199,8 @@ const InternalMcpRelay = (() => {
             try { notify('notifications/progress', { progressToken, progress: elapsedSec, message: `Agent 工作流仍在运行 · ${elapsedSec}s` }); } catch {}
           }, 10000) : null;
           if (progressTimer && progressTimer.unref) progressTimer.unref();
+          // Claude Code says nothing while it waits for this tool. Without a sign of life its turn was ended after ten minutes, and the work was lost. The tool has a limit of its own.
+          const alive = setInterval(() => { const reg = activeChildren.get(grant.sessionId); if (reg && reg.internalMcpGrant === grant) reg.lastEventAt = Date.now(); }, 15000); if (alive.unref) alive.unref();
           try {
             // 命令行助手有自己的文件夹时(12b)：它经如意调的文件与命令工具也在那份里干活，和它自带的工具看到的是同一份。
             const paid = refusal ? null : await paidAnswer(name, asked, grant, ctx), args = paid?.args || asked;
@@ -228,7 +230,7 @@ const InternalMcpRelay = (() => {
               isError: result.ok === false,
             });
           } finally {
-            if (progressTimer) clearInterval(progressTimer);
+            if (progressTimer) clearInterval(progressTimer); clearInterval(alive);
           }
         }
         if (msg.method === 'resources/list') {

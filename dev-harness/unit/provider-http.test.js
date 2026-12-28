@@ -50,9 +50,11 @@ const URLS = {
 const calls = [];
 let script = [];
 let lastSignal = null;
+let lastRedirect;
 const realFetch = global.fetch;
 global.fetch = async (url, init) => {
   lastSignal = (init && init.signal) || null;
+  lastRedirect = init?.redirect;
   calls.push({ url, method: init && init.method, headers: Object.entries((init && init.headers) || {}), body: init && init.body, hasSignal: Boolean(init && init.signal) });
   const step = script.shift() || { status: 200, body: '{}' };
   if (step.throw) { const e = new Error(step.throw.message); if (step.throw.name) e.name = step.throw.name; throw e; }
@@ -82,6 +84,21 @@ const FIX_CHAT_BODY = '{"model":"fm","messages":[{"role":"system","content":"S1"
 const FIX_CHAT_PLAIN = '{"model":"fm","messages":[{"role":"system","content":"S1"},{"role":"system","content":"S2"},{"role":"user","content":"U1"}],"stream":false,"temperature":0,"max_tokens":400}';
 const FIX_RESP_BODY = '{"model":"fm","instructions":"S1\\n\\nS2","input":"U1","stream":false,"max_output_tokens":400,"reasoning":{"effort":"minimal"}}';
 const FIX_RESP_PLAIN = '{"model":"fm","instructions":"S1\\n\\nS2","input":"U1","stream":false,"max_output_tokens":400}';
+
+test('keyless model POSTs block redirects for ordinary pictures only', async () => {
+  const picture = 'data:image/png;base64,YQ==';
+  const rows = part => [{ role: 'user', content: [part] }];
+  for (const [body, expected] of [
+    [{ messages: rows({ type: 'image_url', image_url: { url: picture } }) }, 'error'],
+    [{ input: rows({ type: 'input_image', image_url: picture }) }, 'error'],
+    [{ messages: rows({ type: 'tool_result', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'YQ==' } }] }) }, 'error'],
+    [{ messages: rows({ type: 'text', text: 'image_url' }) }, undefined],
+  ]) {
+    await run([], () => srv.providerConnectionTestHooks.providerModelPostOnce({ url: URLS.E, headers: providerRequestHeaders(P.E), body }));
+    assert.equal(calls.length, 1);
+    assert.equal(lastRedirect, expected);
+  }
+});
 
 test('[H1] 端点 base 归一化(chat 归 /vN,responses 原样)', () => {
   const table = [
@@ -229,6 +246,8 @@ test('[H5] providerRawCompletion 各端点形状的出站请求逐字节(身份�
 test('[H5] providerRawCompletion 错误文本(脱敏、超时、抛错、空补全、不认 SSE)', async () => {
   let r = await run([{ status: 500, body: ERR_BODY }], () => providerRawCompletion(P.A, RAW_HIST));
   assert.deepEqual(r.result, { ok: false, error: 'HTTP 500: bad key «redacted» happened' });
+  r = await run([{ status: 401, body: ERR_BODY }], () => providerRawCompletion(P.A, RAW_HIST));
+  assert.deepEqual(r.result, { ok: false, error: 'HTTP 401: bad key «redacted» happened', final: true });
   r = await run([{ status: 200, body: 'not json' }], () => providerRawCompletion(P.A, RAW_HIST));
   assert.deepEqual(r.result, { ok: false, error: 'provider returned an empty completion' });
   r = await run([{ status: 200, body: SSE, ct: 'text/event-stream' }], () => providerRawCompletion(P.A, RAW_HIST));
@@ -245,7 +264,7 @@ test('[H5] providerRawCompletion 错误文本(脱敏、超时、抛错、空补�
 
 test('[H5b] 2026-10 走查(w1-provider):200 回体里装着失败 → 报真因,不再是「空补全」(chat 顶层 error、Responses failed、脱敏、截断)', async () => {
   let r = await run([{ status: 200, body: JSON.stringify({ error: { message: 'You exceeded your current quota', code: 'insufficient_quota', type: 'insufficient_quota' } }) }], () => providerRawCompletion(P.A, RAW_HIST));
-  assert.deepEqual(r.result, { ok: false, error: 'provider returned a failed completion: You exceeded your current quota' });
+  assert.deepEqual(r.result, { ok: false, error: 'provider returned a failed completion: You exceeded your current quota', final: true });
   r = await run([{ status: 200, body: JSON.stringify({ error: 'bad key ' + ['sk', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-') }) }], () => providerRawCompletion(P.A, RAW_HIST));
   assert.match(r.result.error, /^provider returned a failed completion: bad key /);
   assert.doesNotMatch(r.result.error, /abcdefghijklmnop/, '失败详情经脱敏');

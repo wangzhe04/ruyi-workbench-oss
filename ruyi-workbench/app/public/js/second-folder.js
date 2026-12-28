@@ -7,7 +7,7 @@
 // What the line says is asked again whenever it can have changed: the thread's own folder or its engine, on whatever page or by the steward, the end of a
 // turn, the settings.
 import { api } from './net.js';
-import { el, toast, pathMiddleEllipsis, CONFIG_CHANGED_EVENT } from './util.js';
+import { el, toast, pathMiddleEllipsis, CONFIG_CHANGED_EVENT } from './util.js'; import { claudeCodeHidden } from './claude-code-use.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
@@ -16,9 +16,9 @@ import { popover } from './popover.js';
 export function createSecondFolder({ host, apiErrText = error => String(error?.message || error || ''), isClaude = () => false } = {}) {
   let shown = '', folder = null, drawn = '', seq = 0, picking = false, asked = null, timer = 0;   // asked: closes the open explanation
   const here = () => state.currentSession?.id || '';
-  const say = view => {
-    // Said in every thread: a helper of another engine can be Claude Code as well.
-    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + ' ' + t('secondFolder.insideClaude');
+  const warnClaude = () => !claudeCodeHidden() || isClaude();
+  const say = (view, warn) => {
+    if (view.held) return t('secondFolder.insideRead', { name: view.name }) + (warn ? ' ' + t('secondFolder.insideClaude') : '');
     if (['gone', 'moved', 'own', 'inside'].includes(view.state)) return t('secondFolder.' + view.state, { name: view.name });
     if (view.state !== 'ok') return t(view.off ? 'secondFolder.readOff' : 'secondFolder.closed', { name: view.name });
     return t(view.edit ? 'secondFolder.edit' : view.off ? 'secondFolder.writeOff' : 'secondFolder.read', { name: view.name });
@@ -70,7 +70,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
 
   // The same as before is not drawn again: the button that is just being pressed stays, and so does the open explanation. A new one closes it.
   function draw(view) {
-    const now = JSON.stringify([view, t('secondFolder.title')]);
+    const warn = warnClaude(), now = JSON.stringify([view, t('secondFolder.title'), warn]);
     folder = view;
     if (!host || now === drawn) return;
     drawn = now;
@@ -78,7 +78,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
     host.replaceChildren();
     host.hidden = !view;
     if (!view) return;
-    const line = [el('span', '', say(view))];
+    const line = [el('span', '', say(view, warn))];
     if (view.state === 'ok' && view.edit) line.push(button('secondFolder.makeReadOnly', node => act('read_only', node)));
     if (view.state === 'moved') line.push(button('secondFolder.pickAgain', add));
     line.push(view.state === 'ok' ? button('secondFolder.more', details) : button('secondFolder.remove', node => act('remove', node)));
@@ -95,7 +95,7 @@ export function createSecondFolder({ host, apiErrText = error => String(error?.m
       asked = () => { if (box.isConnected) close(); };
       const words = key => el('div', 'wp-fav-empty', t(key));
       box.append(el('div', 'wp-fav-title', t('secondFolder.title')), pathMiddleEllipsis(view.path, 'wp-fav-path'),
-        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words(view.edit ? 'secondFolder.undo' : 'secondFolder.undoRead'), words('secondFolder.claudeBeside'), words('secondFolder.stays'));
+        words(view.edit ? 'secondFolder.meansEdit' : view.off ? 'secondFolder.meansOff' : 'secondFolder.meansRead'), words('secondFolder.commands'), words(view.edit ? 'secondFolder.undo' : 'secondFolder.undoRead'), ...(warnClaude() ? [words('secondFolder.claudeBeside')] : []), words('secondFolder.stays'));
       const does = (key, run) => button(key, () => { close(); void run(); }, 'mini');
       if (view.edit) foot.append(does('secondFolder.makeReadOnly', () => act('read_only')));
       else if (!view.off) foot.append(does('secondFolder.allowEdit', add));

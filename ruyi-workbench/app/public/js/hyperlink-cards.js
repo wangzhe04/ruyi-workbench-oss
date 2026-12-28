@@ -152,6 +152,7 @@ function audioPlayer(blob,row,signal) {
   return {node:box,media:sound};
 }
 
+const recording=(row,info)=>info?.kind==='audio' && info.ref===row.ref && digest(info.sha256) && positive(info.bytes);
 async function viewer(host,row,ctx) {
   const {sessionId,signal,current,query}=ctx, alive=()=>!signal.aborted && host.isConnected && current();
   if (row.profile==='asr' && query) {
@@ -159,13 +160,14 @@ async function viewer(host,row,ctx) {
     host.replaceChildren(progress(text('file.loading')));
     const sound=await query('file',{ref:row.ref},signal).catch(()=>null);
     if (!alive()) return null;
-    if (!sound || sound.kind!=='audio' || !digest(sound.sha256)) { host.replaceChildren(fileFace(row),note(text('file.noSound'))); return null; }
+    if (!recording(row,sound)) { host.replaceChildren(fileFace(row),note(text('file.noSound'))); return null; }
     return viewer(host,{...row,profile:'',kind:'audio',sha256:sound.sha256,bytes:sound.bytes},ctx);
   }
   const kind=kindOf(row);
   if (!(kind in shown) || row.bytes>shown[kind]) {
     host.replaceChildren(fileFace(row));
-    if (row.bytes>shown[kind]) host.append(note(text('file.big')));
+    if (row.bytes>maxArtifactBytes) host.append(note(text('file.original')));
+    else if (row.bytes>shown[kind]) host.append(note(text('file.big')));
     return null;
   }
   host.replaceChildren(progress(text('file.loading')));
@@ -211,19 +213,23 @@ function fileFace(row) {
 
 // ---- save, show in the folder, hand to the agent --------------------------------------------------------------------------
 
-function fileActions(row,{sessionId,signal,current,query,draft}) {
+function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
   const box=el('div','hl-stack'), tools=el('div','hl-tools'), status=el('div','hl-stack');
   status.setAttribute('role','status');
   const alive=()=>!signal.aborted && box.isConnected && current();
-  const save=button(text('file.save'),async()=>{
+  const asr=row.profile==='asr', save=button(text(asr?'file.saveRecording':'file.save'),async()=>{
     save.disabled=true;
     status.replaceChildren(progress(text('file.checking')));
     try {
-      const info=await query('file',{ref:row.ref},signal).catch(()=>null), blob=await masterBlob(sessionId,row,signal);
+      const info=await query('file',{ref:row.ref},signal).catch(()=>null);
+      if (asr && !recording(row,info)) { if (alive()) status.replaceChildren(note(text('file.noSound'))); return; }
+      const blob=await masterBlob(sessionId,asr?info:row,signal);
       if (!alive()) return;
       const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
-      const name=workTitle(row.work)?workFile(row.work,extensionOf(own),fallback):own || fallback;
+      const ext=extensionOf(own), base=ext?own.slice(0,-ext.length-1):own;
+      const name=workTitle(row.work)?workFile(row.work,ext,fallback):row.work?.edition?workFile({...row.work,name:base},ext,fallback):own || fallback;
       saveBlob(blob,name);
+      taken?.(name);
       status.replaceChildren(note(text('file.saved',{name})));
     } catch (e) {
       if (!alive()) return;
@@ -239,7 +245,7 @@ function fileActions(row,{sessionId,signal,current,query,draft}) {
       const info=await query('file',{ref:row.ref},signal);
       if (!alive()) return;
       const path=typeof info.path==='string'?info.path:'';
-      const opened=path && await api('/api/file/reveal',{method:'POST',body:JSON.stringify({sessionId,path,mode:'reveal'})}).catch(()=>null);
+      const opened=path && await api('/api/file/reveal',{method:'POST',body:JSON.stringify({sessionId,path,mode:'select'})}).catch(()=>null);
       if (alive()) status.replaceChildren(note(opened?.ok?text('file.opened'):path || text('file.failed')));
     } catch (e) { if (alive()) feedback(status,e.detail || e); }
     finally { where.disabled=false; }
@@ -262,24 +268,27 @@ export function mountPlace(host,row,ctx) {
   const which=label('place.where',pick), called=label('track',name), start=label('place.at',at), long=label('mediaDuration',lasting);
   form.append(which,called,start,...(known?[]:[long]),go);
   panel.append(form,result);
-  let asked=false;
-  const paint=()=>{ called.hidden=pick.value!==''; start.hidden=pick.value===''; result.replaceChildren(); };
+  let asked=false, touched=false;
+  form.addEventListener('input',()=>{ touched=true; },{once:true});
+  const paint=()=>{ called.hidden=pick.value!==''; at.disabled=start.hidden=pick.value===''; result.replaceChildren(); };
   pick.onchange=paint;
   wrap.ontoggle=async()=>{
     if (asked || !wrap.open) return;
     asked=true;
     pick.replaceChildren(new Option(text('place.new'),''));
+    paint();
     try {
       const data=await query('tracks',{},signal);
       if (!alive()) return;
       for (const r of rows(data.tracks,80)) if (trackName(r?.track)) pick.add(new Option(r.track,r.track));
-      if (pick.options.length>1) pick.selectedIndex=1;
+      if (!touched && pick.options.length>1) { pick.selectedIndex=1; paint(); }
     } catch { /* a new timeline can still be made */ }
-    paint();
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    const track=pick.value || name.value.trim(), atMs=pick.value?at.valueAsNumber:0, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
+    if (go.disabled) return;
+    touched=true;
+    const creating=!pick.value, track=pick.value || name.value.trim(), atMs=creating?0:at.valueAsNumber, lane=['audio','video'].includes(kindOf(row))?kindOf(row):'media', outMs=lasting.valueAsNumber;
     if (!trackName(track)) { result.replaceChildren(progress(text('trackHint'))); return; }
     if (!count(atMs) || !positive(outMs)) { result.replaceChildren(progress(text('windowError'))); return; }
     go.disabled=true;
@@ -287,10 +296,12 @@ export function mountPlace(host,row,ctx) {
     try {
       const head=await query('selected',{track},signal);
       if (!alive()) return;
+      if (creating && head.revision!==0) { result.replaceChildren(progress(text('place.taken',{track}))); name.select(); return; }
+      if (!creating && !head.revision) { result.replaceChildren(note(text('stale'))); return; }
       const args=trackPlace(row,track,head,{atMs,lane,...(known?{}:{outMs})});
       if (!args) { result.replaceChildren(note(text('stale'))); return; }
       if (!editAllowed || head.editAllowed===false) {
-        result.replaceChildren(note(text('editNeeded')),button(text('selectDraft'),()=>draft(text('place.draft',{ref:row.ref,track,atMs}))));
+        result.replaceChildren(note(text('editNeeded')),button(text('selectDraft'),()=>draft(text(creating?'place.createDraft':'place.draft',{ref:row.ref,track,atMs}))));
         return;
       }
       const saved=await query('select',args,signal);
@@ -349,7 +360,7 @@ function show(pane,row,shell,{signal,editAllowed,choose}) {
   const media=el('section','hl-media'), notes=el('div');
   pane.append(notes,media);
   told(notes,row,{media:viewer(media,row,ctx),draft});
-  pane.append(fileActions(row,ctx));
+  pane.append(fileActions(row,{...ctx,taken:shell.taken}));
   if (module?.timeline!==false) mountPlace(pane,row,ctx);
   const records=el('div','hl-tools');
   records.append(button(text('inspectTask'),()=>shell.record(row.run)));
@@ -417,7 +428,7 @@ function search(host,filters,apply,run) {
     input.setAttribute('aria-label',text('file.search'));
     go.type='submit';
     form.append(input,go);
-    if (filters.query) form.append(button(text('clear'),()=>apply({})));
+    if (filters.query) { const clear=button(text('clearSearch'),()=>apply({})); clear.dataset.clear=''; form.append(clear); }
     form.append(size);
     form.onsubmit=e=>{ e.preventDefault(); apply(input.value.trim()?{query:input.value.trim().slice(0,128)}:{}); };
   }
@@ -436,7 +447,7 @@ async function picture(row,sessionId,signal) {
   return small.toDataURL('image/jpeg',.8);
 }
 
-export const panel={valid:validFile,preferred:list=>list[0],search,entry,show,record:showReceipt,labels() {},picture,kindOf,opName,statusText};
+export const panel={valid:validFile,preferred:list=>list[0],search,entry,show,record:showReceipt,labels() {},picture,kindOf,opName,statusText,viewer};
 
 // A result inside the conversation: the same viewer, only when it is asked for.
 export function mountResult(host,link,{sessionId,current}) {

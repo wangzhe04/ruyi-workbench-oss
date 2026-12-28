@@ -255,7 +255,7 @@ function holdResources(group, resources, lifetime, hold) {
   const places = lifetime ? [] : resources.filter(spec => spec.mode === 'write' && ['file', 'office', 'workspace'].includes(spec.type) && !namedFiles.has(spec)).map(spec => ({ target: spec.target, oneFile: spec.type !== 'workspace' }));
   const id = threadOfGroup(group).id, anywhere = !lifetime && resources.some(spec => storesAnywhere.has(spec)), guess = !lifetime && resources.some(spec => spec.guess);
   if (guess) for (const target of new Set(secondRows(id).map(row => row.root))) places.push({ target, oneFile: false });
-  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean), over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? [worksInSecond(id, there)] : [])];
+  const there = !lifetime && resources.map(spec => worksThere.get(spec)).find(Boolean), over = [...(places.length ? [writesInFolder(id, places)] : []), ...(there ? [worksInSecond(id, there.root, there)] : [])];
   if (over.length) lease.written = () => { for (const done of over) done(); };
   if (anywhere) worksInBackground(id, true);
   if (anywhere || guess) for (const owner of workspaceAttributionOwners) if (owner.sessionId === id) owner.wrote = true;
@@ -562,12 +562,14 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
 
 // A node's declaration survives retries. The implicit CLI directory is added
 // only for a spawn attempt, using its actual (possibly isolated) directory.
-function workflowNodeResourceSpecs(node, cwd, cliAccess) {
+function workflowNodeResourceSpecs(node, cwd, cliAccess, servers) {
   const specs = normalizeAgentResources(node.resources, cwd);
   if (node.engine === 'claude' && cliAccess) {
     const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
+    // Direct CLI calls bypass the per-tool lease. Reserve the desktop along with the directory.
+    if (hasDesktopMcpServer(servers) && !specs.some(r => r.type === 'desktop' && r.mode === 'write')) specs.push(normalizeAgentResource('desktop', cwd));
     for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;
@@ -1195,12 +1197,6 @@ function createAgentWorkspaceChanges(cwd) {
   }
 }
 // 审计 A9:ACC 桌面工具的租约分类。write = 改变桌面/输入状态(独占);read = 只观察屏幕或窗口状态(共享)。
-const ACC_DESKTOP_WRITE_TOOLS = new Set([
-  'mouse_click', 'mouse_move', 'mouse_drag', 'mouse_scroll', 'scroll_at', 'type_text', 'press_key', 'hotkey', 'key_down', 'key_up',
-  'focus_window', 'resize_window', 'move_window', 'minimize_window', 'maximize_window', 'close_window', 'set_window_topmost',
-  'ui_invoke', 'ui_step', 'ocr_click', 'vision_click', 'macro_run', 'batch_actions', 'act_and_verify', 'launch_application',
-  'set_clipboard', 'set_clipboard_image', 'message_box', 'show_notification',
-]);
 const ACC_DESKTOP_READ_TOOLS = new Set([
   'screenshot', 'screenshot_region', 'window_screenshot', 'observe', 'ocr_screen', 'find_on_screen', 'find_template', 'find_all_templates',
   'wait_for_image', 'wait_for_pixel', 'get_pixel_color', 'get_screen_info', 'list_windows', 'get_active_window', 'get_mouse_position',
@@ -1368,7 +1364,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot, 
     const named = text => session ? SecondFolderHooks.named(session, config, text) : '', second = named([input.command, input.code, input.input, input.text].filter(text => typeof text === 'string').join('\n'));
     if (second) add('workspace:' + second, 'write', guess);
     const there = second || input.cwd && named(path.resolve(cwd, String(input.cwd)));
-    if (there) for (const spec of specs) worksThere.set(spec, there);
+    if (there) for (const spec of specs) worksThere.set(spec, { root: there, text: cliCommandText(input), cwd: path.resolve(cwd, String(input.cwd || '')) });
     const said = commandName(name, input);
     if (said) for (const spec of specs) commandNames.set(spec, said);
     if (commandMayRunBeside(name, input, cwd)) for (const spec of specs) spec.beside = true;

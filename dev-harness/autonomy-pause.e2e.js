@@ -42,6 +42,10 @@ console.log('\n── [P] requestNativePermission 两段定时 ──');
 const permissionSource = functionBlock(src, 'requestNativePermission');
 ok(Boolean(permissionSource), 'P 源抽取真实 requestNativePermission(含 pause 与原 consumer)');
 assert.ok(permissionSource, 'requestNativePermission source unavailable');
+// requestNativePermission 外面套了一层 PermissionWaitHooks.wait(04 的默认实现就是直通,只有管家仲裁器才换掉它)。
+// 源抽取件把 04 里那条真声明一起带上 —— 与 scheduled-playbooks-permissions.static 同一个模具,不再漏注入。
+const waitHooksSource = constBlock(src, 'PermissionWaitHooks');
+assert.ok(waitHooksSource, 'PermissionWaitHooks source unavailable');
 const pending = new Map();
 let idc = 0; const makeId = p => p + '_' + (++idc);
 const toolIsRevertible = () => false;
@@ -76,7 +80,7 @@ const dependencySource = dependencyNames.map(name => {
 const { requestNativePermission } = new Function(
   'makeId', 'toolIsRevertible', 'pendingPermissions', 'setTimeout', 'clearTimeout', 'registerIntervention', 'settleIntervention',
   'runAutomaticInterventionDecision', 'schedulerAskWaitOverrideMs', 'promptWaitMs', 'turnSettlers', 'permissionCardFacts', 'permissionOwnFolder', 'threadConsentMark',
-  targetNameSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission };'
+  targetNameSource + '\n' + waitHooksSource + '\n' + dependencySource + '\n' + permissionSource + '\nreturn { requestNativePermission };'
 )(makeId, toolIsRevertible, pending, setTimeoutF, clearTimeoutF, () => {}, () => {}, (_command, fallback) => fallback(),
   sid => Number(schedulerAskWait.get(String(sid))) || 0, promptWaitMs, turnOwners, () => ({}), () => false, sid => 'mark-of-' + sid);
 const origin = () => ({ owner: null });

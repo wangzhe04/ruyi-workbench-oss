@@ -34,7 +34,7 @@ test('a deletion: how many, which ones, and red when they cannot be brought back
   assert.equal(all.title, '要删掉「扫描件」里的 23 个文件'); assert.equal(all.lost, ''); assert.deepEqual(all.notes, [zh['look.ask.kept']]); assert.equal(all.names.length, 23); assert.equal(all.names[0].name, '合同_1.pdf');
   assert.deepEqual([all.no, all.yes, all.hold], ['不删', '删掉这 23 个', '获准后才会删除这些文件。']);
   assert.equal(one.title, '要删掉「large.bin」'); assert.equal(one.lost, '不进回收站，如意可能无法恢复。'); assert.ok(!one.notes.length); assert.deepEqual([one.no, one.yes, one.hold], ['不删', '删掉', '获准后才会删除。']);
-  assert.match(String(program.TOOL_HANDLERS.file_delete.handler), /fsp\.unlink\(/, 'the file is unlinked: it does not go to the recycle bin');
+  assert.match(String(program.TOOL_HANDLERS.file_delete.handler), /removeFileOriginal\(/, 'the file is put aside and unlinked: it does not go to the recycle bin');
   // Several folders: none of them is named. The same name twice: each says where it is. A folder with all that is in it: nobody has counted that.
   const two = await wordsFor(asks('file_delete', { paths: ['a\\x.txt', 'b\\x.txt'] })); assert.equal(two.title, '要删掉 2 个文件'); assert.deepEqual(two.names.map(one2 => one2.name), ['a\\x.txt', 'b\\x.txt']);
   const far = await wordsFor(asks('file_delete', { paths: ['D:\\Photos\\2021\\1.jpg', 'D:/Photos/2021/2.jpg'] }), { threadFolder: work }); assert.equal(far.title, '要删掉「2021」里的 2 个文件'); assert.ok(far.notes.includes('在文件夹：D:\\Photos\\2021'), 'a folder somewhere else is named in full');

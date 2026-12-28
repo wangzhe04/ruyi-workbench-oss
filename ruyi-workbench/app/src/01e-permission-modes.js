@@ -53,9 +53,17 @@ const BUILTIN_AGENT_ROLES = Object.freeze([
   { id: 'analyst', label: 'Analyst', description: '分析数据/日志/指标，跑必要脚本，产出发现。', prompt: '你是 Analyst。对交办的数据、日志或指标做分析：必要时运行只读查询或脚本来统计、聚合、交叉验证；区分已验证的观察与推断，给出关键发现、异常点及其证据。不修改源数据；产出结论时说明口径与不确定性。', toolTier: 'exec', models: { openai: '', claude: 'inherit' }, openaiTools: [], claudeTools: ['Read', 'Grep', 'Glob', 'Bash'], mcpServers: [], permissionMode: 'inherit', budgets: { openai: 100, claude: 100 }, color: 'indigo' },
 ]);
 
+// 人写的 id → 存得下的 id(角色与工作流共用)。它也是文件名和模型点名用的词,只能是英文字母、数字、- 和 _。原话里有别的字(中文、重音字母),
+// 就由原话算八位接在能留下的后面(每次都一样;存过的都是纯英文,不变)。修前「审稿人」连同说明被扔掉,「校对v2」和「翻译v2」都成了「v2」、只存得下一个,页面却说「已保存」。
+const plainIdOf = typed => typed.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '').slice(0, 64).replace(/-+$/, '');
+function idOfName(typed, kind) {
+  const plain = plainIdOf(typed);
+  if (!typed || plain && !/[^\x00-\x7f]/.test(typed)) return plain;
+  return (plain ? plain.slice(0, 50) : kind) + '-' + require('node:crypto').createHash('sha1').update(typed).digest('hex').slice(0, 8);
+}
 function normalizeAgentRole(raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const id = String(raw.id || raw.name || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  const typed = String(raw.id || raw.name || '').trim(), id = opts.source === 'claude-project' ? plainIdOf(typed) : idOfName(typed, 'role');   // Claude Code 自己的角色按它自己的名字叫
   if (!id) return null;
   const strArr = (value, max = 64) => [...new Set((Array.isArray(value) ? value : []).filter(v => typeof v === 'string').map(v => v.trim()).filter(Boolean))].slice(0, max);
   const models0 = raw.models && typeof raw.models === 'object' ? raw.models : {};
@@ -63,7 +71,7 @@ function normalizeAgentRole(raw, opts = {}) {
   const permissionMode = AGENT_ROLE_PERMISSION_MODES.includes(raw.permissionMode) ? raw.permissionMode : 'inherit';
   const role = {
     id,
-    label: String(raw.label || raw.name || id).trim().slice(0, 80) || id,
+    label: String(raw.label || raw.name || (/[^\x00-\x7f]/.test(typed) ? typed : id)).trim().slice(0, 80) || id,
     description: String(raw.description || '').trim().slice(0, 500),
     prompt: String(raw.prompt || raw.systemPrompt || '').trim().slice(0, 8000),
     toolTier: ['read', 'edit', 'exec'].includes(raw.toolTier) ? raw.toolTier : 'read',

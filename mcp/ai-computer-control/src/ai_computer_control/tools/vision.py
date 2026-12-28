@@ -258,8 +258,9 @@ def vision_click(template_path: str | None = None, template_b64: str | None = No
                     "width": best["width"], "height": best["height"]}}
     if click:
         try:
+            from PIL import Image
             from ai_computer_control.utils import pointer
-            pointer.tell(out, pointer.click(best["center"][0], best["center"][1], arrangement=seen))
+            pointer.tell(out, pointer.click_found(*best["center"], out["rect"], (Image.fromarray(screen), origin), arrangement=seen))
         except Exception as e:  # noqa: BLE001
             out["clicked"] = False
             out["click_error"] = str(e)

@@ -128,9 +128,9 @@ async function waitFor(fn, tries = 300, gap = 150) {   // 只是等,不量速度
     // ── L4 回合内 run 暂停中,按回合的停止 ────────────────────────────────────────────────────────────
     subDelayMs = 1500;
     const sid4 = (await api('POST', '/api/sessions', { title: 'turn-stop', cwd: HOME })).body.session.id;
-    let chatEnded = false;
+    let chatEnded = false, transcript = '';
     const data = JSON.stringify({ sessionId: sid4, message: 'go', cwd: HOME });
-    const chat = http.request({ host: '127.0.0.1', port, path: '/api/chat/stream', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...hdr } }, res => { res.resume(); res.on('end', () => { chatEnded = true; }); });
+    const chat = http.request({ host: '127.0.0.1', port, path: '/api/chat/stream', method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...hdr } }, res => { res.setEncoding('utf8'); res.on('data', chunk => { transcript += chunk; }); res.on('end', () => { chatEnded = true; }); });
     chat.on('error', () => { chatEnded = true; });
     chat.write(data); chat.end();
     const liveRun = await waitFor(async () => { const l = (await api('GET', `/api/agent-runs?sessionId=${sid4}`)).body || {}; return (l.runs || []).find(x => x.live); }, 60, 150);
@@ -139,6 +139,10 @@ async function waitFor(fn, tries = 300, gap = 150) {   // 只是等,不量速度
       await api('POST', `/api/agent-runs/${liveRun.id}`, { sessionId: sid4, action: 'pause' });
       const paused = await waitFor(async () => { const run = await getRun(sid4, liveRun.id); return run && run.status === 'paused' && run; }, 60, 100);
       ok(!!paused, 'L4 前提:run 进入 paused');
+      await waitFor(async () => transcript.includes('"run_paused"'), 40, 50);
+      const team = transcript.split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line)).filter(evt => evt.type === 'agent_workflow' && evt.id === liveRun.id);
+      const finished = team.findIndex(evt => evt.state === 'node_end' && evt.completedNodes === 1);
+      ok(finished >= 0 && team.findIndex(evt => evt.state === 'run_paused') > finished, 'L4 the team announces its pause only after the active helper finishes');
       const stopView = (await api('GET', `/api/sessions/${sid4}`)).body;
       await api('POST', '/api/stop', { sessionId: sid4, expectedExecution: stopView.execution });
       const ended = await waitFor(async () => chatEnded, 50, 100);

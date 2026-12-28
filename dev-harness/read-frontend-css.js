@@ -162,14 +162,34 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 合并（两边的前值 e4bb859b… 与 efeaa275…）：css/views/workspace.css = HEAD；css/views/steward-conversation.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.5 「做成循环」的三个格子（48eb0e541，views/hyperlink.css）当时没有重钉，合并时留下的是只含上一条的那个值（4b23da56…）。
 // 将该层替回 0bac8a1ba^2 复现前值 4b23da56…（css-now.js 0bac8a1ba^2 已证）。
+// 3.5 没用过 Claude Code 的人看不到它（css/base.css 一条规则，js/claude-code-use.js）。将该层替回 HEAD 复现前值 1501a2f5…（css-now.js HEAD 已证）。
+// 3.5 窄窗口里动作的小图（前值 1501a2f5…）：views/hyperlink.css 的那一格由 44×40 改成 48×36，和小图同一个形状，两边不再被切掉。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+// 合并（两边的前值 3580da93… 与 4dd0dcb2…）：css/base.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
 // 3.5 一个计划一张卡（前值 1501a2f5…）：states/chat-live.css 的 .plan-card*（正文收在 <details> 里）、views/chat-narrative.css 一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.5 一队助手一张卡（前值 d5dd48bd…）：states/chat-live.css 的 .sa-title 两条规则也管 .crew-title。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 3.5 任务停下来的原因写在顶上那一条里（前值 8c721838…）：views/chat-shell.css 的 .mission-bar-* 三行，窄窗口里那句话自己占一行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
-// 3.5 窄窗口里动作的小图（前值 1501a2f5…）：views/hyperlink.css 的那一格由 44×40 改成 48×36，和小图同一个形状，两边不再被切掉。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
-// 3.5 作品页里在做的、没做成的、名字，和对话里那张卡的小图（前值 4dd0dcb2…）：views/hyperlink.css。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
 // 合并（两边的前值 549a70cf… 与 4dd0dcb2…）：css/views/chat-shell.css = HEAD；css/views/chat-narrative.css = HEAD；css/states/chat-live.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.5 面7乙（前值 bb3e2cb6…）：views/workspace.css 增加 Office 预览和卡片摘录。替回 HEAD 复现前值。
 // 合并（两边的前值 097ff856… 与 bb3e2cb6…）：css/views/chat-shell.css  = MERGE_HEAD；css/views/chat-narrative.css  = MERGE_HEAD；css/states/chat-live.css  = MERGE_HEAD；css/views/hyperlink.css = HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
-const LEGACY_STYLES_SHA256 = '99e07241ee11cfd9e06e53568747a0d38b934cb75597f472cd88e34740c46164';
+// 合并（两边的前值 9b65d128… 与 99e07241…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.5 作品页的缩略图、版本对比和窄窗口布局（前值 99e07241…）。仅将 views/hyperlink.css 换回 cf95e9c0a 即复现前值。
+// 3.5 作品页版本历史、对比和窄窗口布局续钉（前值 8a76d175…）：views/hyperlink.css 后续作品页样式调整，按当前工作区载荷重钉。
+// 合并（两边的前值 fb370531… 与 bbd2347c…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 3.5 记忆页按项目（前值 bb3e2cb6…）：components/tool-pane.css 去掉预算条，加上项目抬头、操作和其他项目；四个数字和卡片上的按钮放不下时换行。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+// 合并（两边的前值 378fe578… 与 bb3e2cb6…）：css/base.css = HEAD；css/views/chat-shell.css  = MERGE_HEAD；css/views/chat-narrative.css  = MERGE_HEAD；css/states/chat-live.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 9ff25857… 与 99e07241…）：css/base.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 35eb63e4… 与 bbd2347c…）：css/base.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 fc936bb4… 与 4e27c191…）：css/base.css  = MERGE_HEAD；css/components/tool-pane.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 652c1276… 与 516e4f73…）：css/views/workspace.css = HEAD；css/base.css = MERGE_HEAD；css/components/tool-pane.css = MERGE_HEAD；css/views/hyperlink.css = MERGE_HEAD。合并后的载荷没有重算：下面的值还是合并前 HEAD 的，须按工作区重算 sha256(readLayerPayload()) 后再替换，并照流程做 D51／F3／next-look 的反向验证。
+// 3.5 文件对比（前值 bb3e2cb6…）：views/workspace.css 增加两侧行号、行内标记、折叠按钮、长行滚动和窄栏换行。
+// 仅将该层替回 aa1474b07 即复现前值。
+// 3.5 作品页里在做的、没做成的、名字，和对话里那张卡的小图（前值 4dd0dcb2…）：views/hyperlink.css。其余层未动；替回 HEAD 复现前值（css-now.js HEAD 已证）。
+// 合并（两边的前值 d6780452… 与 99e07241…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 46ede0b0… 与 bbd2347c…）：css/views/workspace.css = HEAD；css/views/hyperlink.css  = MERGE_HEAD。按 HEAD 和 MERGE_HEAD 的各层重算，两个前值都复现（算法自证已做），重钉。
+// 合并（两边的前值 4cf17ef… 与 516e4f73…）：css/views/workspace.css = HEAD；css/base.css、css/components/tool-pane.css、css/views/hyperlink.css = MERGE_HEAD。两边改的不是同一层，合到一起后统一重钉一次。
+// 上一条合并写了重钉说明但常量仍是前值 516e4f73…：各层即合并结果，无新 CSS 改动，按当前工作区载荷重算重钉为 4f7a36b7…。
+// 合并 claude/w35-collect 入 claude/w35-office（两边的前值 652c1276… 与 4f7a36b7…）：两边的 CSS 改动都保留，css/views/workspace.css 里 Office 预览与卡片摘录、文件对比两段都在。合并后的载荷没有重算：下面仍是合并前 HEAD 的值，须按工作区重算 sha256(readLayerPayload()) 后再替换，并照流程做 D51／F3／next-look 的反向验证。
+const LEGACY_STYLES_SHA256 = '3ce5e47de5eda83fe67f5ec88dd2649ce4485b64f1516bdae5a4f59e8714f511';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

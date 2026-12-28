@@ -479,7 +479,7 @@ async function additional() {
     + '\n({readInterventionsWithMeta,registerIntervention})', {
     Buffer, interventionWriteChains: new Map(), interventionRecordCache: io.cache, ivCacheKey: (sid, id) => sid + '\0' + id,
     nowIso: () => '2026-10-30T00:00:00Z', RUYI_EVENTS: { emit() {} }, appendIntervention: async () => true, bumpMissionChangeSeq: async () => {},
-    interventionFilePath: sid => sid, decodeSessionJournalText: async (sid, kind, text) => text,
+    interventionFilePath: sid => sid, plainSessionJournalText: text => text,
     fsp: { readFile: async sid => { if (sid === 'a') throw Object.assign(Error('synthetic source journal unreadable'), { code: 'EIO' }); return ''; } },
   });
   intervention.registerIntervention('a', 'replan', 'pending-source-replan', { runId: 'already-finished-background-run' });

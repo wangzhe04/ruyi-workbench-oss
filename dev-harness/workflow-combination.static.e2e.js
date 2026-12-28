@@ -19,10 +19,10 @@ async function combined() {
   const writeRun = box.saveAgentRun;
   box.saveAgentRun = async run => { if (run.threadRelayExecution?.receipt?.status === 'running') order.push('relay-registered'); return writeRun(run); };
   Object.assign(box, { require, AbortController, turnOutcomePending: new Map(), sessionLastExecutions: new Map(), sessionExecutionEvictionGeneration: 0, OVERLAY_ID: 'combined-vm',
-    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ActivityHooks: require('./lib/activity-silent'), ThreadHooks: {}, DesktopHandsHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
+    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, MigrationHooks: {}, ActivityHooks: require('./lib/activity-silent'), ThreadHooks: {}, DesktopHandsHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
     SchedulerHooks: { sessionTurnAdmission: async head => { order.push('schedule-admission:' + box.turnSettlers.get(head.id)?.source); return admission(head); } },
     sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', activeDriverRuns: new Map(), driverAutoSessions: new Set(),
-    presentAttachments: async rows => rows || [],
+    withLiveChoices: session => session, presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
     configForSessionEngineRoute: config => config, permissionModeBasisOf: () => ({ own: '', global: '' }), roundRights: async ({ config }) => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }), unroutedThreadRoute: () => undefined,
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), askTurnFolder: async () => true, folderSilent: () => false, sessionMessagesStamp: () => 'inert-transport-stamp',
@@ -46,7 +46,7 @@ async function combined() {
     },
   });
   Object.assign(box.PrivacyGateway, { enabled: () => false, covers: () => false });
-  const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js');
+  const runtime = read('04-permission-runtime.js'), store = read('02-session-store.js'), governance = read('10-context-governance.js');
   Object.assign(box, {path, process:{platform:process.platform,env:{}}, fs:{realpathSync:{native:cwd=>path.resolve(cwd)}}});
   const code = read('01e-permission-modes.js') + '\n' + read('03c-model-dispatch-context.js')
     + '\nconst SecondFolderHooks = {};\n' + constBlock(store,'workspaceAttributionOwners') + '\n' + constBlock(store,'isNetworkPlace') + '\n' + functionBlock(read('03-bridge-guard.js'),'normalizeCwd')
@@ -56,7 +56,7 @@ async function combined() {
     + '\n' + ['sessionTodosSignature', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch'].map(n => functionBlock(store, n)).join('\n')
     + '\n' + constBlock(read('06i-steward-core.js'), 'STEWARD_PERMISSION_RANK') + '\n' + functionBlock(read('06i-steward-core.js'), 'stewardPermissionRank')
     + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerPermissionModeFor') + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerTurnOutcome')
-    + '\n' + functionBlock(read('10-context-governance.js'), 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;\n' + read('10b-turn-end.js');
+    + '\n' + functionBlock(governance, 'checkTurnTarget') + '\n' + functionBlock(governance, 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;\n' + read('10b-turn-end.js');
   vm.runInNewContext(code, box, { timeout: 1000 });
   return { f, box, order, engineOwners, publications, authorities, setBefore: fn => { beforeEngine = fn; }, setAdmission: fn => { admission = fn; } };
 }
@@ -120,7 +120,7 @@ async function noAdvanceControls() {
   box.activeOpenAiProvider = () => null;
   const failed = await box.SessionExecutionHooks.runTurn({ sessionId: 'b', source: 'http', onEvent: event => { if (event.type === 'error') c.order.push('missing-provider-error'); } });
   for (let i = 0; i < 16; i++) await Promise.resolve();
-  assert.equal(failed.ok, false); assert.match(failed.error, /Provider/); assert.equal(failed.turnSeq, 2); assert.equal(c.engineOwners.length, 1);
+  assert.equal(failed.ok, false); assert.match(failed.error, /服务商/); assert.equal(failed.turnSeq, 2); assert.equal(c.engineOwners.length, 1);
   assert.ok(c.order.includes('missing-provider-error')); assert.equal(f.owners.size, 0);
   const after = clone(await f.relay.completion('b', reference));
   if (baseline) {

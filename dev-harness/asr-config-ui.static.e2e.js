@@ -43,7 +43,7 @@ assert.ok(mentions.length === 1 && /^\s*\/\//.test(mentions[0].trimStart()) || (
 //    三个开关的一次性迁移挂上阶梯，把它抬到了 12（46 号文 §5）。本条继续钉住【当前值】，好让
 //    「谁又动了它」还是红的；判据同时钉住「ASR 三个键没有任何迁移分支」，那才是 114a 真正要守的。
 //    128a 又把它抬到 13（稀疏落盘，48 号文 §2；13 本身不挂迁移）；2026-10 抬到 14（出厂权限档翻成智能自动，存量钉回 default）。
-assert.match(src00, /const CONFIG_SCHEMA = 14;/, 'CONFIG_SCHEMA 当前为 14（114a 自己不 bump；11→12 是 107-T1 为 126-111b/d/e 迁移抬的，46 号文 §5；12→13 是 128a 稀疏落盘，48 号文 §2；13→14 是出厂权限档翻成智能自动）');
+assert.match(src00, /const CONFIG_SCHEMA = 15;/, 'CONFIG_SCHEMA 当前为 15，已有服务沿用原来的图片设置');
 assert.ok(!/incomingConfigSchema[^\n]*asr/i.test(src01) && !/asr(ProviderId|Model)[^\n]*incomingConfigSchema/i.test(src01),
   '114a 的 asrProviderId/asrModel 仍然没有任何 schema 迁移分支（纯增量：读回空串即「未配置」）');
 // ③ 后端落点
@@ -284,7 +284,7 @@ assert.ok(voiceJs.includes("if (info && info.code === 'asr.upstream' && (status 
     'isSpeechOnlyProvider: 判据＝模型清单非空且每个模型都带语音识别标记（asr 或 asr-stream；133d 真机：只提供流式的 asr-stream 组件曾被列进对话端点候选；混用的服务商不受影响）');
   assert.ok(wizardJs.includes('asArray(c.providers).filter(p => p && !isSpeechOnlyProvider(p))'), '新手向导:「已有对话引擎」不把只做语音的服务商算进去');
   for (const [file, needle, label] of [
-    ['navigation-controls.js', 'of providerModelChoices(chatProviders(state.config))) {', '命令面板的引擎／模型候选'],
+    ['model-choice.js', '...providerModelChoices(chatProviders(config)).map(', '命令面板的引擎／模型候选'],
     ['navigation-controls.js', 'models: () => chatProviders(state.config).filter', '压缩模型选择器'],
     ['steward-chips.js', 'for (const provider of chatProviders(config())) {', '线程头引擎菜单'],
     ['agent-roles.js', 'const providers = chatProviders(state.config);', '子代理首选端点'],

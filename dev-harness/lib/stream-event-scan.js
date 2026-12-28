@@ -9,7 +9,8 @@
 // 判定口径:
 //   · 服务端侧 = src/*.js 里传给 onEvent / downstreamEvent / emit 的对象字面量的 type 值。
 //     这三个名字是本仓库仅有的下行事件入口(downstreamEvent 是 onEvent 的直发别名,
-//     emit 是 10-context-governance 里流式封装的本地名)。
+//     emit 是 10-context-governance 里流式封装的本地名)。可选调用 onEvent?.({…}) 同算 ——
+//     13cc 的 tool_image 就是这么发的,漏掉它 D1b/D3 会把 tool_image 误判成僵尸条目。
 //   · 剥注释复用 port-audit 的手写状态机(注释里提到的事件名不算发出)。
 //   · 括号配平取实参文本,再取其中第一个 `type: '...'`;变量实参(onEvent(normalized))没有
 //     字面量 type,跳过 —— 它转发的是别处已经登记过的事件。
@@ -51,7 +52,7 @@ function scanSourceEventTypes(srcDir) {
   const files = fs.readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
   for (const file of files) {
     const body = stripJsComments(fs.readFileSync(path.join(srcDir, file), 'utf8'));
-    const re = new RegExp('\\b(' + EMITTERS.join('|') + ')\\s*\\(', 'g');
+    const re = new RegExp('\\b(' + EMITTERS.join('|') + ')\\s*(?:\\?\\.)?\\s*\\(', 'g');
     let m;
     while ((m = re.exec(body))) {
       const { text } = captureArgs(body, m.index + m[0].length);

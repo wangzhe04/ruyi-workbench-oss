@@ -17,6 +17,7 @@ import { workTitle } from './work-names.js';
 // Module panels that ship with the workbench. A declared module has none and gets the general cards.
 const rich={motion:()=>import('./hyperlink-motion.js')};
 const loaded=new Map();
+const briefs=new Map();
 async function panelOf(id) {
   if (!Object.hasOwn(rich,id)) return general.panel;
   if (!loaded.has(id)) loaded.set(id,rich[id]().then(m=>m.panel,error=>{ loaded.delete(id); throw error; }));
@@ -39,6 +40,26 @@ function moduleList(section,offered) {
   if (list.childElementCount) section.append(heading(text('module.title')),list);
 }
 
+function shelves(bar,offered,shelf,totals,noMotion,choose) {
+  const list=[...offered.values()].filter(m=>m.id==='motion' && !noMotion() || positive(totals.get(m.id)) || m.id===shelf || m.source==='declared' && m.available && rows(m.halves,4).includes('files'));
+  bar.replaceChildren();
+  bar.hidden=list.length<2;
+  for (const m of list) {
+    const b=button(general.moduleName(m),()=>choose(m.id));
+    b.dataset.module=m.id;
+    b.setAttribute('aria-pressed',String(m.id===shelf));
+    const n=totals.get(m.id);
+    if (positive(n)) b.append(' ',el('span','hl-id',String(n)));
+    bar.append(b);
+  }
+}
+
+function emptySearch(box,filters,search) {
+  const words=filters.query && Object.keys(filters).length===1;
+  box.append(heading(words?text('noResults',{query:filters.query}):text('noMatch')),
+    button(text(words?'clearSearch':'clear'),()=>search({})));
+}
+
 function wordsOf(row,panel) {
   const words=el('span','hl-words');
   words.append(...panel.entry(row));
@@ -57,11 +78,85 @@ async function pageWith(ref,data,limit,more) {
   return {data,offset:0};
 }
 
+function revealEntry(entry,compact,stage) {
+  if (!entry) return;
+  const near={block:'nearest',inline:'nearest'};
+  if (compact.matches && entry.dataset.role==='B') stage.querySelector('.hl-entry[data-role="A"]')?.scrollIntoView(near);
+  entry.scrollIntoView(near);
+}
+
+function projectPager(total,step,{offset,move}) {
+  const nav=el('div','hl-tools hl-pages');
+  const back=button(text('prevPage'),()=>move(Math.max(0,offset()-step))), next=button(text('nextPage'),()=>move(offset()+step));
+  back.disabled=offset()===0;
+  next.disabled=offset()+step>=total;
+  nav.append(back,el('span','hl-sub',text('page',{page:1+Math.floor(offset()/step),total:Math.ceil(total/step)})),next);
+  return nav;
+}
+
+function motionMissingBox(draft) {
+  const box=el('div','hl-stack');
+  box.dataset.motion='missing';
+  box.append(heading(text('noMotion')),note(text('noMotionHelp')),button(text('checkSetup'),()=>draft(text('setupDraft'))));
+  return box;
+}
+
+function recordEntryFor(row,offered) {
+  const called=workTitle(row.work), line=el('span','hl-line'), caption=el('strong','',called || opName(row)), scoped=row.scope==='masters', pending=general.isPending(row);
+  const parts=[line], m=offered.get(row.profile);
+  line.append(caption,badge(pending?general.stateLine(row):scoped && row.state==='done'?text('masterReceipt'):statusText(row.state),
+    pending?'live':scoped || ['invalid','failed'].includes(row.state)?'warn':''));
+  parts.push(el('span','hl-sub',[called?opName(row):'',m && row.profile!=='motion'?general.moduleName(m):'',date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
+  if (row.quality_gate==='fail') parts.push(badge(text('qualityFail'),'warn'));
+  if (row.awaitingVerification) parts.push(badge(text('needsVerification'),'warn'));
+  return parts;
+}
+
+// One opened result: its receipt, its panel and what a person may do with it.
+async function showRecord(pane,wanted,signal,row,{query,current,shell,draft,refresh}) {
+  if (!pane.childElementCount) pane.append(note(text('loading')));
+  try {
+    const {receipt:r}=await query('inspect',{run:wanted},signal);
+    if (signal.aborted || !current()) return;
+    if (!r || r.run!==wanted) throw Error('stale');
+    const id=r.profile || 'motion', panel=await panelOf(id), head=el('div','hl-head'), scoped=r.scope==='masters', pending=general.isPending(r);
+    if (signal.aborted || !current()) return;
+    head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
+      pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
+    pane.replaceChildren(head,note([date(r.updated),r.run].filter(Boolean).join(' · ')));
+    const special=Object.hasOwn(rich,id), module=shell.moduleOf(id);
+    if (special && (pending || ['failed','cancelled','unknown'].includes(r.state))) pane.append(general.stateBox(r,{draft,tool:module.statusTool || 'kimodo_status'}));
+    panel.record(pane,r,{...shell,signal});
+    if (row?.holdsGpu && row.run===r.run) {
+      // Every other component waits for this job. Only a person can decide that it is over.
+      const box=el('div','hl-run'), out=el('div','hl-stack');
+      const free=button(text('release'),async()=>{
+        free.disabled=true;
+        try {
+          const done=await query('release',{run:r.run},signal);
+          if (!signal.aborted && current() && done.ok!==false) refresh();
+        } catch (e) { if (!signal.aborted && current()) { free.disabled=false; feedback(out,e.detail || e); } }
+      });
+      free.dataset.go='release';
+      box.append(el('strong','',text('holdsGpu')),note(text('releaseHint')),free,out);
+      pane.append(box);
+    }
+    if (r.state==='invalid') pane.append(note(text('stale')));
+    if (r.legacy) pane.append(note(t('hyperlink.legacy')));
+    if (positive(r.reduced)) pane.append(note(text('reduced')));
+    if (r.profile==='asr') pane.append(note(text('asrLimit')));
+    if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
+    return r;
+  } catch (e) {
+    if (!signal.aborted && current()) feedback(pane,e.detail || e);
+  }
+}
+
 export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
   stage.setAttribute('aria-live','off');
-  const folder=el('span','hl-folder',fileBasename(cwd) || t('tool.workspaceFolder')), message=el('span','hl-sub');
+  const folder=el('span','hl-folder',cwd?text('threadFolder',{name:fileBasename(cwd) || cwd}):t('tool.workspaceFolder')), message=el('span','hl-sub');
   folder.title=cwd;
   message.setAttribute('role','status');
   foot.append(folder,message);
@@ -69,13 +164,20 @@ export function mountProject(frame,{run,history=false}={}) {
   const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
     moved:()=>{ totals.clear(); learned=null; }});
   body.append(toolbar,home.bar,stage);
-  stage.addEventListener('input',()=>{ if (view==='brief') frame.unsaved=true; });
+  // A view switch closes the panel. Keep unfinished plans in this window until discarded or handed off.
+  const briefKey=JSON.stringify([sessionId,cwd]), {memory,dirty}=briefs.get(briefKey) || {memory:{},dirty:new Set()};
+  frame.unsaved=dirty.size>0;
+  stage.addEventListener('input',()=>{
+    if (view==='brief') { dirty.add(memory.mode); frame.unsaved=true; }
+  });
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
     state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
   const scope=context();
   let page=null, detail=null, poll=0;
   frame.onClose(()=>{
+    if (frame.unsaved) briefs.set(briefKey,{memory,dirty});
+    else briefs.delete(briefKey);
     lifetime.abort();
     page?.abort();
     detail?.abort();
@@ -83,11 +185,8 @@ export function mountProject(frame,{run,history=false}={}) {
     observer.disconnect();
   });
   const close=()=>frame.close();
-  function current() {
-    if (lifetime.signal.aborted) return false;
-    if (!root.isConnected || context()!==scope) { close(); return false; }
-    return true;
-  }
+  const newDetail=()=>{ detail?.abort(); return (detail=new AbortController()).signal; };
+  const current=()=>lifetime.signal.aborted?false:(!root.isConnected || context()!==scope?(close(),false):true);
   // A global shortcut can change thread while the dialog is open. Guard every
   // response/action and dispose loaded previews on the session repaint as well.
   const observer=new MutationObserver(current);
@@ -114,6 +213,11 @@ export function mountProject(frame,{run,history=false}={}) {
     if (!current()) return;
     const input=home.refusal()?null:thread.draft?.(value);
     if (!input) { message.textContent=home.refusal() || text('draftBusy'); return; }
+    if (view==='brief') {
+      dirty.delete(memory.mode);
+      frame.unsaved=dirty.size>0;
+      if (frame.unsaved) memory.mode=dirty.values().next().value;
+    }
     close();
     input.focus();
     input.setSelectionRange(input.value.length,input.value.length);
@@ -124,7 +228,7 @@ export function mountProject(frame,{run,history=false}={}) {
   if (history) filterRun='';
   let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
-    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory:{},
+    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory,
     say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:()=>({renames:!home.elsewhere(),say:shell.say,changed:row=>renew(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
@@ -157,12 +261,7 @@ export function mountProject(frame,{run,history=false}={}) {
   // Reveal both sides when adjacent. If the pair is wider than the strip, give
   // priority to the active entry. The horizontal order stays unchanged.
   const compact=window.matchMedia('(max-width: 710px)');
-  function reveal(entry) {
-    if (!entry) return;
-    const near={block:'nearest',inline:'nearest'};
-    if (compact.matches && entry.dataset.role==='B') stage.querySelector('.hl-entry[data-role="A"]')?.scrollIntoView(near);
-    entry.scrollIntoView(near);
-  }
+  const reveal=entry=>revealEntry(entry,compact,stage);
   compact.addEventListener('change',()=>reveal(stage.querySelector('.hl-entry[aria-pressed="true"]')),{signal:lifetime.signal});
   const reload=button('',()=>refresh(),'mini hl-refresh');
   reload.title=t('common.refresh');
@@ -170,19 +269,7 @@ export function mountProject(frame,{run,history=false}={}) {
   reload.append(icon('refresh',14),el('span','',reload.title));
   toolbar.append(reload);
 
-  function newDetail() {
-    detail?.abort();
-    detail=new AbortController();
-    return detail.signal;
-  }
-  function pager(total,step) {
-    const nav=el('div','hl-tools hl-pages'), move=next=>{ if (view==='timeline') activeTrack=''; offset=next; refresh(); };
-    const back=button(text('prevPage'),()=>move(Math.max(0,offset-step))), next=button(text('nextPage'),()=>move(offset+step));
-    back.disabled=offset===0;
-    next.disabled=offset+step>=total;
-    nav.append(back,el('span','hl-sub',text('page',{page:1+Math.floor(offset/step),total:Math.ceil(total/step)})),next);
-    return nav;
-  }
+  const pager=(total,step)=>projectPager(total,step,{offset:()=>offset,move:next=>{ if (view==='timeline') activeTrack=''; offset=next; refresh(); }});
 
   // ---- modules: which ones exist and which have results here --------------------------------------------------------
   // The components belong to the thread, the number of their works to the folder the window looks into. A failure is asked again.
@@ -204,25 +291,7 @@ export function mountProject(frame,{run,history=false}={}) {
     home.paint();
     for (const [key,tab] of tabs) tab.hidden=view!==key && (home.hides(key) || noMotion() && ['brief','plans'].includes(key));
   }
-  function motionMissing() {
-    const box=el('div','hl-stack');
-    box.dataset.motion='missing';
-    box.append(heading(text('noMotion')),note(text('noMotionHelp')),button(text('checkSetup'),()=>draft(text('setupDraft'))));
-    return box;
-  }
-  function shelves(bar) {
-    const list=[...offered.values()].filter(m=>m.id==='motion' && !noMotion() || positive(totals.get(m.id)) || m.id===shelf || m.source==='declared' && m.available && rows(m.halves,4).includes('files'));
-    bar.replaceChildren();
-    bar.hidden=list.length<2;
-    for (const m of list) {
-      const b=button(general.moduleName(m),()=>{ shelf=m.id; filters={}; shell.pinned=null; showTab('library'); });
-      b.dataset.module=m.id;
-      b.setAttribute('aria-pressed',String(m.id===shelf));
-      const n=totals.get(m.id);
-      if (positive(n)) b.append(' ',el('span','hl-id',String(n)));
-      bar.append(b);
-    }
-  }
+  const motionMissing=()=>motionMissingBox(draft);
   // ---- one page -----------------------------------------------------------------------------------------------------
   async function refresh() {
     if (!current()) return;
@@ -307,7 +376,8 @@ export function mountProject(frame,{run,history=false}={}) {
       box.append(heading(['running','waiting','unasked'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
     } else if (missing) box.append(motionMissing());
     else if (view==='library' && !filterRun && Object.keys(filters).length) {
-      box.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
+      for (const b of section.querySelectorAll('.hl-search [data-clear]')) b.hidden=true;
+      emptySearch(box,filters,search);
     } else {
       const actions=el('div','hl-tools'), motion=view!=='library' || shelf==='motion';
       if (!filterRun && view==='library' && motion && !home.only()) {
@@ -321,16 +391,7 @@ export function mountProject(frame,{run,history=false}={}) {
     section.append(box);
   }
 
-  function recordEntry(row) {
-    const called=workTitle(row.work), line=el('span','hl-line'), caption=el('strong','',called || opName(row)), scoped=row.scope==='masters', pending=general.isPending(row);
-    const parts=[line], m=offered.get(row.profile);
-    line.append(caption,badge(pending?general.stateLine(row):scoped && row.state==='done'?text('masterReceipt'):statusText(row.state),
-      pending?'live':scoped || ['invalid','failed'].includes(row.state)?'warn':''));
-    parts.push(el('span','hl-sub',[called?opName(row):'',m && row.profile!=='motion'?general.moduleName(m):'',date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
-    if (row.quality_gate==='fail') parts.push(badge(text('qualityFail'),'warn'));
-    if (row.awaitingVerification) parts.push(badge(text('needsVerification'),'warn'));
-    return parts;
-  }
+  const recordEntry=row=>recordEntryFor(row,offered);
 
   async function showList(section,signal,restoreSearch) {
     const library=view==='library', id=shelf, panel=library?await panelOf(id):null, motion=library && id==='motion';
@@ -346,9 +407,12 @@ export function mountProject(frame,{run,history=false}={}) {
     const above=el('div','hl-above');
     if (library) { above.append(bar); section.append(above); }
     const resultCount=library?panel.search(above,filters,search,filterRun):null;
+    let editing=false;
+    above.addEventListener('input',()=>{ editing=true; },{once:true});
     if (restoreSearch) section.querySelector('input[type="search"]')?.focus({preventScroll:true});
     const wish={...(motion?{}:{profile:id}),offset,limit,...(filterRun?{run:filterRun}:filters)};
-    let data=library?await query('library',wish,signal):await query('list',{offset},signal);
+    let data=library?await query('library',{...wish,series:true},signal):await query('list',{offset},signal);
+    const series=data.series;
     if (library && !motion && seek && filterRun) { const at=await pageWith(seek,data,limit,from=>query('library',{profile:id,offset:from,limit,run:filterRun},signal)); if (signal.aborted) return; ({data,offset}=at); seek=''; }
     if (motion && linked && !rows(data.items,limit).some(r=>r?.ref===linked && panel.valid(r))) {
       // A reference on a later page or one no longer available must never
@@ -367,11 +431,12 @@ export function mountProject(frame,{run,history=false}={}) {
     if (offset && offset>=total) { offset=0; return refresh(); }
     if (library && !filterRun && !Object.keys(filters).length) totals.set(id,total);
     // The other modules are looked up after the first page is on screen.
-    const first=!learned;
+    const first=!learned, chooseShelf=next=>{ shelf=next; filters={}; shell.pinned=null; showTab('library'); };
     learn().then(()=>{
       if (signal.aborted || !current()) return;
       fitTabs();
-      if (library) shelves(bar);
+      if (library) shelves(bar,offered,shelf,totals,noMotion,chooseShelf);
+      if (editing) return;
       // Nothing moves yet, but another module has results: show those instead of an empty shelf.
       const other=first && motion && !list.length && !filterRun && !Object.keys(filters).length && [...totals].find(([k,n])=>k!=='motion' && positive(n));
       if (other) { shelf=other[0]; refresh(); }
@@ -381,14 +446,22 @@ export function mountProject(frame,{run,history=false}={}) {
     const list=rows(data.items,limit).filter(row=>library?panel.valid(row):runId(row?.run));
     resultCount?.(total);
     const asked={...(motion?{}:{profile:id}),...(filterRun?{run:filterRun}:{})};
+    let making;
     if (library && !Object.keys(filters).length) {
-      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?refresh:null;
-      mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
+      const still=unfinishedOf(data), awaitFirst=!list.length && (still?.running || still?.waiting)?()=>{ if (editing) return false; refresh(); }:null;
+      making=mountMaking(section,data,{query,signal,current,draft,record:run=>run?record(run):showTab('history'),openRun,openFile,params:asked,
         putAway:!home.elsewhere(),able:()=>!home.only() && !(motion && noMotion()),watch:!!(list.length || awaitFirst),awaitFirst});
     }
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
       return;
+    }
+    if (library && Array.isArray(series) && series.length) {
+      const {mountCollection}=await import('./hyperlink-collection.js');
+      if (signal.aborted) return;
+      const range=linkedRange; linkedRange=null; linked='';
+      return mountCollection(section,{series,panel,shell,signal,end:lifetime.signal,above,making,data,list,id,range,active:activeRef || (filterRun?panel.preferred(list)?.ref:''),activate:ref=>{ activeRef=ref; },
+        wish,filtered:!!(filterRun || Object.keys(filters).length),onlyRun:!!filterRun,search,resultCount,worksCount:n=>{ totals.set(id,n); shelves(bar,offered,shelf,totals,noMotion,chooseShelf); }});
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
     rail.append(sidebar);
@@ -397,6 +470,7 @@ export function mountProject(frame,{run,history=false}={}) {
     if (total>limit) rail.append(pager(total,limit));
     entries=new Map();
     renew=library?renewal({list,sessionId,entryOf:row=>entries.get(row.ref),words:row=>wordsOf(row,panel),ask:()=>query('library',wish,signal)}):()=>{};
+    let latest=list, following='', watching=false;
     const selectItem=(row,key)=>{
       if (!current() || signal.aborted) return;
       for (const [k,b] of entries) {
@@ -411,7 +485,7 @@ export function mountProject(frame,{run,history=false}={}) {
       const child=newDetail();
       pane.replaceChildren();
       pane.scrollTop=0;
-      if (!library) { focusRun=''; showRecord(pane,key,child,row); return; }
+      if (!library) { focusRun=''; readRecord(key,child); return; }
       if (motion) shell.take=row;
       activeRef=key;
       linked='';
@@ -421,8 +495,7 @@ export function mountProject(frame,{run,history=false}={}) {
         entries.get(ref).click();
         pane.querySelector('[data-download]:enabled, [data-copy=ref]')?.focus({preventScroll:true});
       };
-      const range=linkedRange;
-      linkedRange=null;
+      const range=linkedRange; linkedRange=null;
       panel.show(pane,row,shell,{signal:child,editAllowed:data.editAllowed===true,choose,range});
     };
     for (const row of list) {
@@ -453,66 +526,41 @@ export function mountProject(frame,{run,history=false}={}) {
     // The window opens on its close button. The opened result is the better place to go on from.
     const close=root.querySelector('.modal-head button');
     if (document.activeElement===close) sidebar.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
-    if (!library) watch(signal,list,sidebar);
+    if (!library) watch();
     else fillPictures(list,{thumbOf:row=>entries.get(row.ref)?.querySelector('.hl-thumb'),panel,sessionId,query,signal,current,end:lifetime.signal});
-  }
 
-  // Jobs that still run are read again every few seconds, only while they can be seen.
-  function watch(signal,list,sidebar) {
-    if (!list.some(general.isPending)) return;
-    poll=setTimeout(async()=>{
-      if (signal.aborted || !current()) return;
-      if (document.hidden) { watch(signal,list,sidebar); return; }
-      try {
-        const data=await query('list',{offset},signal), next=rows(data.items,limit).filter(r=>runId(r?.run));
-        for (const row of next) {
-          const entry=entries.get(row.run), old=list.find(r=>r.run===row.run);
-          if (!entry || !old || JSON.stringify(old)===JSON.stringify(row)) continue;
-          entry.replaceChildren(...recordEntry(row));
-          if (entry.getAttribute('aria-pressed')==='true') entry.click();
-        }
-        watch(signal,next,sidebar);
-      } catch { /* the next visit reads again */ }
-    },4000);
-  }
-
-  async function showRecord(pane,wanted,signal,row) {
-    pane.append(note(text('loading')));
-    try {
-      const {receipt:r}=await query('inspect',{run:wanted},signal);
-      if (signal.aborted || !current()) return;
-      if (!r || r.run!==wanted) throw Error('stale');
-      const id=r.profile || 'motion', panel=await panelOf(id), head=el('div','hl-head'), scoped=r.scope==='masters', pending=general.isPending(r);
-      if (signal.aborted || !current()) return;
-      head.append(heading(workTitle(r.work) || opName(r)),badge(pending?general.stateLine(r):scoped && r.state==='done'?text('masterReceipt'):statusText(r.state),
-        pending?'live':scoped || ['invalid','failed'].includes(r.state)?'warn':''));
-      pane.replaceChildren(head,note([date(r.updated),r.run].filter(Boolean).join(' · ')));
-      const special=Object.hasOwn(rich,id), module=shell.moduleOf(id);
-      if (special && (pending || ['failed','cancelled','unknown'].includes(r.state))) pane.append(general.stateBox(r,{draft,tool:module.statusTool || 'kimodo_status'}));
-      panel.record(pane,r,{...shell,signal});
-      if (row?.holdsGpu && row.run===r.run) {
-        // Every other component waits for this job. Only a person can decide that it is over.
-        const box=el('div','hl-run'), out=el('div','hl-stack');
-        const free=button(text('release'),async()=>{
-          free.disabled=true;
-          try {
-            const done=await query('release',{run:r.run},signal);
-            if (!signal.aborted && current() && done.ok!==false) refresh();
-          } catch (e) { if (!signal.aborted && current()) { free.disabled=false; feedback(out,e.detail || e); } }
-        });
-        free.dataset.go='release';
-        box.append(el('strong','',text('holdsGpu')),note(text('releaseHint')),free,out);
-        pane.append(box);
-      }
-      if (r.state==='invalid') pane.append(note(text('stale')));
-      if (r.legacy) pane.append(note(t('hyperlink.legacy')));
-      if (positive(r.reduced)) pane.append(note(text('reduced')));
-      if (r.profile==='asr') pane.append(note(text('asrLimit')));
-      if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
-    } catch (e) {
-      if (!signal.aborted && current()) feedback(pane,e.detail || e);
+    async function readRecord(run,child) {
+      following='';
+      const row=latest.find(r=>r.run===run), receipt=await showRecord(pane,run,child,row,{query,current,shell,draft,refresh});
+      if (!receipt || child.aborted) return;
+      if (!row) entries.get(run)?.replaceChildren(...recordEntry(receipt));
+      if (needsCheck(receipt)) { following=run; watch(); }
+    }
+    // Only list asks the component for finished results, even for a run outside this page.
+    function waiting() { return following || latest.some(needsCheck); }
+    function watch() {
+      if (watching || signal.aborted || !waiting()) return;
+      watching=true;
+      poll=setTimeout(async()=>{
+        if (signal.aborted || !current()) return;
+        try {
+          if (document.hidden || !waiting()) return;
+          const data=await query('list',{offset},signal), previous=latest;
+          latest=rows(data.items,limit).filter(r=>entries.has(r?.run));
+          for (const row of latest) {
+            const old=previous.find(r=>r.run===row.run), entry=entries.get(row.run);
+            if (JSON.stringify(old)===JSON.stringify(row)) continue;
+            entry.replaceChildren(...recordEntry(row));
+            if (entry.getAttribute('aria-pressed')==='true') readRecord(row.run,newDetail());
+          }
+          if (following && !latest.some(r=>r.run===following && needsCheck(r))) readRecord(following,newDetail());
+        } catch { /* try again while the page is open */ }
+        finally { watching=false; watch(); }
+      },4000);
     }
   }
+
+  const needsCheck=row=>row.awaitingVerification || general.isPending(row);
   // Opened for one work: where it lies comes first, then the list around it.
   const wanted=filterRun || focusRun;
   (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(refresh);

@@ -78,7 +78,8 @@ test('session route UI and pre-turn context controls stay wired', () => {
   const primitives = fs.readFileSync(path.join(publicDir, 'js', 'chat-render-primitives.js'), 'utf8');
   const html = fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8');
   assert.match(provider, /state\.currentSession\?\.engineRoute/);
-  assert.match(navigation, /patchSession\(state\.currentSession\.id, \{ engineRoute \}\)/);
+  assert.match(navigation, /const saved = await patchSession\(state\.currentSession\.id, \{ engineRoute, engineRouteScope: 'thread' \}\)/);
+  assert.match(navigation, /adoptInAllChips\(\{ \.\.\.saved\.session, choicesAt: saved\.choicesAt \}\)/);
   assert.match(html, /id="contextMeter" class="ctx-meter"/);
   assert.match(primitives, /ctx\.noUsage/);
   for (const value of [200000, 262144, 524288, 1000000]) assert.ok(navigation.includes(String(value)), `preset ${value}`);

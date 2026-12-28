@@ -243,7 +243,7 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     const sid = await seedSession(1);
     const a = path.join(ws, 'x.txt'), b = path.join(ws, 'y.txt');
     fs.writeFileSync(a, 'data');
-    const h = hook('rename', from => path.resolve(String(from)) === a, { throwError: errnoError('EXDEV') });
+    const h = hook('link', (_, to) => path.resolve(String(to)) === b, { throwError: errnoError('EXDEV') });
     let r;
     try { r = await srv.toolCall('file_move', { from: a, to: b }, ctxFor(ws, sid, 1)); } finally { h.restore(); }
     assert.equal(r.ok, true);
@@ -261,8 +261,8 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     const from = path.join(ws, 'm.txt'), to = path.join(ws, 'n.txt');
     const p3 = path.join(ws, 'p3.txt'), p4 = path.join(ws, 'p4.txt');
     fs.writeFileSync(from, 'M'); fs.writeFileSync(p3, 'THREE'); fs.writeFileSync(p4, 'FOUR');
-    // 子代理 A 的 file_move 记下 seq0/seq1 后卡在 rename;子代理 B 同回合记 seq2/seq3;A 的 rename 失败 → 删 seq0/seq1。
-    const h = hook('rename', f => path.resolve(String(f)) === from, { gate: true, throwError: errnoError('EPERM') });
+    // Destination publication fails after two more entries have been recorded in the same turn.
+    const h = hook('link', (_, f) => path.resolve(String(f)) === to, { gate: true, throwError: errnoError('EIO') });
     const moving = srv.toolCall('file_move', { from, to }, ctxFor(ws, sid, 5));
     await h.reached;
     await srv.journalRecord(sid, 5, 'file_write', p3, 'modify', Buffer.from('THREE'));
@@ -454,7 +454,8 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     const fail = async file => { if (half) fs.writeFileSync(file, 'TORN'); throw errnoError(code)(); };
     fsp.writeFile = async function (file, ...rest) { return match('writeFile', file) ? fail(file) : real.writeFile.call(this, file, ...rest); };
     fsp.copyFile = async function (from, to, ...rest) { return match('copyFile', to) ? fail(to) : real.copyFile.call(this, from, to, ...rest); };
-    fsp.rename = async function (from, to) { if (match('rename', to)) throw errnoError(code)(); return real.rename.call(this, from, to); };
+    fsp.rename = async function (from, to) { if (match('rename', to) || match('rename', from)) throw errnoError(code)();   // a file that is held can neither be replaced nor put aside
+      return real.rename.call(this, from, to); };
     return () => Object.assign(fsp, real);
   }
   const within = (dir, file) => path.resolve(String(file)).startsWith(dir + path.sep);

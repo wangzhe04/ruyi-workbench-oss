@@ -66,7 +66,7 @@ test('[C] 出厂值经控件往返不漂', async () => {
     const shown = catalogDisplayValue(field, DEFAULTS);
     const stored = catalogStoredValue(field, shown);
     const expected = readPath(DEFAULTS, field);
-    assert.deepEqual(stored, expected === undefined ? field.fallback : expected, `${field.key}: 显示 ${JSON.stringify(shown)}`);
+    assert.deepEqual(stored, expected ?? field.fallback, `${field.key}: 显示 ${JSON.stringify(shown)}`);
   }
 });
 
