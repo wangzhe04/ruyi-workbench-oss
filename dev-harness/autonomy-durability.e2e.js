@@ -127,14 +127,16 @@ function capturesContaining(dir, needle) {
     ok(lockPublish.test(src), 'B Gemma lock is published exclusively');
     const tmpSites = (src.replace(lockPublish, '').match(/\+ '\.tmp'/g) || []).length;
     // 3.4 adds one: driveTime (06g) makes an empty file for a moment to read the clock of the drive. It holds nothing and is taken away again.
-    ok(tmpSites === 7, 'B 手写 tmp 写点=7(白名单豁免;实 ' + tmpSites + ')');
+    // 3.5 adds three for the safer undo (02): the body of a thread is staged before its head points to it, a file that is brought back is staged beside
+    // the held one, and the place of such a stage is compared with what the journal says before anything is touched.
+    ok(tmpSites === 10, 'B 手写 tmp 写点=10(白名单豁免;实 ' + tmpSites + ')');
     ok(!/dest \+ '\.' \+ process\.pid \+ '\.tmp'/.test(src), 'B saveAgentRun 旧 pid-only tmp 模式已清零');
     ok(/AGENT_RUN_PERSIST_DEGRADED_AFTER = 3/.test(src) && /AGENT_RUN_PERSIST_PAUSE_AFTER = 8/.test(src), 'B 持久化退化阈值常量在(3/8)');
     // hunt2-http:digest 视图(只读标量、不外发)浅展开,完整视图照旧深拷贝。
     ok(/runs\[i\]\s*=\s*\{\s*\.\.\.\(digestView \? live\.run : JSON\.parse\(JSON\.stringify\(live\.run\)\)\),\s*live:\s*true/.test(src),
       'B GET /api/agent-runs 以完整 live 快照叠加进度与 persistenceDegraded');
     ok(/function appendAgentRunEvent\(run, evt\)/.test(src) && (src.match(/appendAgentRunEvent\(/g) || []).length >= 10, 'B 事件日志助手 + ≥10 发射点');
-    ok(/op === 'skip'\) continue/.test(src), 'B 幂等跳过不进本轮变更清单');
+    ok(/r\.op === 'skip' \|\| r\.unchanged === true\)\) continue;/.test(src), 'B 幂等跳过不进本轮变更清单');
     const fe = readFrontendSrc(); // 聚合:public/app.js + public/js/**/*.js(拆域后横幅在 js/agent-workflows.js)
     const zh = JSON.parse(fs.readFileSync(path.join(WB, 'app', 'public', 'locales', 'zh-CN.json'), 'utf8'));
     const { runFaults, appendRunFaults } = await import(require('url').pathToFileURL(path.join(WB, 'app', 'public', 'js', 'run-health.js')).href);
