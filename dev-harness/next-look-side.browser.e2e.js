@@ -20,10 +20,15 @@ function sample() {
   window.fetch = (input, init) => {
     const url = new URL(input.url || input, location.href);
     const reply = data => Promise.resolve(Response.json({ ok: true, ...data }));
+    if (url.pathname === '/api/sessions/' + encodeURIComponent(talk.id) && url.searchParams.get('view') === 'transcript') return reply({ session: talk });
     if (url.pathname === '/api/checkpoints') return reply({ entries });
     if (url.pathname === '/api/checkpoints/diff') return reply({ isText: true, before: 'before', after: 'after' });
     if (url.pathname === '/api/file/preview') return reply({ kind: 'text', content: 'Page A\fPage B' });
     if (url.pathname === '/api/file/office') {
+      if (url.searchParams.get('path')?.endsWith('.docx')) return reply({ kind: 'office', blocks: [
+        { type: 'heading', level: 1, text: 'Quarterly sales' }, { type: 'paragraph', text: 'Sales figures' },
+        { type: 'table', rows: [['Region', 'Amount'], ['East', '128']] },
+      ] });
       const rows = Array.from({ length: 101 }, (_, r) => Array.from({ length: 15 }, (_, c) => 'Row ' + r + ' cell ' + c));
       return reply({ kind: 'office', blocks: [{ type: 'sheet', name: 'Sheet', rows, omittedRows: 35 }] });
     }
@@ -127,6 +132,8 @@ function scrollSheet() {
             ok(await wait("document.activeElement.matches('.look-more')"), 'Escape closes only the menu');
             await enter('.look-file:last-child');
             ok(await wait("document.querySelector('.cdiff-line.del') && document.querySelector('.cdiff-line.add') && !!document.querySelector('.look-legend')"), 'Inline comparison of saved changes');
+            ok(await read(() => document.querySelector('.look-file[aria-current] .look-delta')?.textContent === document.querySelector('.cdiff-delta').textContent),
+              'The selected file reports the line counts from its comparison');
             await enter('[data-action="changes.revert"]');
             ok(await wait("!!document.querySelector('.modal-backdrop .confirm-foot')"), 'Undo asks first');
             await fx.escape();
@@ -177,6 +184,48 @@ function scrollSheet() {
         }
       }
     }
+    // English on a phone. One long list, one preview and a keyboard trip to its last file and back.
+    await read(() => {
+      const talk = window.state.currentSession;
+      const filesChanged = Array.from({ length: 100 }, (_, i) => ({
+        path: talk.cwd + '/' + 'Quarterly sales report '.repeat(7) + i + '.txt', op: 'modify',
+      }));
+      filesChanged[0] = { path: talk.cwd + '/report.docx', op: 'modify' };
+      talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 3, filesChanged },
+        segments: [{ type: 'subagent', status: 'done' }], toolCalls: filesChanged.map(file => ({ name: 'file_read', input: { path: file.path } })) });
+      return true;
+    });
+    await enter('#lookResultBtn');
+    ok(await wait("document.querySelectorAll('.look-file').length === 103"), 'All rows are reachable');
+    const lastFile = '.look-file[title$=" 99.txt"]';
+    await enter(lastFile);
+    const visible = () => read(() => {
+      const list = document.querySelector('.look-index'), active = list.querySelector('[aria-current]'), cut = active.querySelector('.look-cut');
+      const row = active.getBoundingClientRect(), box = list.getBoundingClientRect();
+      return row.top >= box.top - 1 && row.bottom <= box.bottom + 1 && cut.textContent.includes('…') && cut.textContent.endsWith('99.txt') &&
+        cut.scrollWidth <= cut.clientWidth && active.getAttribute('aria-label') === active.title &&
+        document.querySelectorAll('#lookPreview').length === 1 && document.querySelector('.look-actions').getBoundingClientRect().bottom <= innerHeight;
+    });
+    ok(await visible(), 'The selection fits with its ending and a full accessible name');
+    await enter('#lookProcessBtn');
+    ok(await read(() => {
+      const steps = document.querySelector('.look-steps'), pane = document.getElementById('toolPane');
+      return steps.children.length === 100 && pane.scrollWidth <= pane.clientWidth &&
+        document.querySelector('.look-facts button').textContent.includes('Helpers');
+    }), 'Three-digit steps and helper status fit without horizontal scrolling');
+    await enter('#lookResultBtn');
+    await wait("document.querySelector('.look-file[aria-current]')?.title.endsWith(' 99.txt')");
+    ok(await visible(), 'Returning to Results brings the selected file back into view');
+    if (en['file.office.note']) {
+      await enter('.look-file[title$="report.docx"]');
+      ok(await wait("!!document.querySelector('.look-preview.is-document .fp-office table')"), 'Word text and a table share a single preview');
+      ok(await read(() => {
+        const heading = document.querySelector('.look-preview .fp-office h1'), text = heading.nextElementSibling;
+        return parseFloat(getComputedStyle(heading).fontSize) > parseFloat(getComputedStyle(text).fontSize) &&
+          heading.getBoundingClientRect().right <= innerWidth && text.scrollWidth <= text.clientWidth;
+      }), 'Document title and body fit the phone width');
+    }
+    await fx.escape();
     ok(!fx.exceptions.length, 'No browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }

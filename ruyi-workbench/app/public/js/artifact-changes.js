@@ -433,7 +433,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     return card;
   }
 
-  function confirmRollbackEntry(entry, fullPath, button, sessionId) {
+  function confirmRollbackEntry(entry, fullPath, button, sessionId, canConfirm = () => true) {
     const turnSeq = Number(entry.turnSeq);
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
@@ -450,6 +450,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     cancel.onclick = () => modal.close();
     confirm.onclick = async () => {
       modal.close();
+      if (!canConfirm()) return toast(t('changes.reviewRestore.reload'), 'err');
       await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId);
     };
   }
@@ -575,7 +576,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     box.pendingCheckpointDiff = pending;
     box.textContent = '';
     box.append(el('div', 'cdiff-note muted', t('changes.loadingDiff')));
-    if (!standalone) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!standalone && !embedded) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
       diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
@@ -632,7 +633,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       return;
     }
     const diff = crudeLineDiff(diffData.before || '', diffData.after || '');
-    box.append(el('div', 'cdiff-note muted', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
+    box.append(el('div', 'cdiff-note cdiff-delta muted', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
     const body = el('div', 'cdiff-body');
     const addLine = (className, gutter, text) => {
       const line = el('div', 'cdiff-line ' + className);

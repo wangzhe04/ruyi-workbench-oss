@@ -1393,9 +1393,7 @@ function captureLiveTurn(sessionId, res, executionRead) {
 function liveTurnVisible() {
   const id = state.currentSession?.id || '';
   if (!id || liveTurnSessionId !== id) return false; // 手上这份活文本不是当前会话的
-  if (!liveTurnLive) return false;                   // 服务端说这条会话没有活回合
-  if (activeTurns.has(id)) return false;             // 自己的流正在跑：实时那一张已经在画了
-  return true;
+  return liveTurnLive && !activeTurns.has(id); // 本窗口已接到实时流时，由实时卡显示。
 }
 // 流断了的那个回合：它的卡先留着，等存好的那份（createCutTurns，文件开头）。
 const cutTurns = createCutTurns({ state, runs: () => liveTurnRuns(), silent: () => liveTurnVisible() && !liveTurnTail && !liveTurnNarrative, ask: id => void pushLiveTurn(id), draw: () => renderCurrentSession(),
@@ -2220,6 +2218,7 @@ function buildEmptyCTA() {
     openPlaybookModal,
     openSession,
     patchSession, removeSession, pushLiveTurn, turnCut: cutTurns.cut,
+    sideSnapshot: () => liveTurnRuns() ? liveTurnNarrative || { toolCalls: liveTurnTail?.tools, truncated: liveTurnTail?.truncated } : null,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,

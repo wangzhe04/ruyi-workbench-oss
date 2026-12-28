@@ -840,7 +840,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, removeSession, pushLiveTurn, turnCut,
+  patchSession, removeSession, pushLiveTurn, turnCut, sideSnapshot,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -960,7 +960,7 @@ const stewardShellDomain = createStewardShellDomain({
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
-bindSide({ switchTab, activeTurns, humanizeToolName, revealArtifact, renderFilePreviewInto, renewFilePreview,
+bindSide({ switchTab, activeTurns, sideSnapshot, humanizeToolName, revealArtifact, renderFilePreviewInto, renewFilePreview,
   openChangeDiff, confirmChange, artifactGroupsOf, isTextishPath, pathKey });
 stewardShellGuard = stewardShellDomain;
 const { bindStewardShell } = stewardShellDomain;

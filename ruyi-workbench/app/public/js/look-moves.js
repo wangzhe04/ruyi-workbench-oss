@@ -2,15 +2,25 @@
 
 // A name that is too long loses its middle, never its end: the end says which of three alike it is.
 export function cut(node) {
-  for (const one of node.querySelectorAll('.look-cut')) {
-    const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
-    let keep = Math.min(12, signs.length >> 1);
-    const short = () => signs[0] + '…' + signs.slice(-keep).join('');
-    one.textContent = short();
-    while (keep > 1 && one.scrollWidth > room) { keep--; one.textContent = short(); }
-    const tail = signs.slice(-keep).join(''); let low = 1, high = signs.length - keep - 1;
-    while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
-    one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
+  // Measure all rows together, so each round of fitting needs just one layout even for a long list.
+  const names = [...node.querySelectorAll('.look-cut')];
+  for (const one of names) if (one.textContent !== one.dataset.name) one.textContent = one.dataset.name;
+  let fitting = names.filter(one => one.clientWidth && one.scrollWidth > one.clientWidth).map(one => {
+    const signs = [...one.dataset.name], tail = Math.min(12, signs.length >> 1);
+    return { one, signs, tail, low: 2, high: signs.length - 1 };
+  }).filter(row => row.high >= row.low);
+  const write = ({ one, signs, tail }, n) => {
+    const keep = Math.min(tail, n - 1);
+    one.textContent = signs.slice(0, n - keep).join('').trimEnd() + '…' + signs.slice(-keep).join('');
+  };
+  while (fitting.length) {
+    for (const row of fitting) write(row, row.mid = Math.ceil((row.low + row.high) / 2));
+    for (const row of fitting) {
+      if (row.one.scrollWidth > row.one.clientWidth) row.high = row.mid - 1;
+      else row.low = row.mid;
+    }
+    for (const row of fitting) if (row.low >= row.high && row.mid !== row.low) write(row, row.low);
+    fitting = fitting.filter(row => row.low < row.high);
   }
 }
 

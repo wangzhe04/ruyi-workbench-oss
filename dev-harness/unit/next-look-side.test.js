@@ -36,13 +36,38 @@ test('A missing or uncertain checkpoint never gives the result an undo', () => {
   }
   assert.equal(results([file], [])[0].entry, null);
   assert.equal(results([{ ...file, revertible: false }], [entry])[0].entry, null);
+  for (const entrySeq of [1, 3]) assert.equal(results([{ ...file, entrySeq }], [entry])[0].entry, null);
   const missing = results([{ ...file, op: 'delete' }], [{ ...entry, op: 'delete', currentBytes: null }])[0];
   assert.equal(missing.missing, true);
   assert.equal(missing.entry.op, 'delete');
 });
 
+test('One hundred names keep their endings at a narrow width and return to full length when widened', async () => {
+  const { cut } = await page.load('look-moves.js');
+  const names = Array.from({ length: 100 }, (_, i) => ({
+    dataset: { name: 'Quarterly ' + '销售📊'.repeat(70) + '-' + i + '.xlsx' }, clientWidth: 20,
+    get scrollWidth() { return [...this.textContent].length; },
+  }));
+  const host = { querySelectorAll: () => names };
+  cut(host);
+  names.forEach((one, i) => {
+    assert.equal(one.scrollWidth, one.clientWidth);
+    assert.ok(one.textContent.includes('…') && one.textContent.endsWith('-' + i + '.xlsx'));
+    assert.ok(one.textContent.isWellFormed());
+    one.clientWidth = 500;
+  });
+  cut(host);
+  for (const one of names) assert.equal(one.textContent, one.dataset.name);
+});
+
 test('Undone and temporary outputs stay out of results. A later write can return the path.', () => {
   assert.deepEqual(results([], [entry]), []);
+  const previous = { turnSeq: 3, filesChanged: [{ path: entry.path, op: 'create' }] };
+  const temporary = { turnSeq: 4, filesChanged: [] };
+  const session = { messages: [previous, temporary].map(turnSummary => ({ turnSummary })) };
+  const [kept] = sideFiles(pathKey, session, [], [entry]);
+  assert.equal(kept.turn, 3);
+  assert.equal(kept.entry, null);
   const changed = [{ path: 'a.txt', op: 'create', reverted: true }];
   assert.deepEqual(results(changed, [entry], [{ path: 'a.txt' }]), []);
   const newer = { ...entry, turnSeq: 5 };
@@ -82,7 +107,7 @@ test('The live pane ignores a late history response, keeps one preview, and retu
   const { createMoves } = await page.load('look-moves.js'), { furnishSide } = await page.load('look-side.js');
   const moves = createMoves(), pane = page.add('aside', 'toolPane');
   const process = page.add('button', 'lookProcessBtn'), results = page.add('button', 'lookResultBtn');
-  let half = 'process', talk = { id: 'old', messages: [] }, finish;
+  let half = 'process', talk = { id: 'old', messages: [] }, finish, snapshot, canConfirm;
   const pending = new Promise(resolve => { finish = resolve; });
   const actions = {
     pathKey, results: collectSessionArtifacts, activeTurns: new Map(), state: {}, humanizeToolName: name => name,
@@ -90,7 +115,9 @@ test('The live pane ignores a late history response, keeps one preview, and retu
       half = ['changes', 'artifacts'].includes(tab) ? 'result' : 'process';
       pane.dispatchEvent(new CustomEvent('ruyi:side-tab', { detail: { tab, overview } }));
     },
-    api: async url => url.endsWith('=old') ? pending : { entries: [entry] },
+    api: async url => url.endsWith('=old') ? pending : url.startsWith('/api/sessions/') ? { session: talk } : { entries: [entry] },
+    sideSnapshot: () => snapshot,
+    confirmChange(file, path, button, id, valid) { canConfirm = valid; },
     artifactGroupsOf: async () => [], isTextishPath: () => true,
     async renderFilePreviewInto(node) { node.append('new report'); },
     async openChangeDiff(file, id, node) { node.append(id + ' diff'); },
@@ -112,10 +139,18 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
     const undo = pane.querySelector('[data-action="changes.revert"]');
     assert.ok(undo);
+    undo.click();
+    assert.equal(canConfirm(), true);
     side.running(true);
     assert.equal(undo.hidden, true);
+    assert.equal(canConfirm(), false);
     side.running(false);
     assert.equal(undo.hidden, false);
+    snapshot = { segments: [{ type: 'tool', name: 'writing', status: 'running' }] };
+    side.running(false);
+    assert.ok(undo.hidden && pane.querySelector('#lookPreview.is-running'));
+    assert.equal(canConfirm(), false);
+    snapshot = null; side.running(false);
     const zoom = pane.querySelector('[data-action="look.side.large"]');
     zoom.focus(); zoom.click(); await tick();
     assert.equal(document.querySelectorAll('#lookPreview').length, 1);
@@ -124,6 +159,27 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     side.returnFocus();
     assert.equal(document.activeElement, results);
     side.show('process');
+    assert.equal(pane.querySelector('.look-steps li').textContent, 'read');
+    assert.equal(canConfirm(), false);
+    actions.activeTurns.set(talk.id, { startedAt: Date.now() - 130000, live: {
+      steps: { all: Array.from({ length: 100 }, (_, i) => ({ status: i === 99 ? 'running' : 'done',
+        tc: { name: 'writing', input: { path: 'folder/output-' + i + '.txt' } } })) },
+      helpers: new Map([['a', { facts: { status: 'done' } }], ['b', { facts: { status: 'running' } }]]),
+    } });
+    const refresh = () => document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
+    refresh();
+    assert.equal(pane.querySelectorAll('.look-steps li').length, 100);
+    assert.match(pane.querySelector('.look-steps .is-running').textContent, /output-99\.txt/);
+    assert.match(pane.querySelector('.look-sum').textContent, /step 100.*2 min/);
+    assert.match(pane.querySelector('[data-page="agent-runs"]').textContent, /Helpers.*1 done.*1 Running/);
+    actions.activeTurns.clear();
+    snapshot = { segments: [{ type: 'tool', toolCallId: 'w', name: 'other window', status: 'running' }], truncated: true };
+    refresh();
+    assert.equal(pane.querySelectorAll('.look-steps li').length, 1);
+    assert.match(pane.querySelector('.look-steps').textContent, /other window/);
+    assert.doesNotMatch(pane.querySelector('.look-sum').textContent, /step 1/);
+    assert.ok(pane.querySelector('.look-course .muted'));
+    snapshot = null; refresh();
     assert.equal(pane.querySelector('.look-steps li').textContent, 'read');
     pane.querySelector('[data-page="files"]').click();
     assert.equal(pane.dataset.sideView, 'tool');
@@ -134,6 +190,38 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     assert.equal(document.activeElement, process);
     side.show('result'); await tick();
     assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
+    talk = { id: 'new', messages: [{ role: 'assistant', turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+    paint(); await tick();
+    assert.equal(pane.querySelectorAll('.look-file').length, 1);
+    assert.equal(pane.querySelector('.look-index h3'), null);
+    assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
+    const other = { id: 'new', messages: [{ role: 'assistant', turnSummary: { turnSeq: 5,
+      filesChanged: [{ path: 'other.txt', op: 'create' }] } }] };
+    actions.api = async url => url.startsWith('/api/sessions/') ? { session: other } : { entries: [] };
+    globalThis.dispatchEvent(new Event('focus')); await tick();
+    assert.equal(pane.querySelector('.look-file[aria-current]').title, 'other.txt');
+    assert.equal(pane.querySelector('[data-action="changes.revert"]'), null);
+    side.show('process');
+    other.messages[0].turnSummary.filesChanged[0].reverted = true;
+    document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: 'new' }));
+    side.show('result'); await tick();
+    assert.equal(pane.querySelector('.look-file'), null);
+    talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 6, filesChanged: [{ path: 'final.txt', op: 'create' }] } });
+    paint(); await tick();
+    assert.ok(pane.querySelector('.look-file[title="final.txt"]'));
+    pane.querySelector('[data-action="look.side.large"]').click();
+    talk = { id: 'empty', messages: [] }; actions.api = async () => ({ entries: [] });
+    paint(); await tick();
+    assert.equal(document.querySelector('.look-enlarged'), null);
+    assert.equal(pane.querySelector('.look-file'), null);
+    assert.match(pane.querySelector('.look-index').textContent, /No files/);
+    actions.api = async () => { throw Error('offline'); };
+    talk = { id: 'history', messages: [] }; paint(); await tick();
+    assert.match(pane.querySelector('.look-index').textContent, /Could not load/);
+    assert.doesNotMatch(pane.querySelector('.look-index').textContent, /No files/);
+    side.show('process');
+    assert.match(pane.querySelector('.look-sum').textContent, /No steps/);
+    side.show('result');
     talk = null; paint(); await tick();
     assert.equal(pane.querySelector('#lookPreview'), null);
     assert.ok(pane.querySelector('[role="status"]').textContent);

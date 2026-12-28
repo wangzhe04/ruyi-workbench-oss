@@ -20,10 +20,10 @@ export function sideFiles(pathKey, session, groups, journal = []) {
       (prior.source === source && prior.index > file.entrySeq))))) return;
     // A summary excludes temporary files. Its operation describes the whole turn, even if the last write was an edit.
     const summary = source === 1 ? file : prior?.turn === turn ? prior.summary : null;
-    if (source === 2 && summarized.has(turn) && !summary && !prior) return;
+    if (source === 2 && summarized.has(turn) && !summary && prior?.turn !== turn) return;
     const saved = source === 2 && Number.isSafeInteger(file.turnSeq) && Number.isSafeInteger(file.entrySeq) &&
       file.turnSeq >= 0 && file.entrySeq >= 0 && !file.skipped && !file.unsure && !file.unclear &&
-      !(summary?.entrySeq > file.entrySeq) &&
+      (summary?.entrySeq == null || summary.entrySeq === file.entrySeq) &&
       !summary?.unclear && !summary?.unsure && summary?.revertible !== false &&
       ['create', 'modify', 'delete'].includes(file.op);
     const op = summary?.op || file.op;
@@ -64,11 +64,18 @@ export function resultBook({ make, button, acts, session, detail, count }) {
   more.setAttribute('aria-expanded', 'false');
   host.append(list, desk, foot);
   let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '', deferred = false;
-  let busy = false, currentUndo, lastSelection;
+  let busyOwner, currentUndo, currentPreview, lastSelection;
   const renewed = new WeakMap();
+  const locked = () => busyOwner === owner || acts().activeTurns.has(owner) || Boolean(acts().sideSnapshot?.());
   function running(on) {
-    busy = on;
-    if (currentUndo) currentUndo.hidden = busy || acts().activeTurns.has(owner);
+    busyOwner = on ? session()?.id : null;
+    updateRestore();
+  }
+  function updateRestore() {
+    if (!currentUndo) return;
+    const busy = locked();
+    currentUndo.hidden = busy;
+    currentPreview.classList.toggle('is-running', busy);
   }
   const resize = globalThis.ResizeObserver ? new ResizeObserver(() => cut(list)) : null;
   resize?.observe(list);
@@ -78,7 +85,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     if (popoverAnchor() === more) closePopover();
     deferred = false;
     enlarged?.cancel();
-    selected = owner = table = ''; files = []; currentUndo = null;
+    selected = owner = table = ''; files = []; currentUndo = currentPreview = null;
     list.replaceChildren(); desk.replaceChildren(); foot.replaceChildren();
   }
   function menu() {
@@ -102,22 +109,27 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     owner = id;
     const still = () => mine === seq && session()?.id === id;
     const source = session();
-    let talk = renewed.get(source) || source, failed = false;
-    if (again && id) {
-      try { talk = (await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript')).session || talk; }
-      catch (error) { if (still()) own.sorry(error); }
+    const cached = renewed.get(source), last = source?.messages?.at(-1);
+    let talk = cached && cached.last === last && cached.cwd === source.cwd ? cached.talk : source, failed = false;
+    if ((again || cached === null) && id) {
+      try {
+        const fresh = (await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript')).session;
+        if (fresh?.id === id) talk = fresh;
+        else failed = true;
+      } catch (error) { failed = true; if (still() && !quiet) own.sorry(error); }
       if (!still()) return;
-      if (talk !== source) renewed.set(source, talk);
+      if (!failed) renewed.set(source, { last, cwd: source.cwd, talk });
     }
-    const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk),
-      own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => { failed = true; return null; })]) : [[], null];
+    const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
+      own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null)]) : [[], null];
     if (!still()) return;
     if (enlarged) { deferred = true; return; }
-    const rows = sideFiles(own.pathKey, talk, groups, journal?.entries || []);
+    if (id && !Array.isArray(journal?.entries)) failed = true;
+    const rows = sideFiles(own.pathKey, talk, groups, failed ? [] : journal?.entries || []);
     count(rows.length);
     const next = JSON.stringify([id, failed, rows]);
     const preview = desk.firstElementChild;
-    if (quiet && next === table) {
+    if (quiet && next === table && !preview?.querySelector('.cdiff-head, .cdiff-note')) {
       if (preview) await own.renewFilePreview(preview);
       if (still() && preview?.isConnected) pageText(preview, make);
       return;
@@ -129,7 +141,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     files = rows;
     list.replaceChildren();
     if (failed) list.append(make('p', '', { role: 'status' }, t('look.side.noHistory')));
-    if (!rows.length) list.append(make('p', '', { role: 'status' }, t('tool.artifacts.empty')));
+    if (!rows.length && !failed) list.append(make('p', '', { role: 'status' }, t('look.side.empty')));
     const made = rows.filter(row => !changed(row)), edits = rows.filter(changed);
     const names = new Set(), repeated = new Set();
     for (const row of rows) {
@@ -139,7 +151,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     }
     for (const group of [made, edits]) {
       if (!group.length) continue;
-      if (edits.length) list.append(make('h3', '', {}, t(group === edits ? 'look.side.edited' : 'look.side.made')));
+      if (made.length && edits.length) list.append(make('h3', '', {}, t(group === edits ? 'look.side.edited' : 'look.side.made')));
       for (const row of group) {
         const name = repeated.has(fileBasename(row.key)) ? row.path : fileBasename(row.path);
         const line = make('button', 'look-word look-file', { type: 'button', title: row.path, 'aria-label': row.path, 'aria-controls': 'lookPreview' },
@@ -157,6 +169,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     list.scrollTop = scroll;
     const current = rows.find(row => row.key === selected);
     select(current || made[0] || edits[0], current ? top : 0);
+    if (current && !focusedPath && !quiet) current.line.scrollIntoView?.({ block: 'nearest' });
     if (inside) {
       const target = files.find(row => row.key === focusedPath)?.line || (reading && desk.firstElementChild) ||
         [...foot.children].find(link => link.dataset.action === action && action) || (focus === more && more);
@@ -169,13 +182,16 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       if (item === row) item.line.setAttribute('aria-current', 'true');
       else item.line.removeAttribute('aria-current');
     }
-    desk.replaceChildren(); foot.replaceChildren(more); desk.scrollTop = 0; currentUndo = null;
+    desk.replaceChildren(); foot.replaceChildren(more); desk.scrollTop = 0; currentUndo = currentPreview = null;
     if (!row) return;
     const own = acts(), id = owner;
     const { path, entry } = row, label = fileBasename(path);
     const preview = make('div', 'look-preview', { id: 'lookPreview', role: 'region', 'aria-label': label, tabindex: '0', 'aria-busy': 'true' });
+    if (/\.docx$/i.test(label)) preview.classList.add('is-document');
     const still = () => session()?.id === id && selected === row.key && files.includes(row) && preview.isConnected;
     desk.append(preview);
+    currentPreview = preview;
+    const canRestore = () => still() && !locked();
     const compare = changed(row) && entry && own.isTextishPath(path);
     const action = (key, fn) => {
       const link = button(key, () => { if (still()) fn(link); });
@@ -187,9 +203,9 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     if (open) open.classList.add('look-primary');
     if (entry) {
       currentUndo = action('changes.revert', link => {
-        if (!busy && !own.activeTurns.has(id)) own.confirmChange(entry, path, link, id);
+        if (canRestore()) own.confirmChange(entry, path, link, id, canRestore);
       });
-      running(busy);
+      updateRestore();
     }
     if (!row.missing) action('look.side.reveal', () => own.revealArtifact(path, 'select', id));
     if (!row.missing || compare) action('look.side.large', () => {
@@ -203,9 +219,17 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     });
     async function read() {
       if (compare) {
-        await own.openChangeDiff(entry, id, preview, still, true);
+        await own.openChangeDiff(entry, id, preview, canRestore, true);
         if (still() && preview.querySelector('.cdiff-line.add, .cdiff-line.del')) {
           foot.prepend(make('p', 'look-legend', {}, t('look.side.legend')));
+          const delta = preview.querySelector('.cdiff-delta')?.textContent;
+          if (delta && row.op !== 'delete') {
+            let meta = row.line.querySelector('.look-delta');
+            if (!meta) { meta = make('span', 'look-delta'); row.line.append(meta); }
+            meta.textContent = delta;
+            row.line.setAttribute('aria-label', row.path + ' ' + delta);
+            cut(row.line);
+          }
         }
       } else if (row.missing) preview.append(make('p', '', {}, t('look.side.missing')));
       else {
@@ -224,7 +248,13 @@ export function resultBook({ make, button, acts, session, detail, count }) {
         if (top) desk.scrollTop = top;
       }
     }
-    void read().catch(own.sorry);
+    void read().catch(error => {
+      if (!still()) return;
+      preview.setAttribute('aria-busy', 'false');
+      preview.replaceChildren(make('p', '', { role: 'status' }, t('file.preview.unavailable')));
+      own.sorry(error);
+    });
   }
-  return { host, clear, load, running, destroy: () => { resize?.disconnect(); clear(); } };
+  return { host, clear, load, running, invalidate: () => { if (session()) renewed.set(session(), null); },
+    destroy: () => { resize?.disconnect(); clear(); } };
 }
