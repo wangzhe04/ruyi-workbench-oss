@@ -53,6 +53,7 @@ const DYNAMIC_ID_ALLOW = new Set([
   'lookShutBtn',       // look-talk.js creates the side panel close button for Esc.
   'lookSettingsSearch', // look-settings.js creates the search field when Settings opens.
   'threadNameBtn',     // look-talk.js creates the thread menu button that regains focus on narrow screens.
+  'lookWorkBack',      // look-works.js:「作品」里打开一件后的返回钮,back.id='lookWorkBack' 动态建;app.js 的 Esc 用 ?. 取,没有就跳过
   'steerDeliveryMode', // chat-stream-runtime.js:syncSendButton 里 el('select','steer-delivery-mode') 后 delivery.id='steerDeliveryMode' 动态建,插在发送按钮前(与 turnActivityBar 同模式)
   'setcatOutbound',    // settings-catalog.js builds this section from SETTINGS_CATALOG; the first start borrows it (look-first-fields.js)
   'setcatToolGates',   // settings-catalog.js:设置目录按 SETTINGS_CATALOG 建出每一节,这是「工具闸门」那一节自己的 id(页面还没建出来时那一行就不出)
