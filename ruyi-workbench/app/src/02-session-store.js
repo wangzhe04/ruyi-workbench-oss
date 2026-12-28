@@ -2341,7 +2341,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
         if (options.waitForCommit) throw new Error('Session outcome commit is still blocked by a turn');
         forced = true; logEvent({ kind: 'session_meta_defer_timeout', sessionId: id });
         // 回合收尾时写的是它开头读到的那一份:这几样到时再写一遍。修前置顶、换过的文件夹就此没了,「清理历史」还会把这条线程删掉。
-        const later = () => { const { stewardWatch, stewardWatchNote, ...kept } = sessionMetaPatchNow(id, p); updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接
+        const later = () => { const { stewardWatch, stewardWatchNote, threadEffort, ...kept } = sessionMetaPatchNow(id, p); if (Object.keys(kept).length) updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接;思考强度选下时已写进会话头
         settler.promise.then(later, later);
       }
     }
