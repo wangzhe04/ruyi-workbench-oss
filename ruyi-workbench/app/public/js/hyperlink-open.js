@@ -34,6 +34,11 @@ export function workbenchThread() {
       const input=$('promptInput');
       if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
       const text=input.value+(input.value?'\n':'')+value, drafts=draftsOf(input);
+      const existing = job && drafts?.snapshot(session.id);
+      if (existing?.work && (existing.text.trim() || existing.attachments.length)) {
+        toast(t('look.work.finishEdit'),'warn');
+        return input;
+      }
       if (drafts && (job || workRef)) drafts.write(session.id,{ text, work:job ? null : workRef, attachments:[] });
       else { input.value=text; input.dispatchEvent(new Event('input',{bubbles:true})); }
       autoGrow(input);

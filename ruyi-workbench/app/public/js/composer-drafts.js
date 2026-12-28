@@ -208,7 +208,7 @@ export function createComposerDrafts({
   const making = () => owner && forNew(owner) && !creating.to;
   const ownerText = ahead => making() || ahead || creating?.replaced ? creating.text : String(input.value || '');
   // 在飞的那句：它是否还原样摆在草稿开头。被改短、换成别的字之后，到了也不从新写的字里裁。
-  const flying = new Map();
+  const flying = new Map(), refusals = new Map();
   function touch(id, text) {
     const sent = flying.get(id);
     if (sent && !text.trimStart().startsWith(sent.draft.text.trim())) sent.edited = true;
@@ -299,11 +299,11 @@ export function createComposerDrafts({
     if (!id) return;
     delete drafts[id];                       // 重新放到最后：超出上限时先丢最久没动过的
     const value = String(text || '');
-    const row = record(value, work);
+    const row = record(value.trim() ? value : '', work);
     if (!same(handed.get(id)?.now, row)) handed.delete(id);
-    if (value.trim() || work !== undefined) drafts[id] = row;
-    if (!value.trim()) { started.delete(id); long.delete(id); } else if (!started.has(id)) started.set(id, Date.now());
-    const ids = Object.keys(drafts);
+    if (row.text || work !== undefined) drafts[id] = row;
+    if (!row.text) { started.delete(id); long.delete(id); } else if (!started.has(id)) started.set(id, Date.now());
+    const ids = Object.keys(drafts).filter(key => drafts[key].text);
     for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) { delete drafts[old]; unsaved.add(old); }
     unsaved.add(id);
     if (typing) saveSoon(); else save();
@@ -409,7 +409,7 @@ export function createComposerDrafts({
   try { for (const name of ['pagehide', 'beforeunload']) globalThis.addEventListener?.(name, save); } catch { /* 没有窗口的宿主 */ }
   const mark = () => { const text = String(input.value || ''); creating = { owner, text, first: text, typed: false }; };
   // 一条线程被删了：它的草稿、还没有定论的话跟着走。它若正在眼前，框里此刻的字（left）是写给它的，不带进下一条；人在这之后又接着写，才归接下来打开的那一条。
-  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); boxUnsaved = true; } flight.drop(id); flying.delete(id); keep(id, '', false, {}); });
+  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); boxUnsaved = true; } flight.drop(id); flying.delete(id); refusals.delete(id); keep(id, '', false, {}); });
   documentRef.addEventListener('ruyi:thread-opening', event => {
     leaveAhead();
     const to = String(event.detail?.id || '');
@@ -459,7 +459,7 @@ export function createComposerDrafts({
   }
 
   const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
-  const receipts = draftReceipts({ input, storage, flying, handed, started, settled, flight, filesBack, filesGone,
+  const receipts = draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
     draftOf, snapshot, write, choose, holds });
   function fly(id, draft, seq) {
     if (!id || !draft.text && !draft.attachments.length) return '';
@@ -483,7 +483,7 @@ export function createComposerDrafts({
   function seen(id, answer) {
     if (id === String(currentId() || '') && id !== owner) { afterShow.push(() => seen(id, answer)); return []; }
     const { back: rows, again } = flight.seen(id, answer);
-    for (const row of rows.slice().reverse()) receipts.back(id, record(row.text, row.work, row.files));
+    for (const row of rows.slice().reverse()) receipts.back(id, row.partial ? row : record(row.text, row.work, row.files));
     if (rows.length) cameBack(id, rows.flatMap(row => row.files), rows.every(row => row.partial));
     if (again) lookLater(id, again + 200);
     return rows.filter(row => !row.partial).map(row => row.text);
@@ -502,24 +502,40 @@ export function createComposerDrafts({
 }
 
 // Each receipt consumes its files. Only the current send may cut a prefix from the box.
-function draftReceipts({ input, storage, flying, handed, started, settled, flight, filesBack, filesGone,
+function draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
   draftOf, snapshot, write, choose, holds }) {
   function sending(id, draft) { flying.set(id, { draft }); return draft; }
   const owns = (id, draft) => flying.get(id)?.draft === draft;
-  function release(id, draft, refused = false) {
+  function free(id) {
+    const was = snapshot(id);
+    return !flying.has(id) && !was.text && !was.attachments.length && was.work === undefined;
+  }
+  // Keep overlapping refusals separate. Offer the most recent one when the box is free.
+  const retry = settled(id => {
+    const stack = refusals.get(id);
+    if (!stack || !free(id)) return;
+    const draft = stack.pop();
+    if (!stack.length) refusals.delete(id);
+    write(id,record(draft.text,draft.work));
+    filesBack(id,draft.attachments,{ refused:true });
+    started.set(id,0);
+  });
+  function release(id, draft, refused = false, superseded = false) {
     const current = flying.get(id);
     if (!owns(id,draft)) {
-      if (refused && current) current.refused = draft;
-      else if (refused) offer(id,draft);
+      if (!refused || !current && !superseded) return;
+      if (!refusals.has(id)) refusals.set(id,[]);
+      refusals.get(id).push(draft);
+      if (!current) retry(id);
       return;
     }
     flying.delete(id);
     if (!refused) return;
-    if (draft.work) choose(id,draft.work);
+    if (draft.work && !current.edited && draftOf(id).trim() === draft.text) choose(id,draft.work);
     // A different send can still have a receipt coming for these same objects.
     if (draft.attachments.length) {
       filesGone(id,draft.attachments);
-      filesBack(id,draft.attachments.map(file => ({ ...file })));
+      filesBack(id,draft.attachments,{ refused:true });
     }
   }
   const gone = settled((id, draft, remove = filesGone) => {
@@ -530,7 +546,7 @@ function draftReceipts({ input, storage, flying, handed, started, settled, fligh
     if (current.edited || !rest.startsWith(sent)) return choose(id,undefined);
     try { storage?.setItem(SENT, JSON.stringify([id, sent])); storage?.removeItem(SENT); } catch { /* 留给另一页确认 */ }
     write(id, record(rest.slice(sent.length).trimStart()));
-    if (current.refused) offer(id, current.refused);
+    if (refusals.has(id)) retry(id);
   });
   function prepend(id, row, replace = false) {
     const was = snapshot(id), text = row.text.trim(), joined = was.text.trim() && !replace;
@@ -540,6 +556,10 @@ function draftReceipts({ input, storage, flying, handed, started, settled, fligh
     filesBack(id, row.attachments);
     started.set(id, 0);
   }
+  const failedFiles = settled((id, { files, work }) => {
+    if (work !== undefined && free(id)) choose(id,work);
+    filesBack(id,files);
+  });
   const handBack = settled((id, row) => {
     const last = handed.get(id);
     if (last && same(last.now, snapshot(id))) { filesGone(id, last.attachments); write(id, last.was); }
@@ -551,7 +571,8 @@ function draftReceipts({ input, storage, flying, handed, started, settled, fligh
   const inFront = settled(prepend);
   function back(id, draft, key) {
     if (key && !flight.landed(id, key)) return false;
-    if (id) inFront(id, typeof draft === 'string' ? record(draft) : draft);
+    if (id && draft.partial) failedFiles(id,draft);
+    else if (id) inFront(id, typeof draft === 'string' ? record(draft) : draft);
     return true;
   }
   const offer = (id, draft) => !draftOf(id).trim() && back(id, draft);

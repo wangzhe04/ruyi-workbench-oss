@@ -8906,6 +8906,7 @@
   ,"look.work.reference": "说的是 {{n}} {{name}}，第 {{version}} 版"
   ,"look.work.remove": "移除作品引用"
   ,"look.work.otherDraft": "草稿没有引用这一版。请重新选中它。"
+  ,"look.work.finishEdit": "请先发送或清空当前的作品修改草稿，再添加作业请求。"
   ,"look.work.adjust": "按 ↑ 或 ↓ 调整{{part}}，按回车把改法放进输入框。"
   ,"look.work.pose": "暂停后上下拖动圆点，把改法放进输入框。拖动空白处转动视角。"
   ,"look.work.joint": "{{side}}{{part}}"

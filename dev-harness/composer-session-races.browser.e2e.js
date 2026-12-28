@@ -70,10 +70,14 @@ const { ok } = runner;
       await fx.cdp.send('Fetch.continueRequest', { requestId: item.id });
       if (!await waitSettled('/api/sessions', 'POST', before)) throw new Error('creation did not settle');
     };
-    const reply = async (request, result) => {
+    const reply = async (request, result, responseCode = 200) => {
       const before = await settledCount(request.url, request.method);
-      await fx.cdp.send('Fetch.fulfillRequest', { requestId: request.id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(result)).toString('base64') });
-      if (!await waitSettled(request.url, request.method, before)) throw new Error('steer did not settle');
+      await fx.cdp.send('Fetch.fulfillRequest', { requestId: request.id, responseCode, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(result)).toString('base64') });
+      // A refusal consumes response.text(), so the JSON counter only observes successful replies.
+      const settled = responseCode === 409
+        ? await fx.waitForEval("import('/js/composer-drafts.js').then(m => !m.draftsOf(document.getElementById('promptInput')).pending(window.state.currentSession.id))")
+        : await waitSettled(request.url, request.method, before);
+      if (!settled) throw new Error('steer did not settle');
     };
     const sendSteer = async (text, queued = false) => {
       await fx.evaluate(`(() => { const s = window.state; s.sessionRelay = { sessionId: s.currentSession.id, live: true, channel: 'steer' }; s.streaming = ${queued}; return true; })()`);
@@ -203,6 +207,14 @@ const { ok } = runner;
     const open = async name => { const waiting = holdOpen; holdOpen = null; for (const id of waiting) await fx.cdp.send('Fetch.continueRequest', { requestId: id }); if (!await fx.waitForEval(`window.state.currentSession?.id === ${JSON.stringify(ids[name])} && !window.state.openingThread ? 1 : null`)) throw new Error('not opened'); await sleep(250); };
     const newThread = async () => { const n = creates.length; holdCreates = true; await fx.evaluate(`document.getElementById('newSessionBtn').click(), true`); await until(() => creates.length > n); return creates[n]; };
     const arrive = async made => { holdCreates = false; await releaseCreate(made); await fx.waitForEval(`window.state.currentSession?.id === ${JSON.stringify(made.session.id)} ? 1 : null`); await sleep(250); };
+    await select('A'); await addFile('clip.txt');
+    request = await sendSteer('read the clip');
+    await fx.evaluate("document.querySelector('#attachmentTray .attach-x').click(), true");
+    await reply(request, { ok:false, error:'refused' }, 409);
+    ok(request.body.attachments[0]?.name === 'clip.txt' && await files() === '', 'A refused steer respects removal from the tray');
+    request = await sendSteer('read the clip');
+    ok(!request.body.attachments?.length, 'Retry leaves out the removed file');
+    await reply(request, { ok:true, channel:'answer', said:'' });
     await select('B'); await draft(''); await select('A'); await draft('');
     let made = await newThread(), sentBefore = streams.length;
     await focus(); await type('first'); await enter(); await type(' and a private edit');

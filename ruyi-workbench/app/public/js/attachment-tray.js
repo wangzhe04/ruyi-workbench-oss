@@ -25,6 +25,14 @@ const needsProtectedPreview = record => isProtectedImage(record) && (state.confi
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
   // 每条线程自己的托盘（只在这一页里记着）：没发出去的附件、还在传的那几个，都跟着线程走，不跟着人走。
   const kept = new Map();      // 线程 id -> { attachments, uploads }
+  // A retry needs a distinct object for receipts, but shares the original upload's removal decision.
+  const origins = new WeakMap(), removedByHand = new WeakSet();
+  const original = file => origins.get(file) || file;
+  function retryFile(file) {
+    const copy = { ...file };
+    origins.set(copy, original(file));
+    return copy;
+  }
   let owner = null;            // 屏上这一份是谁的；null = 还没打开过线程
   let pendingUploads = [];     // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
   function revokeAttachmentPreview(record) {
@@ -73,7 +81,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
       }
       const x = el('button', 'attach-x'); x.appendChild(icon('close', 12)); x.setAttribute('aria-label', t('chat.attachRemoveAria')); x.title = t('common.remove');
       x.onclick = () => { const [removed] = attachments.splice(i, 1); removed?.imagePreparationController?.abort(); revokeAttachmentPreview(removed);
-        if (removed) void discardProtectedImage(removed).catch(() => {});
+        if (removed) { removedByHand.add(original(removed)); void discardProtectedImage(removed).catch(() => {}); }
         renderAttachments(); };
       pill.appendChild(x);
       tray.appendChild(pill);
@@ -238,7 +246,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     for (const file of files) { const at = attachments.indexOf(file); if (at >= 0) attachments.splice(at, 1); revokeAttachmentPreview(file); }
     renderAttachments();
   }
-  function filesBack(id, files) {
+  function filesBack(id, files, { refused = false } = {}) {
+    if (refused) files = files.filter(file => !removedByHand.has(original(file))).map(retryFile);
     if (!id || !files.length) return;
     const attachments = id === owner ? state.attachments : keptFor(id).attachments;
     const mark = file => String(file.id || file.path || file.name || ''), here = new Set(attachments.map(mark));   // 从消息里取回的是另一份记录，同一个文件不放两遍

@@ -126,6 +126,14 @@ function voidAsks(live) {
 }
 
 const steerReceipt = item => item.steerId || item.queueId;
+const steerWorkLabel = (t, work) => work ? t('look.work.reference', { n: work.number, name: work.name, version: work.version }) + ' · ' : '';
+function steerFailed({ state, words, toast, t, apiErrText }, { sessionId, draft, superseded }, composer, title, error) {
+  if (composer) words.release?.(sessionId, draft, true, superseded);
+  const reason = apiErrText(error);
+  const message = state.currentSession?.id !== sessionId ? t(composer ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason })
+    : error?.status ? reason : t('toast.steerFail', { p1: reason });
+  toast(steerWorkLabel(t, draft.work) + message, 'err');
+}
 const sameSteer = (item, text, key) => item.text === text && (item.attachmentKey || '') === key;
 function matchesInjection(item, evt) {
   if (item.steerId || evt.steerId) return item.steerId === evt.steerId;
@@ -970,8 +978,7 @@ export function createChatStreamRuntime(deps = {}) {
     for (const pending of steerPendingList) {
       const item = el('div', 'steer-queue-item' + (pending.injected ? ' is-injected' : ''));
       const text = el('span', 'steer-queue-text');
-      const work = pending.draft?.work;
-      const label = work ? t('look.work.reference', { n: work.number, name: work.name, version: work.version }) + ' · ' : '';
+      const label = steerWorkLabel(t, pending.draft?.work);
       text.title = label + pending.text;
       text.textContent = label + (pending.text.length > 80 ? pending.text.slice(0, 80) + '…' : pending.text);
       item.append(text, el('span', 'steer-queue-state', pending.injected ? t('chat.steerInjectedTitle') : t('chat.steerQueueTitle')));
@@ -1039,6 +1046,7 @@ export function createChatStreamRuntime(deps = {}) {
     const before = [...pendingSteers].find(sent => sent.sessionId === sessionId && sent.key === press.key &&
       sent.draft.text === rawText && (choice === undefined || (sent.draft.work?.ref ?? sent.draft.work) === (choice?.ref ?? choice)));
     if (before) { before.at = press.at; return; }
+    if (composer) for (const sent of pendingSteers) if (sent.sessionId === sessionId) sent.superseded = true;
     pendingSteers.add(press);
     if (composer) { announceComposerTaken(); words.sending(sessionId, draft); }
     const title = state.currentSession.displayTitle || state.currentSession.title || '', took = () => { if (composer) words.gone(sessionId, draft); };
@@ -1073,7 +1081,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (composer && (words.owns?.(sessionId, draft) ?? true)) announceSent(deps, text);
       took(); updateSendBtn();
       showSaid(r, text, draft, receipt);
-    } catch (e) { if (composer) words.release?.(sessionId, draft, true); toast(state.currentSession?.id !== sessionId ? t(composer ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason: apiErrText(e) }) : e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
+    } catch (e) { steerFailed(deps, press, composer, title, e); }
     finally { pendingSteers.delete(press); }
   }
   function showSaid(r, text, draft, { queued, seen } = {}) {

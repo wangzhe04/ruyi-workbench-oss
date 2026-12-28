@@ -406,6 +406,94 @@ test('an invisible line or a stale label never supplies a guess', async test => 
   assert.equal(drafts.capture('test',input.value,[]).work,undefined);
 });
 
+test('removing a reference in an empty box keeps all 40 written drafts and their copies', async test => {
+  const storage = require('../lib/page-dom').storage();
+  const saved = Object.fromEntries(Array.from({ length:40 },(_,i) => ['thread-'+i,'draft '+i]));
+  storage.setItem('wcw.drafts',JSON.stringify(saved));
+  const { find,box,drafts,page,input } = await openShelf(test,{ storage });
+  const updates = [];
+  await drafts.restore(async (_,options) => {
+    const { changes } = JSON.parse(options.body);
+    if (changes) updates.push(changes);
+    return { root:'here', entries:{} };
+  });
+  updates.length = 0;
+  find('[data-number="1"]').click();
+  box.querySelector('.look-work-line button').click();
+  assert.equal(drafts.snapshot('test').work,null);
+  assert.deepEqual(JSON.parse(storage.getItem('wcw.drafts')),saved);
+  assert.equal(drafts.draftOf('thread-0'),saved['thread-0']);
+  assert.ok(updates.every(change => !Object.keys(saved).some(id => id in change)));
+  page.type(input,'another draft');
+  assert.equal(drafts.snapshot('test').work,null);
+  assert.equal(Object.keys(JSON.parse(storage.getItem('wcw.drafts'))).length,40);
+  assert.equal(updates.at(-1)['thread-0'].text,'');
+});
+
+test('a rejected steer cannot pin work 1 over a number edited to work 2', async test => {
+  const { page,input,read,steer,send,fx } = await writing(test);
+  page.type(input,'Work 1, slower');
+  steer();
+  const first = send(); await tick();
+  input.setSelectionRange(5,6); page.fire(input,'beforeinput');
+  page.type(input,'Work 2, slower');
+  assert.equal(read().number,2);
+  fx.response.reject(rejected()); await first;
+  fx.response = { promise:Promise.resolve(queued('two')) };
+  await send();
+  assert.deepEqual(fx.calls.map(c => [c.body.message,c.body.workRef.number]),[['Work 1, slower',1],['Work 2, slower',2]]);
+});
+
+test('a file removed from the tray during a refused steer stays out of the retry', async test => {
+  const { page,put,steer,send,fx,state } = await writing(test);
+  const tray = page.add('div','attachmentTray');
+  put(); steer();
+  const first = send(); await tick();
+  tray.querySelector('.attach-x').click();
+  assert.equal(state.attachments.length,0);
+  fx.response.reject(rejected()); await first;
+  const after = state.attachments.length;
+  fx.response = { promise:Promise.resolve(queued('two')) };
+  await send();
+  assert.deepEqual([after,...fx.calls.map(c => c.body.attachments.map(f => f.id))],[0,['clip'],[]]);
+});
+
+test('removing a returned file also excludes it from an older refusal', async test => {
+  const { page,put,steer,send,drafts,work,fx,state } = await writing(test);
+  const tray = page.add('div','attachmentTray');
+  put(); steer();
+  const first = send(), earlier = fx.response; await tick();
+  drafts.choose('test',work(2));
+  fx.response = Promise.withResolvers();
+  const second = send(); await tick();
+  fx.response.reject(rejected()); await second;
+  tray.querySelector('.attach-x').click();
+  earlier.reject(rejected()); await first;
+  fx.response = { promise:Promise.resolve(queued('two')) };
+  await send();
+  assert.deepEqual(drafts.snapshot('test').work,work(1));
+  assert.equal(state.attachments.length,0);
+});
+
+test('a failed queued file leaves the next send and its explicit removal intact', async test => {
+  const { page,input,box,find,put,steer,send,fx,state,drafts } = await writing(test);
+  put(); steer();
+  fx.response.resolve(queued('one')); await send();
+  find('[data-number="2"]').click();
+  page.type(input,'Explain this');
+  box.querySelector('.look-work-line button').click();
+  fx.response = Promise.withResolvers();
+  const second = send(); await tick();
+  assert.equal(fx.calls[1].body.workRef,null);
+  const turn = { eventLines:[],eventChars:0,queued:[...fx.runtime.steerPendingList] };
+  fx.runtime.followed.rememberTurnLine(turn,JSON.stringify({ type:'steered',queueId:'queue-one',steerId:'one',failedAttachmentIds:[file.id] }),'test');
+  const waiting = [drafts.pending('test'),drafts.snapshot('test').work,input.value];
+  fx.response.resolve(queued('two')); await second;
+  assert.deepEqual(waiting,[true,null,'Explain this']);
+  assert.equal(input.value,'');
+  assert.deepEqual(state.attachments.map(f => f.id),['clip']);
+});
+
 test('a rejected steer restores the displayed version after the shelf closes', async test => {
   const { page,input,life,read,steer,send,fx,drafts } = await writing(test);
   page.type(input,'Work 1');
@@ -558,6 +646,48 @@ for (const [order,kept] of [['accept',1],['refuse',1],['accept',2],['refuse',2],
   assert.equal(state.attachments[0].id,'clip');
 });
 
+test('a new choice made during a single refusal does not queue an old retry', async test => {
+  const { fx,put,steer,send,drafts,work,input } = await writing(test);
+  put(); steer();
+  const first = send(); await tick();
+  drafts.choose('test',work(2));
+  fx.response.reject(rejected()); await first;
+  assert.deepEqual(drafts.snapshot('test').work,work(2));
+  fx.response = { promise:Promise.resolve(queued('two')) };
+  await send();
+  assert.equal(input.value,'');
+});
+
+for (const order of [[1,2,3],[3,1,2],[2,3,1]]) test('two refused versions remain separately available / '+order, async test => {
+  const { fx,put,steer,send,drafts,work,state,input,t } = await writing(test);
+  put(); steer();
+  const replies = [], requests = [];
+  for (const version of [1,2,3]) {
+    drafts.choose('test',work(version));
+    fx.response = Promise.withResolvers();
+    replies.push(fx.response);
+    requests.push(send()); await tick();
+  }
+  assert.deepEqual(fx.calls.map(c => c.body.workRef.version),[1,2,3]);
+  for (const version of order) {
+    if (version === 3) replies[2].resolve(queued('three'));
+    else replies[version-1].reject(rejected());
+    await requests[version-1];
+  }
+  for (const version of [1,2]) assert.ok(fx.toasts.some(([message]) => message.includes(t('look.work.reference',{ n:1,name:'挥手',version }))));
+  assert.deepEqual(Array.from(fx.runtime.steerPendingList,row => row.draft.work.version),[3]);
+  const retries = order[0] === 3 ? [1,2] : [2,1];
+  for (const version of retries) {
+    assert.deepEqual(drafts.snapshot('test').work,work(version));
+    assert.equal(input.value,text);
+    assert.deepEqual(state.attachments.map(f => f.id),['clip']);
+    fx.response = { promise:Promise.resolve(queued('retry-'+version)) };
+    await send();
+  }
+  assert.deepEqual(fx.calls.map(c => c.body.workRef.version),[1,2,3,...retries]);
+  assert.equal(input.value,'');
+});
+
 test('Take survives unrelated refresh and stops on lost access', async test => {
   const sha256 = require('node:crypto').createHash('sha256').update('file').digest('hex');
   const series = works.slice(0,2).map(({ cover }) => ({ ref:cover.ref, sha256, profile:'motion', here:true, at:cover.at }));
@@ -604,6 +734,32 @@ test('a choice changed in another window cannot silently retarget a draft', asyn
   await shelf.refresh();
   assert.ok(find('.look-work-player'));
   assert.equal(read(),undefined);
+});
+
+test('a job stop leaves a frame edit and its original version in the composer', async test => {
+  const job = { run:'7'.repeat(32),profile:'motion',kind:'running',state:'running',jobId:'job-7',canStop:true };
+  const { page,shelf,input,find,t,read } = await setupShelf(test,() => ({ series:shelfRows(),making:[job] }));
+  const { state } = await page.load('state.js'), { workbenchThread } = await page.load('hyperlink-open.js');
+  state.currentSession = { id:'test' };
+  test.after(() => { state.currentSession = null; });
+  const notices = page.add('div','toastTray');
+  await shelf.refresh();
+  find('[data-number="1"]').click();
+  find('.look-work-card').click();
+  const edit = t('look.work.raise',{ frame:21,part:'left hand',cm:5 }), workRef = read();
+  assert.equal(workRef.version,1);
+  workbenchThread().draft(edit,{ workRef });
+  find('.look-work-back').click();
+  find('.look-work-job').querySelectorAll('button')[1].click();
+  assert.deepEqual([input.value,read()],[edit,workRef]);
+  assert.equal(notices.textContent,t('look.work.finishEdit'));
+  page.type(input,'');
+  find('[data-number="1"]').click();
+  document.querySelector('.look-work-line button').click();
+  find('.look-work-card').click();
+  find('.look-work-back').click();
+  find('.look-work-job').querySelectorAll('button')[1].click();
+  assert.match(input.value,/job-7/);
 });
 
 test('a stop request from the conversation does not refer to the unrelated open work', async test => {

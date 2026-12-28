@@ -114,7 +114,12 @@ function measure() {
           await evaluate("(()=>{const joint=document.querySelectorAll('.look-work-joint')[1];joint.focus();joint.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));return true})()");
           await fx.enter();
           ok(await target() === second.ref && await evaluate("document.getElementById('promptInput').value") === edit,tag + ' another version cannot absorb or extend a frame edit');
+          await enter('.look-work-back');
+          await enter('.look-work-job button + button');
+          ok(await target() === second.ref && await evaluate("document.getElementById('promptInput').value") === edit &&
+            await evaluate("document.getElementById('toastTray').textContent.includes(" + q(words['look.work.finishEdit']) + ")"),tag + ' a stop request leaves the frame edit intact and explains why');
           await type('');
+          await enter('.look-work-card');
           await enter('.look-work-card:last-child');
           await wait("document.querySelector('.look-work-player .ms-play')");
           await enter('.look-work-sections button:last-child');
