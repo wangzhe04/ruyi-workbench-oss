@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+'use strict';
+require('./lib/self-isolate-home.js');
+const { createRunner } = require('./lib/harness');
+const { contrast } = require('./lib/css-colour');
+const { en, openNextLookPage, zh } = require('./lib/next-look-page');
+const t = createRunner('NEXT LOOK SIDE BROWSER');
+const { ok } = t;
+
+// A turn with two new files and one edit. Exercise the real preview and comparison renderers with fixed responses.
+function sample() {
+  const talk = window.state.currentSession, path = name => talk.cwd + '/' + name;
+  const filesChanged = ['report.txt', 'sheet.xlsx', 'details.txt'].map((name, i) =>
+    ({ path: path(name), op: i === 2 ? 'modify' : 'create', entrySeq: i, revertible: i !== 0 }));
+  const toolCalls = ['file_read', 'file_write'].map((name, i) => ({ id: String(i), name, input: { path: filesChanged[i].path } }));
+  talk.messages.push({ role: 'assistant', toolCalls, usage: { durationMs: 130000, costUsd: 0.04 },
+    turnSummary: { turnSeq: 2, filesChanged, artifacts: [filesChanged[0]] } });
+  const entries = filesChanged.slice(1).map(file => ({ ...file, turnSeq: 2, currentBytes: 12 }));
+  const original = window.fetch;
+  window.fetch = (input, init) => {
+    const url = new URL(input.url || input, location.href);
+    const reply = data => Promise.resolve(Response.json({ ok: true, ...data }));
+    if (url.pathname === '/api/checkpoints') return reply({ entries });
+    if (url.pathname === '/api/checkpoints/diff') return reply({ isText: true, before: 'before', after: 'after' });
+    if (url.pathname === '/api/file/preview') return reply({ kind: 'text', content: 'Page A\fPage B' });
+    if (url.pathname === '/api/file/office') {
+      const rows = Array.from({ length: 101 }, (_, r) => Array.from({ length: 15 }, (_, c) => 'Row ' + r + ' cell ' + c));
+      return reply({ kind: 'office', blocks: [{ type: 'sheet', name: 'Sheet', rows, omittedRows: 35 }] });
+    }
+    return original(input, init);
+  };
+  return true;
+}
+
+function geometry() {
+  const box = selector => document.querySelector(selector).getBoundingClientRect();
+  const pane = box('#toolPane'), bar = box('#lookSides'), talk = box('.chat-pane .composer-box');
+  const labels = [...document.querySelectorAll('#lookSides button, .look-book button, .look-facts button')]
+    .filter(node => node.checkVisibility({ visibilityProperty: true }));
+  const wrong = labels.filter(node => {
+    const r = node.getBoundingClientRect();
+    return r.height < 32 || r.left < pane.left - 1 || r.right > pane.right + 1 || !(node.getAttribute('aria-label') || node.innerText.trim());
+  }).map(node => node.className);
+  const colours = [...labels, ...document.querySelectorAll('.look-sum > *, .look-index h3, .look-page-no')]
+    .filter(node => node.getClientRects().length).map(node => {
+      let ground = node;
+      while (ground.parentElement && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+      return [getComputedStyle(node).color, getComputedStyle(ground).backgroundColor];
+    });
+  const header = Math.abs(bar.left - pane.left) <= 1 && bar.width === pane.width && bar.height === 48 &&
+    document.elementFromPoint(bar.right - 2, bar.top + 2)?.id === 'lookSides' &&
+    getComputedStyle(document.getElementById('lookSides')).backgroundColor === getComputedStyle(document.getElementById('toolPane')).backgroundColor;
+  const clear = innerWidth >= 1120 ? pane.left >= talk.right + 23 && pane.width >= 268
+    : innerWidth > 760 ? pane.bottom <= talk.top && pane.left === box('.chat-pane').left : pane.left === 0 && pane.bottom === innerHeight;
+  return { header, clear, wrong, colours, width: pane.width, gap: pane.left - talk.right };
+}
+
+// This branch also runs without the Office reader. Feed the same DOM contract to the stylesheet in that case.
+function scrollSheet() {
+  const preview = document.getElementById('lookPreview');
+  const rendered = Boolean(preview.querySelector('.fp-office'));
+  if (!rendered) {
+    preview.innerHTML = '<div class="file-preview-head fp-office-head"><span class="fp-name">sheet.xlsx</span>' +
+      '<span class="fp-office-note">Only text and tables are shown. Formatting may differ.</span></div>' +
+      '<div class="fp-body-wrap"><div class="fp-office"><table><tr><td>First</td><td style="min-width:1900px">Last</td></tr></table>' +
+      '<p class="muted">35 more</p><button type="button">50 more</button></div></div>';
+  }
+  const wrap = preview.querySelector('.fp-body-wrap'), note = preview.querySelector('.fp-office-note');
+  wrap.scrollLeft = 10000;
+  wrap.scrollTop = wrap.scrollHeight;
+  const r = wrap.getBoundingClientRect();
+  const pinned = ['tr:last-child td', 'table ~ .muted', 'table ~ button'].every(selector => {
+    const item = wrap.querySelector(selector)?.getBoundingClientRect();
+    return item && Math.abs(item.left - r.left) <= 2 && item.right <= r.right + 1;
+  });
+  return { pinned, left: wrap.scrollLeft, width: note.offsetWidth, height: note.offsetHeight, rendered };
+}
+
+(async () => {
+  let fx;
+  try {
+    const page = await openNextLookPage({ ok, prefix: 'ruyi-next-look-side-', config: { newLook: true } });
+    fx = page.fx;
+    const read = fn => fx.evaluate('(' + fn.toString() + ')()');
+    const enter = async selector => {
+      await fx.evaluate('document.querySelector(' + JSON.stringify(selector) + ').focus(),true');
+      await fx.enter();
+    };
+    const wait = condition => fx.waitForEval(condition, 100);
+    const position = () => read(() => ['#threadNameBtn', '#messages .message', '.chat-pane .composer-box', '#promptInput'].map(selector => {
+      const r = document.querySelector(selector).getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height].join();
+    }).join('|'));
+    await fx.setLens('classic');
+    await page.press('独自一条');
+    await wait("document.querySelector('#messages .message') && window.state.currentSession?.id === '" + page.ids['独自一条'] + "'");
+    await read(sample);
+    for (const [language, words] of [['zh-CN', zh], ['en-US', en]]) {
+      await fx.evaluate("import('/js/i18n.js').then(m => m.setLocale('" + language + "')).then(() => true)");
+      for (const theme of ['light', 'dark']) {
+        await fx.evaluate("document.documentElement.dataset.theme = '" + theme + "'");
+        for (const width of [1440, 1180, 1120, 900, 375]) {
+          await fx.resize(width, width === 375 ? 812 : 900);
+          const id = [language, theme, width].join(' ');
+          const before = await position();
+          await enter('#lookResultBtn');
+          const pages = await wait("document.querySelectorAll('.look-page').length === 2");
+          const index = await read(() => ({
+            labels: [...document.querySelectorAll('.look-index h3')].map(node => node.textContent),
+            rows: document.querySelectorAll('.look-file').length,
+            active: document.querySelector('.look-file[aria-current]')?.getAttribute('aria-label'),
+            undo: Boolean(document.querySelector('[data-action="changes.revert"]')),
+            name: document.getElementById('toolPane').getAttribute('aria-labelledby'),
+          }));
+          ok(pages && index.labels.join() === [words['look.side.made'], words['look.side.edited']].join() && index.rows === 3 &&
+            index.active?.endsWith('report.txt') && !index.undo && index.name === 'lookResultBtn', id + ' groups, page breaks and no speculative undo');
+          const results = await read(geometry);
+          const during = await position();
+          if (theme === 'light' && language === 'zh-CN' && width === 1440) {
+            await enter('[data-action="look.side.large"]');
+            ok(await wait("document.activeElement.closest('.look-enlarged') && document.querySelector('.look-enlarged #lookPreview') !== null"), 'The same preview is enlarged');
+            await fx.escape();
+            ok(await wait("document.activeElement.dataset.action === 'look.side.large' && !!document.querySelector('.look-desk #lookPreview')"), 'Escape returns to Enlarge');
+            await enter('.look-more');
+            ok(await wait("document.querySelectorAll('.look-links button').length === 3"), 'Refresh, artifacts and change history are reachable');
+            await fx.escape();
+            ok(await wait("document.activeElement.matches('.look-more')"), 'Escape closes only the menu');
+            await enter('.look-file:last-child');
+            ok(await wait("document.querySelector('.cdiff-line.del') && document.querySelector('.cdiff-line.add') && !!document.querySelector('.look-legend')"), 'Inline comparison of saved changes');
+            await enter('[data-action="changes.revert"]');
+            ok(await wait("!!document.querySelector('.modal-backdrop .confirm-foot')"), 'Undo asks first');
+            await fx.escape();
+            ok(await wait("document.activeElement.dataset.action === 'changes.revert'"), 'Cancelling returns to Undo');
+          }
+          if (width === 375 || width === 1440) {
+            await enter('.look-file[title$="sheet.xlsx"]');
+            await wait("document.querySelector('#lookPreview[aria-busy=false]') !== null");
+            const sheet = await read(scrollSheet);
+            ok((sheet.rendered || !words['file.office.note']) && sheet.pinned && sheet.left > 100 && sheet.width >= 240 && sheet.height > 0,
+              id + ' wide sheet controls, first column and note ' + JSON.stringify(sheet));
+          }
+          await enter('.look-file[title$="report.txt"]');
+          await enter('#lookProcessBtn');
+          const process = await read(geometry);
+          const facts = await read(() => ({
+            count: document.querySelectorAll('.look-steps li').length,
+            text: document.querySelector('.look-overview').innerText,
+            links: [...document.querySelectorAll('.look-facts button')].map(node => node.dataset.page),
+          }));
+          ok(facts.count === 2 && facts.text.includes(words['tools.verb.file_read']) && facts.text.includes('$0.0400') &&
+            facts.links.join() === 'files,memory,audit,agent-runs,usage', id + ' steps, cost and all detail pages');
+          for (const [name, view] of [['Results', results], ['Details', process]]) {
+            const min = Math.min(...view.colours.map(([fg, bg]) => contrast(fg, bg, {}, bg)));
+            ok(view.clear && view.header && !view.wrong.length && min >= 4.5, id + ' ' + name + ' positions, opaque header, names, sizes and contrast ' +
+              JSON.stringify({ ...view, colours: min.toFixed(2) }));
+          }
+          if (width === 1440) {
+            const covered = await read(() => {
+              const pane = document.getElementById('toolPane'), bar = document.getElementById('lookSides');
+              const list = pane.querySelector('.look-steps'), row = list.firstElementChild;
+              const rows = Array.from({ length: 40 }, () => row.cloneNode(true));
+              list.append(...rows); pane.scrollTop = 300;
+              const r = bar.getBoundingClientRect(), top = document.elementFromPoint(r.left + 60, r.top + 44);
+              const solid = pane.scrollTop > 100 && bar.contains(top) && getComputedStyle(bar).backgroundColor === getComputedStyle(pane).backgroundColor;
+              rows.forEach(node => node.remove()); pane.scrollTop = 0;
+              return solid;
+            });
+            ok(covered, id + ' scrolled content cannot show or receive clicks through the top 48 pixels');
+            await enter('.look-facts [data-page="files"]');
+            ok(await wait("document.activeElement.matches('.look-back') && document.getElementById('tab-files').getClientRects().length > 0"), 'Folder opens the file tree');
+            await fx.enter();
+            ok(await wait("document.activeElement.matches('.look-facts [data-page=files]')"), 'Back returns to the folder link');
+          }
+          await fx.escape();
+          const returned = await wait("document.getElementById('lookShutBtn').hidden && document.activeElement.id === '" + (width === 375 ? 'threadNameBtn' : 'lookProcessBtn') + "'");
+          ok(returned && before === await position() && (width < 1120 || during === before), id + ' close, focus and unchanged conversation');
+        }
+      }
+    }
+    ok(!fx.exceptions.length, 'No browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
+  } catch (error) { t.fail('fatal ' + (error.stack || error)); }
+  finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }
+  t.done({ exit: true });
+})();

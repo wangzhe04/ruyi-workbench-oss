@@ -30,17 +30,6 @@ import { rankPalette } from './command-palette.js';
 import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
 import { threadShownTitle } from './thread-facts.js';
 
-// Both entries use the same drawer threshold. Only a desktop choice persists.
-function isNarrow() { return window.matchMedia(isNextLook() ? '(width < 1120px)' : '(max-width: 1180px)').matches; }
-function toggleToolPane() {
-  const shell = document.querySelector('.app-shell');
-  if (isNarrow()) shell.classList.toggle('tools-open');
-  else {
-    shell.classList.toggle('tools-collapsed');
-    try { localStorage.setItem('wcw.toolsCollapsed', shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch { /* ignore */ }
-  }
-}
-
 export function createNavigationControlsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   newSession = async () => {}, refreshSessions = async () => {},
@@ -1063,10 +1052,11 @@ const TOOLOUT_TABS = new Set([]);
 // 内容不随单轮结果刷新;files 为默认激活页签恒在集合。主动点击页签由 noteToolTabOpened 纳入集合。
 const toolTabsOpened = new Set(['files']);
 function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重读，用户正看着的预览、展开和位置都留着
-  if (isNextLook()) document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
+  if (isNextLook()) document.dispatchEvent(new CustomEvent('ruyi:side-refresh', { detail: { quiet } }));
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
-  if (active) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
+  if (active && !inOverview()) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
   for (const tab of toolTabsOpened) {
+    if (tab === 'artifacts' && inOverview()) continue;
     if (tab === 'files') loadFileTree(quiet);
     else if (tab === 'artifacts') renderArtifactsGallery(quiet);
     else if (tab === 'changes') loadChanges(quiet);
@@ -1078,6 +1068,7 @@ function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重�
 // 换了线程：只重读正开着的那一页（别的页打开时自己会重读）。修前「文件」页停在上一条线程的文件夹，点开的是别处的文件。
 const THREAD_TABS = new Set(['files', 'artifacts', 'changes', 'agent-runs']);
 globalThis.document?.addEventListener('ruyi:thread-shown', () => {
+  if (inOverview()) return;
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
   if (!THREAD_TABS.has(active)) return;
   if (active === 'files') { if (!fileTreeIsCurrent()) loadFileTree(); }
@@ -1279,4 +1270,16 @@ function initRightResize() {
     syncMoreMenuLabels,
     toggleToolPane,
   });
+}
+
+function inOverview() { return isNextLook() && $('toolPane')?.dataset.sideView !== 'tool'; }
+// Both entries use the same drawer threshold. Only a desktop choice persists.
+function isNarrow() { return window.matchMedia(isNextLook() ? '(width < 1120px)' : '(max-width: 1180px)').matches; }
+function toggleToolPane() {
+  const shell = document.querySelector('.app-shell');
+  if (isNarrow()) shell.classList.toggle('tools-open');
+  else {
+    shell.classList.toggle('tools-collapsed');
+    try { localStorage.setItem('wcw.toolsCollapsed', shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch { /* ignore */ }
+  }
 }

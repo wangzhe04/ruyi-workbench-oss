@@ -5,7 +5,7 @@
 // 这两个视图共享「从当前会话读取文件结果、按轮次组织、预览或回撤」的边界。
 // 文件预览、工具调用和确认弹层仍由组合根注入，避免本模块反向依赖 app.js。
 import { state } from './state.js';
-import { $, el, fileBasename, fmtBytes, pathKey, toast, toastKeptCopies } from './util.js';
+import { $, el, fileBasename, fmtBytes, toast, toastKeptCopies } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 import { confirmDanger } from './confirm-panel.js';
@@ -76,7 +76,7 @@ function resolveMention(ref, cwd) {
   if (!cwd || !clean || /^\\|:|(?:^|\\)\.\.(?:\\|$)/.test(clean)) return '';
   return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
 }
-export { pathKey };
+export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
   const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -433,7 +433,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     return card;
   }
 
-  function confirmRollbackEntry(entry, fullPath, button, sessionId, refreshed) {
+  function confirmRollbackEntry(entry, fullPath, button, sessionId) {
     const turnSeq = Number(entry.turnSeq);
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
@@ -450,7 +450,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     cancel.onclick = () => modal.close();
     confirm.onclick = async () => {
       modal.close();
-      if (await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId)) refreshed?.();
+      await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId);
     };
   }
 
@@ -483,7 +483,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
       toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
-      return true;
+      document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
     } catch (error) {
       if (button) {
         button.disabled = false;
@@ -575,7 +575,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     box.pendingCheckpointDiff = pending;
     box.textContent = '';
     box.append(el('div', 'cdiff-note muted', t('changes.loadingDiff')));
-    if (!standalone && !embedded) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!standalone) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
       diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
@@ -691,6 +691,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
           review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
           toastKeptCopies(result.reverted);
           onRestored(sessionId);
+          document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));
         }

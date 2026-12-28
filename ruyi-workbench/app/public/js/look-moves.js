@@ -4,7 +4,11 @@
 export function cut(node) {
   for (const one of node.querySelectorAll('.look-cut')) {
     const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
-    const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
+    let keep = Math.min(12, signs.length >> 1);
+    const short = () => signs[0] + '…' + signs.slice(-keep).join('');
+    one.textContent = short();
+    while (keep > 1 && one.scrollWidth > room) { keep--; one.textContent = short(); }
+    const tail = signs.slice(-keep).join(''); let low = 1, high = signs.length - keep - 1;
     while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
     one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
   }

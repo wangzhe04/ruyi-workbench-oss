@@ -79,7 +79,7 @@ export function createAskCard(own) {
     run(event);
   };
 
-  // The large pictures lie over the page; pressing one there is the same answer.
+  // The large pictures are for inspection. Only the word beneath each picture gives the answer.
   function larger(item, options, choices) {
     const body = el('div', 'look-large'), question = questionsOf(item.payload)[mind(item).at];
     for (const [at, one] of options.entries()) {
@@ -92,8 +92,30 @@ export function createAskCard(own) {
       press.watch(take, item.id + 'large' + at); take.setAttribute('aria-label', `${say('take')} ${one.label}`);
       const text = el('span', 'look-choice-text'); text.append(el('b', '', one.label), el('span', '', one.description)); words.append(text, take); figure.append(picture(item, one.image), words); body.append(figure);
     }
-    press.changed(); const shown = buildModal({ title: String(question.question || question.header || ''), body, size: 'large', extraClass: 'dynamic look-larger', onCancel: () => { large = null; press.changed(); } });
-    large = { id: item.id, choices, close: () => { large = null; shown.close(); } };
+    let observer;
+    const clear = () => { observer?.disconnect(); large = null; };
+    press.changed();
+    const shown = buildModal({ title: String(question.question || question.header || ''), body, size: 'large', extraClass: 'dynamic look-larger', onCancel: () => { clear(); press.changed(); } });
+    large = { id: item.id, choices, close: () => { clear(); shown.close(); } };
+    const side = document.getElementById('lookSides');
+    if (options.length === 3 && side?.getClientRects().length) {
+      const layer = shown.backdrop;
+      const zoom = button('look-word', t('look.side.large'), 'expand', () => {
+        const wide = layer.classList.toggle('is-wide');
+        zoom.textContent = t(wide ? 'look.side.smaller' : 'look.side.large');
+        press.changed();
+      });
+      layer.classList.add('look-three');
+      shown.foot.append(zoom);
+      const measure = () => layer.style.setProperty('--picture-width', side.offsetWidth + 'px');
+      measure();
+      observer = new ResizeObserver(measure);
+      observer.observe(side);
+      layer.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.isComposing || !layer.classList.contains('is-wide')) return;
+        event.preventDefault(); event.stopPropagation(); zoom.click(); zoom.focus();
+      });
+    }
   }
 
   function question(item, at, m, node) {

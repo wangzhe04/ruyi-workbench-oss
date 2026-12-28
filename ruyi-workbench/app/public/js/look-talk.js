@@ -18,7 +18,9 @@ const RESULTS = ['artifacts', 'changes'];           // the pages of the right si
 let acts = null, live = null, begin = () => {};   // begin: another thread in the same task (the steward does it, js/steward-board.js)
 
 // state: the thread that is open. results: what it has made. The others are what a menu of the thread can do; they are those of the page of today. app.js hands them over once.
-export function bindTalk(own) { acts = own; live?.paint(); }
+let sideTools;
+export function bindSide(tools) { sideTools = tools; }
+export function bindTalk(own) { acts = { ...own, ...sideTools }; live?.paint(); }
 // js/thread-head.js: the thread or what is known about it has changed. row: its line in the list on the left, or null.
 export function paintTalk(row = null, another = null) { if (another) begin = another; live?.paint(row); }
 // js/chat-stream-runtime.js: in the new look the way to stop stands beside the way to send and never takes its place. false: the page of today, one button for both.
@@ -127,11 +129,11 @@ export function furnishTalk(moves) {
   const narrow = globalThis.matchMedia?.('(width < 1120px)');
   const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
-  const side = furnishSide(moves, { pane, shell, session, open, half, acts: () => acts, paint: () => paintSides() });
+  const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
   const close = () => { $('closeToolPaneBtn').click(); side.returnFocus(); };
   const toggle = which => {
     if (open() && half() === which) { close(); return; }
-    side.show(which);
+    side.show(which, which === 'process' && !process.getClientRects().length ? name : undefined);
     if (!open()) $('toggleToolsBtn').click();
     (which === 'result' ? result : process).focus({ preventScroll: true });
   };
@@ -153,7 +155,10 @@ export function furnishTalk(moves) {
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
   const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
   later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });
-  if (narrow) listen(narrow, 'change', paintSides);
+  if (narrow) listen(narrow, 'change', () => {
+    if (!narrow.matches) shell.classList.remove('tools-open');
+    paintSides();
+  });
 
   function paint(now = null) {
     row = now || (row && String(row.sessionId || '') === id() ? row : null);
@@ -165,7 +170,7 @@ export function furnishTalk(moves) {
     paintSides();
   }
   const box = furnishBox(moves, own);
-  live = { paint: now => { paint(now); box.paint(session()); }, run: box.run };
+  live = { paint: now => { paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); return box.run(on, stop); } };
   later(() => { live = null; });
   for (const node of translated) if (node !== name) applyTranslations(node);
   if (acts) paint();

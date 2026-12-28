@@ -1,34 +1,43 @@
 'use strict';
 
 import { t } from './i18n.js';
-import { fileBasename, pathKey } from './util.js';
+import { fileBasename } from './util.js';
 import { cut } from './look-moves.js';
 import { buildModal } from './modal.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 
 // A receipt supplies a name. Only a matching journal entry can supply an undo.
-export function sideFiles(session, groups, journal = []) {
-  const rows = new Map(), roots = new Map(), undone = new Map();
+export function sideFiles(pathKey, session, groups, journal = []) {
+  const rows = new Map(), roots = new Map(), undone = new Map(), summarized = new Set();
   const put = (file, turn, source) => {
-    if (!file?.path) return;
+    if (typeof file?.path !== 'string' || !file.path) return;
     const root = roots.get(turn) || session?.cwd;
     const path = root && !/^(?:[a-z]:|[\\/])/i.test(file.path)
       ? root.replace(/[\\/]+$/, '') + '/' + file.path.replace(/^\.[\\/]/, '') : String(file.path);
     const key = pathKey(path), prior = rows.get(key);
     if (file.reverted) { undone.set(key, Math.max(undone.get(key) ?? -1, turn)); return; }
     if (prior && (prior.turn > turn || (prior.turn === turn && (prior.source > source ||
-      (prior.source === source && prior.entry?.entrySeq > file.entrySeq))))) return;
-    const entry = source === 2 && Number.isSafeInteger(file.turnSeq) && Number.isSafeInteger(file.entrySeq) &&
-      file.turnSeq >= 0 && file.entrySeq >= 0 && !file.skipped && !file.unclear ? file : null;
-    rows.set(key, { key, path, turn, source, entry, op: file.op, missing: file.op === 'delete' || file.currentBytes === null });
+      (prior.source === source && prior.index > file.entrySeq))))) return;
+    // A summary excludes temporary files. Its operation describes the whole turn, even if the last write was an edit.
+    const summary = source === 1 ? file : prior?.turn === turn ? prior.summary : null;
+    if (source === 2 && summarized.has(turn) && !summary && !prior) return;
+    const saved = source === 2 && Number.isSafeInteger(file.turnSeq) && Number.isSafeInteger(file.entrySeq) &&
+      file.turnSeq >= 0 && file.entrySeq >= 0 && !file.skipped && !file.unsure && !file.unclear &&
+      !(summary?.entrySeq > file.entrySeq) &&
+      !summary?.unclear && !summary?.unsure && summary?.revertible !== false &&
+      ['create', 'modify', 'delete'].includes(file.op);
+    const op = summary?.op || file.op;
+    rows.set(key, { key, path, turn, source, index: file.entrySeq, summary, entry: saved ? file : null, op,
+      missing: op === 'delete' || file.currentBytes === null });
   };
   for (const msg of session?.messages || []) {
     const info = msg?.turnSummary;
     if (!info) continue;
-    const turn = Number(info.turnSeq) || 0;
+    const turn = Number(info.turnSeq ?? msg.turnSeq) || 0;
+    if (Array.isArray(info.filesChanged)) summarized.add(turn);
     if (info.cwd) roots.set(turn, info.cwd);
-    for (const file of info.filesChanged || []) put(file, turn, 1);
-    for (const file of info.artifacts || []) if (file?.reverted) put(file, turn, 0);
+    if (Array.isArray(info.filesChanged)) for (const file of info.filesChanged) put(file, turn, 1);
+    if (Array.isArray(info.artifacts)) for (const file of info.artifacts) if (file?.reverted) put(file, turn, 0);
   }
   for (const group of groups) for (const item of group.items) put(item, Number(group.turnSeq) || 0, 0);
   for (const file of journal) put(file, Number(file?.turnSeq) || 0, 2);
@@ -36,7 +45,7 @@ export function sideFiles(session, groups, journal = []) {
     .sort((a, b) => b.turn - a.turn);
 }
 
-const changed = row => row.op === 'modify' || row.op === 'delete';
+const changed = row => row.op && row.op !== 'create';
 
 // A plain text page break is explicit. Leave structured pages and tables to the file preview renderer.
 export function pageText(host, make) {
@@ -51,15 +60,25 @@ export function pageText(host, make) {
 export function resultBook({ make, button, acts, session, detail, count }) {
   const host = make('div', 'look-book'), list = make('div', 'look-index'), desk = make('div', 'look-desk'),
     foot = make('div', 'look-actions'), more = button('common.more', menu);
+  more.classList.add('look-more');
+  more.setAttribute('aria-expanded', 'false');
   host.append(list, desk, foot);
-  let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '';
+  let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '', deferred = false;
+  let busy = false, currentUndo, lastSelection;
+  const renewed = new WeakMap();
+  function running(on) {
+    busy = on;
+    if (currentUndo) currentUndo.hidden = busy || acts().activeTurns.has(owner);
+  }
   const resize = globalThis.ResizeObserver ? new ResizeObserver(() => cut(list)) : null;
   resize?.observe(list);
   function clear() {
     ++seq;
+    if (selected) lastSelection = { owner, selected };
     if (popoverAnchor() === more) closePopover();
+    deferred = false;
     enlarged?.cancel();
-    selected = owner = table = ''; files = [];
+    selected = owner = table = ''; files = []; currentUndo = null;
     list.replaceChildren(); desk.replaceChildren(); foot.replaceChildren();
   }
   function menu() {
@@ -68,31 +87,45 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       links.append(button('common.refresh', () => { close(); load(true); }));
       for (const tab of ['artifacts', 'changes']) links.append(button('tool.' + tab, () => { close(); detail(tab); }));
       return links;
-    }, { onOpen: node => node.querySelector('button').focus() });
+    }, { onOpen: node => { more.setAttribute('aria-expanded', 'true'); node.querySelector('button').focus(); },
+      onClose: () => more.setAttribute('aria-expanded', 'false') });
   }
-  async function load(again = false) {
+  async function load(again = false, quiet = false) {
+    if (enlarged) { deferred = true; return; }
     const mine = ++seq, id = session()?.id, own = acts();
+    more.textContent = t('common.more');
     if (!id || owner !== id) {
       list.replaceChildren(make('p', '', { role: 'status' }, t('common.loading')));
       desk.replaceChildren(); foot.replaceChildren(more);
     }
+    if (owner !== id) selected = lastSelection && lastSelection.owner === id ? lastSelection.selected : '';
     owner = id;
     const still = () => mine === seq && session()?.id === id;
-    let talk = session(), failed = false;
+    const source = session();
+    let talk = renewed.get(source) || source, failed = false;
     if (again && id) {
       try { talk = (await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript')).session || talk; }
       catch (error) { if (still()) own.sorry(error); }
       if (!still()) return;
+      if (talk !== source) renewed.set(source, talk);
     }
     const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk),
       own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => { failed = true; return null; })]) : [[], null];
     if (!still()) return;
-    const rows = sideFiles(talk, groups, journal?.entries || []);
+    if (enlarged) { deferred = true; return; }
+    const rows = sideFiles(own.pathKey, talk, groups, journal?.entries || []);
     count(rows.length);
     const next = JSON.stringify([id, failed, rows]);
-    if (!again && next === table) return;
+    const preview = desk.firstElementChild;
+    if (quiet && next === table) {
+      if (preview) await own.renewFilePreview(preview);
+      if (still() && preview?.isConnected) pageText(preview, make);
+      return;
+    }
     table = next;
-    const focus = list.contains(document.activeElement), scroll = list.scrollTop;
+    const focus = document.activeElement, inside = host.contains(focus), scroll = list.scrollTop;
+    const focusedPath = files.find(file => file.line === focus)?.key;
+    const action = focus?.dataset?.action, reading = desk.contains(focus), top = desk.scrollTop;
     files = rows;
     list.replaceChildren();
     if (failed) list.append(make('p', '', { role: 'status' }, t('look.side.noHistory')));
@@ -122,43 +155,76 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     }
     cut(list);
     list.scrollTop = scroll;
-    select(rows.find(row => row.key === selected) || made[0] || edits[0]);
-    if (focus) (list.querySelector('[aria-current]') || more).focus({ preventScroll: true });
+    const current = rows.find(row => row.key === selected);
+    select(current || made[0] || edits[0], current ? top : 0);
+    if (inside) {
+      const target = files.find(row => row.key === focusedPath)?.line || (reading && desk.firstElementChild) ||
+        [...foot.children].find(link => link.dataset.action === action && action) || (focus === more && more);
+      (target || list.querySelector('[aria-current]') || more).focus({ preventScroll: true });
+    }
   }
-  function select(row) {
+  function select(row, top = 0) {
     selected = row?.key || '';
     for (const item of files) {
       if (item === row) item.line.setAttribute('aria-current', 'true');
       else item.line.removeAttribute('aria-current');
     }
-    desk.replaceChildren(); foot.replaceChildren(more); desk.scrollTop = 0;
+    desk.replaceChildren(); foot.replaceChildren(more); desk.scrollTop = 0; currentUndo = null;
     if (!row) return;
-    const own = acts(), id = owner, still = () => session()?.id === id && selected === row.key && files.includes(row);
+    const own = acts(), id = owner;
     const { path, entry } = row, label = fileBasename(path);
-    const preview = make('div', 'look-preview', { id: 'lookPreview', role: 'region', 'aria-label': label, tabindex: '0' });
+    const preview = make('div', 'look-preview', { id: 'lookPreview', role: 'region', 'aria-label': label, tabindex: '0', 'aria-busy': 'true' });
+    const still = () => session()?.id === id && selected === row.key && files.includes(row) && preview.isConnected;
     desk.append(preview);
     const compare = changed(row) && entry && own.isTextishPath(path);
-    if (compare) {
-      own.openChangeDiff(entry, id, preview, still, true);
-    } else if (row.missing) {
-      preview.append(make('p', '', {}, t('look.side.missing')));
-    } else {
-      own.renderFilePreviewInto(preview, path, { sessionId: id, open: false }).then(() => pageText(preview, make));
-    }
     const action = (key, fn) => {
       const link = button(key, () => { if (still()) fn(link); });
+      link.dataset.action = key;
       foot.insertBefore(link, more);
       return link;
     };
-    if (!row.missing) action('file.open', () => own.revealArtifact(path, 'open', id)).classList.add('look-primary');
-    if (entry && !own.activeTurns.has(id)) action('changes.revert', link => own.confirmChange(entry, path, link, id, () => {
-      if (still()) load(true);
-    }));
+    const open = !row.missing && action('file.open', () => own.revealArtifact(path, 'open', id));
+    if (open) open.classList.add('look-primary');
+    if (entry) {
+      currentUndo = action('changes.revert', link => {
+        if (!busy && !own.activeTurns.has(id)) own.confirmChange(entry, path, link, id);
+      });
+      running(busy);
+    }
     if (!row.missing) action('look.side.reveal', () => own.revealArtifact(path, 'select', id));
     if (!row.missing || compare) action('look.side.large', () => {
+      const place = desk.scrollTop;
       enlarged = buildModal({ title: label, body: preview, size: 'large', extraClass: 'dynamic look-enlarged',
-        onCancel: () => { enlarged = null; if (still()) desk.append(preview); } });
+        onCancel: () => {
+          enlarged = null;
+          if (still()) { desk.append(preview); desk.scrollTop = place; }
+          if (deferred) { deferred = false; load(true, true); }
+        } });
     });
+    async function read() {
+      if (compare) {
+        await own.openChangeDiff(entry, id, preview, still, true);
+        if (still() && preview.querySelector('.cdiff-line.add, .cdiff-line.del')) {
+          foot.prepend(make('p', 'look-legend', {}, t('look.side.legend')));
+        }
+      } else if (row.missing) preview.append(make('p', '', {}, t('look.side.missing')));
+      else {
+        await own.renderFilePreviewInto(preview, path, { sessionId: id });
+        if (!still()) return;
+        // Use the renderer's localized application name. The action itself stays below the page.
+        const original = preview.querySelector('.file-preview-head button');
+        if (original) { open.textContent = original.textContent; original.remove(); }
+        if (preview.querySelector('.fp-body-wrap[role="region"]')) {
+          preview.removeAttribute('tabindex'); preview.removeAttribute('role'); preview.removeAttribute('aria-label');
+        }
+        pageText(preview, make);
+      }
+      if (still()) {
+        preview.setAttribute('aria-busy', 'false');
+        if (top) desk.scrollTop = top;
+      }
+    }
+    void read().catch(own.sorry);
   }
-  return { host, clear, load, destroy: () => { resize?.disconnect(); clear(); } };
+  return { host, clear, load, running, destroy: () => { resize?.disconnect(); clear(); } };
 }

@@ -40,6 +40,11 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     await click('.look-asked [data-focus="larger"]'); await sleep(200); await shot('larger');
     const large = await piece(`const all = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect().width); return { all: all.map(Math.round), take: document.querySelectorAll('.look-larger .look-even').length }`);
     ok(large.all.length === 3 && large.all.every(px => px > first.wide[0] * 1.8) && large.take === 3, `A4 larger, each with its own word to take it (${JSON.stringify(large)})`);
+    const beside = await piece(`return document.querySelector('.look-three .modal').getBoundingClientRect().left >= piece.getBoundingClientRect().right`);
+    await piece(`document.querySelector('.look-three [data-focus="expand"]').focus(); return true`); await fx.enter();
+    ok(beside && await piece(`return document.querySelector('.look-three.is-wide .modal').offsetWidth > 700`), 'A4b the three pictures fit beside the talk and can be enlarged again');
+    await fx.escape();
+    ok(await piece(`return !!document.querySelector('.look-three:not(.is-wide)') && document.activeElement.dataset.focus === 'expand'`) && (await pending()).length === 1, 'A4c Escape first returns to the side without choosing');
     await fx.escape(); ok(await until(`!document.querySelector('.look-larger')`) && (await pending()).length === 1, 'A5 Esc shuts the pictures and answers nothing');
     await piece(`$('promptInput').focus(); return 1`); await key('ArrowUp', 38); const up = await piece(`return document.activeElement.dataset.focus`); await key('ArrowRight', 39); const right = await piece(`return document.activeElement.dataset.focus`);
     await sleep(700); ok(up === 'choice0' && right === 'choice1' && await piece(`return getComputedStyle(piece.querySelectorAll('.look-choice-text > b')[1], '::after').content !== '""'`), `A6 from the empty box upwards to the choices, sideways among them, and there they have figures (${up}, ${right})`);

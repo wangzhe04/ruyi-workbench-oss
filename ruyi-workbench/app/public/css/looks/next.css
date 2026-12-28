@@ -517,6 +517,18 @@
 :root[data-look="next"] .look-large-one .look-choice-text { flex: 1; }
 :root[data-look="next"] .look-large-one .look-choice-text > :is(b, span) { display: block; }
 :root[data-look="next"] .look-large-one .look-even { flex: none; height: 36px; min-height: 36px; padding: 0 12px; font-weight: 400; }
+:root[data-look="next"] :is(.look-larger, .look-enlarged) .modal-head h3 { min-width: 0; overflow-wrap: anywhere; }
+:root[data-look="next"] .look-enlarged .modal { width: min(960px, 100%); }
+:root[data-look="next"] .look-enlarged .modal-foot:empty { display: none; }
+:root[data-look="next"] .look-three .modal-foot { display: none; }
+@media (min-width: 1120px) {
+  :root[data-look="next"] .look-three:not(.is-wide) { padding: 0; place-items: stretch end; background: transparent; }
+  :root[data-look="next"] .look-three:not(.is-wide) .modal { width: var(--picture-width); max-height: 100vh; background: var(--look-side); border-radius: 0; border-left: 1px solid var(--line); box-shadow: none; }
+  :root[data-look="next"] .look-three:not(.is-wide) .modal-body { flex: 1; padding: 12px 8px; }
+  :root[data-look="next"] .look-three:not(.is-wide) .look-large { grid-template-columns: minmax(0, 1fr); }
+  :root[data-look="next"] .look-three .modal-foot { display: flex; justify-content: flex-end; }
+  :root[data-look="next"] .look-three :is(.look-choice-text, .look-large-one) { min-width: 0; overflow-wrap: anywhere; }
+}
 
 /* ==== 6e the line that knocks for other threads: 36 px of the 48 above the box, 12 of air below it (js/look-knock.js). The name gives way before the question does. ==== */
 :root[data-look="next"] .look-knock { position: relative; order: 9; display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; font-size: var(--fs-sm); line-height: 22px; animation: look-come var(--dur-2) var(--ease); }
@@ -666,14 +678,21 @@
 :root[data-look="next"] .health-entry-dot { min-width: 0; height: auto; margin: 0; padding: 0; background: none; color: var(--warn-fg); }
 :root[data-look="next"] .health-entry-dot.tone-error { color: var(--danger-fg); }
 
-/* ==== 8 narrow windows ==== */
+/* ==== 8 the right side ==== */
 /* The two entries above the right side stay in the same place as its contents change.
    The width of the talk depends on the chosen width, even while the side is closed. */
 :root[data-look="next"] .app-views > .app-shell { transition: none; }
+:root[data-look="next"] #lookSides:has(#lookShutBtn:not([hidden])) {
+  top: 0; right: 0; left: auto; width: var(--side-w); height: var(--look-head); padding: 6px 8px 6px 16px;
+  background: var(--look-side); pointer-events: auto;
+}
+:root[data-look="next"] #lookSides .look-side { padding-inline: 8px; white-space: nowrap; }
+:root[data-look="next"] .tool-pane { scroll-padding-top: var(--look-head); }
+:root[data-look="next"] .tool-pane > .tool-tabs { top: var(--look-head); }
 @container frame (min-width: 1120px) {
   :root[data-look="next"][data-shell-mode="classic"] .app-body {
     --look-lane: min(608px, calc(100vw - var(--rail-w) - 340px));
-    --side-w: min(var(--right-w), max(268px, calc(var(--beside) - 24px)));
+    --side-w: min(var(--right-w), max(268px, calc(var(--beside) - 24px)), calc(100vw - var(--rail-w) - var(--look-lane) - 48px));
     --lane-x: max(24px, min(calc(var(--beside) - var(--rail-w)), calc(100vw - var(--rail-w) - var(--side-w) - var(--look-lane) - 24px)));
   }
   :root[data-look="next"][data-shell-mode="classic"] .app-body:has(.app-shell.rp-wide) {
@@ -683,12 +702,16 @@
   :root[data-look="next"] .app-shell:not(.tools-fullscreen) .tool-pane { position: static; grid-column: 2; width: auto; min-width: 0; visibility: visible; transform: none; box-shadow: none; transition: none; }
   :root[data-look="next"] .app-shell.tools-collapsed .tool-pane { display: none; }
   :root[data-look="next"] .app-shell:not(.tools-collapsed) .right-resize-handle { display: block; }
-  :root[data-look="next"] .app-shell.tools-fullscreen .look-sides { left: 20px; }
+  :root[data-look="next"] .app-shell.tools-fullscreen .tool-pane { visibility: visible; transform: none; transition: none; }
+  :root[data-look="next"] .app-shell.tools-fullscreen #lookSides:has(#lookShutBtn) { width: 100%; }
+  :root[data-look="next"] .app-shell.tools-fullscreen .chat-pane { visibility: hidden; }
+  :root[data-look="next"] .app-shell:not(.tools-fullscreen) #lookSides { left: auto; width: var(--side-w); right: 0; padding-inline: 16px 8px; }
 }
 @container frame (width < 1120px) {
   :root[data-look="next"] .app-shell .tool-pane { width: 100%; max-width: none; border: 0; transition: none; }
-  :root[data-look="next"] .app-shell.tools-open .look-sides { left: 16px; right: 16px; width: auto; }
-  :root[data-look="next"] .app-shell.tools-open .thread-head, :root[data-look="next"] .app-shell.tools-open .messages { visibility: hidden; }
+  :root[data-look="next"] .app-shell.tools-open #lookSides:has(#lookShutBtn) { width: 100%; padding-right: 16px; }
+  :root[data-look="next"] .app-shell.tools-open .chat-pane > :not(.composer) { visibility: hidden; }
+  :root[data-look="next"] .app-shell:not(.tools-open) .tool-pane { visibility: hidden; }
 }
 @container frame (max-width: 760px) {
   :root[data-look="next"] .app-shell .tool-pane { bottom: 0; }
@@ -708,10 +731,10 @@
 :root[data-look="next"] .look-steps li { padding: 5px 0 5px 24px; line-height: 22px; counter-increment: step; overflow-wrap: anywhere; }
 :root[data-look="next"] .look-steps li::before { content: counter(step); color: var(--muted); float: left; margin-left: -24px; }
 :root[data-look="next"] .look-course:not(:empty) + .look-facts { border-top: 1px solid var(--line); padding-top: 8px; }
-:root[data-look="next"] .look-facts .look-word { display: grid; grid-template-columns: minmax(68px, auto) 1fr 12px; align-items: center; margin-inline: -8px; padding: 4px 8px; width: calc(100% + 16px); text-align: left; color: var(--muted); }
+:root[data-look="next"] .look-facts .look-word { display: grid; grid-template-columns: minmax(68px, auto) minmax(0, 1fr) 12px; align-items: center; margin-inline: -8px; padding: 4px 8px; width: calc(100% + 16px); text-align: left; white-space: normal; color: var(--muted); }
 :root[data-look="next"] .look-facts span + span { color: var(--ink); overflow-wrap: anywhere; }
 :root[data-look="next"] .look-facts i { width: 6px; height: 6px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
-:root[data-look="next"]:lang(en) .look-facts .look-word { grid-template-columns: 104px 1fr 12px; }
+:root[data-look="next"]:lang(en) .look-facts .look-word { grid-template-columns: 104px minmax(0, 1fr) 12px; }
 :root[data-look="next"] .look-book { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 :root[data-look="next"] .look-index { flex: none; max-height: 42%; overflow: auto; margin: 0 -16px 12px; padding-inline: 4px; }
 :root[data-look="next"] .look-index h3 { font-size: var(--fs-xs); font-weight: 400; margin: 0 12px; color: var(--muted); line-height: 28px; }
@@ -723,8 +746,9 @@
 :root[data-look="next"] .look-desk { flex: 1; min-height: 0; overflow: auto; margin: 0 -16px; padding-inline: 16px; }
 :root[data-look="next"] .look-preview { overflow-wrap: anywhere; font-size: var(--look-fs-note); line-height: 24px; }
 :root[data-look="next"] .look-preview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-:root[data-look="next"] .look-preview .file-preview-head:not(:has(.fp-trunc)), :root[data-look="next"] .look-preview .cdiff-head { display: none; }
-:root[data-look="next"] .look-preview :is(.fp-body-wrap, .fp-body, .cdiff-body) { max-height: none; overflow: visible; }
+:root[data-look="next"] .look-preview .file-preview-head:not(.fp-office-head):not(:has(.fp-trunc)), :root[data-look="next"] .look-preview .cdiff-head { display: none; }
+:root[data-look="next"] .look-preview :is(.fp-body-wrap, .fp-body, .cdiff-body) { max-height: none; }
+:root[data-look="next"] .look-preview .fp-body { overflow: visible; }
 :root[data-look="next"] .look-preview :is(.fp-md, .fp-body, .fp-csv-wrap) { font: inherit; padding: 0; color: var(--ink); }
 :root[data-look="next"] .look-preview :is(.look-page, .fp-md, .fp-body-wrap > .fp-body), :root[data-look="next"] .look-preview:has(> .cdiff-body) {
   position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 28px 28px 32px; margin: 0 0 10px;
@@ -732,6 +756,31 @@
 :root[data-look="next"] .look-preview .look-page { min-height: 34em; }
 :root[data-look="next"] .look-page-no { position: absolute; right: 16px; bottom: 6px; color: var(--muted); font-size: var(--fs-xs); }
 :root[data-look="next"] .look-preview .fp-csv { width: 100%; background: var(--bg); font-size: var(--look-fs-note); }
+/* The file renderer owns the note, sheet selector, table and row limit. Keep its scroll port, including in the file tree. */
+:root[data-look="next"] .fp-office-head { display: flex; flex-wrap: wrap; }
+:root[data-look="next"] .fp-office-note { flex: 1 0 min(100%, 16em); white-space: normal; text-wrap: balance; word-break: normal; }
+:root[data-look="next"] .look-preview:has(.fp-office-head) { height: 100%; display: flex; flex-direction: column; }
+:root[data-look="next"] .look-enlarged .look-preview:has(.fp-office-head) { height: 68vh; }
+:root[data-look="next"] .look-preview .fp-office-head { flex: none; padding: 0 0 8px; background: none; border: 0; }
+:root[data-look="next"] .look-preview .file-preview-head :is(.fp-name, button) { display: none; }
+:root[data-look="next"] .fp-office-head + .fp-body-wrap { container-type: inline-size; min-height: 0; overflow: auto; }
+:root[data-look="next"] .look-preview .fp-office { background: var(--bg); border: 1px solid var(--line); border-radius: 3px; color: var(--ink); line-height: 24px; }
+:root[data-look="next"] .fp-office { width: max-content; min-width: 100%; padding: 0; }
+:root[data-look="next"] .fp-office :is(p, ul, h1, h2, h3, h4, h5, h6, .fp-office-tabs, table ~ button), :root[data-look="next"] .fp-csv-wrap .fp-trunc {
+  position: sticky; left: 0; max-width: calc(100cqi - 2px); white-space: normal;
+}
+:root[data-look="next"] .fp-office :is(p, ul, h1, h2, h3, h4, h5, h6, .fp-office-tabs) { padding-inline: 12px; }
+:root[data-look="next"] .fp-office-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+:root[data-look="next"] .fp-office-tabs button { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+:root[data-look="next"] .fp-office-tabs [aria-pressed="true"] { background: var(--look-on); color: var(--look-full); }
+:root[data-look="next"] .fp-office:not(:has(table, .fp-office-tabs)) { width: 100%; padding: 20px 12px 32px; }
+:root[data-look="next"] .fp-office table { width: 100%; }
+:root[data-look="next"] .fp-office tr:first-child td { z-index: 2; }
+:root[data-look="next"] :is(.fp-office, .fp-csv) tr > :first-child {
+  position: sticky; left: 0; z-index: 1; max-width: min(40ch, 46cqi); overflow: hidden; text-overflow: ellipsis; background: var(--bg);
+}
+:root[data-look="next"] :is(.fp-office, .fp-csv) tr:first-child > :first-child { z-index: 3; background: var(--panel-2); }
+:root[data-look="next"] .fp-csv-wrap { container-type: inline-size; }
 :root[data-look="next"] .look-preview .cdiff-line { background: none; padding: 0; }
 :root[data-look="next"] .look-preview .cdiff-line .cdiff-text { color: var(--ink); white-space: pre-wrap; }
 :root[data-look="next"] .look-preview .cdiff-line.del .cdiff-text { color: var(--ink-2); text-decoration: line-through; }
@@ -739,9 +788,14 @@
 :root[data-look="next"] .look-preview button { min-height: 32px; white-space: normal; }
 :root[data-look="next"] .look-enlarged .look-preview { max-width: 820px; margin: auto; font-size: var(--fs-base); }
 :root[data-look="next"] .look-actions { display: flex; flex-wrap: wrap; margin: 8px -8px 0; align-items: center; }
-:root[data-look="next"] .look-actions .look-word { padding: 0 8px; }
+:root[data-look="next"] .look-legend { width: 100%; padding: 0 8px; margin: 0 0 4px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
+:root[data-look="next"] .look-actions .look-word { padding: 0 8px; min-height: 32px; white-space: normal; }
 :root[data-look="next"] .look-actions .look-primary { color: var(--accent); }
-:root[data-look="next"] .look-actions .look-word:last-child { margin-left: auto; }
+:root[data-look="next"] .look-actions .look-more { margin-left: auto; }
+:root[data-look="next"] .look-actions .look-word[hidden] { display: none; }
+:root[data-look="next"] .look-index .look-file { gap: 8px; }
+:root[data-look="next"] .look-overview { flex: none; }
+:root[data-look="next"] .look-enlarged .modal-body { min-width: 0; }
 :root[data-look="next"] .look-links { display: grid; padding: 4px; }
 :root[data-look="next"] .look-links .look-word { text-align: left; }
 @container frame (max-width: 1359px) {
@@ -752,6 +806,7 @@
 @container frame (max-width: 760px) {
   :root[data-look="next"] .app-shell .tool-pane[data-side-view]:not([data-side-view="tool"]) { padding-inline: 24px; }
 }
+/* ==== 9 narrow windows ==== */
 /* a short note about what was done: beside the box where there is room, above it where there is none */
 @media (max-width: 1500px) { :root[data-look="next"][data-shell-mode="classic"] .toast-tray { bottom: 152px; } }
 /* No room beside the talk: 过程 and 成果 stand at the right end of the line, and what they open lies over the talk, below them. */
@@ -818,7 +873,6 @@
   :root[data-look="next"] .app-shell:not(.tools-open) #lookProcessBtn { display: none; }
   :root[data-look="next"] .look-menu [data-act="process"] { display: flex; }
   :root[data-look="next"] .look-menu { left: 4px; }
-  :root[data-look="next"] .app-shell.tools-open .look-sides { left: 12px; width: auto; }
   :root[data-look="next"] .app-shell .tool-pane { width: 100%; border-left: 0; }
   :root[data-look="next"][data-shell-mode="classic"] .app-frame:has(.app-shell.tools-open) .app-topbar { visibility: hidden; }
   :root[data-look="next"] .look-say { padding-right: 96px; }
