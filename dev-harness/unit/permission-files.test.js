@@ -326,7 +326,7 @@ test('outgoing requests list explicit paths only, never infer files from a comma
   const facts = app.permissionCardFacts(name, 'exec', input);
   assert.deepEqual(facts.fileImpact.paths, [first, second]);
   const w = await words({ ...facts, toolName: name, tier: 'exec', input }, 'en-US');
-  assert.ok(w.bare && !w.classic.complete && w.lost.includes('recalled') && w.notes.join('').includes('2'));
+  assert.ok(w.bare && !w.classic.complete && w.lost.includes('taken back') && w.notes.join('').includes('2'));
   const command = 'Get-ChildItem | Remove-Item', shell = { command, paths: [first], count: 100 };
   const other = await words({ ...app.permissionCardFacts('powershell_run', 'exec', shell), toolName: 'powershell_run', input: shell });
   assert.ok(other.command === command && other.classic.brief.includes('说不准') && !other.names.length);
