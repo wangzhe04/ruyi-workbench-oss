@@ -117,8 +117,8 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     const name = nameOf(row), repeat = canRepeat(row);
     const line = make('div','look-work-failed',{ 'data-run': row.run });
     const why = button('hl.making.record', () => enlarge({ run: row.run, history: true },row.run));
-    why.replaceChildren(make('strong','',{},name),' · ',causeText(row));
-    why.title = why.textContent;
+    why.replaceChildren(make('strong','',{},name),make('span','',{},causeText(row)));
+    why.title = name + ' · ' + causeText(row);
     line.append(why);
     if (row.able) {
       const retry = button(repeat ? 'hl.making.again' : 'hl.making.why', () => draft((repeat ? againDraft : whyDraft)(row,name)));
