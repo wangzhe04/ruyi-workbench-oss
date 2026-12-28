@@ -138,7 +138,7 @@ export async function stopEverything(rows, { stop, stopRun, stopDrive, stopStewa
 
 /* ═════ the page ═════ */
 // line(group, selected) → [key, { nodes: [li] }]: the line of steward-board.js, kept as long as nothing in it changed. reconcile, el, t, note: from there, too.
-export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
+export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, activity = () => '', looking = () => '', reach = () => Infinity, missed = () => {}, pinnedOf = () => false, addTo = () => {}, repaint = () => {}, note = () => {}, toast = () => {}, calls = {}, afterStop = async () => {}, seen = null, more = () => [] }) {
   let places = null, day = '', open = false, sections = new Map(), rowsNow = [], stopping = false, told = '', quiet = false, stewardBusy = false;
   // Refused: this thread is asked for again in a second, then in two, four, … up to a minute, and not in between, whatever is typed; pressing its line begins
   // anew. In the workbench no list comes by itself when nothing happens.
@@ -257,7 +257,12 @@ export function createQuietRail({ el, t, byId, line, reconcile, stateOf, agoOf, 
   const tell = (text, of = 'threads') => { told = text ? of : ''; note(text); };
   const say = (text, of) => { tell(text, of); if (byId('stewardBoardNote')?.checkVisibility?.({ visibilityProperty: true }) === false) toast(text); };
   function foot(rows) {
-    rowNews.hear(rows, row => rowWord(row, stateOf(row), known.has(row)));
+    rowNews.hear(rows, row => {
+      const state = stateOf(row), shown = rowWord(row, state, known.has(row));
+      // A read receipt clears the rail mark. The report still needs the actual result.
+      const current = shown.word ? shown : rowWord(row, state);
+      return { ...current, need: shown.need, activity: state === 'running' ? activity(row, current.mark) : '' };
+    });
     const live = byId('railLive'); if (!live) return 0;
     rowsNow = rows;
     const running = rows.filter(row => stateOf(row) === 'running').length, any = running > 0 || stewardBusy, count = byId('railLiveCount'), button = byId('railStopAllBtn');

@@ -1,0 +1,590 @@
+'use strict';
+const { test, before } = require('node:test');
+const assert = require('node:assert/strict');
+const { openPage, tick } = require('../lib/page-dom.js');
+const page = openPage();
+
+let sideFiles, sideSteps, pageText, collectSessionArtifacts;
+before(async () => {
+  ({ sideFiles, pageText } = await page.load('look-results.js'));
+  ({ sideSteps } = await page.load('look-side.js'));
+  ({ collectSessionArtifacts } = await page.load('artifact-changes.js'));
+  await (await page.load('i18n.js')).setLocale('en-US');
+});
+
+const entry = { path: 'C:\\Reports\\a.txt', turnSeq: 4, entrySeq: 2, op: 'modify', currentBytes: 12 };
+function results(changes, journal, artifacts = []) {
+  const turnSummary = { turnSeq: 4, cwd: 'c:/Reports', filesChanged: changes, artifacts };
+  const session = { cwd: 'D:\\Elsewhere', messages: [{ role: 'assistant', turnSummary }] };
+  return sideFiles(session, collectSessionArtifacts(session), journal);
+}
+
+async function showResults(talk, entries, overrides = {}) {
+  const { createMoves } = await page.load('look-moves.js');
+  const { resultBook } = await page.load('look-results.js');
+  const { make } = createMoves();
+  const actions = { activeTurns: new Map(), artifactGroupsOf: async () => collectSessionArtifacts(talk),
+    api: async () => ({ entries }), isTextishPath: () => true, async openChangeDiff() { return true; },
+    async renderFilePreviewInto() {}, sorry: assert.fail, ...overrides };
+  const button = (key, run) => Object.assign(make('button', '', {}, key), { onclick: run });
+  const book = resultBook({ make, button, acts: () => actions, session: () => talk, count() {} });
+  document.body.append(book.host);
+  await book.load();
+  const find = selector => book.host.querySelector(selector);
+  return { find, action: key => find('[data-action="' + key + '"]'), refresh: () => book.load(false, true),
+    close() { book.destroy(); book.host.remove(); } };
+}
+
+test('Undo describes the start of the turn for edit then delete, and the previous contents for delete alone', async () => {
+  const gone = { ...entry, op: 'delete', currentBytes: null };
+  const talk = { id: 'delete', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [gone] } }] };
+  const entries = [{ ...entry, entrySeq: 1, currentBytes: null }, gone];
+  const book = await showResults(talk, entries);
+  async function question() {
+    book.action('changes.revert').click();
+    const body = document.querySelector('.confirm-body').textContent;
+    document.querySelector('[data-confirm="cancel"]').click();
+    await tick();
+    return body;
+  }
+  try {
+    assert.match(await question(), /start of turn 4/);
+    entries.shift();
+    await book.refresh();
+    assert.match(await question(), /before the deletion/);
+  } finally { book.close(); }
+});
+
+test('A reverted absolute deletion cancels its relative alias and leaves the earlier output available', () => {
+  const gone = { ...entry, op: 'delete', reverted: true };
+  const alias = { path: './A.txt', op: 'delete', revertible: false };
+  for (const changes of [[alias, gone], [gone, alias]]) {
+    assert.deepEqual(results(changes, []), []);
+    const session = { messages: [
+      { turnSummary: { turnSeq: 1, filesChanged: [{ path: entry.path, op: 'create' }] } },
+      { turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: changes } },
+    ] };
+    assert.deepEqual(sideFiles(session, [], []).map(row => [row.turn, row.op, row.missing]), [[1, 'create', false]]);
+  }
+});
+
+test('The artifact of a reverted edit and deletion cannot displace an earlier output-only PDF', () => {
+  const path = 'C:/Reports/a.pdf';
+  const session = { messages: [
+    { turnSummary: { turnSeq: 1, cwd: 'C:/Reports', artifacts: [{ path: 'a.pdf' }] } },
+    { turnSummary: { turnSeq: 4, filesChanged: [{ path, op: 'delete', reverted: true }], artifacts: [{ path }] } },
+  ] };
+  const rows = sideFiles(session, collectSessionArtifacts(session));
+  assert.deepEqual(rows.map(row => [row.turn, row.path, row.missing]), [[1, path, false]]);
+});
+
+test('What a turn cost is said in the currency it was priced in, and not at all where no price is known', async () => {
+  const { spentOn } = await page.load('look-side.js');
+  assert.deepEqual([spentOn({ cost: 0.4, currency: 'CNY' }), spentOn({ costUsd: 0.04 }), spentOn({ input_tokens: 5 }), spentOn(undefined)], ['¥0.40', '$0.04', '', '']);
+});
+
+test('A file brought back stays among the results although the answer that deleted it names it', async () => {
+  const { mentionedDeliverables, resolveArtifactGroups, pathKey } = await page.load('artifact-changes.js'), path = 'C:/Reports/a.pdf';
+  const shown = reverted => {
+    const session = { cwd: 'C:/Reports', messages: [
+      { role: 'assistant', content: 'Made it.', turnSummary: { turnSeq: 1, cwd: 'C:/Reports', artifacts: [{ path: 'a.pdf' }] } },
+      { role: 'assistant', content: 'Deleted C:/Reports/a.pdf', turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: [{ path, op: 'delete', reverted }] } },
+    ] };
+    const there = new Map([[pathKey('C:/Reports'), new Set([pathKey(path)])]]);
+    return sideFiles(session, resolveArtifactGroups(collectSessionArtifacts(session), mentionedDeliverables(session), there, session.cwd)).map(row => [row.turn, row.path]);
+  };
+  assert.deepEqual(shown(true), [[1, path]]);
+});
+
+test('Restoring only a deletion leaves the matching edit available to open, reveal and compare', async () => {
+  const talk = { id: 'partial', messages: [{ turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged: [
+    { path: 'a.txt', op: 'delete', revertible: false }, { ...entry, op: 'delete', revertible: true },
+  ] } }] };
+  const compared = [];
+  const book = await showResults(talk, [entry], { async openChangeDiff(file) { compared.push(file); return true; } });
+  try {
+    assert.doesNotMatch(book.find('.look-file').textContent, /Deleted/);
+    assert.ok(book.action('file.open') && book.action('look.side.reveal'));
+    assert.deepEqual(compared, [entry]);
+    assert.ok(book.action('changes.revert'));
+  } finally { book.close(); }
+});
+
+test('A command baseline comes before both edits even with the highest checkpoint number', async () => {
+  const baseline = { ...entry, beforeNative: true, tool: 'turn_baseline' };
+  const last = { ...entry, entrySeq: 1 };
+  const talk = { id: 'command', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [last] } }] };
+  const compared = [], reverted = [];
+  const book = await showResults(talk, [baseline, { ...entry, entrySeq: 0 }, last], {
+    async openChangeDiff(file, id, node, valid, options) { compared.push([file.entrySeq, options.review]); return true; },
+    async rollbackTurn(turn, index) { reverted.push([turn, index]); },
+  });
+  try {
+    assert.deepEqual(compared, [[2, false]]);
+    book.action('changes.revert').click();
+    document.querySelector('[data-confirm="ok"]').click(); await tick();
+    assert.deepEqual(reverted, [[4, 1]]);
+    talk.messages[0].turnSummary.filesChanged = [baseline];
+    await book.refresh();
+    assert.ok(!book.action('changes.revert'), 'a stale reference to the baseline cannot authorize undo');
+  } finally { book.close(); }
+});
+
+test('Files mentioned in a reply are separate from creations and edits', async () => {
+  const { mentionedDeliverables, resolveArtifactGroups, pathKey } = await page.load('artifact-changes.js');
+  const talk = { id: 'mentions', cwd: 'C:/Reports', messages: [{ role: 'assistant', content: 'Read source.pdf and edited a.txt.',
+    turnSummary: { turnSeq: 4, filesChanged: [entry, { path: 'C:/Reports/new.txt', op: 'create' }] } }] };
+  const listings = new Map([[pathKey(talk.cwd), new Set([pathKey(talk.cwd + '/source.pdf')])]]);
+  const book = await showResults(talk, [entry], {
+    artifactGroupsOf: async () => resolveArtifactGroups([], mentionedDeliverables(talk), listings, talk.cwd),
+  });
+  try {
+    assert.deepEqual([...book.find('.look-index').children].map(node => node.textContent),
+      ['Created', 'new.txt', 'Changed', 'a.txt', 'Other files', 'source.pdf']);
+  } finally { book.close(); }
+});
+
+test('Output-only names are resolved in their recorded folders before deduplication', () => {
+  const session = { messages: ['C:/Old', 'C:/Work', 'c:/WORK'].map((cwd, turnSeq) => ({
+    turnSummary: { turnSeq, cwd, artifacts: [{ path: 'x.pdf' }] },
+  })) };
+  const rows = sideFiles(session, collectSessionArtifacts(session));
+  assert.deepEqual(rows.map(row => [row.turn, row.key]), [[2, 'c:/work/x.pdf'], [0, 'c:/old/x.pdf']]);
+});
+
+for (const tag of ['audio', 'video']) test('Quiet refresh keeps the selected ' + tag + ' and its position', async () => {
+  const { createFileBrowserDomain } = await page.load('file-browser.js');
+  const { renderFilePreviewInto, renewFilePreview } = createFileBrowserDomain();
+  const file = { ...entry, path: tag === 'audio' ? 'C:/Reports/song.mp3' : 'C:/Reports/clip.mp4', op: 'create' };
+  const talk = { id: tag, messages: [{ turnSummary: { turnSeq: 4, filesChanged: [file] } }] };
+  const { api } = page, create = document.createElement, registry = globalThis.customElements;
+  globalThis.customElements = { get: () => HTMLElement };
+  document.createElement = function (name) {
+    const node = create.call(this, name);
+    if (name === tag) node.currentTime = 0;
+    return node;
+  };
+  let newer = false, book, refused = 0;
+  page.api = url => {
+    if (url.includes('version=1')) return { version: newer ? 'two' : 'one' };
+    if (newer) { refused++; return new Response(null, { status: 413 }); }
+    return new Response('clip', { headers: { 'content-type': tag + '/mpeg', 'x-file-version': 'one' } });
+  };
+  try {
+    book = await showResults(talk, [file], { renderFilePreviewInto, renewFilePreview, isTextishPath: () => false });
+    await tick();
+    const player = book.find(tag);
+    assert.ok(player);
+    player.currentTime = 37;
+    player.focus();
+    newer = tag === 'video';
+    talk.messages.push({ turnSummary: { turnSeq: 5, filesChanged: [
+      { path: 'C:/Reports/other.txt', op: 'create' }, ...(newer ? [{ path: file.path, op: 'modify' }] : []),
+    ] } });
+    await book.refresh(); await tick();
+    assert.ok(book.find(tag) === player && player.isConnected);
+    assert.equal(document.activeElement, player);
+    assert.ok(book.find('.look-file[title$="other.txt"]'));
+    if (newer) {
+      assert.ok(!book.action('changes.revert'));
+      book.find('.reference-newer button').click(); await tick();
+      assert.equal(refused, 1);
+      assert.ok(book.find(tag) === player);
+    }
+    assert.equal(player.currentTime, 37);
+  } finally {
+    book?.find('ruyi-reference')?.dispose?.();
+    book?.close();
+    page.api = api;
+    document.createElement = create;
+    if (registry === undefined) delete globalThis.customElements;
+    else globalThis.customElements = registry;
+  }
+});
+
+test('One path, one row. The turn created it and the latest saved write edited it.', () => {
+  const rows = results([{ path: '.\\A.txt', op: 'create', lastOp: 'modify' }],
+    [entry, { ...entry, entrySeq: 1, op: 'create' }], [{ path: 'C:/Reports/a.txt' }, { path: 'archive/a.txt' }]);
+  assert.deepEqual(rows.map(row => row.key), ['c:/reports/a.txt', 'c:/reports/archive/a.txt']);
+  assert.equal(rows[0].op, 'create');
+  assert.equal(rows[0].entry, entry);
+  assert.equal(rows[1].entry, null);
+});
+
+test('A missing or uncertain checkpoint never gives the result an undo', () => {
+  const file = { path: 'a.txt', op: 'modify', revertible: true };
+  for (const change of [{ skipped: true }, { unsure: true }, { unclear: true }, { entrySeq: -1 }, { entrySeq: null },
+    { op: 'unknown' }, { turnSeq: 3 }]) {
+    assert.equal(results([file], [{ ...entry, ...change }])[0].entry, null);
+  }
+  assert.equal(results([file], [])[0].entry, null);
+  assert.equal(results([{ ...file, revertible: false }], [entry])[0].entry, null);
+  for (const entrySeq of [1, 3]) assert.equal(results([{ ...file, entrySeq }], [entry])[0].entry, null);
+  const missing = results([{ ...file, op: 'delete' }], [{ ...entry, op: 'delete', currentBytes: null }])[0];
+  assert.equal(missing.missing, true);
+  assert.equal(missing.entry.op, 'delete');
+});
+
+test('A later mention does not turn an edit into a creation. Undoing that edit leaves the earlier output.', () => {
+  const session = { messages: [
+    { turnSummary: { turnSeq: 1, filesChanged: [{ path: entry.path, op: 'create' }] } },
+    { turnSummary: { turnSeq: 4, filesChanged: [{ ...entry, entrySeq: '2' }] } },
+  ] };
+  const [edited] = sideFiles(session, [{ turnSeq: 5, items: [{ path: entry.path }] }], [entry]);
+  assert.equal(edited.op, 'modify');
+  assert.equal(edited.entry, entry);
+  session.messages[1].turnSummary.filesChanged[0].reverted = true;
+  const [earlier] = sideFiles(session, [], []);
+  assert.equal(earlier.turn, 1);
+  assert.equal(earlier.op, 'create');
+});
+
+test('Use the recorded folder and native receipts. An unresolved old name cannot open a file in a new folder.', () => {
+  const file = { path: 'a.txt', op: 'modify' };
+  const turnSummary = { turnSeq: 4, filesChanged: [file] };
+  const message = { turnSummary };
+  const session = { cwd: 'D:/new', messages: [message] };
+  const [unknown] = sideFiles(session, [], []);
+  assert.equal(unknown.path, 'a.txt');
+  assert.ok(unknown.unlocated);
+  turnSummary.filesChanged.push(entry);
+  message.toolCalls = [{ name: 'file_edit', input: { path: file.path }, result: JSON.stringify({ ok: true, path: entry.path }) }];
+  assert.deepEqual(sideFiles(session, [], [entry]).map(row => row.key), ['c:/reports/a.txt']);
+  turnSummary.cwd = 'C:/Reports';
+  file.path = './extra/../a.txt';
+  assert.deepEqual(sideFiles(session, [], [entry]).map(row => row.key), ['c:/reports/a.txt']);
+  assert.equal(results([{ path: '/one/A.txt' }, { path: '/one/a.txt' }], []).length, 2);
+});
+
+test('One hundred names keep their endings at a narrow width and return to full length when widened', async () => {
+  const { cut } = await page.load('look-moves.js');
+  const names = Array.from({ length: 100 }, (_, i) => ({
+    dataset: { name: 'Quarterly ' + '销售📊'.repeat(70) + '-' + i + '.xlsx' }, clientWidth: 20,
+    get scrollWidth() { return [...this.textContent].length; },
+  }));
+  const host = { querySelectorAll: () => names };
+  cut(host);
+  names.forEach((one, i) => {
+    assert.equal(one.scrollWidth, one.clientWidth);
+    assert.ok(one.textContent.includes('…') && one.textContent.endsWith('-' + i + '.xlsx'));
+    assert.ok(one.textContent.isWellFormed());
+    one.clientWidth = 500;
+  });
+  cut(host);
+  for (const one of names) assert.equal(one.textContent, one.dataset.name);
+});
+
+test('Undone and temporary outputs stay out of results. A later write can return the path.', () => {
+  assert.deepEqual(results([], [entry]), []);
+  const previous = { turnSeq: 3, filesChanged: [{ path: entry.path, op: 'create' }] };
+  const temporary = { turnSeq: 4, filesChanged: [] };
+  const session = { messages: [previous, temporary].map(turnSummary => ({ turnSummary })) };
+  const [kept] = sideFiles(session, [], [entry]);
+  assert.equal(kept.turn, 3);
+  assert.equal(kept.entry, null);
+  const changed = [{ path: 'a.txt', op: 'create', reverted: true }];
+  assert.deepEqual(results(changed, [entry], [{ path: 'a.txt' }]), []);
+  const newer = { ...entry, turnSeq: 5 };
+  assert.equal(results(changed, [newer])[0].entry, newer);
+});
+
+test('Ordered segments and calls describe the same work, including cancelled and failed steps', () => {
+  const calls = [{ id: 'a', name: 'file_read', input: { path: 'c:\\folder\\one.txt' } },
+    { id: 'b', name: 'file_write', input: { file_path: 'folder/two.txt' }, isError: true }];
+  const segments = [{ type: 'thinking', text: 'ignore' }, { type: 'tool', toolCallId: 'b' },
+    { type: 'tool', toolCallId: 'a', status: 'cancelled' }];
+  assert.deepEqual(sideSteps({ toolCalls: calls, segments }), [
+    { name: 'file_write', file: 'two.txt', status: 'error' },
+    { name: 'file_read', file: 'one.txt', status: 'cancelled' },
+  ]);
+  assert.equal(sideSteps({ toolCalls: calls }).length, 2);
+  assert.equal(sideSteps({ segments: [{ type: 'tool', name: 'file_read', status: 'running' }] })[0].status, 'running');
+  assert.deepEqual(sideSteps(null), []);
+  assert.equal(sideSteps({ toolCalls: [{ id: 'x', isError: true }], segments: [
+    { type: 'tool', toolCallId: 'x', status: 'cancelled' },
+  ] })[0].status, 'cancelled');
+});
+
+test('Only explicit text breaks make numbered pages. The Office DOM belongs to the file renderer.', () => {
+  const make = (tag, cls, attrs, ...children) => ({ tag, cls, children });
+  let pages = null;
+  const node = { textContent: 'First\nline\fSecond', replaceWith(...items) { pages = items; } };
+  pageText({ querySelector: selector => selector === '.fp-body' ? node : null }, make);
+  assert.equal(pages.length, 2);
+  assert.equal(pages[0].children[0].children[0], 'First\nline');
+  assert.equal(pages[1].children[1].children[0], '2 / 2');
+  pages = null;
+  node.textContent = 'One\nTwo';
+  pageText({ querySelector: () => node }, make);
+  pageText({ querySelector: () => null }, make);
+  assert.equal(pages, null);
+});
+
+test('Switching layouts keeps each desktop choice. A narrow drawer never changes it.', async () => {
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const nav = createNavigationControlsDomain(), shell = page.add('div', '', 'app-shell');
+  const root = document.documentElement, closed = () => shell.classList.contains('tools-collapsed');
+  const media = window.matchMedia;
+  try {
+    localStorage.setItem('wcw.toolsCollapsed', '0');
+    localStorage.setItem('wcw.rightWidth', 'full');
+    root.dataset.look = 'next';
+    document.dispatchEvent(new CustomEvent('ruyi:look'));
+    assert.ok(closed() && !shell.classList.contains('tools-fullscreen'));
+    nav.toggleToolPane(); assert.ok(!closed());
+    nav.closeToolDrawer(); assert.ok(closed());
+    assert.equal(localStorage.getItem('wcw.toolsCollapsed'), '0');
+    nav.toggleToolPane();
+    window.matchMedia = () => ({ matches: true });
+    nav.toggleToolPane(); assert.ok(shell.classList.contains('tools-open'));
+    nav.closeToolDrawer(); assert.ok(!shell.classList.contains('tools-open'));
+    window.matchMedia = media;
+    nav.restoreToolsCollapsed(); assert.ok(!closed());
+    delete root.dataset.look;
+    document.dispatchEvent(new CustomEvent('ruyi:look'));
+    assert.ok(!closed() && shell.classList.contains('tools-fullscreen'));
+  } finally {
+    window.matchMedia = media;
+    delete root.dataset.look;
+    for (const name of ['wcw.toolsCollapsed', 'wcw.rightWidth', 'wcw.next.toolsCollapsed']) localStorage.removeItem(name);
+    shell.remove();
+  }
+});
+
+test('One result reverts the file for that turn. A running turn or a pending refresh invalidates confirmation.', async () => {
+  const { createMoves } = await page.load('look-moves.js');
+  const { resultBook } = await page.load('look-results.js');
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  const { rollbackTurn } = createSessionExperienceDomain();
+  const { make } = createMoves(), sent = [], compared = [];
+  const talk = { id: 'one', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [
+    { ...entry, op: 'create', lastOp: 'modify', revertible: true },
+  ] } }] };
+  const journal = [{ ...entry, entrySeq: 1, op: 'create' }, { ...entry }];
+  let finish, remote = false;
+  const actions = { activeTurns: new Map(), artifactGroupsOf: async () => [], isTextishPath: () => true,
+    api: async url => url.startsWith('/api/sessions/') ? new Promise(resolve => {
+      finish = () => resolve({ session: talk, resumable: { live: remote } });
+    }) : { entries: journal },
+    async renderFilePreviewInto() {}, async renewFilePreview() {}, rollbackTurn, sorry: assert.fail,
+    async openChangeDiff(file, id, node, valid, options) { compared.push([file.entrySeq, options.review]); return true; },
+  };
+  const button = (key, run) => Object.assign(make('button', '', {}, key), { onclick: run });
+  const book = resultBook({ make, button, acts: () => actions, session: () => talk, count() {} });
+  const tray = page.add('div', 'toastTray'), api = page.api;
+  page.api = (url, { body }) => {
+    if (url === '/api/checkpoints/rollback') sent.push(body);
+    return { ok: true, reverted: [{ path: entry.path }] };
+  };
+  document.body.append(book.host);
+  const undo = () => book.host.querySelector('[data-action="changes.revert"]');
+  const confirm = async () => { document.querySelector('[data-confirm="ok"]').click(); await tick(); };
+  try {
+    await book.load();
+    undo().click();
+    assert.match(document.querySelector('.confirm-body').textContent, /delete.*a\.txt/i);
+    book.running(true); await confirm();
+    assert.equal(sent.length, 0);
+    book.running(false);
+    undo().click();
+    book.running(true); book.running(false);
+    await confirm();
+    assert.equal(sent.length, 0, 'a turn ran while the question was open');
+    undo().click();
+    const reading = book.load(true, true);
+    await confirm();
+    assert.equal(sent.length, 0);
+    remote = true; finish(); await reading;
+    assert.ok(undo().hidden);
+    remote = false;
+    const idle = book.load(true, true); finish(); await idle;
+    undo().click(); await confirm();
+    assert.deepEqual(sent, [{ sessionId: talk.id, turnSeq: 4, entrySeq: 2, wholePath: true }]);
+    for (const flag of ['undoPending', 'kept']) {
+      journal[1] = { ...entry, [flag]: true };
+      await book.load();
+      assert.ok(!undo(), 'the current copy needs review');
+    }
+    journal[1] = entry;
+    journal[0].skipped = true;
+    await book.load();
+    assert.ok(!undo(), 'a missing earlier copy blocks file-level undo');
+    journal[0].skipped = false;
+    talk.messages[0].turnSummary.filesChanged[0].op = 'modify';
+    await book.load();
+    assert.ok(!undo(), 'a stale modification label cannot authorize deleting a file');
+    journal[0].op = 'modify';
+    await book.load();
+    assert.equal(undo().disabled, false);
+    assert.deepEqual(compared.at(-1), [1, false], 'the comparison starts before both edits and cannot restore just one');
+    actions.openChangeDiff = () => new Promise(resolve => { finish = resolve; });
+    await book.load();
+    assert.ok(undo().disabled, 'verify the comparison before allowing an undo');
+    finish(false); await tick();
+    assert.ok(undo().disabled, 'the comparison no longer belongs to this file');
+    actions.openChangeDiff = async () => {};
+    journal[1] = { ...entry, currentBytes: null };
+    await book.load();
+    assert.ok(!undo(), 'a missing edited file needs review');
+  } finally { book.destroy(); book.host.remove(); tray.remove(); page.api = api; }
+});
+
+test('The live pane ignores a late history response, keeps one preview, and returns focus through both layers', async () => {
+  const { createMoves } = await page.load('look-moves.js'), { furnishSide } = await page.load('look-side.js');
+  const moves = createMoves(), pane = page.add('aside', 'toolPane');
+  const process = page.add('button', 'lookProcessBtn'), results = page.add('button', 'lookResultBtn');
+  let half = 'process', talk = { id: 'old', messages: [] }, finish, snapshot, canConfirm;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const actions = {
+    results: collectSessionArtifacts, activeTurns: new Map(), state: {}, humanizeToolName: name => name,
+    switchTab(tab, overview) {
+      half = ['changes', 'artifacts'].includes(tab) ? 'result' : 'process';
+      pane.dispatchEvent(new CustomEvent('ruyi:side-tab', { detail: { tab, overview } }));
+    },
+    api: async url => url.endsWith('=old') ? pending : url.startsWith('/api/sessions/') ? { session: talk } : { entries: [entry] },
+    sideSnapshot: () => snapshot,
+    artifactGroupsOf: async () => [], isTextishPath: () => true,
+    async renderFilePreviewInto(node) { node.append('new report'); },
+    async openChangeDiff(file, id, node, valid) { canConfirm = valid; node.append(id + ' diff'); return true; },
+    sorry: assert.fail,
+  };
+  const paint = () => side.paint(true, half);
+  const side = furnishSide(moves, { pane, session: () => talk, open: () => true, half: () => half, acts: () => actions, paint });
+  try {
+    side.show('result');
+    talk = { id: 'new', messages: [{ role: 'assistant', toolCalls: [{ name: 'read' }], turnSummary: {
+      turnSeq: 4, cwd: 'C:/Reports', filesChanged: [{ path: 'report.txt', op: 'create' }, entry],
+    } }] };
+    paint(); await tick();
+    finish({ entries: [{ ...entry, path: 'stale.txt' }] }); await tick();
+    assert.equal(pane.querySelectorAll('.look-file').length, 2);
+    assert.equal(pane.querySelector('#lookPreview').textContent, 'new report');
+    assert.equal(pane.querySelector('[data-action="changes.revert"]'), null);
+    pane.querySelectorAll('.look-file')[1].click(); await tick();
+    assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
+    const undo = pane.querySelector('[data-action="changes.revert"]');
+    assert.ok(undo);
+    assert.equal(canConfirm(), true);
+    side.running(true);
+    assert.equal(undo.hidden, true);
+    assert.equal(canConfirm(), false);
+    side.running(false);
+    assert.equal(undo.hidden, false);
+    snapshot = { segments: [{ type: 'tool', name: 'writing', status: 'running' }] };
+    side.running(false);
+    assert.ok(undo.hidden && pane.querySelector('#lookPreview.is-running'));
+    assert.equal(canConfirm(), false);
+    snapshot = null; side.running(false);
+    const zoom = pane.querySelector('[data-action="look.side.large"]');
+    zoom.focus(); zoom.click(); await tick();
+    assert.equal(document.querySelectorAll('#lookPreview').length, 1);
+    document.querySelector('.look-enlarged').__cancel();
+    assert.equal(document.activeElement, zoom);
+    side.returnFocus();
+    assert.equal(document.activeElement, results);
+    side.show('process');
+    assert.equal(pane.querySelector('.look-steps li').textContent, 'read');
+    assert.equal(canConfirm(), false);
+    talk.messages.push({ role: 'user', turnSeq: 5 });
+    paint();
+    assert.equal(pane.querySelectorAll('.look-steps').length, 0, 'a turn stopped before the answer cannot borrow steps');
+    talk.messages.pop();
+    paint();
+    actions.activeTurns.set(talk.id, { startedAt: Date.now() - 130000, live: {
+      steps: { all: Array.from({ length: 100 }, (_, i) => ({ status: i === 99 ? 'running' : 'done',
+        tc: { name: 'writing', input: { path: 'folder/output-' + i + '.txt' } } })) },
+      helpers: new Map([['a', { facts: { status: 'done' } }], ['b', { facts: { status: 'running' } }]]),
+    } });
+    const refresh = () => document.dispatchEvent(new CustomEvent('ruyi:side-refresh'));
+    refresh();
+    assert.equal(pane.querySelectorAll('.look-steps li').length, 100);
+    assert.match(pane.querySelector('.look-steps .is-running').textContent, /output-99\.txt/);
+    assert.match(pane.querySelector('.look-sum').textContent, /step 100.*2 min/);
+    assert.match(pane.querySelector('[data-page="agent-runs"]').textContent, /Helpers.*1 done.*1 Running/);
+    actions.activeTurns.clear();
+    snapshot = { segments: [{ type: 'tool', toolCallId: 'w', name: 'other window', status: 'running' }], truncated: true };
+    refresh();
+    assert.equal(pane.querySelectorAll('.look-steps li').length, 1);
+    assert.match(pane.querySelector('.look-steps').textContent, /other window/);
+    assert.doesNotMatch(pane.querySelector('.look-sum').textContent, /step 1/);
+    assert.ok(pane.querySelector('.look-course .muted'));
+    snapshot = null; refresh();
+    assert.equal(pane.querySelector('.look-steps li').textContent, 'read');
+    pane.querySelector('[data-page="files"]').click();
+    assert.equal(pane.dataset.sideView, 'tool');
+    pane.querySelector('.look-back').click();
+    assert.equal(pane.dataset.sideView, 'process');
+    assert.equal(document.activeElement.dataset.page, 'files');
+    side.returnFocus();
+    assert.equal(document.activeElement, process);
+    side.show('result'); await tick();
+    assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
+    talk = { id: 'new', messages: [{ role: 'assistant', turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+    paint(); await tick();
+    assert.equal(pane.querySelectorAll('.look-file').length, 1);
+    assert.equal(pane.querySelector('.look-index h3'), null);
+    assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
+    const other = { id: 'new', messages: [{ role: 'assistant', turnSummary: { turnSeq: 5,
+      filesChanged: [{ path: 'other.txt', op: 'create' }] } }] };
+    actions.api = async url => url.startsWith('/api/sessions/') ? { session: structuredClone(other) } : { entries: [] };
+    globalThis.dispatchEvent(new Event('focus')); await tick();
+    assert.equal(pane.querySelector('.look-file[aria-current]').title, 'other.txt');
+    assert.equal(pane.querySelector('[data-action="changes.revert"]'), null);
+    side.show('process');
+    other.messages[0].turnSummary.filesChanged[0].path = 'across-windows.txt';
+    globalThis.dispatchEvent(new Event('focus'));
+    side.show('result'); await tick();
+    assert.equal(pane.querySelector('.look-file[aria-current]').title, 'across-windows.txt');
+    side.show('process');
+    other.messages[0].turnSummary.filesChanged[0].reverted = true;
+    document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: 'new' }));
+    side.show('result'); await tick();
+    assert.equal(pane.querySelector('.look-file'), null);
+    talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 6, cwd: 'C:/Reports', filesChanged: [{ path: 'final.txt', op: 'create' }] } });
+    paint(); await tick();
+    assert.ok(pane.querySelector('.look-file[title="C:/Reports/final.txt"]'));
+    pane.querySelector('[data-action="look.side.large"]').click();
+    talk = { id: 'empty', messages: [] }; actions.api = async () => ({ entries: [] });
+    paint(); await tick();
+    assert.equal(document.querySelector('.look-enlarged'), null);
+    assert.equal(pane.querySelector('.look-file'), null);
+    assert.match(pane.querySelector('.look-index').textContent, /No files/);
+    actions.api = async () => { throw Error('offline'); };
+    talk = { id: 'history', messages: [] }; paint(); await tick();
+    assert.match(pane.querySelector('.look-index').textContent, /Could not load/);
+    assert.doesNotMatch(pane.querySelector('.look-index').textContent, /No files/);
+    side.show('process');
+    assert.match(pane.querySelector('.look-sum').textContent, /No steps/);
+    side.show('result');
+    talk = null; paint(); await tick();
+    assert.equal(pane.querySelector('#lookPreview'), null);
+    assert.ok(pane.querySelector('[role="status"]').textContent);
+  } finally { moves.back(); }
+  assert.equal(pane.children.length, 0);
+  assert.equal(pane.getAttribute('aria-labelledby'), null);
+});
+
+test('Three enlarged pictures share the original selection and press guard', async () => {
+  const { createAskCard } = await page.load('ask-card.js');
+  const options = ['A', 'B', 'C'].map(label => ({ label, id: label, image: label + '.png' }));
+  const item = { id: 'pick', type: 'question', sessionId: 'one', payload: {
+    questions: [{ id: 'images', question: 'Choose', answerMode: 'multiple', allowOther: false, options }],
+  } };
+  const card = createAskCard({ api: async () => ({ kind: 'image', dataUri: '' }), drafts: new Map() });
+  const node = card.draw(null, item, 'talk');
+  document.body.append(node);
+  const trigger = node.querySelector('[data-focus="larger"]');
+  trigger.focus(); trigger.click(); await tick();
+  const layer = document.querySelector('.look-larger');
+  assert.equal(layer.querySelectorAll('figure').length, 3);
+  const take = layer.querySelector('[data-focus="take1"]');
+  const choose = () => take.onclick({ currentTarget: take, detail: 0 });
+  choose();
+  assert.equal(card.begun(item.id), false);
+  await page.wait(650);
+  choose();
+  assert.equal(node.querySelector('[data-focus="choice1"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(document.activeElement, trigger);
+  assert.equal(layer.isConnected, false);
+  node.remove();
+});

@@ -292,6 +292,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   const interventionId = String(args.interventionId || '');
   const action = String(args.action || '');
   if (!missionId || !interventionId || !action) return stewardFail('invalid_request', 'missionId, interventionId and action are required');
+  if (args.payload?.action !== undefined && args.payload.action !== action) return stewardFail('payload_invalid', 'payload.action');
   if (!probe) stewardNoteDecideAttempt(interventionId);
   const head = await stewardReadSessionHead(missionId);
   if (!head || !head.id) return stewardFail('not_found', 'mission or intervention not found');
@@ -544,7 +545,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 13d 的干预路由,不经这里,updatedInput 照旧可用。
   const rawPayload = (args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload)) ? args.payload : {};
   const ignoredPayloadKeys = type === 'permission' ? ['updatedInput', 'scope'].filter(key => Object.prototype.hasOwnProperty.call(rawPayload, key)) : [];
-  const decisionPayload = { action, ...rawPayload, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
+  const decisionPayload = { ...rawPayload, action, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
   for (const key of ignoredPayloadKeys) delete decisionPayload[key];
   const result = await decideIntervention({
     missionId,
@@ -573,6 +574,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       undoRef,
       basis: {
         interventionId, interventionVersion: Number(body.interventionVersion) || 0,
+        ...(type === 'permission' && action === 'allow' ? { byHand } : {}),
         // 127 波 2-quater B2:代批的依据整份进账本(行动流水 UI 读它画类别与理由)。tainted 恒 false ——
         // 走到这里说明闸 8 已经放行(命中不含两类外联时闸 8 根本不问,也记 false:这条命令不在污染规则的范围里)。
         ...(delegation ? {

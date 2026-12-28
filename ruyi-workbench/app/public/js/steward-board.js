@@ -1149,7 +1149,7 @@ export function createStewardBoard({
     // 同一句话说过了，再印一遍就是病 3 那串等重灰字（空的时候由 :empty 收掉，不占位）。
     const wait = (row.wait && typeof row.wait === 'object') ? row.wait : null;
     // W2-F5：原样印 wait.label 在英文界面是服务端中文整句；改按 reason ＋ 结构化字段取本地化句（stewardWaitText，缺字段退回 label）。
-    const waitLine = el('p', 'steward-board-wait', wait ? stewardWaitText(wait, t) : '');
+    const waitLine = el('p', 'steward-board-wait', queueText(wait));
     if (wait && Number.isFinite(Number(wait.ahead)) && Number(wait.ahead) > 0) waitLine.dataset.ahead = String(wait.ahead);
     tail.appendChild(waitLine);
     if (options.facts) tail.appendChild(options.facts);
@@ -1569,7 +1569,7 @@ export function createStewardBoard({
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
   const front = createFront({ byId, isStewardMode, drawer, talk: () => talkOnScreen(state), pinned: () => pinnedId });   // whose talk stands in front of the person
-  const quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
+  const queueText = wait => (wait ? stewardWaitText(wait, t) : ''), quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo, activity: (row, mark) => (mark === 'queue' ? queueText(row.wait) : railSubLine(row, 'running')),
     looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward) });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {
@@ -2024,7 +2024,7 @@ export function createStewardBoard({
     // 2026-09-24：三态。「有可看的」（管家视角 ＋ 够宽 ＋ 有焦点）之上再问一次用户偏好 ——
     // 收起时那一栏不 hidden（窄条要在），但抽屉那一份照「没接住」处理：关掉 docked、回 overlay 挂法，
     // 表也随之停（抽屉零后台活动的纪律不因为藏在 44px 后面就破例）。
-    const canShow = isStewardMode() && wideEnough() && Boolean(focusId);
+    const canShow = isStewardMode() && wideEnough() && Boolean(focusId) && !(quietRail.on() && stripAllowed() && !pinnedId && needsYouIds.includes(focusId));   // new look: what waits stands in the list already
     const collapsed = canShow && sideCollapsed();
     const show = canShow && !collapsed;
     now.hidden = !canShow;
@@ -2088,7 +2088,7 @@ export function createStewardBoard({
     // 换成另一条重新停靠 —— 用户看到的就是「关不掉」。窄条不成立的那一档（1000–1180 的抽屉带）
     // 保留旧语义：松开钉子，焦点回落自动挑选。
     if (stripAllowed()) { setSideCollapsed(true); return true; }
-    if (slidOut) slideSide(false);   // 替他滑出来的那一层，×／Esc 就把它收回去；他自己用顶栏钮开的照旧
+    if (slidOut || quietRail.on()) slideSide(false);   // also when opened from the header
     front.put(pinnedId = '');
     syncNow();
     return true;
@@ -2342,7 +2342,7 @@ export function createStewardBoard({
     // 右栏自己的开关：展开态是栏头那枚钮，收起态整条窄条就是一枚钮。两个都只调唯一那个写口。
     const sideToggle = byId('stewardSideToggleBtn');
     // 滑出层那一档它就是收起滑出层，不动「收起」偏好（修前屏上不变，偏好却记下了，换到宽窗口右栏就没了）。
-    if (sideToggle) sideToggle.onclick = () => { if (stripAllowed() || !slideSide(false)) setSideCollapsed(!sideCollapsedPref); };
+    if (sideToggle) sideToggle.onclick = () => { if (isNextLook() && drawer?.currentSessionId()) drawer.closeDrawer({ focusComposer: true }); else if (stripAllowed() || !slideSide(false)) setSideCollapsed(!sideCollapsedPref); };
     const sideStrip = byId('stewardSideStrip');
     if (sideStrip) sideStrip.onclick = () => { setSideCollapsed(false); };
     if (drawer && typeof drawer.setMissionRows === 'function') {
@@ -2361,14 +2361,14 @@ export function createStewardBoard({
       const focusFrom = event => {
         const id = event && event.detail && event.detail.sessionId;
         if (!id || drawer?.yields?.(event.detail)) return;
-        pinnedUnverified = true;
+        pinnedUnverified = true; if (quietRail.on() && event.detail.asked && sideCollapsedActive()) setSideCollapsed(false, { sync: false });
         if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
         focusThread(id, event.detail.auto === true);   // auto: the steward's own doing, not opened by the person
         void verifyPinnedRow();
       };
       document_.addEventListener(STEWARD_FOCUS_THREAD_EVENT, focusFrom);
       document_.addEventListener(STEWARD_OPEN_THREAD_EVENT, focusFrom);
-      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); });
+      for (const name of [LOOK_EVENT, RAIL_REDRAW]) document_.addEventListener(name, event => { railStamp = ''; quietRail.again(event); renderRail(); if (name === LOOK_EVENT) syncNow(); });
       document_.addEventListener('visibilitychange', () => {
         if (quietRail.on() && !document_.hidden) { quietRail.newDay(); renderRail(); } else if (!document_.hidden && quietRail.look()) renderRail();
         syncPolling();

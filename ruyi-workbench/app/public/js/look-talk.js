@@ -4,6 +4,7 @@ import { applyTranslations, t } from './i18n.js';
 import { icon } from './icons.js';
 import { closePopover, popover } from './popover.js';
 import { questions } from './thread-say.js';
+import { furnishSide } from './look-side.js';
 
 // The line above the talk and the box below it in the new look (3.5 面6). As in js/look-places.js nothing is drawn twice: what index.html has is moved, with its id and its listeners.
 //   the line     the name with its menu; at the right 过程 and 成果, which open and shut the right side
@@ -18,6 +19,7 @@ let acts = null, live = null, begin = () => {};   // begin: another thread in th
 
 // state: the thread that is open. results: what it has made. The others are what a menu of the thread can do; they are those of the page of today. app.js hands them over once.
 export function bindTalk(own) { acts = own; live?.paint(); }
+export const SIDE_DRAWER = '(width < 1120px)';
 // js/thread-head.js: the thread or what is known about it has changed. row: its line in the list on the left, or null.
 export function paintTalk(row = null, another = null) { if (another) begin = another; live?.paint(row); }
 // js/chat-stream-runtime.js: in the new look the way to stop stands beside the way to send and never takes its place. false: the page of today, one button for both.
@@ -85,10 +87,33 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   } };
 }
 
+function stewardName({ later, make, add, move, listen }) {
+  const narrow = globalThis.matchMedia?.('(max-width: 760px)');
+  const header = $('stewardHeader'), anchor = add(make('div', 'look-steward-name'), header, header.firstChild);
+  const name = make('button', 'look-name', { type: 'button', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'aria-controls': 'lookStewardMenu' }, make('strong', '', { 'data-i18n': 'shell.lens.steward' }));
+  const down = icon('caret', 14); if (down) name.append(down);
+  const menu = make('div', 'look-menu', { id: 'lookStewardMenu', role: 'dialog', hidden: '', 'data-i18n-attr': 'aria-label:shell.lens.steward' });
+  anchor.append(name, menu);
+  for (const node of [header.querySelector('.steward-header-text'), $('stewardSpent'), $('stewardDecisionsBtn'), $('stewardNewConversation'), $('stewardOldTalks'), $('stewardUpNext')]) move(node, menu);
+  const kept = [...menu.children];
+  listen(name, 'click', () => popover(name, () => menu.append(...kept), { layer: { mount: anchor, node: menu },
+    onOpen: () => { name.setAttribute('aria-expanded', 'true'); $('stewardDecisionsBtn').focus(); }, onClose: () => name.setAttribute('aria-expanded', 'false') }));
+  listen(menu, 'click', event => { if (event.target.closest('button')) closePopover(); }, true);
+  const place = () => { if (!menu.hidden) closePopover(); if (narrow?.matches) $('railOpenBtn').before(anchor); else header.prepend(anchor); };
+  if (narrow) listen(narrow, 'change', () => {
+    place();
+    const box = $('stewardComposerInput');
+    if ([t('look.return.box'), t('look.return.boxShort')].includes(box.placeholder)) box.placeholder = t('stewardShell.compose.placeholder');
+  });
+  later(() => { if (!menu.hidden) closePopover(); });
+  place(); applyTranslations(anchor);
+}
+
 export function furnishTalk(moves) {
   const { later, make, word, add, move, set, listen } = moves, shell = doc.querySelector('.app-shell'), frame = $('appFrame'), pane = $('toolPane'), head = $('threadHead'), title = $('sessionTitle');
   if (!shell || !pane || !head || !title) return;
   const translated = [], own = node => { translated.push(node); return node; };
+  stewardName(moves);
 
   /* the name, and its menu */
   const name = own(add(make('button', 'look-name', { type: 'button', id: 'threadNameBtn', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'threadMenu' }), head.querySelector('.topbar-title'), head.querySelector('.th-crumb')));
@@ -127,32 +152,38 @@ export function furnishTalk(moves) {
 
   /* 过程 and 成果: they stand where the right side begins, open or shut */
   const process = word('lookProcessBtn', 'look.side.process', 'look-word look-side'), result = make('button', 'look-word look-side', { type: 'button', id: 'lookResultBtn' }), shut = word('lookShutBtn', 'look.side.shut');
-  const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell)), tabs = pane.querySelector('.tool-tabs');
+  const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell, pane)), tabs = pane.querySelector('.tool-tabs');
   for (const node of [process, result]) node.setAttribute('aria-controls', 'toolPane');
-  const narrow = globalThis.matchMedia?.('(max-width: 1180px)'), last = { process: 'agent-runs', result: 'artifacts' };
+  const narrow = globalThis.matchMedia?.(SIDE_DRAWER);
   const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
-  const close = () => { const back = half() === 'result' ? result : process; $('closeToolPaneBtn').click(); back.focus({ preventScroll: true }); };
-  const toggle = which => { if (open() && half() === which) { close(); return; } if (half() !== which) tabs.querySelector(`[data-tab="${last[which]}"]`)?.click(); if (!open()) $('toggleToolsBtn').click(); };
+  const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
+  const close = () => { $('closeToolPaneBtn').click(); side.returnFocus(); };
+  const toggle = which => {
+    if (open() && half() === which) { close(); return; }
+    side.show(which, which === 'process' && !process.getClientRects().length ? name : undefined);
+    if (!open()) $('toggleToolsBtn').click();
+    (which === 'result' ? result : process).focus({ preventScroll: true });
+  };
   listen(process, 'click', () => toggle('process')); listen(result, 'click', () => toggle('result')); listen(shut, 'click', close);
   // Measured, for the name and the top line of a narrow window have to end before them, in every language. On the frame: the top line does not stand inside of the shell.
   const measured = (name, wide) => { if (frame.style.getPropertyValue(name) !== wide) frame.style.setProperty(name, wide); };
   const paintSides = () => {
-    const on = open(), now = half(); last[now] = page() || last[now]; shut.hidden = !on;
+    const on = open(), now = half(); shut.hidden = !on;
     if (shell.dataset.half !== now) shell.dataset.half = now;
     process.setAttribute('aria-expanded', String(on && now === 'process')); result.setAttribute('aria-expanded', String(on && now === 'result'));
-    const n = (acts?.results(session()) || []).reduce((sum, turn) => sum + turn.items.length, 0), says = n ? t('look.side.results', { n }) : t('look.side.result');
+    const n = side.paint(on, now), says = n ? t('look.side.results', { n }) : t('look.side.result');
     if (result.textContent !== says) result.textContent = says;
     const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
     const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);
   };
-  // Shut, as long as nobody has ever said whether it should be open (js/navigation-controls.js keeps what was said).
-  const said = () => { try { return globalThis.localStorage?.getItem('wcw.toolsCollapsed') ?? null; } catch { return null; } };
-  if (said() === null && !shell.classList.contains('tools-collapsed')) { shell.classList.add('tools-collapsed'); later(() => { if (said() === null) shell.classList.remove('tools-collapsed'); }); }
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
   const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
   later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });
-  if (narrow) listen(narrow, 'change', paintSides);
+  if (narrow) listen(narrow, 'change', () => {
+    if (!narrow.matches) shell.classList.remove('tools-open');
+    paintSides();
+  });
 
   function paint(now = null) {
     row = now || (row && String(row.sessionId || '') === id() ? row : null);
@@ -164,7 +195,7 @@ export function furnishTalk(moves) {
     paintSides();
   }
   const box = furnishBox(moves, own);
-  live = { paint: now => { paint(now); box.paint(session()); }, run: box.run };
+  live = { paint: now => { paint(now); box.paint(session()); }, run: (on, stop) => { side.running(on); return box.run(on, stop); } };
   later(() => { live = null; });
   for (const node of translated) if (node !== name) applyTranslations(node);
   if (acts) paint();

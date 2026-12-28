@@ -85322,10 +85322,10 @@ const TurnEnd = (() => {
     wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成', endedAt);
-    const answer = {
+    const paid = (turn.ledger || []).find(row => row.cost > 0 && row.costTrusted !== false), answer = {   // spent: how long it took and what it cost, for the page
       role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
       toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
-      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
+      turnSummary: summary, usage: usage || undefined, spent: { durationMs: Date.now() - turn.startedAt, ...(paid ? { cost: paid.cost, currency: paid.currency } : {}) }, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...byKey, ...who, exitCode,
     };
     session.messages.push(answer);
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
@@ -115769,12 +115769,14 @@ async function stewardDecisionsRead(opts) {
   const { text, droppedHead } = await stewardReadDecisionsText();
   const lines = String(text || '').split('\n');
   const matched = [];
+  let incomplete = false;
   for (let i = droppedHead ? 1 : 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     const row = safeJsonParse(line, null);
-    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) continue;  // 坏行整行跳过
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.tool) { incomplete = true; continue; }
     const at = String(row.at || '');
+    if (o.all === true && !Number.isFinite(Date.parse(at))) incomplete = true;
     if (sessionId && String(row.targetSessionId || '') !== sessionId) continue;
     if (since && !(at > since)) continue;
     matched.push({
@@ -115792,7 +115794,7 @@ async function stewardDecisionsRead(opts) {
     });
   }
   matched.reverse();
-  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}) };
+  return { ok: true, rows: matched.slice(0, limit), total: matched.length, limit, ...(o.all === true ? { cut: droppedHead } : {}), ...(o.all === true && incomplete ? { incomplete } : {}) };
 }
 
 // 管家自己花的是哪几行(170-9):它那条对话的每一次请求 —— 回合,和把自己的旧对话写成摘要的那一次(修前漏了,而那正是最大的一笔)——
@@ -119101,6 +119103,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   const interventionId = String(args.interventionId || '');
   const action = String(args.action || '');
   if (!missionId || !interventionId || !action) return stewardFail('invalid_request', 'missionId, interventionId and action are required');
+  if (args.payload?.action !== undefined && args.payload.action !== action) return stewardFail('payload_invalid', 'payload.action');
   if (!probe) stewardNoteDecideAttempt(interventionId);
   const head = await stewardReadSessionHead(missionId);
   if (!head || !head.id) return stewardFail('not_found', 'mission or intervention not found');
@@ -119353,7 +119356,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 13d 的干预路由,不经这里,updatedInput 照旧可用。
   const rawPayload = (args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload)) ? args.payload : {};
   const ignoredPayloadKeys = type === 'permission' ? ['updatedInput', 'scope'].filter(key => Object.prototype.hasOwnProperty.call(rawPayload, key)) : [];
-  const decisionPayload = { action, ...rawPayload, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
+  const decisionPayload = { ...rawPayload, action, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
   for (const key of ignoredPayloadKeys) delete decisionPayload[key];
   const result = await decideIntervention({
     missionId,
@@ -119382,6 +119385,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
       undoRef,
       basis: {
         interventionId, interventionVersion: Number(body.interventionVersion) || 0,
+        ...(type === 'permission' && action === 'allow' ? { byHand } : {}),
         // 127 波 2-quater B2:代批的依据整份进账本(行动流水 UI 读它画类别与理由)。tainted 恒 false ——
         // 走到这里说明闸 8 已经放行(命中不含两类外联时闸 8 根本不问,也记 false:这条命令不在污染规则的范围里)。
         ...(delegation ? {
@@ -125815,10 +125819,12 @@ async function stewardPendingList() {
     for (const iv of (Array.isArray(slice.interventions) ? slice.interventions : [])) {
       if (!iv || iv.status !== 'pending') continue;
       if (out.length >= STEWARD_PENDING_LIST_MAX) return out;
+      const live = (iv.type === 'question' ? pendingQuestions : iv.type === 'permission' ? pendingPermissions : null)?.get(String(iv.id));
       out.push({
         sessionId: sid,
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
+        requestedAt: iv.requestedAt, deadlineAt: live?.sessionId === sid ? live.deadlineAt || 0 : 0,
         type: String(iv.type || ''),
         title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),
@@ -128846,17 +128852,22 @@ function stewardAwayStill(noted, decisions, from, to) {
 // was reached is told above. 'user' on a scheduled task only says whose task it is. Lines of 3.3 do not say who it was: they are left out, and that is told.
 function stewardAwayDid(decisions, from, to) {
   const did = new Map();
-  let unsigned = '';
+  let unsigned = '', nods = 0;
   for (const row of decisions) {
     const at = Date.parse(row.at);
     if (!(at > from && at <= to) || /_cost_(?:stopped|over)$/.test(row.tool) || row.pressed || (row.mayAct === 'user' && !row.tool.startsWith('steward_schedule_'))) continue;
     if (row.pressed === undefined) { if (row.at > unsigned) unsigned = row.at; continue; }
+    // A typed instruction is the user's decision too. An unsigned allowance cannot support an exact total.
+    if (row.tool === 'steward_decide' && row.args?.type === 'permission' && row.args.action === 'allow') {
+      if (typeof row.basis?.byHand !== 'boolean') nods = null;
+      else if (!row.basis.byHand && nods !== null) nods++;
+    }
     const entry = did.get(row.tool) || { tool: row.tool, count: 0, threads: new Map() };
     did.set(row.tool, entry);
     entry.count += 1;
     if (row.targetSessionId) entry.threads.set(row.targetSessionId, (entry.threads.get(row.targetSessionId) || 0) + 1);
   }
-  return { did: [...did.values()].sort((a, b) => b.count - a.count), unsigned };
+  return { did: [...did.values()].sort((a, b) => b.count - a.count), unsigned, nods };
 }
 
 async function stewardAwayReport(away, config) {
@@ -128874,7 +128885,7 @@ async function stewardAwayReport(away, config) {
     part('spent', () => stewardSpent({ from, to }), null),
     part('tasks', async () => (typeof SchedulerHooks.notRun === 'function' ? SchedulerHooks.notRun(from, to) : { tasks: [], upcoming: 0 }), { tasks: [], upcoming: 0 }),
   ]);
-  const threads = stewardAwayThreads(rows), { did, unsigned } = stewardAwayDid(decisions.rows, from, to);
+  const threads = stewardAwayThreads(rows), { did, unsigned, nods } = stewardAwayDid(decisions.rows, from, to);
   const known = await part('threads', async () => new Map((await stewardThreadDigestRows(config, new Set(threads.keys()))).map(row => [row.sessionId, row])), new Map());
   const titles = new Map(), titleOf = async sessionId => {
     if (!titles.has(sessionId)) titles.set(sessionId, known.get(sessionId)?.displayTitle || await stewardDisplayTitleOf(sessionId));
@@ -128887,10 +128898,13 @@ async function stewardAwayReport(away, config) {
   const under = row => (row.watched && ['needs_you', 'running', 'dispatching'].includes(row.state) && Date.parse(row.createdAt) <= to) || (row.state === 'stopped' && changed(row));
   // A thread that he said to leave alone (170-6) is not carried on after a start (13p stewardRecoveryEvent). When the end of the program cut its round off,
   // nothing but this line tells him so in the morning: it is not finished. Without a hold the steward goes on with it, or says why it does not.
-  const heldCut = async row => row.state === 'done' && Boolean(await StewardHooks.holdOf?.(row.sessionId).catch(() => null)) && Boolean((await stewardUnfinishedFacts(row.sessionId))?.dangling);
+  const reportState = async row => {
+    const facts = row.state === 'done' && await StewardHooks.holdOf?.(row.sessionId).catch(() => null) && await stewardUnfinishedFacts(row.sessionId);
+    return facts?.dangling ? { state: 'stopped', heldCut: true, turnSeq: facts.turnSeq } : { state: row.digest.awaitingReview ? 'review' : row.state };
+  };
   const lines = [...known.values()].filter(row => threads.has(row.sessionId) || under(row)).map(row => ({ row, counts: threads.get(row.sessionId) || { rounds: 0, failed: 0 } }));
   report.threads = await Promise.all(lines.slice(0, STEWARD_AWAY_THREADS).map(async ({ row, counts }) => ({
-    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...(await heldCut(row) ? { state: 'stopped', heldCut: true } : { state: row.digest.awaitingReview ? 'review' : row.state }), updatedAt: row.updatedAt, ...counts,
+    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...await reportState(row), updatedAt: row.updatedAt, ...counts,
     said: String(await PrivacyGateway.displayText(row.sessionId, stewardSanitizeText(row.digest.lastSay), { json: true }).catch(() => '')).trim().slice(0, STEWARD_AWAY_SAID),
   })));
   report.threadsMore = Math.max(0, lines.length - STEWARD_AWAY_THREADS);
@@ -128899,6 +128913,7 @@ async function stewardAwayReport(away, config) {
   const oldest = decisions.rows.at(-1);
   if (decisions.cut && oldest && Date.parse(oldest.at) > from) report.didSince = oldest.at;   // the list is long: only its end was read
   if (unsigned) report.didUnsigned = unsigned;
+  if (!unsigned && !decisions.incomplete && !report.unread.includes('did') && (!decisions.cut || Date.parse(oldest?.at) <= from) && nods !== null) report.nods = nods;
   report.still = stewardAwayStill(stewardSeen.still, decisions.rows, from, to);
   report.tasks = schedule.tasks.slice(0, STEWARD_AWAY_TASKS);
   report.upcoming = schedule.upcoming;

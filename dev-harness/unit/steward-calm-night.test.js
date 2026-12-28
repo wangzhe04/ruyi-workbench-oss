@@ -164,7 +164,10 @@ test('[5b] a thread to be left alone asks him something and Ruyi is killed: in t
   const waiting = app.runSessionTurn({ sessionId: asks, message: '接着核对' }).catch(() => {}); assert.ok(await until(() => old.pendingQuestions.size));
   obeys(); app = await world.start(); await app.schedulerLoad(); await app.markInterruptedInterventions();   // as every start does (13). The old program is gone without a word, in the middle of the question
   const { threads } = await app.stewardAwayReport({ from: new Date(from).toISOString(), to: new Date(Date.now() + 60000).toISOString(), seq: -1, upTo: -1 }, world.config), of = id => { const row = threads.find(one => one.sessionId === id) || {}; return [row.title, row.state, row.heldCut]; };
-  try { assert.deepEqual([of(asks), of(ready)], [['核对报价', 'stopped', true], ['写完的那条', 'done', undefined]], JSON.stringify(threads)); }
+  try {
+    assert.deepEqual([of(asks), of(ready)], [['核对报价', 'stopped', true], ['写完的那条', 'done', undefined]], JSON.stringify(threads));
+    assert.ok(Number.isInteger(threads.find(row => row.sessionId === asks).turnSeq));
+  }
   finally { old.stopSession(asks); await waiting; }                                            // the copy that was killed waits for ever in this process
 });
 

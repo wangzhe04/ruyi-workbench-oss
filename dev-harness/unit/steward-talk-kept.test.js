@@ -778,6 +778,20 @@ test('the person is back and the talk before is in the archive: a sentence of th
 // What the person did on this page since they came back is never taken off it. Every doing in every order of events, with every keeping time of the talk.
 const RENAME = { kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: 'sess_T', title: 'New' }, label: 'Rename it' };
 const later = () => { let give; const wait = new Promise(resolve => { give = resolve; }); return { wait, give }; };
+test('returning while the first visit loads shows the new requests even after the old response arrives', async () => {
+  const first = later();
+  await world({ visit: first.wait });
+  assert.equal(page.feed.getAttribute('aria-busy'), 'true');
+  leave();
+  page.visit = isBack(VISIT, { pending: [{ sessionId: 'sess_T', title: 'Weekly', summary: 'Choose a chart' }] });
+  await back();
+  assert.match(page.feed.textContent, /Choose a chart/);
+  assert.equal(page.feed.getAttribute('aria-busy'), 'false');
+  first.give(isBack(VISIT)); await tick();
+  assert.match(page.feed.textContent, /Choose a chart/);
+  assert.deepEqual(reports(), [0]);
+});
+
 const heard = async (words, answer) => {                    // a sentence to the steward with its answer, on the page and in the record, which has it a moment later
   await say(words); page.clock(Date.now() + 1000); page.history.push({ role: 'user', content: words, createdAt: stamp() });
   return async (acts = []) => { page.clock(Date.now() + 1000); const createdAt = stamp(); page.history.push(stored(createdAt, { say: answer, acts })); page.streams.at(-1).reply({ say: answer, createdAt, acts }); await tick(); };

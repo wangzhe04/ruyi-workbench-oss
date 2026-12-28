@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+'use strict';
+
+const { createRunner } = require('./lib/harness');
+const { sleep } = require('./lib/browser-fixture');
+const { contrast } = require('./lib/css-colour');
+const { openAskingThreads, zh, en } = require('./lib/asking-threads');
+
+const t = createRunner('NEXT LOOK RETURN BROWSER'), { ok } = t;
+const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两年前的旧扫描件';
+(async () => {
+  let w;
+  try {
+    w = await openAskingThreads({ ok, prefix: 'ruyi-next-return-' });
+    const { fx, ids, run, asked, until, piece } = w;
+    const line = title => '.look-return-wait[data-thread="' + ids[title] + '"]';
+    const press = async selector => {
+      await piece(`const b = document.querySelector('${selector}'); b.focus(); return document.activeElement === b`);
+      await fx.enter();
+    };
+    const positions = () => piece(`return [...document.querySelectorAll('.look-return-title,.look-return-wait,.look-return-one,#stewardComposer')].map(node => {
+      const r = node.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].join(); }).join('|')`);
+    await fx.setLens('classic');
+    for (const [title, kind] of [[HOME, '图'], [DUTY, '两短问'], [SCAN, '删']]) {
+      run(title, kind); ok(Boolean(await asked(title)), 'Waiting for ' + title);
+    }
+    await fx.setLens('steward');
+    const pics = line(HOME) + ' .look-pic img', short = line(DUTY) + ' .look-choice', files = line(SCAN) + ' > .look-word';
+    // The old report stays on screen while the visit loads, including its already complete pictures.
+    const ready = `$('stewardFeed').getAttribute('aria-busy') === 'false'`;
+    const waitForPictures = async () => {
+      if (!await until(`${ready} && document.querySelector('${pics}')?.complete`)) throw new Error('Report pictures did not load');
+    };
+    ok(await until(`${ready} && document.querySelectorAll('${pics}').length === 3 && document.querySelectorAll('${short}').length === 2`), 'Three pictures and two short answers in the report');
+    ok(await piece(`return !document.querySelector('.look-return-one[data-thread="${ids['产品页翻译']}"]')`), 'The untouched thread stays out of the report');
+    await sleep(750);
+    ok(await piece(`return !$('stewardAbove').querySelector('.look-knock')?.checkVisibility() && document.querySelector('.look-return-title').textContent.includes('三件等你')`), 'Visible requests do not knock again');
+    await press('.look-steward-name .look-name');
+    ok(await until(`!$('lookStewardMenu').hidden && document.activeElement === $('stewardDecisionsBtn')`), 'Enter opens the steward menu on Decisions');
+    await fx.escape();
+    ok(await until(`$('lookStewardMenu').hidden && document.activeElement.matches('.look-steward-name .look-name')`), 'Escape returns to the name');
+    ok(await piece(`$('stewardComposerInput').focus();
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }));
+      return document.activeElement.matches('${line(HOME)} .look-return-name')`), 'Ctrl+J focuses the first name without answering');
+    await press(line(DUTY) + ' .look-return-expand');
+    ok(await until(`document.querySelector('${line(DUTY)}.expanded .look-asked-links')?.checkVisibility()`), 'The full question remains available from a short answer row');
+    await fx.escape();
+    ok(await until(`document.activeElement.matches('${line(DUTY)} .look-return-expand')`), 'Escape restores the short question');
+    await press(files);
+    ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 6`), 'Six names before expanding the list');
+    await press(line(SCAN) + ' [data-focus="all"]');
+    ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 23`), 'The shared permission card shows all 23 files');
+    await fx.escape();   // one layer at a time: the long list first, then the request
+    ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 6 && document.activeElement.matches('${line(SCAN)} [data-focus="all"]')`), 'Escape folds the long list and stays on its button');
+    await fx.escape();
+    ok(await until(`document.activeElement.matches('${files}') && !document.querySelector('${line(SCAN)} .look-asked')`), 'Escape again shuts the request and returns to the button of the row');
+
+    for (const [locale, words] of [['zh-CN', zh], ['en-US', en]]) {
+      await fx.evaluate(`import('/js/i18n.js').then(m => m.setLocale('${locale}')).then(() => true)`);
+      await waitForPictures();
+      for (const width of [1440, 1180, 900, 375]) {
+        await fx.resize(width, width === 375 ? 812 : 900); await sleep(350);
+        for (const theme of ['light', 'dark']) {
+          await piece(`document.documentElement.dataset.theme = '${theme}'; $('stewardFeed').scrollTop = 0; return true`);
+          await sleep(250);
+          const at = width + ' ' + locale + ' ' + theme;
+          const sample = await piece(`const root = document.querySelector('.look-return'), title = document.querySelector('.look-return-title');
+            const box = $('stewardComposer').getBoundingClientRect(), rects = sel => [...root.querySelectorAll(sel)].map(n => n.getBoundingClientRect());
+            const photos = rects('.look-pic'), buttons = rects('.compact .look-choice'), row = rects('.compact')[0];
+            const pairs = [title, ...root.querySelectorAll('.look-return-name, .look-return-line, .look-return-time, .look-word, .look-choice-text b')].filter(n => n.checkVisibility()).map(n => {
+              let p = n; while (p && getComputedStyle(p).backgroundColor === 'rgba(0, 0, 0, 0)') p = p.parentElement;
+              return [getComputedStyle(n).color, getComputedStyle(p || document.body).backgroundColor];
+            });
+            return { pairs, heading: title.textContent, x: box.left, w: box.width, h: box.height, wide: photos.map(r => Math.round(r.width)),
+              levels: new Set(photos.map(r => r.top)).size, fit: root.scrollWidth <= root.clientWidth + 1 && $('stewardFeed').scrollWidth <= $('stewardFeed').clientWidth + 1,
+              end: ${width} === 375 ? Math.abs(buttons[0].left - row.left) : Math.abs(buttons.at(-1).right - row.right), taps: buttons.every(r => r.width >= 44 && r.height >= 36),
+              named: [...root.querySelectorAll('button')].filter(b => b.checkVisibility()).every(b => b.getAttribute('aria-label') || b.innerText.trim()) };`);
+          const min = Math.min(...sample.pairs.map(([fg, bg]) => contrast(fg, bg, {}, bg)));
+          ok(min >= 4.5 && sample.heading.startsWith(words['stewardShell.chat.greeting']) && sample.named, at + ' language, button names and minimum contrast ' + min.toFixed(2));
+          ok(sample.fit && sample.end < 1 && sample.taps && sample.h >= 52 && (width !== 1440 || sample.x === 416 && sample.w === 608) &&
+            (width === 375 ? sample.levels === 3 && sample.wide.every(n => n === 124) : sample.levels === 1 && sample.wide.every(n => n >= 190)),
+          at + ' pictures, column, answer positions and targets ' + JSON.stringify({ ...sample, pairs: undefined }));
+        }
+        const from = line(SCAN) + ' .look-return-name';
+        if (width === 375) {
+          await press('#railOpenBtn');
+          ok(await until(`$('railOpenBtn').textContent === ${JSON.stringify(words['rail.open'])} && $('railOpenBtn').getAttribute('aria-expanded') === 'true' &&
+            $('sidebar').querySelector('[data-lens="classic"]').textContent.trim() === ${JSON.stringify(words['shell.lens.classic'])} && $('appViews').inert`), 'Tasks opens the list with the workbench switch');
+          await fx.escape();
+          ok(await until(`!$('appViews').inert && document.activeElement === $('railOpenBtn')`), 'Escape returns to Tasks');
+          await press(from);
+          ok(await w.shown(SCAN) && await until(`document.documentElement.dataset.shellMode === 'classic' && piece?.querySelectorAll('.look-names > span').length === 6`), 'The phone opens the requested thread and full preview in the workbench');
+          await fx.setLens('steward');
+          await waitForPictures();
+        }
+        const opener = width === 375 ? '#railOpenBtn' : from;
+        await piece(`const b = document.querySelector('${opener}'); b.focus(); return true`); await sleep(100);
+        const before = await positions();
+        await fx.enter();
+        if (width === 375) await press(`#railList li[data-session-id="${ids[SCAN]}"] .steward-board-thread-title`);
+        ok(await until(`$('stewardDrawer').checkVisibility({visibilityProperty:true}) && $('stewardDrawer').dataset.sessionId === '${ids[SCAN]}' && $('stewardDrawer').querySelectorAll('.look-names > span').length === 4`), width + ' one selected request beside the conversation');
+        await sleep(400);
+        const during = await positions();
+        await press('.look-show-thread'); await fx.escape();
+        ok(await until(`$('stewardDrawer').querySelector('.look-show-thread')?.getAttribute('aria-expanded') === 'false' && document.activeElement.matches('.look-show-thread')`), width + ' first Escape closes thread details');
+        await fx.escape(); await sleep(400);
+        ok(await piece(`return document.activeElement.matches('${opener}') && !$('stewardDrawer').checkVisibility({visibilityProperty:true})`) &&
+          before === during && before === await positions(), width + ' second Escape restores the opener and the conversation stays put');
+      }
+    }
+    await fx.resize(1440, 900); await sleep(750);
+    const before = await positions();
+    await press(short);
+    ok(await until(`document.querySelector('${line(DUTY)} .look-return-line').textContent.includes('3 日') && document.activeElement.matches('.look-asked[data-at="row"]')`), 'Second question stays in the row, focus moves to the group');
+    await sleep(750); await press(short);
+    ok(await until(`document.querySelector('${line(DUTY)}').classList.contains('past') && document.activeElement.matches('${line(SCAN)} .look-return-name')`), 'After answering, focus goes to the next name');
+    ok(before === await positions() && (await w.pending()).length === 2, 'Nothing shifts, only the answered request leaves the queue');
+    await sleep(750);
+    const chosen = line(HOME) + ' [data-focus="choice1"]', place = await positions();
+    await press(chosen);
+    ok(await until(`document.querySelector('${chosen}')?.matches('.taken:disabled') && document.querySelector('${line(HOME)}.past .look-return-line')?.textContent.includes('客户合影')`),
+      'The selected picture stays marked after delivery');
+    ok(await piece(`return document.activeElement.matches('${line(SCAN)} .look-return-name') && !document.querySelector('${line(HOME)} .look-choice:not(:disabled)')`) &&
+      place === await positions() && (await w.pending()).length === 1, 'The next name receives focus and the pictures cannot answer again');
+    const requestId = await piece(`return document.querySelector('${line(SCAN)}').dataset.id`);
+    await fx.request('POST', '/api/permission/decision', { requestId, behavior: 'deny' });
+    ok(await until(`document.querySelector('${line(SCAN)}.past .look-return-line')?.textContent === ${JSON.stringify(en['promptQueue.row.settled'])}`)
+      && !(await w.pending()).length, 'A decision from elsewhere closes the request without claiming a local reply');
+    await fx.evaluate(`import('/js/look.js').then(m => m.applyLook(false))`);
+    ok(await until(`!document.querySelector('.look-return, .look-steward-name') && $('stewardHeader').contains($('stewardNewConversation')) && !!$('stewardFeed').querySelector('.steward-msg > .steward-away')`), 'Original controls and report return with the switch off');
+    ok(!fx.exceptions.length, 'No page error ' + JSON.stringify(fx.exceptions));
+  } catch (error) { t.fail('fatal ' + (error.stack || error)); }
+  finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }
+  t.done({ exit: true });
+})();

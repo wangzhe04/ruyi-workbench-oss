@@ -18,7 +18,7 @@ import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
 import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
-import { collectSessionArtifacts, createArtifactChangesDomain } from './js/artifact-changes.js';
+import { artifactGroupsOf, isTextishPath, collectSessionArtifacts, createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createThreadTranscript } from './js/thread-transcript.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
 import { createUsageDashboardDomain } from './js/usage-dashboard.js';
@@ -819,7 +819,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession, removeSession, pushLiveTurn, turnCut,
+  patchSession, removeSession, pushLiveTurn, turnCut, sideSnapshot,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -1001,7 +1001,11 @@ function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
 
 function bindEvents() {
   bindClaudeCodeUse({ state }); bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
-  bindAppFrame(); bindTalk({ state, results: collectSessionArtifacts, api, rename: openRenamePopover, patch: patchSession, remove: removeSession, save: exportSession, sorry: e => toast(apiErrText(e), 'err') }); bindLook({ state, t }); // 121-K4：外框顶栏与左栏的框架动作（§2.2／§2.3／§7.3）
+  bindAppFrame();
+  bindTalk({ state, results: collectSessionArtifacts, api, rename: openRenamePopover, patch: patchSession, remove: removeSession,
+    save: exportSession, sorry: e => toast(apiErrText(e), 'err'), switchTab, activeTurns, sideSnapshot, humanizeToolName,
+    revealArtifact, renderFilePreviewInto, renewFilePreview, openChangeDiff, rollbackTurn, artifactGroupsOf, isTextishPath });
+  bindLook({ state, t });
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」
   bindNotifySettings({ t }); // 121-K1：「提醒」设置块（本机偏好与系统通知授权；投递归 K6 的安静卡）
   bindRailPocket({ api, state, t, eventStream, openStewardPanel: section => stewardShellDomain.openStewardPanel(section), openUsage: () => { openToolPane(); switchTab('usage'); }, openDoctor: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); }, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward' }); // 121-K7：口袋四项（§2.3／§7.2；「体检 · 用量」两视角两条路）
@@ -1172,6 +1176,7 @@ function bindEvents() {
       // 展开着的「等你处理」小窗先收起；提问／权限窗口刚被 Esc 收走的那一秒里再来一下，也不是「停止」。
       else if (escapePrompt()) { /* 用掉了 */ }
       else if (exitRightFullscreen()) { /* 已退出全屏 */ }
+      else if (isNextLook() && $('lookShutBtn')?.getClientRects().length) $('lookShutBtn').click();
       else if (document.querySelector('.app-shell').classList.contains('tools-open')) closeToolDrawer();   // A5: narrow-screen tool drawer
       // 焦点在别的输入框(左栏搜索、设置里的文本框……)里按 Esc 是「退出这个框」,不该顺手把正在跑的回合停掉;
       // 只有焦点不在任何输入类控件、或就在对话输入框 #promptInput 上时才轮到停止（js/esc-stop.js：说一句，再按一次才停）。
