@@ -11,15 +11,26 @@ import { threadShownTitle } from './thread-facts.js';
 // even if another question with the same words arrives for that thread.
 export function returnGroups(visit, list, rows, now = Date.now()) {
   const live = new Map(list.map(item => [item.id, item])), rail = new Map(rows.map(row => [row.sessionId, row]));
-  const pending = (visit.pending || []).filter(row => row.sessionId && row.interventionId).map(row => {
-    const item = live.get(row.interventionId);
-    return { ...row, id: row.interventionId, requestedAt: Date.parse(row.requestedAt) || item?.requestedAt || now, deadlineAt: promptDeadline(item?.deadlineAt ?? row.deadlineAt, now) };
-  });
+  const pending = [], included = new Set();
+  const add = row => {
+    const id = row?.interventionId, item = live.get(id);
+    if (!id || !row.sessionId || included.has(id) || item && item.sessionId !== row.sessionId) return;
+    included.add(id);
+    pending.push({ ...row, id, requestedAt: Date.parse(row.requestedAt) || item?.requestedAt || now, deadlineAt: promptDeadline(item?.deadlineAt ?? row.deadlineAt, now) });
+  };
+  for (const row of visit.pending || []) add(row);
+  // The visit and the queue are read separately. Include requests already on screen at first paint.
+  for (const { id, sessionId, type, title } of list) add({ interventionId: id, sessionId, type, title: title || rail.get(sessionId)?.name });
   const waiting = new Set(pending.map(row => row.sessionId)), failed = [], done = [], running = [];
   const threads = new Map((visit.away?.threads || []).map(row => [row.sessionId, row]));
   for (const row of visit.threads || []) {
     const news = rail.get(row.sessionId)?.mark;
     if (!threads.has(row.sessionId) && (['running', 'dispatching', 'needs_you'].includes(row.state) || news === 'fail' || news === 'done')) threads.set(row.sessionId, row);
+  }
+  for (const one of rows) {
+    if (threads.has(one.sessionId) || waiting.has(one.sessionId)) continue;
+    const state = { run: 'running', queue: 'running', wait: 'needs_you', done: 'done', fail: 'stopped' }[one.mark || one.state];
+    if (state && (one.mark || state === 'running')) threads.set(one.sessionId, { sessionId: one.sessionId, title: one.name, state });
   }
   for (const thread of threads.values()) {
     if (waiting.has(thread.sessionId)) continue;
@@ -29,7 +40,7 @@ export function returnGroups(visit, list, rows, now = Date.now()) {
       row.state === 'needs_you' ? 'wait' : row.state === 'dispatching' || row.state === 'running' ? (one?.state === 'queue' ? 'queue' : 'run') :
       ['review', 'done'].includes(row.state) ? 'done' : null;
     if (mark === null) continue;
-    if (mark === 'wait') pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || now });
+    if (mark === 'wait') pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || one?.since || now });
     else (mark === 'fail' ? failed : mark === 'run' || mark === 'queue' ? running : done).push({ ...row, mark,
       word: row.state === 'review' ? ROW_WORDS.review : ROW_WORDS[mark || 'stopped'], said: row.said || one?.says });
   }
@@ -44,11 +55,12 @@ const textOf = (cls, words) => { const span = el('span', cls, words); span.title
 const label = (name, word) => t('rail.rowName', { title: name, word });
 const count = n => getLocale() === 'zh-CN' && n <= 10 ? say('numbers').split(' ')[n - 1] : String(n);
 
-function greeting(wait, over, running) {
-  const n = mark => over.filter(row => row.mark === mark && row.state !== 'review').length;
+function greeting(wait, over, incomplete) {
+  const n = mark => over.filter(row => row.mark === mark && !row.review).length;
+  const running = n('run') + n('queue');
   const parts = [[wait, wait === 1 ? 'one' : 'wait'], [n('fail'), 'fail'], [n('done'), 'done']].filter(([k]) => k);
   return [t('stewardShell.chat.greeting') + (getLocale() === 'en-US' ? ' ' : ''), ...(parts.length ? parts.map(([k, key], i) => say(key, { n: count(k) }) + (i < parts.length - 1 ? t('look.knock.comma') : say('end')))
-    : [running.length ? say('run', { n: count(running.length) }) : over.length ? '' : say('clear')])];
+    : [incomplete ? '' : running ? say('run', { n: count(running) }) : over.length ? '' : say('clear')])];
 }
 
 // The same card also owns submission, the draft and the press guard for the short choices.
@@ -58,14 +70,16 @@ export function rowChoice(item, cards) {
     const input = item.payload.input || {};
     const quick = w.kind === 'read' && item.payload.toolName === 'Read' && item.payload.tier === 'read' && !item.payload.displayTarget && !w.lost && !w.sent && !cards.extended(item)
       && Object.keys(input).length === 1 && typeof input.file_path === 'string' && /^[^:/\\\x00-\x1f]{1,24}$/.test(input.file_path) && w.notes.length === 1 && w.notes[0] === t('look.ask.looks');
-    return { quick, words: w.title, risk: w.lostShort, fold: w.names.length > 1 ? say('list') : t('promptQueue.row.details') };
+    const batch = w.kind === 'delete' && w.names.length > 1 && !(item.payload.displayTarget?.input || input).recursive;
+    const words = batch ? t('look.ask.delete.many', { n: w.names.length }) : w.title;
+    return { quick, words, risk: w.lostShort, full: words !== w.title, fold: w.names.length > 1 ? say('list') : t('promptQueue.row.details') };
   }
   const all = questionsOf(item.payload), at = cards.step(item), question = all[at], options = optionsOf(question);
   const plain = isPlain(all), pics = plain && inPictures(question);
   const words = cards.inShort(item);
   const quick = plain && modeOfQuestion(question) === 'single' && options.length <= 2 && options.every(one => !one.image && [...one.label].length <= 8)
     && [...words].length <= 26 && !String(item.payload.context || '').trim();
-  return { quick, pics, words, form: !plain, nth: plain && all.length > 1 ? t('look.ask.nth', { n: at + 1, all: all.length }) : '',
+  return { quick, pics, words, full: !plain, nth: plain && all.length > 1 ? t('look.ask.nth', { n: at + 1, all: all.length }) : '',
     fold: pics ? say('pictures', { n: options.length }) : t('look.knock.answer') };
 }
 
@@ -88,6 +102,7 @@ export function presentReturn(row, visit, open, on) {
     const target = document.querySelector(`[data-pocket="${name}"]`);
     if (target) links.append(button('look-word', words, () => target.click()));
   };
+  if (away?.unread?.includes('threads')) links.append(el('span', 'look-return-note', t('stewardShell.away.unread')));
   if (away?.nods > 0) link('decisions', say(away.nods === 1 ? 'nod' : 'nods', { n: away.nods }));
   if (away?.upcoming) link('schedule', t('stewardShell.away.upcoming', { count: away.upcoming }));
   details.append(el('summary', '', say('details')), report, ...row.querySelectorAll(':scope > .steward-act-group'));
@@ -100,7 +115,8 @@ export function presentReturn(row, visit, open, on) {
 }
 
 export function createReturnSeat({ cards, redraw, rows, waitTime, settled, select }) {
-  let page, slots = [], over, running;
+  let page, slots = [], outcomes = [], mounted = false, lastRows, snapshot;
+  const visits = new WeakMap();
   const active = () => page?.box.isConnected;
   const open = (row, from) => {
     from.focus({ preventScroll: true });
@@ -108,10 +124,18 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
     page.open(row.sessionId);
     redraw();
   };
-  const visible = slot => {
-    if (page.box.closest('[inert]')) return false;
-    const r = slot.node.getBoundingClientRect(), box = page.box.closest('.steward-feed').getBoundingClientRect();
-    return r.width > 0 && r.bottom > box.top && r.top < box.bottom;
+  const visible = (wholeReport = false) => {
+    if (!active() || page.box.closest('[inert]')) return [];
+    const box = page.box.closest('.steward-feed').getBoundingClientRect();
+    const intersects = node => {
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.bottom > box.top && r.top < box.bottom;
+    };
+    if (wholeReport && !intersects(page.box)) return [];
+    return slots.filter(slot => {
+      if (slot.past) return false;
+      return wholeReport || intersects(slot.node);
+    });
   };
   function addWait(group, row) {
     const name = nameOf(row), node = el('div', 'look-return-wait'), head = el('div', 'look-return-head'), dot = sign('wait');
@@ -122,8 +146,8 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
     const slot = { node, title, time, line, row, dot };
     const fold = button('look-word', '', () => {
       if (!slot.item || slot.past) { open(row, fold); return; }
-      slot.expanded = !slot.expanded; cards.uncover(); redraw();
-      if (!slot.expanded) fold.focus({ preventScroll: true });
+      slot.expanded = !slot.expanded; snapshot.folds.set(row.id, slot.expanded); cards.uncover(); redraw();
+      if (!slot.expanded) (fold.hidden ? line.firstChild : fold).focus({ preventScroll: true });
     });
     slot.fold = fold; head.append(dot, title, time); time.setAttribute('aria-live', 'off');
     line.setAttribute('role', 'status'); node.append(head, line, fold); group.append(node);
@@ -135,8 +159,11 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
   }
 
   function mount(list) {
-    const { visit, box, title } = page, groups = returnGroups(visit, list, rows());
-    [, over, running] = groups;
+    const { visit, box, title } = page;
+    if (!visits.has(visit)) visits.set(visit, { groups: returnGroups(visit, list, rows()), receipts: new Map(), folds: new Map() });
+    snapshot = visits.get(visit);
+    const { groups } = snapshot;
+    mounted = true;
     box.classList.toggle('few', groups[0].length <= 3);
     for (const [index, group] of groups.entries()) {
       if (!group.length) continue;
@@ -145,15 +172,40 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       box.append(pile);
       if (!index) { slots = group.map(row => addWait(pile, row)); continue; }
       for (const row of group) {
-        const name = nameOf(row), word = t(row.word);
-        const one = button('look-return-one', '', () => open(row, one)), words = row.mark && row.state !== 'review' && stewardReadableContent(row.said || '') || word;
-        one.dataset.thread = row.sessionId; one.dataset.mark = row.mark; one.setAttribute('aria-label', label(name, word) + (words === word ? '' : ' ' + words));
-        one.append(sign(row.mark), textOf('look-return-name', name), textOf('look-return-line', words));
-        if (index === 1) one.append(el('span', 'look-return-go', t('look.knock.go')));
+        const one = button('look-return-one', '', () => open(row, one));
+        one.dataset.thread = row.sessionId;
+        outcomes.push({ row, one });
         pile.append(one);
       }
     }
     title.setAttribute('role', 'heading'); title.setAttribute('aria-level', '2');
+  }
+
+  // Keep each thread in its original position when the rail arrives late or a turn ends.
+  function updateThreads(all) {
+    const rail = new Map(all.map(row => [row.sessionId, row]));
+    for (const outcome of outcomes) {
+      const { row, one } = outcome, live = rail.get(row.sessionId);
+      const current = live?.word && !row.heldCut && !(live.since < Date.parse(row.updatedAt));
+      const mark = current ? live.state : row.mark, key = current ? live.word : row.word;
+      const word = t(key), name = current && live.name || nameOf(row);
+      const said = current ? live.says || (mark === row.mark ? row.said : '') : row.said;
+      const words = mark === 'done' && key !== ROW_WORDS.review && stewardReadableContent(said || '') ||
+        (mark === 'wait' && said) || (current && ['run', 'queue'].includes(mark) && live.says) || word;
+      const description = label(name, word) + (words === word ? '' : ' ' + words);
+      outcome.mark = mark; outcome.review = key === ROW_WORDS.review;
+      if (one.getAttribute('aria-label') === description && one.dataset.mark === mark) continue;
+      one.dataset.mark = mark; one.setAttribute('aria-label', description);
+      one.replaceChildren(sign(mark), textOf('look-return-name', name), textOf('look-return-line', words));
+      if (mark !== 'run' && mark !== 'queue') one.append(el('span', 'look-return-go', t('look.knock.go')));
+    }
+    for (const slot of slots) {
+      const live = rail.get(slot.row.sessionId);
+      if (!live?.word || live.since < slot.row.requestedAt) continue;
+      if (!slot.row.id && !slot.past && live.state !== 'wait') settle(slot);
+      slot.live = live;
+      if (slot.past) slot.dot.dataset.mark = live.state === 'wait' ? '' : live.state;
+    }
   }
 
   function settle(slot, receipt) {
@@ -161,27 +213,45 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
     if (!slot.past) {
       const focus = node.contains(document.activeElement);
       node.style.minHeight = node.getBoundingClientRect().height + 'px';
+      // The stream can settle a request before the reply identifies the chosen picture.
+      const pictures = slot.card?.querySelector('.look-choices.is-pics');
+      if (pictures) {
+        for (const choice of pictures.children) { choice.disabled = true; choice.onclick = choice.onpointerdown = null; }
+        slot.pictures = pictures;
+      }
       slot.past = true; node.classList.remove('compact', 'expanded'); node.classList.add('past'); slot.card?.remove(); slot.card = null;
-      dot.dataset.mark = ''; time.remove(); fold.hidden = false; fold.removeAttribute('aria-expanded');
+      dot.dataset.mark = slot.live?.state === 'wait' ? '' : slot.live?.state || ''; time.remove(); fold.hidden = false; fold.removeAttribute('aria-expanded');
       set(fold, t('look.knock.go')); fold.setAttribute('aria-label', label(nameOf(row), fold.textContent));
       title.setAttribute('aria-label', nameOf(row));
       if (focus) {
-        const next = slots.slice(slots.indexOf(slot) + 1).find(one => !one.past) || slots.find(one => !one.past);
-        (next && visible(next) ? next.title : title).focus({ preventScroll: true });
+        const remaining = visible();
+        const next = remaining.find(one => slots.indexOf(one) > slots.indexOf(slot)) || remaining[0];
+        (next?.title || title).focus({ preventScroll: true });
       }
     }
     const words = receipt?.said && !receipt.gone ? say('said', { answer: receipt.said }) : t('promptQueue.row.settled');
     set(line, words); line.title = words;
+    const pictures = receipt?.pictures || slot.pictures;
+    if (pictures && !receipt?.gone && receipt?.selected?.length) {
+      pictures.dataset.gone = '1';
+      for (const choice of pictures.children) choice.classList.toggle('taken', receipt.selected.includes(choice.dataset.option));
+      node.append(pictures);
+      receipt = { ...receipt, pictures };
+    }
+    if (row.id) snapshot.receipts.set(row.id, receipt || {});
     slot.expanded = false;
   }
 
   function paint(list) {
     if (!active()) return;
-    if (!over) mount(list);
+    if (!mounted) mount(list);
+    const all = rows();
+    if (lastRows !== all) { lastRows = all; updateThreads(all); }
     const live = new Map(list.map(item => [item.id, item]));
     for (const slot of slots) {
       const { node, row, line, time, fold } = slot;
       if (slot.past) continue;
+      if (snapshot.receipts.has(row.id)) { settle(slot, snapshot.receipts.get(row.id)); continue; }
       const candidate = live.get(row.id), item = candidate?.sessionId === row.sessionId ? candidate : null;
       if (!item && (slot.item || row.id && settled(row.id))) { settle(slot); continue; }
       slot.item = item;
@@ -189,14 +259,20 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       time.classList.toggle('soon', soon);
       set(time, t(soon ? 'look.knock.left' : 'look.knock.waited', { time: waitTime(soon ? left : Math.max(0, now - row.requestedAt)) }));
       const info = item ? rowChoice(item, cards) : { words: row.summary, fold: t('look.knock.go') };
-      if (item && slot.expanded == null) slot.expanded = Boolean(info.pics && slots.length <= 3 && slot === slots[0]);
-      if (slot.wasQuick && !info.quick && item) slot.expanded = true;
+      if (item && slot.expanded == null) slot.expanded = snapshot.folds.get(row.id) ?? Boolean(info.pics && slots.length <= 3 && slot === slots[0]);
+      if (slot.compact && !info.quick && item) slot.expanded = true;
       const compact = info.quick && !slot.expanded;
-      slot.wasQuick = compact;
       const words = info.words || t('look.knock.waits'), detail = info.risk || info.nth || '';
       const text = [words, detail].filter(Boolean).join(' ');
-      if (line.title !== text) {
-        line.title = text; line.replaceChildren(textOf('', words));
+      if (line.title !== text || slot.compact !== compact) {
+        slot.compact = compact;
+        const summary = compact ? button('look-return-expand', words, () => { fold.click(); fold.focus({ preventScroll: true }); }) : textOf('', words);
+        if (compact) {
+          summary.title = t('promptQueue.row.details');
+          summary.setAttribute('aria-expanded', 'false');
+          summary.setAttribute('aria-label', label(words, summary.title));
+        }
+        line.title = text; line.replaceChildren(summary);
         if (detail) line.append(el('span', info.risk ? 'look-return-risk' : 'look-return-time', detail));
       }
       node.classList.toggle('compact', Boolean(compact)); node.classList.toggle('expanded', !!slot.expanded);
@@ -207,20 +283,21 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       if (item && (compact || slot.expanded)) {
         const piece = cards.draw(slot.card, item, 'row');
         if (piece !== slot.card) { slot.card = piece; node.append(piece); cards.cut(piece); }
-        node.classList.toggle('full-question', !!info.form || line.firstChild.scrollWidth > line.firstChild.clientWidth);
+        node.classList.toggle('full-question', !!info.full);
         if (compact) for (const b of piece.querySelectorAll('.look-choice')) {
           if (b.title !== b.textContent) { b.title = b.textContent; b.setAttribute('aria-label', b.title); }
         }
       } else if (slot.card) { slot.card.remove(); slot.card = null; }
     }
-    const parts = greeting(slots.filter(s => !s.past).length, over, running);
+    const waiting = slots.filter(s => !s.past).length + outcomes.filter(one => one.mark === 'wait').length;
+    const parts = greeting(waiting, outcomes, page.visit.away?.unread?.includes('threads'));
     if (page.title.textContent !== parts.join('')) {
       const height = page.title.getBoundingClientRect().height;
       if (page.title.childElementCount && height) page.title.style.minHeight = height + 'px';
       page.title.replaceChildren(...parts.map(part => el('span', '', part)));
     }
   }
-  returnSeat.show = next => { page = next; slots = []; over = null; if (next) redraw(); };
+  returnSeat.show = next => { page = next; slots = []; outcomes = []; mounted = false; lastRows = null; if (next) redraw(); };
   return {
     paint,
     answered(item, receipt) {
@@ -228,7 +305,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       const slot = slots.find(one => one.row.id === item.id && one.row.sessionId === item.sessionId);
       if (slot) settle(slot, receipt);
     },
-    visible: () => active() ? slots.filter(slot => !slot.past && visible(slot)) : [],
+    visible,
     cards: () => active() ? slots.flatMap(slot => slot.card ? [slot.card] : []) : [],
   };
 }

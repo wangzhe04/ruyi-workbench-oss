@@ -1582,6 +1582,10 @@ export function createStewardConversation({
     const detail = { sessionId: String(sessionId || ''), auto, asked };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
+  function openReturnThread(id) {
+    if (globalThis.matchMedia?.('(max-width: 760px)').matches) openThread(id);
+    else focusThread(id, false, true);
+  }
 
   // 117s-C（用户第九轮走查⑦「返回消息没有区分」）：收件箱触发的那一条回复，在话的【上面】加一枚
   // 「来自线程『X』」的小头 —— 用户自己问的那条什么都不加（不加噪音就是最好的区分）。
@@ -2663,7 +2667,7 @@ export function createStewardConversation({
     for (const act of onboardingActs()) acts.push(act);
     acts.push({ kind: 'dismiss', label: t('stewardShell.chat.gotIt') });
     renderActs(row, acts);
-    if (isNextLook()) presentReturn(row, visit, id => focusThread(id, false, true), true);
+    if (isNextLook()) presentReturn(row, visit, openReturnThread, true);
   }
 
   // 「开始引导」那一枚（零到一枚）。两个入口共用同一份判据与同一份文案：
@@ -3096,7 +3100,7 @@ export function createStewardConversation({
 
   function bindStewardConversation() {
     doc()?.addEventListener(LOOK_EVENT, () => {
-      if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, id => focusThread(id, false, true), isNextLook());
+      if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook());
     });
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
     feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);

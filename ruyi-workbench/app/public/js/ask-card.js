@@ -76,7 +76,8 @@ export function createAskCard(own) {
       if (typed) throw refused(message);
       toast(message, 'err'); return false;
     }
-    own.answered(item, { said: m.given.at(-1).answer.join(t('common.listSeparator')) });
+    const answer = m.given.at(-1);
+    own.answered(item, { said: answer.answer.join(t('common.listSeparator')), ...(inPictures(all[at]) ? { selected: answer.selectedOptionIds } : {}) });
     return true;
   }
   const byPress = (item, key, run) => event => {
@@ -114,7 +115,7 @@ export function createAskCard(own) {
       for (const [i, one] of options.entries()) {
         const choice = button('look-choice' + (m.taken === one.id ? ' taken' : ''), '', 'choice' + i), text = el('span', 'look-choice-text'); text.append(el('b', '', one.label)); if (one.description) text.append(el('span', '', one.description));
         if (pics) choice.append(picture(item, one.image));
-        choice.append(text); choice.disabled = m.sending;
+        choice.append(text); choice.disabled = m.sending; choice.dataset.option = one.id;
         press.watch(choice, item.id + 'choice' + i);
         if (mode === 'multiple') choice.setAttribute('aria-pressed', String(m.chosen.has(one.id)));
         choice.onclick = byPress(item, 'choice' + i, () => {
@@ -140,10 +141,19 @@ export function createAskCard(own) {
       go.title = say('send'); go.setAttribute('aria-label', say('send')); go.disabled = m.sending; box.oninput = () => { m.text = box.value; autoGrow(box); edited(node); };
       box.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); if (!event.repeat && press.settled()) send(); } };
       field.append(box, go); node.append(field);
+      if (at === 'row' && pics && !m.text) {
+        const write = button('look-word', say('ownShort'), 'write', () => {
+          field.hidden = false; write.remove(); box.focus(); press.changed();
+        });
+        write.disabled = m.sending; field.hidden = true; links.insertBefore(write, says);
+      }
     }
     drafts.set(node, () => {
       const box = node.querySelector('textarea');
-      if (box && box.value !== m.text) { box.value = m.text; autoGrow(box); }
+      if (box && box.value !== m.text) {
+        if (m.text && box.parentNode.hidden) { box.parentNode.hidden = false; node.querySelector('[data-focus="write"]')?.remove(); }
+        box.value = m.text; autoGrow(box);
+      }
       if (!done) return;
       const choices = node.querySelectorAll('.look-choice');
       options.forEach((one, i) => choices[i].setAttribute('aria-pressed', String(m.chosen.has(one.id))));
@@ -304,7 +314,13 @@ export function createAskCard(own) {
   function cut(node) {
     for (const one of node.querySelectorAll('.look-cut')) {
       const whole = one.dataset.name, signs = [...whole], room = one.clientWidth; one.textContent = whole; if (!room || one.scrollWidth <= room) continue;
-      const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
+      let size = Math.min(12, signs.length >> 1);
+      while (size > 1) {
+        one.textContent = signs[0] + '…' + signs.slice(-size).join('');
+        if (one.scrollWidth <= room) break;
+        size--;
+      }
+      const tail = signs.slice(-size).join(''); let low = 1, high = signs.length - size - 1;
       while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
       one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
     }

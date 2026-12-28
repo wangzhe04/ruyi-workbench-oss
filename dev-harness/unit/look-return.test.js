@@ -10,7 +10,7 @@ before(async () => {
   await i18n.initI18n('zh-CN');
   report = await page.load('look-return.js');
   const { createAskCard } = await page.load('ask-card.js');
-  cards = createAskCard({ folder: () => '', describe: () => ({}), toolName: name => name, nobodyElse: () => true,
+  cards = createAskCard({ api: async () => ({}), folder: () => '', describe: () => ({}), toolName: name => name, nobodyElse: () => true,
     peers: () => [], drafts: new Map(), canAlways: () => false, changed() {} });
 });
 
@@ -91,6 +91,119 @@ test('a receipt keeps its place, a later request cannot take it, and the old rep
   assert.deepEqual(row.children, [away, acts]);
   await i18n.setLocale('en-US');
   visit.away.nods = 0; open();
+  assert.equal(row.querySelector('.look-return-title').textContent, 'Welcome back. 1 needs you.');
+  assert.equal(row.querySelector('.look-return-line').textContent, 'You said “One”');
+  report.presentReturn(row, { pending: list.map(pending) }, () => {}, true);
   assert.equal(row.querySelector('.look-return-title').textContent, 'Welcome back. 2 need you.');
   assert.equal(row.querySelector('.look-return-links').textContent, '');
+});
+
+function show(visit, list = [], rows = []) {
+  const feed = page.add('div', '', 'steward-feed'), row = page.add('div', '', 'steward-msg', feed);
+  page.add('section', '', 'steward-away', row);
+  const seat = report.createReturnSeat({ cards, rows: () => rows, redraw: () => seat.paint(list), waitTime: () => '1 min', settled: () => false, select() {} });
+  report.presentReturn(row, visit, () => {}, true);
+  return { seat, row, heading: () => row.querySelector('.look-return-title').textContent,
+    refresh(next, rail = rows) { list = next; rows = rail; seat.paint(list); } };
+}
+
+const photos = () => question('picture', [{ id: 'a', label: 'A', image: 'a.png' }, { id: 'b', label: 'B', image: 'b.png' }]);
+
+test('an empty return and a running turn that ends before the next visit', async () => {
+  await i18n.setLocale('en-US');
+  const empty = show({});
+  assert.equal(empty.heading(), 'Welcome back. Nothing needs you.');
+  assert.equal(empty.row.querySelectorAll('.look-return-group').length, 0);
+  const running = show({ threads: [thread('now', 'running')] });
+  assert.match(running.heading(), /1 still running/);
+  const button = running.row.querySelector('.look-return-one');
+  button.focus();
+  running.refresh([], [{ sessionId: 'now', state: 'run', word: 'rail.word.run', says: 'Reading a file' }]);
+  assert.equal(button.querySelector('.look-return-line').textContent, 'Reading a file');
+  running.refresh([], [{ sessionId: 'now', state: 'fail', word: 'rail.word.fail', name: 'x'.repeat(1000) }]);
+  assert.equal(button.dataset.mark, 'fail');
+  assert.equal(button.querySelector('.look-return-name').title.length, 1000);
+  assert.equal(page.document.activeElement, button);
+  assert.match(running.heading(), /1 failed/);
+  running.refresh([], [{ sessionId: 'now', state: 'done', word: 'rail.word.done', says: 'All done' }]);
+  assert.match(running.heading(), /1 done/);
+  assert.equal(button.querySelector('.look-return-line').textContent, 'All done');
+});
+
+test('one hundred rows stay ordered through a remote answer and a new request', async () => {
+  await i18n.setLocale('en-US');
+  const list = [photos(), ...Array.from({ length: 99 }, (_, i) => question('q' + i, ['A', 'B']))];
+  list.forEach((item, i) => { item.requestedAt = Date.now() - 100000 + i; });
+  const visit = { pending: [pending(list[0]), ...list.slice(0, 99).map(pending)] };
+  const { row, heading, refresh } = show(visit, list);
+  const slots = () => row.querySelectorAll('.look-return-wait'), before = slots();
+  assert.equal(before.length, 100);
+  assert.equal(before[0].querySelector('.look-asked'), null);
+  assert.match(heading(), /100 need you/);
+  const entry = before[1].querySelector('.look-return-expand');
+  entry.click();
+  assert.ok(before[1].querySelector('textarea'));
+  page.fire(before[1], 'keydown', { key: 'Escape' });
+  assert.equal(page.document.activeElement, before[1].querySelector('.look-return-expand'));
+  const draft = page.add('textarea');
+  draft.focus(); draft.value = 'Unsent';
+  refresh([...list.slice(1), { ...list[0], id: 'another' }]);
+  assert.match(heading(), /99 need you/);
+  assert.equal(before[0].querySelector('.look-return-line').textContent, i18n.t('promptQueue.row.settled'));
+  assert.equal(page.document.activeElement, draft);
+  assert.equal(draft.value, 'Unsent');
+  assert.ok(slots().every((node, i) => node === before[i]));
+});
+
+test('picture selection is a disabled receipt only after the answer is confirmed', async () => {
+  await i18n.setLocale('en-US');
+  const item = photos(), other = question('next', ['One', 'Two']);
+  item.requestedAt = Date.now() - 30000;
+  const { seat, row, refresh } = show({ pending: [pending(item), pending(other)] }, [item, other]);
+  const [first, next] = row.querySelectorAll('.look-return-wait');
+  first.querySelector('[data-focus="write"]').click();
+  assert.equal(page.document.activeElement, first.querySelector('textarea'));
+  first.querySelector('.look-choice').focus();
+  refresh([other]);
+  assert.equal(page.document.activeElement, next.querySelector('.look-return-name'));
+  assert.equal(first.querySelector('.taken'), null);
+  seat.answered(item, { said: 'B', selected: ['b'] });
+  const choices = first.querySelectorAll('.look-choice');
+  assert.equal(choices.length, 2);
+  assert.ok(choices.every(node => node.disabled && !node.onclick));
+  assert.equal(first.querySelector('.taken').dataset.option, 'b');
+  assert.equal(first.querySelector('.look-return-line').textContent, 'You said “B”');
+});
+
+test('a long report suppresses duplicate notifications without marking offscreen requests as viewed', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js');
+  const doc = page.document, rect = page.rect, width = page.width;
+  doc.body.replaceChildren(); page.fromIndex(); page.width = 375;
+  doc.documentElement.setAttribute('data-look', 'next'); page.lens('steward');
+  const feed = doc.getElementById('stewardFeed'), above = page.add('div', 'stewardAbove', 'look-above');
+  const row = page.add('div', '', 'steward-msg', feed);
+  page.add('section', '', 'steward-away', row);
+  const items = ['a', 'b', 'c'].map(id => question(id, ['Yes', 'No']));
+  items[2].sessionId = 'b';
+  const state = { currentSession: { id: 'a' } };
+  const seats = createAskSeats({ state, title: one => one.id, drafts: new Map(), column: () => '',
+    queue: () => ({ redraw: () => seats.paint(items), isSettled: () => false }) });
+  context.after(() => { page.rect = rect; page.width = width; doc.documentElement.removeAttribute('data-look'); seats.paint([]); });
+  page.rect = node => node.dataset?.thread === 'b' ? { ...rect(node), top: 90, bottom: 110 } : rect(node);
+  seats.paint(items);
+  report.presentReturn(row, { pending: items.map(pending) }, id => {
+    page.lens('classic');
+    state.currentSession = { id };
+    page.fire(doc, 'ruyi:thread-shown');
+  }, true);
+  assert.deepEqual(seats.viewing(), ['a']);
+  assert.ok(above.querySelector('.look-knock').classList.contains('is-empty'));
+  page.fire(doc.getElementById('stewardComposerInput'), 'keydown', { key: 'j', ctrlKey: true });
+  assert.equal(doc.activeElement, row.querySelector('.look-return-name'));
+  seats.paint([...items, question('new', ['A'])]);
+  assert.equal(above.querySelector('.look-knock-name').textContent, 'new');
+  row.querySelector('[data-id="c"] .look-return-name').click();
+  assert.equal(doc.querySelector('.look-asking .look-asked').dataset.id, 'c');
+  state.currentSession = { id: 'a' }; page.fire(doc, 'ruyi:thread-shown');
+  assert.equal(doc.querySelector('.look-asking .look-asked').dataset.id, 'a');
 });

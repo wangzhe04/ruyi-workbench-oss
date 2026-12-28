@@ -1149,7 +1149,7 @@ export function createStewardBoard({
     // 同一句话说过了，再印一遍就是病 3 那串等重灰字（空的时候由 :empty 收掉，不占位）。
     const wait = (row.wait && typeof row.wait === 'object') ? row.wait : null;
     // W2-F5：原样印 wait.label 在英文界面是服务端中文整句；改按 reason ＋ 结构化字段取本地化句（stewardWaitText，缺字段退回 label）。
-    const waitLine = el('p', 'steward-board-wait', wait ? stewardWaitText(wait, t) : '');
+    const waitLine = el('p', 'steward-board-wait', queueText(wait));
     if (wait && Number.isFinite(Number(wait.ahead)) && Number(wait.ahead) > 0) waitLine.dataset.ahead = String(wait.ahead);
     tail.appendChild(waitLine);
     if (options.facts) tail.appendChild(options.facts);
@@ -1569,7 +1569,9 @@ export function createStewardBoard({
   // 正在搜索：两组（rail-search.js），一条线程一行。
   const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail(), narrow: railIsNarrow });
   const front = createFront({ byId, isStewardMode, drawer, talk: () => talkOnScreen(state), pinned: () => pinnedId });   // whose talk stands in front of the person
+  function queueText(wait) { return wait ? stewardWaitText(wait, t) : ''; }
   const quietRail = createQuietRail({ el, t, byId, more: () => hitRows.rows(), line: (group, selected) => railUnit(group, selected), reconcile: reconcileRailChildren, stateOf: threadStateOf, agoOf: railRowAgo,
+    activity: (row, mark) => mark === 'queue' ? queueText(row.wait) : railSubLine(row, 'running'),
     looking: front.shown, reach: front.reach, missed: id => { if (!isStewardMode()) talkMissed(id); }, pinnedOf: row => Boolean(sessionForRow(row).pinned), addTo: newThread, repaint: () => renderRail(), note, toast, afterStop: refreshBoard, calls: quietCalls(api, stopSteward) });
   let toldNothing = '';   // 这个查询词已经说过「没有」
   function renderRailSearch(host, filter, railCount, focusSnap) {

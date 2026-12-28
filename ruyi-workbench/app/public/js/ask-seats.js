@@ -39,7 +39,7 @@ export function createAskSeats(own) {
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');   // as narrow as a phone: the box has room for a short sentence only
   let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
   const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
-  let selected = '', target = null;
+  let selected = '', target = null, opening = '';
   const lastByThread = new Map();
   const byId = id => list.find(item => item.id === id) || null;
   const first = id => id && (byId(selected)?.sessionId === id ? byId(selected) : list.find(item => item.sessionId === id)) || null;
@@ -49,7 +49,7 @@ export function createAskSeats(own) {
   const cards = createAskCard({ ...own, needsField, peers: item => identicalCalls(item, list),
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
   const welcome = createReturnSeat({ cards, redraw: repaint, rows: knock.rows, waitTime, settled: id => own.queue().isSettled(id),
-    select: id => { selected = id; } });
+    select: id => { selected = id; opening = narrow?.matches ? id : ''; } });
   const feed = $('stewardFeed'), frame = $('appFrame');
   const sliding = globalThis.matchMedia?.('(min-width: 1000px) and (max-width: 1180px)');
   const columnId = () => sliding?.matches && !frame?.classList.contains('side-open') ? '' : own.column();
@@ -61,6 +61,10 @@ export function createAskSeats(own) {
     }
   }
   feed?.addEventListener('scroll', refreshVisible, { passive: true });
+  globalThis.addEventListener?.('resize', () => {
+    if (!isNextLook()) return;
+    for (const names of doc.querySelectorAll('.look-asked .look-names')) cards.cut(names);
+  });
   sliding?.addEventListener('change', refreshVisible);
   if (feed && globalThis.ResizeObserver) new ResizeObserver(refreshVisible).observe(feed);
 
@@ -141,15 +145,21 @@ export function createAskSeats(own) {
   /* ───── all of them ───── */
   function repaint() {
     const now = here(), side = steward() ? columnId() : '', where = `${steward()} ${now}`;
-    if (where !== shown) { shown = where; opened = ''; selected = ''; }   // another thread, the other view: the card belongs to where one was
+    if (where !== shown) {
+      shown = where; opened = ''; selected = '';
+      if (steward()) opening = '';
+      else if (byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
+    }
     if (opened && (!byId(opened) || [now, side].includes(byId(opened).sessionId))) opened = '';
     seatInTalk(isNextLook() ? first(now) : null); seatBeside(isNextLook() ? first(side) : null);
     if (isNextLook()) {
       if (steward()) welcome.paint(list);
-      const visible = steward() ? welcome.visible() : [];
-      const shownIds = new Set(visible.map(slot => slot.row.id));
+      // A long report already lists these requests. Only the rows in view count as attended.
+      const listed = steward() ? welcome.visible(true) : [];
+      const shownIds = new Set(listed.map(slot => slot.row.id));
+      const shownThreads = new Set(listed.map(slot => slot.row.sessionId));
       const asks = list.filter(item => ![now, side].includes(item.sessionId) && !shownIds.has(item.id)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: item.deadlineAt }));
-      knock.paint(knock.who(asks, steward() ? side : now, !steward()).filter(one => one.later || one.does === 'answer' || !visible.some(s => s.row.sessionId === one.sessionId)), opened);
+      knock.paint(knock.who(asks, steward() ? side : now, !steward()).filter(one => one.later || one.does === 'answer' || !shownThreads.has(one.sessionId)), opened);
     } else knock.leave();
     seatCard(isNextLook() ? byId(opened) : null);
     cards.checkPictures();
@@ -171,17 +181,17 @@ export function createAskSeats(own) {
   }
   // The piece has changed by what the person did in it: the next question stands in the same place, a list has opened. The keyboard stays with it, on its name and on no answer.
   function changed({ stepped = null, opened: grown = null } = {}) {
-    const where = stepped && [card?.children[1], talk?.firstChild, beside, ...welcome.cards()].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card));
+    const where = stepped && [card?.children[1], talk?.firstChild, beside, ...welcome.cards()].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card && doc.activeElement === card));
     repaint();
     if (where) (where.parentNode === card ? card : where).focus({ preventScroll: true });
     if (grown && talk?.isConnected) { const box = $('messages'), over = talk.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().bottom; if (over > 0) box.scrollTop += over; }   // a list that opens does not push the two answers out of sight
   }
   const seatFor = id => [card, talk?.firstChild, beside].find(one => one?.dataset.id === id);
   // said: the answer. no: a step was refused. left: a service asked, and the person did not want to answer. gone: it was settled elsewhere already.
-  function answered(item, { said = '', no = false, left = false, gone = false } = {}) {
+  function answered(item, { said = '', selected, no = false, left = false, gone = false } = {}) {
     const elsewhere = opened === item.id, lostFocus = doc.activeElement === doc.body && seatFor(item.id), name = own.title(item) || t('promptQueue.thread.unknown');
     if (elsewhere) opened = '';
-    welcome.answered(item, { said: item.type === 'permission' ? cards.wordsOf(item)[no ? 'no' : 'yes'] : said, gone });
+    welcome.answered(item, { said: item.type === 'permission' ? cards.wordsOf(item)[no ? 'no' : 'yes'] : said, selected, gone });
     own.settle(item);
     if (elsewhere && !gone) knock.say(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }));
     if (lostFocus) focusComposer(elsewhere);
@@ -198,6 +208,7 @@ export function createAskSeats(own) {
 
   // A draft left behind by a closed card must not start a new turn on the same press.
   function forget(id) {
+    if (opening === id) opening = '';
     // The stream can settle the question before the answer request returns.
     if (seatFor(id)?.contains(doc.activeElement)) focusComposer(card?.dataset.id === id);
     cards.forget(id);
@@ -246,6 +257,13 @@ export function createAskSeats(own) {
     const answer = talk.querySelector('.look-choice:not(:disabled), .look-pair button:not(:disabled)'); if (answer) { event.preventDefault(); answer.focus(); }
   });
   narrow?.addEventListener('change', () => repaint()); doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
+  doc.addEventListener('keydown', event => {
+    if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key?.toLowerCase() !== 'j' || event.isComposing || event.defaultPrevented) return;
+    if (!isNextLook() || !steward() || opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden])')) return;
+    const name = feed?.querySelector('.look-return-wait:not(.past) .look-return-name');
+    if (!name || name.closest('[inert]') || !name.checkVisibility({ visibilityProperty: true })) return;
+    event.preventDefault(); name.focus();
+  });
   if (globalThis.MutationObserver) {
     new MutationObserver(() => repaint()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
     const box = $('messages'), column = $('stewardDrawer');

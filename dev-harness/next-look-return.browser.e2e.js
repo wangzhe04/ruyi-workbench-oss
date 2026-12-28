@@ -34,6 +34,13 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     ok(await until(`!$('lookStewardMenu').hidden && document.activeElement === $('stewardDecisionsBtn')`), 'Enter opens the steward menu on Decisions');
     await fx.escape();
     ok(await until(`$('lookStewardMenu').hidden && document.activeElement.matches('.look-steward-name .look-name')`), 'Escape returns to the name');
+    ok(await piece(`$('stewardComposerInput').focus();
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', ctrlKey: true, bubbles: true, cancelable: true }));
+      return document.activeElement.matches('${line(HOME)} .look-return-name')`), 'Ctrl+J focuses the first name without answering');
+    await press(line(DUTY) + ' .look-return-expand');
+    ok(await until(`document.querySelector('${line(DUTY)}.expanded .look-asked-links')?.checkVisibility()`), 'The full question remains available from a short answer row');
+    await fx.escape();
+    ok(await until(`document.activeElement.matches('${line(DUTY)} .look-return-expand')`), 'Escape restores the short question');
     await press(files);
     ok(await until(`document.querySelectorAll('${line(SCAN)} .look-names > span').length === 6`), 'Six names before expanding the list');
     await press(line(SCAN) + ' [data-focus="all"]');
@@ -59,7 +66,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
             });
             return { pairs, heading: title.textContent, x: box.left, w: box.width, h: box.height, wide: photos.map(r => Math.round(r.width)),
               levels: new Set(photos.map(r => r.top)).size, fit: root.scrollWidth <= root.clientWidth + 1 && $('stewardFeed').scrollWidth <= $('stewardFeed').clientWidth + 1,
-              end: Math.abs(buttons.at(-1).right - row.right), taps: buttons.every(r => r.width >= 44 && r.height >= 36),
+              end: ${width} === 375 ? Math.abs(buttons[0].left - row.left) : Math.abs(buttons.at(-1).right - row.right), taps: buttons.every(r => r.width >= 44 && r.height >= 36),
               named: [...root.querySelectorAll('button')].filter(b => b.checkVisibility()).every(b => b.getAttribute('aria-label') || b.innerText.trim()) };`);
           const min = Math.min(...sample.pairs.map(([fg, bg]) => contrast(fg, bg, {}, bg)));
           ok(min >= 4.5 && sample.heading.startsWith(words['stewardShell.chat.greeting']) && sample.named, at + ' language, button names and minimum contrast ' + min.toFixed(2));
@@ -68,9 +75,16 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
           at + ' pictures, column, answer positions and targets ' + JSON.stringify({ ...sample, pairs: undefined }));
         }
         const from = line(SCAN) + ' .look-return-name';
+        if (width === 375) {
+          ok(await piece(`return $('railOpenBtn').textContent === ${JSON.stringify(words['shell.lens.classic'])}`), 'The workbench opens from the phone header');
+          await press(from);
+          ok(await w.shown(SCAN) && await until(`document.documentElement.dataset.shellMode === 'classic' && piece?.querySelectorAll('.look-names > span').length === 6`), 'The phone opens the requested thread and full preview in the workbench');
+          await fx.setLens('steward');
+          await see(pics, '?.complete');
+        }
         await piece(`const b = document.querySelector('${from}'); b.focus(); return true`); await sleep(100);
         const before = await positions();
-        await fx.enter();
+        if (width === 375) await w.press(SCAN); else await fx.enter();
         ok(await until(`$('stewardDrawer').checkVisibility({visibilityProperty:true}) && $('stewardDrawer').dataset.sessionId === '${ids[SCAN]}' && $('stewardDrawer').querySelectorAll('.look-names > span').length === 4`), width + ' one selected request beside the conversation');
         await sleep(400);
         const during = await positions();
@@ -88,6 +102,13 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     await sleep(750); await press(short);
     ok(await until(`document.querySelector('${line(DUTY)}').classList.contains('past') && document.activeElement.matches('${line(SCAN)} .look-return-name')`), 'After answering, focus goes to the next name');
     ok(before === await positions() && (await w.pending()).length === 2, 'Nothing shifts, only the answered request leaves the queue');
+    await sleep(750);
+    const chosen = line(HOME) + ' [data-focus="choice1"]', place = await positions();
+    await press(chosen);
+    ok(await until(`document.querySelector('${chosen}')?.matches('.taken:disabled') && document.querySelector('${line(HOME)}.past .look-return-line')?.textContent.includes('客户合影')`),
+      'The selected picture stays marked after delivery');
+    ok(await piece(`return document.activeElement.matches('${line(SCAN)} .look-return-name') && !document.querySelector('${line(HOME)} .look-choice:not(:disabled)')`) &&
+      place === await positions() && (await w.pending()).length === 1, 'The next name receives focus and the pictures cannot answer again');
     await fx.evaluate(`import('/js/look.js').then(m => m.applyLook(false))`);
     ok(await until(`!document.querySelector('.look-return, .look-steward-name') && $('stewardHeader').contains($('stewardNewConversation')) && !!$('stewardFeed').querySelector('.steward-msg > .steward-away')`), 'Original controls and report return with the switch off');
     ok(!fx.exceptions.length, 'No page error ' + JSON.stringify(fx.exceptions));
