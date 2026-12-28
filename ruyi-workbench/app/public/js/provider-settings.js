@@ -854,6 +854,7 @@ const cloneJson = value => JSON.parse(JSON.stringify(value));
 let pendingProviders;
 function seedProvidersDraft(providers) {
   pendingProviders = null;
+  forgetIncompleteModelPrices();
   state.providersDraft = cloneJson(Array.isArray(providers) ? providers : []);
   state.providersDraftBase = cloneJson(Array.isArray(providers) ? providers : []);
   state.providersDraftDirty = false;
@@ -868,6 +869,7 @@ function syncProvidersDraft(nextProviders, force = false) {
     ? rebaseProvidersDraft(state.providersDraftBase || [], state.providersDraft, nextProviders, { serverOwned: isToolboxProvider }) : null;
   const changed = merged ? merged.changed : canonicalJson(state.providersDraft) !== canonicalJson(nextProviders);
   if (changed) state.providersDraft = adoptProvidersInPlace(state.providersDraft, merged?.providers || cloneJson(nextProviders));
+  if (changed) pruneIncompleteModelPrices(state.providersDraft);
   state.providersDraftBase = cloneJson(nextProviders);
   if (changed) renderProviders();
   paintProvidersDirty();
@@ -2181,6 +2183,24 @@ const PRICING_CURRENCIES = ['CNY', 'USD', 'EUR', 'GBP', 'JPY'];
 // open 状态(旧头部开关常驻可见,无此问题;收进折叠组后,locale 切换/加卡/删卡/测连都会整组收起)。
 // 用 provider id 作键的模块级 Map,重绘后恢复 —— 不入 draft、不入库,纯 UI 状态。
 const providerCapOpen = new Map();
+// Unfinished model-specific price rows (model or price missing) kept by provider id across redraws; never enters draft/config or holds secrets.
+const incompleteModelPrices = new Map();
+const saveIncompleteModelPrices = (id, rows) => {
+  if (!id) return;
+  if (rows.length) incompleteModelPrices.set(id, rows);
+  else incompleteModelPrices.delete(id);
+};
+const forgetIncompleteModelPrices = id => (id === undefined ? incompleteModelPrices.clear() : incompleteModelPrices.delete(id));
+const pruneIncompleteModelPrices = providers => {
+  const live = new Set((providers || []).map(p => p?.id).filter(Boolean));
+  for (const id of incompleteModelPrices.keys()) if (!live.has(id)) incompleteModelPrices.delete(id);
+};
+const rawModelPriceRow = row => ({
+  model: String(row.querySelector('[data-model-price-model]')?.value || '').trim(),
+  inputPerM: String(row.querySelector('[data-model-price-input]')?.value ?? ''),
+  cachedInputPerM: String(row.querySelector('[data-model-price-cached]')?.value ?? ''),
+  outputPerM: String(row.querySelector('[data-model-price-output]')?.value ?? ''),
+});
 function renderProviders() {
   const box = $('providersList'); if (!box) return;
   box.innerHTML = '';
@@ -2194,6 +2214,7 @@ function removeProvider(id) {
   state.providersDraft.splice(index, 1);
   providerCapOpen.delete(id);
   forgetConnectionRows(id);
+  forgetIncompleteModelPrices(id);
   markProvidersDirty();
   if (!syncProvidersDraft(pendingProviders, true)) renderProviders();
 }
@@ -2593,6 +2614,7 @@ function providerCard(p, idx) {
   priceB.append(modelPricing);
 
   const initialModelPrices = Array.isArray(pr.models) ? pr.models.map(row => ({ ...row })) : [];
+  const pendingModelPrices = (incompleteModelPrices.get(p.id) || []).map(row => ({ ...row }));
   const rateValue = input => {
     const value = input.value.trim();
     const number = Number(value);
@@ -2600,14 +2622,16 @@ function providerCard(p, idx) {
   };
   const syncPricing = () => {
     const inputPrice = rateValue(inI), cachedPrice = rateValue(cachedI), outputPrice = rateValue(outI);
-    const models = [...modelRows.querySelectorAll('.prov-model-price-row')].map(row => {
+    const models = [], incomplete = [];
+    for (const row of modelRows.querySelectorAll('.prov-model-price-row')) {
       const model = String(row.querySelector('[data-model-price-model]')?.value || '').trim();
       const inputPerM = rateValue(row.querySelector('[data-model-price-input]'));
       const cachedInputPerM = rateValue(row.querySelector('[data-model-price-cached]'));
       const outputPerM = rateValue(row.querySelector('[data-model-price-output]'));
-      if (!model || (inputPerM == null && cachedInputPerM == null && outputPerM == null)) return null;
-      return { model, ...(inputPerM == null ? {} : { inputPerM }), ...(cachedInputPerM == null ? {} : { cachedInputPerM }), ...(outputPerM == null ? {} : { outputPerM }) };
-    }).filter(Boolean);
+      if (!model || (inputPerM == null && cachedInputPerM == null && outputPerM == null)) { incomplete.push(rawModelPriceRow(row)); continue; }
+      models.push({ model, ...(inputPerM == null ? {} : { inputPerM }), ...(cachedInputPerM == null ? {} : { cachedInputPerM }), ...(outputPerM == null ? {} : { outputPerM }) });
+    }
+    saveIncompleteModelPrices(p.id, incomplete);
     modelSummaryCount.textContent = String(models.length);
     if (inputPrice == null && cachedPrice == null && outputPrice == null && !models.length) { delete p.pricing; return; }
     p.pricing = {
@@ -2630,7 +2654,8 @@ function providerCard(p, idx) {
     remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
-  for (const row of initialModelPrices) appendModelPriceRow(row);
+  for (const row of [...initialModelPrices, ...pendingModelPrices]) appendModelPriceRow(row);
+  if (pendingModelPrices.length) modelPricing.open = true;
   addModelPrice.onclick = () => { appendModelPriceRow({ model: p.model || '' }); modelPricing.open = true; modelRows.lastElementChild?.querySelector('input')?.focus(); syncPricing(); };
   inI.oninput = syncPricing; cachedI.oninput = syncPricing; outI.oninput = syncPricing; curSel.onchange = syncPricing;
   modelSummaryCount.textContent = String(initialModelPrices.length);
