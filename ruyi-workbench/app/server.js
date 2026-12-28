@@ -96605,11 +96605,9 @@ function fileReviewConflict(ctx, file, stat) {
   if (files && fileToolStamp(files.get(samePathKey(file))) !== fileToolStamp(stat)) return { ok: false, code: 'workspace_file_changed', error: 'workspace_file_changed' };
 }
 const fileEntryStat = file => privacyLocalIo(file, false, () => fsp.lstat(file)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
-const symlinkRefused = file => ({ ok: false, code: 'symlink_refused', error: 'symlink_refused', path: file });
-async function checkReviewedFile(ctx, file) {
-  const stat = await fileEntryStat(file);
-  return fileReviewConflict(ctx, file, stat) || (stat?.isSymbolicLink() && symlinkRefused(file));
-}
+const symlinkRefused = file => ({ ok: false, code: 'symlink_refused', error: 'symlink_refused', path: file, hint: '这个路径是一个链接,没有动它。请改用它指向的真实文件的路径。' });
+// Compared by the name that was shown: a file that became a link after the yes is another one. A link that was there before is written through, as ever.
+async function checkReviewedFile(ctx, file) { return ctx?.agreed?.files && fileReviewConflict(ctx, file, await fileEntryStat(file)); }
 function fileToolChanged() { throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' }); }
 async function checkFileOriginal(file, stat, bytes) {
   if (Buffer.isBuffer(bytes) && !journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), journalBytesImage(bytes))) fileToolChanged();
@@ -97757,6 +97755,7 @@ const FILE_TOOL_HANDLERS = {
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true, whole: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       return withNativeFileChange(ctx, 'file_delete', [p], async () => {
         const conflict = await checkReviewedFile(ctx, p); if (conflict) return conflict;
+        if ((await fileEntryStat(p))?.isSymbolicLink()) return symlinkRefused(p);   // undoing it would put a plain file in the place of the link
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
@@ -97955,9 +97954,8 @@ const FILE_TOOL_HANDLERS = {
       if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
       { const bad = invalidNameFailure(to); if (bad) return bad; }
-      const fromSt = await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
-      if (fromSt.isSymbolicLink()) return symlinkRefused(from);
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
