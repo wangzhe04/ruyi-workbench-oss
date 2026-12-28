@@ -54,9 +54,10 @@ const ProviderCheck = (() => {
     if (via && /Proxy response \(\d{3}\)/.test(cause)) return proxied('provider.test_proxy_refused', '代理 ' + via + ' 没有放行这次请求(' + detail + ')');
     if (providerOutOfCredit(e)) return say('provider.test_no_credit', '账户余额不足或额度用尽(' + detail + '):请充值或提高额度', { errorClass: 'provider_no_credit' });
     if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) {
-      if (others && !model && !service.models?.[0]?.id) return say('provider.test_needs_model', '请先填写模型名再测试');
-      return hasKey && NOT_SEEN.test(e + ' ' + request.reply) ? say('provider.test_key_place', '它要的可能不是这种给法(' + detail + '):密钥可能要放在别的请求头里', { others })
-        : say('provider.test_unauthorized', '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限', { others });
+      const notSeen = hasKey && NOT_SEEN.test(e + ' ' + request.reply), noModel = !model && !service.models?.[0]?.id;
+      if (notSeen && others && noModel) return say('provider.test_needs_model', '请先填写模型名再测试');
+      return notSeen ? say('provider.test_key_place', '它要的可能不是这种给法(' + detail + '):密钥可能要放在别的请求头里', { others })
+        : say('provider.test_unauthorized', '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限', { others: noModel ? 0 : others });
     }
     // 补全试探的 404 若正文点名了模型(Anthropic 官方 / OpenAI / vLLM 对未知模型都回 404)是「模型名」的问题,不是地址;
     // 裸 404(地址 / 路径错)正文里没有独立的 model 一词。model 后面接 _ 的(model_not_found)照算,models / remodel 不算。

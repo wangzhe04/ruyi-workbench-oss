@@ -64,6 +64,24 @@ test('a discovery 401 asks for a model before suggesting different key placement
   assert.ok((await send({ provider, single: true })).others > 0);
 });
 
+test('a discovery 401 or 403 for a rejected key says unauthorized with no retry without a model', async () => {
+  for (const [status, body] of [[401, 'Incorrect API key'], [403, 'Forbidden']]) {
+    const { send } = transport(() => new Response(body, { status }));
+    const provider = draft();
+    const result = await send({ provider, single: true });
+    assert.equal(result.code, 'provider.test_unauthorized');
+    assert.equal(result.others, 0);
+    provider.model = 'm';
+    const withModel = await send({ provider, single: true });
+    assert.equal(withModel.code, 'provider.test_unauthorized');
+    assert.ok(withModel.others > 0);
+  }
+  const { send } = transport(() => new Response('Authorization header is required', { status: 403 }));
+  const missing = await send({ provider: draft(), single: true });
+  assert.equal(missing.code, 'provider.test_needs_model');
+  assert.ok(!missing.others);
+});
+
 for (const phase of ['discovery', 'completion', 'alternative']) {
   test('closing the response during ' + phase + ' aborts the request and stops further probes', async () => {
     const { send, requests, responses } = transport((method, res) => {
