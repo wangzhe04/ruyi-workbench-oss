@@ -25,6 +25,34 @@ test('two first-service saves append once under the config lock and preserve spe
   a.deepEqual(disk.providers.map(p => p.id), ['speech', disk.activeProvider]);
   a.equal(Object.hasOwn(f.rawDisk(), 'addFirstProvider'), false);
 });
+test('a malformed first-service request cannot turn into a replacement list or reuse a speech id', async t => {
+  const speech = provider('speech', { models: [{ id: 'asr', caps: ['asr'] }], model: 'asr' });
+  const f = fixture(t, { providers: [speech] });
+  await f.disk();
+  const before = fs.readFileSync(f.file);
+  for (const [flag, entry] of [['true', provider()], [true, null], [true, provider(' speech ')], [true, provider('toolbox-owned')]]) {
+    await a.rejects(f.app.ConfigPatchHooks.applyConfigPatch({ providers: [entry], addFirstProvider: flag }),
+      { statusCode: 400, apiCode: 'config.first_provider_intent_invalid' });
+    a(fs.readFileSync(f.file).equals(before));
+  }
+});
+test('a first connection sets the default when no model is selected', async t => {
+  const f = fixture(t, { useClaudeCode: false });
+  const result = await f.invoke({ ...intent([provider()]), addFirstProvider: true });
+  a.equal(result.status, 200);
+  selected(await f.disk(), 'first');
+});
+test('connecting keeps a default chosen in a second window during the test', async t => {
+  const f = fixture(t, { useClaudeCode: false });
+  await f.invoke({ activeProvider: 'claude-cli' });
+  const before = await f.disk();
+  a.equal(before.activeProvider, 'claude-cli');
+  a.equal((await f.invoke({ ...intent([provider()]), addFirstProvider: true })).status, 200);
+  const after = await f.disk();
+  a.equal(after.activeProvider, before.activeProvider);
+  a.deepEqual(after.lastUsedEngineRoute, before.lastUsedEngineRoute);
+  a.equal(after.providers[0].id, 'first');
+});
 function selected(c,id,model='fixture-model'){a.equal(c.activeProvider,id);a.deepEqual(c.lastUsedEngineRoute,{engine:'openai',providerId:id,model});a.equal(Object.hasOwn(c,'selectFirstChatProvider'),false);}
 for(const mode of ['last','global'])test('first unique authless chat service becomes main engine under '+mode+' without changing the mode',async t=>{const f=fixture(t,{newThreadEngine:mode});const r=await f.invoke(intent([provider()]));a.equal(r.status,200);selected(r.body.config,'first');const disk=(await f.disk());selected(disk,'first');a.equal(disk.newThreadEngine,mode);const session=await f.app.createSession({title:'first provider check'});a.deepEqual(session.engineRoute,{engine:'openai',providerId:'first',model:'fixture-model'});});
 test('request metadata is opt-in, strictly typed, authenticated and never persisted',async t=>{const f=fixture(t);await f.app.readConfig();const before=fs.readFileSync(f.file);const denied=await f.invoke(intent([provider()]),'wrong-token');a.equal(denied.status,403);a(fs.readFileSync(f.file).equals(before));for(const value of ['true',1,null,{},[]]){const r=await f.invoke({providers:[provider()],selectFirstChatProvider:value});a.equal(r.status,400);a.equal(r.body.error.code,'config.first_provider_intent_invalid');a(fs.readFileSync(f.file).equals(before));}const missing=await f.invoke({selectFirstChatProvider:true});a.equal(missing.status,400);a(fs.readFileSync(f.file).equals(before));const plain=await f.invoke({providers:[provider()]});a.equal(plain.status,200);a.equal((await f.disk()).activeProvider,'');a.equal((await f.disk()).lastUsedEngineRoute,null);a.equal(Object.hasOwn((await f.disk()),'selectFirstChatProvider'),false);a.equal(Object.hasOwn(f.rawDisk(),'selectFirstChatProvider'),false);});

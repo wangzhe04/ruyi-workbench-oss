@@ -1,6 +1,6 @@
 'use strict';
 
-import { inferProviderApiStyleFromUrl, isProviderApiStyle, stripProviderEndpointSuffix } from './provider-api-styles.js';
+import { inferProviderApiStyleFromUrl, isProviderApiStyle, providerBaseIsLocalOrLan, stripProviderEndpointSuffix } from './provider-api-styles.js';
 import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from './onboarding-wizard.js';
 
 // Read data only. Unknown words, two destinations or two keys require review before any test.
@@ -8,7 +8,7 @@ import { isLocalEndpointUrl, validateApiKeyShape, validateBaseUrlShape } from '.
 const unquote = value => value.trim().replace(/^(["'])(.*)\1$/, '$2');
 const token = /^sk-[^\s"'<>]+$/i;
 const modelName = /^[\p{L}\p{N}_.:/@+-]+$/u;
-const keyLike = /(?:^|[/?=&#])sk-[\w-]{4,}/i;
+const keyLike = /(?:^|[/?=&#])(?:sk-[\w-]{4,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|AIza[\w-]{30,})/i;
 const plainObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
 function readCurl(text, put, header, review) {
@@ -29,6 +29,9 @@ function readCurl(text, put, header, review) {
         if (data.model) put('model', data.model);
         if (Object.keys(data).some(key => !['model', 'messages', 'stream', 'input'].includes(key))) review();
       } catch { review(); }
+    } else if (['-k', '--insecure', '--proxy-insecure'].includes(word)) review(word);
+    else if (['-x', '--proxy', '--preproxy', '--noproxy', '--proxy-user', '--proxy-header', '--cacert', '--capath', '--cert', '-E', '--key', '--resolve', '--connect-to'].includes(word)) {
+      review(word); take();
     } else if (['--max-time', '--connect-timeout', '-m'].includes(word)) {
       const seconds = take();
       review(/^\d{1,4}(?:\.\d{1,3})?$/.test(seconds) ? word + ' ' + seconds : word);
@@ -46,7 +49,8 @@ export function readService(source) {
   function put(key, raw) {
     if (typeof raw !== 'string' || !raw.trim()) return review();
     const value = unquote(raw);
-    if (!value || /[\r\n$<>]|••••/.test(value) || (fields[key] && fields[key] !== value)) return review();
+    if (!value || /[\r\n$<>]|••••/.test(value)) return review();
+    if (Object.hasOwn(fields, key) && fields[key] !== value) { fields[key] = ''; return review(); }
     fields[key] = value;
   }
   function header(rawName, value) {
@@ -61,7 +65,7 @@ export function readService(source) {
       if (auth === 'header') connection.authHeader = name;
       put('apiKey', bearer ? value.replace(/^Bearer\s+/i, '') : value);
     } else {
-      if (!/^[\w.-]+$/.test(name) || token.test(name) || headers.has(lower)) return review();
+      if (!/^[\w.-]+$/.test(name) || keyLike.test(name) || headers.has(lower)) return review();
       headers.set(lower, [name, value]);
     }
   }
@@ -97,29 +101,44 @@ export function readService(source) {
     if (address) {
       draft.baseUrl = address.baseUrl;
       if (address.query.length) connection.query = address.query;
-      if (stripProviderEndpointSuffix(draft.baseUrl) !== draft.baseUrl.replace(/\/+$/, '')) connection.exact = true;
+      if (address.exact) connection.exact = true;
       const style = fields.apiStyle || inferProviderApiStyleFromUrl(draft.baseUrl);
       if (style) draft.apiStyle = style;
     } else review();
   }
   if (fields.model) {
-    if (modelName.test(fields.model) && !token.test(fields.model)) draft.model = fields.model;
+    if (modelName.test(fields.model) && !keyLike.test(fields.model)) draft.model = fields.model;
     else review();
   }
   if (containsSecret(draft, draft.model)) { draft.model = ''; review(); }
   if (containsSecret(draft, draft.baseUrl)) { draft.baseUrl = ''; review(); }
+  for (const name of Object.keys(draft.extraHeaders)) {
+    if (containsSecret(draft, name)) { delete draft.extraHeaders[name]; review(); }
+  }
+  if (connection.query?.some(row => containsSecret(draft, row.name))) { delete connection.query; review(); }
   return { draft, unused: [...unused], issue: serviceIssue(draft) || (uncertain || !text ? 'review' : '') };
 }
 
 export function splitAddress(value) {
   try {
-    if (!validateBaseUrlShape(value).ok || /[\\#]/.test(value)) return null;
-    const url = new URL(value), baseUrl = value.split('?')[0];
+    const raw = value.replace(/#$/, '');
+    if (!validateBaseUrlShape(raw).ok || /[\\#]/.test(raw)) return null;
+    const url = new URL(raw), baseUrl = raw.split('?')[0];
     if (url.username || url.password || keyLike.test(decodeURIComponent(baseUrl))) return null;
     const query = [...url.searchParams].map(([name, data]) => ({ name, value: data }));
-    if (query.some(row => !row.name || token.test(row.name))) return null;
-    return { baseUrl, query };
+    if (query.some(row => !row.name.trim() || keyLike.test(row.name))) return null;
+    return { baseUrl, query, exact: raw !== value || stripProviderEndpointSuffix(baseUrl) !== baseUrl.replace(/\/+$/, '') };
   } catch { return null; }
+}
+
+export function serviceTarget(p) {
+  const address = splitAddress(p.baseUrl);
+  if (!address || containsSecret(p, address.baseUrl)) return null;
+  const url = new URL(address.baseUrl), key = p.connection?.auth === 'none' ? '' : p.apiKey;
+  const vendor = /^sk-ant-/.test(key) ? 'api.anthropic.com' : /^sk-(?:proj|svcacct)-/.test(key) ? 'api.openai.com' : '';
+  const secret = !!(key || Object.keys(p.extraHeaders || {}).length || p.connection?.query?.some(row => !row.plain));
+  const insecure = secret && url.protocol === 'http:' && !providerBaseIsLocalOrLan(url.href);
+  return { host: url.host, origin: url.origin, secret, insecure, mismatch: !!vendor && url.hostname !== vendor };
 }
 
 export function containsSecret(p, text) {
@@ -127,19 +146,22 @@ export function containsSecret(p, text) {
   const plain = new Set((p.connection?.plainHeaders || []).map(name => name.toLowerCase()));
   const values = [p.apiKey, ...Object.entries(p.extraHeaders || {}).filter(([name]) => !plain.has(name.toLowerCase())).map(([, value]) => value),
     ...(p.connection?.query || []).filter(row => !row.plain).map(row => row.value)];
-  return values.some(value => value && value.length >= 4 && (text.includes(value) || text.includes(encodeURIComponent(value.toWellFormed()))));
+  const secrets = values.filter(value => value?.length >= 4).flatMap(value => [value, encodeURIComponent(value.toWellFormed())]);
+  const echoed = data => typeof data === 'string' ? secrets.some(value => data.includes(value))
+    : data && typeof data === 'object' && Object.values(data).some(echoed);
+  return echoed(text);
 }
 
 export function serviceIssue(p, requireKey = true) {
   const address = splitAddress(p.baseUrl);
   if (!address || p.baseUrl.length > 400 || containsSecret(p, address.baseUrl) || p.baseUrl.includes('?')) return 'address';
   if ([...(p.extraBaseUrls || []), p.audioBaseUrl].filter(Boolean).some(url => url.length > 400 || !splitAddress(url) || url.includes('?') || containsSecret(p, url))) return 'address';
-  if (p.model && (p.model.length > 120 || !modelName.test(p.model) || token.test(p.model) || containsSecret(p, p.model))) return 'model';
+  if (p.model && (p.model.length > 120 || !modelName.test(p.model) || keyLike.test(p.model) || containsSecret(p, p.model))) return 'model';
   if (p.apiKey && [p.label, p.connection?.authHeader, ...Object.keys(p.extraHeaders || {}), ...(p.connection?.query || []).map(row => row.name)]
     .some(value => value?.includes(p.apiKey))) return 'review';
   const optional = !requireKey || p.connection?.auth === 'none' || isLocalEndpointUrl(p.baseUrl) || !!Object.keys(p.extraHeaders || {}).length ||
     p.connection?.query?.some(row => /key|token|auth|sig/i.test(row.name));
-  const check = validateApiKeyShape('', p.apiKey, optional);
+  const check = validateApiKeyShape('', p.connection?.auth === 'none' ? '' : p.apiKey, optional);
   return check.ok ? '' : check.code;
 }
 

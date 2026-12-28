@@ -12207,6 +12207,7 @@
           "provider": "05-claude-engine.js",
           "symbol": "sanitizeProvider",
           "kinds": [
+            "call",
             "read"
           ]
         },

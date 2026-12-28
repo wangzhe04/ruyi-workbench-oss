@@ -1,5 +1,5 @@
 'use strict';
-const { test, before, afterEach } = require('node:test');
+const { test, before, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { openPage, tick } = require('../lib/page-dom');
 const page = openPage(), { document } = page;
@@ -62,6 +62,34 @@ test('do not guess a destination or publish credentials as a model name or URL',
   assert.equal(readService('http://127.0.0.1:11434/v1').issue, '');
 });
 
+test('curl keeps the service separate from proxy and certificate arguments on all three line endings', () => {
+  for (const continuation of ['\\', '^', String.fromCharCode(96)]) {
+    const source = ['curl -k --proxy https://proxy.example --cert private-file', '"' + address + '/custom?token=opaque#"',
+      '-H "Authorization: Bearer ' + key + '"'].join(' ' + continuation + '\r\n');
+    const { draft, issue, unused } = readService(source);
+    assert.equal(draft.baseUrl, address + '/custom');
+    assert.equal(draft.connection.exact, true);
+    assert.deepEqual(draft.connection.query, [{ name: 'token', value: 'opaque' }]);
+    assert.equal(draft.apiKey, key);
+    assert.equal(issue, 'review');
+    assert.deepEqual(unused, ['-k', '--proxy', '--cert']);
+  }
+  assert.equal(readService(address + '#fragment\n' + key).issue, 'address');
+});
+
+test('ambiguous or misplaced private values stay out of visible fields', () => {
+  for (const source of [address + '\nhttps://other.example', 'curl ' + address + ' https://other.example']) {
+    assert.equal(readService(source + '\n' + key).draft.baseUrl, '');
+  }
+  const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJuYW1lIjoiZml4dHVyZSJ9.fake';
+  for (const line of [jwt, 'model=' + jwt, 'model=' + key]) {
+    assert.equal(readService(address + '\n' + line).draft.model, '');
+  }
+  const hidden = readService(address + '?token=opaque\n' + key + '\nX-opaque: private');
+  assert.ok(hidden.issue);
+  assert.ok(!JSON.stringify(Object.keys(hidden.draft.extraHeaders)).includes('opaque'));
+});
+
 test('a model list alone never counts as the answer, an echoed key is never chosen', async () => {
   for (const id of ['m', key]) {
     const calls = [], p = readService(address + '\n' + key).draft;
@@ -75,16 +103,119 @@ test('a model list alone never counts as the answer, an echoed key is never chos
 });
 
 const find = selector => document.querySelector('.look-first ' + selector);
+beforeEach(() => document.documentElement.setAttribute('data-look', 'next'));
 afterEach(() => document.querySelector('.look-first')?.__cancel());
 const press = keyName => page.button(t('look.first.' + keyName), find('.first-page')).click();
 function options() {
   state.status = { providerPresets: [{ id: 'openai-compatible', label: 'Custom' }] };
   state.sessions = []; state.currentSession = null;
   state.config = { providers: [], useClaudeCode: false };
-  return { state, firstProviderFields: settings.firstProviderFields, saveConfigPartial: async patch => { Object.assign(state.config, patch); return true; }, updated() {} };
+  return { state, firstProviderFields: settings.firstProviderFields, saveConfigPartial: async patch => {
+    assert.equal(Object.hasOwn(patch, 'activeProvider'), false);
+    if (patch.selectFirstChatProvider) state.config.activeProvider = patch.providers[0].id;
+    Object.assign(state.config, patch);
+    return true;
+  }, updated() {} };
 }
+
+test('shows the destination while typing, asks before public HTTP or a vendor mismatch and forgets approval on edit', async () => {
+  for (const [url, value] of [['http://gateway.example/v1', key], [address, 'sk-ant-fixture'], [address, 'sk-proj-fixture']]) {
+    const opts = options(), sent = [];
+    page.api = async (path, { body }) => {
+      if (path === '/api/provider/address') return { address: url, problems: [] };
+      sent.push(body.provider.baseUrl);
+      return { ok: true, answered: false };
+    };
+    offerFirstService(opts, true);
+    page.type(find('textarea'), url + '\n' + value + '\nmodel=m');
+    assert.ok(find('.first-target')?.textContent.includes(new URL(url).host));
+    press('connect'); await tick();
+    assert.deepEqual(sent, []);
+    assert.ok(find('.first-status').textContent.includes(new URL(url).host));
+    assert.ok(!find('.first-page').textContent.includes(value));
+    page.choose(find('[data-prov-field=baseUrl]'), 'http://replacement.example/v1');
+    press('connect'); await tick();
+    assert.deepEqual(sent, []);
+    assert.ok(find('.first-status').textContent.includes('replacement.example'));
+    press('confirm'); await tick();
+    assert.deepEqual(sent, ['http://replacement.example/v1']);
+    document.querySelector('.look-first').__cancel();
+  }
+});
+
+test('a collapsed duplicate header still blocks a save and can be corrected', async () => {
+  const opts = options();
+  page.api = async url => url === '/api/status' ? { config: state.config } : { address, problems: [] };
+  offerFirstService(opts, true);
+  press('company');
+  page.choose(find('[data-prov-field=baseUrl]'), address);
+  const head = find('[data-conn=extraHeaders] button');
+  head.click();
+  page.type(find('[data-prov-field=extraHeadersName]'), 'X-Region');
+  page.type(find('[data-prov-field=extraHeadersValue]'), 'east');
+  page.button(t('provider.connection.add.extraHeaders'), find('.first-fields')).click();
+  const names = () => find('.first-fields').querySelectorAll('[data-prov-field=extraHeadersName]');
+  page.type(names()[1], 'x-region');
+  head.click();
+  press('save'); await tick();
+  assert.equal(state.config.providers.length, 0);
+  assert.equal(names()[1].getAttribute('aria-invalid'), 'true');
+  assert.equal(head.getAttribute('aria-expanded'), 'true');
+  page.type(names()[1], 'X-Group');
+  page.type(find('.first-fields').querySelectorAll('[data-prov-field=extraHeadersValue]')[1], 'blue');
+  press('save'); await tick();
+  assert.deepEqual(state.config.providers[0].extraHeaders, { 'X-Region': 'east', 'X-Group': 'blue' });
+});
+
+test('preview, test and save use the protocol selected by hand, even on a familiar endpoint', async () => {
+  const opts = options(), calls = [];
+  page.api = async (url, { body }) => {
+    if (url === '/api/status') return { config: state.config };
+    calls.push([url, body.provider.apiStyle || 'chat', body.provider.baseUrl]);
+    return url === '/api/provider/address' ? { address, problems: [] } : { ok: true, answered: true };
+  };
+  offerFirstService(opts, true);
+  page.type(find('textarea'), address + '/messages\n' + key + '\nmodel=m');
+  press('company');
+  page.choose(find('.prov-style-select'), 'chat');
+  press('connect'); await tick();
+  assert.deepEqual(calls, ['/api/provider/address', '/api/provider/test'].map(url => [url, 'chat', address + '/messages']));
+  assert.equal(state.config.providers[0].apiStyle || 'chat', 'chat');
+});
+
+test('pasting credentials replaces the raw text with editable masked fields before any request', async () => {
+  const opts = options();
+  page.calls.length = 0;
+  offerFirstService(opts, true); await tick();
+  const input = find('.first-box textarea');
+  input.value = 'curl "' + address + '?token=private-param" -H "api-key: ' + key + '" -H "X-Office: private-header" -k';
+  page.fire(input, 'input', { inputType: 'insertFromPaste' });
+  await tick();
+  assert.equal(input.value, '');
+  assert.equal(find('input[type=password]').value, key);
+  assert.ok(find('.first-page').textContent.includes(key.slice(-4)));
+  for (const value of [key, 'private-param', 'private-header']) assert.ok(!find('.first-page').textContent.includes(value));
+  assert.equal(find('.first-unused').textContent, '-k');
+  assert.equal(page.calls.length, 0);
+});
+
+test('a boolean response is not an echo of a query value, and a disabled key stays out of the saved service', async () => {
+  const opts = options();
+  page.api = async url => url === '/api/status' ? { config: state.config }
+    : url === '/api/provider/address' ? { address, problems: [] } : { ok: true, answered: true };
+  offerFirstService(opts, true);
+  page.type(find('textarea'), address + '?enabled=true\n' + key + '\nmodel=m');
+  press('company');
+  find('[data-conn=place] button').click();
+  page.choose(find('[data-prov-field=keyPlace]'), 'none');
+  press('connect'); await tick();
+  assert.equal(find('h1').textContent, t('look.first.connected'));
+  assert.equal(state.config.providers[0].apiKey, '');
+});
+
 test('only an empty, new-look first run can open automatically', () => {
   const opts = options();
+  document.documentElement.removeAttribute('data-look');
   assert.equal(offerFirstService(opts, true), false);
   document.documentElement.setAttribute('data-look', 'next');
   for (const entry of [{ providers: [{ id: 'corp' }] }, { useClaudeCode: true, claudePath: 'cli' }, { onboarding: { skipped: true } }, { recentWorkspaces: ['folder'] }]) {
@@ -263,6 +394,8 @@ test('a late conflict at the write keeps the edited service open', async () => {
   offerFirstService(opts, true); await tick();
   page.type(find('textarea'), address + '\n' + key + '\nmodel=m'); press('connect'); await tick();
   assert.equal(attempted.addFirstProvider, true);
+  assert.equal(attempted.selectFirstChatProvider, true);
+  assert.equal(Object.hasOwn(attempted, 'activeProvider'), false);
   assert.equal(find('.first-status').textContent, t('look.first.changed'));
   assert.equal(find('input[type=password]').value, key);
   assert.equal(state.config.providers.length, 0);

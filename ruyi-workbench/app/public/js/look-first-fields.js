@@ -3,7 +3,7 @@
 import { el, presetDisplayLabel } from './util.js';
 import { t } from './i18n.js';
 import { splitAddress } from './first-service.js';
-import { providerApiStyleMeta, stripProviderEndpointSuffix } from './provider-api-styles.js';
+import { providerApiStyleMeta } from './provider-api-styles.js';
 
 function fold(key, ...parts) {
   const node = el('details');
@@ -45,7 +45,7 @@ function summaryRow(key, value, ...controls) {
 
 export function firstFields(p, create, changed, { local, presets, switchLocal, compact, simple }) {
   const host = el('div', 'first-fields');
-  const { bi, ki, keyWrap, styleLbl, conn, urlNote, anthropicBox, labelIn, mi, more } = create(p, changed);
+  const { bi, ki, keyWrap, styleLbl, conn, urlNote, anthropicBox, labelIn, modelListB } = create(p, changed);
   labelIn.maxLength = 80;
   const model = el('input'), list = el('datalist');
   list.id = 'first-models'; model.setAttribute('list', list.id);
@@ -59,20 +59,15 @@ export function firstFields(p, create, changed, { local, presets, switchLocal, c
   }
   fill();
   model.oninput = () => { p.model = model.value.trim(); };
-  model.onchange = () => {
-    if (p.model && ![...mi.options].some(option => option.value === p.model)) mi.add(new Option(p.model, p.model));
-    mi.value = p.model; mi.onchange();
-  };
-  more[0].addEventListener('change', syncModel);
+  modelListB.addEventListener('change', syncModel);
   // Move address parameters out of the field before the address can be shown or sent.
   const separate = () => {
     const parts = splitAddress(bi.value.trim());
     if (!parts) return;
-    const exact = stripProviderEndpointSuffix(parts.baseUrl) !== parts.baseUrl.replace(/\/+$/, '');
-    if (!parts.query.length && !exact) return;
+    if (!parts.query.length && !parts.exact) return;
     p.baseUrl = bi.value = parts.baseUrl;
     if (parts.query.length) p.connection.query = [...(p.connection.query || []).filter(old => !parts.query.some(row => row.name === old.name)), ...parts.query];
-    if (exact) p.connection.exact = true;
+    if (parts.exact) p.connection.exact = true;
     conn.redraw();
   };
   bi.addEventListener('input', event => { if (event.inputType === 'insertFromPaste') separate(); });
@@ -87,19 +82,8 @@ export function firstFields(p, create, changed, { local, presets, switchLocal, c
     host.append(field('look.first.local', choose));
   }
   const network = networkControls();
-  const advanced = fold('look.first.more', field('provider.displayNamePlaceholder', labelIn), ...more);
-  for (const block of advanced.querySelectorAll('.field-block')) {
-    const input = block.querySelector(':scope > input, :scope > select, :scope > textarea'), label = block.querySelector(':scope > label');
-    if (input && label && !input.hasAttribute('aria-label')) input.setAttribute('aria-label', label.textContent);
-  }
-  const namePrices = () => {
-    for (const row of advanced.querySelectorAll('.prov-model-price-row')) {
-      row.querySelector('select').setAttribute('aria-label', t('provider.pricing.modelPlaceholder'));
-      for (const input of row.querySelectorAll('input')) input.setAttribute('aria-label', input.placeholder);
-    }
-  };
-  advanced.querySelector('.prov-model-pricing-add').addEventListener('click', namePrices);
-  namePrices();
+  const advanced = fold('look.first.more', field('provider.displayNamePlaceholder', labelIn), modelListB);
+  modelListB.querySelector('textarea').setAttribute('aria-label', t('provider.manualModels'));
   const address = field('provider.connection.field.baseUrl', bi), key = field('provider.apiKey', ki, keyWrap);
   const modelField = field('onboarding.wizard.provider.model', model);
   let options;

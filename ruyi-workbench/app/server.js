@@ -67262,7 +67262,11 @@ async function applyConfigPatch(rawBody, options = {}) {
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
-  const first = body.addFirstProvider === true; delete body.addFirstProvider;
+  const first = body.addFirstProvider === true && Array.isArray(body.providers) && body.providers.length === 1 && sanitizeProvider(body.providers[0]);
+  if (Object.hasOwn(body, 'addFirstProvider') && body.addFirstProvider !== false && (!stewardChatCapableProvider(first) || first.id !== body.providers[0].id)) {
+    throw Object.assign(new Error('addFirstProvider requires one chat service'), { apiCode: 'config.first_provider_intent_invalid', statusCode: 400 });
+  }
+  delete body.addFirstProvider;
   // providerChange = { id, fields }:「只改这一家的这几个字段」(推理强度、默认模型、删模型行、加语音模型)。页面原来为此把手里的整张
   // providers 送回来,而那张表可能是旧的 —— 别的窗口刚加的一家会连同密钥一起没了;同一窗口接连改两下,后一下也会盖掉前一下。
   // 现在清单在下面的写锁里取现值来拼。只认这五个字段(都不是密钥、不是地址),它是请求级信号,不落盘。
@@ -67294,7 +67298,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
     const existing = current.providers || [];
-    if (first && (!Array.isArray(body.providers) || body.providers.length !== 1 || existing.some(p => stewardChatCapableProvider(p) || p.id === body.providers[0]?.id))
+    if (first && existing.some(p => stewardChatCapableProvider(p) || p.id === first.id)
       || expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', apiCode: 'config.conflict', statusCode: 409 });
     }

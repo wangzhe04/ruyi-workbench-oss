@@ -185,12 +185,13 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {},
     drawn = Object.keys(EDITORS).map(id => {
       const row = el('div', 'prov-conn-row'), head = el('button', 'prov-conn-head'), value = el('span', 'prov-conn-value'), act = el('span', 'prov-conn-act'), body = el('div', 'prov-conn-body');
       row.dataset.conn = id; head.type = 'button'; head.append(el('span', 'prov-conn-name', t('provider.connection.field.' + id)), value, act);
-      const one = { id, editor: null };
+      const previous = manual && drawn.find(item => item.id === id)?.one.editor;
+      const one = { id, editor: previous?.invalid?.() ? previous : null };
       one.say = () => { value.textContent = SUMMARIES[id](); };
       one.show = () => {
         const isOpen = open.has(id); head.setAttribute('aria-expanded', String(isOpen)); act.textContent = t(isOpen ? 'provider.connection.close' : 'provider.connection.change'); body.hidden = !isOpen;
-        if (isOpen && !one.editor) { one.editor = EDITORS[id](p, touched); body.replaceChildren(one.editor.box); one.editor.problems(wrong); }
-        if (!isOpen) { one.editor = null; body.replaceChildren(); }
+        if (isOpen) { one.editor ||= EDITORS[id](p, touched); body.replaceChildren(one.editor.box); one.editor.problems(wrong); }
+        else if (!manual || !one.editor?.invalid?.()) { one.editor = null; body.replaceChildren(); }
       };
       head.onclick = () => { if (open.has(id)) open.delete(id); else open.add(id); one.show(); };
       row.append(head, body); one.say(); one.show();
@@ -232,7 +233,12 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {},
   }
   draw(); general.hidden = true; keyInput.addEventListener('input', () => { if (String(p.apiKey || '').length > 400) ask(); });
   if (!manual) whenSeen(rows, () => void askNow());
-  return { real, exact, rows, general, ask, askNow, addressLeft, invalid: () => drawn.some(({ one }) => one.editor?.invalid?.()),
+  function invalid() {
+    const bad = drawn.find(({ one }) => one.editor?.invalid?.());
+    if (bad) { open.add(bad.id); bad.one.show(); }
+    return !!bad;
+  }
+  return { real, exact, rows, general, ask, askNow, addressLeft, invalid,
     redraw: () => { check.checked = isExact(p); draw(); ask(); } };
 }
 

@@ -2,16 +2,16 @@
 
 import { agentCliShown, agentCliState } from './agent-cli-registry.js';
 import { buildRuyiMark } from './brand-mark.js';
-import { askFirstService, containsSecret, readService, serviceIssue } from './first-service.js';
+import { askFirstService, containsSecret, readService, serviceIssue, serviceTarget } from './first-service.js';
 import { t } from './i18n.js';
 import { firstFields } from './look-first-fields.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
 import { buildModal } from './modal.js';
-import { mergeModels, refreshModelSelects } from './model-catalog.js';
+import { mergeModels } from './model-catalog.js';
 import { api } from './net.js';
 import { ONBOARDING_VERSION, shouldShowOnboarding } from './onboarding-wizard.js';
 import { failureActions, problemsText, setKeyPlace } from './provider-connection.js';
-import { networkSettingButtons, normalizeProviderDraftEndpoint, providerDraftFromPreset, providerTestErrorText } from './provider-settings.js';
+import { networkSettingButtons, providerDraftFromPreset, providerTestErrorText } from './provider-settings.js';
 import { chatProviders, CONFIG_CHANGED_EVENT, el } from './util.js';
 
 const words = (name, values) => t('look.first.' + name, values);
@@ -73,13 +73,27 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   const presets = state.status?.providerPresets || [], locals = presets.filter(row => row.keyOptional && row.baseUrl);
   const custom = presets.find(row => !row.keyOptional) || { id: 'openai-compatible' };
   const draft = preset => providerDraftFromPreset(preset, state.config.providers.map(row => row.id));
-  let editor, service, pending, busy = false, closed = false;
+  let editor, service, pending, origin, busy = false, closed = false;
   const paste = el('textarea'), box = el('div', 'first-box');
+  const target = el('p', 'first-target');
+  target.setAttribute('aria-live', 'polite');
+  function showTarget(draft) {
+    const to = draft && serviceTarget(draft);
+    target.textContent = to ? words('target', to) : '';
+    return to?.origin;
+  }
   paste.autocomplete = 'off'; paste.spellcheck = false; paste.rows = 3;
   paste.placeholder = words('example'); paste.setAttribute('aria-label', words('paste'));
-  paste.oninput = () => { paste.removeAttribute('aria-invalid'); say(); };
+  paste.oninput = event => {
+    paste.removeAttribute('aria-invalid'); say();
+    const parsed = readService(paste.value), p = parsed.draft;
+    if (event.inputType !== 'insertFromPaste' || !(p.apiKey || p.connection.query || Object.keys(p.extraHeaders).length)) return showTarget(p);
+    take(parsed);
+    edit(parsed.issue, false, parsed.unused);
+    if (!parsed.issue) stage.querySelector('button.primary').focus();
+  };
   const connect = () => button(words('connect'), () => void run(), 'primary');
-  box.append(paste, connect());
+  box.append(paste, target, connect());
   paste.onkeydown = event => {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); void run(); }
   };
@@ -122,12 +136,12 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
   function clearEditor() {
     editor?.restore(); editor = null;
     stage.replaceChildren();
-    refreshModelSelects();
   }
   function forget() {
     paste.value = '';
     paste.removeAttribute('aria-invalid');
-    service = null;
+    service = origin = null;
+    showTarget();
     clearEditor();
   }
   function dispose() {
@@ -148,16 +162,12 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     forget(); say();
     company.setAttribute('aria-expanded', 'false'); local.setAttribute('aria-expanded', 'false');
     page.insertBefore(links, exits);
-    page.classList.remove('editing', 'simple'); stage.append(box);
+    page.classList.remove('editing', 'simple'); box.insertBefore(target, box.querySelector('button')); stage.append(box);
     (back || paste).focus();
   }
-  function take() {
-    const source = paste.value.trim();
+  function take(parsed = paste.value.trim() ? readService(paste.value) : { issue: '' }) {
     paste.value = '';
-    service = draft(custom);
-    if (!source) return { issue: '' };
-    const parsed = readService(source);
-    Object.assign(service, parsed.draft);
+    service = Object.assign(draft(custom), parsed.draft);
     return parsed;
   }
   function edit(issue, here = false, unused = []) {
@@ -167,18 +177,18 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     page.classList.toggle('simple', simple);
     company.setAttribute('aria-expanded', String(!here)); local.setAttribute('aria-expanded', String(here));
     page.insertBefore(links, simple ? exits : status);
-    const changed = () => { say(); editor.conn.ask(); };
+    const changed = () => { say(); editor.conn.ask(); showTarget(service); };
     const compact = !here && !simple && !!service.baseUrl;
     editor = firstFields(service, firstProviderFields, changed, { local: here, presets: locals, switchLocal: useLocal, compact, simple });
     editor.local = here;
     const actions = el('div', 'first-actions');
     actions.append(connect(), button(words('save'), () => void run('save'), ''), el('span', 'first-untested', words('untested')),
       button(words('preview'), () => void run('preview')), button(words('back'), start));
-    stage.append(editor.host, actions);
+    stage.append(editor.host, target, actions);
+    origin = showTarget(service);
     say(issue ? issueText(issue) : '', !!issue && !unused.length);
     editor.mark(fieldOf(editor, issue));
     if (unused.length) fixes.append(el('p', '', words('unused')), el('code', 'first-unused', unused.join('\n')));
-    if (compact && issue === 'review' && !serviceIssue(service)) void editor.conn.askNow(AbortSignal.timeout(5000));
     if (issue) status.focus();
     else (here ? editor.host.querySelector('select') : compact ? editor.host.querySelector('summary') : editor.bi).focus();
   }
@@ -214,7 +224,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
     stage.inert = false; finish.focus();
   }
 
-  async function run(action = 'test') {
+  async function run(action = 'test', confirmed = false) {
     if (busy || closed) return;
     if (!editor) {
       if (!paste.value.trim()) {
@@ -222,14 +232,26 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
         return;
       }
       const { issue, unused } = take();
-      if (issue) return edit(issue, false, unused);
+      if (issue) {
+        edit(issue, false, unused);
+        if (issue === 'review' && !serviceIssue(service)) void editor.conn.askNow(AbortSignal.timeout(5000));
+        return;
+      }
     }
     const issue = serviceIssue(service, action !== 'preview' && action !== 'save');
     if (issue) return fail(issueText(issue), null, issue);
     if (editor?.conn.invalid()) {
       if (editor.options) editor.options.open = true;
-      return fail(words('review'));
+      return fail(t('provider.connection.fixFirst'));
     }
+    const to = serviceTarget(service);
+    if (!confirmed && action !== 'preview' && (to.insecure || to.mismatch || to.secret && origin && origin !== to.origin)) {
+      if (!editor) edit('');
+      say(words(to.insecure ? 'insecure' : to.mismatch ? 'mismatch' : 'moved', to), true);
+      fixes.append(button(words(action === 'save' ? 'confirmSave' : 'confirm'), () => void run(action, true)));
+      return;
+    }
+    if (action !== 'preview') origin = to.origin;
     busy = true;
     pending = new AbortController();
     const signal = AbortSignal.any([pending.signal, AbortSignal.timeout(action === 'other' ? 100000 : 50000)]);
@@ -248,7 +270,9 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
         }
         if (action === 'preview') { say(); stage.inert = false; editor.conn.real.tabIndex = -1; editor.conn.real.focus(); return; }
       }
-      const p = normalizeProviderDraftEndpoint(structuredClone(service));
+      // The form has already resolved the address. Inferring the protocol again can undo a manual choice.
+      const p = structuredClone(service);
+      if (p.connection.auth === 'none') p.apiKey = '';
       let sample;
       if (action !== 'save') {
         const result = await askFirstService(p, body => {
@@ -256,7 +280,7 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
           return api('/api/provider/test', { method: 'POST', body: JSON.stringify(body), signal });
         }, action === 'other');
         if (closed) return;
-        if (containsSecret(p, JSON.stringify(result))) return fail(words('failed'));
+        if (containsSecret(service, result)) return fail(words('failed'));
         if (!service.model && p.model) service.model = p.model;
         if (result.models?.length) service.models = mergeModels(result.models, service.models);
         editor?.syncModel();
@@ -269,14 +293,17 @@ function openFirstService({ state, firstProviderFields, saveConfigPartial, setti
           return fail(words(code), null, code);
         }
         sample = result.sample;
-        if (action === 'other') setKeyPlace(p, result.auth, result.authHeader);
+        if (action === 'other') {
+          setKeyPlace(p, result.auth, result.authHeader);
+          if (result.auth === 'none') p.apiKey = '';
+        }
         p.models = service.models;
       }
       const current = (await api('/api/status', { signal })).config;
       if (closed) return;
       if (!Array.isArray(current?.providers) || chatProviders(current).length || current.providers.some(row => row.id === p.id)) return fail(words('changed'));
       fixes.replaceChildren();
-      const saved = await saveConfigPartial({ addFirstProvider: true, providers: [p], ...(action === 'save' ? {} : { activeProvider: p.id }) });
+      const saved = await saveConfigPartial({ addFirstProvider: true, providers: [p], selectFirstChatProvider: action !== 'save' });
       if (closed) return;
       if (!saved) return fail(words('notSaved'));
       done(action !== 'save', p, sample); updated();

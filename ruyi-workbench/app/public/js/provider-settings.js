@@ -2439,7 +2439,7 @@ function providerCard(p, idx, first = null) {
   mediaLabel.append(mediaModel);
   mediaBox.append(mediaLabel, mediaGrid, el('p', 'field-help muted', t('provider.media.help')));
   refreshMediaModels();
-  bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
+  if (!first) bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
     refreshMediaModels();
     modChip.textContent = tCount('provider.modelCount', providerModels(p).length);
     if (document.activeElement === modelListI) return;   // 光标在里面就不换字，对照用的清单也不换：不然没见过的新模型在离开时会被当成「被删掉的」
@@ -2495,6 +2495,7 @@ function providerCard(p, idx, first = null) {
     listBaseline = providerModels(p).map(m => m.id);
   };
   modelListB.append(modelListI, el('p', 'field-help muted', t('provider.manualModelsHint')));
+  if (first) return { labelIn, bi, ki, keyWrap, conn, styleLbl, urlNote, anthropicBox, modelListB };
 
   // v1.0.2 (G5b): 上下文窗口手动覆盖(留空=自动检测)。其下小字显示当前生效值(仅当前激活 provider 有,取
   // /api/status.contextWindowResolved),source 人话映射。空串保存时删该字段(providerCard 写 p.contextWindow)。
@@ -2597,7 +2598,7 @@ function providerCard(p, idx, first = null) {
     const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
     const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
     for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); (first || markProvidersDirty)(); };
+    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
   for (const row of initialModelPrices) appendModelPriceRow(row);
@@ -2615,7 +2616,6 @@ function providerCard(p, idx, first = null) {
 
   const status = el('div', 'prov-status muted'); status.id = `provStatus_${idx}`;
   // 第三波 M6：测试结果紧跟卡头（「测试连接」钮就在卡头）。原先在卡片最底，卡高 ~900px 时结果在视口外，像「点了没反应」。
-  if (first) return { labelIn, bi, ki, keyWrap, conn, styleLbl, urlNote, anthropicBox, mi, more: [modelListB, cap, cwB, visualBudget, priceB, adv] };
   card.append(head, status, b2, anthropicBox, grid, conn.rows, modelListB, cap, cwB, visualBudget, priceB, adv);
   return card;
 }

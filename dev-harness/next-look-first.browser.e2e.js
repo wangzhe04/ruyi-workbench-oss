@@ -9,12 +9,16 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
 
 (async () => {
   let fx, requests = 0, answers = 0;
+  const posts = [];
   try {
     fx = await startBrowserFixture({ ok, prefix: 'ruyi-next-first-', width: 1440, height: 900,
       config: { newLook: true, providers: [], activeProvider: undefined, engineMode: undefined, onboarding: undefined,
         useClaudeCode: false, theme: 'light', semanticRetrievalV1: false, stewardEnabledV1: false },
       provider: ctx => { if (ctx.body.model === 'silent') return; answers++; ctx.text('OK'); ctx.stop(); } });
-    fx.provider.on('request', () => { requests++; });
+    fx.provider.on('request', req => {
+      requests++;
+      if (req.method === 'POST') posts.push({ path: req.url, key: req.headers['api-key'], gateway: req.headers['x-gateway-token'] });
+    });
     const on = body => fx.evaluate(`(() => { const root = document.querySelector('.look-first'), one = css => root.querySelector(css); ${body} })()`);
     const wait = selector => fx.waitForEval(`!!document.querySelector('.look-first ${selector}') || null`, 150);
     const reopen = async patch => {
@@ -65,6 +69,17 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
     await fx.escape();
     ok(await on("return document.activeElement === one('.first-links button') && !!one('.first-box')"), 'B3 Escape returns to the company button');
     const paste = text => on("one('textarea').focus(); return true").then(() => fx.cdp.send('Input.insertText', { text }));
+    ok(await on(`const input = one('textarea');
+      input.value = ${JSON.stringify(address + '\nsk-proj-fixture-only\nmodel=fake-model')};
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+      return !input.value && one('.first-target').textContent.includes('127.0.0.1:${fx.providerPort}') &&
+        document.activeElement === one('button.primary') && !root.innerText.includes('sk-proj-fixture-only');`),
+    'B3a paste hides the key and shows the destination before Connect');
+    await fx.enter();
+    ok(await on(`return one('.first-status').textContent.includes('127.0.0.1:${fx.providerPort}') &&
+      one('.first-status + .first-actions button')?.textContent === ${JSON.stringify(zh['look.first.confirm'])} && !root.innerText.includes('sk-proj-fixture-only')`)
+      && requests === 0, 'B3b a key for another service needs confirmation before a request');
+    await fx.escape();
     await paste(address + '\nmodel=fake-model\nkey=••••');
     await fx.tab(); await fx.enter();
     ok(await on("return !!one('.first-status.bad') && !!one('.first-fields') && !!one('#setcatOutbound') && one('[data-prov-field=baseUrl]').value === " + JSON.stringify(address)), 'B4 unreadable key keeps the address, with network and certificate settings in place');
@@ -86,6 +101,8 @@ const t = createRunner('NEXT LOOK FIRST BROWSER'), { ok } = t;
     await on(`const model = one('input[list]'); model.value = ''; model.dispatchEvent(new Event('input', { bubbles: true })); return true`);
     await on("one('.first-page button.primary').focus(); return true"); await fx.enter();
     ok(await fx.waitForEval(`document.querySelector('.look-first h1')?.textContent === ${JSON.stringify(zh['look.first.connected'])} || null`, 200) && answers === 1, 'C1 the list led to exactly one real question and answer');
+    ok(posts.length === 2 && posts.every(row => row.path === '/v1/chat/completions?api-version=2024-10-21' &&
+      row.key === secret && row.gateway === 'private-header'), 'C1b each question used the exact path, query and both headers');
     ok(await on(`return !root.textContent.includes('${secret}') && !root.textContent.includes('private-header') && !one('input,textarea')
       && window.state.config.providers.find(p => p.id === window.state.config.activeProvider)?.model === 'fake-model'`), 'C2 no secret left on the page and the selected model was saved');
     ok(await on(`const lines = one('.first-receipt')?.innerText || ''; return ['fake-model', 'only', 'ping', 'OK'].every(word => lines.includes(word))
