@@ -32,16 +32,17 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const tree = !bridge && args.recursive && (deleting || moving || copying);
   const output = !bridge && (name === 'acceptance_report' ? args.path : name === 'desktop_screenshot' && args.outputPath);
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
+  const track = count || !bridge && moving;
   const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
   let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
   const budget = 240, end = performance.now() + budget;
   const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
-  const record = (file, raw, stat, index) => {
+  const record = (file, raw, stat, source) => {
     check();
-    if (!count) return;
     const key = samePathKey(file);
     stamps.set(key, stat);
-    if (moving && index % 2 === 0 || !stat && !deleting && name !== 'file_edit') return;
+    if (!count || !stat && !deleting && name !== 'file_edit') return;
+    if (source && stat?.isFile() && WriteBoundaryHooks.sameFileKind(source.file, file, source.stat, stat)) return;
     if (!stat?.isFile() || found.has(key)) { skipped = true; return; }
     if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
@@ -53,13 +54,29 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
     check();
     const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(error => { if (!missing || error.code !== 'ENOENT') throw error; return null; });
     if (stat?.isSymbolicLink()) throw new Error('link');
-    return stat;
+    return { file, stat, guarded: guard.absPath || file };
   };
+  let moveSource; // Move targets arrive in source/destination pairs. Copies only supply the destination.
+  function recordTarget(file, raw, stat, index, guarded) {
+    check();
+    if (!track) return;
+    const from = moving && index % 2 === 0;
+    if (deleting && args.paths || from && args.items) file = WriteBoundaryHooks.batchSource(file, guarded, stat);
+    if (from) { moveSource = { file, stat }; stamps.set(samePathKey(file), stat); return; }
+    if (copying && stat) return recordCopy(file, raw, stat, index);
+    record(file, raw, stat, moveSource);
+  }
+  async function recordCopy(file, raw, stat, index) {
+    const from = await WriteBoundaryHooks.resolveReadPath((args.items?.[index] || args).from, ctx);
+    const same = from.toLowerCase() === file.toLowerCase();
+    record(file, raw, stat, same && (from === file ? { file, stat } : await inspect(from, false)));
+  }
   async function walk(from, to, raw, depth) {
     if (++entries > 1000 || depth > 32) throw new Error('limit');
-    const stat = await inspect(from, !copying), dest = to && await inspect(to, true, true);
+    const source = await inspect(from, !copying), stat = source.stat, dest = to && (await inspect(to, true, true)).stat;
+    if (!depth) from = WriteBoundaryHooks.batchSource(from, source.guarded, stat);
     if (!copying) stamps.set(samePathKey(from), stat);
-    if (stat.isFile()) return record(to || from, raw, to ? dest : stat, 1);
+    if (stat.isFile()) return record(to || from, raw, to ? dest : stat, to && source);
     if (!stat.isDirectory() || dest && !dest.isDirectory()) throw new Error('unsupported');
     check();
     const dir = await privacyLocalIo(from, false, () => fsp.opendir(from));
@@ -73,24 +90,24 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
     if (output) {
       if (typeof output !== 'string') throw new Error('path');
       const file = await WriteBoundaryHooks.resolvePath(output, ctx);
-      record(file, output, await inspect(file, true, true), 0);
+      record(file, output, (await inspect(file, true, true)).stat);
       return false;
     }
-    if (count && (deleting || moving || copying)) {
+    if (track && (deleting || moving || copying)) {
       const list = deleting ? args.paths : args.items;
       const valid = p => typeof p === 'string' && p.trim();
       if (list && (!Array.isArray(list) || !list.length || list.length > 100 || deleting && args.path)) throw new Error('batch');
       if (!(list || [deleting ? args.path : args]).every(p => deleting ? valid(p) : valid(p?.from) && valid(p.to))) throw new Error('path');
     }
     if (name === 'http_download' && /[\\/]$/.test(args.dest)) throw new Error('unknown name');
-    if (!tree) return undo({ check, record });
-    if (!count) return false;
+    if (!tree) return undo({ check, record: recordTarget });
+    if (!track) return false;
     const roots = deleting ? args.paths || [args.path] : args.items || [args];
     for (const root of roots) {
       check();
       const raw = deleting ? root : root?.to;
-      const from = await WriteBoundaryHooks.resolvePath(deleting ? raw : root.from, ctx);
-      await walk(copying && await DataBackupHooks.current?.(from) || from, deleting ? null : await WriteBoundaryHooks.resolvePath(raw, ctx), raw, 0);
+      const from = await (copying ? WriteBoundaryHooks.resolveReadPath : WriteBoundaryHooks.resolvePath)(deleting ? raw : root.from, ctx);
+      await walk(from, deleting ? null : await WriteBoundaryHooks.resolvePath(raw, ctx), raw, 0);
     }
     return false;
   };
@@ -103,7 +120,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   } catch { /* only report the files already verified */ }
   finally { stopped = true; clearTimeout(timer); }
   // Only the execution of this exact call gets the stamps. They never enter the event or the registry.
-  if (reviewed && count && !partial) reviewed.files = stamps;
+  if (reviewed && track && !partial) reviewed.files = stamps;
   const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
     : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
   if (deleting && fileImpact && !partial && newest > 0) {

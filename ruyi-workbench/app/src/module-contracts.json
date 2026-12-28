@@ -12301,13 +12301,6 @@
       "requires": [
         {
           "provider": "00-boot.js",
-          "symbol": "DataBackupHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -21255,6 +21248,7 @@
         "execResultCacheBySession",
         "expandFileToolPathVars",
         "fileBatchCheckpoints",
+        "fileBatchSource",
         "fileDeleteLiveTurnMode",
         "fileDeleteNotUndoableRefusal",
         "fileDeleteTooMuchRefusal",

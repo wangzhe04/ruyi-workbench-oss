@@ -2099,7 +2099,8 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
     if (!guard.ok) throw new Error('outside');
     review?.check();
     const target = native ? file : guard.absPath || file;
-    return privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    const stat = await privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    return { stat, guarded: guard.absPath || file };
   };
   try {
     let kept = true, beforeBytes = 0;
@@ -2108,18 +2109,18 @@ async function toolCallCanUndo(toolName, input, ctx, review) {
       const batch = await Promise.allSettled(targets.slice(at, at + 8).map(async target => {
         const file = native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target;
         review?.check();
-        return { file, target, stat: await look(file) };
+        return { file, target, ...await look(file) };
       }));
       for (const [offset, result] of batch.entries()) {
         if (result.status === 'rejected') throw result.reason;
-        const { file, target, stat } = result.value;
-        review?.record(file, target, stat, at + offset);
+        const { file, target, stat, guarded } = result.value;
+        if (review) await review.record(file, target, stat, at + offset, guarded);
         if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
         if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
       }
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
-    return kept && (native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true);
+    return kept && (native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source)).stat?.isFile() === true);
   } catch (error) { if (review) throw error; return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 203,
-    "providedSymbols": 6217,
-    "requiredSymbols": 6393,
+    "providedSymbols": 6218,
+    "requiredSymbols": 6392,
     "edges": 1442,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -12539,13 +12539,6 @@
       "requires": [
         {
           "provider": "00-boot.js",
-          "symbol": "DataBackupHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -21531,6 +21524,7 @@
         "execResultCacheBySession",
         "expandFileToolPathVars",
         "fileBatchCheckpoints",
+        "fileBatchSource",
         "fileDeleteLiveTurnMode",
         "fileDeleteNotUndoableRefusal",
         "fileDeleteTooMuchRefusal",
@@ -57220,7 +57214,6 @@
       "from": "07-permission-files.js",
       "to": "00-boot.js",
       "symbols": [
-        "DataBackupHooks",
         "fsp",
         "path",
         "samePathKey"

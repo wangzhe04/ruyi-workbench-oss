@@ -35,7 +35,8 @@ function measure(piece) {
 (async () => {
   let w;
   try {
-    w = await openAskingThreads({ ok, prefix: 'ruyi-count-', threads: [scan, other] });
+    const move = '移出扫描件';
+    w = await openAskingThreads({ ok, prefix: 'ruyi-count-', threads: [scan, other, move] });
     const { fx, dirs, piece, pending, until, goTo } = w;
     const paths = SCANS.map(file => '扫描件/' + file), first = path.join(dirs[scan], paths[0]);
     fs.truncateSync(first, 7 * 1024 * 1024);
@@ -121,6 +122,20 @@ function measure(piece) {
     await fx.request('POST', '/api/permission/decision', { requestId: next.id, behavior: 'allow' });
     ok(await w.heard('workspace_file_changed') && paths.every(file => fs.existsSync(path.join(dirs[other], file))) &&
       fs.readFileSync(changed, 'utf8') === 'x changed', 'a change during the wait stops the approved batch before the first deletion');
+    await goTo(scan, '原地复制');
+    const copy = await w.asked(scan);
+    const counts = [en, zh].map(table => table['look.ask.files.overwrite'].replace('{{count}}', '1'));
+    ok(copy.fileImpact?.kind !== 'overwrite' && await piece(`return !${JSON.stringify(counts)}.some(text => piece.innerText.includes(text))`),
+      'copying onto the same file counts no replacement');
+    await fx.request('POST', '/api/permission/decision', { requestId: copy.id, behavior: 'deny' });
+    w.run(move, '移动');
+    const question = await w.asked(move), source = path.join(dirs[move], paths[0]);
+    ok(question.revertible && question.fileImpact?.kind !== 'overwrite', 'a small move to a new path offers recovery');
+    fs.truncateSync(source, 7000000);
+    w.tools.length = 0;
+    await fx.request('POST', '/api/permission/decision', { requestId: question.id, behavior: 'allow' });
+    ok(await w.heard('workspace_file_changed') && fs.statSync(source).size === 7000000 && !fs.existsSync(path.join(dirs[move], '移出.pdf')),
+      'a move stops if the source grows beyond the checkpoint during approval');
     ok(!fx.exceptions.length, 'no page errors ' + fx.exceptions.slice(0, 2).join(' '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }

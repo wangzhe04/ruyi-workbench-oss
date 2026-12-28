@@ -1445,6 +1445,9 @@ async function resolveFileToolPath(raw, ctx) {
   return path.resolve(await resolveFileToolRoot({}, ctx), s);
 }
 WriteBoundaryHooks.resolvePath = resolveFileToolPath;   // 03 的写边界预检(弹窗之前)与 handler 同一条解析链,见 03 preflightWriteBoundary
+WriteBoundaryHooks.resolveReadPath = resolveReadPath;
+WriteBoundaryHooks.sameFileKind = fileMoveSameFileKind;
+WriteBoundaryHooks.batchSource = fileBatchSource;
 function fileToolNotFound(p, raw) {
   const rel = raw != null && !path.isAbsolute(String(raw));
   return { ok: false, code: 'not_found', error: '文件不存在', path: p,
@@ -1751,6 +1754,13 @@ function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null,
   return out;
 }
 
+// Review uses the guarded path. Execution also checks that the on-disk spelling still agrees.
+function fileBatchSource(from, realFrom, stat, spelled = realFrom) {
+  if (stat?.isSymbolicLink()) return from;
+  const key = samePathKey(spelled);
+  return key === samePathKey(from) || /~\d/.test(from) && key === samePathKey(realFrom) ? spelled : from;
+}
+
 // file_move / file_copy 的「源与目标是不是同一个文件」判定(纯函数,便于单测;不碰盘):
 //   'identical' = 解析后路径逐字相同;
 //   'case-only' = 只有大小写不同、且 stat 显示是同一个文件(同 dev + 非零 ino)—— 大小写不敏感文件系统(NTFS / macOS 默认)上的改名;
@@ -1856,8 +1866,8 @@ async function fileToolBatch(operation, args, ctx) {
       const realFrom = await check(from, operation !== 'file_copy'), spelled = await privacyLocalIo(from, false, () => fsp.realpath(from)).catch(() => from);
       // 记账用盘上的真名:写成 LONGFO~1 或换了大小写的,撤销时照抄就会建出一个叫那个名字的文件夹。
       // 点名的那一项本身是链接时一个字不换:真名是链接背后的地方,换过去删的就是那里的真东西(下面 visit 见到链接就拒)。
-      const isLink = !!(await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(() => null))?.isSymbolicLink();
-      if (!isLink && (samePathKey(spelled) === samePathKey(from) || /~\d/.test(from) && samePathKey(spelled) === samePathKey(realFrom))) from = spelled;
+      const stat = await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(() => null);
+      from = fileBatchSource(from, realFrom, stat, spelled);
       const realTo = to && await check(to, true);
       const endpoints = [{ at: realFrom, source: true }, ...(realTo ? [{ at: realTo }] : [])];
       if (realTo && (inside(realFrom, realTo) || inside(realTo, realFrom))) fail('overlapping_paths', 'Source and destination must not overlap.');

@@ -115,6 +115,18 @@ test('only existing destinations are at risk of replacement', async () => {
   assert.ok(!fs.existsSync(path.join(work, 'new')));
 });
 
+for (const name of ['file_copy', 'file_move']) test(name + ' onto the same file does not count a replacement', async () => {
+  const input = { from: first, to: './' + first, overwrite: true };
+  const facts = await review(name, input);
+  const result = await app.toolCall(name, input, { ...ctx, sessionId: ctx.session.id, turnSeq: 5 });
+  assert.ok(result.unchanged && result.overwritten === false);
+  assert.equal(facts.fileImpact, undefined);
+  const upper = first.toUpperCase();
+  if (fs.existsSync(path.join(work, upper))) assert.equal((await review(name, { ...input, to: upper })).fileImpact, undefined);
+  const items = [input, { from: first, to: second }];
+  assert.deepEqual((await review(name, { items, overwrite: true })).fileImpact.paths, [second]);
+});
+
 test('incomplete counts never become exact or promise recovery', async () => {
   const input = { paths: [first, 'missing'] }, facts = await review('file_delete', input);
   assert.ok(facts.fileImpact.partial && !facts.canUndo);
@@ -153,6 +165,48 @@ test('a file added or replaced while the question is open stops the entire delet
     assert.equal(fs.readFileSync(path.join(dir, 'one'), 'utf8'), 'old');
     assert.equal(fs.readFileSync(path.join(dir, recursive ? 'three' : 'two'), 'utf8'), 'new content');
   }
+});
+
+test('a move to a new destination stops if its source outgrows the promised checkpoint during approval', async () => {
+  const name = 'file_move', input = { from: 'small.txt', to: 'moved.txt' }, source = path.join(work, input.from);
+  fs.writeFileSync(source, '1234');
+  const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', put: async (_, origin) => {
+    const facts = await origin();
+    assert.ok(facts.canUndo && !facts.fileImpact);
+    fs.truncateSync(source, 7000000);
+    return { behavior: 'allow' };
+  } });
+  const { args, agreed } = await app.askAboutCall(input, q);
+  const result = await app.toolCall(name, args, { ...ctx, sessionId: ctx.session.id, turnSeq: 6, agreed });
+  assert.equal(result.code, 'workspace_file_changed', JSON.stringify(result));
+  assert.equal(fs.statSync(source).size, 7000000);
+  assert.ok(!fs.existsSync(path.join(work, input.to)));
+});
+
+for (const recursive of [false, true]) test('short source names match the guarded batch spelling, recursive=' + recursive, async t => {
+  const name = 'file_delete', short = 'LONGFO~1', long = recursive ? 'Long Folder Tree' : 'Long Folder';
+  const dir = path.join(work, long), file = path.join(dir, 'memo.txt');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, 'original');
+  // Simulate an 8.3 alias even on volumes with short names disabled.
+  for (const method of ['lstat', 'realpath', 'opendir']) {
+    const original = fs.promises[method];
+    t.mock.method(fs.promises, method, (p, ...rest) => original(typeof p === 'string' ? p.replace(short, long) : p, ...rest));
+  }
+  const raw = path.join(short, 'memo.txt'), input = recursive ? { path: short, recursive } : { paths: [raw] };
+  const q = app.callQuestion({ name, ctx, routeOf: () => null, gateNow: () => 'ask', put: async (_, origin) => {
+    const { fileImpact } = await origin();
+    assert.deepEqual(fileImpact, { kind: 'delete', paths: [raw], bytes: 8, partial: false });
+    return { behavior: 'allow' };
+  } });
+  const execute = async ({ args, agreed }) => app.toolCall(name, args, { ...ctx, sessionId: ctx.session.id, turnSeq: 7, agreed });
+  const stale = await app.askAboutCall(input, q);
+  fs.appendFileSync(file, ' changed');
+  assert.equal((await execute(stale)).code, 'workspace_file_changed');
+  assert.equal(fs.readFileSync(file, 'utf8'), 'original changed');
+  fs.writeFileSync(file, 'original');
+  const result = await execute(await app.askAboutCall(input, q));
+  assert.ok(result.ok && result.files === 1 && !fs.existsSync(file), JSON.stringify(result));
 });
 
 test('a new destination cannot silently become an overwrite during permission wait', async () => {

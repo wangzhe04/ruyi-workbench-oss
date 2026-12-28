@@ -446,7 +446,7 @@ function handlePermissionRequest(evt, streamSessionId) {
   const id = String(evt && evt.requestId || '');
   if (!id || promptQueue.isSettled(id)) return;   // 回到线程时事件重放:已决定的不再弹
   const raw = { id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } };
-  if (!autoAnswer(raw)) promptQueue.offer(raw);
+  if (promptQueue.has(id) || !autoAnswer(raw)) promptQueue.offer(raw);
 }
 // Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session. 本页自己的事件流与
 // 登记簿(管家、定时任务起的回合,刷新之后还在跑的回合)两条来路都先过这里,返回 true = 已经在替他答。
