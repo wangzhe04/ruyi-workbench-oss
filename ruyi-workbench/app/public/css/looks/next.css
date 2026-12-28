@@ -307,9 +307,9 @@
   :root[data-look="next"] .messages .turn-activity .ta-parts::after { content: none; }
   :root[data-look="next"] .messages .look-lead { font-size: var(--look-fs-mobile-lead); line-height: 29px; }
   :root[data-look="next"] .messages .md > * + * { margin-top: 16px; }
-  :root[data-look="next"] .messages .md th { font-size: var(--fs-xs); white-space: nowrap; }
-  :root[data-look="next"] .messages .md td { font-size: var(--fs-sm); }
-  :root[data-look="next"] .messages .md :is(th, td) + :is(th, td) { padding-left: 6px; }
+  :root[data-look="next"] :is(.messages, .steward-feed) .md th { font-size: var(--fs-xs); white-space: nowrap; }
+  :root[data-look="next"] :is(.messages, .steward-feed) .md td { font-size: var(--fs-sm); }
+  :root[data-look="next"] :is(.messages, .steward-feed) .md :is(th, td) + :is(th, td) { padding-left: 6px; }
   :root[data-look="next"] .messages .look-files { margin-inline: -8px; }
   :root[data-look="next"] .look-made { grid-auto-flow: row; }
   :root[data-look="next"] .look-files .turn-summary-file { min-height: 60px; gap: 0 8px; grid-template-columns: 40px minmax(0, 1fr) auto; }
