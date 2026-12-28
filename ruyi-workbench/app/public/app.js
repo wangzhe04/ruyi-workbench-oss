@@ -240,7 +240,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), tooLong: () => toast(t('composer.draftTooLong')), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), filesOf: id => filesOf(id), filesGone: (...args) => filesGone(...args), filesBack: (...args) => filesBack(...args), tooLong: () => toast(t('composer.draftTooLong')), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesOf, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -299,7 +299,7 @@ const {
   refreshSessions: (...args) => refreshSessions(...args),
   refreshToolPane: () => refreshToolPane(),   // 128f-⑫（审计 D）：回溯之后右栏页签重读
   renderCurrentSession: (...args) => renderCurrentSession(...args),
-  handBack: (id, text, files) => drafts.handBack(id, text, files, gone => { filesGone(id, gone); filesBack(id, files); if (state.currentSession?.id === id) $('promptInput').focus(); }),   // F9:编辑重发、回溯把原话与原附件还给那条线程
+  handBack: drafts.handBack,
   // 109a: mermaid 图表渲染(懒加载 vendor,缺文件时原样降级);每张图换上去时经 keepPinnedAcross 保持贴底。
   privacyFailure, privacyFailureCard: value => errorCard('', value, false),
   renderMermaidBlocks: (container, opts) => renderMermaidBlocks(container, { ...opts, withLayoutChange: keepPinnedAcross, privacyMode: () => state.config?.privacyModeV1 || 'off', exportSnapshot: () => ({ sessionId: state.currentSession?.id, privacy: { mode: state.config?.privacyModeV1 || 'off', technical: state.config?.privacyTechnicalV1 === true, rules: state.config?.privacyRulesV1 || [] } }) }),
@@ -337,7 +337,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, checkAhead: drafts.checkAhead, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, queued: drafts.queued, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { ...drafts, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); drafts.sending(...args); } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),

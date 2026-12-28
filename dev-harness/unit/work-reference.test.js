@@ -3,59 +3,125 @@ const { before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('../lib/motion-stage-fixture');
 
-let resolveWork, resolveWorkLine, works, byRef;
+let resolveWork, works;
 before(async () => {
-  ({ resolveWork, resolveWorkLine } = await load('work-reference.js'));
+  ({ resolveWork } = await load('work-reference.js'));
   const { collectSeries } = await load('hyperlink-versions.js');
   const ref = n => 'rlink:' + String(n).padStart(32,'0') + ':0';
   const row = (n,name,change,from) => ({ ref: ref(n), thread: 'a', profile: 'motion', type: 'motion.clip', at: n,
     work: { name, change, from: from && { ref: ref(from) } } });
-  ({ works, byRef } = collectSeries([
+  ({ works } = collectSeries([
     row(1,'挥手','慢一点'),row(2,'挥手','开心一点 happy',1),row(3,'挥手','手再举高一点',2),
     row(4,'跑步','慢一点'),row(5,'Bowing','慢一点'),row(6,'走路','慢一点'),
   ]));
 });
 
-test('reference line rules through navigation, Send and refresh', () => {
-  const [a,b,c] = works.map(g => g.cover), [v1,v2] = works[0].versions;
-  const here = 'Make this one slower', named = 'Work 3, slower', fresh = 'Make a new one';
-  // Send is relative to navigation. Edit restores v1. A null destination means refresh only.
-  const rules = [
-    // open  words                     removed  send      edit       destination  target
-    [null,   here,                     false,   null,     null,      null,        null],
-    [null,   'second one',             false,   null,     null,      a,           b],
-    [a,      'second one',             false,   null,     null,      null,        null],
-    [a,      'Version 2',              false,   null,     null,      b,           v2],
-    [a,      named,                    false,   null,     null,      b,           c],
-    [b,      fresh,                    false,   null,     null,      null,        null],
-    [a,      '',                       false,   null,     null,      null,        a],
-    [a,      '',                       true,    null,     null,      null,        null],
-    [a,      '',                       true,    null,     null,      b,           b],
-    [a,      here,                     true,    null,     null,      b,           null],
-    [a,      here,                     false,   null,     null,      b,           a],
-    [a,      here,                     false,   'after',  null,      b,           a],
-    [a,      here,                     false,   'before', null,      v1,          v1],
-    [a,      here,                     true,    'after',  null,      b,           null],
-    [b,      here,                     false,   null,     'keep',    null,        v1],
-    [b,      here + '. Match work 3.', false,   'after',  'keep',    c,           v1],
-    [v1,     here,                     false,   'before', 'keep',    b,           v1],
-    [b,      here,                     true,    null,     'keep',    c,           null],
-    [b,      named,                    false,   null,     'replace', null,        c],
-    [b,      fresh,                    false,   null,     'replace', null,        null],
-    [b,      here,                     false,   'after',  'replace', a,           b],
-  ];
-  for (const [start,words,dismissed,send,edit,destination,target] of rules) {
-    let open = start, state = { pinned:edit && v1.ref, replaced:edit === 'replace', dismissed };
-    function step(action) {
-      const result = resolveWorkLine(Object.freeze(state),{ words,open,groups:works,byRef,limited:() => false,action });
-      state = result.state;
-      return result.selected?.ref;
+async function composer(page,input,id,options = {}) {
+  const { createComposerDrafts } = await page.load('composer-drafts.js');
+  const drafts = createComposerDrafts({ input, currentId:() => id, storage:null, tabStorage:null, pause:0, ...options });
+  drafts.show();
+  return drafts;
+}
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const rejected = () => Object.assign(Error('refused'),{ status:409 });
+const queued = steerId => ({ channel:'steer', queued:1, steerId, queueId:'queue-'+steerId });
+const text = 'Make this one slower', file = { id:'clip', name:'clip.txt' };
+
+async function writing(test) {
+  const storage = require('../lib/page-dom').storage();
+  let tray, id = 'test';
+  const options = { currentId:() => id, storage, tabStorage:storage,
+    filesOf:id => tray?.filesOf(id) || [], filesBack:(...args) => tray.filesBack(...args), filesGone:(...args) => tray.filesGone(...args) };
+  const shelf = await openShelf(test,options), { page,drafts,series,input,t } = shelf;
+  const { state } = await page.load('state.js'), { el } = await page.load('util.js');
+  const fx = require('../lib/composer-race-fixture').fixture({ words:drafts, state, t, el, api:async () => ({ ok:true, session:state.currentSession }) });
+  Object.assign(state,{ config:{}, attachments:[], sessionRelay:null, streaming:false });
+  fx.nodes.promptInput = input;
+  tray = (await page.load('attachment-tray.js')).createAttachmentTray();
+  const go = next => { state.currentSession = { id:id=next, messages:[] }; document.dispatchEvent(new Event('ruyi:thread-shown')); };
+  go(id);
+  const work = version => ({ ref:series[version-1].ref, number:1, version, name:'挥手' });
+  const put = (version = 1) => drafts.handBack(id,{ text, attachments:[file], work:version && work(version) });
+  const steer = () => { state.streaming = true; state.sessionRelay = { sessionId:id, channel:'steer' }; };
+  const send = () => fx.runtime.sendPrompt();
+  const reload = () => composer(page,page.add('textarea'),id,options);
+  return { ...shelf, fx,state,work,put,go,steer,send,reload,tray };
+}
+
+// way | attachments in the resulting draft | work (version, explicit removal or ask)
+for (const [way,files,version] of [
+  ['edit',1,1], ['imported',1,undefined], ['retry refused',1,1], ['retry imported refused',1,undefined], ['retry old refused',1,undefined], ['refused',1,1], ['removed then refused',1,null],
+  ['withdraw',1,1], ['follow and withdraw',0,1], ['withdraw removed',1,null], ['accepted',0,undefined],
+  ['clear',1,undefined], ['clear queue',0,undefined], ['copy',1,1], ['column',0,undefined], ['switch',1,1], ['reload',0,1], ['reload removed',0,null], ['flight reload',1,1], ['flight removed',1,null], ['failed file',1,1],
+  ['rewind',1,1], ['joined same',1,1], ['joined different',1,undefined], ['old message',1,undefined],
+]) test('draft / '+way, async test => {
+  const { page,input,find,read,t,fx,state,drafts,work,tray,go,steer,send,reload } = await writing(test);
+  find('[data-number="2"]').click();
+  const { createChatRenderPrimitives,rewoundDraft } = await page.load('chat-render-primitives.js');
+  const msg = { role:'user', turnSeq:1, content:text, attachments:[file], meta:way.includes('old') ? {} : { workRef:work(1), imported:way.includes('imported') } };
+  const { el } = await page.load('util.js');
+  let sending, source = drafts;
+  const actions = createChatRenderPrimitives({ state,el,t,$:() => input,handBack:drafts.handBack,
+    sendPrompt:(...args) => sending = fx.runtime.sendPrompt(...args) }).msgActions(msg);
+  if (way.startsWith('joined') || way==='rewind') {
+    const rows = way==='rewind' ? [msg] : [{ ...msg,overtaken:true },{ ...msg,attachments:[],meta:{ workRef:work(way==='joined same'?1:2) } }];
+    drafts.handBack('test',{ text, ...rewoundDraft(rows,msg,1) });
+  } else if (way.startsWith('retry')) actions.querySelector('[data-act="retry"]').click();
+  else page.button(t('chat.editResend'),actions).click();
+  if (way.includes('removed')) document.querySelector('.look-work-line button').click();
+  if (way==='clear') page.type(input,'');
+  else if (way==='copy') {
+    const host = page.add('div','ownCopyLine');
+    page.add('div','toastTray');
+    page.api = (_, {body}) => body.look ? { offer:{ holder:{ title:'other' } } } : { moved:true,sessionId:'copy' };
+    const copy = (await page.load('own-copy.js')).createOwnCopy({ drafts,filesBack:tray.filesBack,busy:()=>false,moved:r=>go(r.sessionId) });
+    await copy.refresh(); await host.querySelector('button').onclick();
+    assert.equal(drafts.draftOf('test'),'');
+  } else if (way==='column') {
+    const box = page.add('textarea');
+    const column = (await page.load('steward-thread-composer.js')).createThreadComposer({ byId:()=>box,id:()=>'test',note(){},fail:assert.fail,after(){} });
+    column.connect({ drafts, trayAt:tray.trayAt, filesGone:tray.filesGone });
+    page.api = () => queued('column');
+    await column.submit();
+    assert.deepEqual(page.calls.at(-1).body.workRef,work(1));
+  } else if (way.includes('refused') || way.startsWith('flight')) {
+    sending ||= send();
+    await tick();
+    assert.deepEqual(fx.streams[0].body.workRef,version && work(version));
+    assert.equal(input.value,'');
+    if (way.startsWith('flight')) {
+      source = await reload();
+      source.seen('test',{ session:{ messages:[] } });
     }
-    step();
-    if (send === 'before') step('taken');
-    if (destination) { open = destination; step('navigate'); }
-    if (send === 'after') step('taken');
-    assert.equal(step(),target?.ref,[start?.ref,words,dismissed,send,edit,destination?.ref].join(' / '));
+    fx.streams[0].reject(rejected());
+    await sending;
+  } else if (way==='switch') { go('other'); assert.equal(input.value,''); go('test'); }
+  else if (way.startsWith('reload')) { state.attachments = []; source = await reload(); }
+  else if (way.includes('withdraw') || ['accepted','failed file','clear queue'].includes(way)) {
+    steer();
+    if (way.startsWith('follow')) {
+      page.type(input,''); state.attachments = [];
+      fx.runtime.followed.showWaiting([{ text,steerId:'one',files:[file],work:work(1) }]);
+    } else { fx.response.resolve(queued('one')); await send(); }
+    if (way.includes('withdraw') || way==='clear queue') await fx.win.cancelSteer(text,way==='clear queue',undefined,'one');
+    else if (way==='failed file') drafts.seen('test',{ type:'steered',queueId:'queue-one',failedAttachmentIds:[file.id] });
+  }
+  const words = ['accepted','failed file','clear','clear queue','column'].includes(way) ? '' : way.startsWith('joined') ? text+'\n\n'+text : text;
+  const row = source.snapshot(state.currentSession.id);
+  assert.deepEqual({ ...row,attachments:row.attachments.map(({id,name}) => ({id,name})) },{ text:words, attachments:files ? [file] : [], work:version && work(version) });
+  if (words && source===drafts && way!=='copy') {
+    assert.deepEqual(read(),version ? work(version) : undefined);
+    if (version===undefined) assert.ok(document.querySelector('.look-work-line .hl-thumb'));
+    if (['edit','old message','imported'].includes(way)) {
+      page.type(input,input.value+' please');
+      assert.deepEqual(read(),version ? work(version) : undefined);
+    }
+    steer(); fx.response = { promise:Promise.resolve({ channel:'answer',said:'' }) };
+    const again = send(); await tick();
+    assert.deepEqual(fx.calls.at(-1).body.workRef,version && work(version));
+    await again;
+    assert.equal(read()?.number,2);
   }
 });
 
@@ -95,101 +161,88 @@ test('this one means the open version, even if a different work happens to be ca
     assert.deepEqual(resolveWork(text,works,open),[],text);
 });
 
-test('the message only takes a visible unambiguous choice from its own shelf', async () => {
-  const { openPage } = require('../lib/page-dom');
-  const page = openPage(), { mountWorks } = await page.load('look-works.js');
-  const { workReference } = await page.load('work-reference.js');
-  const { make } = (await page.load('look-moves.js')).createMoves();
-  const { t, setLocale } = await page.load('i18n.js');
-  await setLocale('zh-CN');
-  const box = page.add('div','','composer');
-  page.add('div','','look-above',box);
-  const input = page.add('textarea','promptInput','',box), host = page.add('div');
-  const button = (key,onclick) => Object.assign(make('button','look-word',{},t(key)),{ onclick });
+test('the message only takes a visible unambiguous choice from its own shelf', async test => {
+  const series = shelfRows(), foreign = { ...series[0], here:false, ref:'rlink:' + 'b'.repeat(32) + ':0' };
+  let progress = [], count;
+  const { page,t,input,host,shelf,read,life,box,workReference } = await setupShelf(test,() => ({ series:[foreign,...series],making:progress }),{},[],n => count=n,'zh-CN');
   const find = selector => document.querySelector(selector);
-  const life = new AbortController(), read = () => workReference.read('here',input.value);
-  const series = works.flatMap(g => g.versions.map(({ ref,work,at,profile,type }) => ({ ref,work,at,profile,type,here:true })));
-  const foreign = { ...series[0], here:false, ref: 'rlink:' + 'b'.repeat(32) + ':0' };
-  let count, progress = [];
-  const shelf = mountWorks({ host, make, button, sessionId:'here', current: () => true, signal:life.signal, running: () => false,
-    query: async (_,params) => params.threadOnly ? { series:[foreign,...series], making:progress } : { items:[] }, report: n => { count = n; } });
-  try {
-    shelf.files(2);
-    await shelf.refresh();
-    assert.equal(count,4);
-    assert.equal(host.querySelectorAll('.look-work-card').length,4);
-    page.type(input,'第三个');
-    assert.equal(read().number,3);
-    page.type(input,'慢一点的那个再慢一点');
-    assert.equal(read(),undefined);
-    assert.equal(box.querySelectorAll('.hl-thumb').length,3);
-    find('.look-work-line button').click();
-    assert.equal(read().number,1);
-    assert.equal(read().version,1);
-    page.type(input,'');
-    find('.look-work-card').click();
-    assert.equal(read().version,3);
-    page.type(input,'第三个');
-    assert.equal(read(),undefined);
-    assert.equal(box.querySelectorAll('.hl-thumb').length,2);
-    page.type(input,'第三版');
-    assert.equal(read().ref,series[2].ref);
-    assert.equal(workReference.read('other',input.value),undefined);
-    page.type(input,'拿枪的那个');
-    assert.equal(read(),undefined);
-    page.type(input,'开心的那个');
-    assert.deepEqual(read(),{ number:1, version:2, name:'挥手', ref:series[1].ref });
-    find('.look-work-line button').click();
-    assert.equal(read(),undefined);
-    page.type(input,'');
-    page.type(input,'第 2 版');
-    assert.equal(read().ref,series[1].ref);
-    find('.look-work-line button').click();
-    progress = [{ run:'d'.repeat(32), work:{ name:'握手' }, progress:.46, state:'running', kind:'running' }];
-    await shelf.refresh();
-    assert.equal(read(),undefined);
-    const same = find('.look-work-player');
-    progress[0].progress = .58;
-    await shelf.refresh();
-    assert.equal(find('.look-work-player'),same);
-    page.type(input,'');
-    find('.look-work-back').click();
-    assert.equal(document.activeElement.dataset.number,'1');
-    assert.ok(find('.look-work-job').textContent.includes('58%'));
-    page.type(input,'第三个');
-    assert.equal(read().number,3);
-    page.button(t('tool.files'),host).click();
-    assert.equal(read(),undefined);
-    page.button(t('works.title'),host).click();
-    assert.equal(read().number,3);
-  } finally { life.abort(); }
+  shelf.files(2);
+  await shelf.refresh();
+  assert.equal(count,4);
+  assert.equal(host.querySelectorAll('.look-work-card').length,4);
+  page.type(input,'第三个');
+  assert.equal(read().number,3);
+  page.type(input,'慢一点的那个再慢一点');
+  assert.equal(read(),undefined);
+  assert.equal(box.querySelectorAll('.hl-thumb').length,3);
+  find('.look-work-line button').click();
+  assert.equal(read().number,1);
+  assert.equal(read().version,1);
+  page.type(input,'');
+  find('.look-work-card').click();
+  assert.equal(read().version,3);
+  page.type(input,'第三个');
+  assert.equal(read(),undefined);
+  assert.equal(box.querySelectorAll('.hl-thumb').length,2);
+  page.type(input,'第三版');
+  assert.equal(read().ref,series[2].ref);
+  assert.equal(workReference.read('other',input.value),undefined);
+  page.type(input,'拿枪的那个');
+  assert.equal(read(),undefined);
+  page.type(input,'开心的那个');
+  assert.deepEqual(read(),{ number:1, version:2, name:'挥手', ref:series[1].ref });
+  find('.look-work-line button').click();
+  assert.equal(read(),undefined);
+  page.type(input,'');
+  page.type(input,'第 2 版');
+  assert.equal(read().ref,series[1].ref);
+  find('.look-work-line button').click();
+  progress = [{ run:'d'.repeat(32), work:{ name:'握手' }, progress:.46, state:'running', kind:'running' }];
+  await shelf.refresh();
+  assert.equal(read(),undefined);
+  const same = find('.look-work-player');
+  progress[0].progress = .58;
+  await shelf.refresh();
+  assert.equal(find('.look-work-player'),same);
+  page.type(input,'');
+  find('.look-work-back').click();
+  assert.equal(document.activeElement.dataset.number,'1');
+  assert.ok(find('.look-work-job').textContent.includes('58%'));
+  page.type(input,'第三个');
+  assert.equal(read().number,3);
+  page.button(t('tool.files'),host).click();
+  assert.equal(read(),undefined);
+  page.button(t('works.title'),host).click();
+  assert.equal(read().number,3);
+  life.abort();
   assert.equal(find('.look-work-line'),null);
   assert.equal(read(),undefined);
 });
 
-async function setupShelf(test,query) {
+async function setupShelf(test,query,options,items=[],report=()=>{},locale='en-US') {
   const page = require('../lib/page-dom').openPage(), { mountWorks } = await page.load('look-works.js');
   const { make } = (await page.load('look-moves.js')).createMoves();
   const { t, setLocale } = await page.load('i18n.js');
-  await setLocale('en-US');
+  await setLocale(locale);
   const box = page.add('div','','composer');
   page.add('div','','look-above',box);
   const input = page.add('textarea','promptInput','',box), host = page.add('div');
   const button = (key,onclick) => Object.assign(make('button','look-word',{},t(key)),{ onclick });
+  const drafts = await composer(page,input,'test',options);
   const life = new AbortController();
   test.after(() => life.abort());
   const shelf = mountWorks({ host,make,button,sessionId:'test',current: () => true,signal:life.signal,running: () => false,
-    query: (_,params,signal) => params.threadOnly ? query(signal) : { items:[] }, report() {} });
-  return { page,shelf,host,input,find: selector => host.querySelector(selector),t };
+    query: (_,params,signal) => params.threadOnly ? query(signal) : { items }, report });
+  const { workReference } = await page.load('work-reference.js');
+  return { page,shelf,host,input,drafts,box,life,workReference,read:() => workReference.read('test',input.value),find: selector => host.querySelector(selector),t };
 }
 
-async function openShelf(test) {
-  const series = works.flatMap(g => g.versions.map(({ ref,work,at,profile,type }) => ({ ref,work,at,profile,type,here:true })));
-  const fx = await setupShelf(test,() => ({series}));
-  const { workReference } = await fx.page.load('work-reference.js');
+const shelfRows = () => works.flatMap(g => g.versions.map(({ ref,work,at,profile,type }) => ({ ref,work,at,profile,type,here:true })));
+async function openShelf(test,options) {
+  const series = shelfRows(), fx = await setupShelf(test,() => ({series}),options);
   fx.shelf.files(1);
   await fx.shelf.refresh();
-  return { ...fx, series, read: () => workReference.read('test',fx.input.value) };
+  return { ...fx, series };
 }
 
 test('a frame edit stays with its version through version changes, Back and Files', async test => {
@@ -200,7 +253,7 @@ test('a frame edit stays with its version through version changes, Back and File
   find('.look-work-card').click();
   find('.look-work-card').click();
   const edit = t('look.work.raise',{ frame:21,part:'left hand',cm:5 });
-  workbenchThread().draft(edit,{ workRef:series[0].ref });
+  workbenchThread().draft(edit,{ workRef:read() });
   assert.equal(read().ref,series[0].ref);
   host.querySelectorAll('.look-work-card')[1].click();
   assert.equal(read()?.ref,series[0].ref);
@@ -227,28 +280,18 @@ test('opening a version does not add another meaning to a number already picked 
   assert.equal(read().number,1);
 });
 
-test('removing a reference lasts through Back and opening another work', async test => {
-  const { page,input,find,read } = await openShelf(test);
-  find('.look-work-card').click();
-  page.type(input,'This one');
-  document.querySelector('.look-work-line button').click();
-  find('.look-work-back').click();
-  find('[data-number="2"]').click();
-  assert.equal(read(),undefined);
-  page.type(input,'');
-  assert.equal(read().number,2);
-});
-
-test('an empty dismissal survives refresh but ends on explicit navigation', async test => {
+for (const words of ['', 'This one']) test('removal through refresh and navigation / '+words, async test => {
   const { page,input,find,read,series,shelf } = await openShelf(test);
   find('[data-number="1"]').click();
+  page.type(input,words);
   document.querySelector('.look-work-line button').click();
   series.at(-1).at++;
   await shelf.refresh();
   assert.equal(read(),undefined);
   find('.look-work-back').click();
   find('[data-number="2"]').click();
-  assert.equal(read()?.number,2);
+  assert.equal(read()?.number,words ? undefined : 2);
+  page.type(input,'');
   page.type(input,'This one');
   assert.equal(read()?.number,2);
 });
@@ -294,26 +337,13 @@ test('a text-only answer hides the work line until the composer returns to messa
   assert.equal(read().version,1);
 });
 
-test('Edit and resend keeps the original version while another work is open', async test => {
-  const { page,input,find,read,series,t } = await openShelf(test);
-  const { createChatRenderPrimitives } = await page.load('chat-render-primitives.js');
-  const { el } = await page.load('util.js');
-  const { msgActions } = createChatRenderPrimitives({ state:{currentSession:{id:'test'}}, el,t, $:id => document.getElementById(id),
-    handBack: (id,text) => page.type(input,text) });
+test('partial edits keep the sent work and replacing the whole sentence asks the shelf', async test => {
+  const { page,input,find,read,put,work } = await writing(test);
   find('[data-number="2"]').click();
-  const workRef = { ref:series[0].ref,number:1,version:1,name:'挥手' };
-  for (const meta of [{workRef},{workRef,imported:true},undefined]) {
-    const bar = msgActions({ role:'user',content:'Make this one slower',meta });
-    page.button(t('chat.editResend'),bar).click();
-    page.type(input,input.value + ' please');
-    assert.deepEqual(read(),meta?.imported ? undefined : meta?.workRef);
-    page.type(input,'');
-    assert.equal(read().number,2);
-  }
-  const bar = msgActions({ role:'user',content:'Make this one slower',meta:{ workRef } });
+  const workRef = work(1);
   const targets = [];
   for (const words of ['Work 3, slower','Make a new one']) {
-    page.button(t('chat.editResend'),bar).click();
+    put();
     input.setSelectionRange(5,9);
     page.fire(input,'beforeinput');
     page.type(input,'Make that one slower');
@@ -331,57 +361,87 @@ test('Edit and resend keeps the original version while another work is open', as
   assert.deepEqual(targets,[3,undefined]);
 });
 
-async function steering(page,sent,waiting) {
-  const { createChatStreamRuntime } = await page.load('chat-stream-runtime.js');
-  const sessionId = 'test';
-  return createChatStreamRuntime({
-    state:{ currentSession:{ id:sessionId }, sessionRelay:{ sessionId, channel:'steer' }, attachments:[] },
-    $:id => document.getElementById(id), words:{ begun:() => 1, sending() {}, gone() {} },
-    sayToThread:async body => { sent.push(body); await waiting; return { channel:'answer', said:'' }; },
-    autoGrow() {}, apiErrText: String, t:(_,args) => args.p1, toast:assert.fail,
-  });
-}
-
-for (const [from,to] of [[1,2],[2,1]]) test('opening work ' + to + ' before Send cannot redirect a repeat on refresh', async test => {
-  const { page,shelf,find,input,series,read } = await openShelf(test);
-  const sent = [], waiting = Promise.withResolvers(), runtime = await steering(page,sent,waiting.promise);
-  find('[data-number="' + from + '"]').click();
-  page.type(input,'Make this one slower');
-  find('.look-work-back').click();
-  find('[data-number="' + to + '"]').click();
-  assert.equal(read()?.number,from);
-  const first = runtime.sendPrompt();
-  series.at(-1).at++;
+for (const [from,to] of [[1,2],[2,1]]) test('an automatic cover change cannot redirect or repeat a send from '+from, async test => {
+  const { page,input,find,series,shelf,read,send,steer,fx } = await writing(test);
+  find('[data-number="'+from+'"]').click();
+  page.type(input,text);
+  find('.look-work-back').click(); find('[data-number="'+to+'"]').click();
+  assert.equal(read().number,from);
+  page.type(input,''); find('.look-work-back').click(); page.type(input,'Work 1, slower');
+  steer();
+  const first = send();
+  series[0].edits = [{ action:'use',at:100 }];
   await shelf.refresh();
-  const second = runtime.sendPrompt();
-  waiting.resolve();
-  await Promise.all([first,second]);
-  assert.deepEqual(sent.map(row => row.workRef?.number),[from]);
+  assert.equal(read().ref,series[2].ref);
+  await send();
+  series.splice(2,1);
+  await shelf.refresh();
+  assert.equal(read(),undefined);
+  await send();
+  fx.response.resolve(queued('first')); await first;
+  assert.deepEqual(fx.calls.map(c => c.body.workRef.ref),[works[0].cover.ref]);
 });
 
-test('a steer takes the version visible at Send, even while another version opens', async test => {
-  const series = works[0].versions.map(({ ref,work,at,profile }) => ({ ref,work,at,profile,here:true }));
-  const { page,shelf,find,input,host } = await setupShelf(test,() => ({series}));
-  await shelf.refresh();
-  find('.look-work-card').click();
-  page.type(input,'Raise the hand');
-  const sent = [], runtime = await steering(page,sent);
-  const first = runtime.sendPrompt();
-  host.querySelectorAll('.look-work-card')[0].click();
-  const second = runtime.sendPrompt();
-  await Promise.all([first,second]);
-  assert.deepEqual(sent.map(row => row.workRef?.ref),[series[2].ref,series[0].ref]);
+for (const [order,kept] of [['accept',1],['refuse',1],['accept',2],['refuse',2],['reverse',2]]) test('two versions with equal words and files / '+order+' / keep '+kept, async test => {
+  const { fx,find,host,send,put,steer,drafts,work,state,t } = await writing(test);
+  find('[data-number="1"]').click();
+  put(); steer();
+  const replies = [1,2].map(() => Promise.withResolvers());
+  fx.response = replies[0];
+  const one = send(); await tick();
+  host.querySelectorAll('.look-work-card')[1].click();
+  fx.response = replies[1];
+  const two = send(); await tick();
+  assert.deepEqual(fx.calls.map(c => c.body.workRef),[work(1),work(2)]);
+  if (order==='reverse') {
+    replies[1].resolve(queued('two')); await two;
+    replies[0].resolve(queued('one')); await one;
+    const labels = fx.nodes.composerHint.children[0].querySelectorAll('.steer-queue-text');
+    assert.deepEqual(Array.from(labels,l => l.textContent),[2,1].map(version => t('look.work.reference',{ n:1,name:'挥手',version })+' · '+text));
+    await fx.win.cancelSteer(text,false,undefined,'two');
+  } else {
+    const sent = [one,two], accept = async () => { replies[2-kept].resolve(queued('ok')); await sent[2-kept]; };
+    if (order==='accept') await accept();
+    replies[kept-1].reject(rejected()); await sent[kept-1];
+    if (order==='refuse') await accept();
+  }
+  assert.deepEqual(drafts.snapshot('test').work,work(kept));
+  assert.equal(drafts.draftOf('test'),text);
+  assert.equal(state.attachments[0].id,'clip');
+});
+
+test('Take survives unrelated refresh and stops on lost access', async test => {
+  const sha256 = require('node:crypto').createHash('sha256').update('file').digest('hex');
+  const series = works.slice(0,2).map(({ cover }) => ({ ref:cover.ref, sha256, profile:'motion', here:true, at:cover.at }));
+  const row = { ...series[0], run:series[0].ref.split(':')[1], type:'motion.clip', role:'master', state:'done', frames:3, fps:30, joints:22 };
+  const { page,shelf,find } = await setupShelf(test,() => ({ series }),{},[row]);
+  await page.load('hyperlink-motion.js');
+  await shelf.refresh(); find('.look-work-card').click();
+  const clicks = [], create = document.createElement.bind(document);
+  document.createElement = tag => tag==='a' ? Object.assign(create(tag),{ click() { clicks.push(this.download); } }) : create(tag);
+  for (const lose of [false,true]) {
+    const reply = Promise.withResolvers();
+    page.api = url => url.endsWith('/master') ? reply.promise.then(() => new Response('file',{ headers:{ 'content-type':'application/octet-stream' } })) : {};
+    for (let i=0;i<30 && !find('[data-download]');i++) await page.wait();
+    const saving = find('[data-download]').onclick();
+    if (lose) series.shift(); else series[1].at++;
+    await shelf.refresh();
+    reply.resolve();
+    await saving;
+    assert.equal(clicks.length,1);
+  }
 });
 
 test('a choice changed in another window cannot silently retarget a draft', async test => {
   const series = works[0].versions.map(({ ref,work,at,profile }) => ({ ref,work,at,profile,here:true }));
-  const { page,shelf,input,find } = await setupShelf(test,() => ({series}));
-  const { workReference } = await page.load('work-reference.js');
-  const read = () => workReference.read('test',input.value);
+  const { page,shelf,input,find,read } = await setupShelf(test,() => ({series}));
   await shelf.refresh();
   page.type(input,'Work 1, slower');
   assert.equal(read().ref,series[2].ref);
   series[0].edits = [{ action:'use',at:100 }];
+  await shelf.refresh();
+  assert.equal(read().ref,series[2].ref);
+  series.pop();
   await shelf.refresh();
   assert.equal(read(),undefined);
   document.querySelector('.look-work-line button').click();
@@ -393,17 +453,6 @@ test('a choice changed in another window cannot silently retarget a draft', asyn
   await shelf.refresh();
   assert.ok(find('.look-work-player'));
   assert.equal(read(),undefined);
-});
-
-test('Retry uses the original reference only inside the original thread', async () => {
-  const page = require('../lib/page-dom').openPage(), calls = [];
-  const { createChatRenderPrimitives } = await page.load('chat-render-primitives.js');
-  const { el } = await page.load('util.js');
-  const { msgActions } = createChatRenderPrimitives({ state:{}, el, t:key => key, sendPrompt:(text,options) => calls.push(options.workRef) });
-  const workRef = { ref:works[0].cover.ref, name:'Wave', number:1, version:3 };
-  for (const meta of [{workRef},{workRef,imported:true},undefined])
-    msgActions({ role:'user', content:'this one', meta }).querySelector('[data-act="retry"]').click();
-  assert.deepEqual(calls,[workRef,undefined,undefined]);
 });
 
 test('a stop request from the conversation does not refer to the unrelated open work', async test => {

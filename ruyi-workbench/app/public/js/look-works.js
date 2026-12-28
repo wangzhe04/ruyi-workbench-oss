@@ -11,6 +11,7 @@ import { openHyperLinkProject, workbenchThread } from './hyperlink-open.js';
 import { againDraft, canRepeat, causeText, whyDraft } from './work-causes.js';
 import { workMedia } from './look-work-media.js';
 import { workLine } from './look-work-line.js';
+import { draftsOf } from './composer-drafts.js';
 import { workReference } from './work-reference.js';
 import { motionExamples } from './look-work-start.js';
 
@@ -76,9 +77,9 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
   }
   function draft(text,editing = false) {
     if (!alive()) return;
-    if (editing && workReference.read(sessionId,document.getElementById('promptInput').value)?.ref !== selected)
-      return toast(t('look.work.otherDraft'),'warn');
-    const input = workbenchThread()?.draft(text,{ job: !editing && !first(), workRef: editing && selected });
+    const workRef = editing && workReference.read(sessionId,document.getElementById('promptInput').value);
+    if (editing && workRef?.ref !== selected) return toast(t('look.work.otherDraft'),'warn');
+    const input = workbenchThread()?.draft(text,{ job: !editing && !first(), workRef });
     if (input) focus(input);
     else toast(t('hl.draftBusy'),'warn');
   }
@@ -143,8 +144,16 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     if (shelf.hidden) return;
     if (first()) { shelf.append(motionExamples(make,button,draft)); return; }
     page = new AbortController();
+    const panel = page;
+    const taking = async saving => {
+      panel.saving = true;
+      try { await saving; } finally {
+        panel.saving = false;
+        if (!panel.signal.aborted && snapshot.byRef !== byRef) render();
+      }
+    };
     const options = { sessionId, query, current: alive, signal: page.signal, refresh, title: (item,row) => editionTitle(item,row || media.row(item)) };
-    const media = workMedia({ ...options, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
+    const media = workMedia({ ...options, taking, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
     const reference = workLine({ ...options, make, button, groups, media, byRef });
     const title = options.title;
     const version = item => t('hl.versions.one',{ n: item.version });
@@ -232,16 +241,20 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     const making = rows(data.making,16).filter(row => runId(row?.run));
     const failed = rows(data.failed,8).filter(row => runId(row?.run));
     const start = data.canStartMotion === true && !data.looking;
-    const more = data.failedMore || 0, next = JSON.stringify([index,start]), status = JSON.stringify([making,failed,more]);
+    const more = data.failedMore || 0, next = JSON.stringify([index,start,data.looking,data.away]), status = JSON.stringify([making,failed,more]);
     if (stamp !== next) {
       const { works: groups, byRef } = collectSeries(index);
+      const drafts = draftsOf(document.getElementById('promptInput')), work = drafts?.snapshot(sessionId).work;
+      if (work && (!byRef.has(work.ref) || byRef.get(work.ref).limited)) drafts.choose(sessionId,undefined,true);
+      const item = byRef.get(selected), before = snapshot?.byRef.get(selected);
+      const defer = page?.saving && item && !data.looking && !data.away && item.sha256 === before?.sha256 && !item.limited && !item.away;
       snapshot = { groups, byRef, making, failed, more, start };
       count = groups.length;
       if (!count) onlyChosen = false;
       present = !!(count || making.length || failed.length);
       stamp = next;
       progress = status;
-      render();
+      if (!defer) render();
     } else if (progress !== status) {
       progress = status;
       const jobs = list => JSON.stringify(list.map(({ progress, stage, queue, updated, ...job }) => job));

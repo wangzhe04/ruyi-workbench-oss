@@ -30424,6 +30424,13 @@
           ]
         },
         {
+          "provider": "13br-thread-say.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13e-pretender-index.js",
           "symbol": "emptyMissionUsage",
           "kinds": [
@@ -39008,7 +39015,8 @@
         "SAY_REFUSED",
         "keepWords",
         "sayRefusedAs",
-        "sayToThread"
+        "sayToThread",
+        "threadWork"
       ],
       "requires": [
         {

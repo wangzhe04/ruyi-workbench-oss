@@ -450,7 +450,7 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
-  const steerId = makeId('steer'), meta = o.workRef && { workRef: o.workRef };
+  const steerId = makeId('steer'), meta = o.workRef === undefined ? undefined : { workRef: o.workRef };
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -486,7 +486,7 @@ async function steerSessionCore(input) {
       reg.session.messages.push({ role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
-    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, work: meta?.workRef, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
     logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
     return { kind: 'json', body: { ok: true, injected: true, steerId } };
   }

@@ -21,6 +21,11 @@
 // The rule itself is stewardRelayChannelFor (13q), the one the steward's own tool goes by. What differs for a person: the
 // answer to a question needs no permission of the steward, files may go into a running turn, and nothing carries the mark of
 // the steward. /api/chat/stream and /api/steer are the halves this entry is made of; the pages do not call them to send.
+function threadWork(w) {
+  return w === null ? null : w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
+    [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
+    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
+}
 ThreadHooks.say = async function sayToThread(req, res, preset) {
   const body = { ...await readJsonBody(req), ...preset };
   const sid = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
@@ -28,10 +33,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   // Only the new utterance carries this label. A name is quoted data, including when it came from a file.
-  const w = body.workRef;
-  const workRef = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
-    [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
-    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
+  const workRef = threadWork(body.workRef);
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
@@ -47,7 +49,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
-    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef && { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef === undefined ? undefined : { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code

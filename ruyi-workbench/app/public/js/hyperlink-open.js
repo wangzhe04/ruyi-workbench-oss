@@ -4,7 +4,7 @@ import { state } from './state.js';
 import { $, autoGrow, el, toast } from './util.js';
 import { t } from './i18n.js';
 import { buildModal } from './modal.js';
-import { workDraft } from './work-reference.js';
+import { draftsOf } from './composer-drafts.js';
 
 let shell=null, active=null;
 export function prefetchHyperLink() {
@@ -33,10 +33,9 @@ export function workbenchThread() {
     draft(value,{job=false,workRef}={}) {
       const input=$('promptInput');
       if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
-      input.value+=(input.value?'\n':'')+value;
-      if (job) workDraft(input,session.id).dismissed = true;
-      if (workRef) workDraft(input,session.id).pinned = workRef;
-      input.dispatchEvent(new Event('input',{bubbles:true}));
+      const text=input.value+(input.value?'\n':'')+value, drafts=draftsOf(input);
+      if (drafts && (job || workRef)) drafts.write(session.id,{ text, work:job ? null : workRef, attachments:[] });
+      else { input.value=text; input.dispatchEvent(new Event('input',{bubbles:true})); }
       autoGrow(input);
       return input;
     }};

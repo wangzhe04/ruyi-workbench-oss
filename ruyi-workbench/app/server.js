@@ -71137,7 +71137,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
     session.providerHistory.push({ role: 'user', content });
     reg.pendingPictures?.add(session.providerHistory.at(-1));
     session.messages.push({ role: 'user', content: t, ...(text.meta ? { meta: text.meta } : {}), ...(attachments.length ? { attachments } : {}), queueId, failedAttachmentIds, turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-    try { onEvent({ type: 'steered', steerId: text.steerId, text: t, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { onEvent({ type: 'steered', steerId: text.steerId, text: t, work: text.meta?.workRef, queueId, failedAttachmentIds, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
   if (save) await saveSession(session);
@@ -84675,7 +84675,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -85228,7 +85228,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
-      messageMeta: typeof body.stillThere === 'function' && body.workRef ? { workRef: body.workRef } : undefined,
+      messageMeta: typeof body.stillThere === 'function' && body.workRef !== undefined ? { workRef: body.workRef } : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
@@ -109393,7 +109393,7 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
-  const steerId = makeId('steer'), meta = o.workRef && { workRef: o.workRef };
+  const steerId = makeId('steer'), meta = o.workRef === undefined ? undefined : { workRef: o.workRef };
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -109429,7 +109429,7 @@ async function steerSessionCore(input) {
       reg.session.messages.push({ role: 'user', content: text, ...(meta ? { meta } : {}), ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
-    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, work: meta?.workRef, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
     logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
     return { kind: 'json', body: { ok: true, injected: true, steerId } };
   }
@@ -110463,7 +110463,7 @@ function sessionEnvelopeLiveParts(id) {
     : null;
   // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
   const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
-    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')),
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), work: said.meta?.workRef, files: (said.attachments || []).map(file => String(file?.name || '')),
       ...(said.attachments?.length ? { fileIds: said.attachments.map(file => String(file?.id || '')) } : {}) })) } : null;
   return { live, liveTail, liveTurn, relay, accepted, sendId: waiting?.sendId, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
@@ -110502,7 +110502,7 @@ const composerDraftStore = DurableJsonStore.create({
     const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
       && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
     rows.sort((a, b) => a[1].at - b[1].at);
-    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text, work }]) => [id, { at, text, work: threadWork(work) }])) };
   },
 });
 async function composerDrafts({ changes, root }) {
@@ -126762,6 +126762,11 @@ SessionExecutionHooks.revokeGrants = sessionId => { endThreadConsent(sessionId);
 // The rule itself is stewardRelayChannelFor (13q), the one the steward's own tool goes by. What differs for a person: the
 // answer to a question needs no permission of the steward, files may go into a running turn, and nothing carries the mark of
 // the steward. /api/chat/stream and /api/steer are the halves this entry is made of; the pages do not call them to send.
+function threadWork(w) {
+  return w === null ? null : w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
+    [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
+    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
+}
 ThreadHooks.say = async function sayToThread(req, res, preset) {
   const body = { ...await readJsonBody(req), ...preset };
   const sid = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
@@ -126769,10 +126774,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   // Only the new utterance carries this label. A name is quoted data, including when it came from a file.
-  const w = body.workRef;
-  const workRef = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
-    [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
-    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
+  const workRef = threadWork(body.workRef);
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
@@ -126788,7 +126790,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
-    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef && { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, messageMeta: workRef === undefined ? undefined : { workRef }, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
     if (await launched.registration) return {};
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '');   // no reason of its own: the page has a sentence for the code
@@ -127385,7 +127387,7 @@ ThreadHooks.follow = async function followThread(req, res) {
   const leave = () => { if (log.readers.delete(reader)) { clearTimeout(timer); display.close(); } };
   res.on('close', leave);
 
-  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ steerId: item?.steerId, text: String(typeof item === 'string' ? item : item?.text || ''), queueId: item?.queueId, files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
+  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ steerId: item?.steerId, text: String(typeof item === 'string' ? item : item?.text || ''), queueId: item?.queueId, work: item?.meta?.workRef, files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
   write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped, waiting });
   // What was said until now, then the rest: nothing is awaited in between, so nothing is missed and nothing comes twice.
   for (const row of log.rows) {

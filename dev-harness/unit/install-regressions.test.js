@@ -97,10 +97,7 @@ test('M4 drafts, replacements and clears survive 8765 -> 8766 -> 8765', async ()
   again.type('');
   assert.equal((await open(b)).input.value, '');
   again.type('sent');
-  again.input.dispatchEvent(new Event('ruyi:composer-sent'));
-  again.input.value = '';
-  a.delete('wcw.draft');
-  again.drafts.fly('T', 'sent', 1);
+  again.drafts.fly('T', again.drafts.sending('T', again.drafts.snapshot('T')), 1);
   assert.equal(book['@box'].text, '', 'cleared words survive until the next timer');
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await open(b)).input.value, '', 'sent words returned');
@@ -218,7 +215,7 @@ test('M4 durable store merges per thread, rejects another root and ignores a lat
   const restart = () => vm.runInNewContext([
     constBlock(config, 'RESERVED_SESSION_FILE_IDS'), functionBlock(config, 'safeSessionId'),
     constBlock(config, 'DurableJsonStore'), functionBlock(read('app/src/00-boot.js'), 'runKeyedChain'),
-    constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
+    functionBlock(read('app/src/13br-thread-say.js'), 'threadWork'), constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
     functionBlock(domain, 'composerDrafts'), 'composerDrafts',
   ].join('\n'), {
     path, crypto: require('node:crypto'), dataRoot: () => 'fixture', fs: {},
@@ -230,7 +227,10 @@ test('M4 durable store merges per thread, rejects another root and ignores a lat
   await Promise.all([change('T', 1, 'old'), change('U', 2, 'keep'), change('T', 4, ''), change('T', 3, 'late')]);
   assert.equal((await save({ root: 'elsewhere', changes: { U: { at: 5, text: 'wrong' } } })).ok, false);
   await change('_invalid', 6, 'wrong');
+  const work = { ref:'rlink:'+'f'.repeat(32)+':1', number:3, version:1, name:'Wave' };
+  await save({ root, changes: { A:{ at:7, text:'same', work }, B:{ at:7, text:'same', work:null } } });
   const { entries } = await restart()({});
+  assert.deepEqual([entries.A.work.ref, entries.B.work],[work.ref,null]);
   assert.equal(entries._invalid, undefined);
   assert.deepEqual([entries.T.text, entries.U.text], ['', 'keep']);
 });
@@ -331,7 +331,7 @@ test('a busy composer-draft store is not written over with one batch', async () 
   const restart = () => vm.runInNewContext([
     constBlock(config, 'RESERVED_SESSION_FILE_IDS'), functionBlock(config, 'safeSessionId'),
     constBlock(config, 'DurableJsonStore'), functionBlock(read('app/src/00-boot.js'), 'runKeyedChain'),
-    constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
+    functionBlock(read('app/src/13br-thread-say.js'), 'threadWork'), constBlock(domain, 'composerDraftChains'), constBlock(domain, 'composerDraftStore'),
     functionBlock(domain, 'composerDrafts'), 'composerDrafts',
   ].join('\n'), {
     path, crypto: require('node:crypto'), dataRoot: () => 'fixture', fs: {},

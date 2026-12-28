@@ -44,57 +44,10 @@ export function resolveWork(text, groups, open) {
   return found;
 }
 
-export function resolveWorkLine(draft,{ words, open, groups, byRef, limited, action }) {
-  const previous = draft.replaced && draft.pinned ? {} : draft;
-  let { pinned, base, dismissed, confirm, choice } = previous;
-  if (action === 'navigate' && !words) dismissed = false;
-  let found;
-  if (pinned) found = [byRef.get(pinned)].filter(Boolean);
-  else {
-    // On the grid a number could only name a work. Keep that context as the shelf changes.
-    if (words && base === undefined) base = open?.ref ?? null;
-    const context = base ? byRef.get(base) : open;
-    found = resolveWork(words,groups,base === null ? null : context);
-    if (!found) {
-      if (words && context) base = context.ref;
-      found = context ? [context] : [];
-    }
-  }
-  const matches = found.filter(v => !limited(v));
-  const key = matches.map(v => v.ref).join();
-  if (key !== previous.key) {
-    // A refresh can change which version a work number points to while the draft stays the same.
-    confirm = !!words && words === previous.words;
-    choice = null;
-  }
-  const selected = !dismissed && (found.length === 1 && !confirm ? matches[0] : matches.find(v => v.ref === choice));
-  // Only a version still open at Send can be switched for a second press.
-  if (action === 'taken' && !pinned && !choice && base && selected?.ref === base && open?.ref === base)
-    base = words = undefined;
-  return { state:{ pinned,base,dismissed,confirm,choice,key,words,replaced:false }, matches, selected };
+export function sharedWork(records) {
+  const work = records[0]?.work;
+  return records.every(row => (row.work?.ref ?? row.work) === (work?.ref ?? work)) ? work : undefined;
 }
 
-// The draft outlives the shelf page. Resolve its references against the current series on each render.
-const drafts = new WeakMap();
-export function workDraft(input, sessionId) {
-  if (!drafts.has(input)) {
-    drafts.set(input,{ sessionId,state:{} });
-    const clear = () => { if (!input.value) drafts.get(input).state = {}; };
-    let replacing;
-    input.addEventListener('beforeinput',() => {
-      replacing = input.value && input.selectionStart === 0 && input.selectionEnd === input.value.length ? drafts.get(input).state : null;
-    });
-    input.addEventListener('input',() => {
-      const draft = drafts.get(input);
-      if (draft.state === replacing && draft.state.pinned) draft.state.replaced = true;
-      replacing = null;
-      clear();
-    });
-    input.addEventListener('ruyi:composer-sent',() => queueMicrotask(clear));
-  }
-  if (drafts.get(input).sessionId !== sessionId) drafts.set(input,{ sessionId,state:{} });
-  return drafts.get(input).state;
-}
-
-// Bound only while the thread's shelf is in view. Capture before clearing the draft.
+// Only the visible line can supply a suggestion for an empty box.
 export const workReference = { read: () => undefined };

@@ -105,8 +105,8 @@ export function createOwnCopy({ apiErrText, apiErrorInfo, moved, busy, drafts, f
     if (done.sessionId === at || !busy(at)) {
       // Nothing was sent: what was written and attached for this thread belongs to the one that goes on for it.
       if (done.sessionId !== at && current() === at) {
-        const text = drafts.draftOf(at), files = state.attachments.splice(0);
-        drafts.write(done.sessionId, text); drafts.write(at, ''); filesBack(done.sessionId, files);
+        const files = state.attachments.splice(0), draft = drafts.snapshot?.(at, files);
+        drafts.write(done.sessionId, draft || drafts.draftOf(at)); drafts.write(at, ''); filesBack(done.sessionId, files);
       }
       await moved(done, at);
     }

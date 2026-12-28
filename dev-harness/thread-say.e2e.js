@@ -118,7 +118,7 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
         if (i === 1) queueId = steered.json?.queueId;
         ok(q(note('busy ' + door, shape(steered))) === q([200, 'steer']) && steered.json.queued === i + 1, `S2 ${who} 在跑时写 ${door}:插进这一回合(got ${q(steered.json)})`);
       }
-      const duplicate = await say(id, '插一句1', 'tell', { attachments: [file] });
+      const duplicate = await say(id, '插一句1', 'tell', { attachments: [file], workRef:null });
       const follow = await fetch(base + '/api/chat/follow?sessionId=' + id, { headers: { 'x-wcw-token': token } });
       let more = 4, full;
       do full = await say(id, '再插' + more, 'run'); while (full.status === 200 && ++more < 60);
@@ -130,9 +130,11 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       held.get(slow)(); const drained = await running;
       const waiting = JSON.parse((await follow.text()).split('\n')[0]).waiting.filter(row => row.text === '插一句1');
       ok(duplicate.json?.queueId && duplicate.json.queueId !== queueId && q(waiting.map(row => row.queueId)) === q([queueId, duplicate.json.queueId]), 'S2 重回线程时，两句相同的带附件插话各自保留排队编号');
+      ok(waiting[0]?.work?.ref === workRef.ref.slice(0,-1) + '2' && waiting[1]?.work === null, 'Equal queued words keep the version and explicit removal in the follow snapshot');
       const echoed = drained.events.filter(event => event.type === 'steered');
       ok(queuedIds.every((steerId, i) => steerId && echoed[i]?.steerId === steerId), 'S2 delivery echoes carry the queue receipt IDs in order');
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
+      ok(steeredRows.some(m => m.queueId === duplicate.json.queueId && m.meta?.workRef === null), 'A withdrawn reference stays absent in the transcript');
       const steeredRef = workRef.ref.slice(0,-1) + '2';
       ok(steeredRows.some(m => m.content === '插一句1' && m.meta?.workRef?.ref === steeredRef), 'A saved steer keeps its version for replay');
       ok(fake.requests.some(r => r.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes(steeredRef) && JSON.stringify(m.content).includes('插一句1'))),

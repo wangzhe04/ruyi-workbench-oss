@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 203 | 6229 | 6414 | 1444 | 66 | 0 | 1 |
+| 203 | 6230 | 6415 | 1445 | 67 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -158,7 +158,7 @@
 | 140 | `13bq-hyperlink-page.js` | unclassified | 2 | 18 | 6 |
 | 141 | `13b-api-domain-routes.js` | transport | 54 | 90 | 17 |
 | 142 | `13c-overlay-routes.js` | transport | 16 | 16 | 4 |
-| 143 | `13d-core-domain-routes.js` | transport | 50 | 175 | 17 |
+| 143 | `13d-core-domain-routes.js` | transport | 50 | 176 | 18 |
 | 144 | `13e-pretender-index.js` | transport | 59 | 44 | 9 |
 | 145 | `13i-steward-inbox.js` | transport | 96 | 44 | 13 |
 | 146 | `13i1-steward-visits.js` | unclassified | 24 | 12 | 7 |
@@ -174,7 +174,7 @@
 | 156 | `13p1-steward-checks.js` | unclassified | 25 | 26 | 13 |
 | 157 | `13q-steward-runner-turn.js` | transport | 85 | 129 | 25 |
 | 158 | `13h-steward-runner.js` | transport | 7 | 62 | 17 |
-| 159 | `13br-thread-say.js` | unclassified | 5 | 28 | 8 |
+| 159 | `13br-thread-say.js` | unclassified | 6 | 28 | 8 |
 | 160 | `13bu-memory-folders.js` | unclassified | 35 | 59 | 9 |
 | 161 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 162 | `13bt-thread-folder.js` | unclassified | 20 | 53 | 13 |
@@ -1306,6 +1306,7 @@
 | `13d-core-domain-routes.js` | `08-agent-runs.js` | backward | `agentRunDigestCache`, `agentRunDigestRow`, `agentRunDigestWriteSeq`, `agentRunEventsFile`, `agentRunHealth`, `appendAgentRunEvent`, `bumpRunIntervention`, `computeWaveSeq`, `listAgentRunDigests`, `listAgentRuns`, `materializePoolItem`, `missionLatestRun`, `nodeDeliveryEligibility`, `readAgentRunEvents`, `saveAgentRun`, `stewardThreadLastRunIncomplete` |
 | `13d-core-domain-routes.js` | `09-workflow.js` | backward | `launchPersistedAgentRun`, `retryFailedAgentNode` |
 | `13d-core-domain-routes.js` | `09b-replan-ledger.js` | backward | `applyReplanPatch` |
+| `13d-core-domain-routes.js` | `13br-thread-say.js` | forward | `threadWork` |
 | `13d-core-domain-routes.js` | `13e-pretender-index.js` | forward | `emptyMissionUsage`, `getPretenderProjectionIndex`, `overlayMissionCard`, `paginatePretenderProjection`, `pretenderEtag`, `pretenderHash`, `pretenderIndexMeta`, `pretenderIndexRuntime`, `pretenderLiveOverlayRevision`, `pretenderNotModified` |
 | `13e-pretender-index.js` | `00-boot.js` | backward | `EventStreamHooks`, `URL`, `WorkDataMaintenanceHooks`, `apiFailure`, `crypto`, `forEachUsageRow`, `fs`, `fsp`, `nowIso`, `path`, `paths`, `safeJsonParse`, `usageLedgerChangesSince` |
 | `13e-pretender-index.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `THREAD_INDEX_RECENT_DEFAULT`, `THREAD_INDEX_RECENT_MAX`, `THREAD_INDEX_RECENT_MIN`, `atomicWriteJson`, `readConfig`, `safeSessionId`, `sessionPath`, `sessionsDirOwnWriteSeq` |
@@ -1670,7 +1671,7 @@
 
 ## 强连通分量
 
-1. `00-boot.js` ↔ `01-config.js` ↔ `02-session-store.js` ↔ `03-bridge-guard.js` ↔ `04-desktop-shell.js` ↔ `04-permission-runtime.js` ↔ `05-claude-engine.js` ↔ `05b-cli-turn-prep.js` ↔ `06-provider-engine.js` ↔ `06b-prompt-registry.js` ↔ `06c-agent-loop-hooks.js` ↔ `06d-memory-domain.js` ↔ `06e-mission-domain.js` ↔ `06f-autonomy-grants.js` ↔ `06g-resource-leases.js` ↔ `07-autonomy.js` ↔ `08-agent-runs.js` ↔ `09-workflow.js` ↔ `09b-replan-ledger.js` ↔ `09d-token-estimation.js` ↔ `10-context-governance.js` ↔ `11-native-tools.js` ↔ `11c-file-visual-io.js` ↔ `11d-media-inspection.js` ↔ `11e-media-generation.js` ↔ `12-tool-dispatch.js` ↔ `13-http-router.js` ↔ `13b-api-domain-routes.js` ↔ `13c-overlay-routes.js` ↔ `13d-core-domain-routes.js` ↔ `13e-pretender-index.js` ↔ `13f-native-tool-schemas.js` ↔ `13s-scheduler.js`
+1. `00-boot.js` ↔ `01-config.js` ↔ `02-session-store.js` ↔ `03-bridge-guard.js` ↔ `04-desktop-shell.js` ↔ `04-permission-runtime.js` ↔ `04ja-hyperlink-modules.js` ↔ `04jb-hyperlink-index.js` ↔ `04jbf-hyperlink-findings.js` ↔ `04jc-hyperlink-receipts.js` ↔ `05-claude-engine.js` ↔ `05b-cli-turn-prep.js` ↔ `06-provider-engine.js` ↔ `06b-prompt-registry.js` ↔ `06c-agent-loop-hooks.js` ↔ `06d-memory-domain.js` ↔ `06e-mission-domain.js` ↔ `06f-autonomy-grants.js` ↔ `06g-resource-leases.js` ↔ `07-autonomy.js` ↔ `08-agent-runs.js` ↔ `09-workflow.js` ↔ `09b-replan-ledger.js` ↔ `09d-token-estimation.js` ↔ `10-context-governance.js` ↔ `11-native-tools.js` ↔ `11c-file-visual-io.js` ↔ `11d-media-inspection.js` ↔ `11e-media-generation.js` ↔ `12-tool-dispatch.js` ↔ `13-http-router.js` ↔ `13aa-steward-delivery.js` ↔ `13b-api-domain-routes.js` ↔ `13br-thread-say.js` ↔ `13c-overlay-routes.js` ↔ `13d-core-domain-routes.js` ↔ `13e-pretender-index.js` ↔ `13f-native-tool-schemas.js` ↔ `13i-steward-inbox.js` ↔ `13j-steward-tool-base.js` ↔ `13k-steward-threads.js` ↔ `13s-scheduler.js`
 
 ## 维护规则
 

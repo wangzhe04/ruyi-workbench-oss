@@ -23,7 +23,7 @@ const SAID = Object.freeze({
 
 export function createThreadComposer({ byId, id, title = () => '', note, fail, after }) {
   const own = new Map();
-  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, seen: () => {}, begun: () => 0, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
+  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, seen: () => {}, begun: () => 0, gone: (sid, { text }) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
   let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
   let shown = '', touched = false, rested = false, lastKey = 0, askBegun = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
   const sending = new Set();           // threads with a sentence on its way
@@ -52,12 +52,12 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
 
   // True when the words have arrived. Refused words stay where they are. `typed` is false for the words of a button; `begun` is
   // when the sentence was begun (thread-say.js), here for the words of the answer box.
-  async function say(text, { files = [], sid = id(), name = title(), typed = true, begun = askBegun } = {}) {
+  async function say(text, { files = [], work, sid = id(), name = title(), typed = true, begun = askBegun } = {}) {
     const message = String(text || '').trim(), here = () => sid === id();
     if (!sid || !message && !files.length) return false;
     try {
-      const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
-      if (said.queued) drafts.queued?.(sid, said.queueId, files);
+      const said = await sayToThread({ sessionId: sid, message, workRef: work, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
+      if (said.queued) drafts.queued?.(sid, said.queueId, { attachments: files, work });
       if (here()) note(said.said ?? t(SAID[said.channel] || SAID.turn));
       return true;
     } catch (error) {
@@ -71,16 +71,16 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (tray?.uploading(sid)) { note(t('toast.uploadInProgress')); return; }
     keep(sid, box().value);
     const begun = drafts.begun(sid);
-    drafts.sending(sid, text);
+    const draft = drafts.capture?.(sid, text, files) || { text, attachments: files };
+    drafts.sending(sid, draft);
     sending.add(sid);
     let sent = false;
     try {
       await prepare(files, sid, { isCurrent: () => sid === id() });
-      sent = await say(text, { files, sid, name, begun });
+      sent = await say(text, { files, work: draft.work, sid, name, begun });
     } catch (error) { if (sid === id()) fail(error); else toast(t('chat.notSentElsewhere', { title: name, reason: explain(error) }), 'err'); } finally { sending.delete(sid); }
-    if (!sent) return;
-    drafts.gone(sid, text);   // words written meanwhile are a new draft
-    filesGone(sid, files);
+    if (!sent) return drafts.release?.(sid, draft, true);
+    drafts.gone(sid, draft, filesGone);
     if (sid !== id()) return;
     fill(drafts.draftOf(sid));
     await after();

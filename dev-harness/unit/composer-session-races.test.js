@@ -459,7 +459,7 @@ test('Stop leaves an identical send with a different ID alone and keeps our flig
 test('a live send ID and a stored send ID distinguish identical words on reload', async () => {
   const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
   const words = createWordsInFlight({ storage: null, tabStorage: null });
-  const key = words.leave('A', 'yes', 0); words.loose('A', key);
+  const key = words.leave('A', { text: 'yes' }, 0); words.loose('A', key);
   const other = { role: 'user', content: 'yes', turnSeq: 1 }, session = { turnSeq: 1, messages: [other] };
   words.seen('A', { session, sendId: 'elsewhere', resumable: { live: true } });
   assert.ok(words.open('A'));
@@ -467,7 +467,7 @@ test('a live send ID and a stored send ID distinguish identical words on reload'
   assert.ok(words.open('A'));
   other.sendId = 'elsewhere';
   assert.deepEqual(words.seen('A', { session }).back, [{ text: 'yes', files: [] }]);
-  const mine = words.leave('A', 'yes', 0); words.loose('A', mine);
+  const mine = words.leave('A', { text: 'yes' }, 0); words.loose('A', mine);
   session.messages.push({ ...other, turnSeq: 2, sendId: mine });
   assert.deepEqual(words.seen('A', { session }).back, []);
 });
@@ -489,7 +489,7 @@ test('an acknowledged queue entry returns unreadable files once on injection or 
     const load = () => createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
       cameBack: (...args) => returned.push(args) });
     const drafts = load(); drafts.show();
-    const fx = page({ words: { ...drafts, gone(id, text, files) { drafts.gone(id, text); fx.state.attachments = fx.state.attachments.filter(file => !files.includes(file)); } } });
+    const fx = page({ words: { ...drafts, gone(id, draft) { drafts.gone(id, draft); fx.state.attachments = fx.state.attachments.filter(file => !draft.attachments.includes(file)); } } });
     await fx.begin('start'); await fx.say({ type: 'assistant_delta', text: 'working' });
     const text = 'only once', image = { id: 'pic', name: 'protected.png' }, queueId = 'entry1';
     fx.state.attachments = [image]; await fx.add(text, { ok: true, channel: 'steer', queued: 1, queueId });
@@ -512,7 +512,7 @@ test('successful and withdrawn queue entries release the recovery record without
   const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
   const flight = createWordsInFlight({ storage: null, tabStorage: null });
   const image = { id: 'pic', name: 'picture.png' };
-  for (const queueId of ['sent', 'cancelled']) flight.leave('A', '', 0, [image], queueId);
+  for (const queueId of ['sent', 'cancelled']) flight.leave('A', { text: '', attachments: [image] }, 0, queueId);
   same(flight.seen('A', { type: 'steered', queueId: 'sent', attachments: [image] }).back, []);
   assert.equal(flight.open('A'), true);
   flight.landed('A', 'cancelled');
@@ -530,18 +530,18 @@ test('a queued instruction with an expired attachment returns only the file afte
   const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
   const data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
   const load = () => createWordsInFlight({ storage, tabStorage: storage });
-  load().leave('A', text, 0, [image]);
+  load().leave('A', { text, attachments: [image] }, 0);
   const restored = load().seen('A', { session }).back;
   assert.deepEqual(restored.map(row => [row.text, row.files]), [['', [image]]]);
   assert.equal(load().open('A'), false);
-  load().leave('A', text, 0, [{ ...image, id: 'other' }]);
+  load().leave('A', { text, attachments: [{ ...image, id: 'other' }] }, 0);
   assert.equal(load().seen('A', { session }).back[0].text, text);
   const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
   const returned = [], input = Object.assign(new EventTarget(), { value: '' });
   const drafts = createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
     cameBack: (...args) => returned.push(args) });
   drafts.show();
-  const fx = fixture({ words: { ...drafts, back: (id, text, files, key) => drafts.back(id, text, key) } });
+  const fx = fixture({ words: drafts });
   fx.choose('A'); fx.state.attachments = [image];
   const pending = fx.send(text); await tick(); fx.stored = session.messages;
   fx.streams[0].reject(new TypeError('lost')); await pending; await tick();

@@ -5,7 +5,7 @@ import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
 import { personAt } from './turn-folds.js';
 import { offerProposal } from './thread-proposal.js';
-import { workDraft } from './work-reference.js';
+import { sharedWork } from './work-reference.js';
 
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
@@ -398,17 +398,13 @@ function conversationFilePath(href) {
 const sentAttachments = msg => (Array.isArray(msg?.attachments) ? msg.attachments : [])
   .filter(a => a && (a.name || a.path))
   .map(a => { const { previewUrl: _dead, ...rest } = a; return rest; });
-const sentWork = msg => msg.meta?.imported ? undefined : msg.meta?.workRef;
-function editSentMessage(box, id, msg, handBack) {
-  const pinned = sentWork(msg)?.ref;
-  if (id) Object.assign(workDraft(box,id),{ pinned,dismissed:!pinned });
-  handBack(id, msg.content || '', sentAttachments(msg));
-}
+const sentDraft = msg => ({ text: msg.content || '', attachments: sentAttachments(msg), work: msg.meta?.imported ? undefined : msg.meta?.workRef });
 // 回溯撤掉的那一轮，服务端还回来的是哪几句（02 lastUserText 同一条规矩：连着发、被顶掉的几句算一起），附件就取哪几句的。
-export function rewoundAttachments(messages, msg, turnSeq) {
+export function rewoundDraft(messages, msg, turnSeq) {
   const turn = (messages || []).filter(m => m?.role === 'user' && Number(m.turnSeq) === turnSeq);
   const given = turn[0]?.overtaken ? turn.filter((m, i) => m.overtaken || !turn[i - 1] || turn[i - 1].overtaken) : [turn[0] || msg];
-  return given.flatMap(sentAttachments);
+  const rows = [...given,...turn.slice(1).filter(m => m.steered && (m.unheard || m.heardIn))].map(sentDraft);
+  return { text: rows.map(row => row.text).filter(Boolean).join('\n\n'), attachments: rows.flatMap(row => row.attachments), work: sharedWork(rows) };
 }
 
 // Count distinct turns and revertible files at/after the cut point, for the confirm modal.
@@ -516,7 +512,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 是因为若干单元测试用 vm 直接跑本文件的函数体,顶部 ESM import 会让它们编译失败。
     renderMermaidBlocks = () => Promise.resolve(0),
     renderResumeBanner,
-    // F9:「编辑重发」「回溯」把发过的一句连附件还给它的线程(id, text, files)：草稿归 composer-drafts.js,附件归 attachment-tray.js。
+    // F9:「编辑重发」「回溯」把发过的一句连附件还给它的线程(id, draft)：草稿归 composer-drafts.js,附件归 attachment-tray.js。
     handBack = () => {},
     saveAsMemory,
     sendPrompt,
@@ -1638,7 +1634,7 @@ export function createChatRenderPrimitives(deps = {}) {
         const box = $('promptInput');
         // 输入框里已经有一段没发出去的草稿:不覆盖它(修前一点就整段盖掉,草稿没了)。说一句,把光标留给用户自己决定。
         if (String(box.value || '').trim()) { toast(t('chat.editResendKeepDraft'), ''); box.focus(); return; }
-        editSentMessage(box, state.currentSession?.id, msg, handBack);
+        handBack(state.currentSession?.id, sentDraft(msg));
       };
       const retry = el('button', '', t('chat.retry'));
       retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
@@ -1648,7 +1644,8 @@ export function createChatRenderPrimitives(deps = {}) {
         const busy = state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
         if (busy) { toast(t('chat.retryWaitTurn'), ''); return; }
         // 显式给 attachments(哪怕是空数组):不去动、也不会误带输入框托盘里别的附件。
-        sendPrompt(msg.content || '', { attachments: sentAttachments(msg), workRef: sentWork(msg) });
+        const draft = sentDraft(msg);
+        sendPrompt(draft.text, { draft });
       };
       bar.append(edit, retry);
       // v0.8-S4b B2: 「⏪ 回溯到此处」— rewind the conversation to just before this message.
@@ -1778,7 +1775,7 @@ export function createChatRenderPrimitives(deps = {}) {
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
     const turnSeq = Number(state.currentSession.turnSeq) || 0, rewindGen = Number(state.currentSession.rewindGen) || 0;
     const observed = api('/api/sessions/' + encodeURIComponent(sid) + '?view=live').catch(() => null);
-    const { turns, group, fileCount, changed, limited } = rewindImpact(state.currentSession.messages, msg, targetTurnSeq), files = rewoundAttachments(group, group[0] || msg, targetTurnSeq);
+    const { turns, group, fileCount, changed, limited } = rewindImpact(state.currentSession.messages, msg, targetTurnSeq), draft = rewoundDraft(group, group[0] || msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
     const preview = el('div', 'rewind-preview'); preview.textContent = group.map(row => (row.content || '').slice(0, 300)).join('\n\n');
@@ -1821,7 +1818,8 @@ export function createChatRenderPrimitives(deps = {}) {
         return;
       }
       // 撤掉的那句话连附件一起还给它的线程，赶在下面的重读之前：线程里已经没有它了，这时刷新或关窗也不能丢。
-      handBack(sid, String(r.lastUserText || ''), files);
+      const text = String(r.lastUserText || '');
+      handBack(sid, text === draft.text ? draft : { text, attachments:draft.attachments, work:undefined });
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
       toastRewindResult(r, t, tCount, toast, toastKeptCopies);

@@ -8,7 +8,7 @@ import { artifactBlob } from './hyperlink-files.js';
 import { rows } from './hyperlink-core.js';
 
 // One shelf page. Read receipts in batches as pictures enter the viewport. Only one stage can be alive.
-export function workMedia({ sessionId, query, current, signal, refresh, title, edit, autoplay }) {
+export function workMedia({ sessionId, query, current, signal, refresh, title, edit, autoplay, taking }) {
   const cache = new Map(), targets = new Map(), pending = new Set();
   let scheduled = false, playing, hover;
   const alive = () => !signal.aborted && current();
@@ -170,6 +170,8 @@ export function workMedia({ sessionId, query, current, signal, refresh, title, e
         mountDelivery(delivery,row,ctx);
       } else delivery.append(fileActions(row,ctx));
       const take = delivery.querySelector('[data-download]');
+      const save = take.onclick;
+      take.onclick = () => taking(save());
       take.textContent = t('look.work.take');
       take.className = 'look-word look-primary';
       if (v.profile === 'motion') await motion(host,v,row,s,true);
