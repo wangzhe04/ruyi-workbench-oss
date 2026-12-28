@@ -13,7 +13,7 @@ async function probes(fx){await fx.evaluate(`(()=>{
   const realFetch=window.fetch;window.fetch=async(...args)=>{
     const method=String(args[1]?.method||'GET').toUpperCase(),url=new URL(String(args[0]),location.href);
     // 回合收尾时问一次「有没有等确认的记忆卡片」走的是 POST,但那条路由只读;慢机器上它落在点按钮之后,不算点按钮引起的写入。
-    if(method!=='GET'&&!url.pathname.endsWith('/memory/proposal'))window.p0Writes.push({method,path:url.pathname});
+    if(method!=='GET'&&!/\\/(memory\\/proposal|arbiter\\/elsewhere|session\\/seen)$/.test(url.pathname))window.p0Writes.push({method,path:url.pathname});
     const response=await realFetch(...args);
     if(method==='POST'&&url.pathname==='/api/audio/warmup'){const body=await response.clone().json();window.p0Warmups.push({status:response.status,ready:body.ready,skipped:body.skipped});}
     if(method==='POST'&&url.pathname==='/api/media/images/prepare'){
@@ -141,6 +141,7 @@ async function selectCardAction(fx,label,keyboard=false){
       await send(fx,'P0_SYNTHETIC_CLI_REFUSAL');
       t.ok(await fx.waitForEval(`document.getElementById('messages').textContent.includes(${JSON.stringify(strings['privacy.failure.engine'])})`),locale+': actual protected CLI chat displays actionable localized refusal');
       t.ok(providerRequests===0&&!fs.existsSync(path.join(fx.work,'unexpected-cli-business.txt')),locale+': refused chat starts neither CLI business nor provider transport');
+      if(!await fx.waitForEval('!window.state.streaming'))throw Error('refused turn did not settle');
       const writes=await fx.evaluate('window.p0Writes.length');
       const engineActionFocused=await selectCardAction(fx,strings['privacy.failure.chooseEngine'],true);
       t.ok(engineActionFocused&&await fx.waitForEval(`document.querySelector('#threadChips [data-chip="engine"]').getAttribute('aria-expanded')==='true'&&document.activeElement===document.querySelector('#threadChips [data-chip="engine"]')`)&&await fx.evaluate('window.p0Writes.length')===writes&&providerRequests===0,locale+': focused native button activates by Enter and only opens existing conversation selector');

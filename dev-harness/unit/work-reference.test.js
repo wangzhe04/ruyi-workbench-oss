@@ -154,6 +154,15 @@ test('quoted descriptors use actual words, with no action inferred', () => {
   for (const text of ['再来一个跑步','/compact','Make a new one']) assert.deepEqual(resolveWork(text,works,wave.cover),[]);
 });
 
+test('polite requests for new work do not refer to the open version', () => {
+  const open = works[0].cover;
+  for (const text of ['Please create a new animation.', 'Could you please make a new clip?', 'Can you create a new work?',
+    "I'd like you to create a new animation.", '请新建动画', '麻烦再来一个', '帮我做一个新的', '请你新建', '能不能帮我新建动画'])
+    assert.equal(workFor(text,{ groups:works, open }).work?.ref,undefined,text);
+  for (const text of ['Please make this one slower', '请你把这个改慢一点'])
+    assert.equal(workFor(text,{ groups:works, open }).work.ref,open.ref,text);
+});
+
 test('this one means the open version, even if a different work happens to be called This', () => {
   const open = works[0].versions[0], groups = [...works,{ ...works[1], name:'This' }];
   for (const text of ['This one','Make this one slower','Please change this one','把这个改慢一点'])
@@ -765,6 +774,91 @@ for (const composing of [false,true]) test('clearing a refusal reveals the next 
   assert.equal(read().number,1);
   replace(page,input,'');
   assert.equal(input.value,'');
+});
+
+test('a shelf refresh keeps the player, Details and focus while updating names and versions', async test => {
+  const series = shelfRows().slice(0,3).map(row => ({ ...row, profile:'files',type:'data',sha256:'a'.repeat(64) }));
+  const file = { ...series[2],state:'done',run:series[2].ref.split(':')[1] };
+  const { shelf,host,page,t,find,read } = await setupShelf(test,() => ({series}),{},[file]);
+  await shelf.refresh();
+  find('.look-work-card').click();
+  await tick();
+  const player = find('.look-work-player'), preview = find('.hl-file'), details = page.button(t('chat.details'),host);
+  assert.ok(preview);
+  details.click();
+  const record = find('.look-work-facts button');
+  record.focus();
+  series.push(shelfRows()[3]);
+  await shelf.refresh();
+  assert.ok(find('.look-work-player') === player);
+  assert.equal(find('.look-work-facts').hidden,false);
+  assert.ok(document.activeElement === record);
+  series[0].work = { ...series[0].work,name:'Wave' };
+  await shelf.refresh();
+  assert.equal(find('h3 strong').textContent,'Wave');
+  assert.equal(read().name,'Wave');
+  assert.ok(find('.look-work-player') === player && document.activeElement === record);
+  assert.ok(find('.hl-file') === preview);
+  page.button(t('hl.versions.story'),host).click();
+  const card = find('.look-work-card[aria-current]');
+  card.focus();
+  series.splice(0,1);
+  await shelf.refresh();
+  assert.equal(host.querySelectorAll('.look-work-card').length,2);
+  assert.ok(document.activeElement === card && card === find('.look-work-card[aria-current]'));
+  series[1].sha256 = 'b'.repeat(64);
+  await shelf.refresh();
+  assert.ok(find('.look-work-player') !== player);
+  const changed = find('.look-work-player');
+  series[1].limited = true;
+  await shelf.refresh();
+  assert.ok(find('.look-work-player') !== changed);
+  assert.equal(read(),undefined);
+  const limited = find('.look-work-player');
+  series[2].at++;
+  await shelf.refresh();
+  assert.ok(find('.look-work-player') === limited);
+});
+
+for (const remaining of ['files','examples','input']) test('last work removed restores focus to '+remaining, async test => {
+  const series = shelfRows().slice(0,1);
+  const { shelf,host,page,input,find } = await setupShelf(test,() => ({ series,canStartMotion:remaining === 'examples' }));
+  shelf.files(remaining === 'files' ? 1 : 0);
+  await shelf.refresh();
+  find('.look-work-card').click();
+  if (remaining === 'files') {
+    page.add('button','','',host).disabled = true;
+    page.add('button','','look-side-more',host);
+  }
+  find('.look-work-back').focus();
+  series.pop();
+  await shelf.refresh();
+  const target = remaining === 'files' ? find('.look-side-more') : remaining === 'examples' ? find('.look-work-hand') : input;
+  assert.ok(target && document.activeElement === target);
+});
+
+for (const move of [false,true]) test('preview retry retains focus unless the user moves it / '+move, async test => {
+  const series = [{ ...shelfRows()[0],profile:'files',type:'data',sha256:'b'.repeat(64) }], items = [];
+  const { shelf,find,input } = await setupShelf(test,() => ({series}),{},items);
+  await shelf.refresh();
+  find('.look-work-card').click();
+  await tick();
+  const player = find('.look-work-player'), retry = player.querySelector('button');
+  retry.focus();
+  retry.click();
+  assert.ok(retry.isConnected && document.activeElement === retry);
+  assert.equal(retry.getAttribute('aria-disabled'),'true');
+  retry.click();
+  await tick();
+  assert.ok(document.activeElement === retry);
+  assert.notEqual(retry.getAttribute('aria-disabled'),'true');
+  items.push({ ...series[0],state:'done',run:series[0].ref.split(':')[1] });
+  retry.click();
+  if (move) input.focus();
+  await tick();
+  assert.ok(player.querySelector('.hl-file'));
+  assert.ok(!retry.isConnected);
+  assert.ok(document.activeElement === (move ? input : player));
 });
 
 test('Take survives unrelated refresh and stops on lost access', async test => {

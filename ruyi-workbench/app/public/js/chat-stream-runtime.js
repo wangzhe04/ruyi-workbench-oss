@@ -127,6 +127,13 @@ function voidAsks(live) {
 
 const steerReceipt = item => item.steerId || item.queueId;
 const steerWorkLabel = (t, work) => work ? t('look.work.reference', { n: work.number, name: work.name, version: work.version }) + ' · ' : '';
+function finishAwaySteer(words, { sessionId, draft, superseded }, composer, channel) {
+  if (!composer) return;
+  if (channel !== 'turn') return words.gone(sessionId, draft);
+  // The latest press is still in its box. Earlier unsent presses need a separate retry.
+  if (superseded) words.release?.(sessionId, draft, true, true);
+  else words.release?.(sessionId, draft);
+}
 function steerFailed({ state, words, toast, t, apiErrText }, { sessionId, draft, superseded }, composer, title, error) {
   if (composer) words.release?.(sessionId, draft, true, superseded);
   const reason = apiErrText(error);
@@ -1070,7 +1077,7 @@ export function createChatStreamRuntime(deps = {}) {
       const receipt = acceptSteerReceipt(press, r, ownQueued);
       if (receipt.queued && composer) words.queued?.(sessionId, r.queueId, draft);
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
-      if (!sameSelection()) { if (r.channel !== 'turn') took(); else words.release?.(sessionId, draft); return; }
+      if (!sameSelection()) return finishAwaySteer(words, press, composer, r.channel);
       if (r.channel === 'turn') {
         if (state.sessionRelay && state.sessionRelay.sessionId === sessionId) state.sessionRelay = null;
         updateSendBtn();

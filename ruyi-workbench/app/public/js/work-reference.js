@@ -11,7 +11,8 @@ function ordinal(word) {
 
 export function resolveWork(text, groups, open) {
   const input = text.trim().toLowerCase();
-  if (/^(?:再来一个|新建|做一个新的|(?:make |create )?(?:a )?new\b|\/)|\brlink:/.test(input)) return [];
+  const request = input.replace(/^(?:(?:(?:please|could you|can you|i['’]d like you to)\b|请你?|麻烦你?|帮我|能不能)[，,]?\s*)+/, '');
+  if (/^(?:再来一个|新建|做一个新的|(?:make |create )?(?:a )?new\b)/.test(request) || /^\/|\brlink:/.test(input)) return [];
   const mentions = [...input.matchAll(/第\s*([零一二三四五六七八九十百\d]+)\s*(个|件|版)|\b(version|work|item)\s*#?(\d+)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(one|work|item|version)\b/g)]
     .filter(m => m[2] !== '个' || !/^\s*(?:角色|人物|人|镜头|动作|场景|片段|关键帧|关节|对象|物体|模型|音轨|图层)/.test(input.slice(m.index + m[0].length)));
   if (/那个.*那个|\bone\b.*\bone\b/s.test(input)) return [];

@@ -4,6 +4,89 @@ const assert = require('node:assert/strict');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+async function realComposer() {
+  const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
+  const input = Object.assign(new EventTarget(), { value:'' }), storage = require('../lib/page-dom').storage();
+  // The stream fixture dispatches its own VM's CustomEvent on this Node input.
+  input.dispatchEvent = event => EventTarget.prototype.dispatchEvent.call(input,new Event(event.type));
+  const words = createComposerDrafts({ input, currentId:() => fx.state.currentSession.id,
+    documentRef:new EventTarget(), storage, tabStorage:storage, pause:0 });
+  const fx = fixture({ words });
+  fx.nodes.promptInput = input;
+  words.show();
+  const press = text => { words.write('A',text); return fx.runtime.sendPrompt(); };
+  return { fx, words, input, press };
+}
+
+test('a refused idle turn leaves the pending steer able to consume its own words', async () => {
+  const { fx, input, press } = await realComposer();
+  fx.choose('A');
+  const first = press('First');
+  await tick();
+  const second = press('Second');
+  await tick();
+  assert.equal(fx.calls[0].body.message,'Second');
+  fx.streams[0].reject(refused(409,'thread.waits_answer'));
+  await first;
+  fx.response.resolve({ channel:'turn', started:false });
+  await tick();
+  assert.equal(fx.streams[1].body.message,'Second');
+  fx.streams[1].resolve({ channel:'answer',said:'' });
+  await second;
+  assert.equal(input.value,'First');
+});
+
+for (const order of [[0,1],[1,0]]) test('two idle replies after switching preserve both unsent drafts / '+order, async () => {
+  const { fx, words, input, press } = await realComposer();
+  const replies = [deferred(),deferred()], sends = [];
+  for (const [i,text] of ['Red','Blue'].entries()) {
+    fx.response = replies[i];
+    sends.push(press(text));
+    await tick();
+  }
+  assert.deepEqual(fx.calls.map(call => call.body.message),['Red','Blue']);
+  fx.choose('B');
+  words.show();
+  for (const i of order) {
+    replies[i].resolve({ channel:'turn', started:false });
+    await sends[i];
+  }
+  assert.equal(fx.streams.length,0);
+  assert.equal(input.value,'');
+  fx.choose('A');
+  words.show();
+  assert.equal(input.value,'Blue');
+  input.value = '';
+  input.dispatchEvent(new Event('input'));
+  assert.equal(input.value,'Red');
+});
+
+for (const late of [false,true]) test('another catalogue cannot restore a deleted pin / late return '+late, async () => {
+  const { fx, words, input } = await realComposer();
+  const { collectSeries } = await import('../../ruyi-workbench/app/public/js/hyperlink-versions.js');
+  const ref = 'rlink:'+'a'.repeat(32)+':0', work = { ref, number:1, version:1, name:'Wave' };
+  const catalogue = collectSeries([{ ref, work, at:1, here:true }]).byRef;
+  words.catalogue('A',catalogue);
+  words.write('A',{ text:'Slower',work });
+  assert.deepEqual(words.capture('A',input.value,[]).work,work);
+  words.catalogue('A',new Map());
+  assert.equal(words.capture('A',input.value,[]).work,undefined);
+  if (late) words.write('A','');
+  fx.choose('B');
+  words.show();
+  words.catalogue('B',catalogue);
+  if (late) words.handBack('A',{ text:'Slower',work,attachments:[] });
+  fx.choose('A');
+  words.show();
+  const sent = fx.runtime.sendPrompt();
+  await tick();
+  const body = fx.streams[0].body;
+  fx.streams[0].resolve({ channel:'answer',said:'' });
+  await sent;
+  assert.equal(body.message,'Slower');
+  assert.equal(body.workRef,undefined);
+});
+
 test('starting an idle turn or retrying a steer keeps the reference from the original press', async () => {
   for (const steering of [false,true]) {
     const fx = fixture(), before = { ref:'a' }, after = { ref:'b' };
