@@ -9239,7 +9239,6 @@
   "look.settings.protect": "外发前的保护设为「{{level}}」。",
   "look.settings.display": "{{theme}}，{{language}}。",
   "look.settings.system": "跟着 Windows",
-  "look.settings.systemLanguage": "使用浏览器语言",
   "look.settings.backup": "可以把数据备份到文件，也可以从备份恢复。",
   "look.settings.backupUnknown": "暂时读不到备份状态。",
   "look.settings.restart": "数据已变更，需要重新打开如意。",
