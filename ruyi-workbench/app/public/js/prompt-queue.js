@@ -405,8 +405,7 @@ export function createPromptQueue({
     lastReconcileAt = now();
     try {
       const missing = new Set(items.keys());   // Live prompts arriving during the fetch are outside this snapshot.
-      const all = seats?.on(), reported = new Set(all ? seats.reported?.() : []);
-      const { pending, complete } = await readPending(api, all);
+      const all = seats?.on(), reported = new Set(all ? seats.reported?.() : []), { pending, complete } = await readPending(api, all);
       for (const iv of pending) {
         const id = String(iv?.id || ''); reported.delete(id);
         if (!id || (iv.type !== 'permission' && iv.type !== 'question')) continue;

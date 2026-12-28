@@ -615,6 +615,28 @@ function renderUpNext(tasks, t) {
   return rows.length;
 }
 
+// The new look (3.5). The drawer lies over the stage, unless it is docked beside it: what is covered takes no keys.
+function coverStage(drawer, stage, docked) {
+  if (!drawer || !stage || !(isNextLook() || stage.hasAttribute('data-covered'))) return;
+  const covered = isNextLook() && !docked && !drawer.hidden;
+  stage.toggleAttribute('data-covered', covered); stage.inert = covered;
+}
+// Where the keyboard goes back to when the drawer shuts. Choosing a thread closes the task list and hides its row: then it is the button of the list.
+function openerOf(drawer, tasks, active, before) {
+  if (!isNextLook() || drawer.contains(active)) return before;
+  return tasks?.getAttribute('aria-expanded') === 'true' ? tasks : active?.closest('.look-return button, .look-return-more button, .steward-board-thread-title, #appSideToggleBtn');
+}
+// true: this Escape is not for the drawer as a whole. It belongs to something above it, or folds what is open in it.
+function escapeStays(event, drawer, page) {
+  if (!isNextLook()) return false;
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !drawer.checkVisibility({ visibilityProperty: true })) return true;
+  if (page.querySelector('.steward-shield-menu:not([hidden]), .steward-chip-menu:not([hidden]), .steward-target-picker:not([hidden])')) return true;
+  event.preventDefault();
+  const more = drawer.querySelector('.look-show-thread[aria-expanded="true"]');
+  if (!more) return false;
+  event.stopPropagation(); more.click(); more.focus(); return true;
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -623,7 +645,7 @@ export function createStewardDrawer({
   applyShellMode = null,
   openSession = async () => {},
 } = {}) {
-  let sessionId = '';
+  let sessionId = '', opener = null;
   let pendingAskFocus = '', titleFocusFor = '';
   let session = null, drawnTalk = null;   // GET /api/sessions/:id 的 session；画上屏的是哪一份（左栏据此说「看过了」，rail-rows.js）
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
@@ -2149,13 +2171,7 @@ export function createStewardDrawer({
   // 修前这里还判一次宽度：那是浮层时代留下的，docked 本来就只在宽屏成立（syncNow 的 wideEnough
   // 是唯一那道宽度门），再判一次是第二处判据。
   function applyModal() {
-    const drawer = byId('stewardDrawer');
-    const stage = drawer && byId('stewardStage');
-    if (stage && (isNextLook() || stage.hasAttribute('data-covered'))) {
-      const covered = isNextLook() && mountMode !== 'docked' && !drawer.hidden;
-      stage.toggleAttribute('data-covered', covered);
-      stage.inert = covered;
-    }
+    const drawer = byId('stewardDrawer'); coverStage(drawer, byId('stewardStage'), mountMode === 'docked');
     if (!drawer || drawer.hidden) return;
     if (mountMode === 'docked') drawer.removeAttribute('aria-modal');
     else drawer.setAttribute('aria-modal', 'true'); if (isNextLook()) drawer.removeAttribute('aria-modal');   // there it leaves the list or the top line in use beside it
@@ -2228,20 +2244,13 @@ export function createStewardDrawer({
     return { sessionId, at: Date.now(), session, resumable, snapshot, pendingForThread, displayTitle, missionRow, missionRows, sessionExecution, sessionExecutionObservation, readQuality: JSON.parse(JSON.stringify(drawerReadQuality)), serverInstanceId: drawerServerInstanceId };
   }
   // opts.focus：显式换焦点（用户点了行／页签／「打开」）时才移焦。缺省 'auto' = 只在用户没在打字时移。
-  let opener = null;
   async function openThread(nextId, opts = {}) {
     const id = String(nextId || '');
     if (!id) return;
     const wantFocus = opts && opts.focus === true ? true : (opts && opts.focus === false ? false : !userIsTyping() && !focusInOtherDialog());
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
-    if (!drawer) return;
-    if (isNextLook() && !drawer.contains(doc().activeElement)) {
-      const tasks = byId('railOpenBtn');
-      // Choosing a thread closes the task list, hiding its row.
-      opener = tasks?.getAttribute('aria-expanded') === 'true' ? tasks
-        : doc().activeElement?.closest('.look-return button, .look-return-more button, .steward-board-thread-title, #appSideToggleBtn');
-    }
+    if (!drawer) return; opener = openerOf(drawer, byId('railOpenBtn'), doc().activeElement, opener);
     pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
@@ -2301,8 +2310,7 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
     const wasOpen = isOpen(), back = opener; opener = null;
-    if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; }
-    if (isNextLook()) applyModal();
+    if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; if (isNextLook()) applyModal(); }
     if (shell) delete shell.dataset.drawer;
     chips.closeMenu();
     for (const media of drawer?.querySelectorAll?.('video, audio') || []) media.pause();   // 收起来的一栏不该还在出声
@@ -2316,10 +2324,7 @@ export function createStewardDrawer({
     // 117h：docked 那一份被关掉 = 用户「关掉」了「现在这一件」（Esc 与 × 也算），本机偏好由
     // steward-board.js 记；抽屉自己不认识 localStorage。
     if (wasOpen) { try { onClosed(mountMode); } catch { /* 宿主收摊失败不该把抽屉留在半开 */ } }
-    if (wasOpen && back && isNextLook() && isStewardMode()) {
-      if (back.isConnected && back.getClientRects().length) { back.focus({ preventScroll: true }); return; }
-    }
-    if (!focusComposer) return;
+    if (wasOpen && back?.isConnected && back.getClientRects().length && isNextLook() && isStewardMode()) return void back.focus({ preventScroll: true }); else if (!focusComposer) return;
     const input = byId('stewardComposerInput');
     if (input && typeof input.focus === 'function') input.focus();
   }
@@ -2412,18 +2417,7 @@ export function createStewardDrawer({
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
-        if (event.key === 'Escape' && isOpen()) {
-          if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)')) return;
-          if (isNextLook()) {
-            const drawer = byId('stewardDrawer');
-            if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || !drawer.checkVisibility({ visibilityProperty: true })) return;
-            if (document_.querySelector('.steward-shield-menu:not([hidden]), .steward-chip-menu:not([hidden]), .steward-target-picker:not([hidden])')) return;
-            event.preventDefault();
-            const more = drawer.querySelector('.look-show-thread[aria-expanded="true"]');
-            if (more) { event.stopPropagation(); more.click(); more.focus(); return; }
-          }
-          event.stopPropagation(); closeDrawer({ focusComposer: true });
-        }
+        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)') || escapeStays(event, byId('stewardDrawer'), document_)) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
       });
       document_.addEventListener('visibilitychange', syncPolling);
     }

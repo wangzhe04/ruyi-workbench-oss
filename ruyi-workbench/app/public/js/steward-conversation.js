@@ -1594,10 +1594,6 @@ export function createStewardConversation({
     const detail = { sessionId: String(sessionId || ''), auto, asked };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
-  function openReturnThread(id) {
-    if (globalThis.matchMedia?.('(max-width: 760px)').matches) openThread(id);
-    else focusThread(id, false, true);
-  }
 
   // 117s-C（用户第九轮走查⑦「返回消息没有区分」）：收件箱触发的那一条回复，在话的【上面】加一枚
   // 「来自线程『X』」的小头 —— 用户自己问的那条什么都不加（不加噪音就是最好的区分）。
@@ -2640,11 +2636,7 @@ export function createStewardConversation({
   }
 
   // ── §8.9 每次打开只汇报本次 ─────────────────────────────────────────────────
-  let activeVisit = null, visitStartedAt = '', pickerThreads = [];
-  function setActiveVisit(request) {
-    activeVisit = request;
-    feedEl()?.setAttribute('aria-busy', String(!!request));
-  }
+  let activeVisit = null, visitStartedAt = '', pickerThreads = []; const setActiveVisit = request => { activeVisit = request; feedEl()?.setAttribute('aria-busy', String(!!request)); }, openReturnThread = id => (globalThis.matchMedia?.('(max-width: 760px)').matches ? openThread(id) : focusThread(id, false, true));
   let lastRenderedAt = '';   // 117j W2-4：对话流已经画到哪一条（createdAt 水位）。进壳渲染历史时一路推高，收件箱增量以它为界。
 
   function clearFeed(goes = () => true) {
@@ -2666,8 +2658,7 @@ export function createStewardConversation({
     const since = String((visit.away && visit.away.from) || '');
     const stopped = since && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > since);   // 停下来的那一条先说，哪怕后来别的又做完了
     const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
-    if (!row) return;
-    if (isNextLook() && digestRow?.isConnected) presentReturn(digestRow, digestVisit, null, false);
+    if (!row) return; if (isNextLook() && digestRow?.isConnected) presentReturn(digestRow, digestVisit, null, false);
     digestRow = row; digestVisit = visit;
     row.appendChild(awayReport(visit, { t, open: openThread }));
     const acts = [];
@@ -2684,8 +2675,7 @@ export function createStewardConversation({
     // 是最后那枚「知道了」（表态可以不点，配置没配完却是新用户此刻唯一该做的事）。
     for (const act of onboardingActs()) acts.push(act);
     acts.push({ kind: 'dismiss', label: t('stewardShell.chat.gotIt') });
-    renderActs(row, acts);
-    if (isNextLook()) presentReturn(row, visit, openReturnThread, true);
+    renderActs(row, acts); if (isNextLook()) presentReturn(row, visit, openReturnThread, true);
   }
 
   // 「开始引导」那一枚（零到一枚）。两个入口共用同一份判据与同一份文案：
@@ -2966,9 +2956,7 @@ export function createStewardConversation({
     // 配置还没到（开机头一拍就在管家视角）：这一次不算到访过，配置到了那一拍再来（steward-shell.js syncStewardShellAvailability）。
     if (!(state && state.config && state.config.stewardEnabledV1 === true)) { entered = false; return null; }
     if (!syncEngineGate()) { renderEngineGate(); return null; }
-    // A return can overtake the previous visit. Only the latest request owns the report.
-    const request = {}, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy;
-    setActiveVisit(request);
+    const request = {}, stale = () => activeVisit !== request || generation !== conversationGeneration || resetBusy; setActiveVisit(request);   // a return can overtake the visit before it: only the latest request owns the report
     try {
       // 页面自己打开的（窗口没有焦点）：照样画，但不算你来过；你一动，下面的 cameBack 会再报一次。
       const visit = await api('/api/steward/visit', { method: 'POST', body: JSON.stringify(doc().hasFocus() ? {} : { here: false }) });
@@ -3118,10 +3106,7 @@ export function createStewardConversation({
   }
 
   function bindStewardConversation() {
-    doc()?.addEventListener(LOOK_EVENT, () => {
-      if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook());
-    });
-    byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
+    byId('stewardNewConversation')?.addEventListener('click', startNewConversation); doc()?.addEventListener(LOOK_EVENT, () => { if (digestRow?.isConnected && digestVisit) presentReturn(digestRow, digestVisit, openReturnThread, isNextLook()); });
     feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
     feedEl()?.addEventListener('click', event => { if (event.target.closest?.('button')) rowPressed(event.target.closest('.steward-msg')); }, true);   // 哪一枚都算：回执里的「撤回」、交付卡上的也是
     const avatar = byId('stewardAvatar');
