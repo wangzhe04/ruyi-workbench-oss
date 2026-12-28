@@ -23,6 +23,7 @@ function script(body, entry) {
   const steps = body.input ? after.filter((m, i) => isCall(m) && !(after[i - 1] && isCall(after[i - 1]))).length : after.filter(isCall).length;
   if (!tag) return { text: 'ok' };
   Object.assign(entry, { line: Number(tag[1]), turn: Number(tag[2]), step: steps });
+  if ((body.tools || []).some(one => /^steward_/.test(one.name || one.function?.name || ''))) return steps < 2 ? { think: 'look ' + steps, calls: [{ name: 'steward_self_status', args: { section: steps ? 'identity' : 'capabilities' } }] } : { text: JSON.stringify({ say: `DONE-${entry.turn}`, why: '', acts: [], actions: [] }) };
   const n = entry.turn, read = name => ({ name: 'file_read', args: { path: path.join(work, name) } });
   if (steps === 0) return { think: 'step one ' + n, text: n % 2 ? 'Reading.' : '', calls: [read(FILES[n % 4]), read(FILES[(n + 1) % 4])] };
   if (steps === 1) return { think: 'step two ' + n, calls: [read(FILES[(n + 2) % 4])] };
@@ -106,6 +107,17 @@ const call = (method, route, body) => new Promise(resolve => {
       }
     };
     await Promise.all(Array.from({ length: 4 }, play));
+    // P3 管家:它每回合都带着「现在有哪些线程」这类现状。现状会变,变的只该是它自己,前面说过的话不能重读。
+    for (const [k, name] of ['chat', 'respThink', 'claude'].entries()) {
+      const line = 900 + k;
+      await call('POST', '/api/config', { stewardEnabledV1: true, stewardProviderId: name, stewardModel: P[name][2] });
+      await call('POST', '/api/steward/reset', {});
+      const failed = [];
+      for (let turn = 0; turn < 4; turn += 1) { const out = await call('POST', '/api/steward/message', { message: `LINE-${line} TURN-${turn} 看看现在怎么样` }); if (!out.includes('DONE-' + turn)) failed.push(`${turn} ${out.slice(-300)}`); }
+      const sent = fake.seen.filter(e => e.line === line && !e.problem), rows = sent.slice(1).map((e, i) => ({ e, ...against(sent[i], e) }));
+      if (TABLE) for (const r of rows) console.log(`  管家 ${name.padEnd(9)} 回合${r.e.turn} 第${r.e.step}发 开头保住 ${(r.kept * 100).toFixed(1)}% 丢 ${r.lost} 字${r.where ? ' 断在 ' + r.where : ''}`);
+      ok(!failed.length && sent.length === 12, `P3 管家用 ${name} 说完四回合(${sent.length} 发)${failed.length ? ' :: ' + failed.join(' | ').slice(0, 500) : ''}`);
+    }
   } catch (error) { ok(false, 'crashed: ' + (error && error.stack || error)); } finally {
     killOwnTree(wb); await fake.close(); await sleep(200);
     try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 临时目录,留给系统清 */ }

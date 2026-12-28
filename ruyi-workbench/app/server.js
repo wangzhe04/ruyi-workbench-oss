@@ -990,9 +990,11 @@ function cachedInputTokensFromUsage(usage, missing = 0) {
   if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
-    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
-    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  // 有的中转站另外补一格写着 0 的占位:哪一格报了命中就用哪一格。
+  const said = [usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens,
+    usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens,
+    usage.cache_read_input_tokens, usage.cached_tokens, usage.prompt_cache_hit_tokens].filter(v => v != null);
+  const raw = said.find(v => Number(v) > 0) ?? said[0];
   if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
@@ -1017,7 +1019,7 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   const resolved = override ? {
     inputPerM: override.inputPerM == null ? pricing.inputPerM : override.inputPerM,
     outputPerM: override.outputPerM == null ? pricing.outputPerM : override.outputPerM,
-    cachedInputPerM: override.cachedInputPerM == null ? (pricing.cachedInputPerM == null ? pricing.inputPerM : pricing.cachedInputPerM) : override.cachedInputPerM,
+    cachedInputPerM: override.cachedInputPerM ?? pricing.cachedInputPerM ?? override.inputPerM ?? pricing.inputPerM,   // 都没填缓存价:按这个模型自己的输入价
     currency: pricing.currency,
   } : pricing;
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
@@ -35074,7 +35076,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     over: () => Boolean(finishReason),
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt.usage) lastUsage = evt.usage;
+      if (evt.usage) lastUsage = joinUsage(lastUsage, evt.usage);
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
       const error = chatReplyError(evt);
@@ -35127,6 +35129,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       return out;
     },
   };
+}
+
+// 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
+function joinUsage(was, now) {
+  const hit = cachedInputTokensFromUsage(now, null) == null ? cachedInputTokensFromUsage(was, null) : null;
+  return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 
 // ── responses(OpenAI Responses API,DeepSeek /responses)───────────────────────────────────────────────
@@ -35323,7 +35331,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
+      if (evt && evt.usage) lastUsage = joinUsage(lastUsage, evt.usage); // some events carry usage directly
       const t = evt && evt.type;
       // 思考项的开合不算输出:它一到就算「已开始」的话,之后只有心跳的长思考会被空闲看门狗在 10 分钟时掐掉(见 07 heartbeatUntil)。
       if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item && evt.item.type !== 'reasoning'
@@ -35488,12 +35496,12 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id)
               || pending.some(e => identifies(e, item, output_index)))) decoder.feed({ type: 'response.output_item.done', item, output_index });
         }
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
         return true;
       }
       if (t === 'response.incomplete') { // truncated (e.g. max_output_tokens;incomplete_details.reason 为 content_filter 时单列)
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesIncompleteFinishReason(evt.response && evt.response.incomplete_details && evt.response.incomplete_details.reason);
         return true;
       }
@@ -35504,7 +35512,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return true;
       }
       if (t === 'response.failed') {
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         // Terminal failure — surface the error detail to the caller's existing httpError path(文本规则见 responsesFailedText)。
         responsesFailedError = responsesFailedText(evt.response, emitted);
         finishReason = 'error';
@@ -82539,7 +82547,7 @@ function recordCompactUsage(session, provider, sc, attribution) {
       outTok = uOut > 0 ? uOut : Math.round(estimateContentTokens(sc.summary || ''));
       estimated = (uIn <= 0 || uOut <= 0);
     } else { inTok = Number(sc.promptTokensEst) || 0; outTok = Math.round(estimateContentTokens(sc.summary || '')); estimated = true; }
-    const cachedInTok = estimated ? 0 : Math.min(inTok, cachedInputTokensFromUsage(u));
+    const cachedInTok = uIn > 0 ? Math.min(inTok, cachedInputTokensFromUsage(u)) : 0;   // 输出数是估的,不妨碍命中数是真的
     const ledgerModel = sc.model || provider.model || '';
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
     appendUsageLedger({

@@ -5518,7 +5518,8 @@
   ,"provider.pricing.inputShort": "Input price"
   ,"provider.pricing.cachedShort": "Cache price"
   ,"provider.pricing.outputShort": "Output price"
-  ,"usage.cachedInputTokens": "{{count}} cache-hit"
+  ,"usage.cachedInputTokens": "{{count}} cache-hit ({{percent}}%)"
+  ,"usage.note.noCachePrice": " No cache price is set for {{names}}, so cache hits are counted at the full price and the figure above is too high. Add it to the prices under Settings → Models & Services → Model providers."
 
   ,"provider.capabilities": "Capabilities & options"
   ,"provider.serverWebSearch": "Server-side search (DeepSeek Responses only)"

@@ -5518,7 +5518,8 @@
   ,"provider.pricing.inputShort": "输入价"
   ,"provider.pricing.cachedShort": "缓存价"
   ,"provider.pricing.outputShort": "输出价"
-  ,"usage.cachedInputTokens": "其中缓存命中 {{count}}"
+  ,"usage.cachedInputTokens": "其中缓存命中 {{count}}（{{percent}}%）"
+  ,"usage.note.noCachePrice": "{{names}} 没填缓存价，命中缓存的部分按原价算，所以上面的数偏高。在「设置 → 模型与服务 → 模型服务商」的单价里补上就准了。"
 
   ,"provider.capabilities": "能力与选项"
   ,"provider.serverWebSearch": "服务端搜索 (仅 DeepSeek Responses)"

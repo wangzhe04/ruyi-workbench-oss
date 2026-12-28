@@ -3339,7 +3339,7 @@ function recordCompactUsage(session, provider, sc, attribution) {
       outTok = uOut > 0 ? uOut : Math.round(estimateContentTokens(sc.summary || ''));
       estimated = (uIn <= 0 || uOut <= 0);
     } else { inTok = Number(sc.promptTokensEst) || 0; outTok = Math.round(estimateContentTokens(sc.summary || '')); estimated = true; }
-    const cachedInTok = estimated ? 0 : Math.min(inTok, cachedInputTokensFromUsage(u));
+    const cachedInTok = uIn > 0 ? Math.min(inTok, cachedInputTokensFromUsage(u)) : 0;   // 输出数是估的,不妨碍命中数是真的
     const ledgerModel = sc.model || provider.model || '';
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
     appendUsageLedger({
