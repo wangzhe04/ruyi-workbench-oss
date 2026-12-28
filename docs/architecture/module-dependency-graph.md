@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 203 | 6229 | 6412 | 1444 | 66 | 0 | 1 |
+| 203 | 6231 | 6412 | 1444 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -128,7 +128,7 @@
 | 110 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 112 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
-| 113 | `07-permission-files.js` | orchestration | 2 | 12 | 5 |
+| 113 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
 | 114 | `07-autonomy.js` | orchestration | 193 | 187 | 31 |
 | 115 | `08-agent-runs.js` | orchestration | 176 | 203 | 33 |
 | 116 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
@@ -147,7 +147,7 @@
 | 129 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 130 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 131 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 132 | `12-tool-dispatch.js` | tools | 216 | 316 | 35 |
+| 132 | `12-tool-dispatch.js` | tools | 217 | 316 | 35 |
 | 133 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
 | 134 | `12c-turn-prompt.js` | tools | 3 | 65 | 21 |
 | 135 | `12d-turn-send.js` | tools | 8 | 34 | 13 |
@@ -197,7 +197,7 @@
 | 179 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 180 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 181 | `13ae-cli-business-services.js` | unclassified | 9 | 86 | 15 |
-| 182 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
+| 182 | `13af-internal-mcp-relay.js` | unclassified | 2 | 46 | 16 |
 | 183 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
 | 184 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
 | 185 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 14 |
@@ -628,7 +628,7 @@
 | `07-autonomy.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS`, `PROVIDER_SESSION_TOOL_SCHEMAS` |
 | `07-permission-files.js` | `00-boot.js` | backward | `fsp`, `path`, `samePathKey` |
 | `07-permission-files.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS` |
-| `07-permission-files.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `WriteBoundaryHooks`, `guardFileToolPath`, `outsideThreadFolder`, `privacyLocalIo` |
+| `07-permission-files.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `WriteBoundaryHooks`, `guardFileToolPath`, `privacyLocalIo` |
 | `07-permission-files.js` | `04-permission-runtime.js` | backward | `PermissionWaitHooks` |
 | `07-permission-files.js` | `06i-steward-core.js` | backward | `stewardExemptBareName`, `stewardExemptStructuredDelete` |
 | `08-agent-runs.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `EventStreamHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `SubAgentMemoryHooks`, `SubWorkspaceHooks`, `TOOL_TIER_RANK`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fsp`, `makeId`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `zlib` |
@@ -1012,7 +1012,7 @@
 | `13ae-cli-business-services.js` | `09-workflow.js` | backward | `deliverAgentRunEnvelope`, `resolveWaitAgentsMs`, `runAgentWorkflow`, `settleWaitEnvelopes`, `waitForAgentRunResults` |
 | `13af-internal-mcp-relay.js` | `00-boot.js` | backward | `InternalMcpHooks`, `MAX_BODY_BYTES`, `ThreadWorkspace`, `VERSION`, `crypto`, `dataRoot`, `json`, `path`, `paths` |
 | `13af-internal-mcp-relay.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID` |
-| `13af-internal-mcp-relay.js` | `01-config.js` | backward | `RUNTIME`, `commandForSelfMcp`, `readConfig`, `requestIsLoopback`, `safeSessionId`, `send` |
+| `13af-internal-mcp-relay.js` | `01-config.js` | backward | `RUNTIME`, `commandForSelfMcp`, `configCanonicalJson`, `readConfig`, `requestIsLoopback`, `safeSessionId`, `send` |
 | `13af-internal-mcp-relay.js` | `01c-runtime-flags.js` | backward | `observationRecallEnabled` |
 | `13af-internal-mcp-relay.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `13af-internal-mcp-relay.js` | `02d-session-overrides.js` | backward | `applySessionPermissionModeOverride`, `cliBehindThread` |

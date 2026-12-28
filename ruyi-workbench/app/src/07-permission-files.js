@@ -50,7 +50,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
   const inspect = async (file, write, missing = false) => {
     check();
     const guard = await guardFileToolPath(file, ctx, { tool: name, write, whole: write && !missing });
-    if (!guard.ok || await outsideThreadFolder(guard.absPath || file, ctx.workingDir || ctx.session?.cwd)) throw new Error('outside');
+    if (!guard.ok) throw new Error('outside');
     check();
     const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(error => { if (!missing || error.code !== 'ENOENT') throw error; return null; });
     if (stat?.isSymbolicLink()) throw new Error('link');

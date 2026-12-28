@@ -2335,6 +2335,13 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
     }),
   };
 }
+PermissionWaitHooks.cliFiles = async (name, input, ctx, reviewed) => {
+  const displayTarget = unwrapToolInvokeCall({ name, input });
+  if (!REVERTIBLE_TOOLS.has(displayTarget.name) && !['desktop_screenshot', 'acceptance_report'].includes(displayTarget.name)) return;
+  const question = callQuestion({ name, ctx, stopped: ctx.stopped, put: (_, origin) => origin() });
+  const { fileImpact, canUndo, alwaysAsk } = await question.ask(input, {}, reviewed);
+  return { displayTarget, revertible: canUndo, alwaysAsk, ...(fileImpact ? { fileImpact } : {}) };
+};
 // What the model hears when the call does not go out. Nothing when it does.
 function callNotAllowed(asked) {
   if (asked.refusal) return asked.refusal;   // this step of a plan is over: nobody was asked
