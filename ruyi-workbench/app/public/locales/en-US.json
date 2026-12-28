@@ -9267,7 +9267,6 @@
   "look.settings.protect": "Protection before sending is set to “{{level}}”.",
   "look.settings.display": "{{theme}} · {{language}}.",
   "look.settings.system": "Follow Windows",
-  "look.settings.systemLanguage": "Use browser language",
   "look.settings.backup": "You can save a backup file or restore one.",
   "look.settings.backupUnknown": "Backup status is unavailable.",
   "look.settings.restart": "Reopen Ruyi to finish the data change.",

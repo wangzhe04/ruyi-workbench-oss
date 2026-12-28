@@ -12,17 +12,33 @@ import { personAt } from './turn-folds.js';
 let box = null, runningBar = null;
 const dressed = new WeakMap();
 const operations = new WeakMap();
-const stopped = '.turn-stopped, .turn-budget-stop';
-const unfinished = stopped + ', .msg-error, .error-card, .tc-statusbar.running, .state-pending, .state-paused';
+const stopped = '.turn-stopped, .turn-budget-stop, .plan-card .state-cancelled, .plan-card .state-rejected, .subagent-card[data-outcome="cancelled"]';
+const crewFailed = '.subagent-card[data-outcome="error"], .subagent-card[data-outcome="rejected"]';
+// Nested tools belong to the helper. Only its outcome is kept when the thread is reopened.
+const unfinished = [
+  stopped, crewFailed, '.msg-error:not([data-outcome="repeated"] *), .error-card, .state-pending, .state-paused',
+  '.tc-statusbar.running, .tc-status.err:not(.subagent-card *)',
+  '.subagent-card:not(.sa-ok):not([data-outcome="repeated"])',
+].join(', ');
 let serial = 0;
 
 // One short complete sentence. Include the next sentence after a brief opening.
 export function openingWords(text) {
-  const width = words => [...words].reduce((sum, c) => sum + (c.codePointAt(0) < 256 ? .5 : 1), 0);
-  const parts = text.slice(0, 122).match(/.+?(?:[。！？]|[.!?](?=\s|$)|$)/g);
-  if (!parts) return '';
-  const lead = parts.slice(0, width(parts[0]) < 6 ? 2 : 1).join('');
-  return text.startsWith(lead) && width(lead) <= 30 && /[。！？.!?]$/.test(lead) ? lead : '';
+  const abbreviation = /\b(?:[a-z]|e\.g|i\.e|etc|no|vs|dr|mr|mrs|ms|prof|fig|ex|approx)$/i;
+  let brief = false;
+  for (const end of text.slice(0, 122).matchAll(/([。！？.!?…]+(?:[ \t]+[.。]+)*)[\p{Pe}\p{Pf}"']*/gu)) {
+    const at = end.index + end[0].length, marks = end[1];
+    if (/…|[.。]\s*[.。]/.test(marks)) continue;
+    if (/^[.!?]/.test(marks) && at < text.length && !/\s/.test(text[at])) continue;
+    if (/\p{Quotation_Mark}/u.test(end[0]) && /^\s+\p{Ll}/u.test(text.slice(at))) continue;
+    if (marks === '.' && abbreviation.test(text.slice(0, end.index))) continue;
+    const lead = text.slice(0, at);
+    const width = [...lead].reduce((sum, c) => sum + (c.codePointAt(0) < 256 ? .5 : 1), 0);
+    if (width > 30 || /[\r\n`]/.test(lead)) return '';
+    if (brief || width >= 6 || at === text.length) return lead;
+    brief = true;
+  }
+  return '';
 }
 
 function lastWords(main) {
@@ -63,9 +79,10 @@ function processLine(main, moves, interrupted) {
   const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
   const done = n && !failed && !interrupted;
   let words = n ? tCount('chat.processDone', n) : t('chat.thinkingProcess');
-  if (n && main.querySelector(stopped)) words = tCount('look.answer.stopped', n);
+  if (done) words = tCount('look.answer.done', n);
+  else if (main.querySelector(stopped)) words = n ? tCount('look.answer.stopped', n) : words + ' · ' + t('status.stopped');
   else if (failed) words += ' · ' + tCount('chat.processDone.failed', failed);
-  else if (done) words = tCount('look.answer.done', n);
+  else if (main.querySelector(crewFailed)) words += ' · ' + t('workflow.node.failed');
   const line = moves.add(el('div', 'look-progress'), main, main.firstChild);
   const button = el('button', 'look-word', words);
   button.type = 'button';
@@ -110,7 +127,8 @@ function processLine(main, moves, interrupted) {
     if (event.key !== 'Escape' || event.isComposing || popoverAnchor() || button.getAttribute('aria-expanded') !== 'true') return;
     if (event.target !== button && !event.target.closest('[data-look-step]')) return;
     event.preventDefault(); event.stopPropagation();
-    const inner = event.target.closest('details[open]');
+    // Only Simple mode shows a summary that can reopen the raw input and result.
+    const inner = event.target.closest(document.documentElement.dataset.uiMode === 'simple' ? 'details[open]' : 'details[open]:not(.tc-detail)');
     if (inner) { inner.open = false; inner.querySelector('summary')?.focus(); }
     else { show(false); button.focus(); }
   });

@@ -248,6 +248,15 @@ function providersListFocused() {
   const active = document.activeElement;
   return Boolean(box && active && active !== document.body && box.contains(active));
 }
+const INSTANT_SELECTS = new Map(formFields().filter(field => !field.group && (field.type === 'select' || field.type === 'wait')).map(field => [field.key, field]));
+function restoreInstantSelect(patch) {
+  for (const key of Object.keys(patch)) {
+    const field = INSTANT_SELECTS.get(key), node = field && $(field.id);
+    if (!node) continue;
+    const raw = Number(state.config?.[key]);
+    node.value = field.type === 'wait' ? String(raw > 0 ? Math.round(raw) : 0) : formShown(field, state.config, state.status);
+  }
+}
 
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
@@ -328,7 +337,7 @@ async function readStatus(settingsOnly = false) {
   const request = ++statusSeq, seqAtRequest = configWriteSeq;
   const fresh = await api('/api/status', isNextLook() && $('lookSettingsSearch') ? { signal: AbortSignal.timeout(15000) } : {});
   if (request < appliedStatus) return;
-  if (!fresh?.config || typeof fresh.config !== 'object' || Array.isArray(fresh.config)) throw new Error('Incomplete settings status');
+  if (!fresh?.config || typeof fresh.config !== 'object' || Array.isArray(fresh.config)) throw new TypeError('Incomplete settings status');
   appliedStatus = request;
   const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
   // A push can be newer than the reply to our own save. Read it again once that reply has landed.
@@ -2055,7 +2064,7 @@ async function saveInstantSetting(entry) {
   if (entry.save) return entry.save(entry.patch());
   const patch = await entry.patch(); if (!patch) return false;
   const saved = await saveConfigPartial(patch);
-  if (!saved && patch.locale) $('cfgLocale').value = state.config.locale || 'auto';
+  if (!saved) restoreInstantSelect(patch);
   if (saved && typeof entry.after === 'function') {
     try { await entry.after(patch); } catch (error) { console.warn('[settings] after-save failed', error); }
   }
