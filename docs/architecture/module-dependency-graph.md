@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 203 | 6224 | 6404 | 1442 | 66 | 0 | 1 |
+| 203 | 6233 | 6412 | 1444 | 66 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -65,7 +65,7 @@
 | 47 | `04h-provider-http.js` | foundation | 31 | 3 | 3 |
 | 48 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 49 | `04i-provider-anthropic.js` | foundation | 67 | 3 | 3 |
-| 50 | `04i-provider-wire.js` | foundation | 93 | 30 | 3 |
+| 50 | `04i-provider-wire.js` | foundation | 95 | 32 | 3 |
 | 51 | `04ib-model-sight.js` | unclassified | 2 | 6 | 4 |
 | 52 | `04j-hanzi-pinyin.js` | foundation | 1 | 0 | 0 |
 | 53 | `04j-voice-lexicon.js` | foundation | 1 | 0 | 0 |
@@ -127,10 +127,10 @@
 | 109 | `06k-config-patch.js` | engine | 4 | 35 | 9 |
 | 110 | `06x-tool-batch.js` | engine | 16 | 2 | 1 |
 | 111 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
-| 112 | `06z-turn-notes.js` | engine | 19 | 0 | 0 |
-| 113 | `07-permission-files.js` | orchestration | 2 | 12 | 5 |
-| 114 | `07-autonomy.js` | orchestration | 193 | 186 | 31 |
-| 115 | `08-agent-runs.js` | orchestration | 176 | 202 | 32 |
+| 112 | `06z-turn-notes.js` | engine | 22 | 0 | 0 |
+| 113 | `07-permission-files.js` | orchestration | 2 | 11 | 5 |
+| 114 | `07-autonomy.js` | orchestration | 193 | 187 | 31 |
+| 115 | `08-agent-runs.js` | orchestration | 176 | 203 | 33 |
 | 116 | `09b-replan-ledger.js` | orchestration | 12 | 5 | 1 |
 | 117 | `09d-token-estimation.js` | orchestration | 27 | 3 | 3 |
 | 118 | `09-workflow.js` | orchestration | 56 | 258 | 34 |
@@ -147,10 +147,10 @@
 | 129 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 130 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 131 | `11h-outbound-network.js` | tools | 1 | 9 | 5 |
-| 132 | `12-tool-dispatch.js` | tools | 216 | 316 | 35 |
+| 132 | `12-tool-dispatch.js` | tools | 219 | 316 | 35 |
 | 133 | `12b-agent-sub-workspaces.js` | tools | 170 | 57 | 14 |
-| 134 | `12c-turn-prompt.js` | tools | 3 | 62 | 21 |
-| 135 | `12d-turn-send.js` | tools | 8 | 33 | 12 |
+| 134 | `12c-turn-prompt.js` | tools | 3 | 65 | 21 |
+| 135 | `12d-turn-send.js` | tools | 8 | 34 | 13 |
 | 136 | `12e-turn-tools.js` | tools | 8 | 98 | 17 |
 | 137 | `12f-turn-setup.js` | tools | 6 | 52 | 17 |
 | 138 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
@@ -197,7 +197,7 @@
 | 179 | `13ab-privacy-api.js` | unclassified | 4 | 44 | 17 |
 | 180 | `13ac-mcp-consumer.js` | unclassified | 2 | 42 | 13 |
 | 181 | `13ae-cli-business-services.js` | unclassified | 9 | 86 | 15 |
-| 182 | `13af-internal-mcp-relay.js` | unclassified | 1 | 45 | 16 |
+| 182 | `13af-internal-mcp-relay.js` | unclassified | 2 | 46 | 16 |
 | 183 | `13ag-work-data-maintenance.js` | unclassified | 22 | 87 | 25 |
 | 184 | `13ao-session-related.js` | unclassified | 1 | 2 | 2 |
 | 185 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 14 |
@@ -342,7 +342,7 @@
 | `04i-provider-anthropic.js` | `04h-provider-http.js` | backward | `providerBaseWithV1` |
 | `04i-provider-anthropic.js` | `04ha-provider-history-fit.js` | backward | `toolCallExtras` |
 | `04i-provider-wire.js` | `04h-provider-http.js` | backward | `providerCompletionUrl`, `providerRequestHeaders`, `providerServiceUrl`, `providerShownBase`, `providerUploadVideo` |
-| `04i-provider-wire.js` | `04ha-provider-history-fit.js` | backward | `applyConversationFits`, `applyLearnedHistoryFits`, `conversationKeys`, `mergeReasoningDetails`, `provenDrops`, `rememberConversationFits`, `toolCallExtras`, `withoutEmptyRows` |
+| `04i-provider-wire.js` | `04ha-provider-history-fit.js` | backward | `applyConversationFits`, `applyLearnedHistoryFits`, `conversationKeys`, `historyAsText`, `isMessagesBody`, `mergeReasoningDetails`, `provenDrops`, `rememberConversationFits`, `toolCallExtras`, `withoutEmptyRows` |
 | `04i-provider-wire.js` | `04i-provider-anthropic.js` | backward | `anthropicCacheRetryBodyOn400`, `anthropicMessagesUrl`, `anthropicModelTraits`, `anthropicModelsUrl`, `anthropicRequestHeaders`, `anthropicRetryBodyOn400`, `anthropicShownBase`, `applyAnthropicEffort`, `applyAnthropicOutputLimit`, `applyAnthropicTemperature`, `applyAnthropicTools`, `createAnthropicStreamDecoder`, `decodeAnthropicCompletion`, `encodeAnthropicMessages`, `encodeAnthropicQuick`, `normalizeAnthropicThinking`, `normalizeAnthropicUsage` |
 | `04ib-model-sight.js` | `01w-provider-connection.js` | backward | `ProviderConnection` |
 | `04ib-model-sight.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCallIsTransient`, `providerOutOfCredit` |
@@ -615,7 +615,7 @@
 | `07-autonomy.js` | `04-visual-pipeline.js` | backward | `VisualMediaHooks`, `VisualPipeline` |
 | `07-autonomy.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerCleanFailure`, `providerConnectionReset`, `providerFetch`, `providerModelPostOnce`, `providerRetryAfterMs`, `providerScrubSecrets`, `providerThrownErrorText`, `withTransientRetry` |
 | `07-autonomy.js` | `04ha-provider-history-fit.js` | backward | `conversationKeys`, `retryVagueRefusal`, `retryWithFittedHistory` |
-| `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions` |
+| `07-autonomy.js` | `04i-provider-wire.js` | backward | `ProviderWireHooks`, `plainToolSchemas`, `providerBodyWithoutRejected`, `providerToolArgsUnwrapped`, `providerToolComplaint`, `providerToolsUnsupported`, `providerWireProtocol`, `providerWireProtocolForBody`, `rememberProviderRejections`, `replayExtras`, `retryWithBuiltInTools`, `retryWithFewerTools`, `retryWithSystemText`, `retryWithToolDefinitions`, `toolChoiceDisabled` |
 | `07-autonomy.js` | `04ib-model-sight.js` | backward | `ModelSight` |
 | `07-autonomy.js` | `05a-cli-live-rights.js` | backward | `followClaudeRights` |
 | `07-autonomy.js` | `06-provider-engine.js` | backward | `EXPLORATORY_TOOLS`, `TOOL_REQUIRES`, `appendResponseLanguagePolicy`, `resultFingerprint`, `secondNotesFor`, `toolRequirementsMet` |
@@ -628,7 +628,7 @@
 | `07-autonomy.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS`, `PROVIDER_SESSION_TOOL_SCHEMAS` |
 | `07-permission-files.js` | `00-boot.js` | backward | `fsp`, `path`, `samePathKey` |
 | `07-permission-files.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS` |
-| `07-permission-files.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `WriteBoundaryHooks`, `guardFileToolPath`, `outsideThreadFolder`, `privacyLocalIo` |
+| `07-permission-files.js` | `03-bridge-guard.js` | backward | `CLI_WRITE_TOOLS`, `WriteBoundaryHooks`, `guardFileToolPath`, `privacyLocalIo` |
 | `07-permission-files.js` | `04-permission-runtime.js` | backward | `PermissionWaitHooks` |
 | `07-permission-files.js` | `06i-steward-core.js` | backward | `stewardExemptBareName`, `stewardExemptStructuredDelete` |
 | `08-agent-runs.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `EventStreamHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `SubAgentMemoryHooks`, `SubWorkspaceHooks`, `TOOL_TIER_RANK`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fsp`, `makeId`, `nowIso`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `zlib` |
@@ -655,10 +655,11 @@
 | `08-agent-runs.js` | `06i-steward-core.js` | backward | `stewardAutoAskReason`, `stewardHelperPlace`, `stewardRunIncomplete`, `stewardSanitizeText` |
 | `08-agent-runs.js` | `06x-tool-batch.js` | backward | `LOOP_GUARD_LIMITS`, `NO_PROGRESS_WARN_AT`, `createLoopGuard`, `createToolBatchLedger`, `createToolCallCheck`, `createToolCallIds`, `readAhead`, `remindInResult`, `toolArgsRefusal` |
 | `08-agent-runs.js` | `06y-tool-directory.js` | backward | `TOOL_CALL_NAME`, `TOOL_LOAD_CHEAP_TOKENS`, `TOOL_OPEN_NAME`, `ToolDirectoryHooks`, `finishToolCall`, `helperToolLoading`, `routeToolCall`, `toolCallEnvelope`, `unresolvedToolCall`, `wireToolCall`, `withIgnoredArguments` |
+| `08-agent-runs.js` | `06z-turn-notes.js` | backward | `showFolderNews`, `workspaceNewsFor` |
 | `08-agent-runs.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `MAIL_QUEUE_MAX`, `MEMORY_WRITE_TOOL_NAMES`, `activeAgentRuns`, `agentRunDir`, `agentRunFile`, `agentRunSnapshotStore`, `agentRunWriteChains`, `askAboutCall`, `bridgedToolTier`, `buildOpenAiTools`, `callQuestion`, `dropPolicyDisabledBridgedTools`, `fetchOpenAiModels`, `helperSays`, `nativeToolGate`, `nativeToolTier`, `neutralizeInjectedPrefixes`, `openAiStreamOnce`, `probeProviderCompletion`, `readAgentRunSnapshot`, `requestNativePermission`, `runClaudeSubAgentOnce`, `toolDisabledByPolicy`, `toolDisabledResult`, `webPayloadReason` |
 | `08-agent-runs.js` | `09-workflow.js` | forward | `isParallelNativeRead`, `launchPersistedAgentRun` |
 | `08-agent-runs.js` | `09d-token-estimation.js` | forward | `estimateContentTokens`, `estimateHistoryTokens`, `setEstimateBucketsV1` |
-| `08-agent-runs.js` | `10-context-governance.js` | forward | `TOOL_RESULT_CAP`, `ToolPreparedMedia`, `appendPromptToLastUserMessage`, `boundToolResultForDisplay`, `calibratedEstimate`, `contextRecoveryReason`, `encodeModelToolResult`, `isContextOverflowError`, `maybeCompactSubHistory`, `modelTextReadMax`, `noteWindowOvershoot`, `providerConversationContextWindow`, `recordCompactUsage`, `refreshLocalContextProbe`, `runForcedOverflowCompaction`, `toolResultCharCap`, `writeHistorySnapshot` |
+| `08-agent-runs.js` | `10-context-governance.js` | forward | `TOOL_RESULT_CAP`, `ToolPreparedMedia`, `boundToolResultForDisplay`, `calibratedEstimate`, `contextRecoveryReason`, `encodeModelToolResult`, `isContextOverflowError`, `maybeCompactSubHistory`, `modelTextReadMax`, `noteWindowOvershoot`, `providerConversationContextWindow`, `recordCompactUsage`, `refreshLocalContextProbe`, `runForcedOverflowCompaction`, `toolResultCharCap`, `writeHistorySnapshot` |
 | `08-agent-runs.js` | `11-native-tools.js` | forward | `httpGetGuarded`, `ssrfCheck` |
 | `08-agent-runs.js` | `12-tool-dispatch.js` | forward | `resolveEnabledSkillEntries`, `toolCall`, `toolFailureResult` |
 | `08-agent-runs.js` | `13-http-router.js` | forward | `resolveNodeModel` |
@@ -866,7 +867,7 @@
 | `12c-turn-prompt.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
 | `12c-turn-prompt.js` | `06d-memory-domain.js` | backward | `buildMemoryConflictMap`, `buildMemoryTurnSection`, `memoryExclusionSet`, `memoryIsExpired`, `memoryProjectDir`, `memorySelectionSignature`, `readConfirmedSupersedeEdges`, `resolveMemoryPreflight` |
 | `12c-turn-prompt.js` | `06i-steward-core.js` | backward | `StewardHooks` |
-| `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject` |
+| `12c-turn-prompt.js` | `06z-turn-notes.js` | backward | `TURN_NOTE_KEEP_CHARS`, `dropStaleTurnNotes`, `folderNewsOf`, `keptTurnNotesText`, `placeTurnNotes`, `restoreTurnNotes`, `saveTurnNotes`, `showFolderNews`, `turnNote`, `turnNoteSubject`, `workspaceNewsBySession`, `workspaceNewsKey` |
 | `12c-turn-prompt.js` | `07-autonomy.js` | backward | `getAgentRoleLibrary`, `projectActionModelView` |
 | `12c-turn-prompt.js` | `08-agent-runs.js` | backward | `buildOrchestrateHint`, `getAgentWorkflows` |
 | `12c-turn-prompt.js` | `09-workflow.js` | backward | `TurnParts` |
@@ -880,6 +881,7 @@
 | `12d-turn-send.js` | `04h-provider-http.js` | backward | `providerCallIsTransient`, `providerOutOfCredit`, `withTransientRetry` |
 | `12d-turn-send.js` | `05-claude-engine.js` | backward | `stripUrlUserinfo` |
 | `12d-turn-send.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
+| `12d-turn-send.js` | `06z-turn-notes.js` | backward | `workspaceNewsFor` |
 | `12d-turn-send.js` | `07-autonomy.js` | backward | `bridgedToolTier`, `classifyRuntimeToolFailure`, `drainSteerQueue`, `failoverBackupRefused`, `failoverStickyBase`, `hasInterruptingSteer`, `nativeToolTier`, `openAiStreamOnce` |
 | `12d-turn-send.js` | `09-workflow.js` | backward | `TurnParts` |
 | `12d-turn-send.js` | `09d-token-estimation.js` | backward | `createStreamingTextEstimate`, `estimateTextTokens` |
@@ -1010,7 +1012,7 @@
 | `13ae-cli-business-services.js` | `09-workflow.js` | backward | `deliverAgentRunEnvelope`, `resolveWaitAgentsMs`, `runAgentWorkflow`, `settleWaitEnvelopes`, `waitForAgentRunResults` |
 | `13af-internal-mcp-relay.js` | `00-boot.js` | backward | `InternalMcpHooks`, `MAX_BODY_BYTES`, `ThreadWorkspace`, `VERSION`, `crypto`, `dataRoot`, `json`, `path`, `paths` |
 | `13af-internal-mcp-relay.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID` |
-| `13af-internal-mcp-relay.js` | `01-config.js` | backward | `RUNTIME`, `commandForSelfMcp`, `readConfig`, `requestIsLoopback`, `safeSessionId`, `send` |
+| `13af-internal-mcp-relay.js` | `01-config.js` | backward | `RUNTIME`, `commandForSelfMcp`, `configCanonicalJson`, `readConfig`, `requestIsLoopback`, `safeSessionId`, `send` |
 | `13af-internal-mcp-relay.js` | `01c-runtime-flags.js` | backward | `observationRecallEnabled` |
 | `13af-internal-mcp-relay.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `13af-internal-mcp-relay.js` | `02d-session-overrides.js` | backward | `applySessionPermissionModeOverride`, `cliBehindThread` |

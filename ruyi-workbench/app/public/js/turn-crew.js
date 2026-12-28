@@ -31,10 +31,13 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
     }
     // over: the turn has ended, so nothing more is heard here of one that the engine has sent into the background.
     function show(over = false) {
-      const at = facts.status, failed = at === 'error' || at === 'rejected', sent = isNativeClaudeBackgroundAck(facts), long = Number.isFinite(facts.resultChars) ? ' · ' + t('chat.subagent.resultChars', { chars: facts.resultChars }) : '';
+      const at = facts.superseded && facts.status === 'done' ? 'repeated' : facts.status;
+      const failed = at === 'error' || at === 'rejected', sent = isNativeClaudeBackgroundAck(facts), long = Number.isFinite(facts.resultChars) ? ' · ' + t('chat.subagent.resultChars', { chars: facts.resultChars }) : '';
       const [words, tone] = at === 'background' || sent ? over ? [t('chat.helperWentOn'), ''] : [t(sent ? 'chat.subagent.backgroundHandedOff' : 'chat.claudeBackgroundRunning'), 'running']
         : at === 'done' ? [t('chat.subagent.done') + long, 'ok'] : failed ? [(at === 'error' ? t('status.failed') : nodeWords(at)) + long, 'err'] : at === 'cancelled' ? [t('chat.nativeAgentInterrupted'), 'err']
         : at !== 'running' ? [nodeWords(at), ''] : facts.background ? [t('chat.agentBackground'), 'running'] : [t('chat.subagent.running'), ''];
+      // Keep the attempt's own result on its card. Only the last attempt counts toward progress.
+      d.dataset.outcome = facts.superseded ? 'repeated' : sent ? 'background' : at;
       say(words, tone);
       for (const [name, on] of [['sa-ok', tone === 'ok'], ['sa-err', tone === 'err'], ['sa-background', tone === 'running']]) d.classList.toggle(name, on);
       if (failed && !d.hisWay) d.open = true;
@@ -74,6 +77,8 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
         : at === 'background' ? [t('workflow.run.wentOn'), ''] : facts.background ? [facts.concurrency ? t('workflow.run.background', { count: facts.concurrency }) : t('narrative.status.background'), 'running']
         : [facts.concurrency ? t('workflow.run.running', { count: facts.concurrency }) : t('status.running'), ''];
       const extra = ended && ['done', 'error'].includes(at) ? ['rejected', 'skipped'].filter(key => facts[key] > 0).map(key => t('workflow.run.' + key, { count: facts[key] })) : [];
+      // A run can finish under its policy with failed or rejected tasks.
+      d.dataset.outcome = at === 'done' && (facts.failed > 0 || facts.rejected > 0) ? 'error' : at;
       say([words, ...extra].join(' / '), tone);
       for (const [name, on] of [['sa-ok', tone === 'ok'], ['sa-err', tone === 'err'], ['sa-background', tone === 'running']]) d.classList.toggle(name, on);
       if (['running', 'paused'].includes(at)) { if (!note.parentNode) body.prepend(note); } else note.remove();
@@ -82,7 +87,8 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
     // How a helper is called: by its role or its task. The number of ours only stands for one that has no card yet.
     const called = key => { const one = last(key)?.facts; return one && nameOf(one) || String(key || ''); };
     function add(helper) {
-      for (const one of helpers) if (one.facts.agentKey && one.facts.agentKey === helper.facts.agentKey && one.facts.status === 'done') { one.facts.status = 'repeated'; one.show(true); }   // sent again: this try was not the last word
+      const previous = helper.facts.agentKey && last(helper.facts.agentKey);
+      if (previous && !previous.facts.superseded) { previous.facts.superseded = true; previous.show(true); }
       helper.d.hidden = Boolean(body.querySelector(':scope > .bg-helpers'));   // the lines of the tray say who does what: it need not flash up
       helpers.push(helper); body.append(helper.d);
     }
@@ -157,7 +163,7 @@ export function createStoredCrew(deps) {
       const card = crewCard({ ...segment }); card.show(over);
       // The next try can have no card: it still worked in the background when the turn ended.
       const next = one => segments.findLast(other => other.type === 'subagent' && other.agentKey === one.agentKey && other.workflowId === one.workflowId) !== one;
-      for (const one of members.get(segment.workflowId) || []) card.add(draw(one.status === 'done' && next(one) ? { ...one, status: 'repeated' } : one, true));
+      for (const one of members.get(segment.workflowId) || []) card.add(draw(one.agentKey && next(one) ? { ...one, superseded: true } : one, true));
       for (const call of tools.values()) for (const one of reports(call.result)) if (String(one.runId) === String(segment.workflowId || '')) card.report(one, call.input);
       return card.d;
     }

@@ -8,8 +8,8 @@
 // 加一种协议 = 在 PROVIDER_WIRE_PROTOCOLS 登记一项(成员齐全,unit/provider-wire-protocols.test.js 钉)+ 前端
 // public/js/provider-api-styles.js 加一行(键集合与这里逐一相同,同一件单测钉)。
 //
-// 依赖纪律:本模块只引用 04h(零出边)。要用的 makeId(00)、redact(04-permission-runtime)、配对与参数自愈(02)
-// 都在唯一大 SCC 里,直接引用会把本模块拽进环(module-dependency-graph.static 的 SCC 规模上限 32,已满)。这四样走
+// 依赖纪律:造 ID 与读取缓存命中数(00)、脱敏(04-permission-runtime)、配对与参数自愈(02)
+// 都在同一依赖环里,直接引用会把本模块拽进环。这些工具走
 // ProviderWireHooks 延迟绑定,由 07-autonomy 在顶层一次填好(先例 06j SchedulerHooks、01f cliHost);单文件加载即执行,
 // 早于任何一次调用。局部量一律【不叫 text】(outText / said / out):扫描器按顶层符号名认引用,00-boot 有个 text() 响应助手,
 // 裸标识符 text 会凭空造出一条 04i -> 00-boot 的边、把本模块拖进 SCC(与 06i 同一个坑);对象键 text: 不算引用。
@@ -28,7 +28,7 @@
 //   applyEffort(body, effort)  推理强度字段(effort 为空不写)
 //   applyTemperature(body, t, { url })  采样温度(t 为 undefined 不写;anthropic 对拒收采样参数的新 Claude 模型不写;
 //                              chat / responses 在这个端点 + 模型从 400 学到「不收采样参数」之后不写,见 retryWithoutSampling)
-//   applyTools(body, tools, { serverWebSearch })   工具 + tool_choice:'auto'(工具是 chat 形,协议自己翻译)
+//   applyTools(body, tools, { serverWebSearch, final })   收尾用 none,工具表和前面相同
 //   outputTokensField          输出上限字段名
 //   applyOutputLimit(body, tokens, { provider })   调用策略给的输出上限档位(10 摘要 / 06 辅助调用):写进 outputTokensField;
 //                              anthropic 再按「端点 + 模型」学到的网关上限封顶,经典思考的预算放不下就跟着收
@@ -1007,7 +1007,10 @@ function providerBodyWithoutRejected(body, url, keys = conversationKeys(body, ur
   if (body) body = withoutEmptyRows(applyConversationFits(body, keys));
   if (!learned) return body;
   const plain = { ...applyLearnedHistoryFits(body, learned, readable) };
-  for (const field of Object.keys(plain)) if (field !== 'system' && learned.has(providerFieldTag(field, plain[field]))) delete plain[field];
+  for (const field of Object.keys(plain)) if (field !== 'system' && learned.has(providerFieldTag(field, plain[field]))) {
+    if (field === 'tool_choice') dropRejectedChoice(plain, plain[field]);
+    delete plain[field];
+  }
   if (Array.isArray(plain.tools)) {
     const all = learned.has('tool_schema=full');
     plain.tools = plain.tools.map(tool => (all || learned.has(providerFieldTag('tool_schema', wireToolName(tool))) ? plainToolSchemas([tool], body.model)[0] : tool));
@@ -1179,6 +1182,13 @@ function rememberProviderRejections(url, model, dropped) {
 }
 const STREAM_OPTIONS_FIELD = { field: 'stream_options', names: 'stream_options|include_usage' };
 const TOOL_CHOICE_FIELD = { field: 'tool_choice', names: 'tool[_ ]choice|工具选择' };
+const toolChoiceDisabled = choice => (choice?.type || choice) === 'none';
+function dropRejectedChoice(plain, choice) {
+  if (!toolChoiceDisabled(choice)) return;
+  delete plain.tools;
+  // Messages requires tool definitions for tool_use / tool_result blocks.
+  if (isMessagesBody(plain)) plain.messages = historyAsText(plain, Infinity).messages;
+}
 function retryWithoutRejectedField(fields) {
   return (body, error, ctx) => {
     // 内容审核的拒绝报文末尾常带一条 …/docs/guides/reasoning 的链接:链接不算点名字段。
@@ -1186,6 +1196,7 @@ function retryWithoutRejectedField(fields) {
     if (!body || typeof body !== 'object' || !msg || /"code"\s*:\s*"(?:invalid_prompt|content_policy_violation|content_filter)"/i.test(msg)) return null;
     const drop = (field, remember) => {
       const { [field]: value, ...plain } = body;
+      if (field === 'tool_choice') dropRejectedChoice(plain, value);
       if (remember) ctx?.dropped?.push({ field, value });
       return plain;
     };
@@ -1359,7 +1370,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     },
     applyEffort: (body, effort) => { if (effort) body.reasoning_effort = effort; return body; },
     applyTemperature: setTemperature,
-    applyTools: (body, tools) => { body.tools = tools; body.tool_choice = 'auto'; return body; },
+    applyTools: (body, tools, opts) => { body.tools = tools; body.tool_choice = opts?.final ? 'none' : 'auto'; return body; },
     outputTokensField: 'max_tokens',
     applyOutputLimit: setOutputLimit('max_tokens'),
     // flash 系模型缺省思考,400 token 的预算会被隐藏推理吃光、正文为空(52 号文 §3 实测),所以显式关思考;端点不认这两个字段回 400 时
@@ -1398,7 +1409,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     applyTemperature: setTemperature,
     // v1.8.2: server-side web_search mapping only when the provider opts in (serverWebSearch:true) —
     // otherwise web_search stays a LOCAL function tool (builtin backend fallback, works on any provider).
-    applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = 'auto'; return body; },
+    applyTools: (body, tools, opts) => { body.tools = toResponsesTools(tools, opts && opts.serverWebSearch === true); body.tool_choice = opts?.final ? 'none' : 'auto'; return body; },
     outputTokensField: 'max_output_tokens',
     applyOutputLimit: setOutputLimit('max_output_tokens'),
     encodeQuick: ({ model, messages, plain }) => {
@@ -1437,7 +1448,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     }),
     applyEffort: applyAnthropicEffort,
     applyTemperature: applyAnthropicTemperature,
-    applyTools: applyAnthropicTools,
+    applyTools: (body, tools, opts) => { if (opts?.final) body.tool_choice = { type: 'none' }; return applyAnthropicTools(body, tools); },
     outputTokensField: 'max_tokens',
     applyOutputLimit: applyAnthropicOutputLimit,
     encodeQuick: encodeAnthropicQuick,
@@ -1446,7 +1457,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     normalizeUsage: normalizeAnthropicUsage,
     // thinking 的文字照旧进 reasoning_content(界面、摘要都认它);带签名的内容块原样进 providerBlocks,供同一段工具循环里回放。
     assistantHistoryFields: call => ({ ...reasoningContentField(call), ...(call && call.providerBlocks ? { providerBlocks: call.providerBlocks } : {}) }),
-    retryOn400: anthropicRetryBodyOn400,
+    retryOn400: (...args) => retryWithoutRejectedField([TOOL_CHOICE_FIELD])(...args) || anthropicRetryBodyOn400(...args),
   }),
 });
 // 唯一的协议值归一:登记过的键原样,其余(缺失、空串、大小写不对、原型链名字、非字符串)一律当缺省 chat ——

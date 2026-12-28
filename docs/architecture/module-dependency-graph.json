@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 203,
-    "providedSymbols": 6224,
-    "requiredSymbols": 6404,
-    "edges": 1442,
+    "providedSymbols": 6233,
+    "requiredSymbols": 6412,
+    "edges": 1444,
     "forwardEdges": 66,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -5666,6 +5666,7 @@
         "createResponsesStreamDecoder",
         "decodeChatCompletion",
         "decodeResponsesCompletion",
+        "dropRejectedChoice",
         "fieldRejections",
         "firstTools",
         "forgetReplayBlocks",
@@ -5729,6 +5730,7 @@
         "systemAsText",
         "toResponsesContent",
         "toResponsesTools",
+        "toolChoiceDisabled",
         "toolsKnownUnsupported",
         "toolsUnsupportedUntil",
         "wireToolName",
@@ -5787,6 +5789,20 @@
         {
           "provider": "04ha-provider-history-fit.js",
           "symbol": "conversationKeys",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "historyAsText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04ha-provider-history-fit.js",
+          "symbol": "isMessagesBody",
           "kinds": [
             "call"
           ]
@@ -5865,7 +5881,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "anthropicRetryBodyOn400",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -5900,7 +5916,7 @@
           "provider": "04i-provider-anthropic.js",
           "symbol": "applyAnthropicTools",
           "kinds": [
-            "read"
+            "call"
           ]
         },
         {
@@ -12421,6 +12437,7 @@
           "provider": "05-claude-engine.js",
           "symbol": "sanitizeProvider",
           "kinds": [
+            "call",
             "read"
           ]
         },
@@ -12571,7 +12588,10 @@
         "turnNoteId",
         "turnNoteIds",
         "turnNoteSubject",
-        "turnNoteTexts"
+        "turnNoteTexts",
+        "workspaceNewsBySession",
+        "workspaceNewsFor",
+        "workspaceNewsKey"
       ],
       "requires": []
     },
@@ -12623,13 +12643,6 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "guardFileToolPath",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
-          "symbol": "outsideThreadFolder",
           "kinds": [
             "call"
           ]
@@ -13874,6 +13887,13 @@
         {
           "provider": "04i-provider-wire.js",
           "symbol": "retryWithToolDefinitions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "toolChoiceDisabled",
           "kinds": [
             "call"
           ]
@@ -15396,6 +15416,20 @@
           ]
         },
         {
+          "provider": "06z-turn-notes.js",
+          "symbol": "showFolderNews",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -15608,13 +15642,6 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "setEstimateBucketsV1",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "appendPromptToLastUserMessage",
           "kinds": [
             "call"
           ]
@@ -21567,6 +21594,7 @@
         "buildSendKeysScript",
         "buildWorkbenchSelfStatus",
         "checkFileOriginal",
+        "checkReviewedFile",
         "checkpointListResult",
         "clampCatalogToolLimit",
         "claudePluginSkillDirs",
@@ -21598,6 +21626,7 @@
         "fileDeleteNotUndoableRefusal",
         "fileDeleteTooMuchRefusal",
         "fileDeleteUnaskedMode",
+        "fileEntryStat",
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
         "fileOverwriteRefusal",
@@ -21687,6 +21716,7 @@
         "skillReadProgress",
         "stripLeadingBom",
         "suggestToolNames",
+        "symlinkRefused",
         "textFileWantsUtf8Bom",
         "toolArgPropertyLenient",
         "toolArgsMissingRequired",
@@ -24801,6 +24831,13 @@
         },
         {
           "provider": "06z-turn-notes.js",
+          "symbol": "folderNewsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
           "symbol": "keptTurnNotesText",
           "kinds": [
             "call"
@@ -24851,6 +24888,20 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "turnNoteSubject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsBySession",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsKey",
           "kinds": [
             "call"
           ]
@@ -25103,6 +25154,13 @@
           "symbol": "AgentLoopHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "workspaceNewsFor",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -46044,7 +46102,8 @@
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
-        "InternalMcpRelay"
+        "InternalMcpRelay",
+        "cliFileReview"
       ],
       "requires": [
         {
@@ -46120,6 +46179,13 @@
         {
           "provider": "01-config.js",
           "symbol": "commandForSelfMcp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "configCanonicalJson",
           "kinds": [
             "call"
           ]
@@ -54424,6 +54490,8 @@
         "applyConversationFits",
         "applyLearnedHistoryFits",
         "conversationKeys",
+        "historyAsText",
+        "isMessagesBody",
         "mergeReasoningDetails",
         "provenDrops",
         "rememberConversationFits",
@@ -57191,7 +57259,8 @@
         "retryWithBuiltInTools",
         "retryWithFewerTools",
         "retryWithSystemText",
-        "retryWithToolDefinitions"
+        "retryWithToolDefinitions",
+        "toolChoiceDisabled"
       ],
       "direction": "backward"
     },
@@ -57333,7 +57402,6 @@
         "CLI_WRITE_TOOLS",
         "WriteBoundaryHooks",
         "guardFileToolPath",
-        "outsideThreadFolder",
         "privacyLocalIo"
       ],
       "direction": "backward"
@@ -57672,6 +57740,15 @@
     },
     {
       "from": "08-agent-runs.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "showFolderNews",
+        "workspaceNewsFor"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "08-agent-runs.js",
       "to": "07-autonomy.js",
       "symbols": [
         "AGENT_RUN_TERMINAL",
@@ -57728,7 +57805,6 @@
       "symbols": [
         "TOOL_RESULT_CAP",
         "ToolPreparedMedia",
-        "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",
         "calibratedEstimate",
         "contextRecoveryReason",
@@ -60301,13 +60377,16 @@
       "symbols": [
         "TURN_NOTE_KEEP_CHARS",
         "dropStaleTurnNotes",
+        "folderNewsOf",
         "keptTurnNotesText",
         "placeTurnNotes",
         "restoreTurnNotes",
         "saveTurnNotes",
         "showFolderNews",
         "turnNote",
-        "turnNoteSubject"
+        "turnNoteSubject",
+        "workspaceNewsBySession",
+        "workspaceNewsKey"
       ],
       "direction": "backward"
     },
@@ -60432,6 +60511,14 @@
       "to": "06c-agent-loop-hooks.js",
       "symbols": [
         "AgentLoopHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12d-turn-send.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "workspaceNewsFor"
       ],
       "direction": "backward"
     },
@@ -62029,6 +62116,7 @@
       "symbols": [
         "RUNTIME",
         "commandForSelfMcp",
+        "configCanonicalJson",
         "readConfig",
         "requestIsLoopback",
         "safeSessionId",

@@ -89,7 +89,7 @@ export function pageText(host, make) {
 export function resultBook({ make, button, acts, session, detail, count }) {
   const host = make('div', 'look-book'), list = make('div', 'look-index'), desk = make('div', 'look-desk'),
     foot = make('div', 'look-actions'), more = button('common.more', menu);
-  more.classList.add('look-more');
+  more.classList.add('look-side-more');
   more.setAttribute('aria-expanded', 'false');
   host.append(list, desk, foot);
   let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '', deferred = false;

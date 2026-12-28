@@ -1643,7 +1643,7 @@
   "migration.card.go": "Review and migrate",
   "migration.card.later": "Later",
   "settings.language": "Language",
-  "settings.language.auto": "Use system language",
+  "settings.language.auto": "Use browser language",
   "settings.language.enUS": "English",
   "settings.language.zhCN": "简体中文",
   "settings.maxTurns": "Maximum turns --max-turns",
@@ -6921,7 +6921,7 @@
   ,"provider.testError.notFound": "The endpoint address may be wrong ({{detail}})."
   ,"provider.testError.modelRejected": "The model name may be wrong: make sure \"Model\" holds one of this provider's model names ({{detail}})"
   ,"provider.testError.unreachable": "Cannot reach the endpoint: check the network and the base URL, and that an internal endpoint is reachable ({{detail}})"
-  ,"provider.testError.needsModel": "This endpoint does not list its models: enter one of this provider's model names under \"Model\" first, then test again."
+  ,"provider.testError.needsModel": "Couldn't get a model list. Enter a model name under \"Model\" and test again."
   ,"provider.testError.failed": "Connection failed ({{detail}})"
   ,"provider.testError.wrongProtocol": "Wrong protocol: this address answers on \"{{working}}\" but not on \"{{current}}\". Change the protocol above to \"{{working}}\", then save."
   ,"provider.testError.noCredit": "Your account is out of credit or quota: add credit or raise the quota with the provider ({{detail}})"
@@ -9096,29 +9096,29 @@
   ,"look.ask.type": "Type this into terminal {{shell}}"
   ,"look.ask.job": "Motion job: {{what}}"
   ,"look.ask.other": "One step: {{what}}"
-  ,"look.ask.lost.deleted": "This skips the Recycle Bin. Ruyi may be unable to restore the files."
-  ,"look.ask.lost.removed": "Deleted data may be unrecoverable."
-  ,"look.ask.lost.changed": "Ruyi may be unable to undo this change."
-  ,"look.ask.lost.sent": "The address or search may contain data. You can’t recall it once sent."
-  ,"look.ask.lost.run": "Ruyi can’t undo the effects of a command or script."
-  ,"look.ask.lost.done": "Ruyi can’t undo this step automatically."
+  ,"look.ask.lost.deleted": "This skips the Recycle Bin. You may not get the files back."
+  ,"look.ask.lost.removed": "You may not get the deleted data back."
+  ,"look.ask.lost.changed": "This change may be impossible to undo."
+  ,"look.ask.lost.sent": "The address or search may carry your data. Once sent, it can’t be taken back."
+  ,"look.ask.lost.run": "What a command does, Ruyi can’t undo."
+  ,"look.ask.lost.done": "Ruyi can’t undo this step."
   ,"look.ask.short.deleted": "may be unrecoverable"
   ,"look.ask.short.done": "may be irreversible"
   ,"look.ask.shortLost": "{{what}}, {{lost}}"
-  ,"look.ask.kept": "Based on the files now, Ruyi expects to be able to undo this change."
+  ,"look.ask.kept": "As the files are now, this can be undone."
   ,"look.ask.looks": "It only looks, nothing is changed."
   ,"look.ask.blind": "Ruyi can’t tell which files this may affect."
   ,"look.ask.files.partial": "The file count is at least {{n}}."
   ,"look.ask.delete.some": "Delete files"
-  ,"look.ask.lost.outbound": "Sent data can’t be recalled."
+  ,"look.ask.lost.outbound": "Once sent, it can’t be taken back."
   ,"look.ask.files.delete": "Files to delete: {{count}}."
   ,"look.ask.files.overwrite": "Existing files that may be overwritten: {{count}}."
   ,"look.ask.files.send": "File paths listed for sending: {{count}}."
   ,"look.ask.files.named": "Paths listed in the request: {{count}}."
   ,"look.ask.atLeast": "at least {{n}}"
   ,"look.ask.total": "{{size}} in total."
-  ,"look.ask.oldFiles": "Last modified at least two years ago. {{size}} in total."
-  ,"look.ask.emptyFolders": "No files inside. This still deletes folders."
+  ,"look.ask.oldFiles": "Untouched for two years, {{size}} in total."
+  ,"look.ask.emptyFolders": "No files inside, only empty folders are deleted."
   ,"look.ask.checked": "Show {{n}} listed names"
   ,"look.ask.checkedNames": "File list preview"
   ,"look.ask.about": "What Ruyi recognises in it: {{what}}."
@@ -9147,9 +9147,9 @@
   ,"look.ask.yes.send": "Send it"
   ,"look.ask.no.other": "Do not do it"
   ,"look.ask.yes.other": "Go ahead"
-  ,"look.ask.hold.delete": "Deletion requires approval."
-  ,"look.ask.hold.deleteMany": "Deleting these files requires approval."
-  ,"look.ask.hold.other": "This step requires approval."
+  ,"look.ask.hold.delete": "Nothing is deleted until you choose."
+  ,"look.ask.hold.deleteMany": "None of them is deleted until you choose."
+  ,"look.ask.hold.other": "Nothing happens until you choose."
   ,"look.ask.hold.steward": "The steward may also decide."
   ,"look.ask.until": "{{time}} left. A pause may extend the limit. Timeout means denial."
   ,"look.ask.untilQuestion": "{{time}} left. You may get more time while answering."
@@ -9185,6 +9185,23 @@
   ,"look.ask.toldLeft": "You declined to answer in {{name}}"
   ,"look.ask.notTold": "Delivery could not be confirmed. Your message is still in the box."
   ,"look.knock.reminder": "Reminder"
+  ,"look.return.numbers": "1 2 3 4 5 6 7 8 9 10"
+  ,"look.return.one": "{{n}} needs you"
+  ,"look.return.wait": "{{n}} need you"
+  ,"look.return.fail": "{{n}} failed"
+  ,"look.return.done": "{{n}} done"
+  ,"look.return.end": "."
+  ,"look.return.run": "{{n}} still running"
+  ,"look.return.unavailable": "This request has closed. See the thread for details."
+  ,"look.return.clear": "Nothing needs you."
+  ,"look.return.list": "See files"
+  ,"look.return.pictures": "See all {{n}}"
+  ,"look.return.said": "You said “{{answer}}”"
+  ,"look.return.nod": "1 steward approval recorded while you were away"
+  ,"look.return.nods": "{{n}} steward approvals recorded while you were away"
+  ,"look.return.details": "Full report"
+  ,"look.return.box": "Talk to the steward. Type @ to assign a task to a thread."
+  ,"look.return.boxShort": "Talk to the steward"
   ,"look.ask.ownShort": "Or your answer"
   ,"look.ask.insteadShort": "What instead?",
   "settings.steward.memory.changed": "This note changed. The saved text is “{{text}}”.",
@@ -9192,5 +9209,94 @@
   "stewardShell.chat.undoIncomplete": "Message withdrawn. Some files could not be fully restored.",
   "onboarding.wizard.provider.savedKey": "Leave this blank to reuse the key saved for this address.",
   "changes.revert.lastDone": "Last change reverted",
-  "changes.revert.summaryDone": "Last change reverted for each file with an undo record"
+  "changes.revert.summaryDone": "Last change reverted for each file with an undo record",
+  "look.settings.notify": "Local notifications are on, with no quiet hours.",
+  "look.settings.notifyPermission": "Allow notifications in your browser to receive reminders.",
+  "look.settings.quiet": "Local notifications are on. Quiet hours run from {{start}} to {{end}}.",
+  "look.settings.services": "AI services",
+  "look.settings.ask": "When to ask",
+  "look.settings.style": "How to reply",
+  "look.settings.folders": "Folders",
+  "look.settings.privacy": "Privacy",
+  "look.settings.appearance": "Look and language",
+  "look.settings.update": "Updates and checks",
+  "look.settings.engine": "New tasks use {{model}}.",
+  "look.settings.fast": "The steward uses {{model}} for simple tasks.",
+  "look.settings.level": "New tasks use “{{level}}”.",
+  "look.settings.wait": "Time to approve is {{time}}.",
+  "look.settings.forwardingOff": "Claude Code permission forwarding is off. Requests that need approval are denied.",
+  "look.settings.off": "The steward is off.",
+  "look.settings.on": "The steward is on. Rule-based approvals are off.",
+  "look.settings.delegate": "The steward is on and may approve some requests under its rules.",
+  "look.settings.cap": "The steward’s daily limit is {{amount}}.",
+  "look.settings.noCap": "The steward has no daily spending limit.",
+  "look.settings.totalCap": "With the steward on, all threads share a daily limit of {{amount}}.",
+  "look.settings.counted": "Each currency is counted separately. Unpriced usage doesn’t count.",
+  "look.settings.concise": "Lead with the answer and keep it short.",
+  "look.settings.detailed": "Explain the steps and results in detail.",
+  "look.settings.default": "The default folder is “{{folder}}”.",
+  "look.settings.more.one": "There is {{count}} other folder.",
+  "look.settings.more.other": "There are {{count}} other folders.",
+  "look.settings.protect": "Protection before sending is set to “{{level}}”.",
+  "look.settings.display": "{{theme}} · {{language}}.",
+  "look.settings.system": "Follow Windows",
+  "look.settings.backup": "You can save a backup file or restore one.",
+  "look.settings.backupUnknown": "Backup status is unavailable.",
+  "look.settings.restart": "Reopen Ruyi to finish the data change.",
+  "look.settings.complete": "This backup finished and was verified.",
+  "look.settings.partial": "Some data is missing from this backup.",
+  "look.settings.incomplete": "This backup didn’t finish.",
+  "look.settings.version": "You’re using Ruyi {{version}}.",
+  "look.settings.healthy": "All checks passed.",
+  "look.settings.stale": "Couldn’t load the latest settings. Some values may be out of date.",
+  "look.settings.all": "All options",
+  "look.settings.back": "Back to settings",
+  "look.settings.find": "Find a setting, like dark, backup or shortcuts",
+  "look.settings.none": "No matches. Try another word or open all options.",
+  "look.settings.matches.one": "{{count}} match",
+  "look.settings.matches.other": "{{count}} matches",
+  "look.first.title": "Connect an AI service to get started",
+  "look.first.hint": "Paste the lines from your provider or company. I’ll look for the address, key and model.",
+  "look.first.paste": "AI service details",
+  "look.first.example": "Paste the details here, for example\nhttps://...\nsk-...",
+  "look.first.connect": "Connect",
+  "look.first.target": "Connect sends the request and any key to {{host}}.",
+  "look.first.insecure": "{{host}} uses HTTP. Your connection details may be visible in transit.",
+  "look.first.mismatch": "This key looks like it belongs to another service. Check that you trust {{host}}.",
+  "look.first.moved": "The address changed. Check that you want to share these details with {{host}}.",
+  "look.first.confirm": "Connect anyway",
+  "look.first.confirmSave": "Save anyway",
+  "look.first.company": "Company or custom service",
+  "look.first.local": "Use a model on this computer",
+  "look.first.cost": "Connect sends a test question. I’ll wait for an answer. Keys are stored on this computer. Your provider may charge for the test.",
+  "look.first.save": "Save without testing",
+  "look.first.preview": "Preview request address",
+  "look.first.back": "Paste again",
+  "look.first.more": "More service settings",
+  "look.first.findModel": "Leave blank to try the first model it lists",
+  "look.first.checking": "Checking settings…",
+  "look.first.review": "I couldn’t read all the details. Check these fields before connecting.",
+  "look.first.address": "I couldn’t find a usable address. Enter the full service URL and put the key in its own field.",
+  "look.first.keyEmpty": "I couldn’t find a key. It often starts with sk-. Paste again or enter it below.",
+  "look.first.model": "Check the model name against the one your provider gave you.",
+  "look.first.rejected": "The service rejected the key. Check the key and where it goes.",
+  "look.first.failed": "Couldn’t connect. Check the address and network, then try again.",
+  "look.first.slow": "The model took too long to answer. Try again in a moment.",
+  "look.first.silent": "The model didn’t answer. Check the address and model name.",
+  "look.first.changed": "The list of services changed. Review it in Settings.",
+  "look.first.notSaved": "Couldn’t save. Check the settings and try again.",
+  "look.first.connected": "Connected",
+  "look.first.empty": "Paste the service details or choose a setup option below.",
+  "look.first.help": "Where can I get a key?",
+  "look.first.getKey": "Open API keys in your provider’s console and create a key. For a company service, ask IT for the endpoint, model name and sign-in instructions. Keep your key private.",
+  "look.first.untested": "No answer yet",
+  "look.first.unused": "These options were left out",
+  "look.first.ready": "Your service is ready.",
+  "look.first.keyTail": "Key ending in {{tail}}",
+  "look.first.reply": "I sent “ping” and got “{{reply}}”.",
+  "look.first.answered": "The model responded to “ping”.",
+  "look.first.saved": "Saved",
+  "look.first.unverified": "No answer confirmed yet. Test the connection in Settings.",
+  "look.first.begin": "Get started",
+  "look.first.manage": "Review in Settings"
 }

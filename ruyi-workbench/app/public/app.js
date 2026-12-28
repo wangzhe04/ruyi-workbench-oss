@@ -25,6 +25,7 @@ import { createUsageDashboardDomain } from './js/usage-dashboard.js';
 import { createAgentRolesDomain } from './js/agent-roles.js';
 import { createSkillsMemoryDomain } from './js/skills-memory.js';
 import { createProviderSettingsDomain } from './js/provider-settings.js';
+import { offerFirstService } from './js/look-first.js';
 import { createAgentWorkflowsDomain } from './js/agent-workflows.js';
 import { createNavigationControlsDomain } from './js/navigation-controls.js'; import { createSettingsSkillsDomain } from './js/settings-skills.js'; // 设置页「技能与模板」
 import { privacyFailure, privacyVoiceFailure } from './js/privacy-failure.js';
@@ -202,7 +203,7 @@ const {
   openPermPopover,
   refreshModels,
   refreshStatus,
-  renderProviders,
+  renderProviders, firstProviderFields,
   focusProviderKey,
   renderStatusLine, renderStartNotice,
   saveConfigPartial, settingsRead,
@@ -469,7 +470,7 @@ const {
   toggleToolPane,
 } = createNavigationControlsDomain({
   apiErrText,
-  fillSettings: () => fillSettings(), // 118b: 补上 openModal('settingsModal') 里一直缺的注入(原为自由标识符,每次开设置都抛错)
+  fillSettings: () => fillSettings(), onSettingsWritten: follow => eventStream.on('config.written', follow),
   buildModal: (...args) => buildModal(...args), // 118d: 帮助菜单的应用内日志面板
   newSession: startFromRail, refreshSessions: () => refreshSessions(),
   runTool: (...args) => runTool(...args),
@@ -499,7 +500,7 @@ const {
   updateContextMeter: () => updateContextMeter(),
   toggleTheme: () => toggleTheme(),
   compactContext: () => compactContext(), composerExtras: close => [secondFolder.menuItem(close)],
-  refreshStatus: () => refreshStatus(),
+  refreshStatus,
   openSkillPanel: () => openSkillPanel(), openSettingsSkills: () => settingsSkillsDomain.open(),
   patchSession: (id, patch) => patchSession(id, patch),
   toggleUiMode: () => toggleUiMode(),
@@ -907,6 +908,8 @@ const { applyShellMode, openInWorkbench, bindShellModeControl } = shellModeContr
 // 117a：管家壳（第三种壳模式，默认关）。只组合模式与容器骨架；avatar/对话/递话/抽屉/看板归 117b–h。
 // 失败卡上的「改密钥」（工作台、管家的右栏与对话同一条）：设置开在不认密钥的那一家，光标在它的密钥框里。
 function openProviderKey(id) { openModal('settingsModal'); switchSettingsTab('providers', true); focusProviderKey(id); }
+const firstService = automatic => offerFirstService({ state, firstProviderFields, saveConfigPartial, updated: updateEngineDependentUI,
+  settings: () => { openModal('settingsModal'); switchSettingsTab('providers', true); }, guide: () => openOnboardingWizard() }, automatic);
 const stewardShellDomain = createStewardShellDomain({
   humanizeToolName,
   isProtectedImage,
@@ -936,7 +939,7 @@ const stewardShellDomain = createStewardShellDomain({
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
   renderFilePreviewInto, tailFollow: options => createTailFollow({ ...options, open: openFollow, lines }), resultViews: { artifactsView, changesView, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
-  openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
+  openOnboardingWizard: options => options?.startStep === 'engine' && firstService(false) || openOnboardingWizard(options),
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
 stewardShellGuard = stewardShellDomain;
@@ -1252,7 +1255,7 @@ const bootData = createBootData({ bootStep, bootStepSync,
   // v1.0-S3 (A): no session to open (fresh install) → render the empty state now so the first-run 引导
   // variant appears deterministically (isFirstRun() reads the now-loaded sessions + config, not just the
   // best-effort playbook re-render).
-  drawEmpty: () => renderCurrentSession(),
+  drawEmpty: () => { renderCurrentSession(); firstService(true); },
   drawAgain: () => { renderSessions(); if (!state.streaming) renderCurrentSession(); },
 });
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡

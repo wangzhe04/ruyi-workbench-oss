@@ -1643,7 +1643,7 @@
   "migration.card.go": "查看并迁移",
   "migration.card.later": "以后再说",
   "settings.language": "语言",
-  "settings.language.auto": "跟随系统",
+  "settings.language.auto": "使用浏览器语言",
   "settings.language.enUS": "English",
   "settings.language.zhCN": "简体中文",
   "settings.maxTurns": "最大轮次 --max-turns",
@@ -6270,7 +6270,7 @@
   ,"notify.settingToggle": "开启本机通知"
   ,"notify.quietStart": "免打扰开始"
   ,"notify.quietEnd": "免打扰结束"
-  ,"notify.off": "通知已关闭。当前的待决不会在以后补发。"
+  ,"notify.off": "通知关着。关着时错过的，以后不会补发。"
   ,"notify.on": "通知已开启；{{p1}}–{{p2}} 为免打扰时段，静默的那几条不会延迟补发。"
   ,"notify.denied": "浏览器已拒绝通知权限；可在站点权限中重新允许。"
   ,"notify.unsupported": "当前浏览器不支持本机通知。"
@@ -6921,7 +6921,7 @@
   ,"provider.testError.notFound": "端点地址可能不对（{{detail}}）。"
   ,"provider.testError.modelRejected": "模型名可能不对：请确认「模型」里填的是这家服务商的模型名（{{detail}}）"
   ,"provider.testError.unreachable": "连不上端点：检查网络与 Base URL，内网端点确认可达（{{detail}}）"
-  ,"provider.testError.needsModel": "这个端点不提供模型清单：请先在「模型」里填上这家服务商的模型名，再测试连接。"
+  ,"provider.testError.needsModel": "没能获取模型清单。请在「模型」里填上模型名，再测试连接。"
   ,"provider.testError.failed": "连接失败（{{detail}}）"
   ,"provider.testError.wrongProtocol": "协议选错了：这个地址用「{{working}}」能通，用「{{current}}」不行。请在上面把协议改成「{{working}}」再保存。"
   ,"provider.testError.noCredit": "账户余额不足或额度用尽：请到服务商那里充值或提高额度（{{detail}}）"
@@ -9096,29 +9096,29 @@
   ,"look.ask.type": "要在终端 {{shell}} 里输入"
   ,"look.ask.job": "动作任务：{{what}}"
   ,"look.ask.other": "要做一步：{{what}}"
-  ,"look.ask.lost.deleted": "不进回收站，如意可能无法恢复。"
-  ,"look.ask.lost.removed": "删除的数据可能无法恢复。"
-  ,"look.ask.lost.changed": "如意可能无法撤销这次改动。"
-  ,"look.ask.lost.sent": "网址或查询里可能带有数据，发出后无法收回。"
-  ,"look.ask.lost.run": "如意无法撤销命令或脚本的影响。"
-  ,"look.ask.lost.done": "如意无法自动撤销这一步。"
+  ,"look.ask.lost.deleted": "不进回收站，删了可能找不回来。"
+  ,"look.ask.lost.removed": "删掉的数据可能找不回来。"
+  ,"look.ask.lost.changed": "这次改动可能撤不回。"
+  ,"look.ask.lost.sent": "网址或搜索词里可能带着你的数据，发出去就收不回了。"
+  ,"look.ask.lost.run": "命令做了什么，如意撤不回。"
+  ,"look.ask.lost.done": "这一步如意撤不回。"
   ,"look.ask.short.deleted": "可能无法恢复"
   ,"look.ask.short.done": "可能撤不回"
   ,"look.ask.shortLost": "{{what}}，{{lost}}"
-  ,"look.ask.kept": "按当前文件状态，如意预计可撤销这次改动。"
+  ,"look.ask.kept": "按现在的文件看，这一步能撤销。"
   ,"look.ask.looks": "只是看，不会改动。"
   ,"look.ask.blind": "说不准会动到哪些文件。"
   ,"look.ask.files.partial": "已确认至少 {{n}} 个文件。"
   ,"look.ask.delete.some": "要删除文件"
-  ,"look.ask.lost.outbound": "发出的数据无法收回。"
+  ,"look.ask.lost.outbound": "发出去就收不回了。"
   ,"look.ask.files.delete": "要删掉 {{count}} 个文件。"
   ,"look.ask.files.overwrite": "可能覆盖 {{count}} 个已有文件。"
   ,"look.ask.files.send": "发送请求列出了 {{count}} 个文件路径。"
   ,"look.ask.files.named": "请求列出了 {{count}} 个路径。"
   ,"look.ask.atLeast": "至少 {{n}}"
   ,"look.ask.total": "一共 {{size}}。"
-  ,"look.ask.oldFiles": "两年内都没修改过，一共 {{size}}。"
-  ,"look.ask.emptyFolders": "里面没有文件，文件夹仍会被删除。"
+  ,"look.ask.oldFiles": "两年没动过，一共 {{size}}。"
+  ,"look.ask.emptyFolders": "里面没有文件，删的是空文件夹。"
   ,"look.ask.checked": "看已列出的 {{n}} 个"
   ,"look.ask.checkedNames": "文件名单预览"
   ,"look.ask.about": "认得出里面有：{{what}}。"
@@ -9147,9 +9147,9 @@
   ,"look.ask.yes.send": "发出去"
   ,"look.ask.no.other": "不做"
   ,"look.ask.yes.other": "做这一步"
-  ,"look.ask.hold.delete": "获准后才会删除。"
-  ,"look.ask.hold.deleteMany": "获准后才会删除这些文件。"
-  ,"look.ask.hold.other": "获准后才会执行。"
+  ,"look.ask.hold.delete": "你不选，就不删。"
+  ,"look.ask.hold.deleteMany": "你不选，就一个也不删。"
+  ,"look.ask.hold.other": "你不选，就不做。"
   ,"look.ask.hold.steward": "管家也可能代为决定。"
   ,"look.ask.until": "还剩 {{time}}。超时拒绝，暂停可延长。"
   ,"look.ask.untilQuestion": "还剩 {{time}}，作答时可延长。"
@@ -9185,6 +9185,23 @@
   ,"look.ask.toldLeft": "{{name}}：已拒绝回答"
   ,"look.ask.notTold": "无法确认送达。原文还在输入框里。"
   ,"look.knock.reminder": "提醒"
+  ,"look.return.numbers": "一 两 三 四 五 六 七 八 九 十"
+  ,"look.return.one": "{{n}}件等你"
+  ,"look.return.wait": "{{n}}件等你"
+  ,"look.return.fail": "{{n}}件没做成"
+  ,"look.return.done": "{{n}}件做完了"
+  ,"look.return.end": "。"
+  ,"look.return.run": "{{n}}件还在跑"
+  ,"look.return.unavailable": "这件事已不能回答，请到线程里查看。"
+  ,"look.return.clear": "没有等你的事。"
+  ,"look.return.list": "看名单"
+  ,"look.return.pictures": "看这 {{n}} 张"
+  ,"look.return.said": "你答了「{{answer}}」"
+  ,"look.return.nod": "你不在时有 1 次管家代批记录"
+  ,"look.return.nods": "你不在时有 {{n}} 次管家代批记录"
+  ,"look.return.details": "查看完整记录"
+  ,"look.return.box": "跟管家说，输入 @ 把任务交给一个对话"
+  ,"look.return.boxShort": "跟管家说"
   ,"look.ask.ownShort": "或者写你的回答"
   ,"look.ask.insteadShort": "或者说怎么改",
   "settings.steward.memory.changed": "这条记忆已变更。当前内容为“{{text}}”。",
@@ -9192,5 +9209,94 @@
   "stewardShell.chat.undoIncomplete": "消息已撤回，部分文件未能恢复。",
   "onboarding.wizard.provider.savedKey": "留空会沿用这个地址已保存的密钥。",
   "changes.revert.lastDone": "最后一次改动已撤销",
-  "changes.revert.summaryDone": "所列文件的最后一次改动已撤销"
+  "changes.revert.summaryDone": "所列文件的最后一次改动已撤销",
+  "look.settings.notify": "已开启本机通知，没设免打扰时段。",
+  "look.settings.notifyPermission": "请在浏览器中允许通知，才能收到提醒。",
+  "look.settings.quiet": "需要你时提醒你，{{start}} 到 {{end}} 不打扰。",
+  "look.settings.services": "AI 服务",
+  "look.settings.ask": "问不问我",
+  "look.settings.style": "怎么跟我说话",
+  "look.settings.folders": "文件夹",
+  "look.settings.privacy": "隐私",
+  "look.settings.appearance": "外观和语言",
+  "look.settings.update": "更新和检查",
+  "look.settings.engine": "新任务用 {{model}}。",
+  "look.settings.fast": "管家办小事用 {{model}}。",
+  "look.settings.level": "新任务默认{{level}}。",
+  "look.settings.wait": "等你批准的时限为{{time}}。",
+  "look.settings.forwardingOff": "已关闭 Claude Code 权限请求转发。需要批准的操作会被拒绝。",
+  "look.settings.off": "管家关着。",
+  "look.settings.on": "管家开着，按规则代批已关闭。",
+  "look.settings.delegate": "管家开着，允许按规则替你点头。",
+  "look.settings.cap": "管家的每日上限是 {{amount}}。",
+  "look.settings.noCap": "没给管家设每天的花费上限。",
+  "look.settings.totalCap": "管家开启时，所有对话共用每日上限 {{amount}}。",
+  "look.settings.counted": "每种货币分开算，没记下金额的用量不计入。",
+  "look.settings.concise": "先说结论，短一点。",
+  "look.settings.detailed": "详细说说做法和结果。",
+  "look.settings.default": "默认文件夹是「{{folder}}」。",
+  "look.settings.more.one": "还设了 {{count}} 个文件夹。",
+  "look.settings.more.other": "还设了 {{count}} 个文件夹。",
+  "look.settings.protect": "外发前的保护设为「{{level}}」。",
+  "look.settings.display": "{{theme}}，{{language}}。",
+  "look.settings.system": "跟着 Windows",
+  "look.settings.backup": "可以把数据备份到文件，也可以从备份恢复。",
+  "look.settings.backupUnknown": "暂时读不到备份状态。",
+  "look.settings.restart": "数据已变更，需要重新打开如意。",
+  "look.settings.complete": "这次备份已完成并核对过。",
+  "look.settings.partial": "这次备份有缺口。",
+  "look.settings.incomplete": "这次备份没完成。",
+  "look.settings.version": "正在用如意 {{version}}。",
+  "look.settings.healthy": "体检各项正常。",
+  "look.settings.stale": "暂时读不到最新设置，显示的值可能已过期。",
+  "look.settings.all": "全部选项",
+  "look.settings.back": "返回设置",
+  "look.settings.find": "找一项，比如深色、备份、快捷键",
+  "look.settings.none": "没找到这一项。试试别的词，或打开全部选项。",
+  "look.settings.matches.one": "找到 {{count}} 项",
+  "look.settings.matches.other": "找到 {{count}} 项",
+  "look.first.title": "先接一个 AI 服务，我才能干活",
+  "look.first.hint": "把服务网站或公司给你的那几行整段贴进来，密钥、网址和模型我自己认。",
+  "look.first.paste": "AI 服务的接入信息",
+  "look.first.example": "贴在这里，大概长这样：\nhttps://...\nsk-...",
+  "look.first.connect": "接上",
+  "look.first.target": "点「接上」会把请求和所用的密钥发给 {{host}}。",
+  "look.first.insecure": "{{host}} 使用 HTTP，传输途中密钥等信息可能被看到。",
+  "look.first.mismatch": "这个密钥像是另一家服务的。请确认可以发给 {{host}}。",
+  "look.first.moved": "地址变了。请确认这些信息可以发给 {{host}}。",
+  "look.first.confirm": "仍要接上",
+  "look.first.confirmSave": "仍要保存",
+  "look.first.company": "公司或自定义服务",
+  "look.first.local": "用这台电脑上的模型",
+  "look.first.cost": "点「接上」后，我会问模型一句，答上来才算好。密钥保存在这台电脑上，服务可能收费。",
+  "look.first.save": "先存着",
+  "look.first.preview": "看实际请求地址",
+  "look.first.back": "还是贴一段",
+  "look.first.more": "更多服务设置",
+  "look.first.findModel": "不知道就空着，我去问它",
+  "look.first.checking": "正在核对设置…",
+  "look.first.review": "有些内容没认出来。请核对下面几项，补齐后再接。",
+  "look.first.address": "没认出可用的网址。请填服务的完整地址，密钥单独填。",
+  "look.first.keyEmpty": "没认出密钥。它一般是 sk- 开头的一长串。可以再贴一次，也可以自己填。",
+  "look.first.model": "没认出模型名。请核对服务给的名称。",
+  "look.first.rejected": "它不认这个密钥。请核对密钥和放密钥的位置。",
+  "look.first.failed": "没能接上。请检查网址和网络，再试一次。",
+  "look.first.slow": "模型还没答完。可以等一会儿再试。",
+  "look.first.silent": "没有收到模型的回答。请核对网址和模型名。",
+  "look.first.changed": "服务清单已变更，请在设置中核对。",
+  "look.first.notSaved": "没能保存。请核对设置再试。",
+  "look.first.connected": "接上了",
+  "look.first.empty": "请贴入接入信息，或选择下面的接入方式。",
+  "look.first.help": "不知道去哪儿拿密钥？",
+  "look.first.getKey": "在服务网站的控制台里找到「API 密钥」，新建一个密钥。用公司服务时，可以向 IT 索取地址、模型名和接入说明。请勿转发密钥。",
+  "look.first.untested": "还没答过话",
+  "look.first.unused": "这几项我没用上",
+  "look.first.ready": "可以用了。",
+  "look.first.keyTail": "密钥尾号 {{tail}}",
+  "look.first.reply": "问它「ping」，它答「{{reply}}」。",
+  "look.first.answered": "模型回应了「ping」。",
+  "look.first.saved": "存好了",
+  "look.first.unverified": "还没确认模型能回答。可以在设置里测试连接。",
+  "look.first.begin": "开始用",
+  "look.first.manage": "去设置里看看"
 }

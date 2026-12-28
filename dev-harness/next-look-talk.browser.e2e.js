@@ -127,6 +127,14 @@ const LONG = '把华东华南华北三个大区一到九月的销售明细合并
         for (const kind of ['model', 'permission']) {
           await menuOf(kind); await open(kind); wrong.push(...await out());
           if (kind === 'model') await checkEffort(locale, theme, width);
+          if (kind === 'model' && width === 375) {
+            ok(await on(`const menu = document.querySelector('.look-say [data-kind="model"]'), row = menu.querySelector('.look-option[data-model-id]');
+              if (!row) return false;
+              const aside = document.createElement('span'); aside.className = 'look-aside'; aside.textContent = 'A'.repeat(80);
+              const original = row.querySelector('.look-aside'); original?.remove(); row.append(aside);
+              const fits = row.querySelector('.look-option-name').offsetWidth > 0 && menu.scrollWidth <= menu.clientWidth;
+              aside.remove(); if (original) row.append(original); return fits;`), 'D1e a long service label leaves room for the model in ' + locale);
+          }
           await fx.escape();
           if (kind === 'model') ok(await on(`return document.activeElement.dataset.chip === 'model' && document.activeElement.getAttribute('aria-expanded') === 'false'`), `D1b ${width} Escape returns to the model`);
         }

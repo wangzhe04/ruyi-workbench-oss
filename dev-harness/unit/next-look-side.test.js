@@ -199,6 +199,11 @@ test('The artifact of a reverted edit and deletion cannot displace an earlier ou
   assert.deepEqual(rows.map(row => [row.turn, row.path, row.missing]), [[1, path, false]]);
 });
 
+test('What a turn cost is said in the currency it was priced in, and not at all where no price is known', async () => {
+  const { spentOn } = await page.load('look-side.js');
+  assert.deepEqual([spentOn({ cost: 0.4, currency: 'CNY' }), spentOn({ costUsd: 0.04 }), spentOn({ input_tokens: 5 }), spentOn(undefined)], ['¥0.40', '$0.04', '', '']);
+});
+
 test('A file brought back stays among the results although the answer that deleted it names it', async () => {
   const { mentionedDeliverables, resolveArtifactGroups, pathKey } = await page.load('artifact-changes.js'), path = 'C:/Reports/a.pdf';
   const shown = reverted => {

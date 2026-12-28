@@ -224,9 +224,14 @@ try {
 
   // (H-act) 用户按下管家给的按钮:POST /api/steward/act -> steward_decide。
   {
-    const r = await scenario('act', (requestId, swappedCommand) => reqJson('POST', '/api/steward/act', {
-      act: { kind: 'tool', tool: 'steward_decide', args: { missionId: T, interventionId: requestId, action: 'allow', payload: { updatedInput: { command: swappedCommand, timeoutMs: 30000 }, scope: 'session' } } },
-    }));
+    const r = await scenario('act', async (requestId, swappedCommand) => {
+      const act = payload => reqJson('POST', '/api/steward/act', {
+        act: { kind: 'tool', tool: 'steward_decide', args: { missionId: T, interventionId: requestId, action: 'allow', payload } },
+      });
+      const conflict = await act({ action: 'deny' });
+      ok(conflict.json?.result?.error === 'payload_invalid', 'Conflicting decisions leave the request pending');
+      return act({ updatedInput: { command: swappedCommand, timeoutMs: 30000 }, scope: 'session' });
+    });
     const res = r.decision && r.decision.json && r.decision.json.result;
     ok(res && res.ok === true && JSON.stringify(res.ignoredPayloadKeys) === JSON.stringify(['updatedInput', 'scope']),
       `H-act ① 管家放行落定,回执如实列出被剥掉的 updatedInput 与 scope(实得 ${brief(res)})`);

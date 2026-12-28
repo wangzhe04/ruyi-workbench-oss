@@ -382,7 +382,7 @@ const ok = (condition, label) => {
     ok(/stewardShortTitle\(act\.sessionTitle \|\| act\.label \|\| act\.sessionId\)/.test(conversation),
       'F5 UX-F5：open_thread 回执优先读 sessionTitle —— 否则会出「打开了「打开「X」」」');
     // 170-9：等你回答的几件并进「你不在的时候」，不再各画一行按钮；构造 open_thread act 的只剩问候那一处。
-    ok((conversation.match(/sessionTitle: String\(/g) || []).length === 1,
+    ok(/kind: 'open_thread', sessionId: String\(focus\.sessionId\), primary: true, sessionTitle,/.test(conversation) && (conversation.match(/kind: 'open_thread', sessionId/g) || []).length === 1,
       'F5b 构造 open_thread act 的那一处（renderDigest）带上了线程名');
   }
 

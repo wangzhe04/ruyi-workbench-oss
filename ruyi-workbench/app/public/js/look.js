@@ -27,7 +27,10 @@ const NAMES = Object.freeze({
   'onboarding.drop.description': 'look.level.outside', 'onboarding.wizard.safety.auto.title': 'look.level.first', 'onboarding.wizard.safety.autoConfirm.title': 'look.level.firstSure', 'onboarding.wizard.safety.autoConfirm.ok': 'look.level.firstYes', 'onboarding.wizard.safety.plan.title': 'look.rights.plan', 'onboarding.wizard.safety.default.title': 'look.rights.default', 'onboarding.wizard.safety.acceptEdits.title': 'look.rights.acceptEdits',
 });
 export { NAMES as LEVEL_WORDS };
-const ALL = Object.freeze({ ...WORDS, ...NAMES });
+const phone = globalThis.matchMedia?.('(max-width: 760px)');
+const ALL = Object.freeze({ ...WORDS, ...NAMES,
+  get 'stewardShell.compose.placeholder'() { return phone?.matches ? 'look.return.boxShort' : 'look.return.box'; },
+});
 const root = () => globalThis.document?.documentElement || null;
 
 export const wantsNextLook = config => Boolean(config) && config.newLook === true;

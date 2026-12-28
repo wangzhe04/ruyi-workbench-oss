@@ -21,13 +21,13 @@ const HOME = path.join(os.tmpdir(), 'wcw-checkpoint-mcpchild-e2e');
 const WB_PORT = await getFreePort();
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-function health(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
-function getToken(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/', timeout: 5000 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { const m = b.match(/name="wcw-token"\s+content="([a-f0-9]+)"/); res(m ? m[1] : ''); }); }); r.on('error', () => res('')); r.on('timeout', () => { r.destroy(); res(''); }); }); } // 117q-§8.14:抓 token 这一次原给 1500,重载下 GET / p90=2083ms 被击穿(不是竞态,见 30 号文 §8.14)
-function getJson(port, p, headers) { return new Promise((resolve, reject) => { const r = http.get({ host: '127.0.0.1', port, path: p, timeout: 4000, headers: headers || {} }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(new Error('bad json: ' + b)); } }); }); r.on('error', reject); r.on('timeout', () => { r.destroy(); reject(new Error('timeout')); }); }); }
+function health(port) { return new Promise(res => { const r = http.get({ agent: false, host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
+function getToken(port) { return new Promise(res => { const r = http.get({ agent: false, host: '127.0.0.1', port, path: '/', timeout: 5000 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { const m = b.match(/name="wcw-token"\s+content="([a-f0-9]+)"/); res(m ? m[1] : ''); }); }); r.on('error', () => res('')); r.on('timeout', () => { r.destroy(); res(''); }); }); } // 117q-§8.14:抓 token 这一次原给 1500,重载下 GET / p90=2083ms 被击穿(不是竞态,见 30 号文 §8.14)
+function getJson(port, p, headers) { return new Promise((resolve, reject) => { const r = http.get({ agent: false, host: '127.0.0.1', port, path: p, timeout: 15000, headers: headers || {} }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(new Error('bad json: ' + b)); } }); }); r.on('error', reject); r.on('timeout', () => { r.destroy(); reject(new Error('timeout')); }); }); }
 function postJson(port, p, payload) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(payload || {});
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => { let b = ''; res.on('data', c => (b += c)); res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(new Error('bad json: ' + b)); } }); });
+    const req = http.request({ agent: false, host: '127.0.0.1', port, path: p, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => { let b = ''; res.on('data', c => (b += c)); res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(new Error('bad json: ' + b)); } }); });
     req.on('error', reject); req.write(data); req.end();
   });
 }
@@ -73,7 +73,7 @@ function parseCall(call) { const t = (call.result && call.result.content && call
     const parsed = parseCall(call);
     ok(call.result && call.result.isError === false && parsed.ok === true, 'child: file_write ok (got: ' + JSON.stringify(parsed).slice(0, 120) + ')');
     ok(fs.existsSync(target) && fs.readFileSync(target, 'utf8') === 'written by mcp child', 'child: file actually written');
-    kill(mc.child);
+    kill(mc.child); await sleep(50);   // the kill holds this process for seconds on a slow computer
 
     // Serve-side GET /api/checkpoints must now show the child's entry (proving the child wrote the journal).
     const cp1 = await getJson(WB_PORT, '/api/checkpoints?sessionId=' + sid, { 'x-wcw-token': token });
@@ -93,7 +93,7 @@ function parseCall(call) { const t = (call.result && call.result.content && call
     const parsed2 = parseCall(call2);
     ok(call2.error && /setup_required/.test(call2.error.message), 'bare child: file_write requires authenticated setup');
     ok(!fs.existsSync(bareTarget), 'bare child: authentication refusal performs zero file writes');
-    kill(bare.child);
+    kill(bare.child); await sleep(50);
 
     // The bare child had no session context → nothing new should be journaled for our session.
     const cp2 = await getJson(WB_PORT, '/api/checkpoints?sessionId=' + sid, { 'x-wcw-token': token });

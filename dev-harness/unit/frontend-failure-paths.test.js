@@ -157,6 +157,7 @@ function makeDocument() {
     set innerHTML(v) { this.textContent = ''; }
     get innerHTML() { return ''; }
     get offsetParent() { return this.isConnected ? this.parentNode : null; }
+    checkVisibility() { return this.isConnected && !this.closest('[hidden], .hidden'); }
     get offsetWidth() { return 0; }
     get offsetHeight() { return 0; }
     get options() { return this.querySelectorAll('option'); }
@@ -928,6 +929,9 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   clearToasts();
   // 登记簿里的一条：管家、定时任务起的回合，本页没有它的事件流，只从这里知道。
   desk.row = (id, sessionId, toolName, tier, extra = {}) => ({ id, type: 'permission', sessionId, toolName, tier, revertible: tier === 'edit', input: {}, deliverable: true, requestedAt: new Date(old.now()).toISOString(), ...extra });
+  desk.cliWrite = (id, alwaysAsk = false) => desk.row(id, 's2', 'file_write', 'edit', {
+    canPersist: false, alwaysAsk, input: { path: (alwaysAsk ? 'C:\\outside\\' : 'C:\\w\\') + id + '.md', content: id },
+  });
   // 本页自己跑的回合：事件流里来的一条。
   desk.ask = (id, toolName, tier, extra = {}) => domain.handlePermissionRequest({ requestId: id, toolName, tier, revertible: tier === 'edit', input: {}, ...extra }, 's1');
   desk.reconcile = async () => { await domain.openPrompt('no-such-request'); await flush(); };
@@ -987,10 +991,9 @@ test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都�
 
 for (const card of [false, true]) test('⑰ CLI 桥用原生工具名来问时只给线程内的勾：' + (card ? '卡片' : '弹窗'), async ctx => {
   if (card) {
-    const messages = document.getElementById('messages') || document.mount('div', 'messages');
-    messages.checkVisibility = () => true;
+    if (!document.getElementById('messages')) document.mount('div', 'messages');
     document.documentElement.setAttribute('data-look', 'next');
-    ctx.after(() => { delete messages.checkVisibility; delete document.documentElement.dataset.look; document.documentElement.removeAttribute('data-look'); });
+    ctx.after(() => { delete document.documentElement.dataset.look; document.documentElement.removeAttribute('data-look'); });
   }
   const desk = await promptDesk(ctx);
   const extra = { revertible: false, canPersist: false };
@@ -1028,7 +1031,7 @@ test('⑰ Claude Code 弹窗点允许后，回话前已停止，不再记住线�
 
 for (const status of [404, 503]) test('⑰ Claude Code 的「都允许」没有送达，不替下一条作答：' + status, async ctx => {
   const desk = await promptDesk(ctx);
-  const row = id => desk.row(id, 's2', 'Write', 'edit', { canPersist: false });
+  const row = desk.cliWrite;
   desk.pending = [row('p1'), row('p2')];
   await desk.reconcile();
   desk.refuse = true; desk.status = status;
@@ -1077,11 +1080,12 @@ test('⑰ 代叫工具的「都允许」只放行眼前这几条：下一条可�
   assert.ok(!hint, '「之后不再问你」在这里不是真的：' + hint);
   // 同一个工具名的「都允许」（不是代叫）照旧作数，提示也照旧。
   desk.domain.settlePrompt('p3');
-  desk.pending = [desk.row('q1', 's2', 'file_edit', 'edit'), desk.row('q2', 's2', 'file_edit', 'edit')];
+  const edit = id => desk.row(id, 's2', 'file_edit', 'edit', { input: { path: id + '.md', oldText: 'a', newText: 'b' } });
+  desk.pending = [edit('q1'), edit('q2')];
   await desk.reconcile();
   assert.ok(bulk().title);
   desk.settle(); bulk().click(); await flush();
-  desk.pending = [desk.row('q3', 's2', 'file_edit', 'edit')];
+  desk.pending = [edit('q3')];
   await desk.reconcile();
   assert.deepEqual(desk.decided.slice(2).sort(), ['q1 allow', 'q2 allow', 'q3 allow']);
 });
@@ -1183,13 +1187,13 @@ test('replaying a deletion excluded from Allow all keeps it pending while a new 
 
 test('⑰ 小窗的「都允许」：写到工作文件夹外面的不算在里面，之后的也照问', async ctx => {
   const desk = await promptDesk(ctx);
-  desk.pending = [desk.row('p1', 's2', 'Write', 'edit'), desk.row('p2', 's2', 'Write', 'edit'), desk.row('p3', 's2', 'Write', 'edit', { alwaysAsk: true })];
+  desk.pending = [desk.cliWrite('p1'), desk.cliWrite('p2'), desk.cliWrite('p3', true)];
   await desk.reconcile();
   desk.settle();
   desk.dock().querySelector('.pd-bulk').click();
   await flush();
   assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
-  desk.pending = [desk.row('p4', 's2', 'Write', 'edit', { alwaysAsk: true }), desk.row('p5', 's2', 'Write', 'edit')];
+  desk.pending = [desk.cliWrite('p4', true), desk.cliWrite('p5')];
   await desk.reconcile();
   assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p5 allow']);
 });

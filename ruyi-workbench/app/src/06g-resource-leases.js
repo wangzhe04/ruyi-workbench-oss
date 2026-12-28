@@ -1066,7 +1066,7 @@ function parentWorkspaceReceipts(local, threads, scope) {
 function createAgentWorkspaceChanges(cwd) {
   const latest = new Map(), events = [];
   const historyLimit = 64;
-  let sequence = 0;
+  let sequence = 0, parentHeard = 0;
   function relative(file) {
     if (typeof file !== 'string' || !file) return '';
     if (!cwd) return path.isAbsolute(file) ? path.resolve(file) : '';
@@ -1081,7 +1081,7 @@ function createAgentWorkspaceChanges(cwd) {
   function forNode(name, { fromNow = false, runId = '', since = 0 } = {}) {
     const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
-    let cursor = joinedAt, revoked = false;
+    let cursor = node === 'parent' ? Math.max(parentHeard, joinedAt) : joinedAt, revoked = false;
     const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
     const touched = new Set();   // what this node read or wrote
     function changed(file, op, scope) {
@@ -1093,7 +1093,7 @@ function createAgentWorkspaceChanges(cwd) {
       // whole-file write prepared from its earlier read would pass as an overwrite of its own latest version.
       const previous = op === 'modify' ? peerChange(file) : null;
       const unseen = previous ? readOf(previous) : true;
-      const change = { seq: ++sequence, node, runId, op, path: name, scope };
+      const change = { seq: ++sequence, node, runId, op, path: name, scope, revoked: () => revoked };
       const entry = { seq: sequence, node, op, readers: new Map() };
       if (unseen !== true) Object.assign(entry, { unseenBy: node, unseenRead: unseen });
       latest.set(key(name), entry);
@@ -1172,6 +1172,7 @@ function createAgentWorkspaceChanges(cwd) {
         if (!batch.length) return null;
         let missed = cursor < events[0].seq - 1;
         cursor = sequence;
+        if (node === 'parent') parentHeard = cursor;
         const rows = [];
         let size = 0;
         for (const item of batch.slice().reverse()) {
@@ -1190,7 +1191,10 @@ function createAgentWorkspaceChanges(cwd) {
           const prepared = await PrivacyGateway.prepareMultiSourceDisclosure(rows, scopes, { recipient,
             purpose: 'workflow-workspace-changes', sourceHash: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex') });
           prepared.assert();
-          return { rows: prepared.value, missed, assert: prepared.assert };
+          return { rows: prepared.value, missed, assert() {
+            if (revoked || batch.some(item => item.revoked())) throw Error('workspace_group.membership_changed');
+            prepared.assert();
+          } };
         } catch { return { rows: [], missed: true }; }
       },
     };

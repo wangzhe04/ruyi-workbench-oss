@@ -319,7 +319,7 @@ async function cliAllowTooLate(toolName, input, tier, askedMode, reg) {
   return blockedSinceAsked(askedMode, mode, tier, toolName, input) ? `blocked by permission mode '${mode}' (${tier} tool): the user changed the mode while this question was open` : '';
 }
 
-async function cliPermissionService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
+async function cliPermissionService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false, onReview } = {}) {
   ownerCheck();
 
     // Called by the permission-bridge MCP tool (loopback). Holds until the UI decides or times out.
@@ -363,10 +363,6 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: String(body.toolName), code: writeTarget.refusal.code || '' });
       return (json({ behavior: 'deny', message: writeTarget.refusal.error, requestId }));
     }
-    // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
-    // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
-    // Write/Bash/…, mcp__<server>__write_file) and runs them itself: nothing here stores the former content before the
-    // call. Whatever it asks about is therefore shown as 「无法自动撤销」, also when a connector's tool has a familiar name.
     // 第27波:CLI 桥授权书消耗点。命中直接 allow —— 连 permission_request 事件都不发(免弹窗静默放行)。工具名按 CLI
     // 弹窗实际显示的 Claude 名(Bash/Edit/Write)匹配,与签发卡片同名口径。范围外回落到下方正常弹窗。session 仅需 .id。
     const bridgeTier = Object.prototype.hasOwnProperty.call(CLI_TOOL_TIER, String(body.toolName || '')) ? CLI_TOOL_TIER[String(body.toolName)] : nativeToolTier(String(body.toolName || ''));   // CLI 报的是 Claude 名(Edit/Write/Bash),查 CLI 表;修前查原生表,一律落成 exec
@@ -395,12 +391,14 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    // stricterAnswer can ask under a native name. Its folder boundary still applies, but the bridge ignores toolAllowRules.
-    const alwaysAsk = writeTarget.alwaysAsk || bridgeTier === 'edit' && await nativeWriteAlwaysAsks(body.toolName, body.input, { session: reg.session, config, workingDir: reg.session?.cwd });
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
+    const tool = String(body.toolName || ''), name = tool.startsWith(RUYI_MCP_CLI_TOOL_PREFIX) ? tool.slice(RUYI_MCP_CLI_TOOL_PREFIX.length) : tool;
+    const scope = { session: reg.session, config, workingDir: reg.session?.cwd, stopped: isClosed }, reviewed = {};
+    const { alwaysAsk: nativeAsk, revertible = false, ...files } = await PermissionWaitHooks.cliFiles?.(name, body.input, scope, reviewed) || {};
+    const alwaysAsk = writeTarget.alwaysAsk || (nativeAsk ?? (bridgeTier === 'edit' && await nativeWriteAlwaysAsks(tool, body.input, scope)));
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...files, consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
+      toolName: tool, tier: bridgeTier, revertible,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
     });
     // 第27f波:CLI 桥超时→存档暂停(与 provider 路径对称)。仅【opt-in + 本会话处于无人值守 driverAuto 回合】才启用;
@@ -411,7 +409,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact, displayTarget: facts.displayTarget };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.
@@ -480,6 +478,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     if (decision && decision.behavior === 'allow' && (typeof decision.updatedInput !== 'object' || decision.updatedInput === null || Array.isArray(decision.updatedInput))) {
       decision.updatedInput = body.input || {};
     }
+    if (decision?.behavior === 'allow' && reviewed.files && require('node:util').isDeepStrictEqual(body.input, decision.updatedInput)) onReview?.(name, body.input, reviewed);
     return (json(decision));
 
 }

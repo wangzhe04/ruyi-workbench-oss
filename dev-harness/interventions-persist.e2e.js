@@ -185,7 +185,7 @@ function spawnWb() {
       const wrongOwner = await requestJson(WB_PORT, '/api/missions/' + encodeURIComponent(otherSid) + '/interventions/' + encodeURIComponent(qid) + '/decision', validBody, token);
       // Start the contract request first, then race the classic adapter while the same per-IV CAS is active.
       const contractPromise = requestJson(WB_PORT, route, validBody, token);
-      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setTimeout(resolve, 20));
       const legacyPromise = requestJson(WB_PORT, '/api/chat/answer', {
         sessionId: sid, questionId: qid,
         answers: [{ questionId: question.id, answer: ['Vue'] }],

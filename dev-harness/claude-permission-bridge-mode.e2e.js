@@ -76,7 +76,7 @@ process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
     const listed = await rpc('tools/list', {});
     maxChars = ((listed.result.tools.find(tool => tool.name === 'permission_prompt') || {})._meta || {})['anthropic/maxResultSizeChars'];
     const input = bash ? { command: bash.command } : fs.existsSync(${JSON.stringify(INPUT)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(INPUT)}, 'utf8')) : { file_path: ${JSON.stringify(path.join(WORK, 'x.txt'))}, content: 'x' };
-    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: bash ? 'Bash' : input.path ? 'file_write' : 'Write', input } });
+    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: bash ? 'Bash' : input.from ? 'mcp__ruyi__file_move' : input.path ? 'file_write' : 'Write', input } });
     if (result.error) throw Error('MCP permission prompt failed');
     reply = JSON.parse(result.result.content.find(item => item.type === 'text').text);
     if (bash) {
@@ -208,11 +208,27 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
     const request = outside.find(e => e.type === 'permission_request' && e.toolName === 'file_write');
     ok(request?.canPersist === false && request.alwaysAsk === true, 'C4 桥用原生工具名写到线程文件夹外，每次都问，也不提供永久放行');
 
-    // (D) 第二个文件夹里:命令报出来以后、点「允许」之前,人自己写完了一页。
     const { token } = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')), auth = { 'x-wcw-token': token };
+    const move = { from: 'report.txt', to: 'final.txt' };
+    fs.writeFileSync(path.join(WORK, move.from), 'old');
+    fs.writeFileSync(INPUT, JSON.stringify(move));
+    let pendingMove;
+    await chatStream(PORT, { sessionId: sid, message: 'Rename report.txt', cwd: WORK, permissionMode: 'default' }, async e => {
+      if (e?.type !== 'permission_request') return;
+      for (let i = 0; i < 40 && !pendingMove; i++) {
+        const index = await fetch(`http://127.0.0.1:${PORT}/api/interventions?sessionId=${sid}`, { headers: auth }).then(r => r.json()).catch(() => null);
+        pendingMove = index?.pending?.find(item => item.id === e.requestId && item.deliverable);
+        if (!pendingMove) await sleep(100);
+      }
+      await postJson(PORT, '/api/permission/decision', { requestId: e.requestId, behavior: 'deny' });
+    });
+    const target = pendingMove?.displayTarget;
+    ok(target?.name === 'file_move' && target.input?.from === move.from && target.input?.to === move.to, 'C5 A pending CLI move keeps both filenames on reload');
+
+    // (D) 第二个文件夹里:命令报出来以后、点「允许」之前,人自己写完了一页。
     const own = path.join(ROOT_TMP, 'own'), more = path.join(ROOT_TMP, 'more'), at = name => path.join(more, name), text = name => fs.existsSync(at(name)) ? fs.readFileSync(at(name), 'utf8') : null;
     for (const dir of [own, more]) { fs.mkdirSync(dir); for (const name of ['a.js', 'b.js']) fs.writeFileSync(path.join(dir, name), 'old'); }
-    fs.writeFileSync(PICK, JSON.stringify({ pick: more })); fs.writeFileSync(COMMAND, JSON.stringify({ command: `cd "${more}" && node build.js`, writes: [at('a.js'), 'by the command'] }));
+    fs.writeFileSync(PICK, JSON.stringify({ pick: more })); fs.writeFileSync(COMMAND, JSON.stringify({ command: `edit "${at('a.js')}"`, writes: [at('a.js'), 'by the command'] }));
     const two = (await postJson(PORT, '/api/sessions', { title: 'two', cwd: own })).session.id, added = await postJson(PORT, '/api/session/second-folder', { sessionId: two, action: 'add' }, auth);
     ok(added && added.folder && added.folder.edit === true, 'D0 第二个文件夹加上了,可以改');
     let question = 0;

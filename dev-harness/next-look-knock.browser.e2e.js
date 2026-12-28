@@ -91,7 +91,12 @@ const [HOME, SCAN, SALES, DUTY, PAGES] = ['首页大图定稿', '清掉两年前
     w.run(DUTY, '两问'); await asked(DUTY); await knocks(DUTY); await w.press(DUTY); await w.shown(DUTY); ok(await until(`piece && !document.querySelector('.look-knock')?.checkVisibility()`), 'D4 in the thread itself it stands in the talk and does not knock');
 
     /* ═════ E ═════ */
-    await w.press(SALES); await w.shown(SALES); await knocks(DUTY); await fx.setLens('steward'); await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[HOME]}"] .steward-board-thread-title').click(), true`); await until(`document.querySelector('.steward-drawer .look-asked')`); await knocks(DUTY); await until(`document.querySelector('.look-knock').getAnimations().every(one => one.playState === 'finished')`); await shot('steward');
+    await w.press(SALES); await w.shown(SALES); await knocks(DUTY); await fx.setLens('steward');
+    // In the return report a visible question already has its answers. In a fresh conversation it knocks again.
+    await until(`$('stewardFeed').children.length`);
+    await click('.look-steward-name .look-name'); await click('#stewardNewConversation');
+    await until(`$('stewardFeed').textContent.includes(${JSON.stringify(zh['stewardShell.chat.newConversationDone'])})`);
+    await fx.evaluate(`document.querySelector('#railList li[data-session-id="${ids[HOME]}"] .steward-board-thread-title').click(), true`); await until(`document.querySelector('.steward-drawer .look-asked')`); await knocks(DUTY); await until(`document.querySelector('.look-knock').getAnimations().every(one => one.playState === 'finished')`); await shot('steward');
     const his = await piece(`const line = document.querySelector('.look-knock').getBoundingClientRect(), box = $('stewardComposer').getBoundingClientRect(); return { gap: Math.round(box.top - line.bottom), left: Math.round(line.left - box.left), more: document.querySelector('.look-knock-more')?.textContent || '' }`);
     ok(his.gap === 12 && his.left === 0 && his.more === '' && await corner() === 0, `E1 the same line above his box; the thread beside him and what is done do not knock (${JSON.stringify(his)})`);
     await sleep(700); await click('.look-knock [data-focus^="do:"]'); ok(await until(`card && Math.round($('stewardComposer').getBoundingClientRect().top - card.getBoundingClientRect().bottom) === 20`), 'E2 and the same card');

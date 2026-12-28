@@ -12,7 +12,8 @@ import { isPlain, modeOfQuestion, onlyYou, questionsOf } from './ask-words.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { isNextLook, LOOK_EVENT } from './look.js';
-import { createKnock } from './look-knock.js';
+import { createKnock, waitTime } from './look-knock.js';
+import { createReturnSeat } from './look-return.js';
 import { consentLasts } from './permission-summary.js';
 import { PRESS_SETTLE_MS } from './prompt-press.js';
 import { shortName } from './quiet-choices.js';
@@ -38,7 +39,7 @@ export function createAskSeats(own) {
   const narrow = globalThis.matchMedia?.('(max-width: 760px)');   // as narrow as a phone: the box has room for a short sentence only
   let list = [], shown = '', opened = '', talk = null, beside = null, card = null, words = '', heart = null;
   const steward = () => doc.documentElement.getAttribute('data-shell-mode') === 'steward', here = () => (steward() ? '' : String(own.state.currentSession?.id || ''));
-  let selected = '', target = null;
+  let selected = '', target = null, opening = '';
   const lastByThread = new Map();
   const byId = id => list.find(item => item.id === id) || null;
   const first = id => id && (byId(selected)?.sessionId === id ? byId(selected) : list.find(item => item.sessionId === id)) || null;
@@ -47,6 +48,27 @@ export function createAskSeats(own) {
   const needsField = item => own.activeTurns?.get(item.sessionId)?.claudeInteractive === false;
   const cards = createAskCard({ ...own, needsField, peers: item => identicalCalls(item, list),
     nobodyElse: item => onlyYou(threadOf(item.sessionId), own.state.config), answered, changed });
+  const welcome = createReturnSeat({ cards, redraw: repaint, rows: knock.rows, waitTime, settled: id => own.queue().isSettled(id),
+    unavailable: id => own.queue().unavailable?.(id),
+    select: id => { selected = id; opening = narrow?.matches ? id : ''; } });
+  const feed = $('stewardFeed'), frame = $('appFrame');
+  const sliding = globalThis.matchMedia?.('(min-width: 1000px) and (max-width: 1180px)');
+  const columnId = () => sliding?.matches && !frame?.classList.contains('side-open') ? '' : own.column();
+  const visible = node => node?.isConnected && !node.closest('[inert]') && node.checkVisibility({ visibilityProperty: true });
+  let pendingFrame = false;
+  function refreshVisible() {
+    if (!pendingFrame && isNextLook() && steward()) {
+      pendingFrame = true;
+      requestAnimationFrame(() => { pendingFrame = false; own.queue().redraw(); });
+    }
+  }
+  feed?.addEventListener('scroll', refreshVisible, { passive: true });
+  globalThis.addEventListener?.('resize', () => {
+    if (!isNextLook()) return;
+    for (const names of doc.querySelectorAll('.look-asked .look-names')) cards.cut(names);
+  });
+  sliding?.addEventListener('change', refreshVisible);
+  if (feed && globalThis.ResizeObserver) new ResizeObserver(refreshVisible).observe(feed);
 
   /* ───── the talk ───── */
   // Always the last thing in it, whatever is drawn before. While it stands there, the short card that the talk has for the same thing is not shown (css/looks/next.css, .has-ask).
@@ -69,11 +91,28 @@ export function createAskSeats(own) {
     if (end && (!seated || came || talk.offsetHeight !== height)) box.scrollTop = talk.offsetHeight > box.clientHeight ? box.scrollTop + talk.getBoundingClientRect().top - box.getBoundingClientRect().top - 8 : box.scrollHeight;
   }
   /* ───── the steward's column ───── */
+  let overview;
   function seatBeside(item) {
     const column = $('stewardDrawer'), old = $('stewardDrawerAsk');
-    if (!item || !old) { if (beside?.isConnected) beside.remove(); beside = null; column?.removeAttribute('data-look-asked'); return; }
+    if (!item || !old) {
+      if (beside?.isConnected) beside.remove();
+      overview?.remove(); beside = overview = null; column?.removeAttribute('data-look-asked'); return;
+    }
     const piece = cards.draw(beside?.dataset.id === item.id ? beside : null, item, 'side');
-    if (piece !== beside || !piece.isConnected) { beside?.remove(); beside = piece; old.before(piece); cards.cut(piece); }
+    if (piece !== beside || !piece.isConnected) {
+      beside?.remove(); overview?.remove(); beside = piece;
+      overview = el('button', 'look-word look-show-thread'); overview.type = 'button';
+      overview.setAttribute('aria-expanded', 'false');
+      overview.onclick = () => {
+        const expanded = overview.getAttribute('aria-expanded') !== 'true';
+        overview.setAttribute('aria-expanded', String(expanded));
+        overview.textContent = t(expanded ? 'look.side.shut' : 'promptQueue.row.details');
+        if (expanded) column.querySelector('.steward-drawer-body').scrollTop = 0;
+      };
+      old.before(piece, overview); cards.cut(piece);
+    }
+    const word = t(overview.getAttribute('aria-expanded') === 'true' ? 'look.side.shut' : 'promptQueue.row.details');
+    if (overview.textContent !== word) overview.textContent = word;
     column.setAttribute('data-look-asked', item.id);
   }
   /* ───── the card above the box ───── */
@@ -114,11 +153,23 @@ export function createAskSeats(own) {
 
   /* ───── all of them ───── */
   function repaint() {
-    const now = here(), side = steward() ? own.column() : '', where = `${steward()} ${now}`;
-    if (where !== shown) { shown = where; opened = ''; selected = ''; }   // another thread, the other view: the card belongs to where one was
+    const now = here(), side = steward() ? columnId() : '', where = `${steward()} ${now}`;
+    if (where !== shown) {
+      shown = where; opened = ''; selected = '';
+      if (steward()) opening = '';
+      else if (byId(opening)?.sessionId === now) { selected = opening; opening = ''; }
+    }
     if (opened && (!byId(opened) || [now, side].includes(byId(opened).sessionId))) opened = '';
     seatInTalk(isNextLook() ? first(now) : null); seatBeside(isNextLook() ? first(side) : null);
-    if (isNextLook()) knock.paint(knock.who(list.filter(item => ![now, side].includes(item.sessionId)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: item.deadlineAt })), steward() ? side : now, !steward()), opened); else knock.leave();
+    if (isNextLook()) {
+      const deadlines = steward() ? welcome.paint(list) : null;
+      // Suppress duplicates across the report, except for urgent rows outside the feed viewport.
+      const listed = steward() ? welcome.visible(true) : [];
+      const shownIds = new Set(listed.map(slot => slot.row.id));
+      const shownThreads = new Set(listed.map(slot => slot.row.sessionId));
+      const asks = list.filter(item => ![now, side].includes(item.sessionId) && !shownIds.has(item.id)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: deadlines?.get(item.id) || item.deadlineAt }));
+      knock.paint(knock.who(asks, steward() ? side : now, !steward()).filter(one => one.later || one.does === 'answer' || !shownThreads.has(one.sessionId)), opened);
+    } else knock.leave();
     seatCard(isNextLook() ? byId(opened) : null);
     cards.checkPictures();
     const item = isNextLook() && first(now || side), step = item && cards.step(item);
@@ -139,7 +190,7 @@ export function createAskSeats(own) {
   }
   // The piece has changed by what the person did in it: the next question stands in the same place, a list has opened. The keyboard stays with it, on its name and on no answer.
   function changed({ stepped = null, opened: grown = null } = {}) {
-    const where = stepped && [card?.children[1], talk?.firstChild, beside].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card));
+    const where = stepped && [card?.children[1], talk?.firstChild, beside, ...welcome.cards()].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card && doc.activeElement === card));
     repaint();
     if (where) (where.parentNode === card ? card : where).focus({ preventScroll: true });
     if (!grown) return;
@@ -152,9 +203,10 @@ export function createAskSeats(own) {
   }
   const seatFor = id => [card, talk?.firstChild, beside].find(one => one?.dataset.id === id);
   // said: the answer. no: a step was refused. left: a service asked, and the person did not want to answer. gone: it was settled elsewhere already.
-  function answered(item, { said = '', no = false, left = false, gone = false } = {}) {
+  function answered(item, { said = '', selected, no = false, left = false, gone = false } = {}) {
     const elsewhere = opened === item.id, lostFocus = doc.activeElement === doc.body && seatFor(item.id), name = own.title(item) || t('promptQueue.thread.unknown');
     if (elsewhere) opened = '';
+    welcome.answered(item, { said: item.type === 'permission' ? cards.wordsOf(item)[no ? 'no' : 'yes'] : said, selected, gone });
     own.settle(item);
     if (elsewhere && !gone) knock.say(no ? t('look.ask.toldNo', { name }) : left ? t('look.ask.toldLeft', { name }) : said ? t('look.ask.told', { name, answer: shortName(said) }) : t('look.ask.toldYes', { name }));
     if (lostFocus) focusComposer(elsewhere);
@@ -163,7 +215,7 @@ export function createAskSeats(own) {
   function beat() {
     if (!list.some(item => item.type === 'question' && item.deadlineAt > 0)) { clearInterval(heart); heart = null; return; }
     if (!isNextLook()) return;   // the window of the page of today does it itself
-    for (const id of new Set([talk, card, beside].filter(one => one?.isConnected).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
+    for (const id of new Set([talk, card, beside, ...(steward() ? welcome.visible().map(s => s.card) : [])].filter(visible).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
       const item = byId(id); if (!item || item.type !== 'question' || !(item.deadlineAt > 0) || !(own.attending() || cards.begun(id) || item.sessionId === here() && $('promptInput').value.trim())) continue;
       own.api('/api/question/heartbeat', { method: 'POST', body: JSON.stringify({ sessionId: item.sessionId, questionId: id }) }).then(got => { const next = Number(got?.deadlineAt) || 0; if (next > 0) item.deadlineAt = next; }).catch(() => {});
     }
@@ -171,6 +223,7 @@ export function createAskSeats(own) {
 
   // A draft left behind by a closed card must not start a new turn on the same press.
   function forget(id) {
+    if (opening === id) opening = '';
     // The stream can settle the question before the answer request returns.
     if (seatFor(id)?.contains(doc.activeElement)) focusComposer(card?.dataset.id === id);
     cards.forget(id);
@@ -210,16 +263,16 @@ export function createAskSeats(own) {
   };
   // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the steward's column has an Esc of its own).
   doc.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-queue:not([hidden]), .steward-chip-menu:not([hidden]), .app-shell.tools-open')) return;
-    const piece = opened ? card?.querySelector('.is-permit') : event.target?.closest?.('.look-asked.is-permit');
-    const expanded = piece?.querySelectorAll('.look-asked-links [aria-expanded="true"]');
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden]), .steward-chip-menu:not([hidden]), .app-shell.tools-open')) return;
+    const inCard = visible(card), piece = inCard ? card.querySelector('.is-permit') : event.target?.closest?.('.look-asked.is-permit');
+    const expanded = visible(piece) && piece.querySelectorAll('.look-asked-links [aria-expanded="true"]');
     if (expanded?.length) {
       event.preventDefault(); event.stopImmediatePropagation();
       const back = [...expanded].find(link => link.dataset.focus === piece.dataset.lastToggle) || expanded[0];
       if (!event.repeat) { back.focus(); back.click(); }
       return;
     }
-    if (!opened) return;
+    if (!inCard) return;
     event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) close(true);
   }, true);
   // From the empty box upwards to the answers.
@@ -228,10 +281,18 @@ export function createAskSeats(own) {
     const answer = talk.querySelector('.look-choice:not(:disabled), .look-pair button:not(:disabled)'); if (answer) { event.preventDefault(); answer.focus(); }
   });
   narrow?.addEventListener('change', () => repaint()); doc.addEventListener('ruyi:thread-shown', () => repaint()); doc.addEventListener(LOOK_EVENT, () => own.queue().redraw());
+  doc.addEventListener('keydown', event => {
+    if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key?.toLowerCase() !== 'j' || event.isComposing || event.defaultPrevented) return;
+    if (!isNextLook() || !steward() || opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden])')) return;
+    const name = feed?.querySelector('.look-return-wait:not(.past) .look-return-name');
+    if (!visible(name)) return;
+    event.preventDefault(); name.focus();
+  });
   globalThis.addEventListener('i18n:change', () => { if (isNextLook()) repaint(); });
   if (globalThis.MutationObserver) {
     new MutationObserver(() => repaint()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
     const box = $('messages'), column = $('stewardDrawer');
+    if (frame) new MutationObserver(refreshVisible).observe(frame, { attributes: true, attributeFilter: ['class'] });
     if (box) new MutationObserver(() => { if (talk && first(here()) && isNextLook() && box.lastElementChild !== talk) repaint(); }).observe(box, { childList: true });
     if (column) new MutationObserver(() => repaint()).observe(column, { attributes: true, attributeFilter: ['hidden', 'data-session-id'] });
   }
@@ -243,14 +304,23 @@ export function createAskSeats(own) {
     open(item) {
       cards.uncover();
       doc.querySelector('.steward-decisions-modal')?.__cancel?.();
-      if (item.sessionId === here() || steward() && item.sessionId === own.column()) { selected = item.id; repaint(); }
-      const seat = item.sessionId === here() ? talk?.firstChild : steward() && item.sessionId === own.column() ? beside : null;
+      if (item.sessionId === here() || steward() && item.sessionId === columnId()) { selected = item.id; repaint(); }
+      const seat = item.sessionId === here() ? talk?.firstChild : steward() && item.sessionId === columnId() ? beside : null;
       if (seat) { seat.scrollIntoView({ block: 'nearest' }); seat.focus({ preventScroll: true }); return; }
       opened = item.id; repaint(); card?.focus({ preventScroll: true });
     },
-    escape() { if (!opened) return false; close(true); return true; },
+    escape() { if (!visible(card)) return false; close(true); return true; },
     // What stands in front of the person now; the column says so itself (js/interaction-prompts.js viewingCandidates).
-    viewing: () => [...(talk?.isConnected && $('messages').checkVisibility() ? [here()] : []), ...(card ? [card.dataset.thread] : [])],
-    forget, inShort: cards.inShort,
+    viewing() {
+      const ids = [];
+      if (visible(talk)) ids.push(here());
+      if (visible(card)) ids.push(card.dataset.thread);
+      for (const slot of steward() ? welcome.visible() : []) {
+        if (slot.node.contains(doc.activeElement)) ids.unshift(slot.row.sessionId);
+        else ids.push(slot.row.sessionId);
+      }
+      return ids;
+    },
+    reported: welcome.reported, forget, inShort: cards.inShort,
   });
 }
