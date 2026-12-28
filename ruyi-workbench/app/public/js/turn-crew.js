@@ -35,6 +35,7 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
       const [words, tone] = at === 'background' || sent ? over ? [t('chat.helperWentOn'), ''] : [t(sent ? 'chat.subagent.backgroundHandedOff' : 'chat.claudeBackgroundRunning'), 'running']
         : at === 'done' ? [t('chat.subagent.done') + long, 'ok'] : failed ? [(at === 'error' ? t('status.failed') : nodeWords(at)) + long, 'err'] : at === 'cancelled' ? [t('chat.nativeAgentInterrupted'), 'err']
         : at !== 'running' ? [nodeWords(at), ''] : facts.background ? [t('chat.agentBackground'), 'running'] : [t('chat.subagent.running'), ''];
+      d.dataset.outcome = sent ? 'background' : at;
       say(words, tone);
       for (const [name, on] of [['sa-ok', tone === 'ok'], ['sa-err', tone === 'err'], ['sa-background', tone === 'running']]) d.classList.toggle(name, on);
       if (failed && !d.hisWay) d.open = true;
@@ -74,6 +75,8 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
         : at === 'background' ? [t('workflow.run.wentOn'), ''] : facts.background ? [facts.concurrency ? t('workflow.run.background', { count: facts.concurrency }) : t('narrative.status.background'), 'running']
         : [facts.concurrency ? t('workflow.run.running', { count: facts.concurrency }) : t('status.running'), ''];
       const extra = ended && ['done', 'error'].includes(at) ? ['rejected', 'skipped'].filter(key => facts[key] > 0).map(key => t('workflow.run.' + key, { count: facts[key] })) : [];
+      // A run can finish under its policy with failed or rejected tasks.
+      d.dataset.outcome = at === 'done' && (facts.failed > 0 || facts.rejected > 0) ? 'error' : at;
       say([words, ...extra].join(' / '), tone);
       for (const [name, on] of [['sa-ok', tone === 'ok'], ['sa-err', tone === 'err'], ['sa-background', tone === 'running']]) d.classList.toggle(name, on);
       if (['running', 'paused'].includes(at)) { if (!note.parentNode) body.prepend(note); } else note.remove();

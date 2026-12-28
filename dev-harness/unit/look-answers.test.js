@@ -15,6 +15,32 @@ test('Short, complete opening sentences in both languages', async () => {
   for (const long of ['文'.repeat(30) + '。', 'a'.repeat(60) + '.', 'Incomplete', '是。未完', 'OK.\nOne more.', '']) assert.equal(openingWords(long), '');
 });
 
+test('Opening words stop at a complete sentence including its closing punctuation', async () => {
+  const { openingWords } = await import('../../ruyi-workbench/app/public/js/look-answers.js');
+  const examples = [
+    ['I updated the config (e.g. theme and locale) for you.', 'I updated the config (e.g. theme and locale) for you.'],
+    ['Updated the files, e.g. ', ''], // The next node is inline code.
+    ['Updated the files, e.g. `app.js` and `next.css`.', ''],
+    ['I checked the logs, i.e. both files. More.', 'I checked the logs, i.e. both files.'],
+    ['Labels, flags, etc. are ready. More.', 'Labels, flags, etc. are ready.'],
+    ['Fixed issue No. 42 in the parser. Next.', 'Fixed issue No. 42 in the parser.'],
+    ['Compare local vs. remote files. More.', 'Compare local vs. remote files.'],
+    ['Read the field Dr. before saving.', 'Read the field Dr. before saving.'],
+    ['The value is A. See the chart.', 'The value is A. See the chart.'],
+    ['Done. Fixed No. 42. Next.', 'Done. Fixed No. 42.'],
+    ['Checking the logs... found two issues.', 'Checking the logs... found two issues.'],
+    ['Checking the logs . . . found two issues.', 'Checking the logs . . . found two issues.'],
+    ['Checking the logs...', ''], ['正在检查日志……', ''], ['正在检查日志。。。', ''],
+    ['结果是：“已经修复完成。”接下来运行测试。', '结果是：“已经修复完成。”'],
+    ['「修正しました。」続けて確認してください。', '「修正しました。」'],
+    ['已核对（详见《报告。》）继续。', '已核对（详见《报告。》）'],
+    ['The reply was “Ready!” Next.', 'The reply was “Ready!”'],
+    ['版本号为 3.5，修复了 No. 42。下一步。', '版本号为 3.5，修复了 No. 42。'],
+    ['文'.repeat(29) + '。”', ''], ['A long description, e.g. ' + 'x'.repeat(40) + '.', ''],
+  ];
+  for (const [text, lead] of examples) assert.equal(openingWords(text), lead, text);
+});
+
 test('The transcript keeps the journal actions and restores the original nodes when the look is turned off', async () => {
   const page = installPage();
   const { add, load } = page;
@@ -187,6 +213,47 @@ async function answerFixture(context, role = 'assistant', options) {
   return { ...page, main, box, t, tCount, show: () => furnishAnswers(moves) };
 }
 
+test('An abbreviation before inline code leaves the paragraph intact', async context => {
+  const { add, main, show } = await answerFixture(context);
+  const p = add('p', '', '', add('div', '', 'bubble md', main));
+  p.append('Updated the files, e.g. ');
+  const code = add('code', '', '', p);
+  code.textContent = 'app.js';
+  p.append(' and the stylesheet.');
+  show();
+  assert.equal(Boolean(p.querySelector('.look-lead')), false);
+  assert.equal(p.querySelector('code'), code);
+  assert.equal(p.textContent, 'Updated the files, e.g. app.js and the stylesheet.');
+});
+
+for (const mode of ['pro', 'simple']) test('Escape from tool input returns to a visible heading in ' + mode, async context => {
+  const { load, main, show, fire, t, tCount } = await answerFixture(context);
+  document.documentElement.dataset.uiMode = mode;
+  const { createChatRenderPrimitives } = await load('chat-render-primitives.js');
+  const { el } = await load('util.js'), { icon } = await load('icons.js');
+  const { toolCard } = createChatRenderPrimitives({ el, icon, t, tCount, humanizeToolName: n => n });
+  const card = toolCard({ name: 'file_read', input: { path: 'report.md' }, result: 'ready' }).d;
+  main.append(card);
+  show();
+  const steps = main.querySelector('.look-progress button'), detail = card.querySelector('.tc-detail');
+  const escape = () => fire(document.activeElement, 'keydown', { key: 'Escape' });
+  steps.click();
+  card.open = true;
+  detail.querySelector('.copy-code').focus();
+  escape();
+  if (mode === 'simple') {
+    assert.equal(detail.open, false);
+    assert.equal(card.open, true);
+    assert.equal(document.activeElement, detail.querySelector('summary'));
+    escape();
+  } else assert.equal(detail.open, true);
+  assert.equal(card.open, false);
+  assert.equal(document.activeElement, card.querySelector('summary'));
+  escape();
+  assert.equal(steps.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, steps);
+});
+
 test('Opening a thread dismisses More and blocks Retry from the previous thread', async context => {
   const { add, load, main, box, show } = await answerFixture(context, 'user');
   const { createThreadOpening } = await load('thread-opening.js');
@@ -267,14 +334,74 @@ for (const [name, result, selector] of [
   assert.ok(visible(), 'warning remains after collapsing again');
 });
 
+const stoppedStep = 'Stopped after 1 step', failedRun = '1 step · Failed', doneStep = 'Done, 1 step';
+for (const [kind, status, expected] of [
+  ['plan', 'cancelled', stoppedStep], ['plan', 'rejected', stoppedStep], ['plan', 'approved', doneStep],
+  ['subagent', 'error', failedRun], ['subagent', 'cancelled', stoppedStep], ['subagent', 'done', doneStep],
+  ['agent_workflow', 'failed', failedRun], ['agent_workflow', 'stopped', stoppedStep],
+  ['agent_workflow', 'partial', failedRun],
+  ['agent_workflow', 'background', '1 step'], ['agent_workflow', 'succeeded', doneStep],
+]) test('The steps agree at turn end and on reopening for ' + kind + ' ' + status, async context => {
+  const { add, load, t, box, main, show } = await answerFixture(context);
+  const { el } = await load('util.js');
+  const saved = add('div', '', 'msg-main', add('article', '', 'message assistant', box));
+  const [live, stored] = [main, saved].map(host => {
+    const narrative = add('div', '', 'turn-narrative', host);
+    add('span', '', 'tc-status ok', add('details', '', 'tool-card', narrative));
+    return narrative;
+  });
+  if (kind === 'plan') {
+    const { createPlanCard } = await load('turn-plan.js');
+    const card = createPlanCard({ el, t, renderMarkdown: s => s, highlightIn() {} });
+    const plan = { planId: 'p', markdown: 'Check', status: 'pending' }, pending = card(plan);
+    live.append(pending.card);
+    pending.show(status);
+    stored.append(card(status === 'cancelled' ? plan : { ...plan, status }, { over: true }).card);
+  } else {
+    const { createLiveCrew, createStoredCrew } = await load('turn-crew.js');
+    const builder = (await load('turn-segments.js')).createTurnSegmentBuilder();
+    const crew = createLiveCrew({ el, t }), turn = { narrative: live, helpers: new Map(), crews: new Map() };
+    const helper = kind === 'subagent', hear = helper ? crew.handleSubagentEvent : crew.handleAgentWorkflowEvent;
+    const start = { type: kind, id: 'a', state: 'start', task: 'Check', background: status === 'background' };
+    const end = { type: kind, id: 'a', state: 'end', status, interrupted: status === 'cancelled', ok: status === 'done' };
+    if (status === 'partial') Object.assign(end, { status: 'succeeded', succeeded: 1, rejected: 1 });
+    for (const event of start.background ? [start] : [start, end]) { hear(event, turn); builder.consume(event); }
+    crew.endCrew(turn);
+    builder.finalizeAll();
+    const copy = createStoredCrew({ el, t }).storedCrew({ segments: builder.snapshot(), records: [], tools: new Map(), over: true });
+    stored.append(helper ? copy.helper(copy.flow[0]) : copy.team(copy.flow[0]));
+  }
+  for (const host of [live, stored]) add('p', '', '', add('div', '', 'bubble md', host)).append('The report is ready.');
+  show();
+  for (const host of [main, saved]) {
+    assert.equal(host.querySelector('.look-progress button').textContent, expected);
+    assert.equal(Boolean(host.querySelector('[data-mark="done"]')), expected === doneStep);
+    assert.equal(Boolean(host.querySelector('.look-lead')), expected === doneStep);
+  }
+});
+
+test('A cancelled helper with only reasoning to expand is stopped, without a tool count', async context => {
+  const { add, load, t, main, show } = await answerFixture(context);
+  const { el } = await load('util.js');
+  const { createStoredCrew } = await load('turn-crew.js');
+  const helper = { type: 'subagent', task: 'Check', status: 'cancelled' };
+  const crew = createStoredCrew({ el, t }).storedCrew({ segments: [helper], records: [], over: true });
+  add('details', '', 'thinking', main);
+  main.append(crew.helper(helper));
+  show();
+  assert.equal(main.querySelector('.look-progress button').textContent, 'Reasoning · Stopped');
+});
+
 test('Refused command calls keep a neutral count and the undo limit', async context => {
   const { add, load, main, show, t, tCount } = await answerFixture(context);
   const { turnSummaryCard } = (await load('session-experience.js')).createSessionExperienceDomain();
   add('span', '', 'tc-status err', add('details', '', 'tool-card', main));
+  add('p', '', '', add('div', '', 'bubble md', main)).append('The report is ready.');
   const card = turnSummaryCard({ commands: 2, turnSeq: 3 }, 'refused');
   main.append(card);
   show();
   assert.match(main.querySelector('.look-progress').textContent, /1 did not work/);
+  assert.equal(Boolean(main.querySelector('.look-lead')), false);
   assert.equal(card.querySelector('.look-command').textContent, tCount('changes.commandCount', 2) + ' · ' + t('changes.commandNotRevertible'));
 });
 
