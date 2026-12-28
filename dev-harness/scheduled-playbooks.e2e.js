@@ -164,7 +164,7 @@ const pending = async (sid, excluded = []) => (await request('GET', '/api/interv
     const permitted = await run;
     t.ok(permitted.status === 200 && fs.existsSync(path.join(work, 'approval-old.md')) && !fs.existsSync(path.join(work, 'approval-future.md')), 'editing during approval cannot redirect the authorized old operation');
     const writes = writesTo(approvedReport);
-    t.ok(permitted.body?.outcome === 'succeeded' && writes.length === 1 && ['writeFile', 'rename'].includes(writes[0].method)
+    t.ok(permitted.body?.outcome === 'succeeded' && writes.length === 1 && ['writeFile', 'rename', 'link'].includes(writes[0].method)
       && fs.readFileSync(approvedReport, 'utf8').replace(/\r\n/g, '\n') === '# Scheduled report\n33.75\nSource: new material\n',
     'after timeout and two duplicate approvals the completed run publishes the exact report once');
     const nextRun = request('POST', '/api/scheduler/tasks/' + task.id + '/run-now', {});

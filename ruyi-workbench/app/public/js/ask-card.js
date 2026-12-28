@@ -64,7 +64,14 @@ function drawForm({ own, head, button, mind, press, byPress, drafts, edited, mem
   const states = all.map((one, i) => { const drawn = drawQuestion(one, i, item.id + at); body.append(drawn.block); return drawn; });
   const m = mind(item), submit = button('look-even', t('ask.submit'), 'submit'), decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [];
   const one = oneAnswer(submit, decline), hint = el('span', 'look-asked-hint'), foot = el('div', 'look-asked-links');
-  const guard = (control, key) => { press.watch(control, item.id + key); control.onclick = byPress(item, key, control.onclick); };
+  const guard = (control, key, run = control.onclick) => {
+    press.watch(control, item.id + key);
+    control.onclick = byPress(item, key, () => {
+      // Disabling the button or removing the confirmation would send focus to the body.
+      if (document.activeElement === control) node.focus({ preventScroll: true });
+      run();
+    });
+  };
   if (from) guard(decline[0], 'decline');
   const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
   const restore = () => {
@@ -107,7 +114,7 @@ function drawForm({ own, head, button, mind, press, byPress, drafts, edited, mem
       else { m.retry = (m.retry || 0) + 1; own.changed(); }
     }
   }
-  press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
+  guard(submit, 'submit', () => { if (!submit.disabled) void send(); });
   foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
   node.append(body, foot); restore(); showWarning();
 }
