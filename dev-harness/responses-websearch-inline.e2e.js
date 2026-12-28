@@ -66,15 +66,35 @@ function responsesFallback(shape, bodies) {
         for (const piece of text.match(/[\s\S]{1,6}/g) || [text]) sse({ type: 'response.output_text.delta', output_index: 1, item_id: id, delta: piece });
         sse({ type: 'response.output_item.done', output_index: 1, item: { id, type: 'message', role: 'assistant', content: [] } });
       };
-      const done = () => sse({ type: 'response.completed', response: { id: 'resp_x', status: 'completed', output: [], usage: { input_tokens: 90, output_tokens: 20 } } });
+      const done = (output = []) => sse({ type: 'response.completed', response: { id: 'resp_x', status: 'completed', output, usage: { input_tokens: 90, output_tokens: 20 } } });
       const lastUser = [...input].reverse().find(i => i && i.role === 'user');
       const wantsSearch = hostedTool && !hasWsItem && JSON.stringify(lastUser || '').includes('联网搜索');
-      if (wantsSearch && shape === 'inline') {
+      if (wantsSearch && (shape === 'inline' || shape === 'final')) {
         // 百炼形:搜索项(单数 action.query + action.sources)→ 同一发里紧跟答案。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_in_1', type: 'web_search_call', status: 'in_progress' } });
-        sse({ type: 'response.output_item.done', output_index: 0, item: { id: 'ws_in_1', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'qwen3.8 发布时间', sources: [{ type: 'url', url: 'https://a.example/1' }, { type: 'url', url: 'https://b.example/2' }] } } });
-        answer('搜索结果显示:密标是 ' + SECRET + '。', 'msg_in_1');
-        done();
+        const search = { id: 'ws_in_1', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'qwen3.8 发布时间', sources: [{ type: 'url', url: 'https://a.example/1' }, { type: 'url', url: 'https://b.example/2' }] } };
+        sse({ type: 'response.output_item.done', output_index: 0, item: search });
+        const prefix = '搜索结果显示:密标是 ' + SECRET + '。';
+        const message = { type: 'message', id: 'msg_in_1', content: [{ type: 'output_text', text: prefix + '仅限副本。' }] };
+        if (shape === 'inline') answer(prefix, 'msg_in_1');
+        done(shape === 'inline' ? [message] : [search, message]);
+      } else if (wantsSearch && shape === 'qualified') {
+        const search = { id: 'ws_answer', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } };
+        sse({ type: 'response.output_item.added', output_index: 1, item: { ...search, status: 'in_progress' } });
+        sse({ type: 'response.output_item.done', output_index: 1, item: search });
+        sse({ type: 'response.output_text.delta', item_id: 'm2', output_index: 2, delta: 'Proceed.' });
+        done([{ type: 'message', id: 'm1', content: [{ type: 'output_text', text: 'Proceed. ' }] }, search,
+          { type: 'message', id: 'm2', content: [{ type: 'output_text', text: 'Proceed. Only on a copy.' }] }]);
+      } else if (wantsSearch && shape === 'partial') {
+        const search = { id: 'ws_late', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } };
+        sse({ type: 'response.output_text.delta', item_id: 'm1', delta: 'No ' });
+        sse({ type: 'response.output_item.added', output_index: 1, item: { type: search.type, status: 'in_progress' } });
+        sse({ type: 'response.output_item.done', output_index: 1, item: search });
+        done([{ type: 'message', id: 'm1', content: [{ type: 'output_text', text: 'No update yet. ' }] }, search,
+          { type: 'message', id: 'm2', content: [{ type: 'output_text', text: 'rain tomorrow.' }] }]);
+      } else if (wantsSearch && shape === 'replay') {
+        done([{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Checking the forecast.' }] },
+          { id: 'ws_final', type: 'web_search_call', status: 'completed', action: { type: 'search', query: 'forecast' } }]);
       } else if (wantsSearch && shape === 'deepseek') {
         // DeepSeek 形:只有搜索项,回复到此结束;回传搜索项的下一发才作答。
         sse({ type: 'response.output_item.added', output_index: 0, item: { id: 'ws_ds_1', type: 'web_search_call', status: 'in_progress' } });
@@ -135,6 +155,7 @@ async function runShape(shape) {
     const a = await runShape('inline');
     ok(a.bodies.length === 1, 'A1 搜索与作答在同一发里 → 只请求 1 次,不为空搜索项再多请求一轮(实际 ' + a.bodies.length + ' 次)');
     ok(a.text.includes(SECRET), 'A2 那一发的正文就是最终回答(密标已显示给用户)');
+    ok(a.text.endsWith('仅限副本。') && a.text.split(SECRET).length === 2, 'A2a hosted search recovers the final suffix once');
     ok(a.result && a.result.ok === true, 'A3 回合 result ok:true');
     ok(!a.bodies.some(b => (Array.isArray(b.input) ? b.input : []).some(i => i && i.type === 'web_search_call')), 'A4 没有回传任何 web_search_call 项(这类端点回传了也恢复不出结果)');
     const lastAssistant = [...a.ph].reverse().find(m => m && m.role === 'assistant');
@@ -145,6 +166,22 @@ async function runShape(shape) {
     ok(!!res && res.content && res.content.serverSide === true && Array.isArray(res.content.sources) && res.content.sources.length === 2 && res.content.sources[0] === 'https://a.example/1',
       'B2 结果卡带来源 URL(action.sources)');
     ok(!!res && res.isError !== true, 'B3 结果卡不是错误');
+    const final = await runShape('final');
+    ok(final.bodies.length === 1 && final.result?.ok && final.text.endsWith('仅限副本。') && final.text.split(SECRET).length === 2,
+      'a hosted search with a final-only answer finishes in one request and displays the answer once');
+    const qualified = await runShape('qualified');
+    ok(qualified.bodies.length === 1 && qualified.result?.ok && qualified.text === 'Proceed. Only on a copy.',
+      'only the missing part of the post-search message is appended');
+    const partial = await runShape('partial');
+    ok(partial.bodies.length === 1 && partial.result?.ok && partial.text === 'No update yet. rain tomorrow.',
+      'the streamed preamble finishes before the hosted answer');
+    ok(partial.toolUses.length === 1 && partial.toolUses[0].input?.query === 'forecast',
+      'a late search ID produces one card with the completed query');
+    const replay = await runShape('replay');
+    const searches = replay.bodies[1]?.input?.filter(i => i.type === 'web_search_call') || [];
+    ok(replay.bodies.length === 2 && searches.length === 1 && searches[0].id === 'ws_final' && replay.toolUses[0]?.input.query === 'forecast'
+      && replay.result?.ok && replay.text.includes('DS_SECRET_5521') && !replay.text.includes('Checking the forecast.'),
+      'a final-only search after a preamble is replayed once and the follow-up supplies the answer');
 
     // ── C:同会话下一回合 ────────────────────────────────────────────────────────────────────────
     // (会话在上面已随 runShape 收掉;C 用同一形状再起一次,连发两回合)

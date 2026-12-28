@@ -152,6 +152,8 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
     const checking = () => eventually(async () => (await toasts()).includes(zh['chat.sentChecking']), 300), calm = () => ev(`(document.querySelectorAll('#toastTray .toast').forEach(n => n.remove()), true)`);
     await running(b, '慢-k'); await calm(); await type(at.bench, '服务没了之前说的'); await pick(at.bench, '说明.txt'); await holds(at.bench, '服务没了之前说的', ['说明.txt']); await send(at.bench);
     ok(Boolean(await eventually(async () => (await p.read(a.id)).accepted?.[0]?.text === '服务没了之前说的')), 'S2 对照:服务端收下了,在等位');
+    const queued = await p.read(a.id), flight = await ev(`JSON.parse(localStorage.getItem('wcw.flight') || '{}')['${a.id}']?.find(row => row.text === '服务没了之前说的')`);
+    ok(flight?.key && flight.files[0]?.id && queued.sendId === flight.key && queued.accepted?.[0]?.fileIds?.[0] === flight.files[0].id, 'S2 等位时能核对发送编号和附件编号');
     let said1; ok(await fx.restart(async () => { said1 = await checking(); }) && Boolean(said1), `S2a 连不上服务:说的是「不知道,连上以后会自己核对」(got ${q(await toasts())})`);
     now = null; good = await eventually(async () => { [good, now] = await holds(at.bench, '服务没了之前说的', ['说明.txt']); return good; }, 6);
     ok(Boolean(good) && !(await said(a.id, '服务没了之前说的')).length && !(await flying()).length && (await toasts()).includes(zh['chat.broughtBack']), `S2b 连上以后:话和附件都回来了,没有重复(got ${q([now, await flying(), await toasts()])})`);

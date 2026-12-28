@@ -6,12 +6,69 @@
 // 的全局作用域。基础能力直接依赖稳定模块；结构化 API 错误翻译与已有 MCP 导入器
 // 由组合根注入，避免反向依赖 app.js。
 import { $, el, toast } from './util.js';
-import { api, apiErrText as fallbackApiErrText } from './net.js';
+import { api, apiErrorInfo, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
 // 还有别处的同名连接器会接着起作用：留久一点让人看完。
 export function tellMcpRest(result, id) {
   for (const text of [result.warning, result.claudeKeeps && t(result.claudeKeeps === 'values' ? 'settings.mcp.claudeKeepsValues' : 'settings.mcp.claudeKeeps', { p1: id })]) if (text) toast(String(text), '', { label: t('common.gotIt'), onClick() {} });
+}
+
+async function refreshOverlayStatus() {
+  try {
+    const status = await api('/api/overlay/status');
+    const current = $('ovCurrent');
+    const hint = $('ovCurrentHint');
+    const audit = $('ovAudit');
+    if (status.current) {
+      current.textContent = `v${status.current.version}  ·  ${new Date(status.current.appliedAt).toLocaleString(getLocale())}`;
+      hint.textContent = status.backups && status.backups.length
+        ? tCount('settings.update.backupsCount', status.backups.length, { p1: status.backups.length })
+        : t('settings.update.noBackups');
+    } else {
+      current.textContent = t('settings.update.notApplied');
+      hint.textContent = '';
+    }
+    if (audit) {
+      const entries = Array.isArray(status.audit) ? status.audit : [];
+      if (!entries.length) {
+        audit.textContent = t('settings.update.noAudit');
+      } else {
+        const fragment = document.createDocumentFragment();
+        for (const entry of entries.slice().reverse()) {
+          const version = entry.version ? ` v${String(entry.version)}` : '';
+          const error = entry.error ? `  (${String(entry.error)})` : '';
+          fragment.appendChild(el('div', '', `#${entry.seq} ${String(entry.action)}${version} -> ${String(entry.result)}${error}`));
+        }
+        audit.replaceChildren(fragment);
+      }
+    }
+  } catch { /* status 失败不阻断 UI */ }
+}
+
+const MCP_HEALTH_KEYS = { ok: 'settings.mcp.health.ok', degraded: 'settings.mcp.health.degraded', failed: 'settings.mcp.health.failed', disabled: 'settings.mcp.health.disabled' };
+const MCP_CAT_KEYS = { auth: 'settings.mcp.cat.auth', startup: 'settings.mcp.cat.startup', network: 'settings.mcp.cat.network', timeout: 'settings.mcp.cat.timeout', security: 'settings.mcp.cat.security', tool_registration: 'settings.mcp.cat.toolRegistration', protocol: 'settings.mcp.cat.protocol', version: 'settings.mcp.cat.version', unknown: 'settings.mcp.cat.unknown' };
+
+function mcpHealthLampClass(item) {
+  if (!item || item.enabled === false) return 'mcp-lamp-disabled';
+  const health = item.health;
+  if (!health || !health.status) return '';
+  if (health.status === 'ok') return 'mcp-lamp-ok';
+  if (health.status === 'degraded') return 'mcp-lamp-degraded';
+  if (health.status === 'failed') return 'mcp-lamp-failed';
+  return 'mcp-lamp-disabled';
+}
+
+function mcpHealthText(item) {
+  if (item && item.enabled === false) return t('settings.mcp.health.disabled');
+  const health = item && item.health;
+  if (!health || !health.status) return t('settings.mcp.health.unknown');
+  const parts = [t(MCP_HEALTH_KEYS[health.status] || 'settings.mcp.health.unknown')];
+  if (health.category) parts.push(t(MCP_CAT_KEYS[health.category] || 'settings.mcp.cat.unknown'));
+  if (typeof health.toolCount === 'number') parts.push(t('settings.mcp.toolCount', { p1: health.toolCount }), ...(health.toolsLeftOut ? [t('settings.mcp.toolsLeftOut', { p1: health.toolsLeftOut })] : []));
+  if (typeof health.latencyMs === 'number') parts.push(health.latencyMs + 'ms', ...(health.protocol ? ['MCP ' + health.protocol] : []));
+  if (health.message) parts.push(String(health.message));
+  return parts.join(' · ');
 }
 
 export function createSettingsOperationsDomain({
@@ -20,8 +77,7 @@ export function createSettingsOperationsDomain({
   // 118a: 「重新打开引导」。组合根注入与两壳同一个 onboarding-wizard.js 实例。
   openOnboarding = () => {},
 } = {}) {
-  let overlayZipPath = '';
-  let mcpConnectorCache = [];
+  let overlayZipPath = '', approvedDigest = '', overlayRevision = 0, updating = false, mcpConnectorCache = [];
 
   /* ---------------- 更新中心 ---------------- */
   function renderOverlayResult(className, text, withRecovery = false) {
@@ -38,50 +94,16 @@ export function createSettingsOperationsDomain({
     host.replaceChildren(status, document.createTextNode(' '), recover);
   }
 
-  async function refreshOverlayStatus() {
-    try {
-      const status = await api('/api/overlay/status');
-      const current = $('ovCurrent');
-      const hint = $('ovCurrentHint');
-      const audit = $('ovAudit');
-      if (status.current) {
-        current.textContent = `v${status.current.version}  ·  ${new Date(status.current.appliedAt).toLocaleString(getLocale())}`;
-        hint.textContent = status.backups && status.backups.length
-          ? tCount('settings.update.backupsCount', status.backups.length, { p1: status.backups.length })
-          : t('settings.update.noBackups');
-      } else {
-        current.textContent = t('settings.update.notApplied');
-        hint.textContent = '';
-      }
-      if (audit) {
-        const entries = Array.isArray(status.audit) ? status.audit : [];
-        if (!entries.length) {
-          audit.textContent = t('settings.update.noAudit');
-        } else {
-          const fragment = document.createDocumentFragment();
-          for (const entry of entries.slice().reverse()) {
-            const version = entry.version ? ` v${String(entry.version)}` : '';
-            const error = entry.error ? `  (${String(entry.error)})` : '';
-            fragment.appendChild(el('div', '', `#${entry.seq} ${String(entry.action)}${version} -> ${String(entry.result)}${error}`));
-          }
-          audit.replaceChildren(fragment);
-        }
-      }
-    } catch { /* status 失败不阻断 UI */ }
-  }
-
   async function overlayPickZip() {
+    if (updating) return;
     try {
-      const result = await api('/api/pick-file', {
-        method: 'POST',
-        body: JSON.stringify({ filter: t('settings.update.zipFilter') }),
-      });
-      if (!result || result.cancelled) return;
+      const result = await api('/api/pick-file', { method: 'POST', body: JSON.stringify({ filter: t('settings.update.zipFilter') }) });
+      if (!result || result.cancelled || updating) return;
       if (!result.ok) {
         toast(apiErrText(result.error) || t('settings.update.pickFailed'), 'err');   // 走查 W1-3：error 是 {code,params,message} 信封，直接插值印 [object Object]
         return;
       }
-      overlayZipPath = result.path;
+      overlayZipPath = result.path; overlayRevision++; approvedDigest = '';
       const pathLabel = $('ovZipPath'); if (pathLabel) pathLabel.textContent = result.path;
       const applyButton = $('ovApplyBtn'); if (applyButton) applyButton.disabled = true;
       const precheckHint = $('ovPrecheckHint'); if (precheckHint) precheckHint.textContent = '';
@@ -92,19 +114,20 @@ export function createSettingsOperationsDomain({
   }
 
   async function overlayPrecheck() {
+    if (updating) return;
     if (!overlayZipPath) {
       toast(t('settings.update.pickFirst'), 'err');
       return;
     }
+    const revision = ++overlayRevision; approvedDigest = '';
     const hint = $('ovPrecheckHint'); if (hint) hint.textContent = t('settings.update.prechecking');
     const previewBox = $('ovPreviewBox'); if (previewBox) previewBox.style.display = 'none';
     const applyButton = $('ovApplyBtn'); if (applyButton) applyButton.disabled = true;
     try {
-      const result = await api('/api/overlay/precheck', {
-        method: 'POST',
-        body: JSON.stringify({ zipPath: overlayZipPath }),
-      });
-      if (result.ok) {
+      const result = await api('/api/overlay/precheck', { method: 'POST', body: JSON.stringify({ zipPath: overlayZipPath }) });
+      if (revision !== overlayRevision) return;
+      if (result.ok && result.zipSha256) {
+        approvedDigest = result.zipSha256;
         if (hint) {
           hint.textContent = Array.isArray(result.warnings) && result.warnings.length
             ? result.warnings.join('; ')
@@ -125,10 +148,10 @@ export function createSettingsOperationsDomain({
         if (hint) hint.textContent = t('settings.update.precheckFailed');
         const errors = $('ovErrors');
         if (errors) { errors.style.display = 'block'; errors.textContent = (result.errors || []).join('; '); }
-        const disabledApply = $('ovApplyBtn'); if (disabledApply) disabledApply.disabled = true;
       }
       if (previewBox) { $('ovSha256').textContent = result.zipSha256 || '—'; previewBox.style.display = 'block'; }
     } catch (error) {
+      if (revision !== overlayRevision) return;
       if (hint) hint.textContent = t('settings.update.precheckFailed') + ': ' + apiErrText(error);
     }
   }
@@ -138,44 +161,48 @@ export function createSettingsOperationsDomain({
       toast(t('settings.update.pickFirst'), 'err');
       return;
     }
-    const forceCheckbox = $('ovForceChk');
-    const force = Boolean(forceCheckbox && forceCheckbox.checked);
+    if (!approvedDigest || updating) return;
+    updating = true;
+    const force = Boolean($('ovForceChk')?.checked);
     const applyButton = $('ovApplyBtn');
     if (applyButton) { applyButton.disabled = true; applyButton.textContent = t('settings.update.applying'); }
     const resultBox = $('ovResultBox'); if (resultBox) resultBox.style.display = 'none';
     try {
       const result = await api('/api/overlay/apply', {
         method: 'POST',
-        body: JSON.stringify({ zipPath: overlayZipPath, force }),
+        body: JSON.stringify({ zipPath: overlayZipPath, zipSha256: approvedDigest, force }),
       });
       if (resultBox) resultBox.style.display = 'block';
       if (result.ok) {
         renderOverlayResult('ok', t('settings.update.applyOk', { p1: String(result.version) }));
         toast(t('settings.update.restartNeeded'), 'ok');
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
         refreshOverlayStatus();
       } else if (result.idempotent) {
         renderOverlayResult('warn', t('settings.update.idempotent'));
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
       } else if (result.rejected) {
         renderOverlayResult('err', t('settings.update.precheckFailed') + ': ' + (result.errors || []).join('; '));
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
       } else {
         const error = apiErrText(result.error) || (result.verify && result.verify.mismatches && result.verify.mismatches.length
           ? result.verify.mismatches.join('; ')
           : t('settings.update.applyFailed'));
-        renderOverlayResult('err', t('settings.update.applyFailed') + ': ' + String(error), true);
-        if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
+        renderOverlayResult('err', t('settings.update.applyFailed') + ': ' + String(error), Boolean(result.backup));
         toast(t('settings.update.applyFailed'), 'err');
       }
     } catch (error) {
+      // Only another archive needs another check. A folder that is busy, or a computer that restricts updates, keeps the
+      // archive that was checked, so pressing Apply again asks the same question again instead of doing nothing.
+      if (error.status === 409 && apiErrorInfo(error).code === 'overlay.zip_changed') approvedDigest = '';
       renderOverlayResult('err', apiErrText(error));
       if (resultBox) resultBox.style.display = 'block';
-      if (applyButton) { applyButton.disabled = false; applyButton.textContent = t('settings.update.apply'); }
+    } finally {
+      updating = false;
+      if (applyButton) { applyButton.disabled = !approvedDigest; applyButton.textContent = t('settings.update.apply'); }
     }
   }
 
   async function overlayRollback() {
+    if (updating) return;
+    updating = true;
     const hint = $('ovRollbackHint'); if (hint) hint.textContent = t('settings.update.rollingBack');
     try {
       const result = await api('/api/overlay/rollback', { method: 'POST', body: '{}' });
@@ -190,35 +217,11 @@ export function createSettingsOperationsDomain({
       }
     } catch (error) {
       if (hint) hint.textContent = apiErrText(error);
-    }
+    } finally { updating = false; }
   }
 
   /* ---------------- MCP 运维页签 ---------------- */
   const MCP_SOURCE_KEYS = { desktop: 'settings.mcp.source.desktop', config: 'settings.mcp.source.config', 'drop-in': 'settings.mcp.source.dropIn', toolbox: 'settings.mcp.source.toolbox', bundled: 'settings.mcp.source.bundled' };
-  const MCP_HEALTH_KEYS = { ok: 'settings.mcp.health.ok', degraded: 'settings.mcp.health.degraded', failed: 'settings.mcp.health.failed', disabled: 'settings.mcp.health.disabled' };
-  const MCP_CAT_KEYS = { auth: 'settings.mcp.cat.auth', startup: 'settings.mcp.cat.startup', network: 'settings.mcp.cat.network', timeout: 'settings.mcp.cat.timeout', security: 'settings.mcp.cat.security', tool_registration: 'settings.mcp.cat.toolRegistration', protocol: 'settings.mcp.cat.protocol', version: 'settings.mcp.cat.version', unknown: 'settings.mcp.cat.unknown' };
-
-  function mcpHealthLampClass(item) {
-    if (!item || item.enabled === false) return 'mcp-lamp-disabled';
-    const health = item.health;
-    if (!health || !health.status) return '';
-    if (health.status === 'ok') return 'mcp-lamp-ok';
-    if (health.status === 'degraded') return 'mcp-lamp-degraded';
-    if (health.status === 'failed') return 'mcp-lamp-failed';
-    return 'mcp-lamp-disabled';
-  }
-
-  function mcpHealthText(item) {
-    if (item && item.enabled === false) return t('settings.mcp.health.disabled');
-    const health = item && item.health;
-    if (!health || !health.status) return t('settings.mcp.health.unknown');
-    const parts = [t(MCP_HEALTH_KEYS[health.status] || 'settings.mcp.health.unknown')];
-    if (health.category) parts.push(t(MCP_CAT_KEYS[health.category] || 'settings.mcp.cat.unknown'));
-    if (typeof health.toolCount === 'number') parts.push(t('settings.mcp.toolCount', { p1: health.toolCount }), ...(health.toolsLeftOut ? [t('settings.mcp.toolsLeftOut', { p1: health.toolsLeftOut })] : []));
-    if (typeof health.latencyMs === 'number') parts.push(health.latencyMs + 'ms', ...(health.protocol ? ['MCP ' + health.protocol] : []));
-    if (health.message) parts.push(String(health.message));
-    return parts.join(' · ');
-  }
 
   // 探测（?probe=1，慢）与普通刷新可以同时在飞：修前谁后到谁画，旧的那一发会把新列表和计数盖回去。
   // 每发取序号，只认最新那一发；按钮也只由最新那一发解锁。
@@ -278,9 +281,7 @@ export function createSettingsOperationsDomain({
   }
 
   function mcpConnItemEl(item) {
-    const root = el('div', 'mcp-conn-item');
-    const main = el('div', 'mcp-conn-main');
-    const title = el('div', 'mcp-conn-title');
+    const root = el('div', 'mcp-conn-item'), main = el('div', 'mcp-conn-main'), title = el('div', 'mcp-conn-title');
     const badgeClass = item.source === 'desktop' ? 'mcp-badge-desktop' : item.source === 'drop-in' ? 'mcp-badge-dropin' : 'mcp-badge-config';
     title.append(
       el('span', ('mcp-lamp ' + mcpHealthLampClass(item)).trim()),
@@ -310,8 +311,7 @@ export function createSettingsOperationsDomain({
     else retest.onclick = () => mcpRetest(item.id);
     actions.append(retest);
 
-    const toggle = el('button', 'mini', item.enabled === false ? t('settings.mcp.action.enable') : t('settings.mcp.action.disable')); toggle.type = 'button';
-    const remove = el('button', 'mini', t('settings.mcp.action.remove')); remove.type = 'button';
+    const toggle = el('button', 'mini', item.enabled === false ? t('settings.mcp.action.enable') : t('settings.mcp.action.disable')); toggle.type = 'button'; const remove = el('button', 'mini', t('settings.mcp.action.remove')); remove.type = 'button';
     if (item.source !== 'config') {
       const reason = item.source === 'desktop' ? t('settings.mcp.guardDesktop') : t('settings.mcp.guardDropIn');
       toggle.disabled = true; remove.disabled = true; toggle.title = reason; remove.title = reason;

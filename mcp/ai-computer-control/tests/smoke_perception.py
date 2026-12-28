@@ -608,7 +608,7 @@ def test_vision():
     import base64
     b64 = base64.b64encode(buf.tobytes()).decode()
     clicks = []
-    with Patch((vision, "_screen_gray", frame_src), (pointer, "click", lambda x, y, **_: (clicks.append((x, y)), {"ok": True})[1])):
+    with Patch((vision, "_screen_gray", frame_src), (pointer, "click_found", lambda x, y, *_, **__: (clicks.append((x, y)), {"ok": True})[1])):
         r = vision.find_template(template_b64=b64)
         check(r["found"] and r["match"]["center"] == [230, 120], f"find_template hit centre (got {r})")
         r = vision.find_template(template_b64=b64, region="150,50,300,200")

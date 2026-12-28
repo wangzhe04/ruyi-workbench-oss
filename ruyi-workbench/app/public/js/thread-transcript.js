@@ -8,19 +8,11 @@
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL } from './state.js';
 import { el } from './util.js';
 import { getLocale, t } from './i18n.js';
-import { messageDomKey, messageRenderSignature, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
+import { messageDomKey, messageRenderSignature, sameWords, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
+import { carryOver, holdMarked, putChildren } from './turn-row.js';
 
 export const HARMLESS_BUTTONS = Object.freeze(['.copy-code', '.chat-file-link', '.hl-card-open', '.turn-record-jump', '.msg-attachment-thumb', '.diff-expand',
   '.tc-res-more', '.tool-image-toggle', '.load-earlier', '.privacy-copy-options > button', '.reference-start']);
-
-// A reload brings every message as a new object. What a row was drawn from is compared by its words: no copy, no text of a
-// large result written out, and the first difference ends it.
-function sameWords(a, b) {
-  if (a === b) return true;
-  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameWords(a[key], b[key]));
-}
 
 // 132a（53 号文 §1；用户 2026-09-21 反馈后重设计）：委托书线程的【第一条】消息 ——
 // 气泡正文只印【用户原话】（它本来就是用户说的话），管家补充收进气泡里一个 <details>，
@@ -73,8 +65,11 @@ export function decorateCommissionedFirstMessage(row, message, index, session) {
 }
 
 export function createThreadTranscript({ renderStaticMessage, highlightIn = () => {} }) {
-  let shownFor = '', from = null, host = null, drawnFrom = new Map(), current = null;
-  const rows = () => new Map([...(host?.children || [])].filter(node => node.dataset.messageKey).map(node => [node.dataset.messageKey, node]));
+  let shownFor = '', from = null, host = null, current = null;
+  // Also check replacements that wait for a text selection to be released.
+  function prepare(node) {
+    for (const button of node.querySelectorAll('button')) if (!button.matches(HARMLESS_BUTTONS.join())) button.remove();
+  }
   // A window over a long thread: the end of it, and more on request.
   function windowStart(messages) {
     const tail = Math.max(0, messages.length - MSG_WINDOW_TAIL, weightedMessageTailStart(messages, { maxMessages: MSG_WINDOW_TAIL }));
@@ -86,38 +81,64 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
     more.onclick = () => { from = start - step; again(); };
     return more;
   }
-  function drawn(message, index, session, key, signature) {
-    const row = renderStaticMessage(message, key, signature, { sessionId: session.id, messageIndex: index, readonly: true, reading: true, idScope: 'reading', shown: () => current });
-    for (const button of row.querySelectorAll('button')) if (!button.matches(HARMLESS_BUTTONS.join())) button.remove();
-    decorateCommissionedFirstMessage(row, message, index, session);
-    return row;
-  }
   // `running`: the turn that is being worked on is not among the messages yet. A line says so.
   function paint(target, session, { running = false } = {}) {
-    if (host !== target || shownFor !== session.id) { host = target; shownFor = session.id; from = null; drawnFrom = new Map(); host.replaceChildren(); }
+    if (host !== target || shownFor !== session.id) { host = target; shownFor = session.id; from = null; host.replaceChildren(); }
     host.dataset.reading = '';
     current = session;
-    const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages), known = rows(), nodes = [], words = new Map();
+    const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages), nodes = [];
+    const rows = createTranscriptRows(host, session, renderStaticMessage, { readonly: true, reading: true, prepare, idScope: 'reading', shown: () => current });
     if (start > 0) nodes.push(earlier(start, () => paint(target, session, { running })));
-    for (const { message: fresh, index } of visibleSessionMessageEntries(messages, start, { activeTurnSeq: session.turnSeq, hasLiveTurn: false, gap: null })) {
-      const key = messageDomKey(fresh, index, session.id), was = drawnFrom.get(key), message = was && sameWords(was, fresh) ? was : fresh;
-      words.set(key, message);
-      const signature = messageRenderSignature(message, getLocale()), old = known.get(key);
-      nodes.push(old && old.dataset.renderSignature === signature ? old : drawn(message, index, session, key, signature));
+    for (const { message, index } of visibleSessionMessageEntries(messages, start)) {
+      const row = rows.draw(message, index);
+      decorateCommissionedFirstMessage(row, message, index, session);
+      nodes.push(row);
     }
-    drawnFrom = words;
     if (!messages.length && !running) nodes.push(el('p', 'transcript-note muted', t('threadProcess.empty')));
     if (running) nodes.push(el('p', 'transcript-note muted', t('threadProcess.running')));
-    // Rows that stay are not taken out: a selection and an opened card survive a new answer below them.
-    const wanted = new Set(nodes);
-    for (const node of [...host.children]) if (!wanted.has(node)) node.remove();
-    nodes.forEach((node, i) => { if (host.children[i] !== node) host.insertBefore(node, host.children[i] || null); });
+    rows.put(nodes);
     highlightIn(host);
   }
   // Another thread, or this one could not be read: nothing of the thread before stays on the screen.
   function clear(target, text = '') {
-    host = target; shownFor = ''; current = null; drawnFrom = new Map();
+    host = target; shownFor = ''; current = null;
     host?.replaceChildren(...(text ? [el('p', 'transcript-note muted', text)] : []));
   }
   return Object.freeze({ paint, clear });
+}
+
+// Both views update the rows in place. A stream identifies its answers by trace, a snapshot by turn number.
+export function createTranscriptRows(box, session, render, options = {}) {
+  const standing = Array.from(box.children), marked = holdMarked(box), settles = [];
+  const known = new Map(standing.filter(row => row.dataset.messageKey).map(row => [row.dataset.messageKey, row]));
+  const leaving = standing.filter(row => row.dataset.turnOf === session.id), hands = new Map();
+  const said = standing.filter(row => row.matches('.message.user:not([data-message-key]):not([data-steered])') && row.dataset.sessionId === session.id);
+  const snapshot = !options.running && leaving.find(row => !row.answers);
+  const last = snapshot && session.messages?.findLast(message => message?.role === 'assistant' && message.turnSeq === snapshot.turnSeq);
+  function liveRow(message) {
+    if (!message) return;
+    if (message.role === 'assistant') return message === last ? snapshot : leaving.find(row => row.answers?.has(message.traceId));
+    if (message.role === 'user' && !message.steered && !message.overtaken) return said.find(row => row.drawn?.message.content === message.content && row.turnSeq === message.turnSeq);
+  }
+  function draw(message, index) {
+    const key = messageDomKey(message, index, session.id), old = known.get(key), held = old?.drawn?.message;
+    if (held && held !== message && sameWords(held, message)) {
+      message = held;
+      if (!options.reading) session.messages[index] = held;   // action handlers still refer to this object
+    }
+    const signature = messageRenderSignature(message, getLocale());
+    if (old?.dataset.renderSignature === signature && (!held || old.drawn.index === index)) return old;
+    const before = old || liveRow(message);
+    if (before && !hands.has(before)) hands.set(before, { hand: carryOver([before]), replacements: [] });
+    const row = render(message, key, signature, { ...options, sessionId: session.id, messageIndex: index, row: before });
+    options.prepare?.(row);
+    if (before && row !== before) hands.get(before).replacements.push(row);
+    return row;
+  }
+  function put(nodes) {
+    for (const { hand, replacements } of hands.values()) if (replacements.length) settles.push(hand(replacements));
+    putChildren(box, nodes); marked();
+    for (const settle of settles) settle();
+  }
+  return { draw, put, any: leaving.length > 0 };
 }

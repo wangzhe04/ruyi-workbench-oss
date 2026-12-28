@@ -89,6 +89,15 @@ try {
   ok(zlib.gunzipSync(baselineGz).toString('utf8') === baselineBefore,
     'turn baseline stores the exact pre-turn content');
 
+  fs.mkdirSync(path.join(BASE_WS, 'sub'));
+  const movedCwd = await srv.captureWorkspaceTurnBaseline(BASE_WS);
+  const cmd = await srv.toolCall('script_run', { language: 'node',
+    code: "const fs = require('fs'), parent = '../native-edit.ts'; process.chdir('sub'); fs.writeFileSync('native-edit.ts', 'output'); fs.writeFileSync(parent, 'draft');"
+  }, { workingDir: BASE_WS, sessionId: 'session_baseline01', turnSeq: 5, config: {} });
+  const changed = await srv.reconcileWorkspaceTurnBaseline(movedCwd, 'session_baseline01', 5);
+  ok(cmd.ok && changed.unclear?.includes(baselineFile) && fs.readFileSync(baselineFile, 'utf8') === 'draft',
+    'a relative output after changing folders cannot claim the same name in the starting folder');
+
   // A hard startup budget produces an explicit marker instead of delaying the model indefinitely. Advance
   // Date.now deterministically across the budget without building a huge fixture or sleeping in the harness.
   const budgetWs = path.join(HOME, 'budget-work');

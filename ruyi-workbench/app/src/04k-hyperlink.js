@@ -952,6 +952,29 @@ Object.assign(RuyiHyperLink, (() => {
         statusTool:module.statusTool,cancelTool:module.cancelTool,errors,warnings:[...warnings,...missing]};
     })};
   }
+  const needsIndex=args=>['library','list','impact','graph','media','rebuild'].includes(args.action) ||
+    args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
+    args.action==='compare' && (args.ref || args.otherRef);
+  // The delivered files of this project that a module may list: newest first, one page at a time.
+  async function mediaPage({args,names,ctx,lookup,of,counted}) {
+    const media=[];
+    for (const name of names) {
+      ctx.signal?.throwIfAborted();
+      if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
+      const row=await lookup(name.slice(0,32));
+      if (!delivered(row) || row.legacy) continue;
+      const module=of(row.profile);
+      for (const a of row.artifacts) {
+        if (!a.sha256 || !module.media(row,a)) continue;
+        media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
+          durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
+          cueCount:row.timeline?.segments?.length??0});
+      }
+    }
+    const offset=bounded(args.offset,1e6)?args.offset:0;
+    return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
+      offset,total:media.length});
+  }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -968,12 +991,11 @@ Object.assign(RuyiHyperLink, (() => {
       const dir = await project(ctx);
       // Only the route of the page brings this check along (13b). A model's own question asks no component.
       const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
+      if (ctx.recheckProject && (select?args.work?.edition!==undefined:args.action==='library' && args.series===true)) ctx={...ctx,series:true};
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
-      const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
-        args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
-        args.action==='compare' && (args.ref || args.otherRef));
+      const summary=!select && needsIndex(args);
       const names=page?page.names:summary?await fsp.readdir(dir):null;
       const index=page?page.rows:summary?await scan(names):null;
       const endings=new Map(page?page.waiting.map(({row,ended})=>[row.run,ended]):[]);
@@ -1006,7 +1028,7 @@ Object.assign(RuyiHyperLink, (() => {
       const inventory=async()=>Array.from((await scan(await fsp.readdir(dir))).values()).filter(visible);
       const transfer=()=>createHyperLinkTransfer({ctx,lookup,timeline,align,inventory,jobRun,of});
       const catalog=()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:known,trackChains,of}), book=bookOf({dir,ctx,rows:index,files:names,scan,catalog,visible,of});
-      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args);
+      if (select && (args.catalog!==undefined || args.work!==undefined || args.putAway)) return args.putAway?catalog().putAway(args):catalog().save(args,book);
       // What a module gets to answer its own actions.
       const desk=row=>({args,ctx,config,dir,names,lookup,catalog,book,of,row,studio:row.studio,read:known,tools:connected(row),jobRun});
       const missing = () => problem('not_found', 'No visible receipt in this project.', {
@@ -1029,6 +1051,7 @@ Object.assign(RuyiHyperLink, (() => {
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx,await book()):
           own.module.actions.library(desk(own)));
         const still=page && args.action==='library' && reply?.ok && HyperLinkShelf.underWay(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id),{of,visible,...await book()});
+        if (still && ctx.series) still.series=(await book()).series();
         return counted(still?{...reply,...still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
@@ -1038,25 +1061,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (!row?.jobId) return missing();
         return {ok:true,schema,run:row.run,jobId:row.jobId,released:pendingGpu.delete(row.identity+'/'+row.jobId)};
       }
-      if (!select && args.action==='media') {
-        const media=[];
-        for (const name of names) {
-          ctx.signal?.throwIfAborted();
-          if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
-          const row=await lookup(name.slice(0,32));
-          if (!delivered(row) || row.legacy) continue;
-          const module=of(row.profile);
-          for (const a of row.artifacts) {
-            if (!a.sha256 || !module.media(row,a)) continue;
-            media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
-              durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
-              cueCount:row.timeline?.segments?.length??0});
-          }
-        }
-        const offset=bounded(args.offset,1e6)?args.offset:0;
-        return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
-          offset,total:media.length});
-      }
+      if (!select && args.action==='media') return await mediaPage({args,names,ctx,lookup,of,counted});
       if (!select && args.action==='tracks') {
         const tracks=[],latest=new Map();
         for (const file of await fsp.readdir(dir)) {
@@ -1107,7 +1112,8 @@ Object.assign(RuyiHyperLink, (() => {
         const {row,a}=found, module=of(row.profile), target=module.soundOf?.(row,a)||a;
         const at=await placeOf(open,row,a,ctx,true);
         if (!at) return problem('file_missing','The file of this reference is gone, was changed or lies outside this project.',{ref,sha256:target.sha256});
-        return {ok:true,schema,ref,profile:row.profile,kind:kindOf(module,target),type:target.type,mime:HyperLinkFiles.mimeOf(at.file),bytes:at.st.size,
+        const kind=kindOf(module,target);
+        return {ok:true,schema,ref,profile:row.profile,kind,type:target.type,mime:HyperLinkFiles.mimeOf(at.file,kind),bytes:at.st.size,
           sha256:target.sha256,name:path.basename(at.file),path:at.file};
       }
       async function inspectTrack(prefix) {
@@ -1406,7 +1412,7 @@ Object.assign(RuyiHyperLink, (() => {
       const current=await lookup(saved.run);
       if (!delivered(current) || current.digest!==saved.digest) return null;
     }
-    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
+    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file,kindOf(module,target));
     return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
@@ -1538,7 +1544,7 @@ Object.assign(RuyiHyperLink, (() => {
   // knows an id can ask for its state, and that writes a record as well. Returns the digest, for a second look at the copy.
   async function deliveredFile(real, ctx, config) {
     try {
-      if (!enabled(config) || config.workDataEncryptionV1) return '';
+      if (!enabled(config)) return '';
       const open=access(config,ctx);
       for (const {module,studio,entry} of open.rows.values()) {
         const root=entry && studio?.root && await fsp.realpath(studio.root).catch(()=>'');

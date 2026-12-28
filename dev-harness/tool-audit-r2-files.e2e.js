@@ -236,6 +236,18 @@ try {
   fs.mkdirSync(path.join(WS, 'dir.wav'));
   const ea = await call('audio_transcribe', { path: 'dir.wav' });
   ok(ea.ok === false && ea.code === 'is_directory' && !ea.threw, `E6 audio_transcribe 路径是目录 → 信封(got ${JSON.stringify(ea).slice(0, 160)})`);
+  const recording = path.join(WS, 'long.wav');
+  fs.writeFileSync(recording, '');
+  fs.truncateSync(recording, 25 * 1024 * 1024 + 1);
+  const readFile = fs.promises.readFile;
+  try {
+    fs.promises.readFile = (file, ...args) => {
+      if (file === recording) throw Error('whole-file read attempted');
+      return readFile(file, ...args);
+    };
+    const largeAudio = await call('audio_transcribe', { path: 'long.wav' });
+    ok(largeAudio.ok === false && largeAudio.maxBytes === 25 * 1024 * 1024 && !largeAudio.threw, 'E6b audio_transcribe rejects a recording over 25 MiB before a whole-file read');
+  } finally { fs.promises.readFile = readFile; }
   const ee = await call('file_edit', { path: 'a.txt', oldText: '', newText: 'x' });
   ok(ee.ok === false && !ee.threw, `E7 file_edit oldText:"" → 信封,不抛(got ${JSON.stringify(ee).slice(0, 160)})`);
   const eg = await call('glob', { pattern: '' });

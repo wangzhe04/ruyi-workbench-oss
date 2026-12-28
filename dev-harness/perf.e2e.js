@@ -98,7 +98,7 @@ function buildFixture(sessionsDir) {
     ok(/function\s+renderCurrentSession\s*\(/.test(src), '③a renderCurrentSession exists');
     ok(/function\s+windowStartFor\s*\(/.test(src) && /MSG_WINDOW_TAIL/.test(src) && /weightedMessageTailStart/.test(src), '③b tail-window logic is bounded by row count + content weight');
     ok(/const\s+MSG_WINDOW_THRESHOLD\s*=\s*150\b/.test(src), '③c count threshold remains 150 alongside the new weight budget');
-    ok(/Math\.max\(countTailStart, weightedTailStart\)/.test(src) && /if \(tailStart === 0\) return 0/.test(src), '③d light sessions stay full; heavy sessions window below the row threshold');
+    ok(/Math\.max\(countTailStart, weightedTailStart\)/.test(src) && /Math\.min\(state\.msgWindowStart \?\? tailStart, tailStart\)/.test(src), '③d light sessions stay full; heavy sessions window below the row threshold');
     ok(/加载更早/.test(src) && /function\s+buildLoadEarlierButton\s*\(/.test(src), '③e「加载更早」control build code present');
     ok(/visibleSessionMessageEntries\(msgs, start/.test(src), '③f shared visible-message iterator starts at the bounded window cursor');
     const narrative = await import(pathToFileURL(path.join(WB, 'app/public/js/turn-narrative.js')).href);

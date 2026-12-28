@@ -152,6 +152,21 @@ const sessDirExists = sid => fs.existsSync(path.join(CK, sid));
     // A sweep that could free nothing rests for 30 s; the one after that is asked for here.
     { const now = Date.now; Date.now = () => now() + 31000; try { await srv.journalGc('sess_ckgc_tag23'); await srv.journalRecord('sess_ckgc_tag23', 3, 'file_edit', path.join(HOME, 'letzte'), 'modify', rnd(CHUNK)); await sleep(400); } finally { Date.now = now; } }
     ok(dirSize(CK) <= CAP * 10 + 4 * CHUNK && !sessDirExists(YOUNG) && sessDirExists('sess_ckgc_tag23'), '⑤ 一天之内的也有上限(十倍):超过就从最旧的清起(' + dirSize(CK) + ' <= ' + CAP * 10 + ')');
+    const sid = 'sess_ckgc_busy', dir = path.join(CK, sid), index = path.join(dir, 'index.json');
+    const turns = () => JSON.parse(fs.readFileSync(index, 'utf8')).map(row => row.turnSeq);
+    const record = turn => srv.journalRecord(sid, turn, 'file_edit', path.join(HOME, 'turn.txt'), 'modify', 'before');
+    for (let turn = 1; turn <= 20; turn++) await record(turn);
+    const { rename } = fs.promises;
+    fs.promises.rename = async (from, to) => {
+      if (to === index && turns().length === 21) throw Object.assign(Error('held'), { code: 'EBUSY' });
+      return rename(from, to);
+    };
+    try { await record(21); } finally { fs.promises.rename = rename; }
+    ok(turns().length === 21 && turns().every(turn => fs.existsSync(path.join(dir, turn + '-0.gz'))),
+      '⑥ 缩短索引的替换失败时，列出的 21 份快照全部保留');
+    await srv.journalGc(sid);
+    ok(turns().length === 20 && turns()[0] === 2 && !fs.existsSync(path.join(dir, '1-0.gz')),
+      '⑥ 索引恢复可写后，清理最早一回合的记录和快照');
   } catch (e) {
     console.log('ERROR ' + (e && e.stack || e.message || e)); fail++;
   } finally {

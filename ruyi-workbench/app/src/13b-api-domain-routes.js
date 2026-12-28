@@ -24,6 +24,9 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const fn = hook('scan'); if (!fn) return unavailable();
     return reply(await fn());
   }
+  // What Ruyi wrote into the folder of Claude Code before it was known that nobody uses it here (13cc). POST: take it out, on the person's click only.
+  if (req.method === 'GET' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, left: await hook('claudeLeftBehind')() });
+  if (req.method === 'POST' && pathname === '/api/migration/claude-left-behind') return reply({ ok: true, ...await hook('takeClaudeLeftBehind')() });
   if (req.method === 'POST' && pathname === '/api/migration/apply') {
     const fn = hook('apply'); if (!fn) return unavailable();
     return reply(await fn((await readJsonBody(req)) || {}));
@@ -251,8 +254,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
 // 旁路写入：失败不影响撤销本身（文件已经回滚、索引已经移除），最坏是卡片仍可点、点了回「没有可撤销的改动」。
 async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
   const list = (Array.isArray(reverted) ? reverted : []).filter(r => r && r.path);
-  const revertedPaths = new Set(list.map(r => path.resolve(String(r.path))));
-  const removedPaths = new Set(list.filter(r => r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
+  const revertedPaths = new Map(list.map(r => [path.resolve(String(r.path)), r]));
+  const removedPaths = new Set(list.filter(r => !r.partial && r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
   if (!revertedPaths.size || !Number.isFinite(turnSeq)) return;
   const at = nowIso();
   await mutateSession(sessionId, fresh => {
@@ -261,7 +264,12 @@ async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
       const ts = m && m.role === 'assistant' && m.turnSummary;
       if (!ts || Number(ts.turnSeq) !== turnSeq) continue;
       for (const f of (Array.isArray(ts.filesChanged) ? ts.filesChanged : [])) {
-        if (f && f.path && !f.reverted && revertedPaths.has(path.resolve(String(f.path)))) { f.reverted = true; f.revertedAt = at; touched = true; }
+        const row = f?.path && !f.reverted && revertedPaths.get(path.resolve(String(f.path)));
+        if (!row) continue;
+        if (row.partial && f.editOnly && row.remainingEntrySeq == null) { f.partlyReverted = true; delete f.entrySeq; }
+        else if (row.partial) f.entrySeq = row.remainingEntrySeq;
+        else { f.reverted = true; f.revertedAt = at; }
+        touched = true;
       }
       for (const a of (Array.isArray(ts.artifacts) ? ts.artifacts : [])) {
         if (a && a.path && !a.reverted && removedPaths.has(path.resolve(String(a.path)))) { a.reverted = true; touched = true; }
@@ -280,10 +288,14 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       : {};
     // 117n-M2:走 mutateConfig 的临界区(此前裸 readConfig -> 改字段 -> writeConfig,与并发的
     // /api/config 保存互相吞:一次并发就能让刚存的存储策略或刚存的 Provider 其中一份凭空消失)。
-    const saved = (await mutateConfig(async (config) => {
-      config.storagePolicy = { ...(config.storagePolicy || {}), ...src };
-    }, { by: 'you' })).config;
-    return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.storagePolicy) }));
+    const { expectedPolicy = body?.expectedPolicy, ...edits } = src;
+    const saved = await mutateConfig(async (config) => {
+      const current = normalizeStoragePolicy(config.storagePolicy);
+      if (expectedPolicy && Object.keys(edits).some(key => Object.hasOwn(expectedPolicy, key) && expectedPolicy[key] !== current[key])) return { abort: true };
+      config.storagePolicy = { ...(config.storagePolicy || {}), ...edits };
+    }, { by: 'you' });
+    if (!saved.ok) return send(res, apiFailure('storage.policy_changed', {}, 'Settings changed', 409));
+    return send(res, json({ ok: true, policy: normalizeStoragePolicy(saved.config.storagePolicy) }));
   }
   if (req.method === 'POST' && pathname === '/api/storage/clean') {
     const body = await readJsonBody(req);
@@ -299,7 +311,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
   }
   // v0.8-S4a: checkpoint rollback (mutating; header-token — see needsToken whitelist above). entrySeq given
   // = single-entry rollback; omitted = whole turn (all entries for turnSeq, reverse order). Idempotent:
-  // reverted entries are removed from the index, so re-rolling the same turn → {ok:false,error:'no entries'}.
+  // Reverted entries are removed from the index.
   if (req.method === 'POST' && pathname === '/api/checkpoints/rollback') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId); // F4: consume only well-formed ids
@@ -322,7 +334,8 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       }
       if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, reviewedCurrent, body.wholePath === true);
+    if (rollback.error === 'no entries') return send(res, apiFailure('checkpoint.nothing_left', {}, 'There is nothing left to undo.', 200));
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -333,7 +346,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
           filesFailed: Array.isArray(rollback.failed) ? rollback.failed.length : 0,
         },
       });
-      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted).catch(() => {});
+      await markTurnSummaryReverted(sessionId, Number(body.turnSeq), rollback.reverted.concat(rollback.failed.filter(row => row.partial))).catch(() => {});
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});
@@ -437,6 +450,7 @@ async function steerSessionCore(input) {
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
   if (!reg) return steerRefusal('noLiveTurn');
+  const steerId = makeId('steer');
   if (reg.kind === 'claude') {
     // 47a Phase A:Claude interactive 引擎 —— stdin 即时注入,无迭代边界队列。
     if (!reg.interactive) {
@@ -472,18 +486,19 @@ async function steerSessionCore(input) {
       reg.session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
       try { await saveSession(reg.session); } catch { /* best-effort(回合末还会保存) */ }
     }
-    try { if (reg.onEvent) reg.onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
+    try { if (reg.onEvent) reg.onEvent({ type: 'steered', steerId, text, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
     logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-    return { kind: 'json', body: { ok: true, injected: true } };
+    return { kind: 'json', body: { ok: true, injected: true, steerId } };
   }
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
-  reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
+  const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
+  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
-  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode } };
+  return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, mode, steerId, queueId } };
 }
 
 // ── steer 域:/api/steer ────────────────────────────────────────────────────────────────────
@@ -500,8 +515,7 @@ async function handleSteerApiRoute(req, res, pathname) {
     if (outcome.kind === 'failure') return send(res, apiFailure(outcome.code, outcome.detail, outcome.message, outcome.status));
     return send(res, json(outcome.body));
   }
-  // v1.9.0: DELETE /api/steer — 撤回(取消)一条已入队的插话。body: { sessionId, text }。
-  // 找到 steerQueue 中第一个匹配 text 的条目并移除;返回剩余队列长度。
+  // DELETE /api/steer accepts text alone only when it identifies a single entry.
   if (req.method === 'DELETE' && pathname === '/api/steer') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId);
@@ -511,13 +525,14 @@ async function handleSteerApiRoute(req, res, pathname) {
     if (!text) return send(res, apiFailure('request.field_required', { field: 'text' }, 'text is required', 400));
     const reg = activeChildren.get(sessionId);
     if (!reg) return send(res, json({ ok: false, error: '当前没有进行中的回合' }));
-    // Claude 引擎走即时注入,不可撤回
     if (reg.kind === 'claude') return send(res, json({ ok: false, error: 'Claude 引擎的插话已即时注入,无法撤回' }));
     if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return send(res, json({ ok: false, error: '队列为空' }));
-    const idx = reg.steerQueue.findIndex(item => (typeof item === 'string' ? item : item.text) === text
+    const matches = reg.steerQueue.filter(item => (body.steerId === undefined || body.steerId === item.steerId)
+      && (typeof item === 'string' ? item : item.text) === text
       && (body.attachmentKey == null || body.attachmentKey === (item.attachments?.length ? JSON.stringify(item.attachments.map(a => [a.id || '', a.name || ''])) : '')));
-    if (idx < 0) return send(res, json({ ok: false, error: '未找到该插话内容' }));
-    reg.steerQueue.splice(idx, 1);
+    if (!matches.length) return send(res, json({ ok: false, error: '未找到该插话内容' }));
+    if (matches.length > 1) return send(res, apiFailure('request.field_required', { field: 'steerId' }, 'steerId is required', 409));
+    reg.steerQueue.splice(reg.steerQueue.indexOf(matches[0]), 1);
     return send(res, json({ ok: true, remaining: reg.steerQueue.length }));
   }
   return false;
@@ -978,11 +993,15 @@ async function maybeTranscribeAudioAttachment(file) {
     if (result.failure) { file.transcribeError = result.failure.code; return; }
     const said = String(result.text || '');
     file.transcript = attachmentHead(said, 12000);
-    if (said.length > file.transcript.length) file.transcriptChars = said.length;
+    delete file.transcriptBytes;
+    if (said.length > file.transcript.length) {
+      file.transcriptChars = said.length;
+      try { await atomicWriteJson(transcriptFileOf(file), said); file.transcriptBytes = Buffer.byteLength(said); } catch { /* keep the preview */ }
+    }
   } catch { file.transcribeError = 'asr.internal'; }
 }
 // v1.9 图片输入增强(与上面音频转写同模具:尽力而为、绝不 throw、未配置/缺席零行为):
-//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前主端点【不收图】(provider.vision !== true)时,上传即由组件「扫描件识字」
+//   ① maybeOcrImageAttachment —— OCR 文本兜底。当前模型【看不了图】(04ib;provider.vision !== true)时,上传即由组件「扫描件识字」
 //      (没有它就经桥接的 ai_computer_control__ocr_image)把图里的文字落 record.ocrText,谁读的落 record.ocrBy;进提示词由 03 buildAttachmentPrompt
 //      打 <attachment kind="image-ocr" untrusted> 围栏,纯文本模型也能拿到图内文字。端点收图(vision=true)时
 //      不 OCR —— 像素随消息直达模型,OCR 是纯开销。
@@ -1072,13 +1091,13 @@ async function pictureConfig(sessionId) {
   return configForSessionEngineRoute(config, head || { engineRoute: newSessionEngineRoute(config) });
 }
 
-async function maybeOcrImageAttachment(file, sessionId = '') {
+async function maybeOcrImageAttachment(file, sessionId = '', refused = false) {   // refused: the service has just said that it takes no pictures (13cc)
   try {
-    if (!file || file.kind !== 'image' || !file.path) return;
+    if (!file || file.kind !== 'image' && !refused || !file.path) return;
     const config = await pictureConfig(sessionId);
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
     const provider = activeOpenAiProvider(config);
-    if (provider && provider.vision === true) return; // 收图端点:像素直达,不需要 OCR 文本
+    if (provider && provider.vision === true && !refused && !ModelSight.unproven(provider)) return; // 收图端点:像素直达,不需要 OCR 文本;清单和名字都没说它能看的,文字和图一起给(收下了也可能悄悄丢掉)
     const keep = (text, by) => { if (text.trim()) Object.assign(file, pictureWords({ ocrText: text, ocrBy: by }, IMAGE_OCR_MAX_CHARS)); else if (provider) file.ocrBy = 'empty'; };
     if (provider) file.ocrBy = 'nobody';   // 命令行引擎(没有 provider)自己会看图,不说它看不见
     const words = provider ? await readImageWithComponent(file, config) : null;

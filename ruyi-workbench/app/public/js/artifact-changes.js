@@ -5,10 +5,11 @@
 // 这两个视图共享「从当前会话读取文件结果、按轮次组织、预览或回撤」的边界。
 // 文件预览、工具调用和确认弹层仍由组合根注入，避免本模块反向依赖 app.js。
 import { state } from './state.js';
-import { $, el, fileBasename, fmtBytes, toast, toastKeptCopies } from './util.js';
+import { $, el, fileBasename, fmtBytes, checkpointPath, toast, toastKeptCopies, undoRecoveryMessage } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
-import { confirmDanger } from './confirm-panel.js';
+import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
+import { lineDiff, ranges, wordDiff } from './line-diff.js';
 
 export const ARTIFACT_KIND_ICON = {
   img: '🖼',
@@ -76,7 +77,7 @@ function resolveMention(ref, cwd) {
   if (!cwd || !clean || /^\\|:|(?:^|\\)\.\.(?:\\|$)/.test(clean)) return '';
   return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
 }
-export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+export const pathKey = checkpointPath;
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
   const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -138,29 +139,196 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
   return [...byTurn.entries()].sort((left, right) => right[0] - left[0]).map(([turnSeq, items]) => ({ turnSeq, items }));
 }
 
-export function crudeLineDiff(before, after) {
-  // 一个空文件是零行，不是一行空行：新建的文件没有删掉过什么，后面也没有「没变的那一行」。只有一边有字时，末尾那个换行不算一行。
-  const rows = (text, other) => (text === '' ? [] : (other === '' ? text.replace(/\n$/, '') : text).split('\n'));
-  const left = rows(String(before), String(after));
-  const right = rows(String(after), String(before));
-  let start = 0;
-  while (start < left.length && start < right.length && left[start] === right[start]) start++;
-  let leftEnd = left.length;
-  let rightEnd = right.length;
-  while (leftEnd > start && rightEnd > start && left[leftEnd - 1] === right[rightEnd - 1]) {
-    leftEnd--;
-    rightEnd--;
+function longLineParts(text, from, to, start, end) {
+  const parts = [];
+  for (const [a, b, changed] of [[from, start, false], [start, end, true], [end, to, false]]) {
+    const lo = Math.max(from, a), hi = Math.min(to, b);
+    if (hi > lo) parts.push(changed ? { text:text.slice(lo, hi), changed:true } : { text:text.slice(lo, hi) });
   }
-  const context = 2;
-  const cap = 400;
-  return {   // removedTotal／addedTotal 是截断之前的行数
-    ctxBefore: left.slice(Math.max(0, start - context), start),
-    removed: left.slice(start, Math.min(leftEnd, start + cap)),
-    added: right.slice(start, Math.min(rightEnd, start + cap)),
-    removedTotal: leftEnd - start,
-    addedTotal: rightEnd - start,
-    ctxAfter: left.slice(leftEnd, Math.min(left.length, leftEnd + context)),
-  };
+  return parts;
+}
+
+function longLineView(text, other) {
+  const limit = Math.min(text.length, other.length);
+  let start = 0, suffix = 0;
+  while (start < limit && text[start] === other[start]) start++;
+  while (suffix < limit - start && text[text.length - 1 - suffix] === other[other.length - 1 - suffix]) suffix++;
+  const end = text.length - suffix, from = Math.max(0, start - 100);
+  return { from, parts:longLineParts(text, from, Math.min(text.length, from + 200), start, end),
+    full: () => longLineParts(text, 0, text.length, start, end) };
+}
+
+function appendDiffText(node, text, parts, budget, view = {}) {
+  node.textContent = '';
+  node.classList.remove('cdiff-cut');
+  if (text.length > 4096) {
+    node.classList.add('cdiff-long');
+    node.tabIndex = view.full ? -1 : 0;
+  }
+  if (!parts) { node.textContent = text; return; }
+  const target = view.full ? el('button', 'cdiff-long-open') : node;
+  if (view.full) {
+    target.type = 'button';
+    target.append(el('span', 'cdiff-equal', t('changes.equalBefore', { n:view.from })), ' ');
+  }
+  const trailing = text.trimEnd().length;
+  let offset = view.from || 0;
+  for (const part of parts) {
+    if (!part.changed && !part.whitespace) target.append(part.text);
+    else {
+      const mark = el(part.changed ? 'mark' : 'span');
+      let from = 0;
+      for (let i = 0; i < part.text.length; i++) {
+        if (budget.nodes <= 0) break;
+        const char = part.text[i];
+        if (char !== '\t' && !(char === ' ' && offset+i >= trailing)) continue;
+        budget.nodes--;
+        if (from < i) mark.append(part.text.slice(from,i));
+        const space = el('span', 'cdiff-space', char);
+        space.dataset.symbol = char === '\t' ? '→' : '·';
+        mark.append(space);
+        from = i+1;
+      }
+      if (from < part.text.length) mark.append(part.text.slice(from));
+      target.append(mark);
+    }
+    offset += part.text.length;
+  }
+  if (view.full) {
+    node.classList.add('cdiff-cut');
+    node.append(target);
+  }
+}
+
+function paintLineDiff(box, { before, after, beforeState, afterState }) {
+  const diff = lineDiff(before || '', after || '');
+  const summary = el('div', 'cdiff-note muted');
+  const notes = [];
+  if (diff.edits.length) summary.append(el('span', 'cdiff-delta', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
+  else if (beforeState === 'missing' && afterState === 'file') notes.push(t('changes.emptyCreated'));
+  else if (beforeState === 'file' && afterState === 'missing') notes.push(t('changes.emptyDeleted'));
+  if (diff.timedOut) notes.push(t('changes.diffLimit'));
+  if (diff.eol) notes.push(diff.eolFrom && diff.eolTo
+    ? t('changes.eolDirection', { from:diff.eolFrom, to:diff.eolTo }) : t('changes.eol'));
+  if (diff.eof) notes.push(diff.eof > 0 ? t('changes.eofAdded') : t('changes.eofRemoved'));
+  if (notes.length) summary.append((diff.edits.length ? ' ' : '') + notes.join(' '));
+  else if (!diff.edits.length) summary.textContent = t('common.noChange');
+  summary.setAttribute('role', 'status');
+  box.append(summary);
+  if (!diff.edits.length && !diff.eof) return;
+
+  const body = el('div', 'cdiff-body');
+  body.tabIndex = 0;
+  body.setAttribute('role', 'region');
+  body.setAttribute('aria-label', t('changes.viewDiff'));
+  body.setAttribute('aria-live', 'off');
+  body.style.setProperty('--digits', String(Math.max(diff.left.length, diff.right.length)).length + 'ch');
+  const blocks = ranges(diff);
+  const pairs = new Map();
+  // Bound extra work for dense token edits separately from the line search.
+  let budget;
+  function resetInlineBudget() {
+    budget = { ms:20, nodes:4000 };
+  }
+  function focusFirst(node) {
+    if (node.tagName !== 'BUTTON') node.tabIndex = -1;
+    node.focus();
+  }
+  function row(block, i) {
+    const { kind, a, b } = block;
+    const line = el('div', 'cdiff-line ' + kind);
+    const gutter = el('span', 'cdiff-gutter');
+    gutter.setAttribute('aria-hidden', 'true');
+    gutter.append(el('span'));
+    if (kind !== 'add') gutter.dataset.old = String(a+i+1);
+    if (kind !== 'del') gutter.dataset.new = String(b+i+1);
+    if (kind !== 'ctx') line.setAttribute('role', kind === 'add' ? 'insertion' : 'deletion');
+    const content = el('span', 'cdiff-text');
+    const added = kind === 'add';
+    const text = added ? diff.right[b+i] : diff.left[a+i];
+    let parts, longView;
+    if (kind !== 'ctx' && !(diff.timedOut && a === diff.edits.at(-1).a)) {
+      if (i >= block.pairs) {
+        if (text.length <= 4096 && /\t| $/.test(text)) parts = [{ text, whitespace:true }];
+      } else if (Math.max(diff.left[a+i].length, diff.right[b+i].length) > 4096) {
+        longView = longLineView(text, added ? diff.left[a+i] : diff.right[b+i]);
+        parts = longView.parts;
+      } else if (pairs.has(a+i)) {
+        parts = pairs.get(a+i);
+        pairs.delete(a+i);
+      } else {
+        const start = performance.now();
+        const pair = budget.ms > 0 && budget.nodes > 0 ? wordDiff(diff.left[a+i], diff.right[b+i]) : null;
+        budget.ms -= performance.now() - start;
+        if (pair) budget.nodes -= pair[0].length + pair[1].length;
+        // The two sides have independent "more" buttons. Either side can be opened first.
+        parts = pair?.[added ? 1 : 0];
+        pairs.set(a+i, pair?.[added ? 0 : 1]);
+      }
+    }
+    appendDiffText(content, text, parts, budget, longView);
+    if (longView) line.onclick = () => {
+      line.onclick = null;
+      resetInlineBudget();
+      appendDiffText(content, text, longView.full(), budget);
+      focusFirst(line);
+    };
+    line.append(gutter, content);
+    return line;
+  }
+
+  // Keep the first paint bounded both for a single rewrite and for many small changes.
+  function show(block, limit) {
+    const folded = block.kind === 'fold';
+    const button = el('button', folded ? 'cdiff-fold' : 'cdiff-more');
+    button.type = 'button';
+    let shown = 0;
+    const fill = count => {
+      const end = Math.min(block.count, shown+count);
+      let first;
+      for (; shown < end; shown++) {
+        const line = row(block, shown);
+        first ||= line;
+        button.before(line);
+      }
+      const left = block.count-shown;
+      if (!left) button.remove();
+      else button.textContent = folded ? tCount('changes.unchanged', left) : tCount('changes.moreLines', left);
+      return first;
+    };
+    body.append(button);
+    if (folded) block.kind = 'ctx';
+    fill(folded ? 0 : limit);
+    button.onclick = () => {
+      resetInlineBudget();
+      focusFirst(fill(folded ? 1000 : 400));
+    };
+    return shown || 1;
+  }
+  function page(first) {
+    resetInlineBudget();
+    let remaining = 800;
+    if (first) remaining -= show(first, 400);
+    for (;;) {
+      const { value:block, done } = blocks.next();
+      if (done) return;
+      if (remaining <= 0) {
+        const more = el('button', 'cdiff-more', t('changes.moreBlocks'));
+        more.type = 'button';
+        more.onclick = () => {
+          more.remove();
+          const start = body.children.length;
+          page(block);
+          focusFirst(body.children[start]);
+        };
+        body.append(more);
+        return;
+      }
+      remaining -= show(block, Math.min(400,remaining));
+    }
+  }
+  page();
+  box.append(body);
 }
 
 // 目录实况:一层 file_list,每个目录一发(最多 10 个),读不出来记 null。
@@ -249,7 +417,7 @@ function noteInto(list, cls, text) {
 }
 
 function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool }, { list: listOf, preview: previewOf, thread }) {
-  let seq = 0, painted = { id: '', content: '' };
+  let seq = 0, painted = { id: '', content: '' }, excerpt;
   async function refresh() { await reload(); await paint(); }
   async function renew() { await reload(); if (!await follow()) await renewFilePreview(previewOf()); }
   async function reload() {
@@ -266,7 +434,7 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
     if (mine !== seq || thread.id() !== sessionId) return;
     const content = JSON.stringify([getLocale(), groups]), same = painted.id === sessionId;
     if (quiet && same && content === painted.content) return;
-    if (!quiet || !same) emptyPreview(previewOf());
+    if (!quiet || !same) { emptyPreview(previewOf()); excerpt = null; }
     else void renewFilePreview(previewOf());   // 名单变了（又写过一次）：开着的预览也重读一次
     painted = { id: sessionId, content };
     list.textContent = '';
@@ -289,20 +457,50 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
     row.querySelector('.artifact-name').title = artifact.path;
     const actions = el('span', 'artifact-actions');
     const preview = el('button', 'mini', t('common.preview'));
-    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, { sessionId, thread: thread.compose?.() });
+    preview.onclick = () => {
+      excerpt?.node.remove();
+      excerpt = { path: artifact.path, row, node: el('span', 'artifact-excerpt') };
+      return renderFilePreviewInto(previewOf(), artifact.path, {
+        sessionId, thread: thread.compose?.(),
+        onSummary(text) {
+          if (excerpt?.path !== artifact.path || thread.id() !== sessionId) return;
+          // 预览就开在清单下面：开着的时候行下不再抄一遍，收起时才写这一小段（一段正文，没有表格）。
+          const box = previewOf();
+          excerpt.node.textContent = box && !box.classList.contains('hidden') ? '' : text;
+          if (excerpt.node.textContent) excerpt.row.appendChild(excerpt.node);
+          else excerpt.node.remove();
+        },
+      });
+    };
     const open = el('button', 'mini', t('common.open'));
     open.onclick = () => runTool('office_open', { path: artifact.path });
     actions.append(preview, open);
     row.appendChild(actions);
+    if (excerpt?.path === artifact.path) {
+      excerpt.row = row;
+      if (excerpt.node.textContent) row.appendChild(excerpt.node);
+    }
     return row;
   }
   function clear(text = '') {
     seq += 1;
+    excerpt = null;
     painted = { id: '', content: '' };
     noteInto(listOf(), 'artifacts-empty', text);
     emptyPreview(previewOf());
   }
   return Object.freeze({ refresh, renew, paint, follow, clear });
+}
+
+function refreshPartialUndo(sessionId, reverted) {
+  if (sessionId !== state.currentSession?.id) return;
+  for (const row of reverted || []) if (row.partial && Number.isSafeInteger(row.remainingEntrySeq)) {
+    for (const message of state.currentSession.messages || []) {
+      const turnSummary = message?.turnSummary;
+      if (Number(turnSummary?.turnSeq) !== row.turnSeq) continue;
+      for (const file of turnSummary.filesChanged || []) if (file?.path === row.path) file.entrySeq = row.remainingEntrySeq;
+    }
+  }
 }
 
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
@@ -378,7 +576,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const roundActions = el('span', 'change-round-actions');
     if (items.some(entry => !entry.skipped && !entry.unclear)) {
       const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
-      undoAll.onclick = async () => { if (!still(sessionId) || !await confirmDanger({ name: 'revertTurn' }) || !still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
+      undoAll.onclick = async () => { if (!still(sessionId) || !await confirmDanger(revertTurnOptions(items)) || !still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
       roundActions.append(undoAll);
     }
     if (items.some(entry => !entry.skipped && isTextishPath(entry.path))) {
@@ -438,7 +636,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
     // 按 op 说实话：撤销「新建」＝删除这个文件，撤销「删除」＝把它找回来；只有「修改」才是恢复到改动前。
-    const bodyText = entry.unclear ? t('changes.revert.confirm.unclear', { path: fileBasename(fullPath) }) : entry.op === 'create' ? t('changes.revert.confirm.create', { path: fileBasename(fullPath) })
+    const bodyText = entry.unclear ? t('changes.revert.confirm.unclear', { path: fileBasename(fullPath) }) : entry.op === 'create' ? t(entry.tool === 'turn_baseline' ? 'changes.revert.confirm.createKept' : 'changes.revert.confirm.create', { path: fileBasename(fullPath) })
       : entry.op === 'delete' ? t('changes.revert.confirm.delete', { path: fileBasename(fullPath) })
       : t('changes.confirmRollbackBody', { path: fileBasename(fullPath), turn: turnSeq || 0 });
     body.append(el('p', '', bodyText));
@@ -469,19 +667,21 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         method: 'POST',
         body: JSON.stringify({ sessionId, turnSeq, entrySeq }),
       });
-      if (!result || !result.ok || (result.failed || []).length) {
+      if (!result || !result.ok || result.failed?.some(row => !row.partial)) {
         if (button) {
           button.disabled = false;
           button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
         }
         const failure = result?.failed?.[0]?.reason;
-        const reason = apiErrText(result && result.error)
+        const reason = undoRecoveryMessage(result?.failed) || (result?.error === 'journal_write_error' ? t('changes.revert.reason.notSaved') : apiErrText(result && result.error))
           || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : String(failure || '').startsWith('move_kept') ? t('changes.revert.reason.moveKept') : failure)
           || t('common.unknownError');
         toast(t('toast.rollbackFail', { p1: reason }), 'err');
         return;
       }
-      toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
+      refreshPartialUndo(sessionId, result.reverted);
+      if (result.failed?.length) toast(undoRecoveryMessage(result.failed), 'err');
+      else toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
       document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
@@ -538,8 +738,9 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       const popupDocument = popup.document;
       const root = document.documentElement;
       popupDocument.documentElement.setAttribute('data-theme', root.getAttribute('data-theme') || 'dark');
+      if (root.getAttribute('data-look') === 'next') popupDocument.documentElement.setAttribute('data-look', 'next');
+      popupDocument.documentElement.lang = getLocale();
       popupDocument.documentElement.setAttribute('data-ui-mode', root.getAttribute('data-ui-mode') || 'pro');
-      popupDocument.title = `${fileBasename(entry.path)} · ${t('changes.viewDiff')}`;
       const charset = popupDocument.createElement('meta');
       charset.setAttribute('charset', 'utf-8');
       const viewport = popupDocument.createElement('meta');
@@ -548,8 +749,8 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       const stylesheet = popupDocument.createElement('link');
       stylesheet.rel = 'stylesheet';
       stylesheet.href = new URL('styles.css', window.location.href).href;
-      popupDocument.head.replaceChildren(charset, viewport, popupDocument.createElement('title'), stylesheet);
-      popupDocument.head.querySelector('title').textContent = popupDocument.title;
+      popupDocument.head.replaceChildren(charset, viewport, stylesheet);
+      popupDocument.title = `${fileBasename(entry.path)} · ${t('changes.viewDiff')}`;
       const page = popupDocument.createElement('main');
       page.className = 'change-diff-page';
       const host = popupDocument.createElement('section');
@@ -570,24 +771,19 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     const box = standalone?.host || inlinePreview;
     if (!box) return;
     box.classList.remove('hidden');
-    // Multiple selections can share an inline preview. Let only its latest
-    // request render, including when the earlier request finishes with an error.
-    const pending = {};
-    box.pendingCheckpointDiff = pending;
-    box.textContent = '';
-    box.append(el('div', 'cdiff-note muted', t('changes.loadingDiff')));
+    // Clearing the preview or choosing another file detaches this request's loading note.
+    const pending = el('div', 'cdiff-note muted', t('changes.loadingDiff'));
+    box.replaceChildren(pending);
     if (!standalone && !embedded) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
       diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
     } catch (error) {
-      if (box.pendingCheckpointDiff !== pending) return;
-      box.textContent = '';
-      box.append(el('div', 'cdiff-note muted', t('changes.diffLoadFailed') + apiErrText(error)));
+      pending.textContent = t('changes.diffLoadFailed') + apiErrText(error);
       return;
     }
-    if (box.pendingCheckpointDiff !== pending || (standalone && standalone.popup.closed)) return;
-    box.textContent = '';
+    if (pending.parentNode !== box || standalone?.popup.closed) return;
+    pending.remove();
     paintInto(box, diff, entry, standalone, sessionId, still);
   }
 
@@ -632,29 +828,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       offerReview();
       return;
     }
-    const diff = crudeLineDiff(diffData.before || '', diffData.after || '');
-    box.append(el('div', 'cdiff-note cdiff-delta muted', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
-    const body = el('div', 'cdiff-body');
-    const addLine = (className, gutter, text) => {
-      const line = el('div', 'cdiff-line ' + className);
-      line.append(el('span', 'cdiff-gutter', gutter));
-      line.append(el('span', 'cdiff-text', text));
-      body.append(line);
-    };
-    for (const line of diff.ctxBefore) addLine('ctx', ' ', line);
-    // 太长时只画前面一段：后面还有几行要说出来。
-    const addCut = count => { if (count > 0) addLine('ctx', ' ', t('permission.plain.more', { count })); };
-    for (const line of diff.removed) addLine('del', '−', line);
-    addCut(diff.removedTotal - diff.removed.length);
-    for (const line of diff.added) addLine('add', '+', line);
-    addCut(diff.addedTotal - diff.added.length);
-    for (const line of diff.ctxAfter) addLine('ctx', ' ', line);
-    if (!diff.removed.length && !diff.added.length) {
-      const unchanged = el('div', 'cdiff-line ctx');
-      unchanged.append(el('span', 'cdiff-text', t('common.noChange')));
-      body.append(unchanged);
-    }
-    box.append(body);
+    paintLineDiff(box, diffData);
     offerReview();
     function offerReview() {
     if (!diffData.reviewToken) return;
@@ -688,9 +862,14 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
           const result = await api('/api/checkpoints/rollback',{method:'POST',body:JSON.stringify({
             sessionId,turnSeq:Number(entry.turnSeq),entrySeq:Number(entry.entrySeq),confirmReviewedRestore:true,reviewToken:diffData.reviewToken,
           })});
-          if (!result?.ok || result.failed?.length) throw Error();
-          review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
+          const recovery = undoRecoveryMessage(result?.failed);
+          if (!result?.ok || result.failed?.some(row => !row.partial)) {
+            if (recovery) { review.append(el('p', '', recovery)); return; }
+            throw Error();
+          }
+          review.replaceChildren(el('p','',recovery || t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
           toastKeptCopies(result.reverted);
+          refreshPartialUndo(sessionId, result.reverted);
           onRestored(sessionId);
           document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
         } catch {

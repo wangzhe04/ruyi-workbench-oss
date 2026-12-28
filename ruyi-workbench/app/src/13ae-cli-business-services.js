@@ -164,7 +164,7 @@ async function cliMissionService(bodyOrQ, { method = 'POST', trusted = false, ow
 
 }
 
-async function cliAgentLaunchService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
+async function cliAgentLaunchService(body, { method = 'POST', trusted = false, signal, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-launch')) return WorkDataMaintenanceHooks.run('agent-launch', () => cliAgentLaunchService(...arguments));
   ownerCheck();
 
@@ -174,11 +174,11 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // per-node engine resolution, so a Claude-CLI-only setup no longer needs a Provider configured at all.
     const sessionId = safeSessionId(body.sessionId);
     if (!sessionId) return (apiSessionIdInvalid());
+    await MigrationHooks.claudeCodeSought?.();
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
     let config = await readConfig(); ownerCheck();
-    // A team belongs to the thread it is started from. If nobody answers that one, or its service was removed, no program and no other
-    // service takes its place (plan 167).
+    // A team needs a working route for this thread.
     const nobody = !ownerReg && !activeChildren.has(sessionId) && (sessionModelRefusal(config, session) || sessionServiceGone(config, session));
     if (nobody) return apiFailure(nobody.code, nobody.apiParams || {}, nobody.message, nobody.statusCode);
     // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
@@ -197,14 +197,14 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const parentModel = parentEngine === 'claude'
       ? String(config.model || '')
       : String(provider && (provider.model || (provider.models && provider.models[0] && (provider.models[0].id || provider.models[0]))) || '');
-    const claudeCli = config.claudePath || detectClaudePath();
-    const claudeCliUsable = Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli)); ownerCheck(); // test seam, see runClaudeTurn; 128f-⑬ 异步
+    const usesClaude = config.useClaudeCode !== false || isClaudeCodeRoute(ownRoute), claudeCli = usesClaude ? config.claudePath || detectClaudePath() : '';
+    const claudeCliUsable = usesClaude && (Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli))); ownerCheck();
     // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
     // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
     if (!provider && !claudeCliUsable) {
       // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
       const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return (json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})` }, 400));
+      return (json({ ok: false, error: `班组要先接好至少一个模型服务商${usesClaude ? `，或安装并配置 Claude CLI(${where})` : ''}` }, 400));
     }
     // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按
@@ -233,9 +233,9 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       const modeProblem = orchestrateModeProblem(resolved.nodes, roles, launchPermissionMode);
       if (modeProblem) return (json({ ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 }));
     }
-    const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, undefined, { reg }); ownerCheck();
+    const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, signal, { reg }); ownerCheck();
     if (refused) return (json(refused));
-    const launch = helperLaunch(session, config, launchModeNow());   // 上面可能停下来问过人
+    const launch = { ...helperLaunch(session, config, launchModeNow()), admissionSignal: signal };   // 上面可能停下来问过人
     // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
     // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
     // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
@@ -269,7 +269,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
     let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, ...launch, startedBy: wantEnvelope ? 'assistant' : 'you', nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
+    const result = await runAgentWorkflow({ parentSession: session, provider, ...launch, ctrl: { signal }, startedBy: wantEnvelope ? 'assistant' : 'you', nodes: resolved.nodes, onEvent, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runWorkflowId: resolved.workflowId, ...(resolved.workflowTitle ? { runTitle: resolved.workflowTitle } : {}), onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
     ownerCheck();
     if (wantEnvelope) {
       if (!completedRun) return (json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));
@@ -395,7 +395,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    // stricterAnswer can ask under a native name. Its folder boundary still applies, but the bridge ignores toolAllowRules.
+    const alwaysAsk = writeTarget.alwaysAsk || bridgeTier === 'edit' && await nativeWriteAlwaysAsks(body.toolName, body.input, { session: reg.session, config, workingDir: reg.session?.cwd });
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), consentMark: threadConsentMark(sessionId), canPersist: false, ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
@@ -406,10 +408,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     // TTL 内无决定则回落 deny(fail-closed)。entry.timer 重赋为 TTL 定时器,/api/permission/decision 与 clearPendingPermissions 照常清对。
     const ownerAlive = () => { try { ownerCheck(); return true; } catch { return false; } };
     const cliPause = config.autonomyPauseOnTimeout && driverAutoSessions.has(sessionId);
-    let decision = await new Promise(resolve => {
+    let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.
@@ -464,7 +466,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }, baseMs);
       }
       pendingPermissions.set(requestId, entry);
-    });
+    }));
     ownerCheck();
     const tooLate = decision && decision.behavior === 'allow' ? await cliAllowTooLate(String(body.toolName || ''), body.input, bridgeTier, bridgeMode, reg) : ''; ownerCheck();
     if (tooLate) decision = { behavior: 'deny', message: tooLate };
@@ -482,7 +484,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
 
 }
 
-async function cliAgentResultService(body, kind, { ownerReg = null, ownerCheck = () => {} } = {}) {
+async function cliAgentResultService(body, kind, { signal, ownerReg = null, ownerCheck = () => {} } = {}) {
   ownerCheck();
 
   const sessionId = safeSessionId(body.sessionId);
@@ -496,7 +498,7 @@ async function cliAgentResultService(body, kind, { ownerReg = null, ownerCheck =
     await mutateSession(sessionId, fresh => { ownerCheck(); for (const id of runIds) EventStreamHooks.markAgentEnvelopeDelivered(fresh, id); }, { writer: 'agent_envelope_delivered' }).catch(() => {});
   };
   if (kind === 'wait') {
-    const out = await waitForAgentRunResults(sessionId, body.runIds, resolveWaitAgentsMs(body.timeoutMs), null, () => { try { ownerCheck(); if (liveReg) liveReg.lastEventAt = Date.now(); } catch { /* expired request cannot refresh the old turn */ } });   // 等待窗内 Claude/Kimi 父回合的看门狗不算空闲(MCP 子进程里的 wait_agents 期间 CLI 没有任何输出)
+    const out = await waitForAgentRunResults(sessionId, body.runIds, resolveWaitAgentsMs(body.timeoutMs), signal, () => { try { ownerCheck(); if (liveReg) liveReg.lastEventAt = Date.now(); } catch { /* expired request cannot refresh the old turn */ } });   // 等待窗内 Claude/Kimi 父回合的看门狗不算空闲(MCP 子进程里的 wait_agents 期间 CLI 没有任何输出)
     ownerCheck();
     // 与 provider 回合同一套结算(settleWaitEnvelopes):通知先到 → 短回执;wait 先到 → 登记已读。
     if (liveReg && liveReg.session) settleWaitEnvelopes(liveReg.session, out);

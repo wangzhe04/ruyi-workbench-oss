@@ -1,5 +1,6 @@
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  { m: 'POST', p: '/api/composer-drafts', auth: 'token' },
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
   { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
   { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },
@@ -159,6 +160,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/mcp/claude-component', auth: 'token' },
   // W2 迁移中心:scan 回本机各处配置里的路径与指令文件摘要(内容型 GET);apply/undo 改写外部配置文件;
   // recycle 把老包目录移进回收站(handler 另要 body.confirm === body.root)。一律 token 级,同 import/apply。
+  { m: 'GET', p: '/api/migration/claude-left-behind', auth: 'token' },
+  { m: 'POST', p: '/api/migration/claude-left-behind', auth: 'token' },
   { m: 'GET', p: '/api/migration/scan', auth: 'token' },
   { m: 'POST', p: '/api/migration/apply', auth: 'token' },
   { m: 'POST', p: '/api/migration/undo', auth: 'token' },
@@ -191,6 +194,7 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/checkpoints', auth: 'token' },
   { m: 'GET', p: '/api/checkpoints/', auth: 'token', prefix: true },
   { m: 'GET', p: '/api/file/preview', auth: 'token' },
+  { m: 'GET', p: '/api/file/office', auth: 'token' },
   // 118a-fix: 应用内手册阅读器的取文端点。只服务源码里写死的白名单文档(docs/manuals/*),
   // 客户端只能传 id/lang 两个受控枚举,永不把用户输入拼进文件路径;token 级同 /api/file/preview。
   { m: 'GET', p: '/api/help/doc', auth: 'token' },

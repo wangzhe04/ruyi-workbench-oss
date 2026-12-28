@@ -12,7 +12,7 @@ import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptC
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
+import { activeTurnUserIsPersisted } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
@@ -37,12 +37,12 @@ import { createInteractionPromptsDomain } from './js/interaction-prompts.js';
 import { createToolRuntimeDomain } from './js/tool-runtime.js';
 import { createWorkspacePreferencesDomain } from './js/workspace-preferences.js';
 import { createChatRenderPrimitives } from './js/chat-render-primitives.js';
-import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
+import { createAttachmentTray, createPictureUrls, prepareProtectedImages } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
 // Agent CLI 登记表（ENGINEERING-SPEC §11.1）：两个零 import 工厂（渲染原语／流运行时）经 deps.agentCliMeta 拿它。
-import { agentCliMeta } from './js/agent-cli-registry.js';
+import { agentCliMeta } from './js/agent-cli-registry.js'; import { bindClaudeCodeUse } from './js/claude-code-use.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
-import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
+import { createChatStaticRenderer } from './js/chat-static-renderer.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js'; import { createFolderWait } from './js/folder-wait.js'; import { createOwnCopy } from './js/own-copy.js'; import { motionTitle } from './js/motion-card.js';
 async function moved({ sessionId, cwd }, from) {   // a thread that waited for its folder (`from`) works in another one now: this very thread, or a new one that goes on for it
@@ -179,7 +179,7 @@ const {
   openPlaybookModal: playbook => openPlaybookModal(playbook),
   renderMarkdown: text => renderMarkdown(text),
   saveConfigPartial: patch => saveConfigPartial(patch),
-  iconTextBtn: (...args) => iconTextBtn(...args), folderPanel: () => memoryFolderLine.panel(),
+  iconTextBtn: (...args) => iconTextBtn(...args), folderPanel: options => memoryFolderLine.panel(options),
 });
 
 const {
@@ -239,7 +239,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), tooLong: () => toast(t('composer.draftTooLong')), currentId: () => state.currentSession?.id || '', boxHeld: true, cameBack: (id, files, partial) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(partial ? t('chat.filesBroughtBack') : here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureUploads, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -265,7 +265,6 @@ const {
   settleLiveThinking,
   thinkingPanel,
   toolCard,
-  toolArgSummary,
   toolGroupSummaryText,
   updateContextMeter,
   usageLine,
@@ -314,7 +313,6 @@ const {
 
 const {
   activeTurns,
-  buildNarrativeSteerSegment,
   compactContext,
   mountActiveTurn,
   scheduleRender,
@@ -329,6 +327,7 @@ const {
   updateAgentTeamButton,
   updateSendBtn, followed,
 } = createChatStreamRuntime({
+  showBackgroundShell: (sid, id) => backgroundTray.showShell(sid, id),
   sendTyped: () => pageStart.sendTyped(), waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: (...args) => openThreadBatchModal(...args), stopsApart,
   $,
@@ -337,11 +336,10 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, wordsAhead: drafts.wordsAhead, checkAhead: drafts.checkAhead, sending: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.sending(...args); }, fly: (...args) => { memoryFolderLine.sent(); stewardShellGuard?.threadHead.modelSent(); return drafts.fly(...args); }, landed: drafts.landed, loose: drafts.loose, queued: drafts.queued, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
-  paintSessionMeta,
   createTurnActivity, // 112c: 回合活动状态机(chat-stream-runtime 全篇零 import,按既有纪律由这里注入)
   describeTurnActivity: (snapshot, words, options) => describeTurnActivity(snapshot, words, { ...options, jobLabel: kind => motionTitle(kind, words) }),   // 动作任务说它的名字，不说工具名
   folderWait: createFolderWait({ api, apiErrText, apiErrorInfo, el, t, toast, openSession: id => openSession(id), waitingId: () => state.currentSession?.id || '', moved }),
@@ -358,18 +356,14 @@ const {
   highlightIn,
   iconTextBtn,
   isProviderMode: () => isProviderMode(),
-  isUntitledTitle: title => isUntitledTitle(title),
   noteDisplayTitle: (...args) => noteDisplayTitle(...args),
-  paintSessionTitle: (...args) => paintSessionTitle(...args),
   latestUsage,
   loadAutonomyGrants: () => loadAutonomyGrants(),
   syncContextWindowManual,
   maybeScrollToBottom, keepPlace,
   messageShell,
-  msgActions: (...args) => msgActions(...args), bindDisclosureSource, offerReadAloud,
-  narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
+  buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args), narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
-  narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
   sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(), threadBeingOpened: () => threadBeingOpened(), threadBeingCopied: () => ownCopy.waiting(),
   openModal: (...args) => openModal(...args),
@@ -398,17 +392,15 @@ const {
   showAskUserModal: (...args) => showAskUserModal(...args),
   settlePrompt: (...args) => settlePrompt(...args),
   state,
-  restoreMemoryProposalCard: (...args) => restoreMemoryProposalCard(...args),
   switchSettingsTab: (...args) => switchSettingsTab(...args),
   t,
   thinkingPanel,
   toast,
   toolCard,
-  toolArgSummary,
   toolGroupSummaryText,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
-  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: by => stoppedNote(by),
+  stoppedNote: by => stoppedNote(by),
   updateContextMeter,
   updateJumpLatest,
   usageLine,
@@ -587,22 +579,20 @@ const {
   patchSession: (id, patch) => patchSession(id, patch),
   loadFileTree: () => loadFileTree(),
   popover: (...args) => popover(...args), folderShown: () => { secondFolder.soon(); return memoryFolderLine.refresh(); }, oneMoreFolder: close => secondFolder.choice(close),
-}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText, isClaude: () => !isProviderMode() });
+}); const memoryFolderLine = createMemoryFolderLine({ host: $('memoryFolderLine'), lasting: $('memoryFolderPanel'), currentWorkspace: () => currentWorkspace(), apiErrText, changed: () => refreshMemoryViews() }), secondFolder = createSecondFolder({ host: $('secondFolderLine'), apiErrText, isClaude: () => { const { engine, agentCliType } = currentEngineMeta(); return engine === 'claude' && !agentCliMeta(agentCliType).retired; } });
 
 const {
   compactNarrativeProcessRuns,
   narrativeQuestionCard,
   narrativeSemanticCard,
-  narrativeToolAnchor,
-  renderStaticMessage, turnFailureCard,
+  renderStaticMessage, renderRunningTurn, turnFailureCard,
   turnToolIndexCard,
-  messageAttachmentStrip, stoppedNote,
+  buildNarrativeSteerSegment, stoppedNote,
 } = createChatStaticRenderer({
   privacyFailure, errorCard: (...args) => errorCard(...args), cliMissingCard: name => cliMissingCard(name), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
   bindDisclosureSource,
   bindMermaidDocument,
   attachmentImageUrl,
-  buildNarrativeSteerSegment: (...args) => buildNarrativeSteerSegment(...args),
   buildStaticToolGroup,
   el,
   highlightIn,
@@ -610,14 +600,12 @@ const {
   messageShell,
   metaFromMessage,
   msgActions,
-  normalizeTurnSegments,
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   t,
   tCount,
-  thinkingPanel,
+  thinkingPanel, settleLiveThinking, safeStringify,
   toolCard,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
-  turnToolAnchorId,
   usageLine,
   wrapPreWithCopy,
   humanizeToolName: name => humanizeToolName(name),
@@ -669,21 +657,13 @@ window.addEventListener('i18n:change', event => {   // detail.changed:语言真�
 /* ---------------- attachments ---------------- */
 // Token auth is header-only, so images are fetched through JS and shown via objectURL — never as a
 // raw <img src> that would need a query-string token. One objectURL per attachment, cached.
-const attachmentUrlCache = new Map();
+const pictureUrls = createPictureUrls();
 function attachmentImageUrl(att) {
   const id = String((att && att.id) || '');
   const name = String((att && att.name) || '');
   if (!id || !name) return Promise.resolve('');
-  const key = `${id}/${name}`;
-  let pending = attachmentUrlCache.get(key);
-  if (!pending) {
-    pending = fetch(`/api/upload/content?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { headers: authHeaders() })
-      .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); })
-      .then(blob => URL.createObjectURL(blob));
-    attachmentUrlCache.set(key, pending);
-    pending.catch(() => attachmentUrlCache.delete(key));
-  }
-  return pending;
+  return pictureUrls(`${id}/${name}`, () => fetch(`/api/upload/content?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, { headers: authHeaders() })
+    .then(res => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); }));
 }
 /* ---------------- v0.9-S3 (C3): folder-drag → set workspace ---------------- */
 // The browser never gives a dropped folder's absolute path (webkitGetAsEntry → name + child names only).
@@ -820,7 +800,7 @@ const backgroundTray = createBackgroundTray({
   openCrew: () => { const tab = document.getElementById('mainViewTabCanvas'); if (tab) tab.click(); },
 });
 backgroundTray.bindEventStream(eventStream);
-const ownCopy = createOwnCopy({ apiErrText, apiErrorInfo, moved, busy: id => activeTurns.has(id), drafts, filesBack }); ownCopy.start(eventStream);
+const ownCopy = createOwnCopy({ apiErrText, apiErrorInfo, moved, busy: id => activeTurns.has(id), drafts, filesBack, captureUploads }); ownCopy.start(eventStream);
 setTimeout(() => backgroundTray.start(), 1500);
 
 const {
@@ -829,9 +809,7 @@ const {
   buildEmptyState,
   cliMissingCard,
   errorCard,
-  isUntitledTitle,
   noteDisplayTitle,
-  paintSessionTitle,
   loadAutonomyGrants,
   newSession,
   sessionSelectionSeq, threadOnItsWay, threadBeingCreated, threadBeingOpened,
@@ -897,7 +875,7 @@ const {
   mountActiveTurn: sessionId => mountActiveTurn(sessionId),
   renderWorkspacePicker: () => renderWorkspacePicker(),
   updateSkillBadge: () => updateSkillBadge(), updateEngineDependentUI: () => updateEngineDependentUI(),
-  renderStaticMessage: (...args) => renderStaticMessage(...args),
+  renderStaticMessage: (...args) => renderStaticMessage(...args), renderRunningTurn: (...args) => renderRunningTurn(...args), keepPlace, followsEnd: () => chatScrollController.isStickyScroll(),
   latestUsage: session => latestUsage(session),
   pickWorkspaceNative: opts => pickWorkspaceNative(opts), setWorkspace: (dir, opts) => setWorkspace(dir, opts),   // 向导：选不了就手填（走查 #8）
   playbookDisplayName,
@@ -907,7 +885,7 @@ const {
   playbookStatusText,
   refreshToolPane: () => refreshToolPane(),   // 128f-⑫（审计 D／E）：撤销之后、切回工作台重读之后右栏页签跟上
   restoreMemoryProposalCard: (...args) => restoreMemoryProposalCard(...args),   // 打开线程后把服务端仍待确认的记忆候选卡画回来
-}); const openFollow = (id, signal) => fetch(`/api/chat/follow?sessionId=${encodeURIComponent(id)}`, { headers: authHeaders(), signal }), threadFollow = createThreadFollow({ state, activeTurns, draw: followed, mount: id => mountActiveTurn(id), render: () => renderCurrentSession(), sync: () => syncStreamingUi(), refresh: id => pushLiveTurn(id), userRow: message => renderStaticMessage(message), read: id => api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`), open: openFollow, lines, remember: rememberMessagesStamp, place: () => chatScrollController.holdPlace(), note: main => main.prepend(Object.assign(document.createElement('div'), { className: 'live-turn-truncated', textContent: t('chat.liveTurn.truncated') })) });   // 看着别处起的回合，逐字
+}); const openFollow = (id, signal) => fetch(`/api/chat/follow?sessionId=${encodeURIComponent(id)}`, { headers: authHeaders(), signal }), threadFollow = createThreadFollow({ state, activeTurns, draw: followed, mount: id => mountActiveTurn(id), render: () => renderCurrentSession(), sync: () => syncStreamingUi(), refresh: id => pushLiveTurn(id), userRow: (message, sessionId) => renderStaticMessage(message, '', '', { sessionId }), read: id => api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`), open: openFollow, lines, remember: rememberMessagesStamp, place: () => chatScrollController.holdPlace(), note: main => main.prepend(Object.assign(document.createElement('div'), { className: 'live-turn-truncated', textContent: t('chat.liveTurn.truncated') })) });   // 看着别处起的回合，逐字
 
 // 121-K1（34 号文 §8.2）：视角模式控制器。applyShellMode 是全仓写 data-shell-mode 的唯一常规入口，
 // 它与管家壳互为注入依赖（控制器问「进得去吗」，管家壳答并在进不去时 fail-closed 回工作台视角）。
@@ -933,7 +911,7 @@ const stewardShellDomain = createStewardShellDomain({
   isProtectedImage,
   api,
   state,
-  t,
+  t, tCount,
   eventStream, // 121-K2b：壳层／左栏／焦点栏的推送口（同一条连接，壳层再转给看板与抽屉）
   applyShellMode,
   closeSettings: later => closeModal('settingsModal', later),
@@ -1005,7 +983,7 @@ function startFromRail() {
   const input = $('promptInput');
   const draft = drafts.forNew() ? undefined : input?.value;   // 没等建好又按一次：框里已经是写给新线程的字，不清
   const editSequence = composerEditSequence;
-  const clearOldAttachments = captureAttachmentCleanup();
+  const clearOldAttachments = state.currentSession && captureAttachmentCleanup();
   return newSession({ onSelected: state.currentSession ? () => clearThreadStage(input, draft, editSequence, clearOldAttachments) : null })   // 没有线程时写的话归第一条打开的线程，没有旧现场要清
     .catch(error => { toast(apiErrText(error), 'err'); return null; });
 }
@@ -1021,7 +999,7 @@ function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
 }
 
 function bindEvents() {
-  bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
+  bindClaudeCodeUse({ state }); bindShellModeControl(); // 121-K1：视角切换控件与首屏视角判定（data-shell-mode 的唯一常规写者）
   bindAppFrame(); bindTalk({ state, results: collectSessionArtifacts, api, rename: openRenamePopover, patch: patchSession, remove: removeSession, save: exportSession, sorry: e => toast(apiErrText(e), 'err') }); bindLook({ state, t }); // 121-K4：外框顶栏与左栏的框架动作（§2.2／§2.3／§7.3）
   bindStewardShell(); // 117a：管家壳骨架与「回到工作台视角」
   bindNotifySettings({ t }); // 121-K1：「提醒」设置块（本机偏好与系统通知授权；投递归 K6 的安静卡）
@@ -1221,7 +1199,7 @@ const pageStart = createPageStart({ box: () => $('promptInput'), sendButton: () 
 
 async function boot() {
   await initToken(); // 47c(S1):bootstrap 握手取 token 进 sessionStorage(HTML 不再明文下发);须在任何 api() 前
-  await initI18n('auto'); setNetworkErrorMessage(() => t('net.disconnected')); // 2026-10：网络层失败（Failed to fetch）报人话（组合根 D45 护栏：同一行）
+  await drafts.restore(api); await initI18n('auto'); setNetworkErrorMessage(() => t('net.disconnected')); // 2026-10：网络层失败（Failed to fetch）报人话（组合根 D45 护栏：同一行）
   hydrateIcons(); // UI v3 (§2.15): 把 index.html 静态 chrome 按钮/徽标的 [data-icon] 填充为内联 SVG
   setStreaming(false);
   bindEvents();

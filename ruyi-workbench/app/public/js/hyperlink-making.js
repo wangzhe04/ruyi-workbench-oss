@@ -9,8 +9,6 @@ import { stateLine } from './hyperlink-cards.js';
 import { workTitle } from './work-names.js';
 import { againDraft, canRepeat, causeText, whyDraft } from './work-causes.js';
 
-// In a narrow window one failure is told, the others wait in the records.
-const shownFailures=()=>window.matchMedia?.('(max-width: 710px)').matches?1:3;
 const nameOf=row=>workTitle(row.work) || opName(row);
 const sign=kind=>{ const s=el('span','hl-sign'); s.dataset.sign=kind; s.setAttribute('aria-hidden','true'); return s; };
 function howFar(row) {
@@ -27,6 +25,11 @@ export function mountMaking(host,data,ctx) {
   let making=rows(data.making,16).filter(row=>runId(row?.run)), failed=rows(data.failed,8).filter(row=>runId(row?.run)), more=count(data.failedMore)?data.failedMore:0, ready=[];
   if (!making.length && !failed.length && !ctx.awaitFirst) return null;
   box.setAttribute('aria-label',t('hl.making.title'));
+  const lines=el('div','hl-making-lines'), toggle=button('',()=>{
+    toggle.setAttribute('aria-expanded',String(toggle.getAttribute('aria-expanded')!=='true'));
+  },'mini hl-making-toggle');
+  toggle.setAttribute('aria-expanded','false');
+  box.append(toggle,lines);
   const dismissed=new Set();
   function lineOf(row,done) {
     const line=el('div','hl-making-one'), name=nameOf(row);
@@ -64,14 +67,17 @@ export function mountMaking(host,data,ctx) {
   }
   function paint() {
     const focused=box.contains(document.activeElement)?document.activeElement.closest('[data-run]')?.dataset.run:'';
-    box.replaceChildren(...ready.map(row=>lineOf(row,true)),...making.map(row=>lineOf(row,false)));
-    if (failed.length) {
-      const line=el('div','hl-failed'), most=shownFailures(), left=more+Math.max(0,failed.length-most);
+    const counts={running:making.length,failed:failed.length+more,finished:ready.length};
+    toggle.textContent=Object.entries(counts).filter(([,n])=>n).map(([key,n])=>tCount('hl.making.'+key,n)).join(' · ');
+    lines.replaceChildren(...ready.map(row=>lineOf(row,true)),...making.map(row=>lineOf(row,false)));
+    if (counts.failed) {
+      const line=el('div','hl-failed'), most=3, left=more+Math.max(0,failed.length-most);
       line.append(sign('fail'),el('span','hl-sub',tCount('hl.making.failed',failed.length+more)),...failed.slice(0,most).map(failure));
       if (left) line.append(button(tCount('hl.making.failedMore',left),()=>ctx.record(''),'mini hl-word'));
-      box.append(line);
+      lines.append(line);
     }
-    box.hidden=!box.childElementCount;
+    box.hidden=!lines.childElementCount;
+    box.dispatchEvent(new CustomEvent('hl-progress',{detail:{making,ready}}));
     if (focused) box.querySelector(`[data-run="${focused}"] button`)?.focus({preventScroll:true});
   }
   paint();
@@ -86,7 +92,7 @@ export function mountMaking(host,data,ctx) {
       try {
         const now=await query('library',{...ctx.params,limit:1},signal), next=rows(now.making,16).filter(row=>runId(row?.run)), broken=rows(now.failed,8).filter(row=>runId(row?.run));
         if (signal.aborted || !current()) return;
-        if (ctx.awaitFirst && (now.total>0 || JSON.stringify(now.unfinished)!==JSON.stringify(data.unfinished))) return ctx.awaitFirst();
+        if (ctx.awaitFirst && (now.total>0 || JSON.stringify(now.unfinished)!==JSON.stringify(data.unfinished)) && ctx.awaitFirst()!==false) return;   // false: somebody is typing, look again later
         const over=making.filter(row=>!next.some(n=>n.run===row.run) && !broken.some(f=>f.run===row.run));
         // A job can also disappear after a stop or when the list is full.
         const made=new Map(rows(now.items,1).map(item=>[item.run,item]));

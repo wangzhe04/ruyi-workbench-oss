@@ -196,6 +196,9 @@ test('a change that was refused keeps the words of the person', async () => {
   const sent = [];
   page.answers['/api/steward/memory/edit'] = body => { sent.push(body); return { ok: true, entry: { id: 'm1', text: body.text, updatedAt: 'v10' } }; };
   boxes()[0].focus(); boxes()[0].blur(); await tick();
+  assert.equal(sent.length, 0, 'focus alone cannot overwrite the other edit');
+  assert.match(first.parentNode.textContent, /written elsewhere/);
+  await press(t('settings.steward.memory.replace'), first.parentNode);
   assert.deepEqual([sent[0].text, sent[0].version], ['my words', 'v9'], 'and can be saved over the other version');
 });
 
@@ -245,4 +248,40 @@ test('the switch of the steward frees and locks the limit above the list of thre
     assert.equal($('stewardBoardMax').disabled, !on, 'steward on: ' + on);
     assert.equal($('stewardBoardMax').title, t(on ? 'stewardShell.board.maxParallelHint' : 'settings.limits.stewardOnly'));
   }
+});
+
+test('W1 rejected save keeps the next editor and its draft', async () => {
+  const { boxes } = await memories(), [first, second] = boxes();
+  page.answers['/api/steward/memory/edit'] = () => { throw refused('text_too_long', 'too long', { max: 300 }); };
+  first.focus(); first.value = 'A'.repeat(301); second.focus(); second.value = 'unfinished';
+  await tick();
+  assert.equal(boxes()[1].value, 'unfinished');
+  assert.equal(document.activeElement, second);
+  assert.equal(first.getAttribute('aria-invalid'), 'true');
+  assert.match(first.parentNode.textContent, /300/);
+});
+test('W20 distinguish a manual edit, a known thread and missing attribution', async () => {
+  const { boxes, entries } = await memories();
+  page.state.sessions = [{ id: 's1', title: 'Project A' }];
+  Object.assign(entries[0], { sourceSessionId: 'user_panel', sourceSeq: 0 });
+  Object.assign(entries[1], { sourceSessionId: 's1', sourceSeq: 4 });
+  entries.push({ id: 'm3', text: 'three' });
+  page.domain.openPanel('memory'); await tick();
+  const titles = boxes().map(box => box.parentNode.querySelectorAll('span').find(x => x.textContent === t('settings.steward.memory.source')).title);
+  assert.match(titles[0], /手动/);
+  assert.match(titles[1], /Project A.*4/);
+  assert.doesNotMatch(titles[2], /0|undefined/);
+});
+test('W9 delete only the selected rejected note', async () => {
+  const { boxes, entries } = await memories();
+  entries[0].state = 'vetoed';
+  page.domain.openPanel('memory'); await tick();
+  const row = boxes()[0].parentNode, group = row.parentNode;
+  await press('删除', row);
+  await press('确认删除', row);
+  assert.deepEqual(page.calls.find(([method,url]) => method === 'POST' && url.endsWith('/memory/clear'))?.[2], { confirm: 'delete', id: 'm1', version: 'v1' });
+  assert.equal(boxes().length, 1);
+  await press('删除', boxes()[0].parentNode);
+  await press('确认删除', boxes()[0].parentNode);
+  assert.equal(group.isConnected, false, 'no empty group');
 });

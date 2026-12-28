@@ -26,7 +26,7 @@ fs.writeFileSync(fake,[
   "});"
 ].join('\n'));
 const I = loadServerInternals(['runSubAgent','resourceLeases','resourceWaiters','resourceBlockers','normalizeAgentResources',
-  'acquireResourceLease','releaseResourceLease','createWorkflowResourcePool','flushWorkbenchLogs']);
+  'acquireResourceLease','releaseResourceLease','createWorkflowResourcePool','flushWorkbenchLogs'], { withEval:true });
 const specs = (...names) => I.normalizeAgentResources(names,cwd);
 const blockers = name => I.resourceBlockers('peer',specs(name)).length;
 const owned = () => [...I.resourceLeases.values()].filter(r=>r.group==='crew:a').flatMap(r=>r.resources);
@@ -76,6 +76,27 @@ test('only the final capped read permission shares the cwd; auto and bypass rema
     assert.deepEqual(seen,[[expected,expected==='write',true]],mode);
     assert.equal(I.resourceLeases.size,0);
   }
+});
+
+test('a direct desktop helper waits for the desktop before starting and can be stopped there', async () => {
+  const file = path.join(root, 'desktop.json'), ctrl = new AbortController();
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { 'ai-computer-control': {} } }));
+  const holder = await I.acquireResourceLease('other', specs('desktop'));
+  const replace = I.__eval('fn => { const was = generateAgentNodeMcpConfig; generateAgentNodeMcpConfig = fn; return was; }');
+  const original = replace(async () => file);
+  let waited = false;
+  try {
+    const pending = run({ ctrl, toolTier:'exec', permModeOverride:'bypass', onEvent(event) {
+      if (event.type === 'agent_resource' && event.state === 'waiting') {
+        waited = true;
+        setImmediate(() => ctrl.abort());
+      }
+    } });
+    await assert.rejects(pending, { name:'AbortError' });
+    assert.ok(waited);
+    assert.equal(owned().length, 0);
+    assert.equal(I.resourceWaiters.length, 0);
+  } finally { replace(original); I.releaseResourceLease(holder); }
 });
 
 test('a blocked spawn parks atomically and stop cancels before any child can start',async()=>{

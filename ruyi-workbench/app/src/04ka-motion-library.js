@@ -203,6 +203,7 @@ const RuyiMotionLibrary=(()=>{
         [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
         args.speedMin>args.speedMax || args.framesMin>args.framesMax)
       return problem('range','Use an ordered speed range in metres per second, frame range and a valid loop mode.');
+    if (!onlyRefs && ctx.recheckProject && args.action==='library' && Array.isArray(args.pieces)) onlyRefs=new Set(args.pieces.slice(0,40));
     const masters=[], previews=new Map(), companions=new Map(), casts=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
     for (const name of names||await fsp.readdir(dir)) {
       if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;

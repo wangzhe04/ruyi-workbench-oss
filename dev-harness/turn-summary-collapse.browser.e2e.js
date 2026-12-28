@@ -54,6 +54,23 @@ const t = createRunner('TURN SUMMARY COLLAPSE'), { ok } = t;
     ok(await ev(`!${body}.hidden`), 'B3 a new live-event-shaped turn starts expanded');
     await ev(`window.__collapse.render('collapse_session_a', { ...window.__collapse.summary, filesChanged: [{ ...window.__collapse.summary.filesChanged[0], reverted: true }] }), true`);
     ok(await ev(`${body}.hidden && ${card}.querySelector('.ts-undo-all.done').textContent.includes('已撤销')`), 'B4 already-reverted whole-turn status stays visible while collapsed');
+    const deletion = await ev(`(() => {
+      const c = window.__collapse, file = { ...c.summary.filesChanged[0], op: 'create', revertible: false, editOnly: true };
+      c.render('creation_undo', { ...c.summary, filesChanged: [file] }).querySelector('button.ts-undo').click();
+      const panel = document.querySelector('.confirm-panel'), text = panel?.textContent;
+      panel?.querySelector('[data-confirm=cancel]').click();
+      return text;
+    })()`);
+    ok(/删除/.test(deletion) && /card\.txt/.test(deletion), 'Undo warns that the file created after a command will be deleted');
+    for (const done of [false, true]) for (const created of [false, true]) {
+      const limited = await ev(`(() => {
+        const c = window.__collapse, file = { ...c.summary.filesChanged[0], ...(${created} && { op: 'create', lastOp: 'modify' }), revertible: false, editOnly: true, partlyReverted: ${done} };
+        const row = c.render('limited_undo', { ...c.summary, filesChanged: [file] });
+        return { text: row.textContent, head: row.querySelector('.ts-undo-all')?.textContent, actions: row.querySelectorAll('button.ts-undo, button.ts-undo-all').length };
+      })()`);
+      ok(limited.head === (done ? '部分已撤销' : '撤销编辑') && limited.actions === (done ? 0 : 2) && /card\.txt.*如意编辑前.*命令/.test(limited.text),
+        'The summary names the limit of undo ' + (done ? 'after the edit was undone' : 'before confirmation') + (created ? ' for a command-created file' : ''));
+    }
     await ev(`(async () => { const i18n = await import('/js/i18n.js'); await i18n.setLocale('en-US'); window.__collapse.render('collapse_session_a'); return true; })()`);
     ok(await ev(`${body}.hidden && ${toggle}.title === 'Expand'`), 'C1 locale rerender retains the per-card choice and localized action');
     await ev(`(() => { const c = window.__collapse; for (let i = 0; i < 129; i++) { const card = c.render('collapse_capacity_' + i); card.querySelector('.ts-toggle').click(); } c.render('collapse_session_a'); return true; })()`);

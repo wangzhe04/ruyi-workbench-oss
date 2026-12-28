@@ -101,20 +101,18 @@ def chart_image(
 
     data: {'labels': [str, ...], 'series': [{'name': str, 'values': [num, ...]}, ...]}. labels are the x
     categories (or pie slice labels); each series is one line/bar-group; 'pie' needs exactly one series.
-    中文 labels render via an auto-picked CJK font; 150 DPI.
+    中文 labels use an auto-picked CJK font.
 
     何时用: 需要 bar/line/pie/scatter 之外的形态 —— 类目多/标签长用 hbar 横排更好读；一个类目下多个
     分量的构成用 stacked_bar；随时间的量级趋势(强调"填满到 0"的体量感)用 area。
     何时别用: 单纯要精确数值对比用 bar/line 即可,area 的堆叠/透明度会让精确读数变难;分量总和无意义
     (如互不相关的独立指标)时别用 stacked_bar,改用 bar 分组。
 
-    Types: hbar = labels down the vertical axis (top-down), values horizontal, series grouped — axis roles are
-    reversed vs bar, so pass x_title/y_title explicitly. stacked_bar = series stacked per category,
+    Types: hbar = labels down the vertical axis (top-down), values horizontal — axis roles are reversed vs bar,
+    so pass x_title/y_title explicitly. stacked_bar = series stacked per category,
     only the total is labelled. area = per-series line + alpha-0.35 fill, overlaid (not cumulative). scatter =
     numeric x from data['x'] or series[i]['x'] (same length as labels), or all-numeric labels, else category
     index. pie = slices <6% get outside leader labels.
-    Layout adapts to the data: width grows with category count (max 20in); long labels wrap/rotate/thin out;
-    dense value labels shrink, else only series peaks are labelled.
 
     Args:
         path: Output .png path.

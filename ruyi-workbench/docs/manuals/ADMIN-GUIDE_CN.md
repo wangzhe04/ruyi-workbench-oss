@@ -199,7 +199,7 @@ Windows 10 / 11（或 Windows Server）；Node ≥ 20（打包 exe 自带运行�
 
 ### 2.1 引擎 A · Claude CLI
 
-`activeProvider` 为空或 `'claude-cli'`（默认）。spawn 内网 `claude` CLI，走 `stream-json`。相关配置：
+`activeProvider` 为 `'claude-cli'`，或者为空而 `useClaudeCode` 不是 `false`。3.5 起，如意在升级后第一次启动时认一次这台电脑上有没有人用它，结果写进 `useClaudeCode`：设置里有它的路径、地址或参数，用量账（`usage/*.jsonl`）里有它的行，或者有线程得到过它的回答，都算在用（`true`），一切照旧；都没有就是 `false`，空的 `activeProvider` 表示「还没选模型」（已经接着服务商的，最近答过话的那一家写成默认，只有一家就是它），页面不提它，也不往 `~/.claude` 写东西。装着它不算在用。给整个单位预先配好的，写 `"useClaudeCode": true` 或设环境变量 `CLAUDE_CLI_PATH`。spawn 内网 `claude` CLI，走 `stream-json`。相关配置：
 
 - **`claudePath`**：CLI 可执行文件路径（留空则自动探测常见位置）。
 - **第三方端点 / 密钥（`modelsApiBase` / `modelsApiKey` / `claudeAuthMode`）**：v1.4.4 起这三项**同时**决定两件事——① 模型清单发现（`GET /v1/models`）；② 实际 spawn 的 `claude` 子进程本身的环境变量（`buildClaudeCliEnv`，见 §2.1.1「环境变量干扰与优先级」）。baseUrl 取值优先级：`config.modelsApiBase` → 继承的 `ANTHROPIC_BASE_URL` → `ANTHROPIC_BASE`；密钥按 `claudeAuthMode` 精确二选一写入 `ANTHROPIC_AUTH_TOKEN`（`bearer`，多数第三方 Coding Plan）或 `ANTHROPIC_API_KEY`（`x-api-key`，Anthropic 官方协议），`auto` 两者都发。在工作台 设置 → 模型与服务 → Agent CLI 里改这三项**立即对下一轮对话生效**，无需 `setx`、无需重启终端。探测失败自动回退到内置模型清单。
@@ -380,7 +380,8 @@ foreach ($v in $vars) {
 | `extraBaseUrls` | 备用端点数组（≤3，故障转移用，见下） |
 | `apiKey` | 密钥（响应中掩码，见 §3） |
 | `model` / `models` | 当前模型 / 可选模型清单 |
-| `vision` / `reasoning` | 视觉回路开关 / 推理链开关 |
+| `vision` | `true` 允许发图，`false` 禁止发图。新服务省略此项时按模型自动识别。已有服务未开启发图的仍为 `false`。识别结果保存在数据目录的 `model-sight.json`。 |
+| `reasoning` | 推理链开关 |
 | `contextWindow` | 上下文窗口大小（触发自动压缩用） |
 | `systemPrompt` | 追加到系统提示词的 provider 层 |
 | `subagentModel` | 子代理专用模型（空 = 同主 model） |

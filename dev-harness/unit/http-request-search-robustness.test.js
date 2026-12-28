@@ -16,7 +16,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-http-robust-'));
 process.env.RUYI_HOME = root;
 process.env.WCW_TEST_ALLOW_LOOPBACK = '1';
 for (const k of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy']) delete process.env[k];
-const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
+const srv = require('../lib/server-internals').loadServerInternals(['httpGetGuarded', 'toolCall', 'toolResultReachedTarget', 'webSearch', 'normalizeConfig']);
 const ctx = () => ({ config: { permissionMode: 'default' }, session: { id: 's', cwd: root } });
 const call = (name, args) => srv.toolCall(name, args, ctx());
 
@@ -74,6 +74,14 @@ test('[R2] timeoutMs 是硬期限:对端每 400ms 滴一个字节也在期限附
   assert.match(r.error, /timeout after 1000ms \(total\)/);
   assert.equal(r.failClass, 'timeout');
   assert.ok(ms < 2500, `修前要 ~10 秒(idle 计时被每个字节重置),现在 ${Math.round(ms)}ms`);
+});
+
+test('[R2b] 165 号文 120 点:发出去了却没有回音的 POST 不叫人重发,也不算「没碰到对方」;还没发出去的、只是读的照旧', async () => {
+  let got = 0; const base = await serve((req, res) => { got++; req.resume(); setTimeout(() => res.end('late'), 5000).unref(); });
+  const sent = await call('http_request', { url: base + '/report', method: 'POST', body: '{"send":"report"}', timeoutMs: 700 });
+  assert.equal(got, 1); assert.equal(sent.failClass, 'timeout'); assert.match(sent.hint, /已经发出/); assert.doesNotMatch(sent.hint, /稍后重试/); assert.equal(srv.toolResultReachedTarget(sent), true);
+  const read = await call('http_request', { url: base + '/page', timeoutMs: 700 }); assert.match(read.hint, /稍后重试/); assert.equal(srv.toolResultReachedTarget(read), false);
+  const away = await call('http_request', { url: 'http://127.0.0.1:9/report', method: 'POST', body: 'x', timeoutMs: 3000 }); assert.equal(away.ok, false); assert.equal(away.mayHaveArrived, undefined);
 });
 
 test('[R2] httpGetGuarded 的 totalTimeoutMs 给整条链一个硬期限;不传时仍只是空闲超时', async () => {

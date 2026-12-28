@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 88,
+  "count": 89,
   "lifecycleCounts": {
     "dedicated-exemption": 28,
     "external-exemption": 8,
     "regenerable-exemption": 14,
-    "shared-lifecycle": 38
+    "shared-lifecycle": 39
   },
   "entries": [
     {
@@ -121,20 +121,6 @@
       "recovery": "encrypted previous config retains original revisions; password-encrypted portable export and side-effect-free preview followed by journaled merge transaction and application UI",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "credential references preserve runtime behavior without persisting config plaintext"
-    },
-    {
-      "id": "work-data-key-v1",
-      "pattern": "<data>/work-data-key-v1.json",
-      "owner": "02-session-store.js",
-      "anchor": "'work-data-key-v1.json'",
-      "schema": "object / schema 1 (DPAPI CurrentUser wrapped 32-byte work-data master + random instanceId; no user content)",
-      "writePrimitive": "DurableJsonStore strictRead cache:false quarantine:false; written only by the explicit enable flow (WorkDataKeys.ensure); a read or a record write never creates it",
-      "corruption": "malformed, oversized, wrong schema or failed DPAPI unprotect reject with work_data_key.*; no plaintext fallback and no silent key reset",
-      "capacity": "one key envelope; 64KiB read cap; one instanceId per data root",
-      "cache": "master cache bound to exact validated key envelope; owned operation snapshots; clear zeroes only cached master and prevents late unprotect cache refill",
-      "recovery": "losing the key leaves ciphertext in place; rotation and recovery packages are M3-3 scope",
-      "lifecycle": "shared-lifecycle",
-      "exemptionReason": "independent lifecycle from the credential vault master"
     },
     {
       "id": "external-bots",
@@ -935,6 +921,20 @@
       "exemptionReason": "lets the first turn offer the tools of a component that is still starting; left out of backups"
     },
     {
+      "id": "composer-drafts",
+      "pattern": "<data>/composer-drafts.json",
+      "owner": "13d-core-domain-routes.js",
+      "anchor": "'composer-drafts.json'",
+      "schema": "schema 1: entries by thread and @box, with edit time and text",
+      "writePrimitive": "runKeyedChain and DurableJsonStore (strictRead) atomic write",
+      "corruption": "damaged JSON: a copy is kept beside it (.corrupt) and the store begins again; held by another program for a moment: refused, nothing is written (the browser copy stays)",
+      "capacity": "81 rows including clears, 100000 characters each",
+      "cache": "write-through process cache",
+      "recovery": "browser keys retained",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "local copy shared across listening ports"
+    },
+    {
       "id": "context-calibration",
       "pattern": "<data>/context-calibration.json",
       "owner": "10-context-governance.js",
@@ -947,6 +947,20 @@
       "recovery": "sanitized defaults then safe write",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "103c representative full-lifecycle migration"
+    },
+    {
+      "id": "model-sight",
+      "pattern": "<data>/model-sight.json",
+      "owner": "13cc-turn-pictures.js",
+      "anchor": "'model-sight.json'",
+      "schema": "object / schema 1 (models.<32 hex of address and model>: list = what the list of models of the service says, refused = when it refused a picture, taken = it took one; no address, no name of a model)",
+      "writePrimitive": "DurableJsonStore (quarantine:false) -> atomicWriteJson",
+      "corruption": "missing, damaged or of another schema = nothing is known, so it is found out anew",
+      "capacity": "2000 models",
+      "cache": "process cache",
+      "recovery": "found out again: list of models, name, one try",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "small cache beside the settings; a choice of the person stays in config.json"
     },
     {
       "id": "hyperlink-receipts",

@@ -75,7 +75,7 @@ function Port-Listening($port) {
   try { return [bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) } catch { return $false }
 }
 
-function Get-Manifest { if (-not (Test-Path $script:manifestPath)) { Fail "payload\update-manifest.json missing." }; return Get-Content -Raw $script:manifestPath | ConvertFrom-Json }
+function Get-Manifest { if (-not (Test-Path $script:manifestPath)) { Fail "payload\update-manifest.json missing." }; return Get-Content -Raw -Encoding UTF8 -LiteralPath $script:manifestPath | ConvertFrom-Json }
 
 # 宿主版本:部署根 package.json version(无则空 -> 版本预检放行,不阻塞)。
 function Get-HostVersion($t) {
@@ -137,8 +137,16 @@ function Write-Audit($t, $entry) {
 # PSModulePath 自动加载的【脚本定义】函数——在 PSModulePath 被污染的机器(如 pwsh7 模块路径混入 CI
 # runner)上它会消失,而同一模块的编译型 cmdlet 仍正常,极难排查。.NET SHA256 是 BCL 内置、与
 # PSModulePath/版本无关,所有 Windows PowerShell 5.1 / pwsh 都可用。签名与 Get-FileHash 语义一致。
+function Stop-RestrictedUpdate {
+  if ($Json) { Write-Host '{"ok":false,"restricted":true}'; exit 1 }
+  Fail '这台电脑限制了更新操作，请改用完整安装包。 / This computer restricts updates. Please use the full installation package.'
+}
 function Get-Sha256Hex {
   param([string]$Path)
+  if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+    try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() }
+    catch { Stop-RestrictedUpdate }
+  }
   $stream = [System.IO.File]::OpenRead($Path)
   try {
     $algo = [System.Security.Cryptography.SHA256]::Create()
@@ -169,6 +177,7 @@ function Get-PrecheckCore($t) {
   }
   $m = Get-Manifest
   $errors = @(); $warnings = @()
+  if ([string]$m.version -notmatch '^[0-9A-Za-z][0-9A-Za-z._+-]*$') { $errors += '版本号无效。 / Invalid version.' }
   # 1) 路径逃逸(逐条 manifest 条目;越界即整包拒,防 zip-slip 越界写)
   $traversal = @()
   foreach ($f in $m.files) { if (Test-PathTraversal $f.path) { $traversal += $f.path } }
@@ -225,7 +234,7 @@ function Invoke-Precheck($t) {
     $curMani = Join-Path $t 'update-manifest.json'
     if (Test-Path $curMani) {
       try {
-        $old = Get-Content -Raw $curMani | ConvertFrom-Json
+        $old = Get-Content -Raw -Encoding UTF8 -LiteralPath $curMani | ConvertFrom-Json
         $newPaths = @($m.files | ForEach-Object { $_.path })
         foreach ($of in $old.files) { if ($newPaths -notcontains $of.path) { $deleted += $of.path } }
       } catch {}
@@ -278,6 +287,13 @@ function Remove-OverlayAsideFiles($t) {
     Get-ChildItem -LiteralPath $t -Filter "$name.old-*" -File -ErrorAction SilentlyContinue |
       ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch {} }
   }
+}
+
+# 被中途杀掉的 apply(超时 / 关窗)会留下半份 .overlay-pending-<时间>。锁在自己手里时没有别人在写它:先清掉,
+# 免得它留在程序文件夹顶层,让这个旧版本整份进不了回收站(13u migrationForeignInPackage)。
+function Remove-StalePending($t) {
+  Get-ChildItem -LiteralPath $t -Directory -Force -Filter '.overlay-pending-*' -ErrorAction SilentlyContinue |
+    ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop } catch {} }
 }
 
 # Inspect program bytes only. Never load a candidate module or inspect the user's data/home.
@@ -385,7 +401,7 @@ function Test-RollbackDataCompatible($t, $backup) {
   foreach ($bookkeeping in @((Join-Path $backup '.overlay-added.json'), (Join-Path $t 'update-manifest.json'))) {
     if (-not (Test-Path -LiteralPath $bookkeeping)) { continue }
     try {
-      $value = Get-Content -Raw -LiteralPath $bookkeeping | ConvertFrom-Json
+      $value = Get-Content -Raw -Encoding UTF8 -LiteralPath $bookkeeping | ConvertFrom-Json
       $paths = if ($bookkeeping.EndsWith('.overlay-added.json')) { @($value) } else { @($value.files | ForEach-Object { $_.path }) }
       if (@($paths | Where-Object { ([string]$_).Replace('\', '/') -ieq 'app/server.js' }).Count) { $touchesServer = $true }
     } catch { return $false }
@@ -399,7 +415,7 @@ function Test-RollbackDataCompatible($t, $backup) {
 
 function Do-Apply($t) {
   Assert-Deployment $t
-  # EC-B:apply 前先跑 precheck 全检(路径逃逸/完整性/版本/幂等);失败即拒,绝不写入。
+  # EC-B:apply 前先跑 precheck 全检(路径逃逸/完整性/版本/幂等);失败不覆盖程序文件。
   $check = Invoke-PrecheckInternal $t
   $applyResult = $null
   if (-not $check.ok) {
@@ -415,10 +431,11 @@ function Do-Apply($t) {
     $m = Get-Manifest
     Info "Applying overlay v$($m.version) ($($m.fileCount) files) -> $t"
     if ((Port-Listening 8765) -or (Port-Listening 8799)) { Warn "A workbench server may be running. Close it before restarting so the new server.js loads." }
-    $ts = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $backup = Join-Path $t ".overlay-backups\$($m.version)-$ts"
+    $ts = Get-Date -Format 'yyyyMMdd-HHmmssfff'
+    $backup = Join-Path $t ".overlay-pending-$ts"
+    $complete = $null
     try {
-      New-Item -ItemType Directory -Force -Path $backup | Out-Null
+      New-Item -ItemType Directory -Path $backup | Out-Null
       # 1) Back up any existing counterpart of each payload file; remember the ones this apply ADDS
       #    (128g: rollback deletes exactly those - before 128g they were left behind).
       $added = @()
@@ -438,9 +455,16 @@ function Do-Apply($t) {
       # 上一份「已应用」标记一并备份:rollback 的通用还原会把它放回原处(见 Get-AppliedMarker 上方的说明)。
       $curMarker = Join-Path $t '.overlay-applied.json'
       if (Test-Path -LiteralPath $curMarker) { Copy-Item -LiteralPath $curMarker -Destination (Join-Path $backup '.overlay-applied.json') -Force }
+      # Only a complete backup can become the target of rollback, even after an interrupted copy.
+      $ready = Join-Path $t '.overlay-backups'
+      New-Item -ItemType Directory -Force -Path $ready | Out-Null
+      $complete = Join-Path $ready "$($m.version)-$ts"
+      [IO.Directory]::Move($backup, $complete)
+      $backup = $complete
       Info "Backed up existing files -> $backup"
       # 2) Copy payload over the target. A running desktop shell holds RuyiDesktop.exe / WebView2Loader.dll open:
       #    those are moved aside and replaced (Copy-OverlayFile), and take effect when the shell is restarted.
+      if (Test-Path -LiteralPath $curMarker) { Remove-Item -LiteralPath $curMarker -Force }
       Remove-OverlayAsideFiles $t
       $replacedInUse = @()
       foreach ($f in $m.files) {
@@ -449,16 +473,18 @@ function Do-Apply($t) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         if (Copy-OverlayFile $src $dst $ts) { $replacedInUse += [string]$f.path }
       }
-      Copy-Item $script:manifestPath (Join-Path $t 'update-manifest.json') -Force
-      # 3) Marker + prune old backups (keep newest 5).
-      @{ version = $m.version; overlay = $m.overlay; appliedAt = (Get-Date).ToString('o'); backup = $backup } |
-        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $t '.overlay-applied.json') -Encoding UTF8
-      $backups = @(Get-ChildItem (Join-Path $t '.overlay-backups') -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending)
-      if ($backups.Count -gt 5) { $backups | Select-Object -Skip 5 | Remove-Item -Recurse -Force }
       # post-apply verify(静默取结果,不向 pipeline 散写)。对抗审查 BUG-2:verify 结果决定顶层 ok/审计 result,
       # 不再硬编码 ok -- copy 成功但写入损坏(磁盘位翻转/杀毒改写)时 verify 抓得到,审计如实记 verify_failed。
       $vr = Get-VerifyResult $t
       $applyOk = [bool]$vr.ok
+      if ($applyOk) {
+        Copy-Item -LiteralPath $script:manifestPath -Destination $curMani -Force
+        # 3) Marker + prune old backups (keep newest 5).
+        @{ version = $m.version; overlay = $m.overlay; appliedAt = (Get-Date).ToString('o'); backup = $backup } |
+          ConvertTo-Json | Set-Content -LiteralPath (Join-Path $t '.overlay-applied.json') -Encoding UTF8
+        $backups = @(Get-ChildItem (Join-Path $t '.overlay-backups') -Directory -ErrorAction SilentlyContinue | Sort-Object CreationTime -Descending)
+        if ($backups.Count -gt 5) { $backups | Select-Object -Skip 5 | Remove-Item -Recurse -Force }
+      }
       $resultLabel = if ($applyOk) { 'ok' } else { 'verify_failed' }
       Write-Audit $t @{ action='apply'; version=$m.version; result=$resultLabel; fileCount=$m.fileCount; backup=$backup; error=$(if ($applyOk) { '' } else { ($vr.mismatches -join ', ') }) }
       $applyResult = [ordered]@{ ok = $applyOk; version = $m.version; backup = $backup; fileCount = $m.fileCount; restartNeeded = $true; replacedInUse = @($replacedInUse); verify = $vr }
@@ -469,16 +495,25 @@ function Do-Apply($t) {
       }
     } catch {
       $err = [string]($_.Exception.Message)
+      # A backup that never became whole is no backup: take it away again, so nothing of ours stays at the top of the folder.
+      if ($backup -ne $complete) {
+        Remove-Item -LiteralPath (Join-Path $t ".overlay-pending-$ts") -Recurse -Force -ErrorAction SilentlyContinue
+        $backup = ''
+      }
       Write-Audit $t @{ action='apply'; version=$m.version; result='failed'; fileCount=$m.fileCount; backup=$backup; error=$err }
       $applyResult = [ordered]@{ ok = $false; failed = $true; error = $err; backup = $backup }
-      if (-not $Json) { Fail "apply failed: $err (backup at $backup)" }
+      if (-not $Json) { Fail "apply failed: $err $(if ($backup) { "(backup at $backup)" })" }
     }
   }
-  if ($Json) { $applyResult | ConvertTo-Json -Depth 6 }
+  if ($Json) {
+    $applyResult | ConvertTo-Json -Depth 6
+    if ($applyResult.failed -or ($applyResult.verify -and -not $applyResult.ok)) { exit 1 }
+  }
   else {
     if ($applyResult.ok -eq $false) {
       if ($applyResult.rejected) { Fail "precheck rejected: $(($applyResult.errors) -join '; ')" }
       elseif ($applyResult.idempotent) { Fail "idempotent: $(($applyResult.warnings) -join '; ') (use -Force to reapply)" }
+      elseif ($applyResult.verify) { Fail "verify failed: $(($applyResult.verify.mismatches) -join '; ')" }
       elseif ($applyResult.failed) { Fail "apply failed: $($applyResult.error)" }
     }
   }
@@ -515,50 +550,76 @@ function Do-Rollback($t) {
           Fail $message
         }
         Info "Restoring backup $($latest.Name) -> $t"
-        $restored = 0
-        Get-ChildItem $latest.FullName -Recurse -File | ForEach-Object {
-          $rel = $_.FullName.Substring($latest.FullName.Length).TrimStart('\')
-          if ($rel -eq '.overlay-added.json') { return }   # 128g: bookkeeping, not a deployed file
-          $dst = Join-Path $t $rel
-          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
-          $null = Copy-OverlayFile $_.FullName $dst (Get-Date -Format 'yyyyMMdd-HHmmss')
-          # 对抗审查 BUG-1:$restored++ 是表达式,会向 pipeline 吐旧值(0,1,2...)破坏 -Json 单对象输出。
-          # 改赋值式(无 pipeline 输出)。
-          $restored = $restored + 1
-        }
-        # 128g: delete the files this apply ADDED (recorded at apply time). Backups made before 128g have no
-        # list; for those the added files stay, as before. Every listed path passes the same traversal check
-        # as the manifest, so a tampered list cannot reach outside the deployment.
-        $removed = 0
+        $restored = 0; $removed = 0; $failed = @(); $addedPaths = @()
+        $marker = Join-Path $t '.overlay-applied.json'
+        $previous = Join-Path $latest.FullName '.overlay-applied.json'
         $addedList = Join-Path $latest.FullName '.overlay-added.json'
-        if (Test-Path $addedList) {
-          $addedPaths = @()
-          try { $addedPaths = @(Get-Content -Raw -LiteralPath $addedList | ConvertFrom-Json) } catch { $addedPaths = @() }
+        # 顺序:在需要的东西全能打开之前,不删任何文件、不动标记。中途哪一个失败就点它的名;标记仍照实说装着哪一版;
+        # 再回滚一次从停下的地方接着做(备份和新增清单都没动过)。
+        try {
+          foreach ($file in @(Get-ChildItem -LiteralPath $latest.FullName -Recurse -File)) {
+            $rel = $file.FullName.Substring($latest.FullName.Length).TrimStart('\')
+            if ($rel -in @('.overlay-added.json', '.overlay-applied.json')) { continue }
+            try { $null = [IO.File]::OpenRead($file.FullName).Dispose() } catch { $failed += "$rel [cannot be opened]: $([string]($_.Exception.Message))" }
+          }
+        } catch { $failed += "$($latest.Name) [backup cannot be listed]: $([string]($_.Exception.Message))" }
+        $addedRaw = ''
+        if (Test-Path -LiteralPath $previous) { try { $null = Get-Content -Raw -LiteralPath $previous } catch { $failed += ".overlay-applied.json [cannot be opened]: $([string]($_.Exception.Message))" } }
+        if (Test-Path -LiteralPath $addedList) { try { $addedRaw = [string](Get-Content -Raw -LiteralPath $addedList) } catch { $failed += ".overlay-added.json [cannot be opened]: $([string]($_.Exception.Message))" } }
+        if ($addedRaw.Trim()) { try { $addedPaths = @($addedRaw | ConvertFrom-Json) } catch { $failed += ".overlay-added.json [cannot be opened]: $([string]($_.Exception.Message))" } }
+        if (-not $failed.Count) {
+          Get-ChildItem -LiteralPath $latest.FullName -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($latest.FullName.Length).TrimStart('\')
+            if ($rel -in @('.overlay-added.json', '.overlay-applied.json')) { return }
+            $dst = Join-Path $t $rel
+            try {
+              New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+              # 对抗审查 BUG-1:$restored++ 是表达式,会向 pipeline 吐旧值(0,1,2...)破坏 -Json 单对象输出。
+              # 改赋值式(无 pipeline 输出)。
+              $null = Copy-OverlayFile $_.FullName $dst (Get-Date -Format 'yyyyMMdd-HHmmss')
+              $restored = $restored + 1
+            } catch { $failed += "$rel [cannot be restored]: $([string]($_.Exception.Message))" }
+          }
+          # 128g: delete the files this apply ADDED (recorded at apply time). Backups made before 128g have no
+          # list; for those the added files stay, as before. Every listed path passes the same traversal check
+          # as the manifest, so a tampered list cannot reach outside the deployment.
           foreach ($ap in $addedPaths) {
             $apPath = [string]$ap
             if (-not $apPath -or (Test-PathTraversal $apPath)) { continue }
             $apDst = Join-Path $t $apPath
             if (Test-Path -LiteralPath $apDst -PathType Leaf) {
-              Remove-Item -LiteralPath $apDst -Force -ErrorAction SilentlyContinue
-              $removed = $removed + 1
+              try { Remove-Item -LiteralPath $apDst -Force -ErrorAction Stop; $removed = $removed + 1 }
+              catch { $failed += "$apPath [cannot be deleted]: $([string]($_.Exception.Message))" }
             }
           }
         }
-        if (-not (Test-Path (Join-Path $latest.FullName 'update-manifest.json'))) {
-          Remove-Item -LiteralPath (Join-Path $t 'update-manifest.json') -Force -ErrorAction SilentlyContinue
+        if (-not $failed.Count) {
+          if (-not (Test-Path (Join-Path $latest.FullName 'update-manifest.json'))) {
+            Remove-Item -LiteralPath (Join-Path $t 'update-manifest.json') -Force -ErrorAction SilentlyContinue
+          }
+          try {
+            if (-not (Test-Path -LiteralPath $previous)) {
+              if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker -Force -ErrorAction Stop }
+            } else { Copy-Item -LiteralPath $previous -Destination $marker -Force -ErrorAction Stop }
+          } catch { $failed += ".overlay-applied.json [cannot be written]: $([string]($_.Exception.Message))" }
         }
-        # 标记:备份里有上一份就已被上面的通用还原放回原处;没有(此前没套过覆盖包,或这份备份早于该记账)就清掉。
-        # 修前只在「备份里没有旧 manifest」时才清,第二个覆盖包的回滚会留下指向已回滚版本的标记,同版本重套被幂等预检拒。
-        if (-not (Test-Path -LiteralPath (Join-Path $latest.FullName '.overlay-applied.json'))) {
-          Remove-Item -LiteralPath (Join-Path $t '.overlay-applied.json') -Force -ErrorAction SilentlyContinue
+        if ($failed.Count) {
+          $errText = $failed -join '; '
+          Write-Audit $t @{ action='rollback'; version=$latest.Name; result='failed'; fileCount=$restored; backup=$latest.FullName; error=$errText }
+          $rbResult = [ordered]@{ ok = $false; failed = $true; error = "Rollback did not finish; the applied marker stays as it was. Close the named file, then run Rollback again: $errText"; restored = $restored; removed = $removed; backup = $latest.Name }
+          if (-not $Json) { Fail "rollback did not finish: $errText" }
+        } else {
+          Write-Audit $t @{ action='rollback'; version=$latest.Name; result='ok'; fileCount=$restored; backup=$latest.FullName; error='' }
+          $rbResult = [ordered]@{ ok = $true; restored = $restored; removed = $removed; backup = $latest.Name }
+          if (-not $Json) { Info "Rollback complete ($restored files restored, $removed added files removed)." }
         }
-        Write-Audit $t @{ action='rollback'; version=$latest.Name; result='ok'; fileCount=$restored; backup=$latest.FullName; error='' }
-        $rbResult = [ordered]@{ ok = $true; restored = $restored; removed = $removed; backup = $latest.Name }
-        if (-not $Json) { Info "Rollback complete ($restored files restored, $removed added files removed)." }
       }
     }
   }
-  if ($Json) { $rbResult | ConvertTo-Json -Depth 5 }
+  if ($Json) {
+    $rbResult | ConvertTo-Json -Depth 5
+    if (-not $rbResult.ok) { exit 1 }
+  }
 }
 
 function Do-List($t) {
@@ -603,11 +664,31 @@ function Do-Audit($t) {
   }
 }
 
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+  $env:PSModulePath = Join-Path $PSHOME 'Modules'
+  if ($Action -in @('apply','rollback') -or ($Action -in @('precheck', 'verify') -and -not (Get-Command Get-FileHash -ErrorAction SilentlyContinue))) { Stop-RestrictedUpdate }
+}
 $t = Resolve-Target $Target
+if ($Action -in @('apply','rollback')) {
+  Assert-Deployment $t
+  # The OS releases this handle on exit, including a timeout or a crash.
+  try { $lock = [IO.File]::Open((Join-Path $t '.overlay.lock'), 'OpenOrCreate', 'Write', 'None') }
+  catch [IO.IOException] {
+    if ($Json) { Write-Host '{"ok":false,"locked":true}'; exit 1 }
+    Fail '无法锁定程序文件夹。请稍后重试。 / Cannot lock the program folder. Try again later.'
+  }
+  try {
+    Remove-StalePending $t
+    if ($Action -eq 'apply') { Do-Apply $t } else { Do-Rollback $t }
+  } finally {
+    $lock.Dispose()
+    # A run that ended leaves nothing of its own at the top: the folder can still become an old version and go to the recycle bin.
+    Remove-Item -LiteralPath (Join-Path $t '.overlay.lock') -Force -ErrorAction SilentlyContinue
+  }
+  return
+}
 switch ($Action) {
   'precheck' { Invoke-Precheck $t }
-  'apply'    { Do-Apply $t }
-  'rollback' { Do-Rollback $t }
   'list'     { Do-List $t }
   'verify'   { Do-Verify $t }
   'audit'    { Do-Audit $t }

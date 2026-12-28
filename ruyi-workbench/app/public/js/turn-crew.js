@@ -1,8 +1,9 @@
 // The helpers of a turn. One card for a helper: what it was given, who it is, how it goes, its steps while it works and what it came to.
 // One card for a team: how its run goes, and in it the cards of its helpers. The same two functions draw them while the turn runs and in
 // the thread, from what is stored of a helper and of a run (segments of turn-segments.js: `facts`).
-import { helperSegmentFacts, isAgentReceipt, judgeHelperSegment, noteCrewEvent, settleHelperSegment } from './turn-segments.js';
-import { ownCard, personAt } from './turn-folds.js';
+import { crewCounts, helperSegmentFacts, isAgentReceipt, judgeHelperSegment, noteCrewEvent, settleHelperSegment } from './turn-segments.js';
+import { personAt } from './turn-folds.js';
+import { ownCard } from './turn-row.js';
 import { stewardShortTitle } from './util.js';
 
 const taskWords = task => stewardShortTitle(String(task || '').replace(/\s+/g, ' '), 40), nameOf = facts => facts.role || taskWords(facts.task).slice(0, 20);
@@ -17,7 +18,7 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
   // called(key): how another helper is called, for "waits for". crewed: it lies in the card of its team.
   function helperCard(facts, { crewed = false, called = String } = {}) {
     const d = el('details', 'subagent-card'), head = el('summary', 'subagent-head'), status = el('span', 'sa-status'), body = el('div', 'subagent-body'), task = taskWords(facts.task);
-    const parts = {}, said = {};
+    const parts = {}, said = {}; Object.defineProperty(d, 'madeFrom', { get: () => JSON.stringify(['helper', d.dataset.card, task, status.textContent, facts.result, !!facts.resultTruncated, facts.error, facts.artifacts]) });
     head.append(el('span', 'sa-icon', '🤖'), el('span', 'sa-title', crewed ? task || facts.role || facts.agentKey || t('chat.noDescription') : t('chat.subtask', { desc: task || t('chat.noDescription') })), status);
     d.append(head, body); ownCard(d, `helper:${facts.toolCallId || facts.workflowId + '/' + facts.agentKey}`);
     if (facts.agentKey) { d.dataset.agentKey = facts.agentKey; d.title = facts.agentKey; }   // numbers of ours are for whoever looks closer
@@ -62,6 +63,7 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
     head.append(el('span', 'sa-icon', '🕸️'), el('span', 'crew-title', facts.nodeCount ? t('workflow.run.title', { count: facts.nodeCount }) : t('narrative.workflow')), status);
     d.append(head, body); d.open = true; d.dataset.crewRun = facts.workflowId; ownCard(d, 'crew:' + facts.workflowId);
     if (facts.background) d.dataset.behind = 'true';
+    Object.defineProperty(d, 'madeFrom', { get: () => JSON.stringify(['team', d.dataset.card, facts.nodeCount, status.textContent, ...helpers.map(one => one.d.madeFrom)]) });
     function say(words, tone = '') { status.textContent = words; status.className = `sa-status ${tone}`.trim(); }
     // Nobody tells this card how a team in the background went on after the turn. So it says what stays true; the lines of the tray stand in it
     // for as long as they work.
@@ -71,7 +73,8 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
         : at === 'cancelled' ? [t('narrative.status.cancelled'), 'err'] : at === 'paused' ? [t('narrative.status.paused'), '']
         : at === 'background' ? [t('workflow.run.wentOn'), ''] : facts.background ? [facts.concurrency ? t('workflow.run.background', { count: facts.concurrency }) : t('narrative.status.background'), 'running']
         : [facts.concurrency ? t('workflow.run.running', { count: facts.concurrency }) : t('status.running'), ''];
-      say(words, tone);
+      const extra = ended && ['done', 'error'].includes(at) ? ['rejected', 'skipped'].filter(key => facts[key] > 0).map(key => t('workflow.run.' + key, { count: facts[key] })) : [];
+      say([words, ...extra].join(' / '), tone);
       for (const [name, on] of [['sa-ok', tone === 'ok'], ['sa-err', tone === 'err'], ['sa-background', tone === 'running']]) d.classList.toggle(name, on);
       if (['running', 'paused'].includes(at)) { if (!note.parentNode) body.prepend(note); } else note.remove();
     }
@@ -89,6 +92,11 @@ function createCrewCards({ el, t, wrapPreWithCopy }) {
     function report({ kind, status: ended, nodes }, input) {
       for (const node of [input?.nodes, input?.arguments?.nodes].find(Array.isArray) || []) asked.set(String(node?.id || ''), node || {});
       if (kind !== 'agent_envelope') return;   // it has only begun, in the background
+      // Threads of before counted those that were skipped or not taken as successes. A list that was shortened to be stored counts nobody.
+      if (nodes.length && nodes.length >= (facts.nodeCount || 0) && ['succeeded', 'partial', 'failed'].includes(ended)) {
+        Object.assign(facts, crewCounts(nodes), { status: ended === 'succeeded' ? 'done' : 'error' });
+        show(true);
+      }
       if (ended === 'stopped' && facts.status !== 'cancelled') { facts.status = 'cancelled'; show(true); }   // threads of before have it as failed
       const begun = new Set(helpers), stopped = node => (node.error || node.summary) === 'workflow_stopped' || ended === 'stopped' && node.status === 'cancelled';
       for (const node of nodes) if (!last(node.nodeId)) {
@@ -124,7 +132,7 @@ export function createStoredCrew(deps) {
     card.show(true); return card.d;
   };
   function storedCrew({ segments, records, tools, over }) {
-    const recorded = new Map(records.map(record => [String(record.toolUseId || ''), record])), teams = new Set(), members = new Map(), away = new Set(), drawn = new Set(), flow = [];
+    const recorded = new Map(records.map(record => [String(record.toolUseId || ''), record])), teams = new Set(), members = new Map(), away = new Set(), flow = [];
     for (const segment of segments) {
       const team = segment.workflowId;
       if (segment.type === 'workflow') teams.add(team);
@@ -142,7 +150,7 @@ export function createStoredCrew(deps) {
       const other = key => segments.find(one => one.type === 'subagent' && one.agentKey === key && one.workflowId === facts.workflowId), card = helperCard({ ...facts }, { crewed, called: key => other(key) && nameOf(other(key)) || key }); card.show(over); return card;
     }
     function helper(segment) {
-      const record = recorded.get(String(segment.toolCallId || '')); drawn.add(record);
+      const record = recorded.get(String(segment.toolCallId || ''));
       return record ? recordCard(record) : draw(segment).d;
     }
     function team(segment) {
@@ -153,7 +161,7 @@ export function createStoredCrew(deps) {
       for (const call of tools.values()) for (const one of reports(call.result)) if (String(one.runId) === String(segment.workflowId || '')) card.report(one, call.input);
       return card.d;
     }
-    return { flow, helper, team, left: () => records.filter(record => !drawn.has(record)) };
+    return { flow, helper, team, left: () => { const seen = new Set(flow.filter(segment => segment.type === 'subagent').map(segment => recorded.get(String(segment.toolCallId || '')))); return records.filter(record => !seen.has(record)); } };
   }
   return { storedCrew, recordCard };
 }
@@ -167,15 +175,18 @@ export function createLiveCrew(deps) {
     adaptive_tool_budget: evt => [t('turnActivity.subagent.budget', { p1: Number(evt.previousLimit) || 0, p2: Number(evt.nextLimit) || 0 })],
     compact: evt => [t(evt.phase === 'failed' ? 'chat.agentCompactFailed' : evt.afterTokens != null ? 'chat.agentCompacted' : 'chat.agentCompacting')],
   };
+  // A new round can use the same call or workflow id again.
+  const restarts = (card, evt) => evt.state === 'start' && card?.d.traceId && evt.traceId && card.d.traceId !== evt.traceId;
   function handleSubagentEvent(evt, live) {
     const id = String(evt.type === 'subagent' ? evt.id || '' : evt.subagentId || ''), helper = live.helpers.get(id);
-    if (PROGRESS[evt.type]) { if (['running', 'background'].includes(helper?.facts.status)) helper.say(...PROGRESS[evt.type](evt)); return; }
+    if (PROGRESS[evt.type]) { if (['running', 'background'].includes(helper?.facts.status)) { keepPlace(); helper.say(...PROGRESS[evt.type](evt)); } return; }
     keepPlace();
     if (evt.state === 'start') {
-      if (helper) return;
+      if (helper && !restarts(helper, evt)) return;
       const facts = { type: 'subagent', toolCallId: id, status: 'running', ...helperSegmentFacts(evt), ...(evt.background === true ? { background: true } : {}) }, team = live.crews.get(facts.workflowId);
       const other = key => [...live.helpers.values()].find(one => one.facts.agentKey === key && one.facts.workflowId === facts.workflowId)?.facts;
       const card = helperCard(facts, { crewed: Boolean(team), called: key => other(key) && nameOf(other(key)) || key }); card.show();
+      card.d.traceId = evt.traceId || team?.d.traceId;
       if (team) team.add(card); else live.narrative.append(card.d);
       live.helpers.set(id, card);
     } else if (!helper) return;
@@ -188,21 +199,24 @@ export function createLiveCrew(deps) {
     }
   }
   const CREW = {
-    heartbeat: (evt, crew) => t('workflow.run.heartbeat', { done: crew.done = Math.max(crew.done, Number(evt.completedNodes) || 0), total: Number(evt.totalNodes) || crew.facts.nodeCount || 0, seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)) }),   // who does what stand the lines in the card
+    heartbeat: (evt, crew) => t('workflow.run.heartbeat', { done: crew.done, total: Number(evt.totalNodes) || crew.facts.nodeCount || 0, seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)) }),   // who does what stand the lines in the card
     node_wrapup_requested: (evt, crew) => t('workflow.run.wrapUpRequested', { nodeId: crew.called(evt.nodeId) }),
     node_wrapup_forced: (evt, crew) => t({ hard_cap: 'workflow.run.wrapUpForcedCap', quiet: 'workflow.run.wrapUpForcedQuiet' }[evt.reason] || 'workflow.run.wrapUpForced', { nodeId: crew.called(evt.nodeId) }),   // which limit it was; older events do not say it
     node_retry: (evt, crew) => t('workflow.run.retry', { nodeId: crew.called(evt.nodeId), attempt: evt.attempt || 0, maxRetries: evt.maxRetries || 0 }),
     node_loop: (evt, crew) => t('workflow.run.loop', { nodeId: crew.called(evt.nodeId), iteration: evt.iteration || 0, maxIterations: evt.maxIterations || 0, count: evt.noProgressCount || 0 }),
-    node_end: (evt, crew) => t('workflow.run.progress', { done: crew.done += 1, total: crew.facts.nodeCount || 0, nodeId: crew.called(evt.nodeId), status: evt.status ? nodeWords(evt.status) : t('workflow.run.endedDefault') }),
+    node_end: (evt, crew) => t('workflow.run.progress', { done: crew.done, total: Number(evt.totalNodes) || crew.facts.nodeCount || 0, nodeId: crew.called(evt.nodeId), status: evt.status ? nodeWords(evt.status) : t('workflow.run.endedDefault') }),
   };
   function handleAgentWorkflowEvent(evt, live) {
     keepPlace();
-    const id = String(evt.id || 'workflow'), known = live.crews.get(id), facts = known?.facts || { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 0 };
+    const id = String(evt.id || 'workflow'), previous = live.crews.get(id), known = restarts(previous, evt) ? null : previous;
+    const facts = known?.facts || { type: 'workflow', workflowId: id, status: 'running', eventCount: 0, concurrency: Number(evt.concurrency) || 0 };
     noteCrewEvent(facts, evt);
-    const crew = known || Object.assign(crewCard(facts), { done: 0 });   // also one that began in an earlier turn and is heard of again: the thread has a card for it
-    if (!known) { live.crews.set(id, crew); live.narrative.append(crew.d); }
+    const crew = known || Object.assign(crewCard(facts), { done: 0, settled: new Set() });   // also one that began in an earlier turn and is heard of again: the thread has a card for it
+    if (!known) { crew.d.traceId = evt.traceId; live.crews.set(id, crew); live.narrative.append(crew.d); }
     const judged = evt.state === 'node_end' ? crew.judge(evt) : null;
-    if (!known || evt.state === 'end') crew.show(); else if (judged?.facts.status === 'cancelled') return;   // he has stopped it: in a moment the card says so
+    if (evt.state === 'node_end') crew.settled.add(evt.nodeId);
+    crew.done = Math.max(crew.done, crew.settled.size, Number(evt.completedNodes) || 0);
+    if (!known || facts.state === 'run_paused' || ['run_resumed', 'end'].includes(evt.state)) crew.show(); else if (judged?.facts.status === 'cancelled') return;   // he has stopped it: in a moment the card says so
     else if (CREW[evt.state]) crew.say(CREW[evt.state](evt, crew), facts.background ? 'running' : '');
   }
   // The turn (or one round of it) is over. Nobody works on for it, except in the background, and of that the card of the team tells.
@@ -214,6 +228,7 @@ export function createLiveCrew(deps) {
       if (helper.facts.status !== 'running') helper.show(true);
       else if (!helper.facts.background) { helper.facts.status = 'cancelled'; helper.show(true); }
       else if (live.crews.has(helper.facts.workflowId) && !personAt(helper.d)) helper.d.remove();
+      else { helper.facts.status = 'background'; helper.show(true); }
     }
     for (const crew of live.crews.values()) if (['running', 'paused'].includes(crew.facts.status)) { crew.facts.status = crew.facts.background ? 'background' : 'cancelled'; crew.show(true); }
   }

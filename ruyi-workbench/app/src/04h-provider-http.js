@@ -75,7 +75,10 @@ function providerRedirected(status, next) {
     { code: 'provider.redirected', target, status });
 }
 async function providerFetch(url, init) {
-  if (init.redirect || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
+  // redirect: 'error' (pictures, prepared media) is not passed on: fetch would only say "fetch failed". Such a request stops at
+  // any redirect, here, where the other address can be named.
+  const stop = init.redirect === 'error';
+  if (init.redirect && !stop || !providerCarriesOwn(url, init.headers)) return fetch(url, init);
   let target = url, request = { ...init, redirect: 'manual' };
   for (let hop = 0; ; hop++) {
     const response = await fetch(target, request), status = response?.status;
@@ -84,7 +87,7 @@ async function providerFetch(url, init) {
     await response.body?.cancel?.();
     const { URL: HopUrl } = require('node:url'), from = new HopUrl(String(target)); let next; try { next = new HopUrl(location, from); } catch { next = from; }
     const secured = from.protocol === 'http:' && next.protocol === 'https:' && next.hostname === from.hostname && !from.port && !next.port && (status > 303 || request.method !== 'POST');
-    if (next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
+    if (stop || next.origin !== from.origin && !secured || hop >= 5) throw providerRedirected(status, next);
     if (status === 303 || status < 303 && request.method === 'POST') {   // what fetch does: these become a GET without a body
       const { body, ...rest } = request;
       const kept = typeof rest.headers?.entries === 'function' ? [...rest.headers.entries()] : Object.entries(rest.headers || {});
@@ -106,7 +109,7 @@ async function providerCleanReply(response, headers) {
 // The same for a failure that comes inside of an answer (HTTP 200 with an error in it, whole or as one event of a stream).
 // Answers are not touched, and the object itself comes back when nothing of the service was in it.
 function providerCleanFailure(payload, headers) {
-  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error') && ProviderConnection.serviceOf(headers);
+  const service = payload && typeof payload === 'object' && (payload.error || payload.response?.error || payload.choices?.[0]?.error || payload.type === 'error' || Number(payload.base_resp?.status_code) > 0) && ProviderConnection.serviceOf(headers);
   if (!service) return payload;
   try { const said = JSON.stringify(payload), clean = providerScrubSecrets(said, service); return clean === said ? payload : JSON.parse(clean); }
   catch { return { type: 'error', error: { message: 'the service reported an error' } }; }
@@ -126,6 +129,13 @@ function providerSseAsCompletion(raw) {
     if (ev.usage && typeof ev.usage === 'object') usage = ev.usage;
   }
   return { choices: [{ message: { content } }], usage };
+}
+// Node gives up on an answer that does not begin, or pauses, for 300 seconds. A model on an ordinary computer can need longer, and how long silence
+// may last is a setting of the person (turnIdleTimeoutMs, at most an hour), which the turns watch themselves. So a request to a model waits a little
+// longer than that. It goes the way of all others: whoever stands in Node's slot (a proxy, 11h) gets it, with these two limits written on it.
+function patientDispatcher() {
+  const slot = Object.getOwnPropertySymbols(globalThis).filter(symbol => /^Symbol\(undici\.globalDispatcher\.\d+\)$/.test(String(symbol))).pop();
+  return slot ? { dispatcher: { dispatch: (options, handler) => globalThis[slot].dispatch({ ...options, headersTimeout: 3660000, bodyTimeout: 3660000 }, handler) } } : {};
 }
 // 单次模型 JSON POST 的最终发送边界。调用方持有头、信号、协议与重试/读体生命周期。
 // 异步保护完成后先编码，再检查当前策略，直接提交 fetch；不得返回正文让调用方 await 后另发。
@@ -148,14 +158,15 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     // Encoding and the preceding async storage borrow cannot leave stale authority.
     if (media) media.assert();
     if (assertRequest) assertRequest();
+    const pictures = ProviderMediaHooks.assertPictures?.(prepared, headers);
     try {
       if (media?.submit) media.submit();
       if (dispatch) dispatch.assert(dispatchFence);
       if (assertRequest) assertRequest();
       // Media authority is bound to this exact URL. A redirect would submit the
       // same prepared bytes to a different recipient outside the final fence.
-      const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal,
-        ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
+      const response = await providerFetch(url, { method: 'POST', headers, body: encoded, signal, ...patientDispatcher(),
+        ...(pictures || nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
       if (media?.complete) media.complete(response?.ok === true);
       return await providerCleanReply(response, headers);
     } catch (error) { if (media?.complete) media.complete(false); throw error; }

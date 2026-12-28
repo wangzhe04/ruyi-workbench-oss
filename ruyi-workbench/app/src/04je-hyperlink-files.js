@@ -9,7 +9,7 @@ const HyperLinkFiles=(()=>{
     png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',
     txt:'text/plain; charset=utf-8',srt:'text/plain; charset=utf-8',vtt:'text/vtt; charset=utf-8',json:'application/json'};
   const extension=name=>(/\.([a-z0-9]{1,8})$/i.exec(name)||[])[1]?.toLowerCase()||'';
-  const mimeOf=name=>types[extension(name)]||'application/octet-stream';
+  const mimeOf=(name,kind)=>kind==='audio' && extension(name)==='webm'?'audio/webm':types[extension(name)]||'application/octet-stream';
   const playable=name=>/^(?:video|audio|image)\//.test(mimeOf(name));
 
   // A small JSON file below a folder. Advisory only: it can retire a spinner but never create a verified result.

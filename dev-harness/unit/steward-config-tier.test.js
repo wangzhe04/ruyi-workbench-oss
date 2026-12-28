@@ -123,7 +123,7 @@ const EXPECTED = {
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
   // 170-11:有线程在跑时不让电脑自动睡 —— 费电,由用户按。
-  keepComputerAwake: 'confirm',
+  keepComputerAwake: 'confirm', useClaudeCode: 'confirm',
   // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的四个键撞密钥正则 ─────────────────────────────
   // 3.5: which of the two looks the page wears is tried out by the person, in Settings; the steward does not change the page under his hands.
   newLook: 'forbidden',

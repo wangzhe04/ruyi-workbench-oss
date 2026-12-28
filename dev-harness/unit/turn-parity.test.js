@@ -2,11 +2,12 @@
 // A turn looks the same while it runs, up to its end, as when its thread is opened again. The same events go to the real page
 // modules one by one, and through the real 02c and 10b into the message that is drawn from the thread (lib/two-drawings.js).
 //
-// KNOWN holds what still differs, with the reason. The list may only get shorter: a line that is no longer true turns this red
-// as well, and MOST is lowered with it. `for good` is what stays different on purpose.
+// At the end the page reads the thread, and the row of the turn becomes the stored answer (turn-row.js). KNOWN holds what still differs
+// then, with the reason. The list may only get shorter: a line that is no longer true turns this red as well, and MOST is lowered with it.
+// `for good` is what stays different on purpose. TOLD_LATER is what changes on the screen in that moment.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openTwoDrawings, difference, withoutNote } = require('../lib/two-drawings');
+const { openTwoDrawings, outline, difference, withoutNote } = require('../lib/two-drawings');
 
 let two;
 before(async () => { two = await openTwoDrawings(); });
@@ -38,7 +39,7 @@ const TURNS = {
   'the connection breaks': [[says('说一半'), CUT, says('说完')]],
   'compaction in the middle of an answer': [[says('前半句'), { type: 'compact', phase: 'completed', beforeTokens: 9000, afterTokens: 3000 }, says('后半句')]],
   'a plan, approved with a note': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'approve', note: '先测' }, { type: 'plan_note', text: '先测' }, says('做完')]],
-  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject' }, says('计划已被拒绝。')]],
+  'a plan that is turned down': [[says('PLAN: 做'), { type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, { type: 'plan_decision', planId: 'p', decision: 'reject', note: '先别改' }]],
   'a second plan in one turn': [[...['p', 'q'].flatMap(id => [says('PLAN: ' + id), { type: 'plan', planId: id, markdown: 'PLAN: ' + id }, { type: 'plan_decision', planId: id, decision: 'approve' }]), AWAY, says('做完')]],
   'stopped while a plan waits': [[{ type: 'plan', planId: 'p', markdown: 'PLAN: 做' }, STOP, { type: 'plan_decision', planId: 'p', decision: 'reject', note: 'turn stopped' }], { end: 'stop' }],
   'a permission that is refused with a reason': [[{ type: 'permission_request', requestId: 'r', toolName: 'file_write', tier: 'edit' }, { type: 'permission_decision', requestId: 'r', behavior: 'deny', message: 'turn disconnected' }, says('好')]],
@@ -85,22 +86,33 @@ const TURNS = {
   'the tokens': [[{ type: 'usage', usage: { input_tokens: 10, output_tokens: 5 } }, says('好')], { usage: { usage: { input_tokens: 10, output_tokens: 5 } } }],
 };
 
-// '-' only while it runs and at its end, '+' only in the thread that is opened again.
-const KNOWN = {
-  'stopped after a file was written': ['only until the server has finished: then the stored row takes its place (turnCut)', ['+ turn-summary: files changed']],
-  'the connection breaks': ['only until the connection is back: then the stored row takes its place (turnCut)', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
-  'a helper': ['for good: the single tools of a helper are not kept', ['-   tool file_read [完成] · 1.2s -> ok']],
-  'the person says something in between': ['the badge confirms that it was handed over', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
+// Once the page has read the thread. '-' only in the row of the turn, '+' only in the thread that is opened again.
+const KNOWN = {};
+const MOST = 0;
+// What changes before his eyes when the page has read the thread at the end of the turn: the page did not know it a moment earlier.
+const TOLD_LATER = {
+  'stopped after a file was written': ['what has changed is known once the server has finished', ['+ turn-summary: files changed']],
+  'the connection breaks': ['the page heard only a part', ['- bubble: 说一半', '- msg-error: the connection broke', '+ bubble: 说一半说完']],
+  'the person says something in between': ['the badge confirms that it was handed over, while the turn runs', ['- turn-segment: ✓ 已注入快点', '+ turn-segment: 插话快点']],
 };
-const MOST = 4;
 
 test('every turn: at its end and drawn from the thread', async t => {
   assert.ok(Object.keys(KNOWN).length <= MOST, 'the list only gets shorter');
-  assert.deepEqual(Object.keys(KNOWN).filter(name => !TURNS[name]), []);
+  for (const list of [KNOWN, TOLD_LATER]) assert.deepEqual(Object.keys(list).filter(name => !TURNS[name]), []);
   for (const [name, [script, options]] of Object.entries(TURNS)) await t.test(name, async () => {
-    const { live, stored, rows, message, folds } = await two.turn(script, options);
+    const { live, before, sameRow, stored, rows, message, folds, row } = await two.turn(script, options);
     assert.ok(live.length && stored.length, 'both drew something');
-    assert.deepEqual(difference(live, stored), KNOWN[name]?.[1] || []);
+    const persisted = live.slice();
+    if (name === 'a helper') {
+      const card = row.querySelector('.subagent-card');
+      assert.equal(card.open, false);
+      card.open = true;
+      assert.equal(card.querySelector('.tool-card .tc-detail')?.querySelectorAll('pre').at(-1).textContent, 'ok');
+      // The thread stores the conclusion. The nested step stays in the live row.
+      assert.deepEqual(persisted.splice(1, 1), ['  tool file_read [完成] · 1.2s -> ok']);
+    }
+    assert.deepEqual(difference(persisted, stored), KNOWN[name]?.[1] || []);
+    assert.deepEqual(difference(before, live), TOLD_LATER[name]?.[1] || []); assert.ok(sameRow, 'the row in which the turn ran becomes the stored one');
     // The page hears the events that the thread is made of, no more and no fewer. After Stop or a broken connection it hears nothing.
     const heard = two.folded(rows);
     if (!script.some(event => event === STOP || event === CUT)) assert.deepEqual(heard, withoutNote(message.segments));
@@ -116,17 +128,18 @@ test('a helper in the background: once its turn is over the card of the team sta
   assert.deepEqual(cards(stored), ['subagent-card (open): 🕸️助手分头做 · 2 个助手已转到后台', '  subagent-card: 🤖查资料✓ 完成 · 2 字结论 · 研究员 · m1']);
   // While the turn runs, a page that comes to it later still sees both at work.
   const running = { ...message, segments: message.segments.map(row => (row.status === 'background' ? { ...row, status: 'running' } : row)) };
-  assert.equal(cards(two.drawStored(running, { readonly: true, running: true })).length, 3);
+  assert.equal(cards(outline(two.drawRunning(running).querySelector('.msg-main'))).length, 3);
   const kimi = await two.turn([helper('s', KIMI), { ...helper('s', KIMI), state: 'background' }, STOP], { end: 'stop' });
   assert.deepEqual([cards(kimi.stored), cards(kimi.live)], Array(2).fill(['subagent-card: 🤖子任务：查资料已转到后台 · 这里没有收到结果 · 研究员 · m1']));
 });
 
 test('the page dropped the beginning of a very long turn: it is said, and at the end the whole row is drawn from the thread', async () => {
   const long = Array.from({ length: 11 }, (_, i) => says('段' + i + ' ' + 'x'.repeat(200000)));
-  const { live, stored, drawnAgain } = await two.turn([...long, AWAY, says('完')]);
-  assert.match(live[0], /^msg-note: /); assert.doesNotMatch(live.join(), /段0 /); assert.match(stored[0], /段0 /);
-  assert.equal(drawnAgain, 1);
-  assert.equal((await two.turn([says('短'), AWAY, says('完')])).drawnAgain, 0, 'nothing was dropped');
+  const { before, live, stored, sameRow } = await two.turn([...long, AWAY, says('完')]);
+  assert.match(before[0], /^msg-note: /); assert.doesNotMatch(before.join(), /段0 /); assert.match(stored[0], /段0 /);
+  assert.deepEqual(live, stored); assert.equal(sameRow, false);
+  assert.equal((await two.turn([...long, says('完')])).sameRow, false, 'a shortened log also disqualifies the original row');
+  assert.equal((await two.turn([says('短'), AWAY, says('完')])).sameRow, true, 'nothing was dropped');
 });
 
 test('one run with several rounds: every answer is folded by itself. What the task driver says between them is in none, and draws nothing in the row that would be gone in the thread', async () => {
@@ -155,7 +168,7 @@ test('a running turn as a snapshot names its helpers and does not carry what the
   assert.deepEqual([tool.durationMs, found.result, found.resultTruncated], [undefined, undefined, undefined]);
   assert.deepEqual([found.role, found.model, found.status, found.agentKey, found.workflowId, found.task.length], ['研究员', 'm1', 'done', 'n1', 'run', 200]);
   assert.ok(!JSON.stringify([segments, toolCalls]).includes('xxxx'));
-  assert.match(two.drawStored({ role: 'assistant', segments, toolCalls }, { readonly: true, running: true })[1], /^subagent-card: .* · 研究员 · m1$/);
+  assert.match(outline(two.drawRunning({ segments, toolCalls }).querySelector('.msg-main'))[1], /^subagent-card: .* · 研究员 · m1$/);
   builder.finalizeAll('stopped', 7000);
   const kept = builder.snapshot();
   assert.deepEqual(kept.map(row => [row.status, row.durationMs, row.result?.length, row.resultTruncated]), [['done', 2500, undefined, undefined], ['done', undefined, 4000, true], ['done', undefined, undefined, undefined], ['cancelled', 1000, undefined, undefined]]);
@@ -183,4 +196,23 @@ test('a job with conclusions is drawn, while it runs and after it is stored, and
     artifacts: [{ role: 'master', type: 'motion.clip', joints: 77, frames: 60 }], checks: [], findings: [{ code: 'score', status: 'measured', value: 82 }] } };
   const { live, stored } = await two.turn([uses('a', 'toolbox_kimodo__motion_scene'), gets('a', receipt), says('动作做好了')], { end: 'ok' });
   for (const lines of [live, stored]) { assert.ok(lines.some(line => line.includes('motion_scene')), lines.join('\n')); assert.ok(lines.some(line => line.includes('动作做好了')), lines.join('\n')); }
+});
+
+test('a provider stopped before the first tool returned leaves a step without toolCalls', async () => {
+  const { message, stored } = await two.turn([{ type: 'assistant_delta', text: '看看' },
+    { type: 'tool_use', id: 'a', name: 'file_read', input: {} }, { type: 'STOP' }], { end: 'stop', toolCalls: [] });
+  assert.ok(!Object.hasOwn(message, 'toolCalls'));
+  assert.ok(two.rowOf(message).querySelector('.turn-stopped-resume'));
+  assert.match(stored.join(), /看看.*file_read \[已停止\]/);
+  assert.deepEqual(two.drawStored({ ...message, toolCalls: {} }, { readonly: true, reading: true }), stored);
+});
+
+test('a broken row leaves a sentence between its neighbours in the transcript', async () => {
+  const { createThreadTranscript } = await two.page.load('thread-transcript.js');
+  const host = document.createElement('div'), session = { id: 'x', messages: [
+    { role: 'user', content: '之前' }, null, { role: 'assistant', content: '中间', toolCalls: [null] }, { role: 'assistant', content: '之后' },
+  ] };
+  createThreadTranscript(two).paint(host, session);
+  assert.match(host.textContent, /之前.*这条消息无法显示。.*这条消息无法显示。中间.*之后/);
+  assert.ok(host.children[1].dataset.messageKey && host.children[1].dataset.renderSignature);
 });

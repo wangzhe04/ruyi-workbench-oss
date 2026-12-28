@@ -5,7 +5,8 @@
 const test = require('node:test'), assert = require('node:assert/strict'), cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
 const fsp = require('node:fs/promises');   // the same object as in server.js
 const { cleanup, base, git, repo } = require('../lib/sub-workspace-fixture');
-const api = require('../lib/server-internals').loadServerInternals(['captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex']);
+const { duringCliCall } = require('../lib/folder-turns');
+const api = require('../lib/server-internals').loadServerInternals(['registerWorkspaceAttribution', 'cliWorksInSecond', 'captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex']);
 test.after(cleanup);
 process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '15000';   // a slow computer is not what is tested here
 
@@ -25,11 +26,15 @@ async function failing(name, place, code, work) {
   };
   try { return await work(); } finally { fsp[name] = real; assert.ok(hits, `${name} of ${path.basename(place)} was asked for`); }
 }
-async function turn(dir, { start = work => work(), during = () => {}, end = work => work() }) {
+async function turn(dir, { start = work => work(), during = () => {}, files = '', end = work => work() }) {
   const id = 'ses_unread' + ++count;
   const seen = await start(() => api.captureWorkspaceTurnBaseline(dir));
-  during();
-  await end(() => api.reconcileWorkspaceTurnBaseline(seen, id, 1));
+  const leave = api.registerWorkspaceAttribution(id, dir, dir);
+  try {
+    const done = api.cliWorksInSecond({ id, cwd: dir }, {}, { name: 'Bash', input: { command: 'edit ' + files } });
+    await duringCliCall(during); done();
+    await end(() => api.reconcileWorkspaceTurnBaseline(seen, id, 1));
+  } finally { leave(); }
   const rows = await api.journalReadIndex(id);
   return { seen, rows: rows.map(row => row.op + ' ' + path.relative(dir, row.path).replace(/\\/g, '/')).sort(), undo: () => api.journalRollback(id, 1) };
 }
@@ -47,7 +52,7 @@ for (const code of ['EBUSY', 'EPERM', 'EACCES', 'EIO', 'UNKNOWN']) test('a file 
   const dir = folder({ 'notes.txt': 'mine\n', 'work.txt': 'old\n' });
   for (const call of ['readFile', 'lstat']) {
     fs.writeFileSync(path.join(dir, 'work.txt'), 'old\n');
-    const out = await turn(dir, { start: work => failing(call, path.join(dir, 'notes.txt'), code, work), during: () => { fs.writeFileSync(path.join(dir, 'work.txt'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.txt'), 'made\n'); } });
+    const out = await turn(dir, { files: 'work.txt made.txt', start: work => failing(call, path.join(dir, 'notes.txt'), code, work), during: () => { fs.writeFileSync(path.join(dir, 'work.txt'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.txt'), 'made\n'); } });
     assert.equal(out.seen.kind, 'tree');
     assert.deepEqual(out.rows, ['create made.txt', 'modify work.txt'], 'the rest of the turn is still recorded');
     const undone = await out.undo();
@@ -76,7 +81,7 @@ test('in a git folder: work that is not committed stays', async () => {
 
 test('a folder that could not be listed at the start: its files are nobody\'s creation', async () => {
   const dir = folder({ 'work.txt': 'old\n', 'share/a.txt': 'a\n', 'share/b.md': 'b\n' });
-  const out = await turn(dir, { start: work => failing('readdir', path.join(dir, 'share'), 'EIO', work), during: () => { for (const name of ['work.txt', 'made.py', 'share2.md']) fs.writeFileSync(path.join(dir, name), 'new\n'); } });
+  const out = await turn(dir, { files: 'work.txt made.py share2.md', start: work => failing('readdir', path.join(dir, 'share'), 'EIO', work), during: () => { for (const name of ['work.txt', 'made.py', 'share2.md']) fs.writeFileSync(path.join(dir, name), 'new\n'); } });
   assert.deepEqual(out.rows, ['create made.py', 'create share2.md', 'modify work.txt'], 'what is new elsewhere is still recorded');
   assert.deepEqual((await out.undo()).failed, []);
   assert.deepEqual([text(dir, 'work.txt'), text(dir, 'made.py'), text(dir, 'share/a.txt'), text(dir, 'share/b.md')], ['old\n', 'ENOENT', 'a\n', 'b\n']);
@@ -85,7 +90,7 @@ test('a folder that could not be listed at the start: its files are nobody\'s cr
 test('a folder that can never be listed does not switch off the list of new files', { skip: root }, async () => {
   const dir = folder({ 'a.txt': 'old\n', 'locked/data.txt': 'x\n' });
   await denied(path.join(dir, 'locked'), async () => {
-    const out = await turn(dir, { during: () => { fs.writeFileSync(path.join(dir, 'a.txt'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.py'), 'made\n'); } });
+    const out = await turn(dir, { files: 'a.txt made.py', during: () => { fs.writeFileSync(path.join(dir, 'a.txt'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.py'), 'made\n'); } });
     assert.deepEqual(out.rows, ['create made.py', 'modify a.txt']);
     assert.deepEqual([(await out.undo()).failed, text(dir, 'a.txt'), text(dir, 'made.py')], [[], 'old\n', 'ENOENT']);
   });
@@ -96,7 +101,7 @@ test('in a git folder: a subfolder that could not be listed at the start', { ski
   for (const place of ['drafts', "drafts/it's 我的"]) {
     const dir = fs.realpathSync.native(repo({ 'main.py': 'committed\n', [place + '/clean.md']: 'clean\n', [place + '/changed.md']: 'committed\n' }));
     fs.writeFileSync(path.join(dir, place, 'changed.md'), 'my change\n'); fs.mkdirSync(path.join(dir, place, 'deep')); fs.writeFileSync(path.join(dir, place, 'deep/my.md'), 'my draft\n');
-    const out = await turn(dir, { start: work => denied(path.join(dir, place), work), during: () => { fs.writeFileSync(path.join(dir, 'main.py'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.py'), 'made\n'); } });
+    const out = await turn(dir, { files: 'main.py made.py', start: work => denied(path.join(dir, place), work), during: () => { fs.writeFileSync(path.join(dir, 'main.py'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.py'), 'made\n'); } });
     assert.equal(out.seen.kind, 'git');
     assert.deepEqual(out.rows, ['create made.py', 'modify main.py'], place);
     assert.deepEqual((await out.undo()).failed, []);
@@ -108,7 +113,7 @@ test('what is really made or deleted is still recorded, also when it goes while 
   const dir = folder({ 'gone.txt': 'x\n', 'short.txt': 'y\n', 'sub/z.txt': 'z\n' });
   const out = await turn(dir, {
     start: work => failing('lstat', path.join(dir, 'short.txt'), 'ENOENT', () => failing('readdir', path.join(dir, 'sub'), 'ENOENT', work)),
-    during: () => { fs.unlinkSync(path.join(dir, 'gone.txt')); fs.writeFileSync(path.join(dir, 'new.txt'), 'new\n'); },
+    files: 'new.txt gone.txt', during: () => { fs.unlinkSync(path.join(dir, 'gone.txt')); fs.writeFileSync(path.join(dir, 'new.txt'), 'new\n'); },
   });
   assert.deepEqual([out.seen.truncated, out.seen.unread], [false, []]);
   assert.deepEqual(out.rows, ['create new.txt', 'create short.txt', 'create sub/z.txt', 'delete gone.txt']);

@@ -169,6 +169,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
         const file = Folders.at(root, link.path), leads = [await io.realpath(file).catch(() => null), link.target && p.resolve(p.dirname(file), link.target)], hit = paths.find(dir => leads.some(to => to && Folders.contains(dir, to))); if (hit) fail('old_copy_linked', { path: hit, name: link.path });
       } }
       for (const dir of paths) {
+        if (ctx?.signal?.aborted) break;   // "Cancel": what is gone is gone, the rest stays
         const base = baseOf(dir), release = await Folders.exists(base) ? await host.own([base]) : async () => {}; if (!release) refuse(dir);
         try {
           ctx?.phase('removing', { path: dir }); const [row] = await oldCopies({ measure: true, just: dir }); if (!row?.removable) refuse(dir); const id = await idOf(dir);
