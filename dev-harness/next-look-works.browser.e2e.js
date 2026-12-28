@@ -35,6 +35,7 @@ function measure() {
     const enter = async selector => { await evaluate('document.querySelector(' + q(selector) + ').focus(),true'); await fx.enter(); };
     const position = () => evaluate("['#threadNameBtn','.chat-pane .composer-box','#messages .message'].map(s=>{const b=document.querySelector(s).getBoundingClientRect();return [b.x,b.y,b.width,b.height]}).join()");
     const type = words => evaluate("(()=>{const box=document.getElementById('promptInput');box.value=" + q(words) + ";box.dispatchEvent(new Event('input',{bubbles:true}));box.focus();return true})()");
+    const target = () => evaluate("import('/js/work-reference.js').then(m=>m.workReference.read(state.currentSession.id,document.getElementById('promptInput').value)?.ref || '')");
     await fx.setLens('classic');
     await page.press('独自一条');
     await wait("document.querySelector('#messages .message') && state.currentSession?.id===" + q(page.ids['独自一条']));
@@ -100,7 +101,17 @@ function measure() {
           await evaluate("(()=>{const joint=document.querySelector('.look-work-joint');joint.focus();joint.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true}));return true})()");
           await fx.enter();
           ok(await evaluate("document.activeElement.id==='promptInput' && document.activeElement.value.includes('5') && document.querySelector('.look-work-line')?.innerText.includes('2')"),tag + ' a draft for the paused version');
+          const edit = await evaluate("document.getElementById('promptInput').value");
+          await enter('.look-work-card:first-child');
+          await wait("document.querySelector('.look-work-player .ms-play')");
+          if (await evaluate("document.querySelector('.look-work-player .ms-play').getAttribute('aria-label')===" + q(words['hl.stage.pause']))) await enter('.look-work-player .ms-play');
+          await wait("document.querySelectorAll('.look-work-joint').length>=2");
+          await evaluate("(()=>{const joint=document.querySelectorAll('.look-work-joint')[1];joint.focus();joint.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));return true})()");
+          await fx.enter();
+          ok(await target() === second.ref && await evaluate("document.getElementById('promptInput').value") === edit,tag + ' another version cannot absorb or extend a frame edit');
           await type('');
+          await enter('.look-work-card:last-child');
+          await wait("document.querySelector('.look-work-player .ms-play')");
           await enter('.look-work-sections button:last-child');
           ok(await wait("!document.querySelector('.look-work-facts').hidden && document.querySelector('.look-work-facts').innerText.includes('60') && " + fits),tag + ' details fit');
           await enter('.look-work-sections button:first-child');
@@ -124,6 +135,9 @@ function measure() {
           ok(await evaluate("document.activeElement.id==='promptInput' && !document.querySelector('.look-work-line .hl-thumb')"),'a choice gives focus back');
           await enter('.look-work-line button:last-child');
           ok(await evaluate("document.querySelector('.look-work-line').hidden"),'removable mention');
+          await enter('.look-work-back');
+          await enter('.look-work-card');
+          ok(await target() === '' && await evaluate("document.querySelector('.look-work-line').hidden"),'Back keeps the mention removed');
           await type('');
         }
         await fx.escape();
@@ -164,6 +178,12 @@ function measure() {
     await wait("document.querySelector('.look-work-line:not([hidden])')");
     await enter('#sampleWorks .turn-work[data-state=running] .turn-work-open');
     ok(await evaluate("document.getElementById('promptInput').value.includes('job-7') && document.querySelector('.look-work-line').hidden"),'a stop request names the job without referring to the open work');
+    await enter('.look-work-back');
+    await enter('.look-work-card[data-number="3"]');
+    ok(await target() === '','opening another card keeps the job request separate');
+    await type('');
+    await type('让第二个角色跳起来');
+    ok(await target() === work.voices[1].ref,'the character number leaves the third work selected');
     await type('');
     await evaluate("document.getElementById('sampleWorks').remove();true");
     await enter('.look-work-back');
@@ -180,6 +200,16 @@ function measure() {
     await send('慢一点的那个也快一点');
     const next = last('慢一点的那个也快一点')?.messages || [];
     ok(note.length && next.some(m => q(m) === q(note[0])) && !q(next.filter(m => m.role === 'user').at(-1)).includes(second.ref),'unchanged previous row, ambiguity sends no guess');
+    await enter('.look-work-card[data-number="1"]');
+    await enter('.look-work-card:last-child');
+    ok(await send('Make this one slower'),'send with the second version open');
+    await enter('.look-work-back');
+    await enter('.look-work-card[data-number="2"]');
+    await evaluate("[...document.querySelectorAll('#messages .user .look-more')].at(-1).click(),true");
+    await evaluate("[...document.querySelectorAll('.look-answer-menu button')].find(b=>b.textContent===" + q(en['chat.editResend']) + ").click(),true");
+    ok(await evaluate("document.getElementById('promptInput').value==='Make this one slower'") && await target() === second.ref,'Edit restores the original version');
+    const edited = 'Make this one slower please';
+    ok(await send(edited) && q(last(edited)?.messages.filter(m=>m.role==='user').at(-1))?.includes(second.ref),'the edited message still names that version');
     ok(!fx.exceptions.length,'No browser errors ' + fx.exceptions.slice(0,3).join(' | '));
   } catch (error) { suite.fail('fatal ' + (error.stack || error)); }
   finally { if (fx) await fx.close({ keepRoot: suite.failures > 0 }); }

@@ -17,6 +17,17 @@ import { workReference } from './work-reference.js';
 // 这句话正在发给眼前这条线程：若同时有一条新线程在建，它不该跟过去（composer-drafts.js）。
 function announceComposerTaken() { try { document.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 没有文档事件的宿主 */ } }
 
+function clearSentComposerDraft({ $, autoGrow }, value, text) {
+  const input = $('promptInput');
+  input.dispatchEvent(new CustomEvent('ruyi:composer-sent', { bubbles: true, detail: { text } }));
+  if (input.value !== value) return; // 发送事件仍带原话，请求在飞时用户继续写的草稿仍留在框里。
+  input.value = ''; autoGrow(input);
+  // 发送钮会变成停止钮，焦点还停在上面时把它交还输入框。
+  const btn = $('sendBtn');
+  if (btn && document.activeElement === btn) input.focus?.();
+  try { localStorage.removeItem('wcw.draft'); } catch { /* ignore */ }
+}
+
 const toolCardKey = evt => JSON.stringify([evt.subagentId || '', evt.id]);
 function rememberToolCard(live, evt, card) {
   if (!evt.subagentId) card.stepId = evt.id;
@@ -253,7 +264,6 @@ export function createChatStreamRuntime(deps = {}) {
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
     appendToolOutput,
-    autoGrow,
     cliMissingCard,
     compactNarrativeProcessRuns,
     // 112c: 回合活动状态机。本文件全篇零 import(vm 直跑的 unit 会编译失败),故与其它协作者一样走 deps 注入。
@@ -776,24 +786,8 @@ export function createChatStreamRuntime(deps = {}) {
     finally { endCompactIndicator(); }
   }
 
-  // 「发送前置阶段」标志:从核对上下文窗口到会话就绪(必要时 newSession)这一串 await 期间为真。
-  // 修前空会话里对同一句连按两下 Enter:第一下的 newSession() 还在 await,输入框没清、发送没禁,第二下又走一遍
-  // —— 建出两个会话、把同一句话发两遍。前置阶段在飞时再进来的发送直接丢掉(话还在输入框里,第一下已经在发了)。
-  // 前置阶段【之后】到 activeTurns.set 之间没有 await,所以标志只管这一段;回合开始后再按 Enter 走插话那条路。
-  let sendPreflight = false;
-  // 鼠标点「发送」后焦点留在这枚按钮上,而 updateSendBtn 随后把同一枚按钮换成「停止」:接着按空格/回车就把回合停了。
-  // 清空输入框之后把焦点还给输入框(只在焦点确实停在发送钮上时才动)。
-  function releaseSendBtnFocus() {
-    const btn = $('sendBtn');
-    if (btn && document.activeElement === btn) { const input = $('promptInput'); if (input && typeof input.focus === 'function') input.focus(); }
-  }
-  function clearSentComposerDraft(value, text) {
-    const input = $('promptInput');
-    input.dispatchEvent(new CustomEvent('ruyi:composer-sent', { bubbles: true, detail: { text } }));
-    if (input.value !== value) return; // 发送事件仍带原话，请求在飞时用户继续写的草稿仍留在框里。
-    input.value = ''; autoGrow(input); releaseSendBtnFocus();
-    try { localStorage.removeItem('wcw.draft'); } catch { /* ignore */ }
-  }
+  // Repeated Enter cannot start two turns. Distinct pending steers can wait until activeTurns is updated.
+  let sendPreflight;
   async function sendPrompt(overrideText, options = {}) {
     // v0.8-S7 steering (§4 A3) + 47a 双引擎:任何引擎回合流式中,composer 的发送都变为插话路由到 /api/steer。
     // provider 经队列在下一边界注入;Claude(interactive)经 stdin 即时注入;Claude print 模式由服务器返回
@@ -822,7 +816,8 @@ export function createChatStreamRuntime(deps = {}) {
     const workRef = typed ? workReference.read(selectedId, composerDraft) : options.workRef;
     const tray = !Array.isArray(options.attachments), files = (tray ? state.attachments : options.attachments).slice();   // 按下那一刻的；等下面这几步时又加的，归下一句
     if (!message && !files.length || sendPreflight) return;
-    sendPreflight = true;
+    let prepared;
+    sendPreflight = new Promise(resolve => { prepared = resolve; });
     try {
       // Migrate a browser-only manual window before the server decides whether this turn needs compacting.
       // On failure preserve the draft/attachments and do not send with a different context limit.
@@ -845,13 +840,13 @@ export function createChatStreamRuntime(deps = {}) {
       // 等当前线程的多选请求全部落盘，再由服务端截取启用集。失败或换线程时保留草稿。
       if (!await waitForSkillSelection()) return;
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
-    } finally { sendPreflight = false; }
+    } finally { sendPreflight = null; prepared(); }
 
     const turnSessionId = state.currentSession.id, turnTitle = state.currentSession.displayTitle || state.currentSession.title || '', begun = composerDraft != null ? options.begun ?? words.begun(turnSessionId) : undefined;
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
-    if (composerDraft != null) clearSentComposerDraft(composerDraft, message);   // 接着写的字留在框里
+    if (composerDraft != null) clearSentComposerDraft(deps, composerDraft, message);   // 接着写的字留在框里
 
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
@@ -865,7 +860,7 @@ export function createChatStreamRuntime(deps = {}) {
       state.attachments = state.attachments.filter(a => !ownFiles.includes(a)); renderAttachments();
     }
     // 第69波:这一行是先画上去的 —— 它还没有回合号,「回溯到此处」找不到回合;线程里有了这句话,它就变成存下来的那一行(session-experience.js)。
-    const optimisticUserRow = renderStaticMessage({ role: 'user', content: message, createdAt: new Date().toISOString(), attachments: sentAttachments }, '', '', { sessionId: turnSessionId });
+    const optimisticUserRow = renderStaticMessage({ role: 'user', content: message, createdAt: new Date().toISOString(), attachments: sentAttachments, meta: workRef && { workRef } }, '', '', { sessionId: turnSessionId });
     optimisticUserRow.turnSeq = (Number(state.currentSession?.turnSeq) || 0) + 1; box.appendChild(optimisticUserRow);
     // Live assistant container — tag it with the current engine so its badge/avatar match the engine
     // producing this reply (the server sends the authoritative meta on the persisted message).
@@ -1109,8 +1104,16 @@ export function createChatStreamRuntime(deps = {}) {
       const text = rawText || t('chat.attachmentOnly', {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
-      Object.assign(press, { turn: activeTurns.get(sessionId), text, typed: rawText, files: sentAttachments, observed: new Set() });
-      const r = await sayToThread({ sessionId, message: text, workRef, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
+      let r;
+      for (;;) {
+        const turn = activeTurns.get(sessionId);
+        Object.assign(press, { turn, text, typed: rawText, files: sentAttachments, observed: new Set() });
+        r = await sayToThread({ sessionId, message: text, workRef, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
+        if (r.channel !== 'turn') break;
+        while (sendPreflight && sameSelection()) await sendPreflight;
+        // An idle reply for the previous turn says nothing about the one just started.
+        if (!sameSelection() || !activeTurns.has(sessionId) || activeTurns.get(sessionId) === turn) break;
+      }
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
       const receipt = acceptSteerReceipt(press, r, ownQueued);
       if (receipt.queued && composerDraft != null && !Array.isArray(options.attachments)) words.queued?.(sessionId, r.queueId, sentAttachments);
@@ -1125,10 +1128,12 @@ export function createChatStreamRuntime(deps = {}) {
       if (r.channel === 'turn') {
         if (state.sessionRelay && state.sessionRelay.sessionId === sessionId) state.sessionRelay = null;
         updateSendBtn();
-        return sendPrompt(rawText, { ...options, attachments: sentAttachments, workRef,
+        const sending = sendPrompt(rawText, { ...options, attachments: sentAttachments, workRef,
           ...(!Array.isArray(options.attachments) ? { composerAttachments: sentAttachments } : {}), skipSteer: true, composerDraft, begun });
+        await sendPreflight; // Keep the duplicate key until the turn takes the draft.
+        return sending;
       }
-      if (composerDraft != null) clearSentComposerDraft(composerDraft, text);
+      if (composerDraft != null) clearSentComposerDraft(deps, composerDraft, text);
       took(); updateSendBtn();
       showSaid(r, text, sentAttachments, receipt);
     } catch (e) { toast(state.currentSession?.id !== sessionId ? t(composerDraft != null ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason: apiErrText(e) }) : e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }

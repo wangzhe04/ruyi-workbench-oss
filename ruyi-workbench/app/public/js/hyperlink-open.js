@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { $, autoGrow, el, toast } from './util.js';
 import { t } from './i18n.js';
 import { buildModal } from './modal.js';
+import { workDraft } from './work-reference.js';
 
 let shell=null, active=null;
 export function prefetchHyperLink() {
@@ -29,11 +30,12 @@ export function workbenchThread() {
   const now=()=>state.currentSession, folder=()=>now()?.cwd || state.config?.defaultWorkspace || '';
   return {id:session.id,cwd:folder(),
     stamp:()=>JSON.stringify([now()?.id,folder(),now()?.mcpServers,now()?.permissionMode,state.config?.permissionMode]),
-    draft(value,{job=false}={}) {
+    draft(value,{job=false,workRef}={}) {
       const input=$('promptInput');
       if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
       input.value+=(input.value?'\n':'')+value;
-      if (job) input.dispatchEvent(new Event('ruyi:job-draft'));
+      if (job) workDraft(input,session.id).dismissed = true;
+      if (workRef) workDraft(input,session.id).pinned = workRef;
       input.dispatchEvent(new Event('input',{bubbles:true}));
       autoGrow(input);
       return input;

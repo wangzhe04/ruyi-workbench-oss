@@ -1,14 +1,15 @@
 import { t } from './i18n.js';
 import { cut } from './look-moves.js';
-import { resolveWork, workReference } from './work-reference.js';
+import { resolveWork, workDraft, workReference } from './work-reference.js';
+import { questions } from './thread-say.js';
 
-export function workLine({ make, button, sessionId, current, groups, media, title, signal, state }) {
+export function workLine({ make, button, sessionId, current, groups, media, title, signal, byRef }) {
   const input = document.getElementById('promptInput');
   const line = make('div','look-work-line',{ 'aria-live': 'polite' });
   input.closest('.composer').querySelector('.look-above').append(line);
   const resize = globalThis.ResizeObserver && new ResizeObserver(() => cut(line));
   resize?.observe(line);
-  let selected, open, last, stamp;
+  let selected, open, last, stamp, state = workDraft(input,sessionId);
   const focus = () => input.focus({ preventScroll: true });
   const remove = button('common.remove', () => {
     state.dismissed = true;
@@ -20,10 +21,20 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
   remove.title = t('look.work.remove');
   remove.textContent = '×';
   const label = v => t('look.work.reference',{ n: v.group.number, name: title(v), version: v.version });
+  function candidates() {
+    if (state.pinned) return [byRef.get(state.pinned)].filter(Boolean);
+    // Keep the context in which a number was entered. On the grid it could only name a work.
+    if (last && state.base === undefined) state.base = open?.ref ?? null;
+    const base = state.base ? byRef.get(state.base) : open;
+    const named = resolveWork(last,groups,state.base === null ? null : base);
+    if (named) return named;
+    if (last && base) state.base = base.ref;
+    return base ? [base] : [];
+  }
   function paint() {
-    if (state.dismissed && last && !input.value) state.dismissed = false;
+    state = workDraft(input,sessionId);
     last = input.value;
-    const found = resolveWork(last,groups,open) ?? (open ? [open] : []);
+    const found = candidates();
     const matches = found.filter(v => !media.limited(v));
     const key = matches.map(v => v.ref).join();
     if (key !== state.key) {
@@ -34,7 +45,7 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
     state.words = last;
     state.key = key;
     selected = !state.dismissed && (found.length === 1 && !state.confirm ? matches[0] : matches.find(v => v.ref === state.choice));
-    const next = state.dismissed ? '' : selected ? label(selected) : key;
+    const next = state.dismissed || questions.box() ? '' : selected ? label(selected) : key;
     if (stamp === next) return;
     stamp = next;
     line.replaceChildren();
@@ -57,12 +68,14 @@ export function workLine({ make, button, sessionId, current, groups, media, titl
     return { ref: selected.ref, number: selected.group.number, name: title(selected), version: selected.version };
   };
   workReference.read = read;
-  input.addEventListener('ruyi:job-draft', () => { state.dismissed = true; },{ signal });
+  document.addEventListener('ruyi:asks',paint,{ signal });
+  // A steer has captured the open version. A second press can now address a different version.
+  document.addEventListener('ruyi:composer-taken',() => {
+    if (!state.pinned && !state.choice && selected?.ref === state.base) state.base = state.words = undefined;
+  },{ signal });
   input.addEventListener('input',paint,{ signal });
   input.addEventListener('ruyi:composer-sent', () => queueMicrotask(() => {
     if (signal.aborted || input.value) return;
-    state.dismissed = false;
-    state.choice = null;
     paint();
   }),{ signal });
   signal.addEventListener('abort', () => {

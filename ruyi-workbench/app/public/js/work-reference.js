@@ -12,7 +12,8 @@ function ordinal(word) {
 export function resolveWork(text, groups, open) {
   const input = text.trim().toLowerCase();
   if (/^(?:再来一个|新建|做一个新的|(?:make |create )?(?:a )?new\b|\/)|\brlink:/.test(input)) return [];
-  const mentions = [...input.matchAll(/第\s*([零一二三四五六七八九十百\d]+)\s*(个|件|版)|\b(version|work|item)\s*#?(\d+)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(one|work|item|version)\b/g)];
+  const mentions = [...input.matchAll(/第\s*([零一二三四五六七八九十百\d]+)\s*(个|件|版)|\b(version|work|item)\s*#?(\d+)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(one|work|item|version)\b/g)]
+    .filter(m => m[2] !== '个' || !/^\s*(?:角色|人物|人|镜头|动作|场景|片段|关键帧|关节|对象|物体|模型|音轨|图层)/.test(input.slice(m.index + m[0].length)));
   if (/那个.*那个|\bone\b.*\bone\b/s.test(input)) return [];
   if (/\bthis one\b|这(?:个|件|版)/.test(input)) return mentions.length || input.includes('那个') ? [] : null;
   const named = /^(?:把|让|选|用|改|换成|请把)?([^，。！？、\n]{1,48}?)的那个/.exec(input) ||
@@ -41,6 +42,19 @@ export function resolveWork(text, groups, open) {
     }
   }
   return found;
+}
+
+// The draft outlives the shelf page. Resolve its references against the current series on each render.
+const drafts = new WeakMap();
+export function workDraft(input, sessionId) {
+  if (!drafts.has(input)) {
+    drafts.set(input,{ sessionId,state:{} });
+    const clear = () => { if (!input.value) drafts.get(input).state = {}; };
+    input.addEventListener('input',clear);
+    input.addEventListener('ruyi:composer-sent',() => queueMicrotask(clear));
+  }
+  if (drafts.get(input).sessionId !== sessionId) drafts.set(input,{ sessionId,state:{} });
+  return drafts.get(input).state;
 }
 
 // Bound only while the thread's shelf is in view. Capture before clearing the draft.

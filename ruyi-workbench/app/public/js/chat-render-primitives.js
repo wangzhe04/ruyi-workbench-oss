@@ -5,6 +5,7 @@ import { buildRuyiMark } from './brand-mark.js';
 import { showFolderNote } from './folder-wait.js';
 import { personAt } from './turn-folds.js';
 import { offerProposal } from './thread-proposal.js';
+import { workDraft } from './work-reference.js';
 
 // 109b: 工具结果图内联缩略图。纯检测函数,零 DOM/deps 依赖,可独立单元测试。
 // 白名单工具(剥离桥接 serverId 前缀后匹配) + 结果对象里任一路径字段扩展名命中图片格式,
@@ -397,6 +398,12 @@ function conversationFilePath(href) {
 const sentAttachments = msg => (Array.isArray(msg?.attachments) ? msg.attachments : [])
   .filter(a => a && (a.name || a.path))
   .map(a => { const { previewUrl: _dead, ...rest } = a; return rest; });
+const sentWork = msg => msg.meta?.imported ? undefined : msg.meta?.workRef;
+function editSentMessage(box, id, msg, handBack) {
+  const pinned = sentWork(msg)?.ref;
+  if (id) Object.assign(workDraft(box,id),{ pinned,dismissed:!pinned });
+  handBack(id, msg.content || '', sentAttachments(msg));
+}
 // 回溯撤掉的那一轮，服务端还回来的是哪几句（02 lastUserText 同一条规矩：连着发、被顶掉的几句算一起），附件就取哪几句的。
 export function rewoundAttachments(messages, msg, turnSeq) {
   const turn = (messages || []).filter(m => m?.role === 'user' && Number(m.turnSeq) === turnSeq);
@@ -1631,7 +1638,7 @@ export function createChatRenderPrimitives(deps = {}) {
         const box = $('promptInput');
         // 输入框里已经有一段没发出去的草稿:不覆盖它(修前一点就整段盖掉,草稿没了)。说一句,把光标留给用户自己决定。
         if (String(box.value || '').trim()) { toast(t('chat.editResendKeepDraft'), ''); box.focus(); return; }
-        handBack(state.currentSession?.id, msg.content || '', sentAttachments(msg));
+        editSentMessage(box, state.currentSession?.id, msg, handBack);
       };
       const retry = el('button', '', t('chat.retry'));
       retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
@@ -1641,7 +1648,7 @@ export function createChatRenderPrimitives(deps = {}) {
         const busy = state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
         if (busy) { toast(t('chat.retryWaitTurn'), ''); return; }
         // 显式给 attachments(哪怕是空数组):不去动、也不会误带输入框托盘里别的附件。
-        sendPrompt(msg.content || '', { attachments: sentAttachments(msg), workRef: msg.meta?.imported ? undefined : msg.meta?.workRef });
+        sendPrompt(msg.content || '', { attachments: sentAttachments(msg), workRef: sentWork(msg) });
       };
       bar.append(edit, retry);
       // v0.8-S4b B2: 「⏪ 回溯到此处」— rewind the conversation to just before this message.

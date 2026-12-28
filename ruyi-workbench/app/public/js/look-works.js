@@ -46,7 +46,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
   host.prepend(error,tabs,shelf);
   shelf.hidden = tabs.hidden = error.hidden = true;
   let fileCount, onFiles = false, count = 0, present = false, page, selected, modal, onlyChosen = false;
-  let timer, request, snapshot, stamp, progress, state = {}, top = 0;
+  let timer, request, snapshot, stamp, progress, top = 0;
   const alive = () => !signal.aborted && current();
   const focus = node => node?.focus({ preventScroll: true });
   const first = () => !present && fileCount === 0 && snapshot?.start === true;
@@ -71,7 +71,6 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
   }
   function switchPage(toFiles) {
     onFiles = toFiles;
-    state = {};
     render();
     focus(toFiles ? files : works);
   }
@@ -79,7 +78,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     if (!alive()) return;
     if (editing && workReference.read(sessionId,document.getElementById('promptInput').value)?.ref !== selected)
       return toast(t('look.work.otherDraft'),'warn');
-    const input = workbenchThread()?.draft(text,{ job: !editing && !first() });
+    const input = workbenchThread()?.draft(text,{ job: !editing && !first(), workRef: editing && selected });
     if (input) focus(input);
     else toast(t('hl.draftBusy'),'warn');
   }
@@ -146,7 +145,7 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     page = new AbortController();
     const options = { sessionId, query, current: alive, signal: page.signal, refresh, title: (item,row) => editionTitle(item,row || media.row(item)) };
     const media = workMedia({ ...options, autoplay: origin === 'back' || origin === 'version', edit: text => draft(text,true) });
-    const reference = workLine({ ...options, make, button, groups, media, state });
+    const reference = workLine({ ...options, make, button, groups, media, byRef });
     const title = options.title;
     const version = item => t('hl.versions.one',{ n: item.version });
     const chosen = item => item.group.chosen === item ? t('hl.versions.chosen') : '';
@@ -156,7 +155,6 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
       if (!selected) top = shelf.scrollTop;
       const versionChange = item && selected;
       selected = item?.ref;
-      state = {};
       render(item ? versionChange ? 'version' : 'back' : v.ref);
     }
     function card(item,detail) {

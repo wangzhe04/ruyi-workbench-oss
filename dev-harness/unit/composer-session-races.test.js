@@ -18,9 +18,47 @@ test('starting an idle turn or retrying a steer keeps the reference from the ori
     await tick();
     const [stream] = fx.streams;
     assert.equal(stream.body.workRef,before);
+    assert.equal(fx.rows[0].meta?.workRef,before,'the message actions can restore the reference before reload');
     stream.reject(Object.assign(Error('refused'),{ status:409 }));
     await sending;
   }
+});
+
+for (const order of [[1,2],[2,1]]) test('distinct version steers both survive idle replies in order ' + order, async () => {
+  const fx = fixture(), replies = [null,deferred(),deferred()], idle = { channel:'turn', started:false };
+  fx.preflight = deferred();
+  const send = version => {
+    fx.workReference.read = () => ({ ref:'version-' + version });
+    fx.response = replies[version];
+    return fx.send('slower');
+  };
+  const one = send(1);
+  await tick();
+  const two = send(2);
+  await send(2);
+  await tick();
+  assert.deepEqual(fx.calls.map(c => c.body.workRef.ref),['version-1','version-2']);
+  replies[order[0]].resolve(idle);
+  await tick();
+  await send(order[0]);
+  assert.equal(fx.calls.length,2,'a repeated press during turn preparation stays suppressed');
+  replies[order[1]].resolve(idle);
+  await tick();
+  fx.response = deferred();
+  fx.preflight.resolve();
+  await tick();
+  assert.equal(fx.streams.length,1);
+  assert.equal(fx.streams[0].body.workRef.ref,'version-' + order[0]);
+  const next = fx.calls[2]?.body;
+  assert.equal(next?.workRef.ref,'version-' + order[1]);
+  assert.equal(next.message,'slower');
+  assert.equal(next.whenIdle,'tell');
+  fx.response.resolve({ channel:'steer', queued:1, steerId:'next' });
+  await tick();
+  assert.equal(fx.nodes.promptInput.value,'');
+  assert.equal(fx.runtime.steerPendingList[0]?.steerId,'next');
+  fx.streams[0].reject(Object.assign(Error('refused'),{ status:409 }));
+  await Promise.all([one,two]);
 });
 
 // What a person sends is what stood there when Enter was pressed.

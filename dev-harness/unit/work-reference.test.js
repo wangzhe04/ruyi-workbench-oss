@@ -140,6 +140,121 @@ async function setupShelf(test,query) {
   return { page,shelf,host,input,find: selector => host.querySelector(selector),t };
 }
 
+async function openShelf(test) {
+  const series = works.flatMap(g => g.versions.map(({ ref,work,at,profile,type }) => ({ ref,work,at,profile,type,here:true })));
+  const fx = await setupShelf(test,() => ({series}));
+  const { workReference } = await fx.page.load('work-reference.js');
+  fx.shelf.files(1);
+  await fx.shelf.refresh();
+  return { ...fx, series, read: () => workReference.read('test',fx.input.value) };
+}
+
+test('a frame edit stays with its version through version changes, Back and Files', async test => {
+  const { page,input,find,host,t,read,series } = await openShelf(test);
+  const { state } = await page.load('state.js'), { workbenchThread } = await page.load('hyperlink-open.js');
+  state.currentSession = { id:'test' };
+  test.after(() => { state.currentSession = null; });
+  find('.look-work-card').click();
+  find('.look-work-card').click();
+  const edit = t('look.work.raise',{ frame:21,part:'left hand',cm:5 });
+  workbenchThread().draft(edit,{ workRef:series[0].ref });
+  assert.equal(read().ref,series[0].ref);
+  host.querySelectorAll('.look-work-card')[1].click();
+  assert.equal(read()?.ref,series[0].ref);
+  find('.look-work-back').click();
+  page.button(t('tool.files'),host).click();
+  assert.equal(read(),undefined);
+  page.button(t('works.title'),host).click();
+  find('[data-number="2"]').click();
+  page.type(input,edit + ' Match the speed of work 2.');
+  assert.equal(read()?.ref,series[0].ref);
+  page.type(input,'');
+  assert.equal(read().number,2);
+});
+
+test('opening a version does not add another meaning to a number already picked on the shelf', async test => {
+  const { page,input,find,read } = await openShelf(test);
+  page.type(input,'第二个');
+  assert.equal(read().number,2);
+  find('.look-work-card').click();
+  assert.equal(read()?.number,2);
+  page.type(input,'第二个再慢一点');
+  assert.equal(read()?.number,2);
+  page.type(input,'');
+  assert.equal(read().number,1);
+});
+
+test('removing a reference lasts through Back and opening another work', async test => {
+  const { page,input,find,read } = await openShelf(test);
+  find('.look-work-card').click();
+  page.type(input,'This one');
+  document.querySelector('.look-work-line button').click();
+  find('.look-work-back').click();
+  find('[data-number="2"]').click();
+  assert.equal(read(),undefined);
+  page.type(input,'');
+  assert.equal(read().number,2);
+});
+
+test('ordinals describing parts of the third work keep its reference', async test => {
+  const { page,input,find,read } = await openShelf(test);
+  find('[data-number="3"]').click();
+  for (const words of ['让第二个角色跳起来','把第 2 个 人物移到左边','第二个镜头拉近','放慢第二个动作']) {
+    page.type(input,words);
+    assert.equal(read()?.number,3,words);
+  }
+  for (const words of ['第二个','第二个作品','让第二个慢一点','第二件作品']) {
+    page.type(input,words);
+    assert.equal(read()?.number,2,words);
+  }
+});
+
+test('a text-only answer hides the work line until the composer returns to messages', async test => {
+  const { page,input,find,read } = await openShelf(test);
+  const { questions,sayToThread } = await page.load('thread-say.js'), saved = { ...questions };
+  const { createAskSeats } = await page.load('ask-seats.js'), calls = [];
+  page.add('div','messages');
+  document.documentElement.setAttribute('data-look','next');
+  const seats = createAskSeats({ state:{currentSession:{id:'test'}}, title:item => item.sessionId,
+    api:async (url,options) => { calls.push([url,JSON.parse(options.body)]); return { ok:true,delivered:true }; },
+    queue:() => ({ redraw() {} }), drafts:new Map(), settle:item => { seats.forget(item.id); seats.paint([]); } });
+  test.after(() => { document.documentElement.removeAttribute('data-look'); Object.assign(questions,saved); });
+  find('.look-work-card').click();
+  const line = () => document.querySelector('.look-work-line');
+  assert.equal(line().hidden,false);
+  seats.paint([{ type:'question',id:'one',sessionId:'test',payload:{ questions:[{ question:'Which version?' }] } }]);
+  assert.equal(line().hidden,true);
+  page.type(input,'This one');
+  assert.equal(read(),undefined);
+  find('.look-work-card').click();
+  assert.equal(line().hidden,true);
+  const sent = await sayToThread({ sessionId:'test',message:input.value,workRef:read(),begun:Date.now()+1000 });
+  assert.equal(sent.channel,'answer');
+  assert.equal(calls[0][0],'/api/chat/answer');
+  assert.equal(calls[0][1].answers[0].otherText,'This one');
+  assert.equal(calls[0][1].workRef,undefined);
+  page.type(input,'');
+  assert.equal(read().version,1);
+});
+
+test('Edit and resend keeps the original version while another work is open', async test => {
+  const { page,input,find,read,series,t } = await openShelf(test);
+  const { createChatRenderPrimitives } = await page.load('chat-render-primitives.js');
+  const { el } = await page.load('util.js');
+  const { msgActions } = createChatRenderPrimitives({ state:{currentSession:{id:'test'}}, el,t, $:id => document.getElementById(id),
+    handBack: (id,text) => page.type(input,text) });
+  find('[data-number="2"]').click();
+  const workRef = { ref:series[0].ref,number:1,version:1,name:'挥手' };
+  for (const meta of [{workRef},{workRef,imported:true},undefined]) {
+    const bar = msgActions({ role:'user',content:'Make this one slower',meta });
+    page.button(t('chat.editResend'),bar).click();
+    page.type(input,input.value + ' please');
+    assert.deepEqual(read(),meta?.imported ? undefined : meta?.workRef);
+    page.type(input,'');
+    assert.equal(read().number,2);
+  }
+});
+
 test('a steer takes the version visible at Send, even while another version opens', async test => {
   const series = works[0].versions.map(({ ref,work,at,profile }) => ({ ref,work,at,profile,here:true }));
   const { page,shelf,find,input,host } = await setupShelf(test,() => ({series}));
@@ -218,6 +333,9 @@ test('a stop request from the conversation does not refer to the unrelated open 
   for (let i=0;i<40 && list.querySelectorAll('button').length < 2;i++) await page.wait();
   list.querySelector('button').click();
   assert.match(input.value,/job-7/);
+  assert.equal(workReference.read('test',input.value),undefined);
+  find('.look-work-back').click();
+  find('.look-work-card').click();
   assert.equal(workReference.read('test',input.value),undefined);
 });
 
