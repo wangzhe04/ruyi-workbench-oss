@@ -61,6 +61,10 @@ const { ok } = t;
     const here = await ringed(`$('promptInput')`, 6);
     ok(!here.bare.length && ['composerMoreBtn', 'sendBtn', 'model', 'permission'].every(name => here.seen.includes(name)), `K5 reached with Tab, every button in the box and below it shows a ring (${JSON.stringify(here)})`);
     await on(`$('promptInput').value = ''; $('promptInput').dispatchEvent(new Event('input', { bubbles: true })); $('lookResultBtn').click(); return 1`); await sleep(300);
+    await on(`$('toolPane').querySelector('.look-more').focus(); return 1`); await fx.enter();
+    await fx.waitForEval("document.activeElement.matches('.look-links button:first-child')", 60);
+    await fx.tab(); await fx.enter();
+    ok(await fx.waitForEval("document.activeElement.matches('.look-back') && document.getElementById('tab-artifacts').checkVisibility()", 60), 'K6a More opens the original gallery with the keyboard');
     const tabs = await on(`$('toolPane').querySelector('.tool-tabs button:not(.active)'); return 1`) && await (async () => { await fx.tab(); await on(`[...$('toolPane').querySelectorAll('.tool-tabs button')].find(node => node.checkVisibility()).focus(); return 1`); await sleep(180); return on(`return getComputedStyle(document.activeElement).boxShadow !== 'none'`); })();
     ok(tabs, 'K6 and so do the words above the results'); await on(`$('lookShutBtn').click(); return 1`);
 

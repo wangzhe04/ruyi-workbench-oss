@@ -105,7 +105,7 @@ export function createAskCard(own) {
     run(event);
   };
 
-  // The large pictures lie over the page; pressing one there is the same answer.
+  // The large pictures are for inspection. Only the word beneath each picture gives the answer.
   function larger(item, options, choices) {
     const body = el('div', 'look-large'), question = questionsOf(item.payload)[mind(item).at];
     for (const [at, one] of options.entries()) {

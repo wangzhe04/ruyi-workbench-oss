@@ -71,6 +71,8 @@ const PAYLOAD_FILES = [
   'app/public/js/look-moves.js',
   'app/public/js/look-places.js',
   'app/public/js/look-talk.js',
+  'app/public/js/look-side.js',
+  'app/public/js/look-results.js',
   'app/public/js/look-answers.js',
   'app/public/js/ask-words.js',
   'app/public/js/ask-card.js',

@@ -1,6 +1,6 @@
 'use strict';
-import { isNextLook } from './look.js';
-import { helpersItem } from './look-talk.js';
+import { isNextLook, LOOK_EVENT } from './look.js';
+import { helpersItem, SIDE_DRAWER } from './look-talk.js';
 import { providerModels, bindModelSelect } from './model-catalog.js';
 import { providerForSelectedModel } from './model-protocol-selection.js';
 import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.js';
@@ -1041,9 +1041,11 @@ const TOOLOUT_TABS = new Set([]);
 // 内容不随单轮结果刷新;files 为默认激活页签恒在集合。主动点击页签由 noteToolTabOpened 纳入集合。
 const toolTabsOpened = new Set(['files']);
 function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重读，用户正看着的预览、展开和位置都留着
+  if (isNextLook()) document.dispatchEvent(new CustomEvent('ruyi:side-refresh', { detail: { quiet } }));
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
-  if (active) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
+  if (active && !inOverview()) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
   for (const tab of toolTabsOpened) {
+    if (tab === 'artifacts' && inOverview()) continue;
     if (tab === 'files') loadFileTree(quiet);
     else if (tab === 'artifacts') renderArtifactsGallery(quiet);
     else if (tab === 'changes') loadChanges(quiet);
@@ -1054,17 +1056,19 @@ function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重�
 }
 // 换了线程：只重读正开着的那一页（别的页打开时自己会重读）。修前「文件」页停在上一条线程的文件夹，点开的是别处的文件。
 const THREAD_TABS = new Set(['files', 'artifacts', 'changes', 'agent-runs']);
-globalThis.document?.addEventListener('ruyi:thread-shown', () => {
+globalThis.document?.addEventListener('ruyi:thread-shown', refreshActiveTool);
+function refreshActiveTool() {
+  if (inOverview()) return;
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
   if (!THREAD_TABS.has(active)) return;
   if (active === 'files') { if (!fileTreeIsCurrent()) loadFileTree(); }
   else if (active === 'artifacts') renderArtifactsGallery();
   else if (active === 'changes') loadChanges();
   else loadAgentRuns(true);
-});
+}
 const fileTreeIsCurrent = () => ($('fileTreeRoot')?.title || '') === String((state.currentSession && state.currentSession.cwd) || (state.config && state.config.defaultWorkspace) || '');
 function noteToolTabOpened(tab) { if (tab) toolTabsOpened.add(tab); }
-function switchTab(tab) {
+function switchTab(tab, overview = false) {
   // Old saved developer-tab ids are normalized to the safe workspace default.
   if (DEV_TABS.has(tab) && document.documentElement.getAttribute('data-ui-mode') === 'simple') tab = 'files';
   const pane = $('toolPane');
@@ -1080,6 +1084,10 @@ function switchTab(tab) {
   document.querySelectorAll('.tool-section').forEach(s => s.classList.toggle('active', s.id === `tab-${tab}`));
   // Raw tool output is intentionally never exposed in the workspace pane.
   { const to = $('toolOutput'); if (to) to.classList.toggle('toolout-hidden', !TOOLOUT_TABS.has(tab)); }
+  if (isNextLook()) {
+    pane?.dispatchEvent(new CustomEvent('ruyi:side-tab', { detail: { tab, overview } }));
+    if (overview) { updateAgentRunsPolling(''); return; }
+  }
   // v0.9-S3 (C3): (re)load the file tree when the files tab is opened, if empty.
   if (tab === 'files' && $('fileTree') && (!$('fileTree').childElementCount || !fileTreeIsCurrent())) loadFileTree();
   // v0.9-S4 (C4): render the artifacts gallery from this session's turn summaries when its tab opens.
@@ -1096,33 +1104,16 @@ function switchTab(tab) {
   maybeSuggestWideRight(tab); // v3 (§2.7/§2.8): 监控/用量页签在基准档(392px)下一次性软提示切 480
 }
 
-// A5: on narrow screens (≤1180px) the tool pane is an overlay drawer toggled by `tools-open`; on the
-// desktop grid (≥1181px) it is a column shown/hidden by the `tools-collapsed` class. matchMedia picks.
-function isNarrow() { return window.matchMedia('(max-width: 1180px)').matches; }
 // 121-K4(34 号文 §2.3／§7.3):手动折叠侧栏的整条路径退役 —— 左栏搬进外框、两视角共用同一份 DOM,
 // 宽度由 §7.3 的容器查询决定(≤980 折成 56px 图标栏,内容一个节点不少)。随之删掉的是
 // setSidebarCollapsed / restoreSidebarCollapsed 两个函数、它们写的 .sidebar-collapsed 类与
 // 本机偏好 wcw.sidebarCollapsed、以及 ☰ 与 « 两枚按钮(见 index.html)。
 // 「手机首启默认收起」这件事没有丢:≤980 那一档现在【永远】是图标栏,不需要一个会被记住的偏好。
-function toggleToolPane() {
-  const shell = document.querySelector('.app-shell');
-  if (isNarrow()) shell.classList.toggle('tools-open');
-  else {
-    shell.classList.toggle('tools-collapsed');
-    // 桌面栅格档持久化开合偏好（同 sidebarCollapsed 口径）；窄屏抽屉不记忆。
-    try { localStorage.setItem('wcw.toolsCollapsed', shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch { /* ignore */ }
-  }
-}
-// 恢复工具面板开合：用户偏好优先；无偏好时桌面外壳（__ruyiDesktop 注入标记）首启默认收起，浏览器保持展开默认。
-function restoreToolsCollapsed() {
-  if (isNarrow()) return;
-  const shell = document.querySelector('.app-shell'); if (!shell) return;
-  let v = null;
-  try { v = localStorage.getItem('wcw.toolsCollapsed'); } catch { /* ignore */ }
-  if (v === '1') { shell.classList.add('tools-collapsed'); return; }
-  if (v === '0') return;
-  if (window.__ruyiDesktop) shell.classList.add('tools-collapsed');
-}
+globalThis.document?.addEventListener(LOOK_EVENT, () => {
+  restoreToolsCollapsed();
+  restoreRightWidth();
+  if (!isNextLook()) refreshActiveTool();
+});
 // Ensure the tool pane is visible (used by "open MCP inspector" / "体检" entry points), respecting
 // which mechanism applies at the current width.
 function openToolPane() {
@@ -1136,7 +1127,7 @@ function closeToolDrawer() {
   if (!isNarrow()) {
     exitRightFullscreen();
     shell.classList.add('tools-collapsed');
-    try { localStorage.setItem('wcw.toolsCollapsed', '1'); } catch { /* ignore */ }
+    rememberTools(shell);
   }
   // 第三波 H4：关着的抽屉 visibility:hidden，焦点还在里面时还给把它打开的那枚钮。
   const active = document.activeElement;
@@ -1178,10 +1169,10 @@ function applyRightWidth(tier, persist = true) {
   void shell.offsetWidth; // 强制同步重排,让新轨宽在无过渡下即时落定
   shell.classList.remove('right-resizing');
   state._rightTier = tier;
-  if (persist) { try { localStorage.setItem('wcw.rightWidth', tier); } catch { /* ignore */ } }
+  if (persist) { try { localStorage.setItem(sideKey('rightWidth'), tier); } catch { /* ignore */ } }
 }
 function restoreRightWidth() {
-  let v = '392'; try { v = localStorage.getItem('wcw.rightWidth') || '392'; } catch { /* ignore */ }
+  let v = '392'; try { v = localStorage.getItem(sideKey('rightWidth')) || '392'; } catch { /* ignore */ }
   applyRightWidth(v, false);
 }
 function cycleRightWidth() {
@@ -1203,6 +1194,9 @@ function maybeSuggestWideRight(tab) {
 }
 function initRightResize() {
   const handle = $('rightResizeHandle'); if (!handle) return;
+  window.matchMedia(SIDE_DRAWER).addEventListener('change', event => {
+    if (isNextLook() && event.matches && state._rightTier === 'full') applyRightWidth(state._preFullTier || '480', false);
+  });
   handle.addEventListener('dblclick', () => cycleRightWidth());
   handle.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cycleRightWidth(); } });
   handle.addEventListener('pointerdown', e => {
@@ -1258,10 +1252,33 @@ function initRightResize() {
     renderPalette,
     refreshToolPane,
     restoreRightWidth,
-      restoreToolsCollapsed,
+    restoreToolsCollapsed,
       switchSettingsTab,
     switchTab,
     syncMoreMenuLabels,
     toggleToolPane,
   });
+}
+
+function inOverview() { return isNextLook() && $('toolPane')?.dataset.sideView !== 'tool'; }
+// Both entries use the same drawer threshold. Only a desktop choice persists.
+function isNarrow() { return window.matchMedia(isNextLook() ? SIDE_DRAWER : '(max-width: 1180px)').matches; }
+const sideKey = name => (isNextLook() ? 'wcw.next.' : 'wcw.') + name;
+function rememberTools(shell) {
+  try { localStorage.setItem(sideKey('toolsCollapsed'), shell.classList.contains('tools-collapsed') ? '1' : '0'); } catch {}
+}
+function restoreToolsCollapsed() {
+  const shell = document.querySelector('.app-shell'); if (!shell) return;
+  let v;
+  try { v = localStorage.getItem(sideKey('toolsCollapsed')); } catch {}
+  shell.classList.remove('tools-open');
+  shell.classList.toggle('tools-collapsed', v === '1' || (v !== '0' && (isNextLook() || !!window.__ruyiDesktop)));
+}
+function toggleToolPane() {
+  const shell = document.querySelector('.app-shell');
+  if (isNarrow()) shell.classList.toggle('tools-open');
+  else {
+    shell.classList.toggle('tools-collapsed');
+    rememberTools(shell);
+  }
 }

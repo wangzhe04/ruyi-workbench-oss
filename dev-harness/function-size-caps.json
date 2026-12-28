@@ -3,7 +3,7 @@
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2326,
     "public/js/steward-conversation.js#createStewardConversation": 1740,
-    "public/js/session-experience.js#createSessionExperienceDomain": 1652,
+    "public/js/session-experience.js#createSessionExperienceDomain": 1636,
     "public/js/steward-board.js#createStewardBoard": 1480,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1374,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1301,
@@ -11,7 +11,7 @@
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1172,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1120,
     "public/js/workbench.js#createWorkbenchDomain": 997,
-    "public/js/navigation-controls.js#createNavigationControlsDomain": 986,
+    "public/js/navigation-controls.js#createNavigationControlsDomain": 984,
     "src/09-workflow.js#runAgentWorkflow": 983,
     "src/13-http-router.js#handleApi": 959,
     "public/js/agent-workflows.js#createAgentWorkflowsDomain": 925,

@@ -39,11 +39,19 @@ export function collectSessionArtifacts(session) {
   const byPath = new Map();
   for (const message of ((session && session.messages) || [])) {
     const summary = message && message.turnSummary;
-    if (!summary || !Array.isArray(summary.artifacts)) continue;
+    if (!Array.isArray(summary?.artifacts) || !summary.artifacts.length) continue;
+    const { sourcePath } = summarySources(summary, message.toolCalls);
+    const reverted = new Set();
+    for (const file of Array.isArray(summary.filesChanged) ? summary.filesChanged : []) {
+      if (file?.reverted && file.path) reverted.add(summaryPathKey(sourcePath(file.path)));
+    }
     for (const artifact of summary.artifacts) {
       if (!artifact || !artifact.path) continue;
-      byPath.set(String(artifact.path), {
-        path: String(artifact.path),
+      const path = sourcePath(String(artifact.path)), key = summaryPathKey(path);
+      if (artifact.reverted) { byPath.delete(key); continue; }
+      if (reverted.has(key)) continue;
+      byPath.set(key, {
+        path,
         kind: artifact.kind || 'other',
         turnSeq: Number(summary.turnSeq) || 0,
       });
@@ -78,6 +86,59 @@ function resolveMention(ref, cwd) {
   return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
 }
 export const pathKey = checkpointPath;
+
+export function summaryPath(value, workspace = '') {
+  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$)|\/)/i;
+  const windowsRoot = /^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/i;
+  const windowsPath = raw => raw.replace(/\\/g,'/').replace(/^\/\/\?\/UNC\//i,'//').replace(/^\/\/\?\/(?=[a-z]:\/)/i,'');
+  const raw = String(value || ''), base = String(workspace || '');
+  const cwd = windowsRoot.test(base) ? windowsPath(base) : base;
+  // Backslashes are legal in POSIX filenames. Normalize them only with evidence
+  // that the stored path (or its recorded working directory) is Windows.
+  let full = windowsRoot.test(raw) || (!raw.startsWith('/') && windowsRoot.test(base)) ? windowsPath(raw) : raw;
+  if (!root.test(full) && !/^[a-z]:/i.test(full) && root.test(cwd)) full = cwd.replace(/\/+$/,'') + '/' + full;
+  const prefix = full.match(root)?.[0] || '';
+  const parts = [];
+  for (const part of full.slice(prefix.length).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
+    else if (part !== '..' || !prefix) parts.push(part);
+  }
+  return prefix + parts.join('/');
+}
+export function summaryPathKey(value, workspace = '') {
+  const key = summaryPath(value,workspace);
+  return /^[a-z]:\/|^\/\//i.test(key) ? key.toLowerCase() : key;
+}
+
+export const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
+
+export function summarySources(s, toolCalls = []) {
+  const workspace = absolute(s.cwd) ? s.cwd : '';
+  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
+  const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
+  // Older turns have no recorded working directory. A paired native result can
+  // disambiguate an alias, but only for an absolute path already in this summary.
+  const recorded = new Map(), aliases = new Map();
+  if (!workspace && [...changes,...artifacts].some(f => f?.path && !absolute(f.path))) {
+    for (const f of [...changes,...artifacts]) {
+      if (f?.path && absolute(f.path)) recorded.set(summaryPathKey(f.path),f.path);
+    }
+    for (const call of Array.isArray(toolCalls) ? toolCalls : []) {
+      const inputPath = call?.input?.path;
+      if (!['file_write','file_edit','file_delete'].includes(call?.name) || !inputPath || absolute(inputPath)) continue;
+      let result = call.result;
+      if (typeof result === 'string') { try { result = JSON.parse(result); } catch { continue; } }
+      if (!result?.ok || !absolute(result.path)) continue;
+      const key = summaryPathKey(inputPath), target = summaryPathKey(result.path);
+      if (!aliases.has(key)) aliases.set(key,target);
+      else if (aliases.get(key) !== target) aliases.set(key,null);
+    }
+  }
+  const sourcePath = value => absolute(value) ? value : workspace ? summaryPath(value,workspace) : recorded.get(aliases.get(summaryPathKey(value))) || value;
+  return { workspace, sourcePath };
+}
+
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
   const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -98,7 +159,8 @@ export function mentionedDeliverables(session) {
   for (const message of ((session && session.messages) || [])) {
     if (!message || message.role !== 'assistant' || typeof message.content !== 'string') continue;
     const turnSeq = Number(message.turnSummary && message.turnSummary.turnSeq != null ? message.turnSummary.turnSeq : message.turnSeq) || 0;
-    const text = message.content.slice(0, 60000);
+    const text = message.content.slice(0, 60000), { sourcePath } = summarySources(message.turnSummary || {}, message.toolCalls);
+    const undone = new Set((message.turnSummary?.filesChanged || []).filter(file => file?.reverted && file.path).map(file => pathKey(sourcePath(file.path))));
     const abs = text.match(MENTION_ABS) || [];
     const rest = text.replace(MENTION_ABS, ' ');
     const quoted = [...text.matchAll(MENTION_QUOTED)].map(match => match[1].trim());
@@ -107,7 +169,7 @@ export function mentionedDeliverables(session) {
       const key = turnSeq + '|' + pathKey(ref);
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ turnSeq, ref, ...(message.turnSummary?.cwd ? { cwd: String(message.turnSummary.cwd) } : {}) });
+      out.push({ turnSeq, ref, ...(undone.size ? { undone } : {}), ...(message.turnSummary?.cwd ? { cwd: String(message.turnSummary.cwd) } : {}) });
     }
   }
   return out;
@@ -123,12 +185,12 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
       byPath.set(pathKey(item.path), { ...item, turnSeq: group.turnSeq });
     }
   }
-  for (const { turnSeq, ref, cwd: at } of mentions) {
+  for (const { turnSeq, ref, cwd: at, undone } of mentions) {
     const full = resolveMention(ref, at || cwd);
     if (!full || !listings.get(pathKey(dirOf(full)))?.has(pathKey(full))) continue;
     const key = pathKey(full);
     const prior = byPath.get(key);
-    if (prior && prior.turnSeq >= turnSeq) continue;
+    if (prior && (prior.turnSeq >= turnSeq || undone?.has(key))) continue;   // what that turn did to it was taken back: it is the earlier result again
     byPath.set(key, { path: full, kind: artifactKindOf(full), turnSeq });
   }
   const byTurn = new Map();
@@ -202,15 +264,17 @@ function appendDiffText(node, text, parts, budget, view = {}) {
 
 function paintLineDiff(box, { before, after, beforeState, afterState }) {
   const diff = lineDiff(before || '', after || '');
+  const summary = el('div', 'cdiff-note muted');
   const notes = [];
-  if (diff.edits.length) notes.push(t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal }));
+  if (diff.edits.length) summary.append(el('span', 'cdiff-delta', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
   else if (beforeState === 'missing' && afterState === 'file') notes.push(t('changes.emptyCreated'));
   else if (beforeState === 'file' && afterState === 'missing') notes.push(t('changes.emptyDeleted'));
   if (diff.timedOut) notes.push(t('changes.diffLimit'));
   if (diff.eol) notes.push(diff.eolFrom && diff.eolTo
     ? t('changes.eolDirection', { from:diff.eolFrom, to:diff.eolTo }) : t('changes.eol'));
   if (diff.eof) notes.push(diff.eof > 0 ? t('changes.eofAdded') : t('changes.eofRemoved'));
-  const summary = el('div', 'cdiff-note muted', notes.join(' ') || t('common.noChange'));
+  if (notes.length) summary.append((diff.edits.length ? ' ' : '') + notes.join(' '));
+  else if (!diff.edits.length) summary.textContent = t('common.noChange');
   summary.setAttribute('role', 'status');
   box.append(summary);
   if (!diff.edits.length && !diff.eof) return;
@@ -681,6 +745,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
       else toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
       toastKeptCopies(result.reverted);
       load();
+      document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
     } catch (error) {
       if (button) {
         button.disabled = false;
@@ -761,26 +826,31 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     }
   }
 
-  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, updateSummary) {
+  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id, embedded = false, updateSummary) {
     if (!sessionId) return;
-    const standalone = diffWindow(entry);
+    const standalone = embedded ? null : diffWindow(entry);
     const box = standalone?.host || inlinePreview;
     if (!box) return;
     box.classList.remove('hidden');
     // Clearing the preview or choosing another file detaches this request's loading note.
     const pending = el('div', 'cdiff-note muted', t('changes.loadingDiff'));
     box.replaceChildren(pending);
-    if (!standalone) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!standalone && !embedded) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
-      diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
+      diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}${embedded?.review === false ? '' : '&review=1'}`);
     } catch (error) {
       pending.textContent = t('changes.diffLoadFailed') + apiErrText(error);
-      return;
+      return false;
     }
-    if (pending.parentNode !== box || standalone?.popup.closed) return;
+    if (pending.parentNode !== box || standalone?.popup.closed) return false;
+    if (embedded && diff?.path !== entry.path) {
+      pending.textContent = t('changes.revert.reason.peerChanged');
+      return false;
+    }
     pending.remove();
     paintInto(box, diff, entry, standalone, sessionId, still, updateSummary);
+    return true;
   }
 
   function paintInto(box, diffData, entry, standalone, sessionId, still, updateSummary) {
@@ -870,6 +940,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
           if (review.isConnected) review.replaceChildren(el('p', '', message));
           else toast(message, recovery ? 'err' : 'ok');
           onRestored(sessionId);
+          document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: sessionId }));
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));
         }
