@@ -386,7 +386,9 @@ test('[M2] 2026-10 走查(w1-provider):200 回体里装着失败 → failed / fa
   assert.equal(chat.decodeCompletion({ choices: [{ finish_reason: 'stop', message: { content: 'x' } }], error: { message: 'warn' } }).failed, false, '有正文的回体里夹一个 error 不算失败');
   assert.equal(chat.decodeCompletion({ choices: [{ finish_reason: 'content_filter', message: { content: '' } }] }).finishReason, 'content_filter', 'chat 的 content_filter 原样透传');
   // Responses:failed 带文本(含超窗语义 → HTTP 400 前缀,与流式 response.failed 同口径);incomplete 的原因
-  assert.equal(responses.decodeCompletion({ status: 'failed', error: { code: 'server_error', message: 'boom' } }).failureText, 'Responses failed: boom');
+  assert.equal(responses.decodeCompletion({ status: 'failed', error: { code: 'server_error', message: 'boom' } }).failureText, 'HTTP 500: Responses failed: boom', '有错误码的带上状态,照常重试(165 号文 111 点)');
+  const limited = { code: 'rate_limit_exceeded', message: 'Rate limit reached: 30000 tokens per min. Try again in 2s.' };
+  assert.match(responses.decodeCompletion({ status: 'failed', error: limited }).failureText, /^HTTP 429: Responses failed: Rate limit/, '限流不是「上下文太长」');
   assert.equal(responses.decodeCompletion({ status: 'failed' }).failureText, 'Responses failed (no error detail)');
   assert.match(responses.decodeCompletion({ status: 'failed', error: { message: 'maximum context length exceeded' } }).failureText, /^HTTP 400: Responses failed: maximum context/);
   assert.equal(responses.decodeCompletion({ status: 'completed', output: [] }).failureText, '');
@@ -403,6 +405,11 @@ test('[H] 延迟绑定的环内工具已由 07 填好', () => {
   const fake = ['sk', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
   assert.equal(dec.feed({ type: 'response.failed', response: { error: { message: 'bad ' + fake } } }), true);
   assert.equal(dec.finish().httpError, 'Responses failed: bad «redacted»', 'redact');
+  const limited = { code: 'rate_limit_exceeded', message: 'Rate limit reached: 30000 tokens per min. Try again in 2s.' };
+  for (const [before, wanted] of [['', /^HTTP 429: Responses failed: Rate limit/], ['half an answer', /^Responses failed: Rate limit/]]) {
+    const stream = responses.createStreamDecoder({ onEvent() {}, markUsage() {} }); if (before) stream.feed({ type: 'response.output_text.delta', delta: before });
+    stream.feed({ type: 'response.failed', response: { status: 'failed', error: limited } }); assert.match(stream.finish().httpError, wanted, before || 'nothing said yet');
+  }
   // 配对自愈:结尾缺 function_call_output 的 function_call 补一条合成结果(调用方的历史数组不动)
   const history = [{ role: 'user', content: 'q' }, { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'file_read', arguments: '{}' } }] }];
   const items = srv.buildResponsesInputItems(history);

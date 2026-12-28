@@ -166,6 +166,8 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
       '(B5) policy 更新:越界 1 天 clamp 到 7,合法 50 生效 — ' + JSON.stringify(polBad && polBad.body.policy));
     const sum2 = await getJson(PORT, '/api/storage/summary', { 'x-wcw-token': token });
     ok(sum2.body.policy.logsKeepDays === 7 && sum2.body.policy.webcacheMaxEntries === 50, '(B6) 策略已持久(config 落盘后 summary 回读一致)');
+    const stale = await reqJson(PORT, 'POST', '/api/storage/policy', { 'x-wcw-token': token }, { logsKeepDays: 90, expectedPolicy: { logsKeepDays: 30 } });
+    ok(stale.status === 409 && stale.body.ok === false, 'a stale retention change is refused');
 
     const badTarget = await reqJson(PORT, 'POST', '/api/storage/clean', { 'x-wcw-token': token }, { target: 'bogus' });
     ok(badTarget && badTarget.status === 400, '(B7) clean 未知 target → 400');

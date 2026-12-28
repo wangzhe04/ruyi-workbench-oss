@@ -206,7 +206,7 @@ function claudeExtraDirs(session, config, workingDir) {
 }
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
-  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
+  _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _agentDeliveries = null, _traceId = '', _workspaceBaseline = null,
 }) {
   assertSessionExecutionOwner(session.id, executionOwner);
   const turnStartedAt = Date.now();
@@ -237,7 +237,7 @@ async function runClaudeTurn({
   const currentResumeRouteKey = claudeResumeRouteKey(config);
   let resumeResetReason = '';
   // An explicitly selected compaction model keeps to Ruyi's own threshold: it summarizes before the turn and starts the program anew from the summary.
-  if (!_resumeRecoveryAttempt) await maybeAutoCompactAgentSession(session, config, adapter, onEvent).catch(() => false);
+  if (!_resumeRecoveryAttempt && !slashCommand) await maybeAutoCompactAgentSession(session, config, adapter, onEvent, executionOwner?.signal).catch(() => false);
   // Proactive compatibility gate. This catches the two common deterministic failures without paying
   // for a doomed CLI spawn: (1) cwd changed, so Claude will search a different projects/<cwd> bucket;
   // (2) model/vendor route changed, so the old native branch is no longer a safe continuation target.
@@ -276,14 +276,13 @@ async function runClaudeTurn({
   // --resume silently drops that middle work. Detect "the previous assistant turn ran on the provider engine"
   // and inject just those trailing Provider turns. We inject ONLY the slice since the last Claude turn so we
   // never re-duplicate content the CLI transcript already holds.
-  const crossEngineGap = lastAssistantEngine(session.messages) === 'openai';
+  const crossEngineGap = config.autoResumeClaudeSessions && session.claudeSessionId && lastAssistantEngine(session.messages) === 'openai';
+  const preTurnCount = session.messages.length;
   const recoverySource = crossEngineGap ? claudeProviderTailSince(session.messages) : session.messages;
-  const agentRecoverySummary = String(session.agentRecoverySummary || '').trim();
-  const recoveryHistorySource = (typeof _recoveryHistoryOverride === 'string'
-      ? _recoveryHistoryOverride
-      : (agentRecoverySummary
-        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${slashCommand ? '' : recoveryAfterSummary(session.messages)}`
-        : (!slashCommand ? recoveryCopy(recoverySource) : '')));
+  const agentRecoverySummary = slashCommand ? '' : String(session.agentRecoverySummary || '').trim();
+  const recoveryHistorySource = _recoveryHistoryOverride ?? (agentRecoverySummary
+        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${recoveryAfterSummary(session.messages)}`
+        : (!slashCommand ? recoveryCopy(recoverySource) : ''));
   const recoveryHistory = recoveryHistorySource
     ? await ObservationRecoveryHooks.sealRuntimeText(session.id, recoveryHistorySource)
     : '';
@@ -300,7 +299,7 @@ async function runClaudeTurn({
     session.turnSeq = (Number(session.turnSeq) || 0) + 1;
     session.messages.push({
       role: 'user',
-      content: message,
+      content: message, sendId: driverAuto ? undefined : executionOwner?.sendId,
       attachments: attachments || [],
       turnSeq: session.turnSeq, // v0.8-S4b: stamp turnSeq for rewind (see runOpenAiTurn)
       traceId: activeTraceId,
@@ -580,7 +579,7 @@ async function runClaudeTurn({
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
   // 代理模式 v2:命令行引擎没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
-  const agentDeliveries = (!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '';
+  const agentDeliveries = _agentDeliveries ?? ((!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '');
   const assembledPrompt = (recoveryHistory || indexInjection || agentDeliveries || (!slashCommand && memoryTurnCheck))
     ? [recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope].filter(Boolean).join('\n\n')
     : basePrompt;
@@ -708,7 +707,7 @@ async function runClaudeTurn({
     if (reg.exited || reg.pausePending) return; // 第27f波:存档暂停期间豁免看门狗——否则 idle 会在 TTL 内先杀子进程,决定窗口被截断
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
-    if (Date.now() - reg.lastEventAt > idleLimitMs) {
+    if (AwakeTime.since(reg.lastEventAt) > idleLimitMs) {
       reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
@@ -953,7 +952,7 @@ async function runClaudeTurn({
         const originalId = nativeClaudeWaitTools.get(ev.id);
         nativeClaudeWaitTools.delete(ev.id);
         const waitingAgent = nativeClaudeAgents.get(originalId);
-        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
+        const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError, { taskOutput: true });
         if (waitingAgent && resultInfo.background) emitNativeProgress(waitingAgent, 'Claude 子代理仍在运行，继续等待', { state: 'waiting' });
         else if (waitingAgent) finishNativeAgent(waitingAgent, resultInfo);
       } else {
@@ -1091,8 +1090,9 @@ async function runClaudeTurn({
     logEvent({ kind: 'claude_resume_retry', sessionId: session.id, reason: 'transcript-missing' });
     downstreamEvent({ type: 'resume_recovery', reason: 'transcript-missing', automatic: true, traceId: activeTraceId });
     return runClaudeTurn({
-      session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, executionOwner,
-      _resumeRecoveryAttempt: true, _recoveryHistoryOverride: recoveryHistory, _traceId: activeTraceId,
+      session, message, attachments, cwd, onEvent: downstreamEvent, config, driverAuto, agentTeam, messageMeta, executionOwner,
+      _resumeRecoveryAttempt: true, _recoveryHistoryOverride: crossEngineGap && !slashCommand && !agentRecoverySummary
+        ? recoveryCopy(session.messages.slice(0, preTurnCount)) : recoveryHistory, _agentDeliveries: agentDeliveries, _traceId: activeTraceId,
       _workspaceBaseline: workspaceTurnBaseline,
     });
   }
@@ -1314,9 +1314,8 @@ function sanitizeProvider(raw) {
     ...(normalizeAnthropicAuth(raw.anthropicAuth) ? { anthropicAuth: normalizeAnthropicAuth(raw.anthropicAuth) } : {}),
     ...(normalizeAnthropicThinking(raw.anthropicThinking) ? { anthropicThinking: normalizeAnthropicThinking(raw.anthropicThinking) } : {}),
     ...(normalizeAnthropicFallbacks(raw.anthropicFallbacks) ? { anthropicFallbacks: normalizeAnthropicFallbacks(raw.anthropicFallbacks) } : {}),
-    // v0.8-S6: vision (boolean, default false) — the gate for the v0.9 vision回路 (image parts to the model).
-    // Passed through untouched by sanitizeProvider; surfaced in the capability matrix (provider.vision).
-    vision: raw.vision === true,
+    // A missing choice means automatic. Never persist the current model's inferred answer.
+    ...(ModelSight.choice(raw) === undefined ? {} : { vision: raw.vision === true }),
     // v0.9-S6 (D4): subagentModel — optional model id runSubAgent uses for spawn_agent sub-turns on THIS
     // provider. Empty ('') = fall back to the main model. Trimmed + length-capped (same shape as `model`).
     subagentModel: str(raw.subagentModel, 120).trim(),
@@ -1743,7 +1742,7 @@ function maskSecrets(config) {
       if (!p || typeof p !== 'object') return p;
       const key = typeof p.apiKey === 'string' ? p.apiKey : '';
       return {
-        ...p, apiKey: maskKey(key), hasKey: key.length > 0,
+        ...p, apiKey: maskKey(key), hasKey: key.length > 0, visionNow: (({ vision, visionBy, model, models }) => ({ vision, by: visionBy, model: model || models?.[0]?.id || '' }))(ModelSight.see(p)),   // for the line under the choice
         // 107-S2(L3):三个 URL 字段过 04 的 safeUrlForDisplay。没有凭据的地址逐字节不变(绝大多数配置),
         // 所以这三行对既有安装是零行为变化;带 `u:p@` 或 `?api_key=` 的才会看到脱敏形。
         ...(typeof p.baseUrl === 'string' && p.baseUrl ? { baseUrl: safeUrlForDisplay(p.baseUrl) } : {}),
@@ -1811,6 +1810,9 @@ function providersAsGiven(incoming, current) {
       if (own.exact) exactBackups.push(own.address);
       return own.address;
     };
+    // A stale settings card must not undo a switch to text only in another window.
+    const stale = prev?.vision === false && (p.visionNow ? p.visionNow.by !== 'person' || p.visionNow.vision : ModelSight.choice(p) === undefined);
+    if (stale) { p.vision = false; delete p.visionBy; }
     return { ...p, ...(typeof p.baseUrl === 'string' ? { baseUrl: taken.address } : {}),
       ...(p.audioBaseUrl ? { audioBaseUrl: plain(p.audioBaseUrl) } : {}), ...(Array.isArray(p.extraBaseUrls) ? { extraBaseUrls: p.extraBaseUrls.map(plain) } : {}),
       connection: { ...connection, query: taken.query || [], exact: taken.exact === true, exactBackups } };
@@ -1978,7 +1980,7 @@ function resolveProvider(config, id) {
   return p && p.type === 'openai-compat' ? p : null;
 }
 function activeOpenAiProvider(config) {
-  return resolveProvider(config, config && config.activeProvider);
+  return ModelSight.see(resolveProvider(config, config && config.activeProvider));   // `vision` as its model has it
 }
 
 // 127-114c②/④/⑤:ASR 服务商解析与出站转写【一份事实源】—— ② 的转写路由(13b)、④ 的附件管线(13b)、
@@ -2123,16 +2125,10 @@ const voiceLexiconStore = WorkDataStore.createJson({
   onCorrupt(error) {
     try { logEvent({ kind: 'voice_lexicon_corrupt', error: String(error && error.message || error).slice(0, 200) }); } catch { /* 诊断永不阻断 */ }
   },
-  // M3-2d: 工作数据加密（开关关时与旧 DurableJsonStore 逐字节一致）。键集经 01p 的延迟绑定钩子拿，
-  // 免得本模块静态依赖 02、把 01o 拖进依赖环。
-  purpose: 'user-config', scopeId: 'global', recordId: 'voice-lexicon',
-  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
-  quarantine: true,
-  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
-});
+  quarantine: true });
 const voiceLexiconChains = new Map();
-// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与加密记录读不出来（缺钥/认证失败/开关不可知）。
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与密文。
 // 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
 const voiceLexiconFailureIsWorkData = error => {
   const code = String((error && error.code) || '');

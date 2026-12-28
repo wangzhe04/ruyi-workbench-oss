@@ -119,7 +119,7 @@ test('two groups: the literal hits first, untouched when the related ones arrive
   assert.deepEqual(listed('searchRelated'), ['n1', 'half', 'n2', 'n3', 'n4', 'n5', 'n6']); assert.equal(group('searchRelated').querySelector('.rail-search-more'), null);
   rowOf('n1').querySelector('.steward-board-thread-title').click(); assert.ok(sent.includes('open n1'));
   server.search = { query: 'nothing', results: [], total: 0, coverage: { ...coverage, complete: false, pendingSessions: 3 }, related: { state: 'loading', results: [] } };
-  search('nothing'); assert.match(group('searchWords').textContent, /Nothing yet\. 3 threads/); assert.match(group('searchRelated').textContent, /model .* is loading/);
+  search('nothing'); assert.match(group('searchWords').textContent, /No matches yet\. Threads left to check \(3\)/); assert.match(group('searchRelated').textContent, /model .* is loading/);
   server.search = { ...server.search, coverage }; board.renderRail(); assert.match(group('searchWords').textContent, /No thread contains these words/);
 });
 

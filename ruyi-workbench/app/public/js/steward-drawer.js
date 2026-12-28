@@ -575,6 +575,45 @@ function appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, t
   } else if (view?.warning) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', view.warning));
 }
 
+const transcriptStamps = new WeakMap();
+async function readDrawerSession(api, id, current, displayTitle) {
+  const known = transcriptStamps.get(current);
+  // A server that ignores the stamp still sends the whole transcript.
+  const path = `/api/sessions/${encodeURIComponent(id)}?view=transcript`;
+  const answer = known ? await api(path + '&transcriptStamp=' + encodeURIComponent(known))
+    : await (typeof api.conditional === 'function' ? api.conditional : api)(path);
+  if (answer?.ok !== true || answer.session?.id !== id
+    || (Object.hasOwn(answer, 'execution') && !validExecutionSnapshot(answer.execution))
+    || (Object.hasOwn(answer, 'executionObservation') && !validExecutionObservation(answer.executionObservation))) return null;
+  if (known && answer.view === 'live' && answer.resumable?.live) return { ...answer, session: current, displayTitle };
+  if (!Array.isArray(answer.session.messages)) return null;
+  if (answer.transcriptStamp) transcriptStamps.set(answer.session, answer.transcriptStamp);
+  return answer;
+}
+
+// 「接下来」那几行：定时任务里下次触发最近的两条，每行印「名字 · 相对时间」（判据与读口在 js/rail-pocket.js 一处）。
+function renderUpNext(tasks, t) {
+  const section = byId('stewardUpNext');
+  const list = byId('stewardUpNextList');
+  if (!section || !list) return 0;
+  const rows = upcomingSchedules(tasks, UP_NEXT_LIMIT, Date.now());
+  clear(list);
+  section.hidden = rows.length === 0;
+  if (!rows.length) return 0;
+  const document_ = doc();
+  const lang = (document_ && document_.documentElement && document_.documentElement.lang) || '';
+  for (const task of rows) {
+    const item = el('li', 'steward-upnext-row');
+    const glyph = icon('originSchedule', 13);
+    if (glyph) item.appendChild(glyph);
+    const when = scheduleWhenLabel(task.nextRunAt, lang);
+    item.appendChild(el('span', 'steward-upnext-text',
+      when ? t('stewardShell.drawer.upNextRow', { name: task.name, when }) : task.name));
+    list.appendChild(item);
+  }
+  return rows.length;
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -638,7 +677,7 @@ export function createStewardDrawer({
   const chips = createQuickSwitchChips({
     api, t, state,
     // chip 改完立即回填：PATCH 的响应已经把新 session 交回来了，这里只需把抽屉其它面刷新一遍。
-    onChanged: next => { session = next || session; renderAll(); },
+    onChanged: next => { if (next?.id === sessionId) { threadReadSeq++; session = next; renderAll(); } },
   }), modelLine = createModelLine({ host: () => byId('stewardDrawerModelLine'), t, session: () => session, config: () => state?.config, choose: () => chips.open('model'), connect: () => openServices(), hasModels: () => chatProviders(state?.config).length > 0 });
 
   function stashDrafts(forId) {
@@ -684,8 +723,11 @@ export function createStewardDrawer({
   }
 
   function isLive() {
-    if (resumable && resumable.live === true) return true;
-    return Boolean(missionRow) && threadStateOf(missionRow) === 'running';
+    // The board may still show the turn that the latest transcript just finished.
+    if (resumable?.live === true) return true;
+    // Between two turns of a task that goes on until it is done no turn is alive, and still the thread is at work.
+    const goesOn = missionRow?.mission?.autoMode === 'until-done';
+    return (!resumable || goesOn) && Boolean(missionRow) && threadStateOf(missionRow) === 'running';
   }
 
   // 工具名 → 人话（表外落到「一个工具」）。表住模块顶层，本函数只做查表。
@@ -697,26 +739,21 @@ export function createStewardDrawer({
   }
 
   // ── 取数 ────────────────────────────────────────────────────────────────────
-  async function loadThreadSlice() {
+  async function loadThreadSlice(poll = false) {
     if (!sessionId) return;
     const id = sessionId, generation = drawerReadGeneration, seq = ++threadReadSeq;
     const [sessionRes, interventionsRes] = await Promise.all([
-      // 条件 GET(perf):抽屉每 5 s(活)/15 s(闲)/30 s(推送连着)+ 每条 thread.state 推送来一发,服务端每次装载整份会话。
-      // 带 If-None-Match 走:没变就 304,回上一次那份(带 notModified:true),下面的赋值照旧、只是不再付整份传输与解析。
-      (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=transcript`).catch(() => null),   // 155 F17：同一份会话，只少发给模型的那份历史（本栏从不读它）
+      readDrawerSession(api, id, poll && resumable?.live ? session : null, displayTitle).catch(() => null),
       // hunt2-steward ⑨:只要这一条线程的待决(服务端按 sessionId 筛)—— 全局前 100 条里不一定有它。
       api('/api/interventions?limit=100&sessionId=' + encodeURIComponent(id)).catch(() => null),
     ]);
     if (id !== sessionId || generation !== drawerReadGeneration || seq !== threadReadSeq) return;
-    if (sessionRes?.ok === true && sessionRes.session?.id === id && Array.isArray(sessionRes.session.messages)
-      && (!Object.hasOwn(sessionRes, 'execution') || validExecutionSnapshot(sessionRes.execution))
-      && (!Object.hasOwn(sessionRes, 'executionObservation') || validExecutionObservation(sessionRes.executionObservation))) {
+    if (sessionRes?.ok === true && (sessionRes.view !== 'live' || sessionRes.session === session)) {
       session = sessionRes.session; composer.seen(id, sessionRes);
-      sessionExecution = Object.hasOwn(sessionRes, 'execution') ? sessionRes.execution : undefined;
-      sessionExecutionObservation = Object.hasOwn(sessionRes, 'executionObservation') ? sessionRes.executionObservation : undefined;
+      ({ execution: sessionExecution, executionObservation: sessionExecutionObservation } = sessionRes);
+      displayTitle = String(sessionRes.displayTitle || '');
       drawerReadQuality.session = { state: 'ok', lastSuccessAt: Date.now() };
       resumable = sessionRes.resumable || null;
-      displayTitle = String(sessionRes.displayTitle || '');
       // 117l D4：只在【真有活回合】时下发，所以「键不在」本身就是「回合结束了」的信号 ——
       // 抽屉据此把「它正在说」换回「它刚说」。不落盘、不进任何投影。
       liveTail = withHeard((sessionRes.liveTail && typeof sessionRes.liveTail === 'object') ? sessionRes.liveTail : null); tail?.look(id, resumable?.live === true && sessionExecution !== null);
@@ -1862,7 +1899,7 @@ export function createStewardDrawer({
       const left = files.filter((file, at) => files.findIndex(other => other.toLowerCase() === file.toLowerCase()) === at);
       const names = left.filter(Boolean).map(file => file.split(/[\\/]/).pop());
       const which = names.length ? t('stewardShell.drawer.rewindLeftFiles', { names: names.slice(0, 5).join(t('common.listSeparator')) + (names.length > 5 ? '…' : '') }) : '';
-      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
+      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted, rewound.filesFailed);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }
@@ -1951,9 +1988,12 @@ export function createStewardDrawer({
 
   // ── 刷新与轮询 ──────────────────────────────────────────────────────────────
   async function refreshOnce() {
+    const id = sessionId, generation = drawerReadGeneration;
     lastPollAt = Date.now();   // 这一趟在飞的时候别让轮询那一拍再来一趟（同一份切片拉两遍）
     await loadThreadSlice();
+    if (id !== sessionId || generation !== drawerReadGeneration) return;
     await loadMissionSlice();
+    if (id !== sessionId || generation !== drawerReadGeneration) return;
     renderAll();
     // 117s-B（用户第九轮走查④「给已收工的线程重新递话，『它刚说』更新不够及时」）：修前这里【只有】
     // 开头那一行 `lastPollAt = Date.now()` —— 一次强刷把【下一拍】又推后整整一个节拍。而强刷发生的
@@ -1978,12 +2018,13 @@ export function createStewardDrawer({
   // 该看见的东西由 thread.* 推送当场落地（见 bindEventStream）；断开时立刻回到上面那两档。
   let lastPollAt = 0;
   async function pollSlice() {
-    const now = Date.now();
+    const now = Date.now(), id = sessionId, generation = drawerReadGeneration;
     const wasLive = isLive();
     const due = streamConnected ? STEWARD_POLL_MS_CONNECTED : (wasLive ? STEWARD_DRAWER_POLL_MS_MIN : pollIntervalMs());
     if (now - lastPollAt < due - POLL_DUE_SLACK_MS) return;
     lastPollAt = now;
-    await loadThreadSlice();
+    await loadThreadSlice(true);
+    if (id !== sessionId || generation !== drawerReadGeneration) return;
     // 回合刚结束（live 真 -> 假）：当拍把事项行与快照一并重拉，不等下一次写动作 —— 五态、验收进度、
     // 「已收工」这三样只有事项面知道，而「跑完了」恰恰是用户最想立刻看见的那一刻。
     // 117s-B（用户第九轮走查①④）：把【假 -> 真】那一边补上，与上面那句对称 —— 管家把一条已收工的
@@ -1993,7 +2034,7 @@ export function createStewardDrawer({
     // 就重拉，没变就一个请求都不多发。
     const nowLive = isLive();
     if (wasLive !== nowLive) await loadMissionSlice();
-    renderAll();
+    if (id === sessionId && generation === drawerReadGeneration) renderAll();
   }
 
   function pollIntervalMs() {
@@ -2386,33 +2427,12 @@ export function createStewardDrawer({
   //   · 判据与读口都在 js/rail-pocket.js 一处（口袋的计数与这两行同源）。
   //   · **不加计时器**：随焦点栏的 refreshOnce 一起刷（动作刷新），并在绑定时刷第一次。
   //   · 相对时间走 Intl.RelativeTimeFormat（scheduleWhenLabel），零新增时间文案键。
-  function renderUpNext(tasks) {
-    const section = byId('stewardUpNext');
-    const list = byId('stewardUpNextList');
-    if (!section || !list) return 0;
-    const rows = upcomingSchedules(tasks, UP_NEXT_LIMIT, Date.now());
-    clear(list);
-    section.hidden = rows.length === 0;
-    if (!rows.length) return 0;
-    const document_ = doc();
-    const lang = (document_ && document_.documentElement && document_.documentElement.lang) || '';
-    for (const task of rows) {
-      const item = el('li', 'steward-upnext-row');
-      const glyph = icon('originSchedule', 13);
-      if (glyph) item.appendChild(glyph);
-      const when = scheduleWhenLabel(task.nextRunAt, lang);
-      item.appendChild(el('span', 'steward-upnext-text',
-        when ? t('stewardShell.drawer.upNextRow', { name: task.name, when }) : task.name));
-      list.appendChild(item);
-    }
-    return rows.length;
-  }
   // 串行合并：上一发还没回来就不再开第二发（焦点栏一拍里可能被推送连着推好几次）。
   let upNextInflight = null;
   function refreshUpNext() {
     if (upNextInflight) return upNextInflight;
     upNextInflight = readScheduleTasks(api, state && state.config)
-      .then(tasks => renderUpNext(tasks))
+      .then(tasks => renderUpNext(tasks, t))
       .finally(() => { upNextInflight = null; });
     return upNextInflight;
   }

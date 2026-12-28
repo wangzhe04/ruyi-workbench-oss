@@ -80,3 +80,19 @@ describe('background-tray 在页面里（lib/page-dom.js）', () => {
     } finally { tray._stopForTests(); mock.timers.reset(); }
   });
 });
+
+it('W8 a timed-out wait reveals Stop only for the same thread and running shell', async () => {
+  const page = openPage(), { document } = page, { createBackgroundTray } = await load();
+  const el = (tag, cls, text) => { const node = page.add(tag, '', cls); node.remove(); node.textContent = text || ''; return node; };
+  page.add('div', '', 'chat-pane').append(el('div', 'composer'));
+  const tray = createBackgroundTray({ el, t, shellMode: () => 'classic', currentSessionId: () => 's',
+    api: async () => { await new Promise(resolve => setImmediate(resolve)); return { items: [{ id: 'a', kind: 'shell', shellId: 'a', name: 'build' }] }; } });
+  try {
+    await tray.showShell('other', 'a');
+    const pending = tray.refresh();
+    assert.ok(!document.querySelector('.bg-tray-stop'));
+    await tray.showShell('s', 'a');
+    await pending;
+    assert.ok(document.querySelector('.bg-tray-stop'));
+  } finally { tray._stopForTests(); }
+});

@@ -13,7 +13,7 @@ import difflib
 import re
 import unicodedata
 from ai_computer_control.server import mcp
-from ai_computer_control.tools.office_io import replace_with_retry
+from ai_computer_control.tools.office_io import file_version, replace_edited
 from ai_computer_control.tools.safety import protected_path_reason
 
 _MAX_EDIT_BYTES = 10 * 1024 * 1024  # refuse to load files >10MB into memory for editing
@@ -62,6 +62,7 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
     # 且 encoding="utf-8" 不剥 BOM(BOM 会作为 \ufeff 留在 text 里,写回时再补一次就成了双 BOM)。
     try:
         with open(path, "rb") as f:
+            original = file_version(f)
             raw = f.read()
     except Exception as e:
         return {"error": str(e)}
@@ -89,37 +90,44 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
             new_string = new_string.replace("\n", "\r\n")
         occurrences = text.count(old_string)
     else:
-        # 混用换行的文件:逐个候选对齐 old/new 的换行 —— 原样、CRLF、LF —— 取第一个能在文件里命中的;
-        # new_string 与命中的 old_string 用同一种换行,未改动的行保持原样。
-        def _lf(v):
-            return v.replace("\r\n", "\n")
-        candidates = [(old_string, new_string),
-                      (_lf(old_string).replace("\n", "\r\n"), _lf(new_string).replace("\n", "\r\n")),
-                      (_lf(old_string), _lf(new_string))]
-        occurrences = 0
-        orig_old = old_string
-        for cand_old, cand_new in candidates:
-            occurrences = text.count(cand_old)
-            if occurrences:
-                old_string, new_string = cand_old, cand_new
-                break
-        else:
-            old_string = orig_old
+        # Match both spellings in one pass, before testing uniqueness.
+        pieces = old_string.replace("\r\n", "\n").split("\n")
+        pattern = re.compile(r"\r?\n".join(map(re.escape, pieces)))
+        occurrences = sum(1 for _ in pattern.finditer(text))
+        exact_replacement = new_string
+        new_string = new_string.replace("\r\n", "\n")
     if occurrences == 0:
         # 诊断用 LF 归一化的文本,行/列号与 read_file 看到的一致。
         norm_text, norm_old = text.replace("\r\n", "\n"), old_string.replace("\r\n", "\n")
-        if mixed and norm_old in norm_text:
-            diag = ("该片段在内容上存在,但它跨越了文件里 CRLF 与 LF 混用的位置(同一片段里两种换行都有),"
-                    "无法用单一换行匹配 —— 请把 old_string 缩短到只含一种换行的范围,分几次编辑。")
-        else:
-            diag = _diagnose_mismatch(norm_text, norm_old, False)
-            if mixed:
-                diag = "(文件混用 CRLF/LF 换行,须与磁盘上该处的换行逐字匹配)" + diag
+        diag = _diagnose_mismatch(norm_text, norm_old, False)
         return {"error": "old_string 在文件中未出现(0 次)。" + diag}
     if occurrences > 1 and not replace_all:
         return {"error": f"old_string 出现 {occurrences} 次,不唯一 —— 请把前后文多带几行使它唯一,或确认后传 replace_all=true 全部替换。"}
 
-    replaced = text.replace(old_string, new_string) if replace_all else text.replace(old_string, new_string, 1)
+    if mixed:
+        def local_replacement(match):
+            span = match.group()
+            if "\r\n" in span and span.count("\n") != span.count("\r\n"):
+                if span == old_string:
+                    return exact_replacement
+                raise ValueError("片段内 CRLF 与 LF 混用，请分段编辑。 Edit each line ending separately.")
+            if "\n" not in new_string:
+                return new_string
+            if "\n" in span:
+                eol = "\r\n" if "\r\n" in span else "\n"
+            else:
+                end = text.find("\n", match.end())
+                if end < 0:
+                    end = text.rfind("\n", 0, match.start())
+                eol = "\r\n" if end > 0 and text[end - 1] == "\r" else "\n"
+            return new_string.replace("\n", eol)
+
+        try:
+            replaced = pattern.sub(local_replacement, text)
+        except ValueError as e:
+            return {"error": str(e)}
+    else:
+        replaced = text.replace(old_string, new_string)
     n = occurrences if replace_all else 1
     # b2-P0: 原子写 —— 先写同目录临时文件再 os.replace,任何写失败(编码/磁盘满)都不会截断原文。
     # BOM 只在原文件有时补回一次(上面已剥掉,不会双写)。
@@ -132,7 +140,7 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(encoded)
-            replace_with_retry(tmp, path)
+            replace_edited(tmp, path, original)
         except Exception:
             try:
                 os.unlink(tmp)

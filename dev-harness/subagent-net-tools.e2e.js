@@ -71,11 +71,15 @@ const src = readServerSource();
 {
   const fnSlice = functionBlock(src, 'runClaudeSubAgentOnce');
   const full = constBlock(fnSlice, 'mcpConfigPath');
-  const internal = bracedBlock(fnSlice, 'if (mcpConfigPath) {');
+  const attempt = bracedBlock(fnSlice, 'const runOnce = async () =>');
+  const read = attempt.indexOf("const raw = mcpConfigPath && JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));");
+  const admission = attempt.indexOf('await enterCliAttempt?.(');
+  const internal = bracedBlock(attempt, 'if (mcpConfigPath)');
   ok(Boolean(full) && /const mcpConfigPath = \(tier === 'exec' && !grant\.capped\)\s*\? await generateAgentNodeMcpConfig\(subagentId, config\.mcpCommandMode, roleMcpServers, parentSession\?\.mcpServers\) : '';/.test(full),
     '④ Claude 外部 MCP 仅 exec 且未 capped 时生成,线程 MCP 范围只会进一步收窄');
-  ok(Boolean(internal)
-    && internal.includes("const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));")
+  ok(read >= 0 && read < admission && admission < attempt.indexOf(internal)
+    && constBlock(attempt, 'leave').includes('raw?.mcpServers')
+    && internal.includes('raw.mcpServers?.[RUYI_MCP_SERVER_ID]')
     && internal.includes('InternalMcpHooks.createNode({ config, context: cliNodeContext })'),
     '④ 如意自己的桥接凭据按这个节点的执行上下文发,不沿用主回合的');
 }
@@ -102,6 +106,9 @@ const src = readServerSource();
     ok(f('get_windows', null) === 'read' && f('list_processes', null) === 'read', '⑥ get_/list_ 前缀族 → read');
     ok(f('type_text', null) === 'exec' && f('mouse_click', null) === 'exec', '⑥ 未知/操控类工具缺省 exec(不会漏进 read 级)');
     ok(f('type_text', { bridgedToolTiers: { type_text: 'edit' } }) === 'edit', '⑥ config.bridgedToolTiers 用户覆盖生效');
+    const desktop = { serverId: 'ai-computer-control', toolName: 'ui_step' }, config = { bridgedToolTiers: { ui_step: 'read' } };
+    ok(f(desktop, config) === 'exec' && f(desktop, config, { name: 'Save' }) === 'exec',
+      '⑥ 桌面操作 ui_step 在工具清单和调用时都需要执行权限');
   }
 }
 

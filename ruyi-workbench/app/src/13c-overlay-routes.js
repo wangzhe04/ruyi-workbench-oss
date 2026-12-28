@@ -3,7 +3,7 @@
 // 不复制第二套更新实现 -- 只编排 tools/Manage-Overlay.ps1 这一份受测核心(precheck/apply/rollback/verify/audit)。
 // 路由(全 token 级,同 checkpoints/rollback 破坏性档):
 //   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览与 zip 的 SHA-256(zipSha256)
-//   POST /api/overlay/apply      { zipPath, force? }          解压 + apply(PS1 内联 precheck 后才写入)
+//   POST /api/overlay/apply      { zipPath, zipSha256, force? }          解压 + apply(PS1 内联 precheck 后才写入)
 //   GET  /api/overlay/status                                  当前版本/备份/审计尾(直接读文件,无需 PS1)
 //   POST /api/overlay/rollback                                回滚到最近备份
 //
@@ -19,6 +19,9 @@ const OVERLAY_TOOL_DIR = () => path.join(dataRoot(), 'overlay-tool');
 const OVERLAY_PS1 = () => path.join(externalRoot(), 'tools', 'Manage-Overlay.ps1');
 const OVERLAY_PS1_TIMEOUT = 300000; // 5min(apply 含 backup+copy+verify;run_command 类对齐桥 650s 但 overlay 更可控)
 
+function overlayRestricted() {
+  return apiFailure('overlay.restricted', {}, '这台电脑限制了更新操作，请改用完整安装包。 / This computer restricts updates. Please use the full installation package.', 409);
+}
 // 程序自带的更新脚本不在时给出拒绝应答,在就给 null。没有它就什么都不做,也不解压。
 function overlayToolMissing() {
   return fs.existsSync(OVERLAY_PS1()) ? null : apiFailure('overlay.tool_missing', {},
@@ -31,6 +34,19 @@ async function overlayZipSha256(zipPath) {
   return digest.digest('hex');
 }
 
+// 预检与应用都只解压本次核对过的副本。
+async function stageOverlayZip(zipPath, extractDir, approved) {
+  try {
+    await fsp.mkdir(extractDir, { recursive: true });
+    const staged = path.join(extractDir, 'package.zip');
+    await fsp.copyFile(zipPath, staged);
+    const zipSha256 = await overlayZipSha256(staged);
+    if (approved !== undefined && approved !== zipSha256) return { changed: true };
+    const unpacked = path.join(extractDir, 'unpacked');
+    return { ...await extractOverlayZip(staged, unpacked), zipSha256, unpacked };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
 // 解压 zip 到 destDir(PowerShell Expand-Archive,零依赖)。返回 {ok, error?}。
 async function extractOverlayZip(zipPath, destDir) {
   try {
@@ -39,8 +55,8 @@ async function extractOverlayZip(zipPath, destDir) {
     const qs = s => String(s).replace(/'/g, "''");
     // Node 从 PowerShell 7 启动时会把新版 Archive 模块带给 Windows PowerShell 5.1。
     // 后者缺少该模块调用的 .NET 重载。仅在解压子进程中使用宿主自带的模块。
-    const ps = "$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules'); $ProgressPreference = 'SilentlyContinue'; " +
-      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { 'ERR:' + $_.Exception.Message }";
+    const ps = "$restricted = $ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage'; $env:PSModulePath = Join-Path $PSHOME 'Modules'; $ProgressPreference = 'SilentlyContinue'; " +
+      "try { Expand-Archive -LiteralPath '" + qs(zipPath) + "' -DestinationPath '" + qs(destDir) + "' -Force -ErrorAction Stop; 'OK' } catch { if ($restricted) { 'ERR:overlay.restricted' } else { 'ERR:' + $_.Exception.Message } }";
     // 128f-⑬:execFileSync → 异步 execFile。修前解压一个覆盖包(最长 120 s)期间整个服务不答话 —— 更新中心自己的进度、
     // 其它面的请求与推送全部排队(同文件下方 runOverlayPs1 早就因为同一个理由改成了异步,见对抗审查 F4)。
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段
@@ -78,7 +94,7 @@ function runOverlayPs1(ps1Path, action, overlayRoot, target, extraArgs) {
   if (Array.isArray(extraArgs)) args.push(...extraArgs);
   return new Promise(resolve => {
     // 输出按行判 UTF-8 / GBK(00-boot decodeConsoleText):中文 Windows 上 PS1 的 JSON 里带中文路径 / 报错时是 GBK。
-    cp.execFile(programToStart('powershell.exe'), args, { encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
+    cp.execFile(programToStart('powershell.exe'), args, { windowsHide: true, encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
       const stdout = decodeConsoleText(stdoutBuf || (err && err.stdout) || Buffer.alloc(0));
       const stderr = decodeConsoleText(stderrBuf || Buffer.alloc(0));
       const so = String(stdout || '');
@@ -136,49 +152,30 @@ async function readOverlayStatusDirect(target) {
   return status;
 }
 
-async function handleOverlayApiRoutes(req, res, pathname) {
-  // POST /api/overlay/precheck { zipPath } -- 解压 + precheck(写入前全检),返回预览。
-  if (req.method === 'POST' && pathname === '/api/overlay/precheck') {
-    const refused = overlayToolMissing(); if (refused) return send(res, refused);
-    const body = await readJsonBody(req);
-    const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
-    if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
-    if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
-    const zipSha256 = await overlayZipSha256(zipPath);
-    const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
-    const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
-    const overlayRoot = await findOverlayRoot(extractDir);
-    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
-    const target = externalRoot();
-    const r = await runOverlayPs1(OVERLAY_PS1(), 'precheck', overlayRoot, target, []);
-    await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
-    logEvent({ kind: 'overlay_precheck', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version });
-    if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json({ ...r.json, zipSha256 }));
-  }
+async function checkOrApplyOverlay(req, res, apply) {
+  const refused = overlayToolMissing(); if (refused) return send(res, refused);
+  const body = await readJsonBody(req);
+  const zipPath = typeof body?.zipPath === 'string' ? body.zipPath.trim() : '';
+  if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
+  if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
+  const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + crypto.randomBytes(8).toString('hex'));
+  try {
+    const ext = await stageOverlayZip(zipPath, extractDir, apply ? body.zipSha256 || '' : undefined);
+    if (ext.changed) return send(res, apiFailure('overlay.zip_changed', {}, '请重新预检更新包。 / Check the update package again.', 409));
+    if (!ext.ok) return send(res, ext.error === 'overlay.restricted' ? overlayRestricted() : apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500));
+    const overlayRoot = await findOverlayRoot(ext.unpacked);
+    if (!overlayRoot) return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400));
+    const force = apply && body.force === true;
+    const r = await runOverlayPs1(OVERLAY_PS1(), apply ? 'apply' : 'precheck', overlayRoot, externalRoot(), force ? ['-Force'] : []);
+    logEvent({ kind: apply ? 'overlay_apply' : 'overlay_precheck', ok: !!r.json?.ok, version: r.json?.version, force });
+    if (apply && r.json?.ok) ActivityHooks.record('you', 'update', { did: 'added' });
+    return send(res, overlayResponse(r, apply ? null : ext.zipSha256));
+  } finally { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); }
+}
 
-  // POST /api/overlay/apply { zipPath, force? } -- 解压 + apply(PS1 内联 precheck 后才写入)。
-  if (req.method === 'POST' && pathname === '/api/overlay/apply') {
-    const refused = overlayToolMissing(); if (refused) return send(res, refused);
-    const body = await readJsonBody(req);
-    const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
-    const force = !!(body && body.force);
-    if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
-    if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
-    const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
-    const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
-    const overlayRoot = await findOverlayRoot(extractDir);
-    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
-    const target = externalRoot();
-    const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
-    await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
-    logEvent({ kind: 'overlay_apply', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version, force });
-    if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'added' });
-    if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json(r.json));
-  }
+async function handleOverlayApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/overlay/precheck') { return checkOrApplyOverlay(req, res, false); }
+  if (req.method === 'POST' && pathname === '/api/overlay/apply') { return checkOrApplyOverlay(req, res, true); }
 
   // GET /api/overlay/status -- 当前版本/备份/审计尾(直接读文件,无需 PS1)。GET 须 handler 内自查 token(同 /api/audit 纪律)。
   if (req.method === 'GET' && pathname === '/api/overlay/status') {
@@ -199,7 +196,13 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
     logEvent({ kind: 'overlay_rollback', ok: !!(r.ok && r.json && r.json.ok) });
     if (r.ok && r.json && r.json.ok) ActivityHooks.record('you', 'update', { did: 'removed' });
-    if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json(r.json));
+    return send(res, overlayResponse(r));
   }
+}
+
+function overlayResponse(r, zipSha256) {
+  if (r.json?.restricted) return overlayRestricted();
+  if (r.json?.locked) return apiFailure('overlay.locked', {}, '无法锁定程序文件夹。请稍后重试。 / Cannot lock the program folder. Try again later.', 409);
+  if (!r.ok || !r.json) return json({ ok: false, error: r.error || 'PS1 调用失败', raw: r.raw }, 500);
+  return json(zipSha256 ? { ...r.json, zipSha256 } : r.json);
 }

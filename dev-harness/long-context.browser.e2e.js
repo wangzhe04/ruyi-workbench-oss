@@ -149,8 +149,9 @@ function seed({home, work}) {
     await meter();
     await ev("document.querySelector('.ctx-custom').value='3.5M';[...document.querySelectorAll('.ctx-chip')].find(x=>x.textContent==='应用').click()");
     await saved(3500000);
+    await ev("performance.clearResourceTimings()");   // the browser keeps 250 of them, and the page alone has more
     await ev("const prompt=document.querySelector('#promptInput'); prompt.value='Continue the synthetic fixture'; prompt.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#sendBtn').click()");
-    await check("performance.getEntriesByType('resource').some(e=>e.name.includes('"+route+"?fromIndex='))");
+    await check("performance.getEntriesByType('resource').some(e=>e.name.includes('"+route+"?')&&e.name.includes('fromIndex='))");
     const afterTurn = (await read('?view=transcript')).data.session;
     assert.equal(afterTurn.messages.at(-1).role,'assistant');
     assert.equal(afterTurn.messages.at(-1).usage.contextWindow,3500000);

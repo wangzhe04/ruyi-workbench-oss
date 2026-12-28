@@ -255,12 +255,11 @@ def write_pptx(
     slides is a list of dicts; 'type' selects the layout:
       * {'type': 'title', 'title': str, 'subtitle': str?, 'date': str?} — dark full-bleed COVER, no page number.
       * {'type': 'content', 'title': str, 'bullets': [str | {'text': str, 'level': int}]} — bullets (level 0 =
-        top). Size adapts to the count (≤3 large, 4–5 medium, 6–10 two columns); 11+ split into balanced slides,
-        nothing dropped.
+        top); size adapts to the count; 11+ split into balanced slides, nothing dropped.
       * {'type': 'stats', 'title': str, 'items': [{'label': str, 'value': str, 'note': str?}]} — 2–6
         number-highlight cards. Empty / >6 items -> error.
       * {'type': 'table', 'title': str, 'headers': [str,...], 'rows': [[...], ...]} — styled table; columns fit
-        the width; dense tables use 10-11 pt and split across slides.
+        the width; dense tables split across slides.
       * {'type': 'image', 'title': str, 'image_path': str, 'caption': str?} — auto-fit image (must pass the
         protected-path guard; >2000 px is downscaled).
       * {'type': 'closing', 'title': str?, 'subtitle': str?} — dark CLOSING slide ('谢谢' if no title), no page number.

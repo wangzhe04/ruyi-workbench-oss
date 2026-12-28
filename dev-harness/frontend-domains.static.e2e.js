@@ -125,6 +125,7 @@ ok(!/\.innerHTML\s*=/.test(artifactChanges) && !/\.innerHTML\s*=/.test(observabi
 ok(app.includes('refreshLocalizedArtifactChanges();')
   && app.includes('refreshLocalizedObservability();'), 'D14 locale 变更通过窄接口重绘领域视图');
 ok(overlayPayload.has('app/public/js/artifact-changes.js')
+  && overlayPayload.has('app/public/js/line-diff.js')
   && overlayPayload.has('app/public/js/operations-observability.js'), 'D15 两个领域模块均进入 overlay 载荷');
 ok(app.includes("from './js/file-browser.js'")
   && app.includes('createFileBrowserDomain({')

@@ -117,7 +117,7 @@ export function createThreadHead({
     const rights = frame?.rights, config = state?.config; if (!rights || !config) return false;
     const news = Object.keys(rights).filter(key => JSON.stringify(rights[key]) !== JSON.stringify(config[key])); if (!news.length) return false;
     for (const key of news) config[key] = rights[key];
-    const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules'].includes(key)); if (rightsToo) chips.closeMenu();
+    const rightsToo = news.some(key => key.startsWith('steward') || ['permissionMode', 'toolAllowRules', 'useClaudeCode'].includes(key)); if (rightsToo) chips.closeMenu();
     render(); announceConfigChanged(rightsToo ? 'push' : 'model'); return true;   // push: what stands open about the rights elsewhere is written anew (steward-settings.js)
   }
   const said = createQuietChoices({ t, state, api, toast, openSettings, saveEffort: (route, effort) => modelMenuExtras?.setEffort?.(route, effort), room: usedRoom,

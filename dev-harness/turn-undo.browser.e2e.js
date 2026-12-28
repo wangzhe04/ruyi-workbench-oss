@@ -248,6 +248,9 @@ function runTurn(port, token, sessionId, message, cwd) {
           ctx.text('改好了。'); ctx.stop(); return;
         }
         if (!ctx.answered) { ctx.toolCall('file_write', { path: path.join(workDir, 'report.md'), content: '# 报告\n一行\n' }); return; }
+        if (ctx.messages.slice(ctx.messages.lastIndexOf(lastUser)).filter(m => m.role === 'tool').length === 1) {
+          ctx.toolCall('file_edit', { path: path.join(workDir, 'report.md'), oldText: '一行', newText: '两行' }, 'report_edit'); return;
+        }
         ctx.text('写好了。'); ctx.stop();
       },
     });
@@ -294,6 +297,14 @@ function runTurn(port, token, sessionId, message, cwd) {
       return btn ? { text: btn.textContent } : null;
     })()`, 300);
     ok(Boolean(card), `A3 「本轮变更」卡上 report.md 那一行有「撤销」（实测 ${JSON.stringify(card)}）`);
+
+    await fx.evaluate("document.querySelector('[data-tab=changes]').click(); document.querySelector('#changesRefreshBtn').click(); true");
+    const editRow = "document.querySelector('#changesList .change-op.modify')?.closest('.change-row')?.querySelector('.change-undo')";
+    await fx.waitForEval('Boolean(' + editRow + ')', 300);
+    await fx.evaluate(editRow + '.click(); true');
+    await fx.evaluate("document.querySelector('.confirm-foot button.primary').click(); true");
+    await fx.waitForEval("window.state.currentSession.messages.some(m => m.turnSummary?.filesChanged?.some(f => f.path.endsWith('report.md') && f.entrySeq === 0))", 300);
+    ok(fs.readFileSync(target, 'utf8').includes('一行'), 'Changes restores the first version before summary undo');
 
     /* ═════════ B 应用内确认，说的是「删除」 ═════════ */
     await fx.evaluate(`(() => { window.__nativeConfirm = 0; window.confirm = () => { window.__nativeConfirm += 1; return true; }; return true; })()`);
@@ -350,6 +361,19 @@ function runTurn(port, token, sessionId, message, cwd) {
     await fx.waitForEval(`[...document.querySelectorAll('#railList .steward-board-thread')].some(n => n.textContent.includes(${JSON.stringify(THREAD2)})) ? 1 : null`, 300);
     await openThread(THREAD2);
     await fx.waitForEval(`document.querySelector('.turn-summary button.ts-undo-all') && [...document.querySelectorAll('.turn-summary-file')].some(r => r.textContent.includes('note.md')) ? 1 : null`, 300);
+    await fx.evaluate(`(() => {
+      const original = window.fetch;
+      window.fetch = async (...args) => {
+        if (new URL(args[0], location.href).pathname !== '/api/checkpoints/rollback') return original.apply(window, args);
+        window.fetch = original;
+        return Response.json({ ok: false, failed: [{ reason: 'workspace_file_changed', recoveryPath: '/work/.rollback-example/file' }] });
+      };
+      document.querySelector('.turn-summary button.ts-undo-all').click();
+      return true;
+    })()`);
+    await fx.waitForEval(`document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]') ? 1 : null`, 200);
+    await fx.evaluate(`(document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]').click(), true)`);
+    ok(await fx.waitForEval(`document.querySelector('#toastTray').textContent.includes('/work/.rollback-example/file')`, 300), 'Undo shows the location of a displaced file');
     await fx.evaluate(`(document.querySelector('.turn-summary button.ts-undo-all').click(), true)`);
     await fx.waitForEval(`document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]') ? 1 : null`, 200);
     await fx.evaluate(`(document.querySelector('.modal-backdrop.confirm-panel [data-confirm="ok"]').click(), true)`);

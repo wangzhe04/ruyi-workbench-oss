@@ -5,7 +5,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  *
  * 验证:
  *  1. 失败节点(replan=true, gate fail)触发 pending patch;
- *  2. fire-and-forget spawn 只读 review 子代理, 其 task 含"重规划审查员", 返回 changes JSON;
+ *  2. 工作流结束前等只读 review 子代理返回, 其 task 含"重规划审查员", 返回 changes JSON;
  *  3. 逐条机器校验后 patch.changes 被填充(changesSource='review');
  *  4. approve 此时能真正 apply(add_node), patch status='applied'。
  *
@@ -56,6 +56,7 @@ async function up(port, path0='/health') { // 117q:预算 50×120ms=6s 小于本
     ok(res && res.runId, 'launch runId');
     // 等 patch + review 子代理填充 changes
     const runFile = path.join(HOME, 'agent-runs', sid, `${res.runId}.json`);
+    ok(JSON.parse(fs.readFileSync(runFile, 'utf8')).replanPatches[0]?.changesSource === 'review', 'completed run already includes the review');
     let run = null;
     for (let i = 0; i < 40; i++) {
       try { run = JSON.parse(fs.readFileSync(runFile, 'utf8')); } catch { run = null; }

@@ -21,7 +21,7 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
   work.voices[0].work = { name: '???' };
   let fx, sid;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-names-', width: 1440, config: { permissionMode: 'default', uiMode: 'pro', stewardEnabledV1: false, locale: 'zh-CN' }, prepare: async f => {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-names-', width: 1440, height: 900, config: { permissionMode: 'default', uiMode: 'pro', stewardEnabledV1: false, locale: 'zh-CN' }, prepare: async f => {
       process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
       const s = loadServerInternals(['createSession', 'saveSession']), session = await s.createSession({ title: '小游戏的动作', cwd: f.work }); sid = session.id;
       session.turnSeq = 1;
@@ -92,14 +92,52 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     ok(entries[0].startsWith('挥手') && entries[0].includes('手举得更高') && entries[1].startsWith('走路') && entries[1].includes('先来一个走路') && !entries.join().includes('候选'), 'every entry has a name and what is different, or what was said: ' + q(entries));
     ok(await wait("document.querySelectorAll('.hl-entry .hl-drawn img').length===2"), 'and a picture');
     const making = await text('.hl-making');
-    ok(making.includes('握手 做了 46%') && making.includes('2 个没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 原因这里认不出来'), 'work in progress and failures stand above: ' + making);
+    ok(making.includes('握手 做了 46%') && making.includes('2 件没做成') && making.includes('后空翻 显存不够') && making.includes('爬梯子 原因这里认不出来'), 'work in progress and failures stand above: ' + making);
     ok(await evaluate("(f=>f[0].querySelector('[data-draft=again]') && f[1].querySelector('[data-draft=why]') && !f[1].querySelector('[data-draft=again]'))([...document.querySelectorAll('.hl-failed-one')])") !== null && await evaluate("document.querySelectorAll('.hl-failed-one [data-draft=again]').length") === 1, '"try again" stands only where it can help');
     await shot('names-window');
+    const checkActions = async where => {
+      const bounds = await evaluate(`(()=>{
+        const get=s=>document.querySelector(s), rect=n=>n.getBoundingClientRect();
+        const pane=get('.hl-pane'), view=rect(get('.hl-look .ms-view')), main=get('.hl-pane [data-download=master]');
+        const buttons=[...get('.hl-pickbar').querySelectorAll('button'),...main.parentElement.querySelectorAll('button')].map(rect);
+        return {width:innerWidth,height:innerHeight,scroll:pane.scrollTop,stage:view.height,top:view.top,start:rect(pane).top,
+          bottom:Math.max(...buttons.map(b=>b.bottom)),end:Math.min(rect(pane).bottom,rect(get('.hl-dialog .modal-foot')).top,innerHeight),
+          shown:buttons.every(b=>b.height>0 && b.top>=view.bottom && b.left>=rect(pane).left && b.right<=rect(pane).right+1)};
+      })()`);
+      ok(bounds.width===1440 && bounds.height===900 && bounds.scroll===0 && bounds.stage>=180 && bounds.top>=bounds.start &&
+        bounds.shown && bounds.bottom<=bounds.end+1, 'the stage and every action fit above the footer ' + where + ' ' + q(bounds));
+    };
+    await checkActions('with running and failed jobs');
+    ok(await evaluate(`(()=>{
+      const [a,b]=[...document.querySelectorAll('.hl-entry')].map(n=>n.getBoundingClientRect());
+      const picture=document.querySelector('.hl-entry .hl-thumb img').getBoundingClientRect();
+      return picture.width>=96 && picture.height>=72 && b.top-a.top<=80;
+    })()`), 'the larger pictures keep two ordinary rows within the same space');
+    await fx.resize(375, 812);
+    ok(await evaluate(`(()=>{
+      const box=document.querySelector('.hl-making'), toggle=box.querySelector('.hl-making-toggle');
+      return toggle.innerText.trim()==='2 件在做 · 2 件没做成' && toggle.getBoundingClientRect().height>=32 &&
+        box.getBoundingClientRect().height<=44 && !box.querySelector('.hl-making-one').getClientRects().length;
+    })()`), 'at 375 the counts fit on one line');
+    await click('.hl-making-toggle');
+    ok(await evaluate(`['.hl-making-one','.hl-failed-one'].every(s=>document.querySelector(s).getBoundingClientRect().height>0)`), 'the counts unfold both kinds of jobs');
+    await click('.hl-making-toggle');
+    const strip = await evaluate(`(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect(), content=document.querySelector('.hl-content');
+      const before=rect('.hl-list'), viewport=rect('.hl-content');
+      content.scrollTop+=rect('.hl-pane').top-viewport.top;
+      const after=rect('.hl-list'), work=rect('.hl-pane'), view=rect('.hl-look .ms-view');
+      content.scrollTop=0;
+      return {start:viewport.top,before:before.bottom,after:after.bottom,work:work.top,space:viewport.bottom-work.top,stage:view.height};
+    })()`);
+    ok(strip.before>strip.start && strip.after<=strip.start+1 && Math.abs(strip.work-strip.start)<=1 && strip.space>500 && strip.stage>=230,
+      'at 375 × 812 the strip scrolls away with the work ' + q(strip));
+    await fx.resize(1440, 900);
     await evaluate(`(window.stage=document.querySelector('.hl-look .ms'),hl.works.push(...hl.making.map((job,i)=>({...job,state:i?'partial':'done',main:{ref:'rlink:'+job.run+':0'}}))),hl.making=[],1)`);
     ok(await wait("/握手 做好了/.test(document.querySelector('.hl-making').innerText.replace(/\\s+/g,' '))", 250) && await evaluate("document.querySelector('.hl-look .ms')===window.stage"), 'when it is done this line says so, and the open work is not touched');
     ok(await evaluate(`document.querySelector('.hl-making-one[data-run="${id('part')}"] [role=status]')?.textContent==='做好了一部分' && !!document.querySelector('.hl-making-one[data-run="${id('part')}"] button')`), 'a partial delivery is labelled and can be opened');
     await click(`.hl-failed-one[data-run="${id('odd')}"] .hl-seen`);
-    ok(await wait("document.querySelectorAll('.hl-failed-one').length===1 && document.querySelector('.hl-making').innerText.includes('1 个没做成')"), 'a failure that was seen goes');
+    ok(await wait("document.querySelectorAll('.hl-failed-one').length===1 && document.querySelector('.hl-making').innerText.includes('1 件没做成')"), 'a failure that was seen goes');
 
     // ---- the open work ------------------------------------------------------------------------------------------------------
     ok((await text('.hl-head')).includes('手举得更高') && (await text('.hl-head [data-go=source]')) === '从「走路」改来', 'the open work says what is different and what it was made from');
@@ -124,6 +162,12 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await evaluate("(f=>{f.value='小游戏';f.closest('form').requestSubmit();return 1})(document.querySelector('.hl-search input[type=search]'))");
     ok(await wait("document.querySelectorAll('.hl-entry').length===1 && document.querySelector('.hl-entry strong').textContent==='走路'") && await evaluate("(c=>c.query==='小游戏' && c.titles.kimodo_generate==='动作生成' && c.titles.image==='图片')(hl.calls.findLast(c=>c.action==='library'))"), 'the search is asked for words of the person, and learns what the page calls each kind');
     ok(await evaluate("!document.querySelector('.hl-making')"), 'a search shows what it found and nothing else');
+    if (!await wait("!!document.querySelector('.hl-look .ms')")) throw Error('missing stage in search results');
+    await checkActions('in search results');
+    await evaluate("(f=>{f.value='飞越山谷';f.form.requestSubmit();return 1})(document.querySelector('.hl-search input[type=search]'))");
+    ok(await wait("document.querySelector('.hl-empty h4')?.textContent==='没找到“飞越山谷”'") && await text('.hl-empty button')==='清掉', 'an empty search names the words');
+    await click('.hl-empty button');
+    ok(await wait("document.querySelectorAll('.hl-entry').length===2 && !document.querySelector('.hl-search input[type=search]').value"), 'clearing the words restores both works');
 
     await evaluate(`(hl.voiceMaking=[{run:${q(work.voiceRun)},profile:'my-voice',state:'running',progress:.32}],1)`);
     await click('.hl-shelves [data-module=my-voice]');
@@ -181,6 +225,61 @@ const suite = createRunner('HYPERLINK NAMES BROWSER'), { ok } = suite, q = JSON.
     await sleep(300);
     ok(await evaluate("document.documentElement.scrollWidth<=420 && (d=>d.scrollWidth<=d.clientWidth+1)(document.querySelector('.hl-making'))"), 'and it fits 420');
     await shot('names-narrow');
+    await click('.hl-dialog .modal-head button');
+    await evaluate(`(async()=>{
+      hl.broken=false; hl.failed=[]; hl.making=[];
+      const [a,b]=hl.library, c={...a,ref:'rlink:'+a.run+':3',candidate:3,catalog:{...a.catalog}};
+      hl.library.push(c);
+      b.work={name:'Wave',said:'Wave hello'};
+      a.work={name:'Wave',from:{ref:b.ref},change:'Higher'};
+      c.work={name:'Wave',from:{ref:a.ref},change:'Slower'};
+      hl.series=[b,a,c].map(({ref,sha256,work,type},i)=>({ref,sha256,type,profile:'motion',thread:'one',here:true,work,at:i+1,edits:[],filing:'initial'}));
+      await (await import('/js/i18n.js')).setLocale('en-US');
+      return 1;
+    })()`);
+    const fits = () => evaluate(`[...document.querySelectorAll('.hl-dialog,.hl-collection,.hl-work-body,.hl-column,.hl-work-top,.hl-story,.hl-wall,.hl-version')].every(n=>n.scrollWidth<=n.clientWidth+1)`);
+    for (const [width,next,theme] of [[375,false,'dark'],[420,true,'light'],[1024,false,'light'],[1440,true,'dark']]) {
+      await fx.resize(width,900);
+      await evaluate(`(async()=>{(await import('/js/look.js')).applyLook(${next});document.documentElement.dataset.theme='${theme}';return 1})()`);
+      await click('#hyperlinkProjectBtn');
+      if (!await wait("document.querySelectorAll('.hl-card').length===1 && !!document.querySelector('[data-edition=unfold]')")) throw Error('missing version group');
+      await click('[data-edition=unfold]');
+      ok(await wait("document.querySelectorAll('.hl-unfold [data-version]').length===3") && await fits(), 'one work unfolds at ' + width);
+      await click('.hl-unfold [data-version="2"]');
+      if (!await wait("!!document.querySelector('.hl-story [aria-current=true][data-version=\"2\"]')")) throw Error('missing second version');
+      if (!await wait("!!document.querySelector('.hl-look .ms-view')")) throw Error('missing version player');
+      if (width===1440) await checkActions('beside the version history');
+      if (width<=420) ok(await evaluate(`(()=>{
+        const content=document.querySelector('.hl-content'), take=document.querySelector('.hl-take'), main=take.querySelector('[data-download=master]');
+        content.scrollTop+=main.getBoundingClientRect().bottom-content.getBoundingClientRect().bottom;
+        const r=main.getBoundingClientRect(), bounds=content.getBoundingClientRect();
+        content.scrollTop=0;
+        return r.top>=bounds.top && r.bottom<=bounds.bottom+1;
+      })()`), 'the grouped work scrolls to the download at ' + width);
+      await evaluate(`(document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'1',bubbles:true})),1)`);
+      ok(await wait("document.querySelector('.hl-story [aria-current=true]')?.dataset.version==='1'") && await fits(), 'number opens its version at ' + width);
+      await click('[data-edition=compare]');
+      ok(await wait("document.querySelectorAll('.hl-column').length===3 && !!document.querySelector('.ms-three.ms-split') && !!document.querySelector('.hl-column [data-edition=use]')") && await fits(), 'three motion views share the player at ' + width);
+      ok(await evaluate("!document.querySelector('.ms-three [data-layout=over]')"), 'the two-way overlay cannot hide the middle version');
+      await click('.hl-unfold [data-version="2"]');
+      ok(await wait("document.querySelectorAll('.hl-column').length===2 && !!document.querySelector('.ms-split [data-layout=over]') && !!document.querySelector('.hl-column [data-edition=use]')"), 'removing one version offers the overlay');
+      if (width!==1440) await click('.hl-dialog .modal-head button');
+    }
+    await click('.hl-column [data-edition=use]');
+    ok(await wait("!!document.querySelector('.hl-work-top [data-edition=clear]')"), 'a choice survives a fresh library read');
+    await click('[data-edition=back]');
+    if (!await wait("!!document.querySelector('.hl-card')")) throw Error('missing cover');
+    await click('[data-edition=only]');
+    ok(await wait("document.querySelector('.hl-card')?.innerText.includes('Chosen')"), 'the cover stays with the chosen version');
+    await click('.hl-card');
+    if (!await wait("!!document.querySelector('[data-edition=split]')")) throw Error('missing split');
+    await click('[data-edition=split]');
+    ok(await wait("!!document.querySelector('.hl-filing select') && document.querySelector('.hl-work-top').innerText.includes('#2')"), 'splitting assigns a new number');
+    await evaluate(`(s=>{s.selectedIndex=1;s.onchange();return 1})(document.querySelector('.hl-filing select'))`);
+    await click('[data-edition=join]');
+    ok(await wait("document.querySelectorAll('.hl-story [data-version]').length===3 && document.querySelector('.hl-work-top').innerText.includes('#1')"), 'joining restores one story');
+    await click('[data-download=master]');
+    ok(await wait("saved.includes('Wave-v4.npz') && document.querySelector('.hl-story')?.innerText.includes('Wave-v4.npz')"), 'the download keeps its version number and is recorded');
     ok(await evaluate("!/\\[(?:hl|works)\\./.test(document.body.innerText)"), 'no text is missing');
   } catch (error) { suite.fail(error.stack || error.message); }
   finally { if (fx) await fx.close(); suite.done({ exit: true }); }

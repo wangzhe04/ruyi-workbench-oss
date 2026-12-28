@@ -152,3 +152,12 @@ test('an emptied box keeps the saved value instead of setting it to nothing', as
   await page.wait(20);
   assert.deepEqual([policy, form()], [server.normalizeStoragePolicy({}), ['30', '14', '0', '30']]);
 });
+
+test('S5 a stale form sends only the retention period that was edited', async () => {
+  await storage();
+  policy = { ...policy, engineTranscriptDays: 0 };
+  page.type(node(boxes.logsKeepDays), '60');
+  node('storagePolicySaveBtn').click();
+  await page.wait(40);
+  assert.deepEqual([policy.logsKeepDays, policy.engineTranscriptDays], [60, 0]);
+});

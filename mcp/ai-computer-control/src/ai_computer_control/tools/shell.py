@@ -174,32 +174,28 @@ def _read_capture(stream, enc: str, max_chars: int = _DEFAULT_OUTPUT_CHARS,
     return f"{head}\n[…~{omitted} bytes omitted (stream is {size} bytes)…]\n{tail}", True, size
 
 
-def _terminate_process_tree(proc: subprocess.Popen) -> None:
-    """Best-effort bounded teardown for a timed-out command and its descendants."""
+def _terminate_process_tree(proc: subprocess.Popen) -> bool:
+    """Report whether the tree operation succeeded, separately from the parent exit."""
     if proc.poll() is not None:
-        return
-    if os.name == "nt":
-        try:
-            subprocess.run(
+        return False
+    try:
+        if os.name == "nt":
+            result = subprocess.run(
                 [system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-                check=False,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
             )
-            return
-        except Exception:
-            pass
-    else:
-        try:
+            if result.returncode == 0:
+                return True
+        else:
             os.killpg(proc.pid, 9)
-            return
-        except Exception:
-            pass
+            return True
+    except Exception:
+        pass
     try:
         proc.kill()
     except Exception:
         pass
+    return False
 
 
 @mcp.tool(audit=True)
@@ -221,7 +217,7 @@ def run_command(
     Args:
         command: The command to execute.
         working_dir: Working directory.
-        timeout: Seconds (default 60, cap 600); on expiry the whole process tree is killed.
+        timeout: Seconds (default 60, cap 600); on expiry attempts tree cleanup and reports tree_terminated.
         shell: Run through the shell (default True).
         encoding: Force an output encoding. Default: strict UTF-8, then the OEM/console code page (cp936 on zh-CN);
             `powershell -Command ...` is made to emit UTF-8 so Chinese survives non-Chinese Windows code pages.
@@ -274,7 +270,7 @@ def run_command(
                 return_code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                _terminate_process_tree(proc)
+                tree_ok = _terminate_process_tree(proc)
                 try:
                     return_code = proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
@@ -289,7 +285,10 @@ def run_command(
             # truncation flags come first and the (shorter, more diagnostic) stderr before stdout.
             result = {"ok": (not timed_out) and return_code == 0}
             if timed_out:
-                result["error"] = f"Command timed out after {timeout} seconds; process tree terminated"
+                result["error"] = f"Command timed out after {timeout} seconds"
+                result["tree_terminated"] = tree_ok and return_code is not None
+                if not result["tree_terminated"]:
+                    result["warning"] = f"请检查 PID {proc.pid} 及其子进程。 Check for processes still running before retrying."
                 result["timed_out"] = True
             elif return_code != 0:
                 result["error"] = f"Command exited with code {return_code}"

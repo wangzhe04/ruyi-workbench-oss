@@ -11,6 +11,7 @@ const app = require('../lib/server-internals').loadServerInternals(['createSessi
   'draftPlaybookFromSession', 'draftMemoryFromSession', 'threadBriefOnce', 'repairNodeJsonViaProvider', 'recordMemoryProposalUsage', 'stewardCheckCall'], { withEval: true });
 after(async () => { await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
+const realCompletion = app.__eval('providerRawCompletion');
 // No request leaves the process: every small call gets this reply.
 app.__eval('providerRawCompletion = async () => globalThis.__auxReply;');
 const reply = (usage, content) => { globalThis.__auxReply = { ok: true, content, model: 'm1', ...(usage === undefined ? {} : { usage }) }; };
@@ -62,4 +63,56 @@ test('each small request books the same row as before', async () => {
     assert.ok(BOOKED[usage] ? got.length >= 1 : got.length === 0, `${note} with usage "${usage}": ${got.length} rows`);
     for (const row of got) assert.deepEqual(row, expected(note, session.id, usage)[0], `${note} with usage "${usage}"`);
   }
+});
+
+test('a name is asked for again only where that can help, and a refused request costs what it has cost', async () => {
+  const realFetch = global.fetch, stub = app.__eval('providerRawCompletion');
+  app.__eval('THREAD_BRIEF_RETRY_BACKOFF_MS.fill(0); completion => { providerRawCompletion = completion; }')(realCompletion);
+  try {
+    const ask = async (status, body, apiStyle = 'chat') => {
+      const session = await thread(), config = await app.readConfig();
+      await rows();
+      let requests = 0;
+      global.fetch = async () => { requests += 1; return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); };
+      await app.threadBriefOnce({ config: { ...config, providers: [{ ...provider, apiStyle }] }, sessionId: session.id, message: 'tidy the figures', stage: 'settled' }, session.id, true, true);
+      return [requests, (await rows()).map(row => [row.note, row.inTok, row.outTok])];
+    };
+    for (const [status, message] of [[402, '余额不足'], [401, 'invalid api key'], [404, 'no such model']]) assert.deepEqual(await ask(status, { error: { message } }), [1, []], String(status));
+    for (const status of [503, 429]) assert.deepEqual(await ask(status, { error: { message: 'busy' } }), [3, []], String(status));
+    assert.deepEqual(await ask(200, { type: 'message', stop_reason: 'refusal', content: [], usage: { input_tokens: 99, output_tokens: 3 } }, 'anthropic'), [1, [['thread-brief', 99, 3]]]);
+    const quota = await ask(200, { status: 'failed', error: { code: 'insufficient_quota', message: 'denied' } }, 'responses');
+    const filtered = await ask(200, { choices: [{ finish_reason: 'content_filter', message: { content: '' } }], usage: { prompt_tokens: 12, completion_tokens: 1 } });
+    assert.deepEqual(quota, [1, []]);
+    assert.deepEqual([
+      await ask(200, { status: 'failed', error: { code: 'invalid_api_key', message: 'denied' } }, 'responses'),
+      await ask(200, { type: 'error', error: { type: 'authentication_error', message: 'denied' } }, 'anthropic'),
+    ], [[1, []], [1, []]]);
+    assert.deepEqual(filtered, [1, [['thread-brief', 12, 1]]]);
+    assert.deepEqual(await ask(200, { choices: [{ message: { content: '' } }], usage: { prompt_tokens: 40, completion_tokens: 9 } }), [3, Array(3).fill(['thread-brief', 40, 9])], 'nothing came back, and each time was paid for');
+  } finally { global.fetch = realFetch; app.__eval('completion => { providerRawCompletion = completion; }')(stub); }
+});
+
+test('subagent estimates interrupted thinking without including it in the answer', async () => {
+  const { messageEvents } = require('../lib/fake-anthropic-provider');
+  const realFetch = global.fetch, run = app.__eval('runSubAgentCore');
+  const restore = app.__eval(`(() => {
+    const caps = getCapabilities, tools = collectBridgedTools;
+    getCapabilities = async () => null;
+    collectBridgedTools = async () => ({ tools: [], route: {} });
+    return () => { getCapabilities = caps; collectBridgedTools = tools; };
+  })()`);
+  try {
+    const parentSession = await thread(), config = await app.readConfig();
+    await rows();
+    const whole = messageEvents({ thinking: '字'.repeat(1500), usage: { input_tokens: 80, cache_read_input_tokens: 20, output_tokens: 1024 } });
+    for (const complete of [false, true]) {
+      const events = complete ? whole : whole.slice(0, -2);
+      global.fetch = async () => new Response(events.map(e => 'data: ' + JSON.stringify(e) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
+      const result = await run({ parentSession, provider: { ...provider, apiStyle: 'anthropic' }, config, task: 'summarize', toolTier: 'read',
+        maxIters: 1, onEvent() {}, subagentId: 'sa_usage', depth: 1, ctrl: new AbortController() });
+      assert.doesNotMatch(result.result || '', /字/);
+      assert.deepEqual((await rows()).filter(r => r.kind === 'subagent').map(r => [r.inTok, r.cachedInTok, r.outTok, r.estimated]),
+        [[100, 20, complete ? 1024 : 1000, !complete]]);
+    }
+  } finally { global.fetch = realFetch; restore(); }
 });

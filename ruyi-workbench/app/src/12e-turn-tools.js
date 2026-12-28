@@ -6,7 +6,7 @@
 //   run(tc, lease, runner, interruptible)                             runs the tool and gives the lease back afterwards
 //   interruptible(name), stopped(), touch()                           may the user interrupt it; the answer of a call after Stop; a sign of life
 //   detached                                                          tools that Stop has left behind and that still run
-function createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }) {
+function createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs, recover }) {
   const touch = () => { reg.lastEventAt = Date.now(); };
   const detached = new Set();
   // 106 #13a-t: 长命令时间预算(默认关)—— 软/硬阈值与 shadow 判定一次;逐工具挂钩在 observeProviderTool。
@@ -69,8 +69,11 @@ function createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, 
       turnSignal?.removeEventListener('abort', stop);
     }
   };
-  const lease = (tc, toolResources) => queueForTurn(tc, [...new Set(toolResources.map(spec => spec.type))], (signal, forward) =>
-    acquireToolResourceLease(turnGroup, toolResources, signal, forward, {}, undefined, true));
+  const lease = (tc, toolResources) => queueForTurn(tc, [...new Set(toolResources.map(spec => spec.type))], async (signal, forward) => {
+    if (recover && toolResources.some(r => ['file', 'workspace', 'office'].includes(r.type)) && !await recover(signal))
+      throw Object.assign(Error('workspace_file_busy'), { toolFailure: { code: 'workspace_file_busy' } });
+    return acquireToolResourceLease(turnGroup, toolResources, signal, forward, {}, undefined, true);
+  });
   const shared = (tc, name, input, bridge, recheck) => queueForTurn(tc, ['shared'], (signal, forward) =>
     SharedResources.enter({ group: turnGroup, name, args: input, bridge, config, cwd: workingDir, signal, onEvent: forward, recheck }));
   // shell_poll 的长轮询必须能被插话和停止打断。
@@ -209,7 +212,7 @@ function createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, 
 //   delegated()                          has work of this turn gone to helpers? resultsArrived(): results of an earlier turn have come
 // planApproved() and effectivePermissionModeNow() are asked each time: both change while the turn runs.
 function createTurnHelpers({ session, config, provider, model, executionOwner, ctrl, reg, agentRoles, bridgedRoute, delegationPlan, toolCalls, resourceUsage, turnGroup, isStewardTurn, isProviderPlanMode,
-  planApproved, effectivePermissionModeNow, onEvent, onNestedEvent, touch }) {
+  planApproved, effectivePermissionModeNow, onEvent, onNestedEvent, touch, recover }) {
   // 本回合把活派给了子代理(管家提交的委派计划,或模型自己调起的 orchestrate_agents / spawn_agent):Claude CLI 等节点直接
   // 调用的 MCP 不经 recordThreadResource 记账。这时再催协调者「请实际使用」,只会让它把可能带副作用的调用重做一遍 ——
   // 不催;收尾判定照样记下缺口,但写明是「子代理执行、无法核验」,不说成「没做」。
@@ -270,7 +273,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
   }
   async function resumeFromTurn(args) {
     if (!subagentTurnCap || isStewardTurn || delegationPlan || (isProviderPlanMode && !planApproved())) return retryNodeProblem('agent_delegation_disabled', '当前回合不能续跑代理。');
-    const result = await resumeAgentRunByModel({ sessionId: session.id, runId: args.runId, getPermissionMode: effectivePermissionModeNow, origin: { reg, owner: executionOwner } });
+    const result = await resumeAgentRunByModel({ sessionId: session.id, runId: args.runId, getPermissionMode: effectivePermissionModeNow, signal: ctrl?.signal, origin: { reg, owner: executionOwner } });
     if (result.ok) backgroundAgentRunIds.add(args.runId);
     return result.ok ? { ...result, background: true, note: '从断点接着跑;完成后交付信封会自动送达。' } : result;
   }
@@ -301,8 +304,10 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
     if (args.poolPolicy != null && !['off', 'manual'].includes(args.poolPolicy)) return { ok: false, reason: 'pool_policy_invalid', error: 'poolPolicy must be off or manual', startedCount: 0 };
     const problem = orchestrateArgsProblem(args);
     if (problem) return { ok: false, error: problem, startedCount: 0 };
+    if (recover && !await recover(ctrl.signal)) return { ok: false, error: 'workspace_file_busy', startedCount: 0 };
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd, config) : await resolveOrchestrateNodes(args, cwd);
+    if (ctrl?.signal.aborted) return { ok: false, error: 'stopped', startedCount: 0 };
     if (resolved.error) return { ok: false, error: resolved.error, startedCount: 0 };
     const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: args.providerId || args.provider, roles: agentRoles, userChose: resolved.userChose === true || fromDelegation || (!!resolved.followup && !args.providerId && !args.provider) });
     if (plan.error) return { ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 };
@@ -318,6 +323,7 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
     }
     const refused = await confirmNodeProviders(plan, session, config, subPermMode(), onNestedEvent, ctrl && ctrl.signal, { reg, owner: executionOwner });
     if (refused) return refused;
+    if (ctrl?.signal.aborted) return { ok: false, error: 'stopped', startedCount: 0 };
     const background = args.background === true;
     const modelNotes = [...(plan.notes || []), ...orchestrateModelNotes(resolved.nodes, plan.home || provider)];   // model 不在服务商清单里:只提示,不拒绝
     const runId = makeId('run');
@@ -346,13 +352,13 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
       },
       onRegistered: () => { registered = true; },
     };
-    const failedRun = error => ({ schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, kind: 'orchestrate_agents', background, launchedByModel: background, status: 'failed', createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error, nodes: [] });
+    const failedRun = error => ({ schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, kind: 'orchestrate_agents', background, launchedByModel: background, status: !registered && ctrl?.signal.aborted ? 'stopped' : 'failed', createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error, nodes: [] });
     if (background) {
       backgroundAgentRunIds.add(runId);
       // Initial admission is reserved before the asynchronous launch.
       // 事件只在【本回合】仍是活回合时进父流(关掉的 SSE 不写);run 自己的 progressLog/事件日志与 GET /api/agent-runs 是权威实时面。
       const detachedOnEvent = evt => { if (activeChildren.get(session.id) === reg) onNestedEvent(evt); };
-      void runAgentWorkflow({ ...common, launchedByModel: true, onEvent: detachedOnEvent, ctrl: null, onComplete: run => deliverAgentRunEnvelope(session.id, run) })
+      void runAgentWorkflow({ ...common, launchedByModel: true, admissionSignal: ctrl?.signal, onEvent: detachedOnEvent, ctrl: null, onComplete: run => deliverAgentRunEnvelope(session.id, run) })
         .then(async res => {
           refundAdmission();
           // 启动期被拒(校验失败等)时 run 文件不存在 → 补一份失败 run 并投递失败信封,wait_agents 才不会 not_found。
@@ -431,7 +437,9 @@ function createTurnHelpers({ session, config, provider, model, executionOwner, c
           : { ok: false, status: 'undeliverable', reason: 'run_unavailable', error: '请用 action:list 查看当前会话的运行，并填写同一行的 runId 和 targetNodeKey。已结束的任务可另行续派。' };
       }
     } else if (tc.name === 'orchestrate_agents' && args.action != null) {
-      resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
+      if (recover && ['merge', 'retry_node', 'resume'].includes(args.action) && !await recover(ctrl.signal))
+        resultObj = { ok: false, error: 'workspace_file_busy', startedCount: 0 };
+      else resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
         : ['merge', 'discard'].includes(args.action) ? await keptChangesFromTurn(args)
         : retryNodeProblem('unknown_action', 'action 只有 stop(停止一个后台运行,给 runId)、resume(续跑被重启打断的运行,给 runId)、retry_node(重试失败的节点)、merge 和 discard(处理一个助手没合进项目的改动,给 runId 和 nodeId)。要启动代理就不要写 action。');
     } else if (tc.name === 'wait_agents') {
@@ -531,7 +539,7 @@ function unattendedPause({ config, driverAuto, reg, session, saveOpts, tool, tie
 // `hold` is the lease of the call, not its token: while a connector asks the user something, the folder is given away and taken again.
 // planApproved(), files() and said.text are read at that moment, because they change while the turn runs.
 function createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-  gate: { allows, modeNow, configNow }, waits, preparedToolMedia, said, planApproved, files, onEvent, promoteProxiedNativeTool }) {
+  gate: { allows, modeNow, configNow }, waits, recover, preparedToolMedia, said, planApproved, files, onEvent, promoteProxiedNativeTool }) {
   async function runGatedCall(tc, args, { textReadMax, contextWindow, early }) {
     let resultObj;
     // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
@@ -715,6 +723,9 @@ function createGatedCall({ session, config, provider, execution, executionOwner,
             // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
             // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
             // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
+            // Command classification can read Git settings or scripts synchronously, even for a command that takes no lease.
+            if (recover && TURN_FILE_COMMAND_TOOLS.has(unwrapToolInvokeCall({ name: tc.name, input: args }).name) && !await recover(ctrl.signal))
+              throw Object.assign(Error('workspace_file_busy'), { toolFailure: { code: 'workspace_file_busy' } });
             const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config, session);
             shared = await waits.shared(tc, target.name, target.args, target.bridge, recheckAfterWait);
             const resources = target.resources.concat(shared.specs); hold.token = await waits.lease(tc, resources);

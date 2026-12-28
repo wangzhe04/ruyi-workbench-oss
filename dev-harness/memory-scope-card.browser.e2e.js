@@ -169,7 +169,7 @@ const providerScript = async ctx => {
       return true;
     })()`);
     const s4e = await ev(batchInfo);
-    ok(s4e && s4e.scopes[0] === 'global' && /已按你的选择使用全局/.test(s4e.notes[0]) && s4e.core[0] === 'true' && /将加入核心/.test(s4e.coreText[0]) && s4e.core[2] === 'false' && s4e.checks.join() === 'true,false,true', `S4e 改了第 0 条的范围并打开它的核心、第 2 条保持默认不进核心、取消了第 1 条(got ${JSON.stringify(s4e && { scopes: s4e.scopes, core: s4e.core, checks: s4e.checks })})`);
+    ok(s4e && s4e.scopes[0] === 'global' && /已按你的选择使用全局/.test(s4e.notes[0]) && s4e.core[0] === 'true' && /标为核心/.test(s4e.coreText[0]) && s4e.core[2] === 'false' && s4e.checks.join() === 'true,false,true', `S4e 改了第 0 条的范围并打开它的核心、第 2 条保持默认不进核心、取消了第 1 条(got ${JSON.stringify(s4e && { scopes: s4e.scopes, core: s4e.core, checks: s4e.checks })})`);
     await ev(`(() => { document.querySelector('#messages .memory-proposal-batch .memory-proposal-actions button.primary').click(); return true; })()`);
     await wait(`(() => document.querySelector('#messages .memory-proposal-card') ? null : 1)()`, 400);
     const f0 = listMd(gdir).find(f => /kqbc1vale/.test(readText(f)));
@@ -239,7 +239,7 @@ const providerScript = async ctx => {
     await ev(`(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`);
     await sleep(300);
     await ev(`(() => { const item = [...document.querySelectorAll('#paletteList .palette-item')].find(i => /工作台记忆/.test(i.textContent)); if (item) item.click(); return Boolean(item); })()`);
-    const hint = await wait(`(() => { const h = document.querySelector('#memoryList .memory-hint'); return h && h.textContent ? h.textContent : null; })()`, 400);
+    const hint = await wait(`[...document.querySelectorAll('#memoryList .memory-hint')].map(h => h.textContent).join(' ') || null`, 400);
     ok(typeof hint === 'string' && /每轮最多补充 5 条/.test(hint) && !/3 条/.test(hint), `S8 记忆面板的「每轮最多补充 N 条」读配置(设置里是 5)(got ${JSON.stringify(hint)})`);
 
     ok(fx.exceptions.length === 0, `X 页面没有未捕获异常(${fx.exceptions.join(' | ')})`);
@@ -299,8 +299,8 @@ const providerScript = async ctx => {
       `E3 英文界面批量卡:「加入核心」开关、正文字数、作用域下拉都是英文(got ${JSON.stringify(e3)})`);
     // 默认一律不进核心(150 号文 U13),「将加入核心」的英文要点开一个开关才看得到。
     await eev(`(() => { document.querySelector('#messages .memory-proposal-batch button.memory-proposal-core').click(); return true; })()`);
-    const e3on = await ewait(`(() => { const t = ${chromeTexts}; return t.some(x => x === 'Will join core (injected every turn)') ? t : null; })()`, 400);
-    ok(Array.isArray(e3on) && e3on.every(x => !cjk(x)), `E3b 英文界面批量卡打开「加入核心」后显示英文「Will join core (injected every turn)」(got ${JSON.stringify(e3on)})`);
+    const e3on = await ewait(`(() => { const t = ${chromeTexts}; return t.some(x => x === 'Mark as core') ? t : null; })()`, 400);
+    ok(Array.isArray(e3on) && e3on.every(x => !cjk(x)), `E3b 英文界面批量卡打开「加入核心」后显示英文「Mark as core」(got ${JSON.stringify(e3on)})`);
     // 过期的修订:提议之后记忆被改过 → 报错按稳定码本地化成英文
     await esend('please revise memory seed-stale [REVSTALE]');
     // 只接受这次 seed-stale 的修订卡，旧批量卡也有 kicker，不能把它当作修订已到达。
@@ -317,8 +317,8 @@ const providerScript = async ctx => {
     await eev(`(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })); return true; })()`);
     await sleep(300);
     await eev(`(() => { const item = [...document.querySelectorAll('#paletteList .palette-item')].find(i => /memor/i.test(i.textContent)); if (item) item.click(); return Boolean(item); })()`);
-    const e5 = await ewait(`(() => { const h = document.querySelector('#memoryList .memory-hint'); return h && h.textContent ? h.textContent : null; })()`, 400);
-    ok(typeof e5 === 'string' && /adding at most 5 matches per turn/.test(e5), `E5 英文界面的面板提示读配置(got ${JSON.stringify(e5)})`);
+    const e5 = await ewait(`[...document.querySelectorAll('#memoryList .memory-hint')].map(h => h.textContent).join(' ') || null`, 400);
+    ok(typeof e5 === 'string' && /Related notes per turn \(up to 5\)/.test(e5), `E5 英文界面的面板提示读配置(got ${JSON.stringify(e5)})`);
     ok(fx.exceptions.length === 0, `EX 英文夹具页面没有未捕获异常(${fx.exceptions.join(' | ')})`);
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));

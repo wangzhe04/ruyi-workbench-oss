@@ -44,6 +44,11 @@ def _indent_of(raw: str) -> int:
     return n
 
 
+def _legacy_row(line: str) -> list:
+    # TABLE: always treats pipes as separators, even after a Windows drive root.
+    return [cell.strip() for cell in line.strip().removeprefix("|").removesuffix("|").split("|")]
+
+
 def split_row(stripped: str) -> list:
     """Split a pipe row into trimmed cells, honouring '\\|' escapes and dropping the outer pipes."""
     s = stripped.strip()
@@ -127,14 +132,14 @@ def parse_blocks(content: str) -> list:
 
         # legacy TABLE: block ------------------------------------------------
         if stripped.upper().startswith("TABLE:"):
-            headers = [c.strip() for c in stripped[6:].split("|") if c.strip()]
+            headers = _legacy_row(stripped[6:]) if stripped[6:].strip() else []
             rows = []
             i += 1
             while i < n:
                 s2 = lines[i].strip()
                 if not s2 or not s2.startswith("|"):
                     break
-                rows.append([c.strip() for c in s2.strip("|").split("|")])
+                rows.append(_legacy_row(s2))
                 i += 1
             if not headers and rows:          # 空表头时首行提升为表头,内容不丢
                 headers, rows = rows[0], rows[1:]
