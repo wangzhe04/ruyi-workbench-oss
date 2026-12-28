@@ -4,11 +4,12 @@ const { before, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { openPage } = require('../lib/page-dom');
 const page = openPage({});
-let report, cards, i18n;
+let report, cards, i18n, waitTime;
 before(async () => {
   i18n = await page.load('i18n.js');
   await i18n.initI18n('zh-CN');
   report = await page.load('look-return.js');
+  ({ waitTime } = await page.load('look-knock.js'));
   const { createAskCard } = await page.load('ask-card.js');
   cards = createAskCard({ api: async () => ({}), folder: () => '', describe: () => ({}), toolName: name => name, nobodyElse: () => true,
     peers: () => [], drafts: new Map(), canAlways: () => false, changed() {} });
@@ -51,6 +52,29 @@ test('visit deadlines order urgent rows before the first read of the queue', () 
   assert.deepEqual(report.returnGroups(visit, [], [], now)[0].map(row => row.id), ['urgent', 'old']);
 });
 
+test('a streamed permission without a deadline keeps the visit order and countdown until reconciliation', context => {
+  const now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  const old = { ...question('old', ['A']), requestedAt: now - 50000 };
+  const permit = { id: 'permit', sessionId: 's', type: 'permission', payload: { toolName: 'Read', input: { file_path: 'a' } },
+    requestedAt: now - 3000, deadlineAt: 0 };
+  const list = [old, permit], visit = { pending: [pending(old), { ...pending(permit), deadlineAt: now + 18000 }] };
+  const { row, refresh } = show(visit, list);
+  const first = row.querySelector('.look-return-wait');
+  assert.equal(first.dataset.id, permit.id);
+  assert.equal(first.querySelector('.look-return-time').textContent, '还剩 18 秒');
+  refresh([old, { ...permit, deadlineAt: now + 17000 }]);
+  assert.equal(first.querySelector('.look-return-time').textContent, '还剩 17 秒');
+});
+
+test('a partial deletion review keeps its qualified title even with multiple verified files', () => {
+  const item = { type: 'permission', payload: { toolName: 'file_delete', input: { paths: ['a', 'b', 'c'] } } };
+  const review = { kind: 'delete', names: [{ name: 'a' }, { name: 'b' }], partial: true, title: 'Delete files' };
+  const choice = report.rowChoice(item, { wordsOf: () => review });
+  assert.equal(choice.words, review.title);
+  assert.equal(choice.full, false);
+});
+
 test('report and drawer share an answer draft but can show different lengths of a file list', () => {
   const host = page.add('div'), item = question('draft', ['One', 'Two'], { multiSelect: true });
   const row = cards.draw(null, item, 'row'), side = cards.draw(null, item, 'side');
@@ -58,7 +82,8 @@ test('report and drawer share an answer draft but can show different lengths of 
   const box = side.querySelector('textarea');
   box.value = 'Another day'; box.oninput();
   assert.equal(row.querySelector('textarea').value, box.value);
-  const files = { id: 'files', type: 'permission', payload: { toolName: 'file_delete', input: { paths: Array.from({ length: 8 }, (_, i) => 'file' + i) } } };
+  const paths = Array.from({ length: 8 }, (_, i) => 'file' + i);
+  const files = { id: 'files', type: 'permission', payload: { toolName: 'file_delete', input: { paths }, fileImpact: { kind: 'delete', paths, partial: false } } };
   const here = cards.draw(null, files, 'row'), there = cards.draw(null, files, 'side');
   host.append(here, there);
   assert.equal(here.querySelectorAll('.look-cut').length, 6);
@@ -112,13 +137,32 @@ test('a receipt keeps its place, a later request cannot take it, and the old rep
 function show(visit, list = [], rows = []) {
   const feed = page.add('div', '', 'steward-feed'), row = page.add('div', '', 'steward-msg', feed);
   page.add('section', '', 'steward-away', row);
-  const seat = report.createReturnSeat({ cards, rows: () => rows, redraw: () => seat.paint(list), waitTime: () => '1 min', settled: () => false, select() {} });
+  const seat = report.createReturnSeat({ cards, rows: () => rows, redraw: () => seat.paint(list), waitTime, settled: () => false, select() {} });
   report.presentReturn(row, visit, () => {}, true);
   return { seat, row, heading: () => row.querySelector('.look-return-title').textContent,
     refresh(next, rail = rows) { list = next; rows = rail; seat.paint(list); } };
 }
 
 const photos = () => question('picture', [{ id: 'a', label: 'A', image: 'a.png' }, { id: 'b', label: 'B', image: 'b.png' }]);
+
+test('answers with the same visible label show their descriptions outside compact mode', () => {
+  const item = question('plans', [{ id: 'a', label: 'Plan A', description: 'Original' }, { id: 'b', label: 'Plan  A', description: 'Revision' }]);
+  const { row } = show({}, [item]);
+  assert.ok(!row.querySelector('.compact'));
+  assert.deepEqual(row.querySelectorAll('.look-choice').map(button => [button.dataset.option, button.querySelector('.look-choice-text span').textContent]),
+    [['a', 'Original'], ['b', 'Revision']]);
+});
+
+test('untouched threads in either visit list do not count as running', async () => {
+  await i18n.setLocale('en-US');
+  const visit = { threads: [thread('new', 'dispatching')], away: { threads: [thread('watched', 'dispatching')] } };
+  const { row, heading } = show(visit, [], [{ sessionId: 'new', state: '', word: '' }]);
+  assert.equal(heading(), 'Welcome back. Nothing needs you.');
+  assert.equal(row.querySelectorAll('.look-return-one').length, 0);
+  const [, done, running] = report.returnGroups(visit, [], [{ sessionId: 'new', mark: 'done' }, { sessionId: 'watched', state: 'run' }]);
+  assert.deepEqual(done.map(one => one.sessionId), ['new']);
+  assert.deepEqual(running.map(one => one.sessionId), ['watched']);
+});
 
 test('new requests knock without changing the report order or getting an all-clear', async () => {
   await i18n.setLocale('en-US');
@@ -222,20 +266,26 @@ test('picture selection is a disabled receipt only after the answer is confirmed
   assert.equal(first.querySelector('.look-return-line').textContent, 'You said “B”');
 });
 
-test('a long report suppresses duplicate notifications without marking offscreen requests as viewed', async context => {
-  const { createAskSeats } = await page.load('ask-seats.js');
+function stewardPage(context, size = 1440) {
   const doc = page.document, rect = page.rect, width = page.width;
-  doc.body.replaceChildren(); page.fromIndex(); page.width = 375;
+  doc.body.replaceChildren(); page.fromIndex(); page.width = size;
   doc.documentElement.setAttribute('data-look', 'next'); page.lens('steward');
   const feed = doc.getElementById('stewardFeed'), above = page.add('div', 'stewardAbove', 'look-above');
   const row = page.add('div', '', 'steward-msg', feed);
   page.add('section', '', 'steward-away', row);
+  context.after(() => { page.rect = rect; page.width = width; doc.documentElement.removeAttribute('data-look'); });
+  return { doc, rect, feed, above, row };
+}
+
+test('a long report suppresses duplicate notifications without marking offscreen requests as viewed', async context => {
+  const { createAskSeats } = await page.load('ask-seats.js');
+  const { doc, rect, feed, above, row } = stewardPage(context, 375);
   const items = ['a', 'b', 'c'].map(id => question(id, ['Yes', 'No']));
   items[2].sessionId = 'b';
   const state = { currentSession: { id: 'a' } };
   const seats = createAskSeats({ state, title: one => one.id, drafts: new Map(), column: () => '',
     queue: () => ({ redraw: () => seats.paint(items), isSettled: () => false }) });
-  context.after(() => { page.rect = rect; page.width = width; doc.documentElement.removeAttribute('data-look'); seats.paint([]); });
+  context.after(() => seats.paint([]));
   page.rect = node => node.dataset?.thread === 'b' ? { ...rect(node), top: 90, bottom: 110 } : rect(node);
   seats.paint(items);
   report.presentReturn(row, { pending: items.map(pending) }, id => {
@@ -262,4 +312,65 @@ test('a long report suppresses duplicate notifications without marking offscreen
   assert.equal(doc.querySelector('.look-asking .look-asked').dataset.id, 'c');
   state.currentSession = { id: 'a' }; page.fire(doc, 'ruyi:thread-shown');
   assert.equal(doc.querySelector('.look-asking .look-asked').dataset.id, 'a');
+});
+
+test('only an urgent offscreen request knocks while a long report is visible', async context => {
+  await i18n.setLocale('en-US');
+  const { createAskSeats } = await page.load('ask-seats.js');
+  const { rect, above, row } = stewardPage(context);
+  let now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  const items = Array.from({ length: 7 }, (_, i) => ({ ...question('q' + i, ['A']), requestedAt: now - 10000 + i }));
+  const permit = { id: 'permit', sessionId: 'p', type: 'permission', payload: { toolName: 'Read', input: { file_path: 'a' } },
+    requestedAt: now, deadlineAt: now + 77000 };
+  items.push(permit);
+  const seats = createAskSeats({ state: {}, title: one => one.id, drafts: new Map(), column: () => '',
+    describe: () => ({}), folder: () => '', canAlways: () => false, queue: () => ({ isSettled: () => false }) });
+  const offscreen = new Set(items.slice(4).map(item => item.id));
+  page.rect = node => offscreen.has(node.dataset?.id) ? { ...rect(node), top: 90, bottom: 110 } : rect(node);
+  seats.paint(items);
+  report.presentReturn(row, { pending: items.map(item => ({ ...pending(item), deadlineAt: item.deadlineAt })) }, () => {}, true);
+  assert.ok(above.querySelector('.look-knock').classList.contains('is-empty'));
+  now += 57000;
+  seats.paint(items);
+  assert.deepEqual(seats.viewing(), ['q0', 'q1', 'q2', 'q3']);
+  assert.equal(row.querySelector('[data-id="permit"] .look-return-time').textContent, '20 s left');
+  assert.equal(above.querySelector('.look-knock-name')?.textContent, 'permit');
+  assert.equal(above.querySelector('.look-knock-left').textContent, '20 s left');
+  permit.deadlineAt = 0;
+  seats.paint(items);
+  assert.equal(above.querySelector('.look-knock-left')?.textContent, '20 s left');
+  offscreen.delete(permit.id);
+  seats.paint(items);
+  assert.ok(above.querySelector('.look-knock').classList.contains('is-empty'));
+});
+
+test('the viewing limit protects the drawer, answer card and focused report request first', async context => {
+  const { createInteractionPromptsDomain } = await page.load('interaction-prompts.js');
+  const { state } = await page.load('state.js');
+  const { doc, row } = stewardPage(context, 900);
+  const drawer = doc.getElementById('stewardDrawer');
+  drawer.hidden = false; drawer.dataset.sessionId = 'z';
+  const ids = [...'abcdefghiyz'];
+  state.sessions = ids.map(id => ({ id, title: id }));
+  state.config = {};
+  context.mock.method(globalThis, 'setTimeout', () => 0);
+  context.mock.method(globalThis, 'setInterval', () => 0);
+  const domain = createInteractionPromptsDomain();
+  let viewing, sent;
+  domain.bindPromptQueueEvents({ setViewingProvider(fn) { viewing = fn; }, on() {}, sync() { sent = viewing(); } });
+  for (const id of ids.slice(0, -1)) domain.showAskUserModal(id, question(id, ['A', 'B']).payload.questions, id);
+  domain.handlePermissionRequest({ requestId: 'z', toolName: 'Read', tier: 'read', input: { file_path: 'a' } }, 'z');
+  const button = drawer.querySelector('[data-answer="yes"]');
+  button.focus();
+  assert.deepEqual(viewing(), ['z']);
+  report.presentReturn(row, {}, () => {}, true);
+  assert.equal(doc.activeElement, button);
+  assert.deepEqual(viewing(), [...'abcdefgz']);
+  await domain.openPrompt('y');
+  row.querySelector('[data-id="i"] .look-return-expand').click();
+  const answer = row.querySelector('[data-id="i"] textarea');
+  answer.focus();
+  assert.deepEqual(viewing(), [...'abcdeiyz']);
+  assert.deepEqual(sent, viewing(), 'focus alone updates the stream even if the visible rows did not change');
 });

@@ -155,12 +155,12 @@ export function createAskSeats(own) {
     if (opened && (!byId(opened) || [now, side].includes(byId(opened).sessionId))) opened = '';
     seatInTalk(isNextLook() ? first(now) : null); seatBeside(isNextLook() ? first(side) : null);
     if (isNextLook()) {
-      if (steward()) welcome.paint(list);
-      // A long report already lists these requests. Only the rows in view count as attended.
+      const deadlines = steward() ? welcome.paint(list) : null;
+      // Suppress duplicates across the report, except for urgent rows outside the feed viewport.
       const listed = steward() ? welcome.visible(true) : [];
       const shownIds = new Set(listed.map(slot => slot.row.id));
       const shownThreads = new Set(listed.map(slot => slot.row.sessionId));
-      const asks = list.filter(item => ![now, side].includes(item.sessionId) && !shownIds.has(item.id)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: item.deadlineAt }));
+      const asks = list.filter(item => ![now, side].includes(item.sessionId) && !shownIds.has(item.id)).map(item => ({ id: item.id, sessionId: item.sessionId, name: own.title(item) || t('promptQueue.thread.unknown'), says: cards.inShort(item), since: item.requestedAt, until: deadlines?.get(item.id) || item.deadlineAt }));
       knock.paint(knock.who(asks, steward() ? side : now, !steward()).filter(one => one.later || one.does === 'answer' || !shownThreads.has(one.sessionId)), opened);
     } else knock.leave();
     seatCard(isNextLook() ? byId(opened) : null);
@@ -289,7 +289,16 @@ export function createAskSeats(own) {
     },
     escape() { if (!visible(card)) return false; close(true); return true; },
     // What stands in front of the person now; the column says so itself (js/interaction-prompts.js viewingCandidates).
-    viewing: () => [...(visible(talk) ? [here()] : []), ...(visible(card) ? [card.dataset.thread] : []), ...(steward() ? welcome.visible().map(s => s.row.sessionId) : [])],
+    viewing() {
+      const ids = [];
+      if (visible(talk)) ids.push(here());
+      if (visible(card)) ids.push(card.dataset.thread);
+      for (const slot of steward() ? welcome.visible() : []) {
+        if (slot.node.contains(doc.activeElement)) ids.unshift(slot.row.sessionId);
+        else ids.push(slot.row.sessionId);
+      }
+      return ids;
+    },
     reported: welcome.reported, forget, inShort: cards.inShort,
   });
 }

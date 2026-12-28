@@ -16,16 +16,17 @@ export function returnGroups(visit, list, rows, now = Date.now()) {
     const id = row?.interventionId, item = live.get(id);
     if (!id || !row.sessionId || included.has(id) || item && item.sessionId !== row.sessionId) return;
     included.add(id);
-    pending.push({ ...row, id, requestedAt: Date.parse(row.requestedAt) || item?.requestedAt || now, deadlineAt: promptDeadline(item?.deadlineAt ?? row.deadlineAt, now) });
+    pending.push({ ...row, id, requestedAt: Date.parse(row.requestedAt) || item?.requestedAt || now, deadlineAt: promptDeadline(item?.deadlineAt || row.deadlineAt, now) });
   };
   for (const row of visit.pending || []) add(row);
   // The visit and the queue are read separately. Include requests already on screen at first paint.
   for (const { id, sessionId, type, title } of list) add({ interventionId: id, sessionId, type, title: title || rail.get(sessionId)?.name });
   const waiting = new Set(pending.map(row => row.sessionId)), failed = [], done = [], running = [];
-  const threads = new Map((visit.away?.threads || []).map(row => [row.sessionId, row]));
+  const threads = new Map((visit.away?.threads || []).filter(row => row.state !== 'dispatching').map(row => [row.sessionId, row]));
   for (const row of visit.threads || []) {
+    if (row.state === 'dispatching' || threads.has(row.sessionId)) continue;
     const news = rail.get(row.sessionId)?.mark;
-    if (!threads.has(row.sessionId) && (['running', 'dispatching', 'needs_you'].includes(row.state) || news === 'fail' || news === 'done')) threads.set(row.sessionId, row);
+    if (['running', 'needs_you'].includes(row.state) || news === 'fail' || news === 'done') threads.set(row.sessionId, row);
   }
   for (const one of rows) {
     if (threads.has(one.sessionId) || waiting.has(one.sessionId)) continue;
@@ -37,7 +38,7 @@ export function returnGroups(visit, list, rows, now = Date.now()) {
     const one = rail.get(thread.sessionId);
     const row = thread.state === 'done' && one?.word === ROW_WORDS.review ? { ...thread, state: 'review' } : thread;
     const mark = row.state === 'stopped' ? (!row.heldCut && one?.state === 'fail' ? 'fail' : '') :
-      row.state === 'needs_you' ? 'wait' : row.state === 'dispatching' || row.state === 'running' ? (one?.state === 'queue' ? 'queue' : 'run') :
+      row.state === 'needs_you' ? 'wait' : row.state === 'running' ? (one?.state === 'queue' ? 'queue' : 'run') :
       ['review', 'done'].includes(row.state) ? 'done' : null;
     if (mark === null) continue;
     if (mark === 'wait') pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || one?.since || now });
@@ -70,17 +71,17 @@ export function rowChoice(item, cards) {
     const input = item.payload.input || {};
     const quick = w.kind === 'read' && item.payload.toolName === 'Read' && item.payload.tier === 'read' && !item.payload.displayTarget && !w.lost && !w.sent && !cards.extended(item)
       && Object.keys(input).length === 1 && typeof input.file_path === 'string' && /^[^:/\\\x00-\x1f]{1,24}$/.test(input.file_path) && w.notes.length === 1 && w.notes[0] === t('look.ask.looks');
-    const batch = w.kind === 'delete' && w.names.length > 1 && !(item.payload.displayTarget?.input || input).recursive;
+    const batch = w.kind === 'delete' && !w.partial && w.names.length > 1 && !(item.payload.displayTarget?.input || input).recursive;
     const words = batch ? t('look.ask.delete.many', { n: w.names.length }) : w.title;
     return { quick, words, risk: w.lostShort, full: words !== w.title, fold: w.names.length > 1 ? say('list') : t('promptQueue.row.details') };
   }
   const all = questionsOf(item.payload), at = cards.step(item), question = all[at], options = optionsOf(question);
   const plain = isPlain(all), pics = plain && inPictures(question);
   const words = cards.inShort(item);
-  const quick = plain && modeOfQuestion(question) === 'single' && options.length <= 2 && options.every(one => !one.image && [...one.label].length <= 8)
-    && (options.length === 1 || options[0].label !== options[1].label)
+  const short = plain && modeOfQuestion(question) === 'single' && options.length <= 2 && options.every(one => !one.image && [...one.label].length <= 8)
     && [...words].length <= 26 && !String(item.payload.context || '').trim();
-  return { quick, pics, words, full: !plain, nth: plain && all.length > 1 ? t('look.ask.nth', { n: at + 1, all: all.length }) : '',
+  const ambiguous = short && options.length === 2 && new Set(options.map(one => one.label.trim().replace(/\s+/g, ' '))).size === 1;
+  return { quick: short && !ambiguous, ambiguous, pics, words, full: !plain, nth: plain && all.length > 1 ? t('look.ask.nth', { n: at + 1, all: all.length }) : '',
     fold: pics ? say('pictures', { n: options.length }) : t('look.knock.answer') };
 }
 
@@ -125,17 +126,17 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
     page.open(row.sessionId);
     redraw();
   };
-  const visible = (wholeReport = false) => {
+  const visible = (forKnock = false) => {
     if (!active() || page.box.closest('[inert]')) return [];
     const box = page.box.closest('.steward-feed').getBoundingClientRect();
     const intersects = node => {
       const r = node.getBoundingClientRect();
       return r.width > 0 && r.bottom > box.top && r.top < box.bottom;
     };
-    if (wholeReport && !intersects(page.box)) return [];
+    if (forKnock && !intersects(page.box)) return [];
     return slots.filter(slot => {
       if (slot.past) return false;
-      return wholeReport || intersects(slot.node);
+      return (forKnock && !slot.soon) || intersects(slot.node);
     });
   };
   function addWait(group, row) {
@@ -250,7 +251,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
     if (!mounted) mount(list);
     const all = rows();
     if (lastRows !== all) { lastRows = all; updateThreads(all); }
-    const live = new Map(list.map(item => [item.id, item]));
+    const live = new Map(list.map(item => [item.id, item])), deadlines = new Map();
     for (const slot of slots) {
       const { node, row, line, time, fold } = slot;
       if (slot.past) continue;
@@ -258,11 +259,13 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       const candidate = live.get(row.id), item = candidate?.sessionId === row.sessionId ? candidate : null;
       if (!item && (slot.item || row.id && settled(row.id))) { settle(slot); continue; }
       slot.item = item;
-      const now = Date.now(), left = (item?.deadlineAt ?? row.deadlineAt) - now, soon = left > 0 && left <= 30000;
+      const now = Date.now(), left = (item?.deadlineAt || row.deadlineAt) - now, soon = left > 0 && left <= 30000;
+      if (item && !item.deadlineAt && row.deadlineAt) deadlines.set(item.id, row.deadlineAt);
+      slot.soon = soon;
       time.classList.toggle('soon', soon);
       set(time, t(soon ? 'look.knock.left' : 'look.knock.waited', { time: waitTime(soon ? left : Math.max(0, now - row.requestedAt)) }));
       const info = item ? rowChoice(item, cards) : { words: row.summary, fold: t('look.knock.go') };
-      if (item && slot.expanded == null) slot.expanded = snapshot.folds.get(row.id) ?? Boolean(info.pics && slots.length <= 3 && slot === slots[0]);
+      if (item && slot.expanded == null) slot.expanded = snapshot.folds.get(row.id) ?? Boolean(info.ambiguous || info.pics && slots.length <= 3 && slot === slots[0]);
       if (slot.compact && !info.quick && item) slot.expanded = true;
       const compact = info.quick && !slot.expanded;
       const words = info.words || t('look.knock.waits'), detail = info.risk || info.nth || '';
@@ -300,6 +303,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       if (page.title.childElementCount && height) page.title.style.minHeight = height + 'px';
       page.title.replaceChildren(...parts.map(part => el('span', '', part)));
     }
+    return deadlines;
   }
   returnSeat.show = next => { page = next; slots = []; outcomes = []; mounted = false; lastRows = null; if (next) redraw(); };
   return {

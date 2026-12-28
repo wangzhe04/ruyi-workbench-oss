@@ -28,6 +28,7 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
     await fx.setLens('steward');
     const pics = line(HOME) + ' .look-pic img', short = line(DUTY) + ' .look-choice', files = line(SCAN) + ' > .look-word';
     ok(await until(`document.querySelectorAll('${pics}').length === 3 && document.querySelectorAll('${short}').length === 2`), 'Three pictures and two short answers in the report');
+    ok(await piece(`return !document.querySelector('.look-return-one[data-thread="${ids['产品页翻译']}"]')`), 'The untouched thread stays out of the report');
     await sleep(750);
     ok(await piece(`return !$('stewardAbove').querySelector('.look-knock')?.checkVisibility() && document.querySelector('.look-return-title').textContent.includes('三件等你')`), 'Visible requests do not knock again');
     await press('.look-steward-name .look-name');
