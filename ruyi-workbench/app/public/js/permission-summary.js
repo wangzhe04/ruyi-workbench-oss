@@ -151,7 +151,7 @@ export function permissionPreviewText(preview, t, { whole = false } = {}) {
 // 一行标题：「执行命令：Remove-Item …」。命令、脚本用预览；文件操作保留文件名，
 // 没有预览就用人话那一句；两样都没有就只给动词（认不出的工具不编造参数）。空白折成单个空格、按码点截。
 export function permissionHeadline(tool, input, { t, humanizeToolName = name => String(name || ''), ownFolder = false } = {}) {
-  return clipText(headlineOf(tool, input, { t, humanizeToolName, ownFolder }), PERMISSION_HEADLINE_MAX_CHARS);
+  return clipText(headlineOf(tool, input, { t, humanizeToolName, ownFolder }).text, PERMISSION_HEADLINE_MAX_CHARS);
 }
 function headlineOf(tool, input, { t, humanizeToolName, ownFolder }) {
   const plain = permissionPlainSummary(tool, input, { t, humanizeToolName, ownFolder });
@@ -160,7 +160,7 @@ function headlineOf(tool, input, { t, humanizeToolName, ownFolder }) {
   // 脚本用什么语言跑也是内容的一部分。
   const language = tool === 'script_run' && input?.language && !/^powershell$/i.test(input.language) ? ' ' + visibleText(input.language) : '';
   const verb = (permissionVerb(tool, { humanizeToolName, ownFolder }) || String(tool || '')) + language;
-  return !detail || !command ? detail || verb : t('decisions.permission.headline', { verb, detail });
+  return { text: !detail || !command ? detail || verb : t('decisions.permission.headline', { verb, detail }), detailed: !!detail };
 }
 
 // 为什么停下来问：删数据、关程序……，或者这一次带着大段数据往外发。弹窗、小窗、右栏与「事项待决」同一份说法。
@@ -192,7 +192,8 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
   }
   const target = payload?.displayTarget || { name: payload?.toolName || '', input: payload?.input };
   const input = target.input && typeof target.input === 'object' ? target.input : {}, name = String(target.name || ''), ownFolder = payload?.ownFolder === true;
-  const full = headlineOf(name, input, { t, humanizeToolName, ownFolder }), whole = [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
+  const { text: full, detailed } = headlineOf(name, input, { t, humanizeToolName, ownFolder });
+  const whole = [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
   const told = Object.hasOwn(TOLD_FIELDS, name) && Object.entries(input).every(([key, value]) => TOLD_FIELDS[name].includes(key) || value === undefined || value === null || value === '' || value === false);
   const folder = ownFolder ? '' : permissionFolder(name, input, threadFolder);
   const files = reviewedFiles(payload), paths = files?.paths || [];
@@ -206,6 +207,6 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
     ...(paths.length > 3 || paths.length && brief !== preview ? { fileList: paths.map(fileLine) } : {}),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
     note: permissionReasons(payload, t),
-    complete: whole && !needsFileDetails(files) && brief === preview && !input.items && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+    complete: whole && !needsFileDetails(files) && brief === preview && !input.items && payload?.carriesData !== true && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true && detailed || told),
   };
 }

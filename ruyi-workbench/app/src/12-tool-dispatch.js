@@ -2589,6 +2589,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, p); if (f) return f;
           throw e;
         }
+        const changed = fileReviewConflict(ctx, p, stBefore); if (changed) return changed;
         let rawBytes;
         if (!(stBefore.isFile() && stBefore.size > FILE_EDIT_MAX_BYTES)) {
           try { rawBytes = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
@@ -2719,6 +2720,7 @@ const FILE_TOOL_HANDLERS = {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
+        const changed = fileReviewConflict(ctx, p, st); if (changed) return changed;
         if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
         // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
         if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
@@ -2772,8 +2774,8 @@ const FILE_TOOL_HANDLERS = {
       // v1.4.6-S3: a move both reads+deletes `from` and writes `to` — guard both as writes (out-of-bounds → deny).
       // 2026-10 走查(R2):围栏在【任何 stat 之前】—— 修前先 stat(from) 再过围栏,工作区外路径「存在 → 越界拒绝 / 不存在 → not_found」
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
-      { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
+      const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
+      const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to };
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
@@ -2790,6 +2792,8 @@ const FILE_TOOL_HANDLERS = {
         const caseOnly = sameKind === 'case-only';
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const reviewedLink = ctx?.agreed?.files?.get(samePathKey(from))?.isSymbolicLink();
+        if (toExists && reviewedLink && samePathKey(gf.absPath) === samePathKey(gt.absPath)) return { ok: false, code: 'symlink_refused', error: 'symlink_refused', path: to };
         const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
         if (refused) return refused;
         // F10:超过检查点上限的只给 skippedBytes 标记,不把 300MB 读进内存只为记一条「存不下」。
@@ -2850,7 +2854,7 @@ const FILE_TOOL_HANDLERS = {
             await FileTextIo.writeFileAtomic(to, async file => {
               linked = await publishStagedFileExclusive(from, file) === 'link';
               // A staged name for the reviewed link has the same identity. Only regular files have a journal image.
-              if (linked && ctx?.agreed?.files?.get(samePathKey(from))?.isSymbolicLink() && journalFileVersion(await fsp.lstat(file, { bigint: true })) === version) return;
+              if (linked && reviewedLink && journalFileVersion(await fsp.lstat(file, { bigint: true })) === version) return;
               if (!journalImagesMatch(await journalCurrentFileImage(file, linked ? version : ''), source)) fileToolChanged();
             }, { ...filePutOptions(to, toSt, toBefore, target), inPlace: false, keepSourceMode: true });
             linked = linked && target.receipt.version === version;

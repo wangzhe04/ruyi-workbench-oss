@@ -18655,7 +18655,10 @@ function journalFileVersion(st) { return [st.dev, st.ino, st.mtimeNs].join('/');
 const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
 async function publishStagedFileExclusive(staged, dest, data, receipt) {
   try { await fsp.link(staged, dest); return 'link'; }
-  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  catch (error) {
+    // A copy would follow a symbolic link and publish its target's bytes under the new name.
+    if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code) || data === undefined && (await fsp.lstat(staged)).isSymbolicLink()) throw error;
+  }
   if (data === undefined && !receipt) { await fsp.copyFile(staged, dest, fs.constants.COPYFILE_EXCL); return 'copy'; }
   const handle = await fsp.open(dest, 'wx', data === undefined ? (await fsp.stat(staged)).mode & 0o777 : 0o600);
   try {
@@ -97621,6 +97624,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, p); if (f) return f;
           throw e;
         }
+        const changed = fileReviewConflict(ctx, p, stBefore); if (changed) return changed;
         let rawBytes;
         if (!(stBefore.isFile() && stBefore.size > FILE_EDIT_MAX_BYTES)) {
           try { rawBytes = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
@@ -97751,6 +97755,7 @@ const FILE_TOOL_HANDLERS = {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
+        const changed = fileReviewConflict(ctx, p, st); if (changed) return changed;
         if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
         // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
         if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
@@ -97804,8 +97809,8 @@ const FILE_TOOL_HANDLERS = {
       // v1.4.6-S3: a move both reads+deletes `from` and writes `to` — guard both as writes (out-of-bounds → deny).
       // 2026-10 走查(R2):围栏在【任何 stat 之前】—— 修前先 stat(from) 再过围栏,工作区外路径「存在 → 越界拒绝 / 不存在 → not_found」
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
-      { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
-      { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
+      const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true, whole: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from };
+      const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to };
       { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
@@ -97822,6 +97827,8 @@ const FILE_TOOL_HANDLERS = {
         const caseOnly = sameKind === 'case-only';
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const reviewedLink = ctx?.agreed?.files?.get(samePathKey(from))?.isSymbolicLink();
+        if (toExists && reviewedLink && samePathKey(gf.absPath) === samePathKey(gt.absPath)) return { ok: false, code: 'symlink_refused', error: 'symlink_refused', path: to };
         const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
         if (refused) return refused;
         // F10:超过检查点上限的只给 skippedBytes 标记,不把 300MB 读进内存只为记一条「存不下」。
@@ -97882,7 +97889,7 @@ const FILE_TOOL_HANDLERS = {
             await FileTextIo.writeFileAtomic(to, async file => {
               linked = await publishStagedFileExclusive(from, file) === 'link';
               // A staged name for the reviewed link has the same identity. Only regular files have a journal image.
-              if (linked && ctx?.agreed?.files?.get(samePathKey(from))?.isSymbolicLink() && journalFileVersion(await fsp.lstat(file, { bigint: true })) === version) return;
+              if (linked && reviewedLink && journalFileVersion(await fsp.lstat(file, { bigint: true })) === version) return;
               if (!journalImagesMatch(await journalCurrentFileImage(file, linked ? version : ''), source)) fileToolChanged();
             }, { ...filePutOptions(to, toSt, toBefore, target), inPlace: false, keepSourceMode: true });
             linked = linked && target.receipt.version === version;
@@ -112285,7 +112292,7 @@ function pendingInterventionItem(slice, iv) {
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
-    displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    displayTarget: iv.type === 'permission' ? permission?.displayTarget || permissionDisplayTarget(iv.toolName, iv.input) : undefined,
     fileImpact: permission?.fileImpact,
     ...(permission?.canPersist === false ? { canPersist: false } : {}),
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
@@ -136017,7 +136024,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact, displayTarget: facts.displayTarget };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.

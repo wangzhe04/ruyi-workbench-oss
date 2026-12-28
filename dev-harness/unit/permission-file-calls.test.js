@@ -9,7 +9,7 @@ fs.mkdirSync(work);
 fs.mkdirSync(data);
 Object.assign(process.env, { HOME: root, USERPROFILE: root, APPDATA: root, LOCALAPPDATA: root, RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data });
 const app = require('../lib/server-internals').loadServerInternals(['defaultConfig', 'SecondFolder', 'callQuestion', 'toolCall',
-  'InternalMcpRelay', 'activeChildren', 'turnSettlers', 'pendingPermissions', 'flushWorkbenchLogs']);
+  'InternalMcpRelay', 'activeChildren', 'turnSettlers', 'pendingPermissions', 'pendingInterventionItem', 'flushWorkbenchLogs']);
 after(async () => { await app.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
 const session = { id: 'sess_filecalls00001', cwd: work, turnSeq: 1 };
 const ctx = { session, sessionId: session.id, turnSeq: 1, workingDir: work, config: { ...app.defaultConfig(), permissionMode: 'default', defaultWorkspace: work } };
@@ -28,8 +28,9 @@ function cli(t, stricter, answer, permissionMode = 'default') {
       setImmediate(() => {
         const entry = app.pendingPermissions.get(event.requestId);
         clearTimeout(entry.timer);
+        const decision = answer(event, entry);
         app.pendingPermissions.delete(event.requestId);
-        entry.resolve(answer(event, entry));
+        entry.resolve(decision);
       });
     } };
   app.turnSettlers.set(session.id, owner);
@@ -90,6 +91,21 @@ test('CLI questions show the native folder contents for direct and wrapped calls
   assert.equal((await rpc('file_delete', input)).code, 'workspace_file_changed');
 });
 
+test('pending CLI moves keep both filenames after reload', async t => {
+  const input = { from: 'report.txt', to: 'final.txt' };
+  fs.writeFileSync(path.join(work, input.from), 'old');
+  let pending, live;
+  const rpc = cli(t, false, event => {
+    live = event;
+    pending = app.pendingInterventionItem({ sessionId: session.id }, { ...event, id: event.requestId, type: 'permission' });
+    return { behavior: 'deny' };
+  });
+  await rpc('permission_prompt', { tool_name: 'mcp__ruyi__file_move', input });
+  assert.deepEqual(live.displayTarget, { name: 'file_move', input });
+  assert.equal(pending.revertible, true);
+  assert.deepEqual(pending.displayTarget, live.displayTarget);
+});
+
 test('each CLI approval belongs to one matching call, in answer order', async t => {
   const input = { path: 'draft.txt', content: 'final' }, file = path.join(work, input.path);
   const rpc = cli(t, false, () => ({ behavior: 'allow' }));
@@ -113,12 +129,11 @@ test('a CLI write allowed by mode has no file question or review', async t => {
   assert.equal((await rpc('file_write', input)).ok, true);
 });
 
-for (const overwrite of [false, true]) test('a reviewed file link keeps its identity on move, overwrite=' + overwrite, async t => {
-  const dir = path.join(work, 'move-' + overwrite);
+function fileLink(t, kind) {
+  const dir = path.join(work, 'move-' + kind);
   fs.mkdirSync(dir);
   const target = path.join(dir, 'source.txt'), from = path.join(dir, 'link.txt'), to = path.join(dir, 'moved.txt');
   fs.writeFileSync(target, 'source');
-  if (overwrite) fs.writeFileSync(to, 'old');
   let real = true;
   try { fs.symlinkSync(target, from, 'file'); }
   catch (error) {
@@ -136,6 +151,64 @@ for (const overwrite of [false, true]) test('a reviewed file link keeps its iden
       return st;
     });
   }
+  return { from, target, to, real };
+}
+
+test('a reviewed link cannot replace its own target', async t => {
+  const { from, target, real } = fileLink(t, 'self');
+  const { run } = await review('file_move', { from, to: target, overwrite: true });
+  const result = await run();
+  assert.equal(result.ok, false, JSON.stringify(result));
+  assert.ok(!result.partial);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'source');
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  if (real) assert.equal(fs.lstatSync(from).isSymbolicLink(), true);
+});
+
+for (const overwrite of [false, true]) test('a reviewed link cannot fall back to a cross-volume copy, overwrite=' + overwrite, async t => {
+  const { from, to, real } = fileLink(t, 'volume-' + overwrite);
+  if (overwrite) fs.writeFileSync(to, 'old');
+  const { run } = await review('file_move', { from, to, overwrite });
+  const { link } = fs.promises;
+  let attempted = false;
+  t.mock.method(fs.promises, 'link', async (source, dest) => {
+    if (source !== from) return link(source, dest);
+    attempted = true;
+    throw Object.assign(Error('EXDEV'), { code: 'EXDEV' });
+  });
+  const result = await run();
+  assert.ok(attempted);
+  assert.equal(result.ok, false);
+  assert.ok(!result.partial, JSON.stringify(result));
+  assert.equal(fs.readFileSync(from, 'utf8'), 'source');
+  if (real) assert.equal(fs.lstatSync(from).isSymbolicLink(), true);
+  if (overwrite) assert.equal(fs.readFileSync(to, 'utf8'), 'old');
+  else assert.equal(fs.existsSync(to), false);
+});
+
+for (const name of ['file_delete', 'file_edit']) test(name + ' preserves a save between review verification and stat', async t => {
+  const file = path.join(work, name + '-save.txt');
+  fs.writeFileSync(file, 'old');
+  const { run } = await review(name, name === 'file_edit' ? { path: file, oldText: 'old', newText: 'changed' } : { path: file });
+  const { lstat } = fs.promises;
+  let saved = false;
+  t.mock.method(fs.promises, 'lstat', async (p, options) => {
+    const st = await lstat(p, options);
+    if (!saved && p === file && !options?.bigint) {
+      saved = true;
+      fs.appendFileSync(file, ' revised');
+    }
+    return st;
+  });
+  const result = await run();
+  assert.ok(saved);
+  assert.equal(result.code, 'workspace_file_changed', JSON.stringify(result));
+  assert.equal(fs.readFileSync(file, 'utf8'), 'old revised');
+});
+
+for (const overwrite of [false, true]) test('a reviewed file link keeps its identity on move, overwrite=' + overwrite, async t => {
+  const { from, to, real } = fileLink(t, overwrite);
+  if (overwrite) fs.writeFileSync(to, 'old');
   const { run } = await review('file_move', { from, to, overwrite });
   const result = await run();
   assert.equal(result.ok, true, JSON.stringify(result));

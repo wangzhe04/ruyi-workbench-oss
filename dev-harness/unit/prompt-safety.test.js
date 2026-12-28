@@ -13,6 +13,24 @@ const t = (key, values = {}) => { assert.ok(Object.hasOwn(zh, key), key); return
 const humanizeToolName = name => ({ powershell_run: '执行命令', script_run: '执行命令', shell_start: '终端操作', shell_send: '终端操作' })[name] || name;
 const home = 'C:\\work\\销售资料';
 
+test('a CLI move needs both filenames for direct approval', async () => {
+  const { describePermission } = await load('permission-summary.js');
+  const input = { from: 'report.txt', to: 'final.txt' };
+  const payload = { toolName: 'mcp__ruyi__file_move', tier: 'edit', revertible: true, input };
+  const shown = describePermission({ ...payload, displayTarget: { name: 'file_move', input } }, { t });
+  assert.ok(shown.complete && shown.text.includes(input.from) && shown.text.includes(input.to));
+  assert.equal(describePermission(payload, { t }).complete, false);
+});
+
+for (const [name, input] of [
+  ['archive_zip', { paths: ['report.txt'], dest: 'new.zip' }],
+  ['archive_unzip', { src: 'new.zip', destDir: 'unpacked' }],
+]) test(name + ' needs details when the summary omits the destination', async () => {
+  const { describePermission } = await load('permission-summary.js');
+  const view = describePermission({ toolName: 'mcp__ruyi__' + name, displayTarget: { name, input }, tier: 'edit', revertible: true }, { t });
+  assert.equal(view.complete, false);
+});
+
 test('一条命令只有整句、文件夹和每个有用的字段都写出来了，才可以就地允许', async () => {
   const { describePermission } = await load('permission-summary.js');
   const see = (toolName, input, more = {}) => describePermission({ toolName, input, tier: 'exec', ...more }, { t, humanizeToolName, threadFolder: home });

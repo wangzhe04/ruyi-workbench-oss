@@ -114,6 +114,19 @@ it('a slow final page cannot settle a live question offered during reconciliatio
   assert.ok(queue.has('live') && !queue.isSettled('live'));
 });
 
+it('reconciliation fills a missing CLI display target even without an overwrite list', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const input = { from: 'report.txt', to: 'final.txt' }, displayTarget = { name: 'file_move', input };
+  const iv = { id: 'move', sessionId: 's', type: 'permission', toolName: 'mcp__ruyi__file_move', input };
+  const queue = createPromptQueue({ api: async () => ({ pending: [{ ...iv, displayTarget }] }), doc: fakeDoc,
+    seats: { on: () => true, paint() {}, viewing: () => [] } });
+  queue.offer({ ...iv, payload: { toolName: iv.toolName, input } });
+  await queue.reconcile();
+  assert.deepEqual(queue.list()[0].payload.displayTarget, displayTarget);
+  queue.settle(iv.id);
+});
+
 it('two windows fill missing file facts once and drop a settled request even on replay', async context => {
   const { createPromptQueue } = await load();
   context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -189,6 +202,8 @@ describe('prompt-queue 纯函数', () => {
 
   it('a file request that needs details cannot be approved through a group shortcut', async () => {
     const { bulkAllowCandidates } = await load();
+    const archives = ['a', 'b'].map(id => perm(id, 's', { payload: { toolName: 'archive_zip', tier: 'edit', revertible: true, input: { dest: id + '.zip' } } }));
+    assert.deepEqual(bulkAllowCandidates(archives, () => ({ complete: false })), []);
     for (const fileImpact of [{ kind: 'delete', paths: [], partial: true }, { kind: 'delete', paths: ['a', 'b'] }, { kind: 'send', paths: ['file'] }]) {
       const rows = ['a', 'b'].map(id => perm(id, 's', { payload: { toolName: 'file_delete', tier: 'edit', fileImpact } }));
       assert.deepEqual(bulkAllowCandidates(rows), []);
