@@ -335,8 +335,10 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   two.page.api = path => (path.includes('/follow') ? new Response(null, { status: 204 }) : path.startsWith('/api/sessions/sess_far') ? { ok: true, session: head, resumable: { live: true }, ...now } : { ok: true });
   const domain = createSessionExperienceDomain({ renderStaticMessage: two.renderStaticMessage, renderRunningTurn: two.renderRunningTurn, messageShell: two.messageShell, highlightIn() {} }), $ = selector => document.querySelector('#messages .live-turn ' + selector), seen = async more => { now = more; await domain.pushLiveTurn('sess_far'); await tick(4); };
   await domain.openSession('sess_far'); await tick(6);
+  assert.deepEqual(domain.sideSnapshot(), { toolCalls: now.liveTail.tools, truncated: true });
   assert.deepEqual([$('.live-turn-body').textContent, $('.live-turn-narrative').hidden, $('.live-turn-tool').textContent.includes('file_read')], ['…说到<b>一半', true, true], 'an engine that sends no segments: its words, the beginning is missing');
   await seen({ liveTurn: step('running', { truncated: true }) });
+  assert.deepEqual(domain.sideSnapshot(), { ...now.liveTurn, turnSeq: head.turnSeq });
   assert.deepEqual([$('.live-turn-body').hidden, $('.live-turn-narrative').hidden, $('.live-turn-truncated').textContent], [true, false, t('chat.liveTurn.truncated')]);
   const card = $('.tool-card'), arg = row => row.querySelector('.tc-arg').textContent, stored = two.rowOf({ role: 'assistant', segments: step('done').segments, toolCalls: [{ id: 'a', name: 'file_read', input: { path: long }, result: 'ok' }] }); card.open = true;
   assert.equal(card.querySelector('.tc-status').textContent, t('status.running'));
@@ -356,6 +358,7 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   const api = two.page.api, answer = { role: 'assistant', content: '', turnSeq: 1, segments: four, toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) };
   document.querySelectorAll('#messages .live-turn details').forEach(node => { node.open = true; }); two.page.api = path => (path.startsWith('/api/sessions/sess_near') ? { ok: true, session: { id: 'sess_near', title: 'near', turnSeq: 1, messages: [{ role: 'user', content: 'x', turnSeq: 1 }, answer] } } : api(path));
   await domain.openSession('sess_near'); await tick(6); assert.deepEqual([...document.querySelectorAll('#messages .tool-card')].map(node => node.open), [false, false, false, false]);
+  assert.equal(domain.sideSnapshot(), null, 'no activity from another thread');
   await domain.openSession('sess_far'); await tick(6);
   // It is over: the stored answer takes the place of the row. What he has opened is open there and in sight, the rest is not, and the focus stays on its step.
   const text = { id: '5', type: 'text', text: 'answer' };
@@ -364,6 +367,7 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   const cards = [...document.querySelectorAll('#messages .live-turn .tool-card')]; for (let up = cards[1].parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS') up.open = true; cards[1].open = true; cards[1].querySelector('summary').focus();
   head.messages = [{ role: 'user', content: 'x', turnSeq: 1 }, { role: 'assistant', content: text.text, turnSeq: 1, segments: [{ id: '0', type: 'thinking', text: '想' }, ...four, text], toolCalls: four.map(row => ({ id: row.toolCallId, name: row.name, input: { path: row.id }, result: 'ok' })) }];
   await seen({ resumable: { live: false } }); const now4 = [...document.querySelectorAll('#messages [data-message-key] .tool-card')], inSight = node => { for (let up = node.parentNode; up; up = up.parentNode) if (up.tagName === 'DETAILS' && !up.open) return false; return true; };
+  assert.equal(domain.sideSnapshot(), null, 'a completed turn has no live snapshot');
   assert.deepEqual([document.querySelector('#messages .live-turn'), now4.map(node => node.open), inSight(now4[1]), document.querySelector('#messages .thinking').open, document.activeElement === now4[1].querySelector('summary')], [null, [false, true, false, false], true, false, true]);
   assert.ok(!snapshot.isConnected && bubble.isConnected && now4[1].textContent.includes('ok'), 'the stored row supplies the result and keeps the unchanged text');
 });

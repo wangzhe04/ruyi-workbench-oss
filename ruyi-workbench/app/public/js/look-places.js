@@ -3,6 +3,7 @@
 import { applyTranslations } from './i18n.js';
 import { createMoves } from './look-moves.js';
 import { furnishTalk } from './look-talk.js';
+import { furnishAnswers } from './look-answers.js';
 
 // Where things stand on the left in the new look (3.5 面1, 面2). Nothing is drawn twice: the buttons of index.html are MOVED, with their ids, their listeners and their menus, and every
 // step is noted, so that the old page comes back exactly as it was (next-look.browser.e2e.js compares the two).
@@ -93,6 +94,7 @@ function furnish() {
   listen(rail, 'click', event => { if (event.target.closest('.lens-btn, #newSessionBtn, #openSettingsBtn, .rail-pocket-item')) sheet(false); });
 
   furnishTalk(moves);
+  furnishAnswers(moves);
   if (box.value) seeking(true);
   for (const node of [rail, opener, stopAll, words]) applyTranslations(node);
   return moves.back;

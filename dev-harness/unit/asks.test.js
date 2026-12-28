@@ -23,6 +23,7 @@ const later = ms => { clock += ms; };
 
 const wordsFor = async (payload, more = {}, table = zh) => { const { requestWords } = await page.load('ask-words.js'); return requestWords(payload, { t: inWords(table), nobodyElse: true, ...more }); };
 const asks = (toolName, input, more = {}) => ({ toolName, input, tier: program.NATIVE_TOOL_TIER[toolName] || program.CLI_TOOL_TIER[toolName] || 'exec', ...program.permissionExemptCategories(toolName, 'exec', input), ...more });
+const deletion = (paths, revertible = false) => asks('file_delete', { paths }, { revertible, fileImpact: { kind: 'delete', paths, partial: false } });
 
 test('a deletion: how many, which ones, and red when they cannot be brought back', async () => {
   const session = { id: 'sess_unitasks0001', cwd: work }, config = { ...program.defaultConfig(), defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true, execute: true }] };
@@ -30,14 +31,14 @@ test('a deletion: how many, which ones, and red when they cannot be brought back
   fs.writeFileSync(path.join(work, 'large.bin'), Buffer.alloc(7 * 1024 * 1024));
   const kept = await program.toolCallCanUndo('file_delete', { paths: names }, { session, config, workingDir: work }), lost = await program.toolCallCanUndo('file_delete', { path: 'large.bin' }, { session, config, workingDir: work });
   assert.deepEqual([kept, lost], [true, false], 'the program keeps small files, and says itself that it cannot keep a large one');
-  const all = await wordsFor(asks('file_delete', { paths: names }, { revertible: kept })), one = await wordsFor(asks('file_delete', { path: 'large.bin' }, { revertible: lost }));
+  const all = await wordsFor(deletion(names, kept)), one = await wordsFor(asks('file_delete', { path: 'large.bin' }, { revertible: lost }));
   assert.equal(all.title, '要删掉「扫描件」里的 23 个文件'); assert.equal(all.lost, ''); assert.deepEqual(all.notes, [zh['look.ask.kept']]); assert.equal(all.names.length, 23); assert.equal(all.names[0].name, '合同_1.pdf');
-  assert.deepEqual([all.no, all.yes, all.hold], ['不删', '删掉这 23 个', '获准后才会删除这些文件。']);
-  assert.equal(one.title, '要删掉「large.bin」'); assert.equal(one.lost, '不进回收站，如意可能无法恢复。'); assert.ok(!one.notes.length); assert.deepEqual([one.no, one.yes, one.hold], ['不删', '删掉', '获准后才会删除。']);
+  assert.deepEqual([all.no, all.yes, all.hold], ['不删', '删掉这 23 个', '你不选，就一个也不删。']);
+  assert.equal(one.title, '要删掉「large.bin」'); assert.equal(one.lost, '不进回收站，删了可能找不回来。'); assert.ok(!one.notes.length); assert.deepEqual([one.no, one.yes, one.hold], ['不删', '删掉', '你不选，就不删。']);
   assert.match(String(program.TOOL_HANDLERS.file_delete.handler), /removeFileOriginal\(/, 'the file is put aside and unlinked: it does not go to the recycle bin');
   // Several folders: none of them is named. The same name twice: each says where it is. A folder with all that is in it: nobody has counted that.
-  const two = await wordsFor(asks('file_delete', { paths: ['a\\x.txt', 'b\\x.txt'] })); assert.equal(two.title, '要删掉 2 个文件'); assert.deepEqual(two.names.map(one2 => one2.name), ['a\\x.txt', 'b\\x.txt']);
-  const far = await wordsFor(asks('file_delete', { paths: ['D:\\Photos\\2021\\1.jpg', 'D:/Photos/2021/2.jpg'] }), { threadFolder: work }); assert.equal(far.title, '要删掉「2021」里的 2 个文件'); assert.ok(far.notes.includes('在文件夹：D:\\Photos\\2021'), 'a folder somewhere else is named in full');
+  const two = await wordsFor(deletion(['a\\x.txt', 'b\\x.txt'])); assert.equal(two.title, '要删掉 2 个文件'); assert.deepEqual(two.names.map(one2 => one2.name), ['a\\x.txt', 'b\\x.txt']);
+  const far = await wordsFor(deletion(['D:\\Photos\\2021\\1.jpg', 'D:/Photos/2021/2.jpg']), { threadFolder: work }); assert.equal(far.title, '要删掉「2021」里的 2 个文件'); assert.ok(far.notes.includes('在文件夹：D:\\Photos\\2021'), 'a folder somewhere else is named in full');
   const deep = await wordsFor(asks('file_delete', { paths: ['a', 'b'], recursive: true })); assert.ok(!/个文件/.test(deep.title) && deep.title.includes('里面') && deep.yes === '删掉');
 });
 
@@ -50,7 +51,7 @@ test('what cannot be undone is red, and only that; the program never says how ma
   }
   const command = await wordsFor(asks('powershell_run', { command: 'Get-ChildItem .\\old -Recurse | Remove-Item -Force' }));
   assert.equal(command.title, '要跑一条命令'); assert.equal(command.lost, zh['look.ask.lost.removed']); assert.ok(command.notes.includes('说不准会动到哪些文件。') && command.command.includes('Remove-Item') && !command.names.length);
-  assert.equal((await wordsFor(asks('powershell_run', { command: 'npm test' }))).lost, '如意无法撤销命令或脚本的影响。');
+  assert.equal((await wordsFor(asks('powershell_run', { command: 'npm test' }))).lost, '命令做了什么，如意撤不回。');
   for (const tool of ['Bash', 'script_run', 'shell_start', 'shell_send']) { const w = await wordsFor(asks(tool, tool === 'script_run' ? { language: 'python', code: 'print(1)' } : tool === 'shell_send' ? { shellId: 's', input: 'dir' } : { command: 'dir' })); assert.ok(w.command && w.notes.includes('说不准会动到哪些文件。'), tool); }
   // Words that leave the computer.
   const long = 'https://example.com/?d=' + 'a'.repeat(900); assert.ok(program.webPayloadReason('web_fetch', { url: long })); assert.equal((await wordsFor({ toolName: 'web_fetch', tier: 'read', input: { url: long }, carriesData: true })).lost, zh['look.ask.lost.sent']);
@@ -88,7 +89,7 @@ test('the preview uses the field the tool reads, even with extra arguments', asy
   assert.match(move.title, /actual/);
   const copy = await wordsFor(asks('file_copy', { items: [{ from: 'a', to: 'one' }, { from: 'b', to: 'two' }] }));
   assert.deepEqual(copy.names.map(row => row.name), ['a → one', 'b → two']);
-  const single = await wordsFor(asks('file_delete', { paths: ['D:\\outside\\a'] }));
+  const single = await wordsFor(deletion(['D:\\outside\\a']));
   assert.ok(single.notes.some(text => text.includes('D:\\outside')));
   assert.ok((await wordsFor(asks('file_delete', { path: 'a', recursive: 1 }))).title.includes('里面'));
 });
@@ -98,7 +99,7 @@ test('every name in the table is a tool of the program, and both languages have 
   const named = fs.readFileSync(path.join(PUBLIC, 'js/ask-words.js'), 'utf8').match(/const KIND = Object\.freeze\(\{([^}]*)\}/)[1].match(/\w+(?=: ')/g);
   assert.deepEqual(named.filter(name => !known.has(name) && name !== 'PowerShell'), []);   // PowerShell: Claude Code has it on Windows
   assert.equal(askKind('mcp__files__file_delete'), 'other', 'a tool of a connector with the same name: nothing is said that only ours does');
-  const strange = await wordsFor({ toolName: 'mcp__files__wipe', tier: 'exec', input: { target: 'all' }, revertible: false }); assert.deepEqual([strange.title, strange.lost, strange.bare], ['要做一步：mcp__files__wipe', '如意无法自动撤销这一步。', true], 'nothing says what it does: the call itself stands there open');
+  const strange = await wordsFor({ toolName: 'mcp__files__wipe', tier: 'exec', input: { target: 'all' }, revertible: false }); assert.deepEqual([strange.title, strange.lost, strange.bare], ['要做一步：mcp__files__wipe', '这一步如意撤不回。', true], 'nothing says what it does: the call itself stands there open');
   for (const table of [zh, en]) for (const name of [...known].filter(one => !one.startsWith('steward_'))) for (const revertible of [true, false]) await wordsFor({ toolName: name, tier: 'exec', input: { path: 'a/b.txt', content: 'x', from: 'a', to: 'b', command: 'dir', code: '1', input: 'dir', url: 'https://e.com', query: 'q', shellId: 's' }, revertible }, { nobodyElse: false }, table);
   assert.deepEqual(Object.keys(zh).filter(key => key.startsWith('look.ask.')).filter(key => !en[key]), []);
   for (const key of Object.keys(en).filter(one => one.startsWith('look.ask.'))) assert.deepEqual((en[key].match(/\{\{\w+\}\}/g) || []).sort(), (zh[key].match(/\{\{\w+\}\}/g) || []).sort(), key);
@@ -132,7 +133,7 @@ async function card(item, more = {}) {
   return { cards, did, press, node: () => node, on: selector => node.querySelector(selector), all: selector => [...node.querySelectorAll(selector)], key: (target, key) => { const event = new page.Event('keydown', { key, bubbles: true }); target.dispatchEvent(event); return event; } };
 }
 beforeEach(() => { said.length = 0; page.document.body.replaceChildren(); });
-const permission = (more = {}) => ({ id: 'p' + clock, type: 'permission', sessionId: 's', addedAt: 0, deadlineAt: 0, payload: { ...asks('file_delete', { paths: ['a/1.txt', 'a/2.txt'] }), ...more } });
+const permission = (more = {}) => ({ id: 'p' + clock, type: 'permission', sessionId: 's', addedAt: 0, deadlineAt: 0, payload: { ...deletion(['a/1.txt', 'a/2.txt']), ...more } });
 const question = questions => ({ id: 'q' + clock, type: 'question', sessionId: 's', addedAt: 0, deadlineAt: 0, payload: { questions } });
 
 test('expanded arguments include the executable tail beyond the preview', async () => {

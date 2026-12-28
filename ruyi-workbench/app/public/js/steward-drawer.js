@@ -567,10 +567,11 @@ function appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, t
     else meta.firstElementChild.textContent = reasons;
   }
   if (request?.ownFolder !== true && !view?.harmless) {   // 只写组件自己的文件夹时没有要撤销的改动
+    const warning = !view?.title && view?.warning, kept = ask.revertible === true && !warning;
     const badge = el('li', 'steward-drawer-ask-meta-line',
-      t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
-    badge.dataset.revertible = ask.revertible === true ? '1' : '0';
-    if (view?.warning) badge.textContent += ' ' + view.warning;
+      warning || t(kept ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
+    badge.dataset.revertible = kept ? '1' : '0';
+    if (view?.title && view.warning) badge.textContent += ' ' + view.warning;
     meta.appendChild(badge);
   } else if (view?.warning) meta.appendChild(el('li', 'steward-drawer-ask-meta-line', view.warning));
 }
@@ -1309,8 +1310,7 @@ export function createStewardDrawer({
     const lines = view ? [view.text, view.brief, view.folder].filter(Boolean) : ask.texts;
     for (const text of lines) list.appendChild(el('li', 'steward-drawer-ask-line', text));
     // permission 多两行：「这一步要动：⟨工具人话⟩（⟨档⟩）」＋ 一枚能不能撤回的徽章。
-    // 徽章只说【真的知道】的事：revertible 为真才说「可以撤回」，否则如实说「无法自动撤销」——
-    // 两句都由服务端那一位落盘的事实决定（07 的 toolIsRevertible），不许编第三种说法。
+    // 文件或外发警告优先于撤销徽章，动作任务的提示则附在徽章后面。
     if (meta && kind === 'permission') {
       appendAskMeta(meta, { ask, view, request }, { t, el, threadToolLabel, tierKeys: ASK_TIER_KEYS });
     }
@@ -2150,13 +2150,13 @@ export function createStewardDrawer({
   // 是唯一那道宽度门），再判一次是第二处判据。
   function applyModal() {
     const drawer = byId('stewardDrawer');
-    if (!drawer) return;
-    const stage = byId('stewardStage');
+    const stage = drawer && byId('stewardStage');
     if (stage && (isNextLook() || stage.hasAttribute('data-covered'))) {
       const covered = isNextLook() && mountMode !== 'docked' && !drawer.hidden;
       stage.toggleAttribute('data-covered', covered);
       stage.inert = covered;
     }
+    if (!drawer || drawer.hidden) return;
     if (mountMode === 'docked') drawer.removeAttribute('aria-modal');
     else drawer.setAttribute('aria-modal', 'true'); if (isNextLook()) drawer.removeAttribute('aria-modal');   // there it leaves the list or the top line in use beside it
   }

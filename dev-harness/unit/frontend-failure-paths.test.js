@@ -1162,6 +1162,25 @@ test('⑰ 对「读」点的头不算到同名的「改」上；反过来算', a
   assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow']);
 });
 
+test('replaying a deletion excluded from Allow all keeps it pending while a new request uses thread consent', async ctx => {
+  const desk = await promptDesk(ctx);
+  const deletion = (id, ...paths) => desk.row(id, 's2', 'file_delete', 'edit', {
+    input: paths.length === 1 ? { path: paths[0] } : { paths },
+    fileImpact: { kind: 'delete', paths, partial: false, bytes: paths.length },
+  });
+  const excluded = deletion('p3', 'c', 'd');
+  desk.pending = [deletion('p1', 'a'), deletion('p2', 'b'), excluded];
+  await desk.reconcile();
+  desk.settle(); desk.dock().querySelector('.pd-bulk').click(); await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
+  for (const row of [excluded, deletion('p4', 'e')]) {
+    desk.domain.handlePermissionRequest({ ...row, requestId: row.id }, row.sessionId);
+  }
+  await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p4 allow']);
+  assert.equal(desk.dock().querySelector('.pd-row').dataset.interventionId, 'p3');
+});
+
 test('⑰ 小窗的「都允许」：写到工作文件夹外面的不算在里面，之后的也照问', async ctx => {
   const desk = await promptDesk(ctx);
   desk.pending = [desk.row('p1', 's2', 'Write', 'edit'), desk.row('p2', 's2', 'Write', 'edit'), desk.row('p3', 's2', 'Write', 'edit', { alwaysAsk: true })];

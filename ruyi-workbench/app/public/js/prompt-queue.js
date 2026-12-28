@@ -2,6 +2,7 @@
 import { createPressGuard } from './prompt-press.js';
 import { namedQuestion } from './direct-question.js';
 import { consentSpreads, isToolProxy } from './permission-summary.js';
+import { needsFileDetails, reviewedFiles } from './permission-files.js';
 
 // prompt-queue.js — 「等你处理」队列（135，用户 2026-09-23：多条提问／权限同时来时依次排队，
 // 最小化到右下角小窗并显示每条的等待时长；要考虑权限申请很多的情况）。
@@ -79,7 +80,7 @@ export function bulkAllowCandidates(rows) {
   const byTool = new Map();
   for (const item of rows) {
     if (item.type !== 'permission') continue;
-    if (!consentSpreads(item.payload)) continue;
+    if (!consentSpreads(item.payload) || needsFileDetails(reviewedFiles(item.payload))) continue;
     const tool = String(item.payload && item.payload.toolName || '');
     if (!tool) continue;
     if (!byTool.has(tool)) byTool.set(tool, []);
@@ -117,9 +118,23 @@ function registerItem(iv, nowMs) {
     requestedAt: Date.parse(iv.requestedAt) || nowMs,
     deadlineAt: Number(iv.deadlineAt) || 0,
     payload: iv.type === 'permission'
-      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, canPersist: iv.canPersist, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {}, job: iv.job }
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, fileImpact: iv.fileImpact, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, canPersist: iv.canPersist, consentMark: iv.consentMark, exemptCategories: iv.exemptCategories, input: iv.input || {}, job: iv.job }
       : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
   };
+}
+
+// Replay fills gaps. Only the register can change a known deadline.
+function refreshPrompt(item, raw, now, registered = false) {
+  const next = promptDeadline(raw.deadlineAt, now);
+  if (next > 0 && (registered || !item.deadlineAt)) item.deadlineAt = item.type === 'question' ? Math.max(item.deadlineAt || 0, next) : next;
+  if (!item.title && raw.title) item.title = String(raw.title);
+  if (!registered && raw.payload) item.payload = { ...raw.payload, ...item.payload };
+  const files = registered ? raw.fileImpact : raw.payload?.fileImpact;
+  if (files && item.type === 'permission' && !item.payload.fileImpact) {
+    item.payload = { ...item.payload, fileImpact: files };
+    return true;
+  }
+  return false;
 }
 
 // 从小窗里点开一条之前，焦点先回到打字的地方：弹窗关掉时把焦点还给「打开它的那一个」，而点的那一行到时已经收起来了。
@@ -256,9 +271,7 @@ export function createPromptQueue({
     const existing = items.get(id);
     if (existing) {
       // 同一条又来一次（重放／对账）：只补字段，不重排、不重弹。
-      if (!existing.deadlineAt && raw.deadlineAt) existing.deadlineAt = promptDeadline(raw.deadlineAt, now());
-      if (raw.payload) existing.payload = { ...raw.payload, ...existing.payload };
-      if (!existing.title && raw.title) existing.title = String(raw.title);
+      refreshPrompt(existing, raw, now());
       render();
       return false;
     }
@@ -402,10 +415,7 @@ export function createPromptQueue({
         missing.delete(id);
         const current = items.get(id);
         if (current) {
-          // 截止时刻以登记簿为准（存档暂停延长、提问心跳续期都只在那边）；提问取两边更晚的那个。
-          const next = promptDeadline(iv.deadlineAt, now());
-          if (next > 0) current.deadlineAt = current.type === 'question' ? Math.max(current.deadlineAt, next) : next;
-          if (!current.title && iv.title) current.title = String(iv.title);
+          if (refreshPrompt(current, iv, now(), true)) render();
           continue;
         }
         if (iv.deliverable === false || settled.has(id)) continue;   // 送不到（回合已经没了）：弹出来也按不动

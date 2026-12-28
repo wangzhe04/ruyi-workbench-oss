@@ -45,4 +45,4 @@ export const MSG_WINDOW_TAIL = 120;
 export const MSG_WINDOW_STEP = 120;
 
 // 兼容层:保留 window.state(preview 控制台/调试历来可访问的全局符号)。见文件头说明。
-window.state = state;
+if (typeof window !== 'undefined') window.state = state;

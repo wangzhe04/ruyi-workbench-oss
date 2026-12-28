@@ -224,6 +224,7 @@ function rowFor(key) {
 }
 function paint(button, on) {
   button.textContent = t(on ? 'readAloud.stop' : 'readAloud.start');
+  button.classList.toggle('is-reading', on);
   // 念着的时候这一条的按钮一直看得见，不用先把鼠标移上去才找得到「停止」。
   const bar = button.parentElement;
   if (bar) { bar.style.opacity = on ? '1' : ''; bar.style.pointerEvents = on ? 'auto' : ''; if (!on) bar.style.top = ''; }

@@ -63,7 +63,13 @@ test('threads in a group that a person made hear of each other there and not twi
   try {
     const receipts = T.fileReceipts(await T.membership(one, cwd)); receipts.observe({ ok: true, op: 'create' }, [path.join(cwd, 'g.js')]); T.noteStored('sess_g1', { ok: true, op: 'create' }, [path.join(cwd, 'g.js')]);
     const seen = await T.view(await T.membership(two, cwd)); assert.deepEqual(seen.rows.map(row => [row.op, row.path]), [['create', 'g.js']]); assert.match(T.notice(seen), /^近期同组线程的文件操作/);
+    const member = T.membership(two, cwd), fresh = await T.view(member, true);
+    fresh.done(); assert.equal(await T.view(member, true), null);
+    receipts.observe({ ok: true, op: 'modify' }, [path.join(cwd, 'g.js')]);
+    const next = await T.view(member, true); assert.deepEqual(next.rows.map(row => row.op), ['modify']);
+    assert.deepEqual((await T.status(two)).recent.map(row => row.op), ['create', 'modify']);
     assert.equal(await hears('sess_g2', cwd), null); assert.deepEqual(await hears('sess_g3', cwd), [['create', 'g.js']], 'one outside the group');
+    T.leave(one.id); assert.throws(fresh.assert, { code: 'workspace_group.membership_changed' }); assert.throws(next.assert);
   } finally { for (const id of ['sess_g1', 'sess_g2']) T.leave(id); }
   T.noteStored('sess_g1', { ok: true, op: 'modify' }, [path.join(cwd, 'g.js')]); assert.deepEqual(await hears('sess_g2', cwd), [['modify', 'g.js']], 'whoever left the group still hears it this way');
 });

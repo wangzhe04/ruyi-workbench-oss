@@ -9,6 +9,9 @@
 //           more (skills that were switched off, a mode that ended) have no subject.
 //   event   belongs to its message, like the result of a memory check. Later ones add to it. It leaves when its scope
 //           (the selection it was made for) is another one, when its sources changed, or after its turn if once is set.
+// Another service or model takes some notes elsewhere (Claude has the rules in its system prompt) or not at all (a model that sees no pictures).
+// What the rows carried for the one before waits on them under its name (meta.turnNotesOf) and is put back when the user returns to it:
+// its provider still knows the conversation as it was, and a first message that has changed is read again with everything behind it.
 // The history row keeps ids only. Memory excerpts stay in memory, never in the session file. The other texts (policies,
 // states) are saved with the session (02 setSessionPrefixCache): without them the first message after a restart was sent without its old notes,
 // and the provider read the whole session again at full price. After a restart unknown texts are left out.
@@ -61,7 +64,8 @@ function keptTurnNotesText(sessionId, history, counted, now = []) {
 // Returns rows with their notes, and stores the ids of the notes that belong to the row at index `at`.
 // valid(note) is a last synchronous check. append(rows, text) puts a text behind the last user row of rows
 // (10 appendPromptToLastUserMessage).
-function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append }) {
+// route: whom this request goes to. was: whom the last one went to.
+function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append, route, was }) {
   const now = new Map(notes.filter(Boolean).map(n => [n.id, n]));
   let texts = turnNoteTexts.get(sessionId);
   if (!texts) texts = new Map();
@@ -91,9 +95,15 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
     // A note that was taken out must not come back at its old place.
     if (row && JSON.stringify(turnNoteIds(row)) !== JSON.stringify(ids)) row.meta = { ...(row.meta || {}), turnNotes: ids };
   };
+  const moved = paired && !!route && !!was && route !== was;
+  const comeBack = row => {
+    const ids = turnNoteIds(row), of = row?.meta?.turnNotesOf || {}, back = of[route] || ids;
+    if (ids.length || of[route]) row.meta = { ...row.meta, turnNotesOf: Object.fromEntries([[was, ids], ...Object.entries(of).filter(([key]) => key !== was && key !== route)].slice(0, 6)) };
+    return back.filter(id => !seen.has(id) || known(id)?.subject || known(id)?.event);   // a rule that stands further up again is not said twice
+  };
   let lastScoped = '';
   for (let i = 0; i < view.length && i < at; i += 1) {
-    const live = turnNoteIds(paired ? history[i] : view[i]).filter(known);
+    const live = (moved ? comeBack(history[i]) : turnNoteIds(paired ? history[i] : view[i])).filter(known);
     for (const id of live) { seen.add(id); if (known(id).scope) lastScoped = id; }
     attach(i, live); store(i, live);
   }
@@ -111,13 +121,61 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
 // result of a tool. Every later request then begins like the one before: the provider goes on reading from its cache, the thinking stays valid (09), and
 // the model still knows of it. It stands beside the text of the message (meta), which nobody else has to know, and goes with it when the
 // history is summarised. false: the last message is none of these; the next request asks again.
-function keepFolderNews(history, text) {
-  const row = history.at(-1);
+function keepFolderNews(history, text, row = history.at(-1)) {
   if (!(row?.role === 'tool' && typeof row.content === 'string' || row?.role === 'user' && (typeof row.content === 'string' || Array.isArray(row.content)))) return false;
   row.meta = { ...row.meta, folderNews: [...folderNewsOf(row), text] };
   return true;
 }
-const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews.map(String) : [];
+const folderNewsOf = row => Array.isArray(row?.meta?.folderNews) ? row.meta.folderNews : [];
+// Group grants live only in this process. Save an id with the row, never a path that could be replayed without its grant.
+const workspaceNewsBySession = new Map();
+const workspaceNewsKey = session => session.id && JSON.stringify([session.id, session.createdAt, session.cwd]);
+function workspaceNewsFor(session) {
+  const key = workspaceNewsKey(session);
+  const kept = workspaceNewsBySession.get(key) || new Map(), pending = new Map();
+  if (key) {
+    workspaceNewsBySession.delete(key); workspaceNewsBySession.set(key, kept);
+    if (workspaceNewsBySession.size > TURN_NOTE_SESSIONS) workspaceNewsBySession.delete(workspaceNewsBySession.keys().next().value);
+  }
+  return {
+    keep: (update, text) => {
+      for (const news of update.notices || [{ text, assert: update.assert }]) {
+        const id = require('node:crypto').randomUUID();
+        kept.set(id, news); pending.set(id, session.providerHistory.at(-1)?.tool_call_id);
+      }
+      update.done?.();
+    },
+    send: async (mediaGuard, send) => {
+      if (!kept.size) return send(undefined, mediaGuard);
+      const history = session.providerHistory, ids = new Set(history.flatMap(folderNewsOf).map(n => n?.workspace));
+      for (const [id, news] of kept) if (!ids.has(id)) {
+        if (!pending.has(id)) { kept.delete(id); continue; }
+        // A restored checkpoint can still have the tool result. A summary replaces it.
+        const call = pending.get(id), row = call ? history.findLast(m => m?.role === 'tool' && m.tool_call_id === call) : undefined;
+        keepFolderNews(history, { workspace: id, chars: news.text.length }, row);
+      }
+      for (;;) {
+        const checked = new Set(), expired = Error('workspace notice expired before dispatch');
+        const read = id => {
+          const news = kept.get(id);
+          if (!news) return '';
+          try { news.assert?.(); checked.add(id); return news.text; }
+          catch {
+            kept.delete(id); pending.delete(id);
+            for (const row of history) if (folderNewsOf(row).some(n => n?.workspace === id)) row.meta.folderNews = folderNewsOf(row).filter(n => n?.workspace !== id);
+            return '';
+          }
+        };
+        const guard = kept.size ? () => { mediaGuard?.(); for (const id of checked) if (!read(id)) throw expired; } : mediaGuard;
+        try {
+          const answer = await send(read, guard);
+          if (!answer?.httpError && !answer?.transportError) for (const id of checked) pending.delete(id);
+          return answer;
+        } catch (error) { if (error !== expired) throw error; }
+      }
+    },
+  };
+}
 // The news of one turn (09). ask: 03aa hear.
 //   hear  as soon as the last message is complete, before it is saved
 //   now   before each request, until one was answered (sent). A summary may have taken the place of that message before the model had read it: then the
@@ -139,8 +197,9 @@ function folderNewsOfTurn(session, ask) {
   return turn;
 }
 // view: what will be sent of the history, row for row. Copies where something is added.
-function showFolderNews(view, history) {
+function showFolderNews(view, history, read) {
   if (view.length !== history.length) return view;
-  return view.map((message, i) => folderNewsOf(history[i]).reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
+  return view.map((message, i) => folderNewsOf(history[i]).map(n => typeof n === 'string' ? n : read?.(n?.workspace)).filter(Boolean)
+    .reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
     : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
 }

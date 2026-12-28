@@ -10,6 +10,7 @@ import { el } from './util.js';
 import { getLocale, t } from './i18n.js';
 import { messageDomKey, messageRenderSignature, sameWords, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
 import { carryOver, holdMarked, putChildren } from './turn-row.js';
+import { releaseMessage } from './look-answers.js';
 
 export const HARMLESS_BUTTONS = Object.freeze(['.copy-code', '.chat-file-link', '.hl-card-open', '.turn-record-jump', '.msg-attachment-thumb', '.diff-expand',
   '.tc-res-more', '.tool-image-toggle', '.load-earlier', '.privacy-copy-options > button', '.reference-start']);
@@ -129,6 +130,7 @@ export function createTranscriptRows(box, session, render, options = {}) {
     const signature = messageRenderSignature(message, getLocale());
     if (old?.dataset.renderSignature === signature && (!held || old.drawn.index === index)) return old;
     const before = old || liveRow(message);
+    if (before) releaseMessage(before);
     if (before && !hands.has(before)) hands.set(before, { hand: carryOver([before]), replacements: [] });
     const row = render(message, key, signature, { ...options, sessionId: session.id, messageIndex: index, row: before });
     options.prepare?.(row);

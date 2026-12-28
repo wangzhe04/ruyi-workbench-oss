@@ -142,21 +142,25 @@ async function main() {
       range.selectNodeContents(line); selection.removeAllRanges(); selection.addRange(range);
       const copied = selection.toString(); selection.removeAllRanges();
       const root = doc.documentElement, look = root.getAttribute("data-look");
+      // Switching CSS alone skips the side view set by opening Changes in the app.
+      const pane = body.closest(".tool-pane:not([data-side-view])");
       try {
         body.style.width = "230px";
         for (const next of [false, true]) {
+          if (next && pane) pane.dataset.sideView = "tool";
           if (next) root.setAttribute("data-look", "next"); else root.removeAttribute("data-look");
           const gutter = line.querySelector(".cdiff-gutter");
-          if (body.scrollWidth > body.clientWidth + 1 || doc.defaultView.getComputedStyle(gutter).userSelect !== "none") return false;
+          if (!body.clientWidth || body.scrollWidth > body.clientWidth + 1 || doc.defaultView.getComputedStyle(gutter).userSelect !== "none") return false;
         }
         const more = body.querySelector(".cdiff-more");
         more.focus(); more.click();
         return copied === "<before>" && body.tabIndex === 0 && doc.activeElement.classList.contains("cdiff-line");
       } finally {
         body.style.removeProperty("width");
+        if (pane) delete pane.dataset.sideView;
         if (look) root.setAttribute("data-look", look); else root.removeAttribute("data-look");
       }
-    })()`));
+    })()`), 'The comparison fits both looks, copies only text and moves focus to the expanded line');
     assert.equal(await fx.evaluate('Boolean('+confirmButton+')'),false);
     await fx.evaluate(reviewButton+'.click(); true');
     const preview = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.textContent)');

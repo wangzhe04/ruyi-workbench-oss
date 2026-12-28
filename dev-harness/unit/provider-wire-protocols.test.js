@@ -103,7 +103,7 @@ const MEMBERS = {
   endpointBase: 'function', completionUrl: 'function', modelsUrl: 'function', requestHeaders: 'function',
   encodeMessages: 'function', applyEffort: 'function', applyTemperature: 'function', applyTools: 'function', encodeQuick: 'function', applyOutputLimit: 'function',
   decodeCompletion: 'function', createStreamDecoder: 'function', normalizeUsage: 'function', assistantHistoryFields: 'function',
-  retryOn400: 'function', retryBeforeToolsOn400: 'function', preferVolatileTail: 'function', thinkingBoundToPrefix: 'function',
+  retryOn400: 'function', retryBeforeToolsOn400: 'function', preferVolatileTail: 'function', thinkingBoundToPrefix: 'function', thinkingOff: 'function',
 };
 // 修前的三元式,外加批 2 登记的 anthropic(大小写错、带空格的照旧落回 chat)。
 const legacyStyle = value => (value === 'responses' ? 'responses' : value === 'anthropic' ? 'anthropic' : 'chat');
@@ -116,6 +116,8 @@ test('[R] 登记表成员齐全、冻结;前端表与服务端逐一相同', asy
   for (const [id, entry] of Object.entries(PROVIDER_WIRE_PROTOCOLS)) {
     assert.ok(Object.isFrozen(entry), `${id} 冻结`);
     assert.equal(entry.id, id);
+    assert.equal(entry.thinkingOff({ anthropicThinking: 'off' }), id === 'anthropic');
+    assert.equal(entry.thinkingOff({ anthropicThinking: 'adaptive' }), false);
     assert.deepEqual(Object.keys(entry).sort(), Object.keys(MEMBERS).sort(), `${id} 成员齐全`);
     for (const [key, kind] of Object.entries(MEMBERS)) assert.equal(typeof entry[key], kind, `${id}.${key} 是 ${kind}`);
     assert.equal(entry.preferVolatileTail('claude-sonnet-5-5'), id === 'anthropic', `${id} Claude 缓存布局由协议登记表决定`);
