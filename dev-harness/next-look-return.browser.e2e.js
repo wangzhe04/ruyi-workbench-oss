@@ -86,16 +86,18 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
           await fx.setLens('steward');
           await see(pics, '?.complete');
         }
-        await piece(`const b = document.querySelector('${from}'); b.focus(); return true`); await sleep(100);
+        const opener = width === 375 ? '#railOpenBtn' : from;
+        await piece(`const b = document.querySelector('${opener}'); b.focus(); return true`); await sleep(100);
         const before = await positions();
-        if (width === 375) await w.press(SCAN); else await fx.enter();
+        await fx.enter();
+        if (width === 375) await press(`#railList li[data-session-id="${ids[SCAN]}"] .steward-board-thread-title`);
         ok(await until(`$('stewardDrawer').checkVisibility({visibilityProperty:true}) && $('stewardDrawer').dataset.sessionId === '${ids[SCAN]}' && $('stewardDrawer').querySelectorAll('.look-names > span').length === 4`), width + ' one selected request beside the conversation');
         await sleep(400);
         const during = await positions();
         await press('.look-show-thread'); await fx.escape();
         ok(await until(`$('stewardDrawer').querySelector('.look-show-thread')?.getAttribute('aria-expanded') === 'false' && document.activeElement.matches('.look-show-thread')`), width + ' first Escape closes thread details');
         await fx.escape(); await sleep(400);
-        ok(await piece(`return document.activeElement.matches('${from}') && !$('stewardDrawer').checkVisibility({visibilityProperty:true})`) &&
+        ok(await piece(`return document.activeElement.matches('${opener}') && !$('stewardDrawer').checkVisibility({visibilityProperty:true})`) &&
           before === during && before === await positions(), width + ' second Escape restores the opener and the conversation stays put');
       }
     }

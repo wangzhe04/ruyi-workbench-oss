@@ -2236,7 +2236,12 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
     if (!drawer) return;
-    if (isNextLook() && !drawer.contains(doc().activeElement)) opener = doc().activeElement?.closest('.look-return button, .look-return-more button, .steward-board-thread-title, #appSideToggleBtn');
+    if (isNextLook() && !drawer.contains(doc().activeElement)) {
+      const tasks = byId('railOpenBtn');
+      // Choosing a thread closes the task list, hiding its row.
+      opener = tasks?.getAttribute('aria-expanded') === 'true' ? tasks
+        : doc().activeElement?.closest('.look-return button, .look-return-more button, .steward-board-thread-title, #appSideToggleBtn');
+    }
     pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
