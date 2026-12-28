@@ -5519,6 +5519,7 @@
         "firstTools",
         "forgetReplayBlocks",
         "isConnectorTool",
+        "joinUsage",
         "leadingThinkSplitter",
         "normalizeProviderApiStyle",
         "openAiPromptHints",
@@ -5583,6 +5584,13 @@
         "withInlineThinking"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "cachedInputTokensFromUsage",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerCompletionUrl",

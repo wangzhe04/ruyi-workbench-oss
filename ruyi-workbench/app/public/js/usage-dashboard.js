@@ -8,6 +8,7 @@ import { getLocale, t } from './i18n.js';
 export function createUsageDashboardDomain({
   apiErrText = error => String(error && error.message || error || ''),
   openSession = async () => {},
+  providers = () => [],
 } = {}) {
 /* ============================================================
    成本 / 用量看板（前端面板 + 手绘 SVG 图表）。数据来自只读端点
@@ -99,7 +100,7 @@ function renderUsage(data) {
   const hasAny = (Number(totals.inTok) || 0) + (Number(totals.outTok) || 0) + (Number(totals.turns) || 0) > 0
     || byEngine.length || byProvider.length || bySession.length || byDay.length;
   if (!hasAny) { host.appendChild(usageNoticeCard(t('usage.empty'))); return; }
-  host.appendChild(usageAggHead(totals, byEngine.concat(byProvider)));
+  host.appendChild(usageAggHead(totals, byEngine.concat(byProvider), byProvider));
   // 29c: 运营指标行(近 7 天干预次数 / 任务预算超支率)——无人值守质量一眼可见;无数据(全 0)不占版面。
   const ops = data.opsMetrics;
   if (ops && ops.ok && ((ops.interventions && ops.interventions.total > 0) || (ops.missions && ops.missions.started > 0))) {
@@ -134,10 +135,10 @@ function usageBudgetBanner(b) {
   return wrap;
 }
 // 聚合头：输入/输出 tokens + 轮次(含估算标注) + 各币种成本(约/估算) + 诚实脚注。
-function usageAggHead(totals, mixedEntries) {
+function usageAggHead(totals, mixedEntries, byProvider = []) {
   const wrap = el('div', 'usage-agg');
   const stats = el('div', 'usage-agg-stats');
-  stats.appendChild(usageStat(t('usage.inputTokens'), fmtInt(totals.inTok), Number(totals.cachedInTok) > 0 ? t('usage.cachedInputTokens', { count: fmtInt(totals.cachedInTok) }) : ''));
+  stats.appendChild(usageStat(t('usage.inputTokens'), fmtInt(totals.inTok), Number(totals.cachedInTok) > 0 ? t('usage.cachedInputTokens', { count: fmtInt(totals.cachedInTok), percent: Math.floor(totals.cachedInTok / Math.max(1, totals.inTok) * 100) }) : ''));
   stats.appendChild(usageStat(t('usage.outputTokens'), fmtInt(totals.outTok)));
   const est = Number(totals.estimatedTurns) || 0;
   // v1.4-OSS 用量看板(补): 工作流子代理回合与辅助调用(压缩/起草)也计入总回合数，附一条小注记说明其构成。
@@ -156,6 +157,10 @@ function usageAggHead(totals, mixedEntries) {
   let note = t('usage.note.cost');
   if (planTurns > 0) note += t('usage.note.planTurns', { count: fmtInt(planTurns) });
   else if ((mixedEntries || []).some(entryPlanBased)) note += t('usage.note.planUsage');
+  // 填了单价、没填缓存价的服务商：命中缓存的部分按原价算，上面的数会偏高。
+  const priced = new Map(providers().map(p => [p.id, [p.pricing, ...(p.pricing?.models || [])].filter(Boolean)]));
+  const dear = byProvider.filter(e => Number(e.cachedInTok) > 0 && priced.get(e.provider)?.length && !priced.get(e.provider).some(row => row.cachedInputPerM != null));
+  if (dear.length) note += t('usage.note.noCachePrice', { names: dear.map(e => usageEntryName(e, 'provider')).join(t('usage.group.nameSeparator')) });
   wrap.appendChild(el('p', 'usage-agg-note muted', note));
   return wrap;
 }
