@@ -337,7 +337,7 @@ async function readStatus(settingsOnly = false) {
   const request = ++statusSeq, seqAtRequest = configWriteSeq;
   const fresh = await api('/api/status', isNextLook() && $('lookSettingsSearch') ? { signal: AbortSignal.timeout(15000) } : {});
   if (request < appliedStatus) return;
-  if (!fresh?.config || typeof fresh.config !== 'object' || Array.isArray(fresh.config)) throw new Error('Incomplete settings status');
+  if (!fresh?.config || typeof fresh.config !== 'object' || Array.isArray(fresh.config)) throw new TypeError('Incomplete settings status');
   appliedStatus = request;
   const first = settingsUnread(), writeRaced = !first && (configWriteSeq !== seqAtRequest || configWritesInFlight > 0);   // 头一回读到：手里那份是空的，不能拿它盖掉读回来的
   // A push can be newer than the reply to our own save. Read it again once that reply has landed.
