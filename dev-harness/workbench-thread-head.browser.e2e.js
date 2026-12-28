@@ -446,7 +446,8 @@ try {
   const sessionPatches = afterSwitch.posts.filter(line => line.startsWith('PATCH /api/sessions/'));
   ok(configPosts.length === 0 && sessionPatches.length === 1,
     `C2 切模型【零】/api/config 请求、恰一发 PATCH /api/sessions/:id（实测写请求 ${JSON.stringify(afterSwitch.posts)}）`);
-  // 反向面：菜单里那一项显式的「设为新任务默认」才写全局。
+  // 反向面：菜单里那一项显式的「设为新任务默认」才写全局。它写的是页面手里的那条路由，所以先等页面也知道换了模型。
+  await waitForEval(cdp, `window.state.currentSession?.engineRoute?.model === 'fake-model-2'`);
   await cdp.evaluate('window.__k5Reset(), true');
   await cdp.evaluate(`document.querySelector('#threadChips [data-chip="model"]').click(), true`);
   ok(Boolean(await waitForEval(cdp, `!!document.querySelector('#threadChips [data-chip-action="setDefault"]')`)),

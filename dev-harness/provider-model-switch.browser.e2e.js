@@ -289,6 +289,8 @@ async function main() {
       'palette chose Responses',
     );
     t.ok(true, 'the command palette exposes the configured provider matching the selected model');
+    // The page closes a menu that still shows the old choice. So it has to know the new one first.
+    await waitFor(() => fx.evaluate(`window.state.currentSession.engineRoute?.providerId === 'response-peer'`), 'the page knows the choice');
     await fx.evaluate(`(() => {
       const host = document.getElementById('threadChips');
       host.querySelector('[data-chip="engine"]').click();
