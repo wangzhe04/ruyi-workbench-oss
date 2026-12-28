@@ -15,7 +15,7 @@ function fixture(imageApi) {
   const images = imageBindings(state, imageApi);
   const c = vm.createContext({ state, sessionOpenSeq: 0, sessionChoices: 0, sessionExecutionReadSeq: 0,
     invalidateImageOperations: images.invalidateImageOperations,
-    sessionOpenPending: null, sessionOpenRefreshPending: false,
+    sessionOpenPending: null, sessionOpenRefreshPending: false, rollbackPendingId: '',
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
     rememberDisplayTitle: () => false, paintSessionTitle() {},
     threadCopies: { read: id => c.api('/api/sessions/' + id + '?view=transcript'), keep() {} }, threadOpening: { begin() {}, end() {} }, threadBeingCreated: () => null,

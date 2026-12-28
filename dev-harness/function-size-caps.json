@@ -3,7 +3,7 @@
   "functions": {
     "public/js/provider-settings.js#createProviderSettingsDomain": 2314,
     "public/js/steward-conversation.js#createStewardConversation": 1729,
-    "public/js/session-experience.js#createSessionExperienceDomain": 1618,
+    "public/js/session-experience.js#createSessionExperienceDomain": 1616,
     "public/js/steward-board.js#createStewardBoard": 1480,
     "public/js/skills-memory.js#createSkillsMemoryDomain": 1374,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1301,

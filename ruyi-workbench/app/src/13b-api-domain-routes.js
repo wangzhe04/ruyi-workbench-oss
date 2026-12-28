@@ -270,7 +270,7 @@ async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
         if (row.partial && f.editOnly && row.remainingEntrySeq == null) { f.partlyReverted = true; delete f.entrySeq; }
         else if (row.partial) {
           f.entrySeq = row.remainingEntrySeq;
-          if (f.op === 'delete' && row.op === 'delete') f.op = 'modify';
+          if (f.op === 'delete' && (row.op === 'delete' || row.op === 'modify')) f.op = 'modify';
           else if (f.op === 'modify' && row.op === 'create') f.op = 'delete';
         } else { f.reverted = true; f.revertedAt = at; }
         touched = true;

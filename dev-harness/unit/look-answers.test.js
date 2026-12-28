@@ -696,6 +696,43 @@ test('A rollback in another window refreshes an idle thread and ignores a supers
   assert.equal(state.currentSession, newer);
 });
 
+test('An idle thread update superseding a rollback read still refreshes the card and Results once', async context => {
+  const listeners = new Map(), reads = [], counts = [];
+  const { load, add, wait } = installPage({ api: url => url.includes('/api/sessions/')
+    ? new Promise(resolve => reads.push(resolve)) : { ok: true, grants: [] } });
+  const { state } = await load('state.js');
+  const { sideFiles } = await load('look-results.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const previous = state.currentSession, box = add('div', 'messages');
+  context.after(() => { state.currentSession = previous; });
+  const thread = reverted => ({ id: 'idle', turnSeq: 1, messages: [{ role: 'assistant', content: 'Saved', turnSummary: {
+    turnSeq: 1, filesChanged: [{ path: 'C:/work/a.md', op: 'create', entrySeq: 0, revertible: true, reverted }],
+  } }] });
+  state.currentSession = thread(false);
+  const domain = createSessionExperienceDomain({
+    eventStream: { on: (name, fn) => listeners.set(name, fn) },
+    refreshToolPane: () => counts.push(sideFiles(state.currentSession, []).length),
+    renderStaticMessage: message => domain.turnSummaryCard(message.turnSummary, 'idle'),
+  });
+  box.append(domain.turnSummaryCard(state.currentSession.messages[0].turnSummary, 'idle'));
+  assert.ok(box.querySelector('button.ts-undo'));
+  const event = { sessionId: 'idle' };
+  const rollback = listeners.get('thread.rollback')(event);
+  listeners.get('thread.state')(event);
+  assert.equal(reads.length, 2);
+  reads[1]({ ok: true, session: thread(true) });
+  await wait();
+  reads[0]({ ok: true, session: thread(true) });
+  await rollback;
+  assert.deepEqual(counts, [0]);
+  assert.ok(box.querySelector('.turn-summary-file.reverted'));
+  assert.equal(box.querySelector('button.ts-undo'), null);
+  listeners.get('thread.state')(event);
+  reads[2]({ ok: true, session: thread(true) });
+  await wait();
+  assert.deepEqual(counts, [0]);
+});
+
 test('A file list folded before changing looks stays folded', async () => {
   const { add, load } = installPage();
   const { createMoves } = await load('look-moves.js');

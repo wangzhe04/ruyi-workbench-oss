@@ -53,6 +53,11 @@ test('The saved summary follows the final rollback of each path in its recorded 
     [undefined, undefined, 'modify'], [true, 0, 'modify'], [true, 1, 'create'], [undefined, 0, 'modify'], [undefined, 1, 'delete'],
   ]);
   assert.deepEqual(summary.artifacts.map(f => Boolean(f.reverted)), [false, true]);
+  await api.markTurnSummaryReverted(s.id, 1, [
+    { path: files[3].path, op: 'modify', entrySeq: 0, partial: true, remainingEntrySeq: 1 },
+  ]);
+  const restored = (await api.loadSession(s.id)).messages[0].turnSummary.filesChanged.at(-1);
+  assert.deepEqual([restored.entrySeq, restored.op], [1, 'modify']);
 });
 async function recordFileChange(id,turn,tool,file,before,after) {
   if (fs.existsSync(file)) assert.deepEqual(fs.readFileSync(file), Buffer.from(before)); // Preserve the previous turn's file version.

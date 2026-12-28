@@ -1,7 +1,7 @@
 'use strict';
 
 import { t } from './i18n.js';
-import { absolute, summaryPathKey, summarySources } from './artifact-changes.js';
+import { absolute, summaryChanges, summaryPathKey, summarySources } from './artifact-changes.js';
 import { fileBasename, toast } from './util.js';
 import { confirmDanger } from './confirm-panel.js';
 import { cut } from './look-moves.js';
@@ -54,7 +54,7 @@ export function sideFiles(session, groups, journal = []) {
     sources.set(turn, summarySources(info, msg.toolCalls).sourcePath);
     if (Array.isArray(info.filesChanged)) {
       summarized.add(turn);
-      for (const file of info.filesChanged) {
+      for (const file of summaryChanges(info.filesChanged, sources.get(turn)).values()) {
         if (file?.reverted) put(file, turn, 'summary');
         else changes.push([file, turn]);
       }
@@ -77,6 +77,14 @@ export function sideFiles(session, groups, journal = []) {
 }
 
 const changed = row => row.op && row.op !== 'create';
+
+function sameComparison(row, fresh) {
+  const a = row.entry, b = fresh?.entry;
+  return b && fresh.op === row.op && fresh.first === b &&
+    a.path === b.path && a.turnSeq === b.turnSeq && a.entrySeq === b.entrySeq &&
+    a.kept === b.kept && a.undoPending === b.undoPending &&
+    a.ts === b.ts && a.op === b.op && a.currentBytes === b.currentBytes;
+}
 
 // A plain text page break is explicit. Leave structured pages and tables to the file preview renderer.
 export function pageText(host, make) {
@@ -108,6 +116,11 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     const busy = locked();
     if (currentUndo) currentUndo.hidden = busy;
     currentPreview.classList.toggle('is-running', busy);
+  }
+  function retireReview() {
+    currentUndo?.remove();
+    currentPreview.querySelector('[data-checkpoint-restore]')?.replaceWith(
+      make('p', 'muted', { role: 'status' }, t('changes.reviewRestore.reload')));
   }
   const resize = globalThis.ResizeObserver ? new ResizeObserver(() => cut(list)) : null;
   resize?.observe(list);
@@ -155,12 +168,24 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       if (!still()) return;
       if (!failed) renewed.set(source, { last, cwd: source.cwd, talk, remote });
     } else remote = cached?.talk === talk && cached?.remote === true;
-    const [groups, journal] = id && !enlarged ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
-      own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null)]) : [[], null];
+    const needsJournal = !enlarged || files.some(row => row.key === selected && row.entry && changed(row));
+    const [groups, journal] = await Promise.all([
+      id && !enlarged ? own.artifactGroupsOf(talk).catch(() => own.results(talk)) : [],
+      id && needsJournal ? own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null) : null,
+    ]);
     if (!still()) return;
     checking = false;
-    if (enlarged) { deferred = true; updateRestore(); return; }
     if (id && !Array.isArray(journal?.entries)) failed = true;
+    if (enlarged) {
+      deferred = true;
+      const row = files.find(file => file.key === selected);
+      if (row?.entry && changed(row) && row.first === row.entry) {
+        const fresh = !failed && sideFiles(talk, [], journal.entries).find(file => file.key === selected);
+        if (!sameComparison(row, fresh)) { row.retired = true; retireReview(); }
+      }
+      updateRestore();
+      return;
+    }
     const rows = sideFiles(talk, groups, failed ? [] : journal?.entries || []);
     count(rows.length);
     const next = JSON.stringify([id, failed, rows]);
@@ -240,7 +265,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       preview.setAttribute('aria-busy', 'false');
       return;
     }
-    const canRestore = () => still() && !locked();
+    const canRestore = () => still() && !row.retired && !locked();
     const compare = changed(row) && entry && own.isTextishPath(path);
     const undoable = row.first && !row.blocked && row.summary && ['create', 'modify', 'delete'].includes(row.op) &&
       (entry.currentBytes === undefined || (entry.currentBytes === null) === (row.op === 'delete')) &&
@@ -274,7 +299,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
         onCancel: () => {
           enlarged = null;
           if (still()) { desk.append(preview); desk.scrollTop = place; }
-          if (deferred) { deferred = false; load(true, true); }
+          if (deferred || checking) { deferred = false; load(true, true); }
         } });
     });
     if (retained) { void own.renewFilePreview(preview); return; }
@@ -283,6 +308,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
         // Reviewed restore consumes one checkpoint. A comparison spanning several must use the file action.
         const matched = await own.openChangeDiff(undoable ? row.first : entry, id, preview, canRestore, { review: row.first === entry });
         if (!still()) return;
+        if (row.retired) retireReview();
         if (currentUndo) currentUndo.disabled = !matched;
         if (preview.querySelector('.cdiff-line.add, .cdiff-line.del')) {
           foot.prepend(make('p', 'look-legend', {}, t('look.side.legend')));

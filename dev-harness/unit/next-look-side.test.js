@@ -118,6 +118,52 @@ test('Reverting a deletion followed by a replacement brings back the earlier res
   }
 });
 
+for (const input of ['absolute', 'relative', 'relative last']) test('Restoring a replacement keeps the earlier Undo with ' + input + ' input', async () => {
+  const { sessionAfterRollback } = await page.load('artifact-changes.js');
+  const first = { ...entry, turnSeq: 1, entrySeq: 0, op: 'create' };
+  const alias = { path: './A.txt', op: 'create', revertible: false };
+  const receipt = { ...entry, entrySeq: 1, lastOp: 'create', revertible: true };
+  const filesChanged = input === 'absolute' ? [receipt] : input === 'relative' ? [alias, receipt] : [receipt, alias];
+  const talk = { id: 'replacement', messages: [
+    { turnSummary: { turnSeq: 1, filesChanged: [first], artifacts: [{ path: first.path }] } },
+    { turnSummary: { turnSeq: 4, cwd: 'C:/Reports', filesChanged, artifacts: [{ path: first.path }] } },
+  ] };
+  const removed = sessionAfterRollback(talk, 4, { reverted: [{ ...receipt, op: 'create', partial: true, remainingEntrySeq: 0 }] });
+  const restored = sessionAfterRollback(removed, 4, { reverted: [{ ...entry, op: 'delete', entrySeq: 0 }] });
+  for (const session of [restored, structuredClone(restored)]) {
+    if (session !== restored) session.messages[1].turnSummary.artifacts[0].reverted = true;
+    const book = await showResults(session, [first]);
+    try {
+      assert.equal(book.find('.look-file')?.title, first.path);
+      assert.ok(book.action('changes.revert'));
+      assert.deepEqual(collectSessionArtifacts(session).map(group => group.turnSeq), [1]);
+    } finally { book.close(); }
+  }
+});
+
+test('Restoring an earlier edit after removing a replacement brings back Open and the edited result', async context => {
+  const { state } = await page.load('state.js');
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  const saved = state.currentSession, box = page.add('div', 'messages');
+  context.after(() => { state.currentSession = saved; box.remove(); });
+  const summary = { turnSeq: 4, filesChanged: [{ ...entry, lastOp: 'create', revertible: true }] };
+  state.currentSession = { id: 'edits', messages: [{ turnSummary: summary }] };
+  const domain = createSessionExperienceDomain();
+  const card = domain.turnSummaryCard(summary, 'edits');
+  box.append(card);
+  const restore = (entrySeq, op) => domain.onRollback('edits', 4, { reverted: [
+    { ...entry, entrySeq, op, partial: true, remainingEntrySeq: 1 },
+  ] });
+  restore(2, 'create');
+  assert.equal(card.querySelector('.ts-file-action'), null);
+  restore(0, 'modify');
+  const remaining = { ...entry, entrySeq: 1, op: 'delete' };
+  const [row] = sideFiles(state.currentSession, [], [remaining]);
+  assert.deepEqual([row.op, row.missing], ['modify', false]);
+  assert.ok(card.querySelector('.ts-file-action'));
+  assert.ok(domain.turnSummaryCard(state.currentSession.messages[0].turnSummary, 'edits').querySelector('.ts-file-action'));
+});
+
 for (const source of ['Results', 'Compare after remount', 'Undo with Results closed']) {
   test(source + ' updates the mounted turn and the count from the thread', async context => {
     const { state } = await page.load('state.js');
@@ -188,6 +234,60 @@ for (const inFlight of [false, true]) test('Enlarged comparison unlocks after a 
     else await book.refresh();
     assert.equal(valid(), true);
     assert.equal(document.querySelector('.look-enlarged #lookPreview').classList.contains('is-running'), false);
+  } finally { book.close(); }
+});
+
+for (const stale of ['summary', 'journal']) test('An enlarged review retires a checkpoint gone from the ' + stale, async context => {
+  const { createArtifactChangesDomain } = await page.load('artifact-changes.js');
+  const { t } = await page.load('i18n.js');
+  const talk = { id: 'review', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  const api = page.api;
+  context.after(() => { page.api = api; });
+  page.api = () => ({ ok: true, path: entry.path, reviewToken: 'fixture', isText: true, before: 'old', after: 'new' });
+  let entries = [entry];
+  const book = await showResults(talk, entries, {
+    api: async url => url.startsWith('/api/sessions/') ? { session: talk } : { entries },
+    openChangeDiff: createArtifactChangesDomain().openChangeDiff,
+  });
+  try {
+    await tick();
+    book.action('look.side.large').click();
+    const preview = document.querySelector('.look-enlarged #lookPreview');
+    preview.querySelector('[data-checkpoint-restore="review"]').click();
+    assert.ok(preview.querySelector('[data-checkpoint-restore="confirm"]'));
+    if (stale === 'summary') talk.messages[0].turnSummary.filesChanged = [{ ...entry, reverted: true }];
+    else entries = [];
+    await book.refresh(true);
+    assert.equal(document.querySelector('.look-enlarged #lookPreview'), preview);
+    assert.ok(preview.querySelector('.cdiff-review-text'));
+    assert.ok(!preview.querySelector('[data-checkpoint-restore]'));
+    assert.ok(preview.textContent.includes(t('changes.reviewRestore.reload')));
+  } finally { book.close(); }
+});
+
+test('Closing an enlarged comparison during a checkpoint read keeps the other results', async () => {
+  const talk = { id: 'closing', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  let hold = false, release;
+  const book = await showResults(talk, [entry], {
+    artifactGroupsOf: async () => [{ turnSeq: 4, items: [{ path: 'C:/Reports/other.txt' }] }],
+    async openChangeDiff(file, id, node) { page.add('div', '', 'cdiff-head', node); return true; },
+    api: async url => {
+      if (url.startsWith('/api/sessions/')) return { session: talk };
+      if (hold) await new Promise(resolve => { release = resolve; });
+      return { entries: [entry] };
+    },
+  });
+  try {
+    book.action('look.side.large').click();
+    hold = true;
+    const reading = book.refresh(true);
+    await tick();
+    hold = false;
+    document.querySelector('.look-enlarged').__cancel();
+    release();
+    await reading;
+    await tick();
+    assert.ok(book.find('.look-file[title$="other.txt"]'));
   } finally { book.close(); }
 });
 

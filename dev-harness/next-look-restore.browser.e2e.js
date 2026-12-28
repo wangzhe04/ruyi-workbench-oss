@@ -22,13 +22,14 @@ async function provider(ctx) {
   const last = ctx.messages.findLastIndex(m => m.role === 'user');
   const request = JSON.stringify(ctx.messages[last]?.content || '');
   const stop = /stop-(process|result|closed)/.exec(request)?.[1];
-  const files = stop ? [stop + '.txt'] : request.includes('prepare-files') ? ['report.md', 'notes.md', 'totals.txt', 'remote.md'] : [];
+  const files = stop ? [stop + '.txt'] : request.includes('prepare-files') ? ['report.md', 'notes.md', 'totals.txt', 'remote.md']
+    : request.includes('compare-file') ? ['notes.md'] : [];
   const step = ctx.messages.slice(last).filter(m => m.role === 'tool').length;
   if (step < files.length) return ctx.toolCall('file_write', { path: file(files[step]), content: 'Changed\n' }, 'write_' + step);
   if (stop) {
     ctx.text('Waiting after ' + stop);
     await new Promise(resolve => gates.set(stop, resolve));
-  } else ctx.text(files.length ? 'Saved report.md and notes.md.' : 'Done.');
+  } else ctx.text(files.length > 1 ? 'Saved report.md and notes.md.' : 'Done.');
   ctx.stop();
 }
 
@@ -136,6 +137,26 @@ async function provider(ctx) {
       if (view !== 'closed') await click('#lookShutBtn');
       t.ok(!fs.existsSync(file(view + '.txt')), 'Undo after Stop clears the count with ' + view);
     }
+    await fx.evaluate("document.querySelector('#promptInput').focus(), true");
+    await fx.cdp.send('Input.insertText', { text: 'compare-file' });
+    await fx.enter();
+    await count(1);
+    await click('#lookResultBtn');
+    await wait("!!document.querySelector('#lookPreview[aria-label=\"notes.md\"] [data-checkpoint-restore=review]')");
+    await click('[data-action="look.side.large"]');
+    await click('.look-enlarged [data-checkpoint-restore=review]');
+    const selected = await fx.evaluate(`(() => {
+      const summary = window.state.currentSession.messages.findLast(m => m.turnSummary).turnSummary;
+      return { turnSeq: summary.turnSeq, entrySeq: summary.filesChanged.find(f => f.path.endsWith('notes.md')).entrySeq };
+    })()`);
+    const restored = await fx.request('POST', '/api/checkpoints/rollback', { sessionId: id, ...selected, wholePath: true });
+    await fx.evaluate("window.dispatchEvent(new Event('focus')), true");
+    await wait("document.querySelector('.look-enlarged .cdiff-review')?.textContent.includes(" + JSON.stringify(en['changes.reviewRestore.reload']) + ")");
+    t.ok(restored.json.ok && fs.readFileSync(file('notes.md'), 'utf8') === 'Original\n' && await fx.evaluate(
+      "!!document.querySelector('.look-enlarged .cdiff-review-text') && !document.querySelector('.look-enlarged [data-checkpoint-restore]')"),
+      'An external restore leaves the enlarged comparison readable without another confirmation');
+    await fx.escape();
+    await count(0);
     t.ok(!fx.exceptions.length, 'No page errors ' + fx.exceptions.slice(0, 3).join(' '));
   } catch (error) { t.fail(error.stack || String(error)); }
   finally {

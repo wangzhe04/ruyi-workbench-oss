@@ -41,19 +41,17 @@ export function collectSessionArtifacts(session) {
     const summary = message && message.turnSummary;
     if (!Array.isArray(summary?.artifacts) || !summary.artifacts.length) continue;
     const { sourcePath } = summarySources(summary, message.toolCalls);
-    const reverted = new Map();
-    for (const file of Array.isArray(summary.filesChanged) ? summary.filesChanged : []) {
-      if (file?.reverted && file.path) reverted.set(summaryPathKey(sourcePath(file.path)), file.op);
-    }
+    const changes = summaryChanges(summary.filesChanged, sourcePath);
     for (const artifact of summary.artifacts) {
       if (!artifact || !artifact.path) continue;
       const path = sourcePath(String(artifact.path)), key = summaryPathKey(path);
       // A reverted replacement leaves the original file, even if its output was marked removed.
+      const change = changes.get(key);
       if (artifact.reverted) {
-        if (!['modify', 'delete'].includes(reverted.get(key))) byPath.delete(key);
+        if (!change?.reverted || !['modify', 'delete'].includes(change.op)) byPath.delete(key);
         continue;
       }
-      if (reverted.has(key)) continue;
+      if (change?.reverted) continue;
       byPath.set(key, {
         path,
         kind: artifact.kind || 'other',
@@ -116,6 +114,22 @@ export function summaryPathKey(value, workspace = '') {
 }
 
 export const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
+
+export const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
+  Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
+
+// A relative tool argument and its absolute checkpoint can describe different operations.
+// Choose the checkpoint before deciding whether rollback removed the file.
+export function summaryChanges(changes, sourcePath) {
+  const rows = new Map();
+  for (const file of Array.isArray(changes) ? changes : []) {
+    if (!file?.path) continue;
+    const key = summaryPathKey(sourcePath(file.path)), previous = rows.get(key);
+    if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
+        (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) rows.set(key, file);
+  }
+  return rows;
+}
 
 export function summarySources(s, toolCalls = []) {
   const workspace = absolute(s.cwd) ? s.cwd : '';
@@ -558,9 +572,9 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
-// Restoring a deletion leaves an edited file. Undoing its replacement leaves a deletion.
+// Restoring saved contents leaves an edited file. Undoing its replacement leaves a deletion.
 export function remainingOperation(op, row) {
-  if (op === 'delete' && row.op === 'delete') return 'modify';
+  if (op === 'delete' && (row.op === 'delete' || row.op === 'modify')) return 'modify';
   if (op === 'modify' && row.op === 'create') return 'delete';
   return op;
 }

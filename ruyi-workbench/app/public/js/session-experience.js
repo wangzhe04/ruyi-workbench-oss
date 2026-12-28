@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON, isTextishPath, absolute, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -758,22 +758,12 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const { workspace, sourcePath } = summarySources(s, toolCalls);
   const displayWorkspace = workspace || (sessionId === state.currentSession?.id ? state.currentSession?.cwd : '');
   const workspacePrefix = absolute(displayWorkspace) ? summaryPathKey(displayWorkspace).replace(/\/+$/,'') + '/' : '';
-  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
   const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
   const pathKey = value => summaryPathKey(sourcePath(value));
-  const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
-    Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
-  const fileRows = new Map();
-  for (const file of changes) {
-    if (!file?.path) continue;
-    const key = pathKey(file.path), previous = fileRows.get(key);
-    // Old rows can contain both a relative tool input and an absolute receipt.
-    // Keep the checkpoint's displayed/action path and the most recent entry.
-    if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
-        (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
-      const creation = file.editOnly && file.op === 'create' && file.lastOp !== 'modify' && !file.partlyReverted;
-      fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
-    }
+  const fileRows = summaryChanges(s.filesChanged, sourcePath);
+  for (const [key, file] of fileRows) {
+    const creation = file.editOnly && file.op === 'create' && file.lastOp !== 'modify' && !file.partlyReverted;
+    fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
   }
   for (const artifact of artifacts) {
     if (!artifact || !artifact.path || artifact.reverted) continue;
@@ -1383,6 +1373,7 @@ let liveTurnPushAgain = false;
 
 let sessionExecutionReadSeq = 0;
 let sessionExecutionNeedsRefresh = false;
+let rollbackPendingId = '';
 function captureLiveTurn(sessionId, res, executionRead) {
   if (executionRead !== sessionExecutionReadSeq || !res || res.session?.id !== sessionId) return;
   state.sessionExecution = { sessionId, execution: Object.hasOwn(res, 'execution') && validExecutionSnapshot(res.execution) ? res.execution : undefined };
@@ -1466,7 +1457,9 @@ function bindLiveEventStream() {
   // Undo in another window changes an existing answer without advancing the turn.
   eventStream.on('thread.rollback', async data => {
     if (state.openingThread) await threadOpening.waiting();
-    if (data?.sessionId === state.currentSession?.id) return reloadCurrentSessionAfterAway();
+    if (!data?.sessionId || data.sessionId !== state.currentSession?.id) return;
+    rollbackPendingId = data.sessionId;
+    return reloadCurrentSessionAfterAway();
   });
   // 别处起的回合（管家、另一个页面）收尾后有了待确认的记忆候选：开着这条线程就画出来。自己的回合还没收完时不抢，流收完会取。
   eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
@@ -1529,6 +1522,7 @@ async function reloadCurrentSessionAfterAway() {
   try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res?.ok || res.session?.id !== id || state.currentSession !== held || activeTurns.has(id) || state.streaming) return false;
   state.currentSession = res.session;
+  rollbackPendingId = '';
   rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
   rememberMessagesStamp(res.session.messages, res.messagesStamp);
   state.resumable = res.resumable || null;
@@ -1563,11 +1557,13 @@ async function refreshLiveTurn(missed = false) {
   try { res = await (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=live`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id) { syncLivePolling(); return; }
   const wasLive = liveTurnRuns(), wasThere = liveTurnVisible();
+  // This read can supersede a rollback transcript even when the turn number stays the same.
+  const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutTurns.pending(id) || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1577,7 +1573,8 @@ async function refreshLiveTurn(missed = false) {
     state.currentSession = res.session; rememberMessagesStamp(res.session.messages, res.messagesStamp);
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
-    if (cutTurns.pending(id)) {
+    if (refreshSide) {
+      rollbackPendingId = '';
       try { refreshToolPane(true); } catch { /* Keep the saved answer visible if a tab fails. */ }
     }
     liveTurnCardEls = null; cutTurns.read(state.currentSession);
