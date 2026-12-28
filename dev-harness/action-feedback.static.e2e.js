@@ -99,7 +99,8 @@ const app = read('app.js');
     'D6 一键应用成功之后「MCP 运维」重读;组合根把 settings-operations 那一份注入 provider-settings');
 }
 // D7 组合根把右栏页签重读注入给中栏两处(撤销在 session-experience、回溯在 chat-render-primitives)
-ok((app.match(/refreshToolPane: \(\) => refreshToolPane\(\),   \/\/ 128f-⑫/g) || []).length === 2, 'D7 组合根把 refreshToolPane 注入给撤销与回溯两处');
+ok(app.includes('refreshToolPane: () => refreshToolPane(),   // 128f-⑫') &&
+  app.includes('refreshToolPane: quiet => refreshToolPane(quiet),   // 128f-⑫'), 'D7 组合根把 refreshToolPane 注入给撤销与回溯两处');
 // F2 焦点栏里「停止」→ 左栏头上的仲裁数(排队 N)重读:排队中的回合被停一帧线程推送都没有
 {
   const body = functionBlock(drawer, 'stopThread');

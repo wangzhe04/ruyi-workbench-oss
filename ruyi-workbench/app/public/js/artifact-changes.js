@@ -41,14 +41,18 @@ export function collectSessionArtifacts(session) {
     const summary = message && message.turnSummary;
     if (!Array.isArray(summary?.artifacts) || !summary.artifacts.length) continue;
     const { sourcePath } = summarySources(summary, message.toolCalls);
-    const reverted = new Set();
+    const reverted = new Map();
     for (const file of Array.isArray(summary.filesChanged) ? summary.filesChanged : []) {
-      if (file?.reverted && file.path) reverted.add(summaryPathKey(sourcePath(file.path)));
+      if (file?.reverted && file.path) reverted.set(summaryPathKey(sourcePath(file.path)), file.op);
     }
     for (const artifact of summary.artifacts) {
       if (!artifact || !artifact.path) continue;
       const path = sourcePath(String(artifact.path)), key = summaryPathKey(path);
-      if (artifact.reverted) { byPath.delete(key); continue; }
+      // A reverted replacement leaves the original file, even if its output was marked removed.
+      if (artifact.reverted) {
+        if (!['modify', 'delete'].includes(reverted.get(key))) byPath.delete(key);
+        continue;
+      }
       if (reverted.has(key)) continue;
       byPath.set(key, {
         path,
@@ -554,11 +558,17 @@ function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool 
   return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
+// Restoring a deletion leaves an edited file. Undoing its replacement leaves a deletion.
+export function remainingOperation(op, row) {
+  if (op === 'delete' && row.op === 'delete') return 'modify';
+  if (op === 'modify' && row.op === 'create') return 'delete';
+  return op;
+}
+
 // Match the saved summary and retire the old message prefix stamp.
 export function sessionAfterRollback(session, turnSeq, { reverted = [], failed = [] }) {
   const rows = [...reverted, ...failed.filter(row => row.partial)];
   const byPath = new Map(rows.map(row => [summaryPathKey(row.path), row]));
-  const removed = new Set(reverted.filter(row => !row.partial && row.op === 'create').map(row => summaryPathKey(row.path)));
   const messages = (session.messages || []).map(message => {
     const summary = message?.turnSummary;
     if (!summary || Number(summary.turnSeq) !== Number(turnSeq)) return message;
@@ -567,16 +577,22 @@ export function sessionAfterRollback(session, turnSeq, { reverted = [], failed =
     const next = { ...summary };
     if (Array.isArray(summary.filesChanged)) next.filesChanged = summary.filesChanged.map(file => {
       const row = file?.path && !file.reverted && byPath.get(key(file));
-      if (!row) return file;
+      if (!row || file.partlyReverted || row.partial && file.entrySeq == null) return file;
       if (!row.partial) return { ...file, reverted: true };
-      if (Number.isSafeInteger(row.remainingEntrySeq)) return { ...file, entrySeq: row.remainingEntrySeq };
+      if (Number.isSafeInteger(row.remainingEntrySeq)) {
+        const op = remainingOperation(file.op, row);
+        return { ...file, ...(op !== file.op && { op }), entrySeq: row.remainingEntrySeq };
+      }
       if (!file.editOnly) return file;
       const partial = { ...file, partlyReverted: true };
       delete partial.entrySeq;
       return partial;
     });
-    if (Array.isArray(summary.artifacts)) next.artifacts = summary.artifacts.map(file =>
-      file?.path && removed.has(key(file)) ? { ...file, reverted: true } : file);
+    // Entries unwind in reverse order. Undoing a replacement ends by restoring the original.
+    if (Array.isArray(summary.artifacts)) next.artifacts = summary.artifacts.map(file => {
+      const row = file?.path && byPath.get(key(file));
+      return row?.op === 'create' && !row.partial ? { ...file, reverted: true } : file;
+    });
     return { ...message, turnSummary: next };
   });
   return { ...session, messages };
@@ -985,13 +1001,14 @@ export function createArtifactChangesDomain({
   const changesView = place => { const view = createChangesView(services, place); changeViews.add(view); return view; };
 
   // 工作台右栏那一处：线程就是中栏开着的那条。
+  let galleryRead = 0;
   const workbench = {
     id: () => state.currentSession?.id || '',
     session: () => state.currentSession,
     async reload() {
-      const held = state.currentSession, sessionId = held?.id;
+      const held = state.currentSession, sessionId = held?.id, read = ++galleryRead;
       const result = await api(`/api/sessions/${sessionId}?view=transcript`);
-      if (result?.session?.id === sessionId && state.currentSession === held) state.currentSession = result.session;
+      if (read === galleryRead && result?.session?.id === sessionId && state.currentSession === held) state.currentSession = result.session;
     },
   };
   const gallery = artifactsView({ list: () => $('artifactsList'), preview: () => $('artifactPreview'), thread: workbench });

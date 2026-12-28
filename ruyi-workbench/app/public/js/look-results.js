@@ -10,18 +10,19 @@ import { popover, popoverAnchor, closePopover } from './popover.js';
 
 // A file mentioned in a reply supplies a name. Only a matching checkpoint can supply an undo.
 export function sideFiles(session, groups, journal = []) {
-  const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Set(), summarized = new Set();
+  const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Map(), summarized = new Set();
   const changes = [];
   function put(file, turn, source) {
     if (typeof file?.path !== 'string' || !file.path) return;
     const path = sources.get(turn)?.(file.path) || file.path;
-    const key = summaryPathKey(path), prior = rows.get(key);
+    const key = summaryPathKey(path), prior = rows.get(key), change = turn + ':' + key;
     if (file.reverted) {
-      undone.add(turn + ':' + key);
-      if (file.op === 'create' || source === 'artifact') removed.set(key, Math.max(removed.get(key) ?? -1, turn));
+      if (file.op === 'create' || source === 'artifact' && !['modify', 'delete'].includes(undone.get(change)))
+        removed.set(key, Math.max(removed.get(key) ?? -1, turn));
+      if (source === 'summary') undone.set(change, file.op);
       return;
     }
-    if (undone.has(turn + ':' + key) || removed.get(key) >= turn) return;
+    if (undone.has(change) || removed.get(key) >= turn) return;
     if ((source === 'artifact' && prior) || prior?.turn > turn) return;
     const same = prior?.turn === turn;
     const summary = source === 'summary' ? file : same ? prior.summary : null;
@@ -39,8 +40,9 @@ export function sideFiles(session, groups, journal = []) {
       (!linked || matches) &&
       !summary?.unclear && !summary?.unsure && !summary?.partlyReverted && summary?.revertible !== false &&
       ['create', 'modify', 'delete'].includes(file.op);
-    // A single-entry restore advances the summary's pointer but leaves the original deletion label.
-    const restored = matches && summary.op === 'delete' && file.op === 'modify' && file.currentBytes != null;
+    // A stored summary can point to the remaining entry but still describe the operation just undone.
+    const restored = matches && (summary.op === 'delete' && file.op === 'modify' && file.currentBytes != null ||
+      summary.op === 'modify' && file.op === 'delete' && file.currentBytes === null);
     const op = restored ? file.op : summary?.op || file.op;
     rows.set(key, { key, path, turn, index: file.entrySeq, summary, entry: saved ? file : null, op, unlocated,
       missing: op === 'delete' || file.currentBytes === null });
@@ -128,7 +130,6 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       onClose: () => more.setAttribute('aria-expanded', 'false') });
   }
   async function load(again = false, quiet = false) {
-    if (enlarged) { deferred = true; return; }
     checking = true;
     updateRestore();
     const mine = ++seq, id = session()?.id, own = acts();
@@ -143,18 +144,18 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     const source = session();
     const cached = renewed.get(source), last = source?.messages?.at(-1);
     let talk = cached && cached.last === last && cached.cwd === source.cwd ? cached.talk : source, failed = false;
-    if ((again || cached === null) && id) {
+    // Check for turns in other windows even while the enlarged comparison stays in place.
+    if ((again || enlarged || cached === null) && id) {
       try {
         const response = await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
         if (!still()) return;
-        remote = response.resumable?.live === true;
-        if (response.session?.id === id) talk = response.session;
+        if (response.session?.id === id) { talk = response.session; remote = response.resumable?.live === true; }
         else failed = true;
       } catch (error) { failed = true; if (still() && !quiet) own.sorry(error); }
       if (!still()) return;
       if (!failed) renewed.set(source, { last, cwd: source.cwd, talk, remote });
     } else remote = cached?.talk === talk && cached?.remote === true;
-    const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
+    const [groups, journal] = id && !enlarged ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
       own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null)]) : [[], null];
     if (!still()) return;
     checking = false;

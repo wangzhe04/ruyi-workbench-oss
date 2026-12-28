@@ -9,7 +9,7 @@ import { createLiveCrew } from './turn-crew.js';
 import { createLiveSteps } from './turn-folds.js';
 import { createLiveWords, createWordsWriter } from './turn-words.js';
 import { delivery, sameFiles } from './words-in-flight.js';
-import { changesFrom, steerAttachmentKey, turnIsStored, turnToolAnchorId } from './turn-narrative.js';
+import { changesFrom, steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
 import { stepFrom } from './turn-pieces.js';
 import { getLocale } from './i18n.js';
 
@@ -936,19 +936,15 @@ export function createChatStreamRuntime(deps = {}) {
       else if (stopped && !unanswered) { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
       else if (!unanswered) { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
       finalizeLive(live);
-      // The read can finish after the running indicator has cleared. Keep the live row
-      // until its saved answer arrives here or through the thread update.
+      // Keep the saved text for a redraw. The live-session read owns the transition out of Stop.
       const held = state.currentSession?.id === turnSessionId ? state.currentSession : null;   // 期间换上了更新的一份,这一发就不盖它
-      fetchSessionAfterTurn(api, turnSessionId, held)
-        .then(s => {
-          words.seen(turnSessionId, s);
-          if (s?.session?.id === turnSessionId && held && state.currentSession === held && !activeTurns.has(turnSessionId)) {
-            state.currentSession = s.session; state.resumable = s.resumable || null;
-            noteDisplayTitle(turnSessionId, s.displayTitle);
-            if (turnState.landed && !s.resumable?.live && turnIsStored(s.session.messages, turnState.initialTurnSeq + 1)) renderCurrentSession();
-            refreshToolPane(true);
-          }
-        }).catch(() => {});
+      fetchSessionAfterTurn(api, turnSessionId, held).then(s => {
+        words.seen(turnSessionId, s);
+        if (s?.session?.id === turnSessionId && held && state.currentSession === held && !activeTurns.has(turnSessionId)) {
+          state.currentSession = s.session; state.resumable = s.resumable || null;
+          noteDisplayTitle(turnSessionId, s.displayTitle);
+        }
+      }).catch(() => {});
       if (!turnState.landed && !err.status && !err.said) void unsent.unanswered(!stopped ? '' : unanswered ? 'now' : 'told');   // 流断在它落进线程之前：也问线程
     } finally {
       // 只收拾【自己这一回合】:回合末 await(重取会话、刷新列表)期间用户可能已经发出下一句 —— 插话被服务端回

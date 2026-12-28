@@ -31,7 +31,7 @@ async function showResults(talk, entries, overrides = {}) {
   document.body.append(book.host);
   await book.load();
   const find = selector => book.host.querySelector(selector);
-  return { find, action: key => find('[data-action="' + key + '"]'), refresh: () => book.load(false, true),
+  return { find, action: key => find('[data-action="' + key + '"]'), refresh: (again = false) => book.load(again, true),
     close() { book.destroy(); book.host.remove(); } };
 }
 
@@ -81,6 +81,41 @@ test('An Artifacts read begun before Undo cannot put the older summary back', as
   finish({ ok: true, session: talk });
   await reading;
   assert.equal(state.currentSession, changed);
+});
+
+test('Two overlapping Artifacts reads keep the latest request even if the earlier one finishes first', async context => {
+  const { state } = await page.load('state.js');
+  const { createArtifactChangesDomain } = await page.load('artifact-changes.js');
+  const saved = state.currentSession, api = page.api, pending = [];
+  context.after(() => { state.currentSession = saved; page.api = api; });
+  state.currentSession = { id: 'gallery', messages: [] };
+  page.api = () => new Promise(resolve => pending.push(resolve));
+  const { renderArtifactsGallery } = createArtifactChangesDomain();
+  const first = renderArtifactsGallery(), second = renderArtifactsGallery();
+  pending[0]({ ok: true, session: { id: 'gallery', turnSeq: 1 } });
+  await first;
+  pending[1]({ ok: true, session: { id: 'gallery', turnSeq: 2 } });
+  await second;
+  assert.equal(state.currentSession.turnSeq, 2);
+});
+
+test('Reverting a deletion followed by a replacement brings back the earlier result', async () => {
+  const { sessionAfterRollback } = await page.load('artifact-changes.js');
+  const original = { messages: [1, 4].map(turnSeq => ({ role: 'assistant', turnSummary: {
+    turnSeq, filesChanged: [{ ...entry, turnSeq, op: turnSeq === 1 ? 'create' : 'modify' }], artifacts: [{ path: entry.path }],
+  } })) };
+  const session = sessionAfterRollback(original, 4, { reverted: [
+    { ...entry, op: 'create' }, { ...entry, entrySeq: 1, op: 'delete' },
+  ] });
+  const artifact = session.messages[1].turnSummary.artifacts[0];
+  assert.ok(!artifact.reverted);
+  for (const reverted of [false, true]) {
+    // A saved replacement can have the removed flag on its artifact even though the original was restored.
+    artifact.reverted = reverted;
+    const groups = collectSessionArtifacts(session);
+    assert.deepEqual(groups.map(group => group.turnSeq), [1]);
+    assert.deepEqual(sideFiles(session, groups).map(row => row.turn), [1]);
+  }
 });
 
 for (const source of ['Results', 'Compare after remount', 'Undo with Results closed']) {
@@ -156,6 +191,27 @@ for (const inFlight of [false, true]) test('Enlarged comparison unlocks after a 
   } finally { book.close(); }
 });
 
+test('An enlarged comparison follows a turn starting and ending in another window', async () => {
+  const talk = { id: 'other', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  let live = false, valid;
+  const book = await showResults(talk, [entry], {
+    api: async url => url.startsWith('/api/sessions/') ? { session: talk, resumable: { live } } : { entries: [entry] },
+    async openChangeDiff(file, id, node, canRestore) { valid = canRestore; page.add('div', '', 'cdiff-head', node); return true; },
+  });
+  try {
+    book.action('look.side.large').click();
+    const preview = document.querySelector('.look-enlarged #lookPreview');
+    assert.equal(valid(), true);
+    live = true;
+    await book.refresh(true);
+    assert.equal(valid(), false);
+    live = false;
+    await book.refresh(true);
+    assert.equal(valid(), true);
+    assert.equal(document.querySelector('.look-enlarged #lookPreview'), preview);
+  } finally { book.close(); }
+});
+
 test('Undo describes the start of the turn for edit then delete, and the previous contents for delete alone', async () => {
   const gone = { ...entry, op: 'delete', currentBytes: null };
   const talk = { id: 'delete', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [gone] } }] };
@@ -227,6 +283,17 @@ test('Restoring only a deletion leaves the matching edit available to open, reve
     assert.doesNotMatch(book.find('.look-file').textContent, /Deleted/);
     assert.ok(book.action('file.open') && book.action('look.side.reveal'));
     assert.deepEqual(compared, [entry]);
+    assert.ok(book.action('changes.revert'));
+  } finally { book.close(); }
+});
+
+test('After undoing a replacement the matching deletion can still be restored', async () => {
+  const gone = { ...entry, op: 'delete', currentBytes: null };
+  const talk = { id: 'partial', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [entry] } }] };
+  const book = await showResults(talk, [gone]);
+  try {
+    assert.match(book.find('.look-file').textContent, /Deleted/);
+    assert.ok(!book.action('file.open') && !book.action('look.side.reveal'));
     assert.ok(book.action('changes.revert'));
   } finally { book.close(); }
 });

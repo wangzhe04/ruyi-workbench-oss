@@ -22,7 +22,7 @@ async function provider(ctx) {
   const last = ctx.messages.findLastIndex(m => m.role === 'user');
   const request = JSON.stringify(ctx.messages[last]?.content || '');
   const stop = /stop-(process|result|closed)/.exec(request)?.[1];
-  const files = stop ? [stop + '.txt'] : request.includes('prepare-files') ? ['report.md', 'notes.md', 'totals.txt'] : [];
+  const files = stop ? [stop + '.txt'] : request.includes('prepare-files') ? ['report.md', 'notes.md', 'totals.txt', 'remote.md'] : [];
   const step = ctx.messages.slice(last).filter(m => m.role === 'tool').length;
   if (step < files.length) return ctx.toolCall('file_write', { path: file(files[step]), content: 'Changed\n' }, 'write_' + step);
   if (stop) {
@@ -48,12 +48,22 @@ async function provider(ctx) {
     await fx.setLens('classic');
     await fx.evaluate("import('/js/i18n.js').then(m => m.setLocale('en-US')).then(() => true)");
     await click('#railList [data-session-id="' + id + '"] .steward-board-thread-title');
-    await count(3);
+    await count(4);
     await wait("document.querySelector('#lookShutBtn').hidden");
-    await click('#messages .look-made button.ts-undo');
+    const remote = await fx.evaluate(`(() => {
+      const summary = window.state.currentSession.messages.findLast(m => m.turnSummary).turnSummary;
+      return { turnSeq: summary.turnSeq, entrySeq: summary.filesChanged.find(f => f.path.endsWith('remote.md')).entrySeq };
+    })()`);
+    const external = await fx.request('POST', '/api/checkpoints/rollback', { sessionId: id, ...remote, wholePath: true });
+    await wait("!!document.querySelector('#messages .turn-summary-file.reverted[data-path$=\"remote.md\"]')");
+    await count(3);
+    t.ok(external.json.ok && !fs.existsSync(file('remote.md')) && await fx.evaluate(
+      "!document.querySelector('#messages [data-path$=\"remote.md\"] button.ts-undo')"),
+      'Undo from another client updates the open thread and the closed Results count');
+    await click('#messages .look-made [data-path$="report.md"] button.ts-undo');
     await confirm();
     await count(2);
-    t.ok(!fs.existsSync(file('report.md')) && await fx.evaluate("!!document.querySelector('.look-made .reverted')"),
+    t.ok(!fs.existsSync(file('report.md')) && await fx.evaluate("!!document.querySelector('.look-made .reverted[data-path$=\"report.md\"]')"),
       'Undo with the panel closed removes the file from the card and count');
 
     await click('#lookResultBtn');
