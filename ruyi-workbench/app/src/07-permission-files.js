@@ -34,7 +34,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
   const output = !bridge && (name === 'acceptance_report' ? args.path : name === 'desktop_screenshot' && args.outputPath);
   const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
   const kind = deleting ? 'delete' : 'overwrite', found = new Map();
-  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false;
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
   const budget = 240, end = performance.now() + budget;
   const check = () => { if (stopped || performance.now() >= end) throw new Error('timeout'); };
   const record = (file, raw, stat, index) => {
@@ -45,7 +45,7 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
     if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
     const key = samePathKey(file);
     if (found.has(key)) { skipped = true; return; }
-    found.set(key, raw); bytes += stat.size;
+    found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
   };
   const inspect = async (file, write, missing = false) => {
     check();
@@ -103,5 +103,9 @@ async function permissionFileReview(name, input, ctx, undo, bridge) {
   finally { stopped = true; clearTimeout(timer); }
   const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
     : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
+  if (deleting && fileImpact && !partial && newest > 0) {
+    const last = new Date(newest);
+    if (last.setFullYear(last.getFullYear() + 2) <= Date.now()) fileImpact.unmodifiedTwoYears = true;
+  }
   return { canUndo: canUndo && !fileImpact?.partial, ...(fileImpact ? { fileImpact } : {}) };
 }

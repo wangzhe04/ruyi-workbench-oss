@@ -8850,6 +8850,8 @@
   ,"look.ask.files.named": "Paths listed in the request: {{count}}."
   ,"look.ask.atLeast": "at least {{n}}"
   ,"look.ask.total": "{{size}} in total."
+  ,"look.ask.oldFiles": "Last modified at least two years ago. {{size}} in total."
+  ,"look.ask.emptyFolders": "No files inside. This still deletes folders."
   ,"look.ask.checked": "Show {{n}} listed names"
   ,"look.ask.checkedNames": "File list preview"
   ,"look.ask.about": "What Ruyi recognises in it: {{what}}."

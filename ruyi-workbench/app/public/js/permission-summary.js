@@ -8,7 +8,7 @@
 import { fileBasename } from './util.js';
 import { tCount as countedText, getLocale } from './i18n.js';
 import { motionCard } from './motion-card.js';
-import { fileCountLine, fileWarning } from './permission-files.js';
+import { fileNote, fileWarning } from './permission-files.js';
 
 export const PERMISSION_PREVIEW_MAX_LINES = 12;
 // 预览再加一道字数顶：一行几万字的命令不该把清单撑成一整屏（按码点截，不劈开代理对）。
@@ -191,7 +191,7 @@ export function describePermission(payload, { t, tCount = countedText, humanizeT
   const told = Object.hasOwn(TOLD_FIELDS, name) && Object.entries(input).every(([key, value]) => TOLD_FIELDS[name].includes(key) || value === undefined || value === null || value === '' || value === false);
   const folder = ownFolder ? '' : permissionFolder(name, input, threadFolder);
   const files = payload?.fileImpact, command = Object.hasOwn(COMMAND_TOOLS, name) || ['Bash', 'PowerShell'].includes(name);
-  const count = command ? t('look.ask.blind') : fileCountLine(files, t);
+  const count = command ? t('look.ask.blind') : fileNote(files, t, false, payload?.revertible);
   const paths = files?.paths || [];
   return {
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),

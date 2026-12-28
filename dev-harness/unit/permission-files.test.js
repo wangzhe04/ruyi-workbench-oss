@@ -43,6 +43,44 @@ test('recursive delete counts the files under the named root without promising f
   assert.ok(w.title.includes('scans') && w.lost && w.notes.join('').includes('8 B') && w.notes.join('').includes('2'));
 });
 
+test('only a complete list with no recent modifications gets the two-year note', async () => {
+  const paths = ['older.pdf', 'newer.pdf'], old = new Date();
+  old.setFullYear(old.getFullYear() - 3);
+  for (const file of paths) {
+    const target = path.join(work, file);
+    fs.writeFileSync(target, 'x');
+    fs.utimesSync(target, old, old);
+  }
+  const toolName = 'file_delete', input = { paths }, facts = await review(toolName, input);
+  assert.equal(facts.fileImpact.unmodifiedTwoYears, true);
+  for (const lang of ['zh-CN', 'en-US']) {
+    const w = await words({ ...facts, toolName, input, revertible: facts.canUndo }, lang);
+    assert.match(w.notes.join(''), /(?:两年|two years).*2 B/);
+    assert.match(w.classic.brief, /(?:两年|two years).*2 B/);
+  }
+  assert.ok(!(await review(toolName, { paths: [...paths, 'missing'] })).fileImpact.unmodifiedTwoYears);
+  fs.utimesSync(path.join(work, paths[0]), new Date(), new Date());
+  assert.ok(!(await review(toolName, { paths, unmodifiedTwoYears: true })).fileImpact.unmodifiedTwoYears);
+});
+
+test('an empty tree still deletes the folder and has no file list or age claim', async () => {
+  fs.mkdirSync(path.join(work, 'empty'));
+  const toolName = 'file_delete', input = { path: 'empty', recursive: true }, facts = await review(toolName, input);
+  assert.deepEqual(facts.fileImpact, { kind: 'delete', paths: [], partial: false, bytes: 0 });
+  for (const lang of ['zh-CN', 'en-US']) {
+    const w = await words({ ...facts, toolName, input }, lang);
+    assert.ok(w.lost && !w.showChecked && w.title.includes('empty'));
+    assert.match(w.notes.join(''), /没有文件|No files/);
+    assert.match(w.classic.brief, /文件夹|folder/);
+  }
+});
+
+test('a shortened single name has a full accessible path', async () => {
+  const file = 'scans/' + '合同'.repeat(40) + '-final.pdf', input = { path: file };
+  const w = await words({ toolName: 'file_delete', input, fileImpact: { kind: 'delete', paths: [file], bytes: 0, partial: false } });
+  assert.ok(w.title.includes('…') && w.showChecked && w.names[0].title === file);
+});
+
 test('a batch keeps request order and counts past the first file too large to undo', async () => {
   const paths = Array.from({ length: 23 }, (_, i) => 'scan-' + i + '.pdf');
   for (const p of paths) fs.writeFileSync(path.join(work, p), 'x');
@@ -178,8 +216,9 @@ test('the list and details close one at a time, returning focus without a decisi
   doc.documentElement.setAttribute('data-look', 'next');
   const payload = { toolName: 'file_delete', tier: 'edit', input: { paths }, fileImpact: { kind: 'delete', paths, partial: false, bytes: 8 } };
   const item = { id: 'count', sessionId: 's', type: 'permission', payload };
+  const state = { currentSession: { id: 's' }, sessions: [], config: {} };
   const seats = createAskSeats({
-    state: { currentSession: { id: 's' }, sessions: [], config: {} }, queue: () => ({ redraw: () => seats.paint([item]) }),
+    state, queue: () => ({ redraw: () => seats.paint([item]) }),
     describe: () => ({}), toolName: name => name, title: () => '', column: () => '', folder: () => '', canAlways: () => false,
     decide: () => assert.fail('unexpected decision'), attending: () => false, drafts: new Map()
   });
@@ -195,5 +234,45 @@ test('the list and details close one at a time, returning focus without a decisi
   assert.ok(!doc.querySelector('.is-raw') && find('names') && doc.activeElement === find('raw'));
   find('names').focus(); escape();
   assert.ok(!find('names') && doc.activeElement === find('all'));
+  const files = Array.from({ length: 100 }, (_, i) => 'other/' + i + '.pdf');
+  const other = { ...item, id: 'batch', sessionId: 'other', payload: { ...payload, input: { paths: files }, fileImpact: { ...payload.fileImpact, paths: files } } };
+  const switchTo = id => { state.currentSession = { id }; seats.paint([item, other]); };
+  switchTo('other');
+  find('all').click();
+  assert.equal(find('names').children.length, 100);
+  find('names').scrollTop = 300;
+  find('names').dispatchEvent(new page.Event('scroll'));
+  switchTo('s');
+  assert.ok(!find('names') && find('all').getAttribute('aria-expanded') === 'false');
+  switchTo('other');
+  assert.equal(find('names').scrollTop, 300);
+  assert.equal(find('names').lastChild.title, files.at(-1));
+  find('names').focus();
+  const messages = doc.getElementById('messages');
+  messages.append(doc.createElement('p'));
+  seats.paint([item, other]);
+  assert.ok(messages.lastElementChild.contains(find('names')) && doc.activeElement === find('names'));
+  assert.equal(find('names').scrollTop, 300);
   seats.paint([]);
+});
+
+test('a hundred long names fit narrow rows, retain their extensions and grow back on resize', async () => {
+  const { createAskCard } = await page.load('ask-card.js');
+  const cards = createAskCard({}), box = page.document.createElement('div');
+  const rows = Array.from({ length: 100 }, (_, i) => {
+    const row = page.document.createElement('span');
+    row.className = 'look-cut';
+    row.textContent = row.dataset.name = 'A' + '很长的文件名'.repeat(30) + i + '.pdf';
+    row.clientWidth = 100;
+    Object.defineProperty(row, 'scrollWidth', { get: () => [...row.textContent].length * 10 });
+    box.append(row);
+    return row;
+  });
+  cards.cut(box);
+  for (const row of rows) {
+    assert.ok(row.scrollWidth <= 100 && row.textContent.startsWith('A…') && row.textContent.endsWith('.pdf'));
+    row.clientWidth = 2000;
+  }
+  cards.cut(box);
+  assert.ok(rows.every(row => row.textContent === row.dataset.name));
 });

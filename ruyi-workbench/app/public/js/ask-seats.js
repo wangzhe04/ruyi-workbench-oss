@@ -58,7 +58,13 @@ export function createAskSeats(own) {
     if (piece !== old) talk.replaceChildren(piece);
     if ((talk.children[1]?.textContent || '') !== behind) { talk.children[1]?.remove(); if (behind) talk.append(el('p', 'look-asked-behind', behind)); }
     if (!box.classList.contains('has-ask')) box.classList.add('has-ask');
-    const seated = box.lastElementChild === talk; if (!seated) { box.append(talk); cards.cut(piece); }
+    const seated = box.lastElementChild === talk;
+    if (!seated) {
+      const active = talk.contains(doc.activeElement) ? doc.activeElement : null;
+      box.append(talk);
+      active?.focus({ preventScroll: true });
+    }
+    if (!seated || came) cards.cut(piece);
     // Whoever follows the end sees it; if it is higher than the window, from its first line.
     if (end && (!seated || came || talk.offsetHeight !== height)) box.scrollTop = talk.offsetHeight > box.clientHeight ? box.scrollTop + talk.getBoundingClientRect().top - box.getBoundingClientRect().top - 8 : box.scrollHeight;
   }
@@ -135,7 +141,13 @@ export function createAskSeats(own) {
     const where = stepped && [card?.children[1], talk?.firstChild, beside].find(one => one?.isConnected && one.dataset.id === stepped.id && (one.contains(doc.activeElement) || one.parentNode === card));
     repaint();
     if (where) (where.parentNode === card ? card : where).focus({ preventScroll: true });
-    if (grown && talk?.isConnected) { const box = $('messages'), over = talk.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().bottom; if (over > 0) box.scrollTop += over; }   // a list that opens does not push the two answers out of sight
+    if (!grown) return;
+    const piece = seatFor(grown.id), box = piece === card ? card : piece === talk?.firstChild ? $('messages') : null;
+    if (box && piece?.isConnected) {
+      const answers = piece.querySelector('.look-asked-does');
+      const over = answers.getBoundingClientRect().bottom + 12 - box.getBoundingClientRect().bottom;
+      if (over > 0) box.scrollTop += over;
+    }
   }
   const seatFor = id => [card, talk?.firstChild, beside].find(one => one?.dataset.id === id);
   // said: the answer. no: a step was refused. left: a service asked, and the person did not want to answer. gone: it was settled elsewhere already.

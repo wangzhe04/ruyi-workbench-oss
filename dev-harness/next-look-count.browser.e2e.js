@@ -39,9 +39,11 @@ function measure(piece) {
     const { fx, dirs, piece, pending, until, goTo } = w;
     const paths = SCANS.map(file => '扫描件/' + file), first = path.join(dirs[scan], paths[0]);
     fs.truncateSync(first, 7 * 1024 * 1024);
+    const old = new Date(); old.setFullYear(old.getFullYear() - 3);
+    for (const file of paths) fs.utimesSync(path.join(dirs[scan], file), old, old);
     await fx.setLens('classic'); await goTo(scan, '删');
     const [request] = await pending(), impact = request.fileImpact;
-    ok(!request.revertible && !impact?.partial && impact?.bytes === fs.statSync(first).size + 22 &&
+    ok(!request.revertible && !impact?.partial && impact?.unmodifiedTwoYears && impact.bytes === fs.statSync(first).size + 22 &&
       JSON.stringify(impact.paths) === JSON.stringify(paths), 'the pending request lists the 23 files in order, including the oversize file');
     const bounds = () => piece(`return [piece.querySelector('.look-asked-title'),piece.querySelector('.look-names'),$('promptInput')].map(node => {
       const r = node.getBoundingClientRect(); return [r.x,r.y,r.width,r.height].join(); }).join('|')`);
@@ -53,6 +55,7 @@ function measure(piece) {
         const ratio = Math.min(...m.colours.map(([ink, bg, page]) => contrast(ink, bg, {}, page)));
         ok(m.title === words['look.ask.delete.in'].replace('{{folder}}', '扫描件').replace('{{n}}', '23') &&
           m.lost === words['look.ask.lost.deleted'] && m.note.includes('7.0 MB') && m.order, label + ' consequence, recovery, size and names in order');
+        ok(m.note.includes(words['look.ask.oldFiles'].replace('{{size}}', '7.0 MB')), label + ' the age comes from all 23 modification times');
         ok(m.all === 'false' && m.label === words['look.ask.checkedNames'] && m.list === 'list' &&
           JSON.stringify(m.names) === JSON.stringify(paths.slice(0, 6)), label + ' six full accessible names');
         ok(m.fits && m.same && m.low >= 32 && m.columns === (width === 375 ? 1 : 2) && ratio >= 4.5,
@@ -65,14 +68,29 @@ function measure(piece) {
         ok(open === 'true' && back === side && before === during && before === await bounds(), label + ' the title, list and composer stay put, focus returns to ' + side);
       }
     }
-    await fx.resize(1440, 900); await sleep(350);
     const key = async name => { await piece(`piece.querySelector('[data-focus="${name}"]').focus(); return true`); await fx.enter(); };
+    await key('all');
+    ok(await piece(`const list = piece.querySelector('.look-names.is-all');
+      return innerWidth === 375 && list.children.length === 23 && list.getBoundingClientRect().height <= 164 &&
+        [...list.children].every(row => row.scrollWidth <= row.clientWidth + 1) &&
+        piece.querySelector('.look-pair').getBoundingClientRect().bottom <= $('messages').getBoundingClientRect().bottom`),
+      'on a phone the whole list scrolls in one column and both answers stay visible');
+    await key('all');
+    await fx.resize(1440, 900); await sleep(350);
     await key('all');
     const full = await piece(`const list = piece.querySelector('.look-names'), more = piece.querySelector('[data-focus="all"]');
       return list.children.length === 23 && list.tabIndex === 0 && list.id === more.getAttribute('aria-controls') &&
         more.getAttribute('aria-expanded') === 'true' && list.getBoundingClientRect().height <= 192 && list.scrollHeight > list.clientHeight &&
         piece.querySelector('.look-pair').getBoundingClientRect().bottom <= $('messages').getBoundingClientRect().bottom`);
     ok(full, 'the keyboard opens the scrollable list without displacing the answers');
+    await piece(`const list = piece.querySelector('.look-names'); list.scrollTop = list.scrollHeight; return true`);
+    await sleep(100);
+    await w.press(other); await w.shown(other);
+    ok(await until('!piece && !card'), 'switching threads leaves the running request in its own thread');
+    await goTo(scan);
+    ok(await piece(`const list = piece.querySelector('.look-names.is-all');
+      return piece.dataset.id === '${request.id}' && list?.scrollTop > 0 && list.lastChild.title === ${JSON.stringify(paths.at(-1))}`),
+      'coming back keeps the expanded list at its previous position');
     await key('raw'); await fx.escape();
     ok(await piece(`return !!piece.querySelector('.look-names.is-all') && !piece.querySelector('.is-raw') && document.activeElement.dataset.focus === 'raw'`), 'Escape returns to the details button first');
     await piece(`piece.querySelector('.look-names').focus(); return true`); await fx.escape();
@@ -84,6 +102,14 @@ function measure(piece) {
     await fx.request('POST', '/api/config', { newLook: false });
     await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = false; m.announceConfigChanged('test'); return true; })`);
     ok(await until(`!piece && document.querySelector('.permission-modal .perm-revert.no') && [...document.querySelectorAll('.permission-modal .perm-plain')].some(node => node.textContent.includes('23') && node.textContent.includes('${SCANS[0]}'))`), 'the classic prompt has the count, first name and recovery warning');
+    await fx.request('POST', '/api/config', { newLook: true });
+    await fx.evaluate(`import('/js/util.js').then(m => { window.state.config.newLook = true; m.announceConfigChanged('test'); return true; })`);
+    await until(`piece?.dataset.id === '${request.id}'`); await key('all');
+    await piece(`piece.querySelector('.look-names').focus(); return true`);
+    await fx.request('POST', '/api/permission/decision', { requestId: request.id, behavior: 'deny' });
+    ok(await until(`!piece && !card && document.activeElement.id === 'promptInput'`) &&
+      !(await pending()).some(iv => iv.id === request.id) && paths.every(file => fs.existsSync(path.join(dirs[scan], file))),
+      'a denial from another client returns focus, closes the list and leaves every file intact');
     ok(!fx.exceptions.length, 'no page errors ' + fx.exceptions.slice(0, 2).join(' '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
   finally { if (w) await w.close({ keepRoot: t.failures > 0 }); }

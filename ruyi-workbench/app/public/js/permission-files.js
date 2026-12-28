@@ -5,7 +5,7 @@ import { fmtBytes } from './util.js';
 export function fileCountLine(impact, t) {
   if (!impact) return '';
   const n = impact.paths.length;
-  if (!n && (impact.partial || impact.kind !== 'delete')) return t('look.ask.blind');
+  if (!n) return t(impact.kind === 'delete' && !impact.partial ? 'look.ask.emptyFolders' : 'look.ask.blind');
   const count = impact.partial ? t('look.ask.atLeast', { n }) : n;
   return t('look.ask.files.' + impact.kind, { count });
 }
@@ -13,7 +13,8 @@ export function fileCountLine(impact, t) {
 export function fileNote(impact, t, inTitle, kept) {
   if (!impact) return '';
   if (impact.kind !== 'delete' || impact.partial) return fileCountLine(impact, t);
-  const size = !kept && impact.paths.length && Number.isFinite(impact.bytes) ? t('look.ask.total', { size: fmtBytes(impact.bytes) }) : '';
+  const old = impact.unmodifiedTwoYears === true;
+  const size = (!kept || old) && impact.paths.length && Number.isFinite(impact.bytes) ? t(old ? 'look.ask.oldFiles' : 'look.ask.total', { size: fmtBytes(impact.bytes) }) : '';
   return [inTitle ? '' : fileCountLine(impact, t), size].filter(Boolean).join(' ');
 }
 

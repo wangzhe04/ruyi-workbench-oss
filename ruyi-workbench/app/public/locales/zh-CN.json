@@ -8850,6 +8850,8 @@
   ,"look.ask.files.named": "请求列出了 {{count}} 个路径。"
   ,"look.ask.atLeast": "至少 {{n}}"
   ,"look.ask.total": "一共 {{size}}。"
+  ,"look.ask.oldFiles": "两年内都没修改过，一共 {{size}}。"
+  ,"look.ask.emptyFolders": "里面没有文件，文件夹仍会被删除。"
   ,"look.ask.checked": "看已列出的 {{n}} 个"
   ,"look.ask.checkedNames": "文件名单预览"
   ,"look.ask.about": "认得出里面有：{{what}}。"

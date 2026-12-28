@@ -257,7 +257,10 @@ export function createPromptQueue({
     if (existing) {
       // 同一条又来一次（重放／对账）：只补字段，不重排、不重弹。
       if (!existing.deadlineAt && raw.deadlineAt) existing.deadlineAt = promptDeadline(raw.deadlineAt, now());
-      if (raw.payload) existing.payload = { ...raw.payload, ...existing.payload };
+      if (raw.payload) {
+        existing.payload = { ...raw.payload, ...existing.payload };
+        if (raw.payload.fileImpact) existing.payload.fileImpact ??= raw.payload.fileImpact;
+      }
       if (!existing.title && raw.title) existing.title = String(raw.title);
       render();
       return false;
@@ -403,6 +406,10 @@ export function createPromptQueue({
           // 截止时刻以登记簿为准（存档暂停延长、提问心跳续期都只在那边）；提问取两边更晚的那个。
           const next = promptDeadline(iv.deadlineAt, now());
           if (next > 0) current.deadlineAt = current.type === 'question' ? Math.max(current.deadlineAt, next) : next;
+          if (iv.fileImpact && current.type === 'permission' && !current.payload.fileImpact) {
+            current.payload = { ...current.payload, fileImpact: iv.fileImpact };
+            render();
+          }
           if (!current.title && iv.title) current.title = String(iv.title);
           continue;
         }

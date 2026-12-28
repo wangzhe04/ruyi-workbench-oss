@@ -74,7 +74,8 @@ export function requestWords(payload, { t, view = {}, humanizeToolName = name =>
   const edit = name === 'file_edit' ? input.newText : name === 'Edit' ? input.new_string : '';
   const sent = view.words?.length ? view.words.join('\n') : kind === 'write' ? String(input.content ?? '') : kind === 'edit' ? String(edit ?? '') : kind === 'other' ? String(plain?.preview || '') : '';
   const pair = kind === 'web' ? 'send' : ['script', 'shell', 'type'].includes(kind) ? 'run' : kind === 'job' ? 'other' : kind;
-  const showChecked = checked.length > 0 && (partial || deep || impact.kind !== 'delete' && !['write', 'edit'].includes(kind));
+  const shortened = checked.length === 1 && leaf(checked[0]) !== shortName(leaf(checked[0]), 40);
+  const showChecked = checked.length > 0 && (partial || deep || shortened || impact.kind !== 'delete' && !['write', 'edit'].includes(kind));
   const rows = showChecked ? checked.map(path => ({ name: visibleText(path), title: visibleText(path) })) : names;
   const bare = (partial || outbound) && !command || showChecked && many || !command && !sent && !own && !n && kind !== 'job' && Object.keys(input).length > 0;
   return {

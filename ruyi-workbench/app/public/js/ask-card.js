@@ -200,7 +200,10 @@ export function createAskCard(own) {
         name.dataset.name = one.name; name.dataset.title = name.title = one.title;
         name.setAttribute('role', 'listitem'); name.setAttribute('aria-label', one.title); box.append(name);
       }
-      if (m.all) { box.tabIndex = 0; box.dataset.focus = 'names'; }
+      if (m.all) {
+        box.tabIndex = 0; box.dataset.focus = 'names';
+        box.onscroll = () => { if (box.isConnected) m.listTop = box.scrollTop; };
+      } else m.listTop = 0;
       node.append(box);
       // A change from two columns to one can give a long name more space even in a narrower window.
       if (globalThis.ResizeObserver) new ResizeObserver(([entry]) => cut(entry.target)).observe(box);
@@ -292,16 +295,33 @@ export function createAskCard(own) {
     const all = [...(list || pair).querySelectorAll('button:not(:disabled)')]; if (!all.length) return;
     const here = all.indexOf(event.target); event.preventDefault(); all[here < 0 ? 0 : (here + step + all.length) % all.length].focus();
   }
-  // A name that is too long loses its middle, never its end: the end says which of three alike it is.
+  // Measure the whole list in rounds so a long batch takes one layout per round.
   function cut(node) {
-    for (const one of node.querySelectorAll('.look-cut')) {
-      const room = one.clientWidth;
-      if (!room || one.dataset.fit === String(room)) continue;
+    const top = memory.get(node.dataset.id)?.listTop;
+    const list = top && node.isConnected && node.querySelector('.look-names.is-all');
+    if (list) list.scrollTop = top;
+    const rows = [...node.querySelectorAll('.look-cut')].map(one => ({ one, room: one.clientWidth }))
+      .filter(({ one, room }) => room && one.dataset.fit !== String(room));
+    for (const { one, room } of rows) {
       one.dataset.fit = String(room);
-      const whole = one.dataset.name, signs = [...whole]; one.textContent = whole; if (one.scrollWidth <= room) continue;
-      const tail = signs.slice(-Math.min(12, signs.length >> 1)).join(''); let low = 1, high = signs.length - 12;
-      while (low < high) { const middle = (low + high + 1) >> 1; one.textContent = signs.slice(0, middle).join('').trimEnd() + '…' + tail; if (one.scrollWidth > room) high = middle - 1; else low = middle; }
-      one.textContent = signs.slice(0, low).join('').trimEnd() + '…' + tail;
+      if (one.textContent !== one.dataset.name) one.textContent = one.dataset.name;
+    }
+    let pending = rows.filter(({ one, room }) => one.scrollWidth > room).map(({ one, room }) => {
+      const chars = [...one.dataset.name];
+      return { one, room, chars, low: 0, high: chars.length - 1, best: '…' };
+    });
+    while (pending.length) {
+      for (const row of pending) {
+        const keep = row.keep = Math.ceil((row.low + row.high) / 2);
+        const tail = Math.min(12, row.chars.length >> 1, Math.max(1, keep - 1));
+        row.one.textContent = row.chars.slice(0, keep - tail).join('').trimEnd() + '…' + row.chars.slice(row.chars.length - tail).join('');
+      }
+      for (const row of pending) {
+        if (row.one.scrollWidth > row.room) row.high = row.keep - 1;
+        else { row.low = row.keep; row.best = row.one.textContent; }
+      }
+      for (const row of pending) if (row.low >= row.high) row.one.textContent = row.best;
+      pending = pending.filter(row => row.low < row.high);
     }
   }
 
