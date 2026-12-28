@@ -53,6 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File 'C:\ry\release\quiet350.ps1'
 bash C:/ry/release/chain350.sh <P>
 ```
 通过条件：退出 0；`C:/ry/out/accept350.final.txt` 末行 `ALL DONE`，`C:/ry/out/accept350b.txt` 有 `second acceptance exit 0`。第二轮的旧版是公开的 3.4.0 slim，脚本自己核对校验和。
+**这时电脑上不要有别的活，低优先级的也不行。** `quiet350.ps1` 不算低优先级的，但处理器满着时流程照样变慢：2026-12-29 试演时旁边跑着低优先级的引擎测试，`privacy-gateway` 平时 63 秒，那次过了 120 秒的上限（每一条检查都过了），整轮算没过。
 任何一条流程要第二次才过，这一轮就算没过。只有第二轮红：先看 `load350b.log`；把 `C:/ry/pack/qa350b` 改名留着，再 `bash C:/ry/release/chain350.sh <P> second`，说明里写明重跑过。改了产品就是新的 P，从第 1 步重来。
 
 ## 5. 搜索（约 45 分钟：repeat 35，计时 4，比快慢 2，其余 2）
