@@ -3076,6 +3076,7 @@ function mergeAgentRole(base, override, source) {
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
 const AGENT_CLI_DEFAULT_TYPE = 'claude';
+const CLAUDE_THINKING_EFFORTS = Object.freeze(['', 'low', 'medium', 'high', 'xhigh', 'max']);
 const AGENT_CLI_TYPES = Object.freeze({
   claude: Object.freeze({
     id: 'claude', label: 'Claude Code', pathKey: 'claudePath', detectedKey: 'detectedClaudePath', streaming: true, interactive: true, mcp: 'argument', retired: false,
@@ -5234,7 +5235,7 @@ function defaultConfig() {
     // applySessionMetaPatch;工作台发起的回合 = 10 的 runSessionTurn source==='http'),管家/调度器
     // 派出去的回合一概不记 —— 那不是用户的意思表示。形状与会话头上的 engineRoute 逐字一致
     // ({engine:'openai',providerId,model} | {engine:'agent',agentCliType,model});没有记录时是 null。
-    lastUsedEngineRoute: null,
+    lastUsedEngineRoute: null, lastThreadEffort: null,
     claudePath: detectClaudePath(),
     defaultWorkspace: os.homedir(),
     // 2026-10 拍板:出厂档是「智能自动」。只管没有存过档的新配置 —— 老用户 config.json 里已有的档原样保留;
@@ -5749,7 +5750,6 @@ function defaultConfig() {
 }
 
 // 架构还债批 3·B: 权限档表(PERMISSION_MODES 等)、resolvePermissionMode 与 Agent 角色归一抽至 01e-permission-modes.js。
-const CLAUDE_THINKING_EFFORTS = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 
 // Windows Explorer's "Copy as path" includes wrapping quotes. The picker already strips them for new UI
 // input, but older configs can retain both C:\\x and "C:\\x" as distinct recent/favorite entries. Clean at
@@ -12035,6 +12035,13 @@ async function configAtCall(config, session = null) {
     workspaces: live ? [...live, ...kept] : (now.workspaces ?? config.workspaces) };
 }
 
+// Missing follows the service. An explicit empty string requests the model default.
+const sessionEffortOverrides = new Map();
+function applySessionEffort(session, chosen = sessionEffortOverrides.get(session.id)) {
+  if (chosen !== undefined) session.threadEffort = chosen;
+  return session;
+}
+
 // ── 「这条线程里,这个操作不再问我」到哪里为止(3.3) ──
 // 同意由各扇窗口自己记着(js/thread-consent.js),这里只管「从哪一刻起不算了」:人把线程的档改严、改严全局默认、按了停止。
 // 每条权限请求带上此刻的记号;窗口拿它和自己记下的比,旧的就照问。另推一帧,让页面上那一句当场收起。
@@ -12194,6 +12201,14 @@ function sessionModelRefusal(config, session) {
   return Object.assign(new Error(message), { code, apiCode: code, statusCode: 409, modelState: state, ...(engine ? { apiParams: { engine } } : {}) });
 }
 const isModelRefusal = error => ['model.thread_retired', 'model.not_chosen'].includes(error && error.code);
+
+const validThreadEffort = value => CLAUDE_THINKING_EFFORTS.includes(value) || value === 'none' || value === 'minimal';
+// Snapshot once per turn. Only the main request reads this choice. Helpers keep their own provider and policy.
+function threadTurnEffort(config, session, provider) {
+  const effort = config.newLook ? session.threadEffort : undefined;
+  if (!validThreadEffort(effort)) return undefined;
+  return provider || CLAUDE_THINKING_EFFORTS.includes(effort) ? effort : 'low';
+}
 
 function configForSessionEngineRoute(config, session) {
   const route = inferSessionEngineRoute(session) || unroutedThreadRoute(config);
@@ -13276,16 +13291,17 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
 }
-// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。和上面同一条写链;写不了就算了(返回 false)。
-function changeSessionHead(sessionId, change) {
+// 只改会话头里的几格,正文不碰。change(head) 返回 false = 不用写。带回调时在写链内发布结果，写入错误交给调用方。
+function changeSessionHead(sessionId, change, onCommit) {
   const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
   const w = prev.catch(() => {}).then(async () => {
     const head = JSON.parse(await readSessionHeadText(sid));
     if (change(head) === false) return false;
     bumpSessionDiskWriteSeq(sid);
     await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    onCommit?.();
     return true;
-  }).catch(() => false);
+  }).catch(error => { if (onCommit) throw error; return false; });
   sessionWriteChains.set(sid, w);
   return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
@@ -14328,7 +14344,7 @@ function sessionRecentUserRequest(o) {
 }
 function sessionMeta(o, config, options = {}) {
   // Idle index entries are authoritative; pending/in-flight index batches already overlay their writes.
-  if (!options.committedOnly && (activeChildren.has(o.id) || turnSettlers.has(o.id) || sessionMetaDeferChains.has(o.id))) o = applySessionTitleOverride({ ...o });
+  if (!options.committedOnly && (activeChildren.has(o.id) || turnSettlers.has(o.id) || sessionMetaDeferChains.has(o.id))) o = applySessionEffort(applySessionTitleOverride({ ...o }));
   const cfg = (config && typeof config === 'object') ? config : null;
   const recentUserRequest = sessionRecentUserRequest(o);
   return {
@@ -14355,6 +14371,7 @@ function sessionMeta(o, config, options = {}) {
     // chip 要能分清「这条线程自己定了档」(显示实底)与「跟着全局默认走」(显示浅底),填全局值就分不清了。
     // 存量会话读到没有该字段 → null,零迁移。
     permissionMode: sessionPermissionModeOf(o),
+    ...(validThreadEffort(o?.threadEffort) ? { threadEffort: o.threadEffort } : {}),
     ...(o.usesClaudeCode || isClaudeCodeRoute(inferSessionEngineRoute(o)) ? { usesClaudeCode: true } : {}),
     // 116-5a(§11.8.5):线程的名字与一句概括。**缺席时这两个键根本不出现** —— 存量会话的
     // /api/sessions 载荷逐字节不变。两个入参形态都要认:会话头(threadBrief)与已归一过的索引条目
@@ -14830,6 +14847,9 @@ function sessionStampSeenRound(session, owner) {
 // round that was just beginning) holds an older number: saveSession takes this one, as with mission.changeSeq. A head without the word gets none.
 const sessionSeenHighWater = new Map();
 function applySessionMetaPatch(session, patch, options = {}) {
+  if (Object.hasOwn(patch, 'threadEffort') && (Object.hasOwn(patch, 'permissionMode') || Object.hasOwn(patch, 'desktopTools'))) {
+    throw Object.assign(new Error('Save thinking effort separately from permissions.'), { code: 'session.effort_with_rights', apiCode: 'session.effort_with_rights', statusCode: 400 });
+  }
   if (options.external && Object.prototype.hasOwnProperty.call(patch, 'stewardLastTurn')) {
     throw Object.assign(new Error('Turn outcome is owned by its execution'), { code: 'SESSION_METADATA_INTERNAL', apiCode: 'session.metadata_internal', statusCode: 400 });
   }
@@ -15024,7 +15044,7 @@ const SESSION_META_DEFER_TIMEOUT_MS = 180000; // 回合真楔死时的兜底:超
 // 会把宽档重新写回去,等着的请求随即被放行(2026-12-22 独立复审)。
 function sessionMetaPatchNow(id, patch) {
   const now = { ...patch };
-  for (const [key, live] of [['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
+  for (const [key, live] of [['threadEffort', sessionEffortOverrides], ['permissionMode', sessionPermissionModeOverrides], ['desktopTools', sessionDesktopToolsOverrides], ['stewardWatch', sessionWatchOverrides]]) {
     if (Object.prototype.hasOwnProperty.call(now, key) && live.has(id)) now[key] = live.get(id);
   }
   if (now.engineRoute && sessionEngineRouteOverrides.has(id)) {
@@ -15054,17 +15074,17 @@ function stewardWatchNoteFrom(p) {
 const SESSION_META_STALE_REPLAYS = 2;
 // 3.5: every window that shows this thread is told what holds from now on (13r): its level, who answers it, whether the steward watches it. While a turn runs, too, when the file has to wait.
 // choicesAt numbers the changes, in the news and in the answer to the change (13d): a window knows which came later. It is a time, so that it goes on upwards after a start.
-let choiceClock = 0;
+let choiceClock = 0, lastEffortAt = 0;
 const choiceStamps = new WeakMap(), choicesAt = session => choiceStamps.get(session);
 function tellThreadChoices(session, patch) {
-  if (!['permissionMode', 'engineRoute', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
+  if (!['permissionMode', 'engineRoute', 'threadEffort', 'stewardWatch'].some(key => Object.hasOwn(patch, key))) return;
   choiceStamps.set(session, choiceClock = Math.max(choiceClock + 1, Date.now()));
-  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, stewardWatch: stewardWatchOf(session) ?? null });
+  if (validThreadEffort(patch.threadEffort)) lastEffortAt = choiceClock; // A live turn's head write may finish after another thread's PATCH.
+  RUYI_EVENTS.emit('thread.choices', { sessionId: session.id, choicesAt: choiceClock, updatedAt: String(session.updatedAt || ''), permissionMode: sessionPermissionModeOf(session), engineRoute: session.engineRoute || null, threadEffort: validThreadEffort(session.threadEffort) ? session.threadEffort : null, stewardWatch: stewardWatchOf(session) ?? null });
 }
-// While a turn runs the file still says what was before an earlier change of the same turn (loadSession lays only the level and the desktop over it).
 function withLiveChoices(session) {
   const route = sessionEngineRouteOverrides.get(session.id), watch = sessionWatchOverrides.get(session.id);
-  return Object.assign(session, route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
+  return Object.assign(applySessionEffort(session), route ? { engineRoute: { ...route } } : {}, watch === undefined ? {} : { stewardWatch: watch });
 }
 async function updateSessionMeta(id, patch, options = {}) {
   return updateSessionMetaAttempt(id, patch, 0, options);
@@ -15086,13 +15106,17 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
     // Current-owner finalizers retain their normal waitForCommit path.
     if (options.preserveSchedulerPendingIfBusy && options.waitForCommit && options.expectedSchedulerOutcome
         && (activeChildren.has(id) || turnSettlers.has(id))) return { session: loaded, preservedSchedulerPending: true };
-    const was = ActivityHooks.threadRights(loaded);
+    const was = ActivityHooks.threadRights(loaded), effort = Object.hasOwn(p, 'threadEffort') && validThreadEffort(p.threadEffort) ? p.threadEffort : undefined;
     applySessionMetaPatch(loaded, p, options);
     // 活回合(activeChildren)或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)之外:原路不变。
-    if (activeChildren.has(id) || turnSettlers.has(id)) return { session: withLiveChoices(loaded), was, deferred: true };
-    if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
-    try { await saveSession(loaded, { throwIfStale: true, writer: 'session_meta' }); }
-    catch (error) { return { session: loaded, error }; }
+    try {
+      if (activeChildren.has(id) || turnSettlers.has(id)) {
+        if (effort !== undefined) await changeSessionHead(id, head => applySessionEffort(head, effort), () => sessionEffortOverrides.set(id, effort));
+        return { session: withLiveChoices(loaded), was, deferred: true };
+      }
+      if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
+      await saveSession(loaded, { throwIfStale: true, writer: 'session_meta', threadEffort: effort });
+    } catch (error) { return { session: loaded, error }; }
     if (options.waitForCommit && sessionSaveIsTombstoned(loaded)) return { session: null };
     return { session: loaded, was };
   });
@@ -15136,7 +15160,7 @@ async function updateSessionMetaAttempt(id, patch, replayDepth, options = {}) {
         if (options.waitForCommit) throw new Error('Session outcome commit is still blocked by a turn');
         forced = true; logEvent({ kind: 'session_meta_defer_timeout', sessionId: id });
         // 回合收尾时写的是它开头读到的那一份:这几样到时再写一遍。修前置顶、换过的文件夹就此没了,「清理历史」还会把这条线程删掉。
-        const later = () => { const { stewardWatch, stewardWatchNote, ...kept } = sessionMetaPatchNow(id, p); updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接
+        const later = () => { const { stewardWatch, stewardWatchNote, threadEffort, ...kept } = sessionMetaPatchNow(id, p); if (Object.keys(kept).length) updateSessionMeta(id, kept, options).catch(() => {}); };   // 交给管家盯的那一格另有覆盖表,也不能再派一次交接;思考强度选下时已写进会话头
         settler.promise.then(later, later);
       }
     }
@@ -15307,6 +15331,7 @@ async function deleteSession(id, { purgeAssociated = false, keepRow = false } = 
   sessionTitleOverrides.delete(id);
   sessionEngineRouteOverrides.delete(id);
   sessionEngineRouteScopeOverrides.delete(id);
+  sessionEffortOverrides.delete(id);
   sessionPermissionModeOverrides.delete(id); // 116-2a: 会话销毁 = 覆盖表条目一并销毁(否则同名新会话会继承)
   sessionWatchOverrides.delete(id);
   sessionDesktopToolsOverrides.delete(id);   // 117z-E2 提交①: 同上(桌面覆盖绝不能被同名新会话继承)
@@ -17355,6 +17380,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, rep
   // 覆盖表没有本会话条目(= 绝大多数情况,含全部存量会话)时这一行是零操作,不置 changed、不触发回写。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   // 71b: 惰性清理残留 pending 叙事段(见 healStalePendingSegments 头注)。竞态防护:活回合(activeChildren)
   // 或 dying turn 收尾窗口(turnSettlers,第69波 rewind 同款判据)内跳过 —— 此时磁盘 pending 可能是活段,
@@ -17666,6 +17692,7 @@ async function saveSession(session, opts) {
   // 写回「没有该字段」的样子。在这里重新盖一次,谁后写都不会丢(见 sessionPermissionModeOverrides 头注)。
   applySessionTitleOverride(session);
   applySessionPermissionModeOverride(session);
+  applySessionEffort(session, opts?.threadEffort);
   applySessionDesktopToolsOverride(session);   // 117z-E2 提交①:桌面覆盖同款(见它的头注)
   sessionStampSchedulerTurn(session, opts && opts.executionOwner);
   sessionStampSeenRound(session, opts && opts.executionOwner);
@@ -17673,8 +17700,10 @@ async function saveSession(session, opts) {
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const providerHistory = Array.isArray(session.providerHistory) ? session.providerHistory : [];
   // 头 = 运行时对象剥掉两个大数组 + 存储标记 + 计数(计数供 listSessions 兜底扫描/sessionMeta 不读正文)。
+  let headEffort;
   const buildHeadPayload = () => {
     const head = { ...session };
+    headEffort = head.threadEffort;
     const recentUserRequest = sessionRecentUserRequest(session);
     if (recentUserRequest) head.recentUserRequest = recentUserRequest;
     else delete head.recentUserRequest;
@@ -17801,7 +17830,12 @@ async function saveSession(session, opts) {
       provRecord = sessionBodyRecord(provSer, { canonical: true, dangling: sessionBodyDanglingFromLines(provSer) });
     }
     // 头最后写:头指向的正文状态必须先于头落盘(头=「正文有效」的声明)。
+    // A choice may have committed ahead of this snapshot in the write queue. Keep all other fields frozen.
+    const effort = opts?.threadEffort ?? sessionEffortOverrides.get(id);
+    if (effort !== undefined && effort !== headEffort) payload = JSON.stringify(applySessionEffort(JSON.parse(payload), effort), null, 2);
     await writeSessionHead(id, payload);
+    if (opts?.threadEffort !== undefined) sessionEffortOverrides.set(id, effort);
+    if (effort !== undefined) session.threadEffort = metaSnapshot.threadEffort = effort;
     // The new body commit retires the snapshots even if cleanup is interrupted.
     await retireBodyBackup(bp).catch(() => {});
     // 刚写下的行就是盘上的行(canonical);文件戳在写完之后取(链内,没有别的写者)。
@@ -18072,7 +18106,7 @@ function sanitizeImportedSessionMessages(raw) {
 // 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
 const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
 
-async function createSession({ title, cwd, origin, engineRoute, identity }) {
+async function createSession({ title, cwd, origin, engineRoute, threadEffort, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
@@ -18134,6 +18168,8 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
     ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
   if (!session.titleSource) delete session.titleSource;
+  if (threadEffort === undefined && config.newLook && session.origin === 'user' && !initialMessages.length) threadEffort = config.lastThreadEffort;
+  if (validThreadEffort(threadEffort)) session.threadEffort = threadEffort;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -18163,11 +18199,11 @@ const THREAD_OPENERS = Object.freeze({
 });
 // titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
 // shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
-async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSource, shape }) {
+async function openThread({ by, title, cwd, messages, engineRoute, threadEffort, kind, titleSource, shape }) {
   if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
   const { origin, ...opener } = THREAD_OPENERS[by];
   const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
-  const session = await createSession({ title, cwd, messages, engineRoute, origin, identity });
+  const session = await createSession({ title, cwd, messages, engineRoute, threadEffort, origin, identity });
   if (shape) {
     await shape(session);
     await saveSession(session);
@@ -36014,6 +36050,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
+    thinkingOff: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
     endpointBase: service => providerShownBase(service, false),
@@ -36055,6 +36092,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
+    thinkingOff: () => false,
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
     // 对抗轮(open-risk):responses 走原样 baseUrl + /responses(不加 /v1,与官方 SDK 示例一致),见 04h providerResponsesBase。
@@ -36093,6 +36131,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   anthropic: Object.freeze({
     nativeMedia: () => null,
     thinkingBoundToPrefix: model => anthropicModelTraits(model).adaptive,   // 新一代的思考块和它前面的内容绑在一起;旧一代只验签名
+    thinkingOff: provider => normalizeAnthropicThinking(provider?.anthropicThinking) === 'off',
     retryBeforeToolsOn400: (body, error, ctx) => {
       const plain = anthropicCacheRetryBodyOn400(body, error);
       if (plain) rememberCacheRejection(ctx?.url, body.model);
@@ -59502,7 +59541,7 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
-  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
+  'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'lastThreadEffort', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
 
 // 132b(53 号文 §2.4):每个 free／confirm 键一句人话 [zh, en] —— 单位、范围、改了会怎样。steward_config_get 随值回 help。
@@ -67226,7 +67265,7 @@ async function applyConfigPatch(rawBody, options = {}) {
     if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
-    const merged = { ...current, ...body, ...chosenModelIn(body, current) }; settleClaudeCode(body, merged);
+    const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
       const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
@@ -78011,7 +78050,7 @@ function createProviderTurnRegistration({ session, config, provider, activeTrace
 // this file names none of the files they stand in and those stay outside the ring of modules (like 10b).
 const TurnParts = {};
 Object.assign(TurnParts, { createProviderTurnRegistration });
-async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
+async function runOpenAiTurn({ session, turnEffort, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]).catch(error => { if (!arguments[0].brokeOff) throw error; return arguments[0].brokeOff(error); }));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
   assertSessionExecutionOwner(session.id, executionOwner);
@@ -78132,7 +78171,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -84667,25 +84706,23 @@ async function runSessionTurn(input) {
     // 单回合执行器(首回合=用户消息带附件;账本续跑回合=driverAuto、无附件)。两引擎同签名。
     const runTurn = async (msg, driverAuto) => {
       config = await roundRights({ config, session, request: requestPermissionMode, runBasis });
+      const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0, effort = threadTurnEffort(config, applySessionEffort(session), provider);
       assertSessionExecutionOwner(session.id, settleEntry);
       lastTurnTokens = 0; const told = ActivityHooks.turnBegins({ session, source, body, driverAuto, owner: settleEntry });
-      const atts = driverAuto ? [] : attachments;
       // 第27f波:标记本会话处于无人值守回合(供 CLI 桥的权限超时→存档暂停判定;provider 路径用闭包 driverAuto)。serial 回合,进出平衡。
       if (driverAuto) driverAutoSessions.add(session.id);
       try {
-        const turnAgentTeam = !driverAuto && body.agentTeam === true && Number(config.subagentMaxPerTurn) > 0;
-        // 116f: messageMeta 透传给引擎(管家收件箱回合的 {origin:'inbox'}、管家递话 {origin:'steward'}、后台代理唤醒
-        // {origin:'agent_wake'})。driverAuto 续跑回合不带它(那条消息是驱动器发的,不是任何外部来源)。管家【会话】解析到
-        // CLI 引擎时在 13h 就返回 unsupported_engine;CLI 引擎的普通线程(管家递话、唤醒)照样把出身标落在用户消息上。
-        const turnMessageMeta = driverAuto ? null : (body.messageMeta || null);
+        // 两个引擎都保留消息来源（inbox、steward、agent_wake）。自动续跑有自己的消息，不沿用来源和附件。
+        const turn = { session, message: String(msg || ''), attachments: driverAuto ? [] : attachments, cwd: body.cwd, onEvent: emit, driverAuto, executionOwner: settleEntry,
+          agentTeam: turnAgentTeam, messageMeta: driverAuto ? null : (body.messageMeta || null) };
         if (source === 'thread_relay' && body.relayLifecycle && !settleEntry.dispatchAccepted) {
           settleEntry.prepareDispatch = body.relayLifecycle.beforeDispatch;
           const fence = await settleEntry.prepareDispatch();
           SessionExecutionHooks.assertDispatch(settleEntry, fence);
         }
         await SessionExecutionHooks.withDispatchOwner(settleEntry, async () => {
-          if (provider) await runOpenAiTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, provider, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
-          else await runClaudeTurn({ session, message: String(msg || ''), attachments: atts, cwd: body.cwd, onEvent: emit, config, driverAuto, agentTeam: turnAgentTeam, messageMeta: turnMessageMeta, executionOwner: settleEntry });
+          if (provider) await runOpenAiTurn({ ...turn, provider, config, turnEffort: effort, delegationPlan: !driverAuto && body.source === 'steward' ? body.delegationPlan : null });
+          else await runClaudeTurn({ ...turn, config: effort === undefined ? config : { ...config, claudeThinkingEffort: effort } });
         });
       } finally { told.over(); if (driverAuto) driverAutoSessions.delete(session.id); }
     };
@@ -84695,8 +84732,7 @@ async function runSessionTurn(input) {
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
     // 真正的那一发在 finally 的 settleThreadBrief 里、主回合收工之后才发(06 threadBriefOnce 头注)。
-    const briefFirstTurn = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
-    briefSettleCandidate = briefFirstTurn;
+    briefSettleCandidate = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
     briefSettleProvider = provider;
     await runTurn(String(body.message || ''), false);
     // until-done 驱动器:仅当会话有活动账本才进(非账本会话零行为变化,与旧单回合完全等价)。
@@ -102452,7 +102488,7 @@ async function createTurnPrompt({ session, config, provider, model, wire, workin
 //   budget()                        the text that the budgets count, besides the conversation
 //   forSummaries(useTools, …)       a summary goes on asking behind the last request, so it is built here as well (10 summaryRequestBuilders)
 // media(): what tools have prepared to be sent as media (10 ToolPreparedMedia); it is made later than this.
-function createTurnRequest({ session, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
+function createTurnRequest({ session, turnEffort, config, provider, model, wire, traceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems, scratchpadOffered, media }) {
   // Session notes are read at turn start and refreshed after compaction writes finish.
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
@@ -102646,7 +102682,7 @@ function createTurnRequest({ session, config, provider, model, wire, traceId, ro
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 route.lastUrl),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || route.lastUrl });
-    applyProviderReasoningEffort(b, provider, wire.id);
+    if (!config.newLook || !wire.thinkingOff(provider)) applyProviderReasoningEffort(b, turnEffort === undefined ? provider : { reasoningEffort: turnEffort }, wire.id);
     // v1.8.2: 服务端 web_search 映射只在服务商显式开启(serverWebSearch:true)且协议支持时发生;否则 web_search 仍是本地工具。
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
@@ -110702,6 +110738,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('steward.forbidden', {}, 'the steward session cannot be patched through /api/sessions', 403));
       }
       if (!safeSessionId(id)) return send(res, apiSessionNotFound());
+      if (body && Object.hasOwn(body, 'threadEffort')) {
+        if (!validThreadEffort(body.threadEffort)) return send(res, apiFailure('session.invalid_effort', {}, 'Invalid threadEffort', 400));
+        if (!(await readConfig()).newLook) return send(res, apiFailure('session.effort_unavailable', {}, 'Thread effort requires the new look', 409));
+      }
       // 116-2a(27 号文 §3.3/§8.6「每条线程一个权限 chip、点开即换、立即生效」):线程级权限就地快切。
       // 与 engineRoute 同端点、同风格(它是会话级字段的既有先例)。两道门:
       //   ① 白名单 —— 非 PERMISSION_MODES 的值 400,绝不悄悄回落(用户按了一个档,系统却按另一个档跑,
@@ -110733,6 +110773,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const session = await updateSessionMeta(id, body, { external: true, assertCurrent: followNeedsYes(body) }).catch(error => { if (error?.code !== 'permission.confirm_required') throw error; return error; });
       if (session?.code === 'permission.confirm_required') return send(res, apiFailure(session.code, { permissionMode: session.permissionMode }, session.message, 409));
       if (!session) return send(res, apiSessionNotFound());
+      let effortDefaultSaved;
+      if (validThreadEffort(body?.threadEffort)) await mutateConfig(current => {
+        if (choicesAt(session) !== lastEffortAt || current.lastThreadEffort === body.threadEffort) return { abort: 'unchanged' };
+        current.lastThreadEffort = body.threadEffort;
+      }).catch(() => { effortDefaultSaved = false; });   // The thread itself has already been saved.
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
       if (body && Object.prototype.hasOwnProperty.call(body, 'permissionMode')) {
@@ -110756,7 +110801,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
       // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
       const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
-      return send(res, json({ ok: true, session, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
+      return send(res, json({ ok: true, session, effortDefaultSaved, ...(choicesAt(session) ? { choicesAt: choicesAt(session) } : {}), sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
@@ -127357,7 +127402,7 @@ async function threadFolderSuccessor(sessionId, folder, config) {
   if (!old) throw sessionGoneError();
   if (old.privacyHistoryV1) old = { ...old, messages: (await PrivacyGateway.restoreHistory(old.id, { messages: old.messages, providerHistory: [] })).messages };
   const title = (stewardSpeaksEnglish(config) ? 'Continues: ' : '接着：') + sessionDisplayTitle(old);
-  const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, shape(made) {
+  const next = await openThread({ by: old.createdBy === 'steward' ? 'steward' : 'user', title, cwd: folder.cwd, messages: old.messages, engineRoute: old.engineRoute, threadEffort: old.threadEffort ?? null, shape(made) {
     for (const key of ['engineRouteScope', 'permissionMode', 'desktopTools', 'skills', 'memories', 'memoriesExplicit', 'memoryExclusions', 'stewardTaint']) if (old[key] !== undefined) made[key] = structuredClone(old[key]);
     // An import forgets who said a sentence (02 sanitizeImportedSessionMessages). Here it stays known: what the steward or a notice said is not the person's word.
     made.messages = old.messages.map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { ...m.meta, imported: true } }));
@@ -129004,7 +129049,7 @@ function eventStreamOnActiveChildEvent(reg, evt) {
 
 // What a thread without choices of its own goes by, and whether the steward may say yes: the sentences below the box speak of it (public/js/quiet-choices.js), so a window hears what another one saved.
 // By name, one by one: nothing else of the settings goes over this line, no key and no address.
-const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules']);
+const EVENT_STREAM_RIGHTS = Object.freeze(['permissionMode', 'activeProvider', 'agentCliType', 'useClaudeCode', 'model', 'newThreadEngine', 'lastUsedEngineRoute', 'stewardEnabledV1', 'stewardExemptDelegationV1', 'stewardAutoActions', 'toolAllowRules', 'newLook', 'claudeThinkingEffort']);
 const eventStreamRights = config => Object.fromEntries(EVENT_STREAM_RIGHTS.filter(key => config?.[key] !== undefined).map(key => [key, config[key]]));
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -129021,7 +129066,10 @@ RUYI_EVENTS.subscribe((name, payload) => {
   // 紧接着若把事件循环占住(同步起子进程之类),那一发读只走完「打开文件」,读与关要等循环回来,句柄就一直开着;
   // Windows 上这期间别的进程把新头 rename 过来会一直 EPERM(session-rewind-gen E 第一轮实测:父进程撤回之后
   // spawnSync 子进程,子进程存盘 8 次重试全撞上)。推迟一拍的代价是这一帧晚一个 tick。
-  if (name === 'config.written') { eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig) }); return; }   // saved on whatever page: a line that depends on the settings is asked again
+  if (name === 'config.written') {
+    const efforts = lastGoodConfig?.providers?.map(p => [p.id, p.reasoningEffort || '', p.model || '', p.apiStyle, p.anthropicThinking || '']);
+    eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
+  }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程

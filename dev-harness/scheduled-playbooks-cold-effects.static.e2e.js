@@ -45,7 +45,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
       readConfig: async () => ({ workDataEncryptionV1: false, schedulerEnabledV1: true, permissionMode: 'auto' }), nowIso: () => new Date(now).toISOString(),
       ensureDirs: () => fsp.mkdir(sessions, { recursive: true }), sessionOmittedProviderHistory: () => false,
       sessionEngineRouteOverrides: new Map(), sessionEngineRouteScopeOverrides: new Map(), missionChangeSeqHighWater: new Map(),
-      applySessionTitleOverride() {}, applySessionPermissionModeOverride() {}, applySessionDesktopToolsOverride() {}, sessionRecentUserRequest: () => null,
+      applySessionTitleOverride() {}, applySessionPermissionModeOverride() {}, applySessionDesktopToolsOverride() {}, applySessionEffort() {}, sessionRecentUserRequest: () => null,
       sessionMeta: s => ({ id: s.id, turnSeq: s.turnSeq }), sessionBodyState: new Map(), sessionWriteChains: new Map(), sessionRewindGenHighWater: new Map(),
       // Empty body arrays in these metadata controls: no body/tool result is
       // manufactured. The complete production save function still owns its

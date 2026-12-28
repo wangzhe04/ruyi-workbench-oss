@@ -300,6 +300,16 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const afterTool = await chatStream(port, { sessionId: testId, cwd: WORK, message: 'DECLINE_THIS_AFTER_TOOL' }, headers);
     ok(afterTool.some(e => e.type === 'tool_use') && afterTool.some(e => e.type === 'result' && !e.ok && /Anthropic refusal/.test(e.error) && !e.questionOmitted),
       'Refusal after a tool keeps the question with its result');
+
+    const reduced = { ...provider, id: 'reduced', model: 'claude-opus-5', anthropicThinking: 'off' };
+    await request(port, 'POST', '/api/config', { newLook: true, providers: [provider, reduced] }, headers);
+    await request(port, 'PATCH', '/api/sessions/' + sessionId, { threadEffort: 'max' }, headers);
+    const engineRoute = { engine: 'openai', providerId: reduced.id, model: reduced.model };
+    const inherited = (await request(port, 'POST', '/api/sessions', { title: 'Off', cwd: WORK, engineRoute }, headers)).session;
+    await chatStream(port, { sessionId: inherited.id, cwd: WORK, message: 'FOLLOW_UP OFF_CHECK' }, headers);
+    const off = fake.requests.find(r => allText(r).includes('OFF_CHECK'))?.body;
+    ok(inherited.threadEffort === 'max' && off?.model === reduced.model && off.thinking?.type === 'disabled' && !off.output_config?.effort,
+      'M13 the new service keeps thinking off even when the thread inherits maximum effort');
   } catch (error) {
     t.fail('fatal: ' + (error && error.stack || error));
   } finally {

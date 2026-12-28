@@ -1336,6 +1336,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
+    thinkingOff: () => false,
     id: 'chat', displayLabel: 'Chat Completions',
     serverWebSearch: false,
     endpointBase: service => providerShownBase(service, false),
@@ -1377,6 +1378,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
     retryBeforeToolsOn400: openAiRetryBeforeToolsOn400,
     preferVolatileTail: () => false,
     thinkingBoundToPrefix: () => false,
+    thinkingOff: () => false,
     id: 'responses', displayLabel: 'Responses API',
     serverWebSearch: true,
     // 对抗轮(open-risk):responses 走原样 baseUrl + /responses(不加 /v1,与官方 SDK 示例一致),见 04h providerResponsesBase。
@@ -1415,6 +1417,7 @@ const PROVIDER_WIRE_PROTOCOLS = Object.freeze({
   anthropic: Object.freeze({
     nativeMedia: () => null,
     thinkingBoundToPrefix: model => anthropicModelTraits(model).adaptive,   // 新一代的思考块和它前面的内容绑在一起;旧一代只验签名
+    thinkingOff: provider => normalizeAnthropicThinking(provider?.anthropicThinking) === 'off',
     retryBeforeToolsOn400: (body, error, ctx) => {
       const plain = anthropicCacheRetryBodyOn400(body, error);
       if (plain) rememberCacheRejection(ctx?.url, body.model);

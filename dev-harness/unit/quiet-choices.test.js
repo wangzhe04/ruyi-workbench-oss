@@ -111,7 +111,7 @@ async function open(config = {}, session = {}, extra = {}) {
   const { createQuietChoices } = await page.load('quiet-choices.js'), did = [];
   const state = { currentSession: extra.current || null, config: { ...FRESH, permissionMode: 'default', activeProvider: 'p', providers: [{ id: 'p', label: 'DeepSeek', baseUrl: 'https://api.example.com', model: 'm1', reasoningEffort: '' }, { id: 'q', label: 'Local', baseUrl: 'http://127.0.0.1:11434', model: 'm9' }], ...config } };
   state.sessions = extra.sessions || [];
-  const thread = { id: 's', ...session }, said = createQuietChoices({ t, state, saveEffort: (route, effort) => { did.push(['effort', route.providerId, effort]); return true; }, openSettings: tab => did.push(['settings', tab]), api: async (url, options) => { did.push(['saved', url, JSON.parse(options.body)]); return { config: state.config }; }, toast: words => did.push(['toast', words]), tidy: () => did.push(['tidy']), showRoom: () => did.push(['room']), ...extra });
+  const thread = { id: 's', ...session }, said = createQuietChoices({ t, state, openSettings: tab => did.push(['settings', tab]), api: async (url, options) => { did.push(['saved', url, JSON.parse(options.body)]); return { config: state.config }; }, toast: words => did.push(['toast', words]), tidy: () => did.push(['tidy']), showRoom: () => did.push(['room']), ...extra });
   const say = page.add('div', '', 'look-say'), wrap = page.document.createElement('div'), menu = page.document.createElement('div'); say.append(wrap); wrap.append(menu);
   const options = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'].map(id => ({ id, label: id, group: 'p', groupLabel: 'DeepSeek' })).concat([{ id: 'm9', label: 'm9', group: 'q', groupLabel: 'Local' }]);
   const own = { session: () => thread, options: () => options, usage: () => [], pick: route => did.push(['pick', route.providerId, route.model]), patch: patch => did.push(['patch', patch]), close: () => did.push(['close']), place() {}, old: kind => did.push(['old', kind]), focus() {}, again: () => did.push(['again']), adopt() {}, sorry() {} };
@@ -222,8 +222,19 @@ test('Enter inside of a menu does what the button does on which one stands', asy
   for (const [kind, find] of [['model', '.look-seg button'], ['model', '.look-act'], ['model', '.look-quiet'], ['permission', '.look-act']]) {
     chips.open(kind); for (const one of menu(kind).querySelectorAll(find)) { assert.equal(key(kind, 'Enter', one), false, `${kind} ${find}: the button has the key`); assert.deepEqual(sent, [], `${kind} ${find}: ${one.textContent}`); } chips.closeMenu();
   }
+  chips.open('model');
+  const step = (direction, from, to) => {
+    assert.ok(key('model', direction, menu('model').querySelector(from)));
+    assert.equal(page.document.activeElement.dataset.think, to);
+    assert.deepEqual(sent, []);
+  };
+  step('ArrowUp', '[data-model-id="m1"]', 'careful');
+  step('ArrowRight', '[data-think="careful"]', 'quick');
+  step('ArrowLeft', '[data-think="quick"]', 'careful');
+  chips.closeMenu();
   // The same in the menu with all models: the small x that takes a model away, the group that is folded, the settings with their list.
   chips.open('model'); menu('model').querySelector('[data-chip-action="all"]').click(); const field = menu('model').querySelector('input'), select = page.document.createElement('select'), away = page.document.createElement('button'); menu('model').append(select, away);
+  assert.equal(page.document.activeElement, field, 'the search field takes focus before the list of engines');
   for (const one of [select, away]) assert.equal(key('model', 'Enter', one), false); assert.equal(key('model', 'ArrowDown', select), false, 'a list keeps its arrows'); assert.deepEqual(sent, []);
   // From the field: the model that was found. Not the engines that stand above the field, not "follow the default" above the results; and nothing where nothing was looked for or found.
   const type = words => { field.value = words; field.oninput(); return key('model', 'Enter', field); }, stands = () => page.document.activeElement?.dataset?.modelId;
@@ -238,8 +249,8 @@ test('the menu of the model: at most twelve things to press; everything else sta
   const own = await open(); assert.equal(own.say('model'), 'm1，照常想');
   own.draw('model');
   assert.ok(own.buttons() <= 12, `${own.buttons()} buttons`); assert.ok(own.text().length <= 130, `${own.text().length} characters`);
-  assert.ok(own.text().includes('用 DeepSeek 的对话一起改') && own.text().includes(zh['look.model.usual']));
-  own.press('仔细想'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['effort', 'p', 'high'], ['again']]);
+  assert.ok(own.text().includes(zh['look.think.scope']) && own.text().includes(zh['look.model.usual']));
+  own.press('仔细想'); await page.settle?.(); await new Promise(resolve => setTimeout(resolve, 5)); assert.deepEqual(own.did.splice(0), [['patch', { threadEffort: 'high' }], ['again']]);
   own.draw('model'); own.press('m2'); assert.deepEqual(own.did.splice(0), [['pick', 'p', 'm2']]);
   own.draw('model'); own.press('整理一下'); assert.deepEqual(own.did.splice(0), [['close'], ['tidy']]);
   own.draw('model'); own.press('这个对话还很宽裕'); assert.deepEqual(own.did.splice(0), [['close'], ['room']]);
@@ -252,6 +263,20 @@ test('the menu of the model: at most twelve things to press; everything else sta
   const none = await open({}, { engineRoute: { engine: 'agent', agentCliType: 'kimi', model: '' } }); assert.equal(none.say('model'), null); assert.equal(none.draw('model'), false, 'nobody answers this thread: the page of today says what to do');
 });
 
+test('an explicit model default wins over service settings and exact choices follow the thread across models', async () => {
+  const { effortForThread } = await page.load('thread-effort.js');
+  const config = { providers: [{ id: 'p', model: 'm1', reasoningEffort: 'max' }], claudeThinkingEffort: 'medium' };
+  const service = { engine: 'openai', providerId: 'p' }, cli = { engine: 'agent', agentCliType: 'claude' };
+  for (const [thread, api, program] of [[{}, 'max', 'medium'], [{ threadEffort: '' }, '', ''], [{ threadEffort: 'minimal' }, 'minimal', 'low'], [{ threadEffort: 'xhigh' }, 'xhigh', 'xhigh'], [{ threadEffort: 'wrong' }, 'max', 'medium']]) {
+    assert.equal(effortForThread(thread, service, config).current, api);
+    assert.equal(effortForThread(thread, cli, config).current, program);
+  }
+  const running = await open(config, { threadEffort: '' }, { runs: () => true });
+  running.draw('model');
+  assert.ok(running.text().includes(zh['look.think.scopeNext']));
+  assert.equal(running.say('model'), 'm1，照常想');
+});
+
 test('three words for eight settings; a setting that is none of the three is named', async () => {
   const { THINK, shortName, thinkOf } = await page.load('quiet-choices.js');
   assert.deepEqual(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map(thinkOf), ['usual', 'quick', 'quick', 'quick', 'usual', 'careful', 'careful', 'careful']);
@@ -259,4 +284,51 @@ test('three words for eight settings; a setting that is none of the three is nam
   const own = await open({ providers: [{ id: 'p', label: 'DeepSeek', baseUrl: 'https://api.example.com', model: 'm1', reasoningEffort: 'max' }] }); assert.equal(own.say('model'), 'm1，仔细想');
   own.draw('model'); assert.ok(own.text().includes(t('look.think.exact', { value: zh['provider.reasoningEffort.max'] })));
   assert.equal(shortName('qwen3-235b-a22b-thinking-2507'), 'qwen3-235b-a22b…ing-2507'); assert.equal(shortName('DeepSeek V3'), 'DeepSeek V3');
+});
+
+test('a service default stays linked and names containing a comma keep their case', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const label = 'Model, XL ' + 'long'.repeat(24), provider = { id: 'p', label: 'P', model: 'm99', baseUrl: 'https://p.example', models: [] };
+  const state = { config: { activeProvider: 'p', providers: [provider] } }, sent = [], host = page.add('div', '', 'look-say');
+  const translate = (key, params = {}) => String(en[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]);
+  const said = createQuietChoices({ t: translate, state }), chips = createQuickSwitchChips({ state, t: translate, quiet: () => said,
+    api: async (url, options) => { if (options?.method) sent.push(url); return { ok: true }; } });
+  chips.mount(host);
+  const session = { id: 'thread', engineRoute: { engine: 'openai', providerId: 'p', model: '' } };
+  provider.models = Array.from({ length: 100 }, (_, i) => ({ id: 'm' + i, label: i === 99 || i === 0 ? label : 'Model ' + i }));
+  chips.setSession(session); chips.open('model');
+  const trigger = host.querySelector('[data-chip="model"]'), menu = host.querySelector('[data-kind="model"]');
+  assert.ok(trigger.title.includes(label + ', as usual'));
+  assert.ok(trigger.textContent.includes('Model, XL') && trigger.textContent.includes('as usual'));
+  assert.equal(menu.querySelectorAll('[data-model-id]').length, 5);
+  const picked = menu.querySelector('[aria-checked="true"]');
+  assert.equal(picked.dataset.modelId, 'm99');
+  assert.equal(picked.querySelector('.look-aside').textContent, 'm99');
+  assert.equal(menu.querySelector('[data-model-id="m0"] .look-aside').textContent, 'm0');
+  assert.ok(picked.getAttribute('aria-label').includes(label));
+  picked.click(); assert.deepEqual(sent, []); assert.ok(menu.hidden);
+  provider.model = 'm77'; chips.render(); chips.open('model');
+  assert.equal(menu.querySelector('[aria-checked="true"]').dataset.modelId, 'm77');
+  assert.equal(session.engineRoute.model, ''); chips.closeMenu();
+});
+
+test('an empty list retains exact effort and refresh can bring back a searchable list', async () => {
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { createQuietChoices } = await page.load('quiet-choices.js');
+  const state = { config: { activeProvider: 'p', providers: [{ id: 'p', label: 'P', baseUrl: 'https://p.example' }] } };
+  const said = createQuietChoices({ t, state }), host = page.add('div', '', 'look-say');
+  let tail;
+  const chips = createQuickSwitchChips({ state, t, quiet: () => said, modelMenuExtras: { appendTail: (_, ctx) => { tail = ctx; } } });
+  chips.mount(host); chips.setSession({ id: 'empty', threadEffort: 'minimal' }); chips.open('model');
+  const menu = host.querySelector('[data-kind="model"]');
+  assert.ok(menu.textContent.includes(zh['stewardShell.chips.noModels']));
+  menu.querySelector('[data-chip-action="all"]').click();
+  assert.equal(tail.effort.current, 'minimal');
+  assert.ok(menu.textContent.includes(zh['stewardShell.chips.noModels']));
+  state.config.providers[0].models = Array.from({ length: 100 }, (_, i) => 'entry-' + i);
+  tail.redraw(); tail.redraw();
+  assert.equal(menu.querySelectorAll('input').length, 1);
+  assert.ok(!menu.textContent.includes(zh['stewardShell.chips.noModels']));
+  const search = menu.querySelector('input'); search.value = 'entry-99'; search.oninput();
+  assert.ok(menu.querySelector('[data-model-id="entry-99"]') && !menu.querySelector('[data-model-id="entry-98"]'));
+  chips.closeMenu();
 });
