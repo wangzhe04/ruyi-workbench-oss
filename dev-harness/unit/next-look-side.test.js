@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const { openPage, tick } = require('../lib/page-dom.js');
 const page = openPage();
 
-let sideFiles, sideSteps, pageText, pathKey, collectSessionArtifacts;
+let sideFiles, sideSteps, pageText, collectSessionArtifacts;
 before(async () => {
   ({ sideFiles, pageText } = await page.load('look-results.js'));
   ({ sideSteps } = await page.load('look-side.js'));
-  ({ pathKey, collectSessionArtifacts } = await page.load('artifact-changes.js'));
+  ({ collectSessionArtifacts } = await page.load('artifact-changes.js'));
   await (await page.load('i18n.js')).setLocale('en-US');
 });
 
@@ -16,7 +16,7 @@ const entry = { path: 'C:\\Reports\\a.txt', turnSeq: 4, entrySeq: 2, op: 'modify
 function results(changes, journal, artifacts = []) {
   const turnSummary = { turnSeq: 4, cwd: 'c:/Reports', filesChanged: changes, artifacts };
   const session = { cwd: 'D:\\Elsewhere', messages: [{ role: 'assistant', turnSummary }] };
-  return sideFiles(pathKey, session, collectSessionArtifacts(session), journal);
+  return sideFiles(session, collectSessionArtifacts(session), journal);
 }
 
 test('One path, one row. The turn created it and the latest saved write edited it.', () => {
@@ -42,6 +42,37 @@ test('A missing or uncertain checkpoint never gives the result an undo', () => {
   assert.equal(missing.entry.op, 'delete');
 });
 
+test('A later mention does not turn an edit into a creation. Undoing that edit leaves the earlier output.', () => {
+  const session = { messages: [
+    { turnSummary: { turnSeq: 1, filesChanged: [{ path: entry.path, op: 'create' }] } },
+    { turnSummary: { turnSeq: 4, filesChanged: [{ ...entry, entrySeq: '2' }] } },
+  ] };
+  const [edited] = sideFiles(session, [{ turnSeq: 5, items: [{ path: entry.path }] }], [entry]);
+  assert.equal(edited.op, 'modify');
+  assert.equal(edited.entry, entry);
+  session.messages[1].turnSummary.filesChanged[0].reverted = true;
+  const [earlier] = sideFiles(session, [], []);
+  assert.equal(earlier.turn, 1);
+  assert.equal(earlier.op, 'create');
+});
+
+test('Use the recorded folder and native receipts. An unresolved old name cannot open a file in a new folder.', () => {
+  const file = { path: 'a.txt', op: 'modify' };
+  const turnSummary = { turnSeq: 4, filesChanged: [file] };
+  const message = { turnSummary };
+  const session = { cwd: 'D:/new', messages: [message] };
+  const [unknown] = sideFiles(session, [], []);
+  assert.equal(unknown.path, 'a.txt');
+  assert.ok(unknown.unlocated);
+  turnSummary.filesChanged.push(entry);
+  message.toolCalls = [{ name: 'file_edit', input: { path: file.path }, result: JSON.stringify({ ok: true, path: entry.path }) }];
+  assert.deepEqual(sideFiles(session, [], [entry]).map(row => row.key), ['c:/reports/a.txt']);
+  turnSummary.cwd = 'C:/Reports';
+  file.path = './extra/../a.txt';
+  assert.deepEqual(sideFiles(session, [], [entry]).map(row => row.key), ['c:/reports/a.txt']);
+  assert.equal(results([{ path: '/one/A.txt' }, { path: '/one/a.txt' }], []).length, 2);
+});
+
 test('One hundred names keep their endings at a narrow width and return to full length when widened', async () => {
   const { cut } = await page.load('look-moves.js');
   const names = Array.from({ length: 100 }, (_, i) => ({
@@ -65,7 +96,7 @@ test('Undone and temporary outputs stay out of results. A later write can return
   const previous = { turnSeq: 3, filesChanged: [{ path: entry.path, op: 'create' }] };
   const temporary = { turnSeq: 4, filesChanged: [] };
   const session = { messages: [previous, temporary].map(turnSummary => ({ turnSummary })) };
-  const [kept] = sideFiles(pathKey, session, [], [entry]);
+  const [kept] = sideFiles(session, [], [entry]);
   assert.equal(kept.turn, 3);
   assert.equal(kept.entry, null);
   const changed = [{ path: 'a.txt', op: 'create', reverted: true }];
@@ -86,6 +117,9 @@ test('Ordered segments and calls describe the same work, including cancelled and
   assert.equal(sideSteps({ toolCalls: calls }).length, 2);
   assert.equal(sideSteps({ segments: [{ type: 'tool', name: 'file_read', status: 'running' }] })[0].status, 'running');
   assert.deepEqual(sideSteps(null), []);
+  assert.equal(sideSteps({ toolCalls: [{ id: 'x', isError: true }], segments: [
+    { type: 'tool', toolCallId: 'x', status: 'cancelled' },
+  ] })[0].status, 'cancelled');
 });
 
 test('Only explicit text breaks make numbered pages. The Office DOM belongs to the file renderer.', () => {
@@ -103,6 +137,115 @@ test('Only explicit text breaks make numbered pages. The Office DOM belongs to t
   assert.equal(pages, null);
 });
 
+test('Switching layouts keeps each desktop choice. A narrow drawer never changes it.', async () => {
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const nav = createNavigationControlsDomain(), shell = page.add('div', '', 'app-shell');
+  const root = document.documentElement, closed = () => shell.classList.contains('tools-collapsed');
+  const media = window.matchMedia;
+  try {
+    localStorage.setItem('wcw.toolsCollapsed', '0');
+    localStorage.setItem('wcw.rightWidth', 'full');
+    root.dataset.look = 'next';
+    document.dispatchEvent(new CustomEvent('ruyi:look'));
+    assert.ok(closed() && !shell.classList.contains('tools-fullscreen'));
+    nav.toggleToolPane(); assert.ok(!closed());
+    nav.closeToolDrawer(); assert.ok(closed());
+    assert.equal(localStorage.getItem('wcw.toolsCollapsed'), '0');
+    nav.toggleToolPane();
+    window.matchMedia = () => ({ matches: true });
+    nav.toggleToolPane(); assert.ok(shell.classList.contains('tools-open'));
+    nav.closeToolDrawer(); assert.ok(!shell.classList.contains('tools-open'));
+    window.matchMedia = media;
+    nav.restoreToolsCollapsed(); assert.ok(!closed());
+    delete root.dataset.look;
+    document.dispatchEvent(new CustomEvent('ruyi:look'));
+    assert.ok(!closed() && shell.classList.contains('tools-fullscreen'));
+  } finally {
+    window.matchMedia = media;
+    delete root.dataset.look;
+    for (const name of ['wcw.toolsCollapsed', 'wcw.rightWidth', 'wcw.next.toolsCollapsed']) localStorage.removeItem(name);
+    shell.remove();
+  }
+});
+
+test('One result reverts the file for that turn. A running turn or a pending refresh invalidates confirmation.', async () => {
+  const { createMoves } = await page.load('look-moves.js');
+  const { resultBook } = await page.load('look-results.js');
+  const { createSessionExperienceDomain } = await page.load('session-experience.js');
+  const { rollbackTurn } = createSessionExperienceDomain();
+  const { make } = createMoves(), sent = [], compared = [];
+  const talk = { id: 'one', messages: [{ turnSummary: { turnSeq: 4, filesChanged: [
+    { ...entry, op: 'create', lastOp: 'modify', revertible: true },
+  ] } }] };
+  const journal = [{ ...entry, entrySeq: 1, op: 'create' }, { ...entry }];
+  let finish, remote = false;
+  const actions = { activeTurns: new Map(), artifactGroupsOf: async () => [], isTextishPath: () => true,
+    api: async url => url.startsWith('/api/sessions/') ? new Promise(resolve => {
+      finish = () => resolve({ session: talk, resumable: { live: remote } });
+    }) : { entries: journal },
+    async renderFilePreviewInto() {}, async renewFilePreview() {}, rollbackTurn, sorry: assert.fail,
+    async openChangeDiff(file, id, node, valid, options) { compared.push([file.entrySeq, options.review]); return true; },
+  };
+  const button = (key, run) => Object.assign(make('button', '', {}, key), { onclick: run });
+  const book = resultBook({ make, button, acts: () => actions, session: () => talk, count() {} });
+  const tray = page.add('div', 'toastTray'), api = page.api;
+  page.api = (url, { body }) => {
+    if (url === '/api/checkpoints/rollback') sent.push(body);
+    return { ok: true, reverted: [{ path: entry.path }] };
+  };
+  document.body.append(book.host);
+  const undo = () => book.host.querySelector('[data-action="changes.revert"]');
+  const confirm = async () => { document.querySelector('[data-confirm="ok"]').click(); await tick(); };
+  try {
+    await book.load();
+    undo().click();
+    assert.match(document.querySelector('.confirm-body').textContent, /delete.*a\.txt/i);
+    book.running(true); await confirm();
+    assert.equal(sent.length, 0);
+    book.running(false);
+    undo().click();
+    book.running(true); book.running(false);
+    await confirm();
+    assert.equal(sent.length, 0, 'a turn ran while the question was open');
+    undo().click();
+    const reading = book.load(true, true);
+    await confirm();
+    assert.equal(sent.length, 0);
+    remote = true; finish(); await reading;
+    assert.ok(undo().hidden);
+    remote = false;
+    const idle = book.load(true, true); finish(); await idle;
+    undo().click(); await confirm();
+    assert.deepEqual(sent, [{ sessionId: talk.id, turnSeq: 4, entrySeq: 2, wholePath: true }]);
+    for (const flag of ['undoPending', 'kept']) {
+      journal[1] = { ...entry, [flag]: true };
+      await book.load();
+      assert.ok(!undo(), 'the current copy needs review');
+    }
+    journal[1] = entry;
+    journal[0].skipped = true;
+    await book.load();
+    assert.ok(!undo(), 'a missing earlier copy blocks file-level undo');
+    journal[0].skipped = false;
+    talk.messages[0].turnSummary.filesChanged[0].op = 'modify';
+    await book.load();
+    assert.ok(!undo(), 'a stale modification label cannot authorize deleting a file');
+    journal[0].op = 'modify';
+    await book.load();
+    assert.equal(undo().disabled, false);
+    assert.deepEqual(compared.at(-1), [1, false], 'the comparison starts before both edits and cannot restore just one');
+    actions.openChangeDiff = () => new Promise(resolve => { finish = resolve; });
+    await book.load();
+    assert.ok(undo().disabled, 'verify the comparison before allowing an undo');
+    finish(false); await tick();
+    assert.ok(undo().disabled, 'the comparison no longer belongs to this file');
+    actions.openChangeDiff = async () => {};
+    journal[1] = { ...entry, currentBytes: null };
+    await book.load();
+    assert.ok(!undo(), 'a missing edited file needs review');
+  } finally { book.destroy(); book.host.remove(); tray.remove(); page.api = api; }
+});
+
 test('The live pane ignores a late history response, keeps one preview, and returns focus through both layers', async () => {
   const { createMoves } = await page.load('look-moves.js'), { furnishSide } = await page.load('look-side.js');
   const moves = createMoves(), pane = page.add('aside', 'toolPane');
@@ -110,17 +253,16 @@ test('The live pane ignores a late history response, keeps one preview, and retu
   let half = 'process', talk = { id: 'old', messages: [] }, finish, snapshot, canConfirm;
   const pending = new Promise(resolve => { finish = resolve; });
   const actions = {
-    pathKey, results: collectSessionArtifacts, activeTurns: new Map(), state: {}, humanizeToolName: name => name,
+    results: collectSessionArtifacts, activeTurns: new Map(), state: {}, humanizeToolName: name => name,
     switchTab(tab, overview) {
       half = ['changes', 'artifacts'].includes(tab) ? 'result' : 'process';
       pane.dispatchEvent(new CustomEvent('ruyi:side-tab', { detail: { tab, overview } }));
     },
     api: async url => url.endsWith('=old') ? pending : url.startsWith('/api/sessions/') ? { session: talk } : { entries: [entry] },
     sideSnapshot: () => snapshot,
-    confirmChange(file, path, button, id, valid) { canConfirm = valid; },
     artifactGroupsOf: async () => [], isTextishPath: () => true,
     async renderFilePreviewInto(node) { node.append('new report'); },
-    async openChangeDiff(file, id, node) { node.append(id + ' diff'); },
+    async openChangeDiff(file, id, node, valid) { canConfirm = valid; node.append(id + ' diff'); return true; },
     sorry: assert.fail,
   };
   const paint = () => side.paint(true, half);
@@ -128,7 +270,7 @@ test('The live pane ignores a late history response, keeps one preview, and retu
   try {
     side.show('result');
     talk = { id: 'new', messages: [{ role: 'assistant', toolCalls: [{ name: 'read' }], turnSummary: {
-      turnSeq: 4, filesChanged: [{ path: 'report.txt', op: 'create' }, entry],
+      turnSeq: 4, cwd: 'C:/Reports', filesChanged: [{ path: 'report.txt', op: 'create' }, entry],
     } }] };
     paint(); await tick();
     finish({ entries: [{ ...entry, path: 'stale.txt' }] }); await tick();
@@ -139,7 +281,6 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
     const undo = pane.querySelector('[data-action="changes.revert"]');
     assert.ok(undo);
-    undo.click();
     assert.equal(canConfirm(), true);
     side.running(true);
     assert.equal(undo.hidden, true);
@@ -161,6 +302,11 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     side.show('process');
     assert.equal(pane.querySelector('.look-steps li').textContent, 'read');
     assert.equal(canConfirm(), false);
+    talk.messages.push({ role: 'user', turnSeq: 5 });
+    paint();
+    assert.equal(pane.querySelectorAll('.look-steps').length, 0, 'a turn stopped before the answer cannot borrow steps');
+    talk.messages.pop();
+    paint();
     actions.activeTurns.set(talk.id, { startedAt: Date.now() - 130000, live: {
       steps: { all: Array.from({ length: 100 }, (_, i) => ({ status: i === 99 ? 'running' : 'done',
         tc: { name: 'writing', input: { path: 'folder/output-' + i + '.txt' } } })) },
@@ -197,18 +343,23 @@ test('The live pane ignores a late history response, keeps one preview, and retu
     assert.equal(pane.querySelector('#lookPreview').textContent, 'new diff');
     const other = { id: 'new', messages: [{ role: 'assistant', turnSummary: { turnSeq: 5,
       filesChanged: [{ path: 'other.txt', op: 'create' }] } }] };
-    actions.api = async url => url.startsWith('/api/sessions/') ? { session: other } : { entries: [] };
+    actions.api = async url => url.startsWith('/api/sessions/') ? { session: structuredClone(other) } : { entries: [] };
     globalThis.dispatchEvent(new Event('focus')); await tick();
     assert.equal(pane.querySelector('.look-file[aria-current]').title, 'other.txt');
     assert.equal(pane.querySelector('[data-action="changes.revert"]'), null);
+    side.show('process');
+    other.messages[0].turnSummary.filesChanged[0].path = 'across-windows.txt';
+    globalThis.dispatchEvent(new Event('focus'));
+    side.show('result'); await tick();
+    assert.equal(pane.querySelector('.look-file[aria-current]').title, 'across-windows.txt');
     side.show('process');
     other.messages[0].turnSummary.filesChanged[0].reverted = true;
     document.dispatchEvent(new CustomEvent('ruyi:side-restored', { detail: 'new' }));
     side.show('result'); await tick();
     assert.equal(pane.querySelector('.look-file'), null);
-    talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 6, filesChanged: [{ path: 'final.txt', op: 'create' }] } });
+    talk.messages.push({ role: 'assistant', turnSummary: { turnSeq: 6, cwd: 'C:/Reports', filesChanged: [{ path: 'final.txt', op: 'create' }] } });
     paint(); await tick();
-    assert.ok(pane.querySelector('.look-file[title="final.txt"]'));
+    assert.ok(pane.querySelector('.look-file[title="C:/Reports/final.txt"]'));
     pane.querySelector('[data-action="look.side.large"]').click();
     talk = { id: 'empty', messages: [] }; actions.api = async () => ({ entries: [] });
     paint(); await tick();
@@ -230,9 +381,8 @@ test('The live pane ignores a late history response, keeps one preview, and retu
   assert.equal(pane.getAttribute('aria-labelledby'), null);
 });
 
-test('Three pictures share the original selection and press guard. Resizing does not answer.', async () => {
+test('Three enlarged pictures share the original selection and press guard', async () => {
   const { createAskCard } = await page.load('ask-card.js');
-  const header = page.add('div', 'lookSides');
   const options = ['A', 'B', 'C'].map(label => ({ label, id: label, image: label + '.png' }));
   const item = { id: 'pick', type: 'question', sessionId: 'one', payload: {
     questions: [{ id: 'images', question: 'Choose', answerMode: 'multiple', allowOther: false, options }],
@@ -242,12 +392,8 @@ test('Three pictures share the original selection and press guard. Resizing does
   document.body.append(node);
   const trigger = node.querySelector('[data-focus="larger"]');
   trigger.focus(); trigger.click(); await tick();
-  const layer = document.querySelector('.look-three'), zoom = layer.querySelector('[data-focus="expand"]');
-  zoom.click();
-  assert.ok(layer.classList.contains('is-wide'));
-  page.fire(zoom, 'keydown', { key: 'Escape' });
-  assert.equal(layer.classList.contains('is-wide'), false);
-  assert.equal(document.activeElement, zoom);
+  const layer = document.querySelector('.look-larger');
+  assert.equal(layer.querySelectorAll('figure').length, 3);
   const take = layer.querySelector('[data-focus="take1"]');
   const choose = () => take.onclick({ currentTarget: take, detail: 0 });
   choose();
@@ -257,5 +403,5 @@ test('Three pictures share the original selection and press guard. Resizing does
   assert.equal(node.querySelector('[data-focus="choice1"]').getAttribute('aria-pressed'), 'true');
   assert.equal(document.activeElement, trigger);
   assert.equal(layer.isConnected, false);
-  node.remove(); header.remove();
+  node.remove();
 });

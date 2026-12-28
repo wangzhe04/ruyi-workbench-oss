@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath, absolute, summaryPath, summaryPathKey, summarySources } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -146,30 +146,6 @@ function missionRest(mission) {
   const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
   if (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
   return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
-}
-
-function summaryPath(value, workspace = '') {
-  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$)|\/)/i;
-  const windowsRoot = /^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/i;
-  const windowsPath = raw => raw.replace(/\\/g,'/').replace(/^\/\/\?\/UNC\//i,'//').replace(/^\/\/\?\/(?=[a-z]:\/)/i,'');
-  const raw = String(value || ''), base = String(workspace || '');
-  const cwd = windowsRoot.test(base) ? windowsPath(base) : base;
-  // Backslashes are legal in POSIX filenames. Normalize them only with evidence
-  // that the stored path (or its recorded working directory) is Windows.
-  let full = windowsRoot.test(raw) || (!raw.startsWith('/') && windowsRoot.test(base)) ? windowsPath(raw) : raw;
-  if (!root.test(full) && !/^[a-z]:/i.test(full) && root.test(cwd)) full = cwd.replace(/\/+$/,'') + '/' + full;
-  const prefix = full.match(root)?.[0] || '';
-  const parts = [];
-  for (const part of full.slice(prefix.length).split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
-    else if (part !== '..' || !prefix) parts.push(part);
-  }
-  return prefix + parts.join('/');
-}
-function summaryPathKey(value, workspace = '') {
-  const key = summaryPath(value,workspace);
-  return /^[a-z]:\/|^\/\//i.test(key) ? key.toLowerCase() : key;
 }
 
 function summaryFileButton(className,label,glyph) {
@@ -707,31 +683,11 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const s = summary || {};
   // The journal owns operation/revert authority; artifacts only supply missing output paths.
   // Keep one row per path without mutating the persisted summary or inventing undo authority.
-  const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
-  const workspace = absolute(s.cwd) ? s.cwd : '';
+  const { workspace, sourcePath } = summarySources(s, toolCalls);
   const displayWorkspace = workspace || (sessionId === state.currentSession?.id ? state.currentSession?.cwd : '');
   const workspacePrefix = absolute(displayWorkspace) ? summaryPathKey(displayWorkspace).replace(/\/+$/,'') + '/' : '';
   const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
   const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
-  // Older turns have no recorded working directory. A paired native result can
-  // disambiguate an alias, but only for an absolute path already in this summary.
-  const recorded = new Map(), aliases = new Map();
-  if (!workspace && [...changes,...artifacts].some(f => f?.path && !absolute(f.path))) {
-    for (const f of [...changes,...artifacts]) {
-      if (f?.path && absolute(f.path)) recorded.set(summaryPathKey(f.path),f.path);
-    }
-    for (const call of toolCalls) {
-      const inputPath = call?.input?.path;
-      if (!['file_write','file_edit','file_delete'].includes(call?.name) || !inputPath || absolute(inputPath)) continue;
-      let result = call.result;
-      if (typeof result === 'string') { try { result = JSON.parse(result); } catch { continue; } }
-      if (!result?.ok || !absolute(result.path)) continue;
-      const key = summaryPathKey(inputPath), target = summaryPathKey(result.path);
-      if (!aliases.has(key)) aliases.set(key,target);
-      else if (aliases.get(key) !== target) aliases.set(key,null);
-    }
-  }
-  const sourcePath = value => absolute(value) ? value : workspace ? summaryPath(value,workspace) : recorded.get(aliases.get(summaryPathKey(value))) || value;
   const pathKey = value => summaryPathKey(sourcePath(value));
   const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
     Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
@@ -798,6 +754,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   body.id = 'turn-summary-body-' + (++turnSummaryBodySeq);
   toggle.setAttribute('aria-controls', body.id);
   if (sessionId) card.dataset.sessionId = sessionId;
+  if (Number.isSafeInteger(turnSeq)) card.dataset.turnSeq = String(turnSeq);
   if (workspace) card.dataset.workspace = workspace;
   const choiceKey = sessionId && Number.isFinite(turnSeq) ? JSON.stringify([sessionId, turnSeq]) : '';
   const setExpanded = expanded => {
@@ -1090,7 +1047,9 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
     const failed = Array.isArray(r.failed) ? r.failed : [];
     const n = restoredFileCount(r.reverted, failed); toastKeptCopies(r.reverted);
-    markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, (r.reverted || []).filter(row => !row.partial), failed);
+    const card = btn?.closest?.('.turn-summary') || [...document.querySelectorAll('#messages .turn-summary')].find(node =>
+      node.dataset.sessionId === sid && node.dataset.turnSeq === String(turnSeq));
+    markSummaryRowsReverted(card, (r.reverted || []).filter(row => !row.partial), failed);
     if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
     if (failed.length) {

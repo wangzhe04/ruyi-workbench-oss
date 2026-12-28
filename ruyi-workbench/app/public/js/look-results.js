@@ -1,48 +1,64 @@
 'use strict';
 
 import { t } from './i18n.js';
-import { fileBasename } from './util.js';
+import { absolute, summaryPathKey, summarySources } from './artifact-changes.js';
+import { fileBasename, toast } from './util.js';
+import { confirmDanger } from './confirm-panel.js';
 import { cut } from './look-moves.js';
 import { buildModal } from './modal.js';
 import { popover, popoverAnchor, closePopover } from './popover.js';
 
-// A receipt supplies a name. Only a matching journal entry can supply an undo.
-export function sideFiles(pathKey, session, groups, journal = []) {
-  const rows = new Map(), roots = new Map(), undone = new Map(), summarized = new Set();
-  const put = (file, turn, source) => {
+// A file mentioned in a reply supplies a name. Only a matching checkpoint can supply an undo.
+export function sideFiles(session, groups, journal = []) {
+  const rows = new Map(), sources = new Map(), removed = new Map(), undone = new Set(), summarized = new Set();
+  function put(file, turn, source) {
     if (typeof file?.path !== 'string' || !file.path) return;
-    const root = roots.get(turn) || session?.cwd;
-    const path = root && !/^(?:[a-z]:|[\\/])/i.test(file.path)
-      ? root.replace(/[\\/]+$/, '') + '/' + file.path.replace(/^\.[\\/]/, '') : String(file.path);
-    const key = pathKey(path), prior = rows.get(key);
-    if (file.reverted) { undone.set(key, Math.max(undone.get(key) ?? -1, turn)); return; }
-    if (prior && (prior.turn > turn || (prior.turn === turn && (prior.source > source ||
-      (prior.source === source && prior.index > file.entrySeq))))) return;
-    // A summary excludes temporary files. Its operation describes the whole turn, even if the last write was an edit.
-    const summary = source === 1 ? file : prior?.turn === turn ? prior.summary : null;
-    if (source === 2 && summarized.has(turn) && !summary && prior?.turn !== turn) return;
-    const saved = source === 2 && Number.isSafeInteger(file.turnSeq) && Number.isSafeInteger(file.entrySeq) &&
+    const path = sources.get(turn)?.(file.path) || file.path;
+    const key = summaryPathKey(path), prior = rows.get(key);
+    if (file.reverted) {
+      undone.add(turn + ':' + key);
+      if (file.op === 'create' || source === 'artifact') removed.set(key, Math.max(removed.get(key) ?? -1, turn));
+      return;
+    }
+    if (undone.has(turn + ':' + key) || removed.get(key) >= turn) return;
+    if ((source === 'artifact' && prior) || prior?.turn > turn) return;
+    const same = prior?.turn === turn;
+    if (same && prior.index != null && (file.entrySeq == null || Number(prior.index) > Number(file.entrySeq))) return;
+    const summary = source === 'summary' ? file : same ? prior.summary : null;
+    // A summary leaves out temporary files. Keep its operation even when the last write was an edit.
+    if (source === 'journal' && summarized.has(turn) && !summary) return;
+    const unlocated = !absolute(path);
+    const saved = source === 'journal' && absolute(file.path) && Number.isSafeInteger(file.turnSeq) && Number.isSafeInteger(file.entrySeq) &&
       file.turnSeq >= 0 && file.entrySeq >= 0 && !file.skipped && !file.unsure && !file.unclear &&
-      (summary?.entrySeq == null || summary.entrySeq === file.entrySeq) &&
-      !summary?.unclear && !summary?.unsure && summary?.revertible !== false &&
+      (summary?.entrySeq == null || /^\d+$/.test(summary.entrySeq) && Number(summary.entrySeq) === file.entrySeq) &&
+      !summary?.unclear && !summary?.unsure && !summary?.partlyReverted && summary?.revertible !== false &&
       ['create', 'modify', 'delete'].includes(file.op);
     const op = summary?.op || file.op;
-    rows.set(key, { key, path, turn, source, index: file.entrySeq, summary, entry: saved ? file : null, op,
+    rows.set(key, { key, path, turn, index: file.entrySeq, summary, entry: saved ? file : null, op, unlocated,
       missing: op === 'delete' || file.currentBytes === null });
-  };
+  }
   for (const msg of session?.messages || []) {
     const info = msg?.turnSummary;
     if (!info) continue;
     const turn = Number(info.turnSeq ?? msg.turnSeq) || 0;
-    if (Array.isArray(info.filesChanged)) summarized.add(turn);
-    if (info.cwd) roots.set(turn, info.cwd);
-    if (Array.isArray(info.filesChanged)) for (const file of info.filesChanged) put(file, turn, 1);
-    if (Array.isArray(info.artifacts)) for (const file of info.artifacts) if (file?.reverted) put(file, turn, 0);
+    sources.set(turn, summarySources(info, msg.toolCalls).sourcePath);
+    if (Array.isArray(info.filesChanged)) {
+      summarized.add(turn);
+      for (const file of info.filesChanged) put(file, turn, 'summary');
+    }
+    if (Array.isArray(info.artifacts)) for (const file of info.artifacts) if (file?.reverted) put(file, turn, 'artifact');
   }
-  for (const group of groups) for (const item of group.items) put(item, Number(group.turnSeq) || 0, 0);
-  for (const file of journal) put(file, Number(file?.turnSeq) || 0, 2);
-  return [...rows.values()].filter(row => !(undone.get(row.key) >= row.turn))
-    .sort((a, b) => b.turn - a.turn);
+  for (const file of journal) put(file, Number(file?.turnSeq) || 0, 'journal');
+  for (const group of groups) for (const item of group.items) put(item, Number(group.turnSeq) || 0, 'artifact');
+  // The latest entry selects the file. Its first before-image is what a whole-file undo restores.
+  for (const file of journal) {
+    const row = rows.get(summaryPathKey(file?.path));
+    if (!row?.entry || row.turn !== file.turnSeq) continue;
+    if (file.path !== row.path || file.skipped || file.unsure || file.unclear || file.undoPending || file.kept ||
+        !Number.isSafeInteger(file.entrySeq) || file.entrySeq < 0 || !['create', 'modify', 'delete'].includes(file.op)) row.blocked = true;
+    if (!row.first || row.first.entrySeq > file.entrySeq) row.first = file;
+  }
+  return [...rows.values()].filter(row => !(removed.get(row.key) >= row.turn)).sort((a, b) => b.turn - a.turn);
 }
 
 const changed = row => row.op && row.op !== 'create';
@@ -64,17 +80,18 @@ export function resultBook({ make, button, acts, session, detail, count }) {
   more.setAttribute('aria-expanded', 'false');
   host.append(list, desk, foot);
   let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '', deferred = false;
-  let busyOwner, currentUndo, currentPreview, lastSelection;
+  let busyOwner, currentUndo, currentPreview, lastSelection, checking = false, remote = false, revision = 0;
   const renewed = new WeakMap();
-  const locked = () => busyOwner === owner || acts().activeTurns.has(owner) || Boolean(acts().sideSnapshot?.());
+  const locked = () => checking || remote || busyOwner === owner || acts().activeTurns.has(owner) || Boolean(acts().sideSnapshot?.());
   function running(on) {
+    if (on && busyOwner !== session()?.id) ++revision;
     busyOwner = on ? session()?.id : null;
     updateRestore();
   }
   function updateRestore() {
-    if (!currentUndo) return;
+    if (!currentPreview) return;
     const busy = locked();
-    currentUndo.hidden = busy;
+    if (currentUndo) currentUndo.hidden = busy;
     currentPreview.classList.toggle('is-running', busy);
   }
   const resize = globalThis.ResizeObserver ? new ResizeObserver(() => cut(list)) : null;
@@ -83,7 +100,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     ++seq;
     if (selected) lastSelection = { owner, selected };
     if (popoverAnchor() === more) closePopover();
-    deferred = false;
+    deferred = checking = remote = false;
     enlarged?.cancel();
     selected = owner = table = ''; files = []; currentUndo = currentPreview = null;
     list.replaceChildren(); desk.replaceChildren(); foot.replaceChildren();
@@ -98,6 +115,8 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       onClose: () => more.setAttribute('aria-expanded', 'false') });
   }
   async function load(again = false, quiet = false) {
+    checking = true;
+    updateRestore();
     if (enlarged) { deferred = true; return; }
     const mine = ++seq, id = session()?.id, own = acts();
     more.textContent = t('common.more');
@@ -113,23 +132,27 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     let talk = cached && cached.last === last && cached.cwd === source.cwd ? cached.talk : source, failed = false;
     if ((again || cached === null) && id) {
       try {
-        const fresh = (await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript')).session;
-        if (fresh?.id === id) talk = fresh;
+        const response = await own.api('/api/sessions/' + encodeURIComponent(id) + '?view=transcript');
+        if (!still()) return;
+        remote = response.resumable?.live === true;
+        if (response.session?.id === id) talk = response.session;
         else failed = true;
       } catch (error) { failed = true; if (still() && !quiet) own.sorry(error); }
       if (!still()) return;
-      if (!failed) renewed.set(source, { last, cwd: source.cwd, talk });
-    }
+      if (!failed) renewed.set(source, { last, cwd: source.cwd, talk, remote });
+    } else remote = cached?.talk === talk && cached?.remote === true;
     const [groups, journal] = id ? await Promise.all([own.artifactGroupsOf(talk).catch(() => own.results(talk)),
       own.api('/api/checkpoints?sessionId=' + encodeURIComponent(id)).catch(() => null)]) : [[], null];
     if (!still()) return;
     if (enlarged) { deferred = true; return; }
+    checking = false;
     if (id && !Array.isArray(journal?.entries)) failed = true;
-    const rows = sideFiles(own.pathKey, talk, groups, failed ? [] : journal?.entries || []);
+    const rows = sideFiles(talk, groups, failed ? [] : journal?.entries || []);
     count(rows.length);
     const next = JSON.stringify([id, failed, rows]);
     const preview = desk.firstElementChild;
     if (quiet && next === table && !preview?.querySelector('.cdiff-head, .cdiff-note')) {
+      updateRestore();
       if (preview) await own.renewFilePreview(preview);
       if (still() && preview?.isConnected) pageText(preview, make);
       return;
@@ -191,8 +214,16 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     const still = () => session()?.id === id && selected === row.key && files.includes(row) && preview.isConnected;
     desk.append(preview);
     currentPreview = preview;
+    if (row.unlocated) {
+      preview.append(make('p', '', {}, t('changes.pathOriginUnknown')));
+      preview.setAttribute('aria-busy', 'false');
+      return;
+    }
     const canRestore = () => still() && !locked();
     const compare = changed(row) && entry && own.isTextishPath(path);
+    const undoable = row.first && !row.blocked && row.summary && ['create', 'modify', 'delete'].includes(row.op) &&
+      (entry.currentBytes === undefined || (entry.currentBytes === null) === (row.op === 'delete')) &&
+      (row.op === 'create') === (row.first.op === 'create') && (row.op === 'delete') === (entry.op === 'delete');
     const action = (key, fn) => {
       const link = button(key, () => { if (still()) fn(link); });
       link.dataset.action = key;
@@ -201,12 +232,20 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     };
     const open = !row.missing && action('file.open', () => own.revealArtifact(path, 'open', id));
     if (open) open.classList.add('look-primary');
-    if (entry) {
-      currentUndo = action('changes.revert', link => {
-        if (canRestore()) own.confirmChange(entry, path, link, id, canRestore);
+    if (undoable) {
+      currentUndo = action('changes.revert', async link => {
+        if (link.disabled || !canRestore()) return;
+        const at = seq, before = revision;
+        const bodyKey = row.op === 'create' ? row.first.tool === 'turn_baseline' ? 'changes.revert.confirm.createKept' : 'changes.revert.confirm.create'
+          : row.op === 'delete' ? 'changes.revert.confirm.delete' : 'look.side.undoFile';
+        if (!await confirmDanger({ titleKey: 'changes.revert.confirmTitle', okKey: 'changes.revert', bodyKey,
+          bodyParams: { path, turn: row.turn } })) return;
+        if (at !== seq || before !== revision || !canRestore()) return toast(t('changes.reviewRestore.reload'), 'err');
+        await own.rollbackTurn(row.turn, entry.entrySeq, link, path, id);
       });
-      updateRestore();
-    }
+      currentUndo.disabled = !!compare;
+    } else if (row.summary) foot.insertBefore(make('span', 'muted', {}, t('look.side.noUndo')), more);
+    updateRestore();
     if (!row.missing) action('look.side.reveal', () => own.revealArtifact(path, 'select', id));
     if (!row.missing || compare) action('look.side.large', () => {
       const place = desk.scrollTop;
@@ -219,8 +258,11 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     });
     async function read() {
       if (compare) {
-        await own.openChangeDiff(entry, id, preview, canRestore, true);
-        if (still() && preview.querySelector('.cdiff-line.add, .cdiff-line.del')) {
+        // Reviewed restore consumes one checkpoint. A comparison spanning several must use the file action.
+        const matched = await own.openChangeDiff(undoable ? row.first : entry, id, preview, canRestore, { review: row.first === entry });
+        if (!still()) return;
+        if (currentUndo) currentUndo.disabled = !matched;
+        if (preview.querySelector('.cdiff-line.add, .cdiff-line.del')) {
           foot.prepend(make('p', 'look-legend', {}, t('look.side.legend')));
           const delta = preview.querySelector('.cdiff-delta')?.textContent;
           if (delta && row.op !== 'delete') {

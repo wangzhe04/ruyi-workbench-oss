@@ -78,6 +78,59 @@ function resolveMention(ref, cwd) {
   return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
 }
 export const pathKey = checkpointPath;
+
+export function summaryPath(value, workspace = '') {
+  const root = /^(?:[a-z]:\/|\/\/[^/]+\/[^/]+(?:\/|$)|\/)/i;
+  const windowsRoot = /^(?:[a-z]:[\\/]|(?:\\\\|\/\/)[^\\/]+[\\/][^\\/]+)/i;
+  const windowsPath = raw => raw.replace(/\\/g,'/').replace(/^\/\/\?\/UNC\//i,'//').replace(/^\/\/\?\/(?=[a-z]:\/)/i,'');
+  const raw = String(value || ''), base = String(workspace || '');
+  const cwd = windowsRoot.test(base) ? windowsPath(base) : base;
+  // Backslashes are legal in POSIX filenames. Normalize them only with evidence
+  // that the stored path (or its recorded working directory) is Windows.
+  let full = windowsRoot.test(raw) || (!raw.startsWith('/') && windowsRoot.test(base)) ? windowsPath(raw) : raw;
+  if (!root.test(full) && !/^[a-z]:/i.test(full) && root.test(cwd)) full = cwd.replace(/\/+$/,'') + '/' + full;
+  const prefix = full.match(root)?.[0] || '';
+  const parts = [];
+  for (const part of full.slice(prefix.length).split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
+    else if (part !== '..' || !prefix) parts.push(part);
+  }
+  return prefix + parts.join('/');
+}
+export function summaryPathKey(value, workspace = '') {
+  const key = summaryPath(value,workspace);
+  return /^[a-z]:\/|^\/\//i.test(key) ? key.toLowerCase() : key;
+}
+
+export const absolute = value => /^(?:[a-z]:[\\/]|\/|\\\\)/i.test(String(value));
+
+export function summarySources(s, toolCalls = []) {
+  const workspace = absolute(s.cwd) ? s.cwd : '';
+  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
+  const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
+  // Older turns have no recorded working directory. A paired native result can
+  // disambiguate an alias, but only for an absolute path already in this summary.
+  const recorded = new Map(), aliases = new Map();
+  if (!workspace && [...changes,...artifacts].some(f => f?.path && !absolute(f.path))) {
+    for (const f of [...changes,...artifacts]) {
+      if (f?.path && absolute(f.path)) recorded.set(summaryPathKey(f.path),f.path);
+    }
+    for (const call of Array.isArray(toolCalls) ? toolCalls : []) {
+      const inputPath = call?.input?.path;
+      if (!['file_write','file_edit','file_delete'].includes(call?.name) || !inputPath || absolute(inputPath)) continue;
+      let result = call.result;
+      if (typeof result === 'string') { try { result = JSON.parse(result); } catch { continue; } }
+      if (!result?.ok || !absolute(result.path)) continue;
+      const key = summaryPathKey(inputPath), target = summaryPathKey(result.path);
+      if (!aliases.has(key)) aliases.set(key,target);
+      else if (aliases.get(key) !== target) aliases.set(key,null);
+    }
+  }
+  const sourcePath = value => absolute(value) ? value : workspace ? summaryPath(value,workspace) : recorded.get(aliases.get(summaryPathKey(value))) || value;
+  return { workspace, sourcePath };
+}
+
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
   const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
@@ -631,7 +684,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     return card;
   }
 
-  function confirmRollbackEntry(entry, fullPath, button, sessionId, canConfirm = () => true) {
+  function confirmRollbackEntry(entry, fullPath, button, sessionId) {
     const turnSeq = Number(entry.turnSeq);
     const entrySeq = Number(entry.entrySeq);
     const body = el('div', 'confirm-body');
@@ -648,7 +701,6 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     cancel.onclick = () => modal.close();
     confirm.onclick = async () => {
       modal.close();
-      if (!canConfirm()) return toast(t('changes.reviewRestore.reload'), 'err');
       await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId);
     };
   }
@@ -694,7 +746,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     }
   }
 
-  return Object.freeze({ load, follow, clear, render, shows: still, confirmRollbackEntry });
+  return Object.freeze({ load, follow, clear, render, shows: still });
 }
 
 // 一处改动的前后对比：独立窗口，被浏览器拦下时就地画在 preview 里。回合卡、两个视角的「改动」都用它。
@@ -777,14 +829,19 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
     if (!standalone && !embedded) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     let diff = null;
     try {
-      diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}&review=1`);
+      diff = await api(`/api/checkpoints/diff?sessionId=${encodeURIComponent(sessionId)}&turnSeq=${Number(entry.turnSeq)}&entrySeq=${Number(entry.entrySeq)}${embedded?.review === false ? '' : '&review=1'}`);
     } catch (error) {
       pending.textContent = t('changes.diffLoadFailed') + apiErrText(error);
-      return;
+      return false;
     }
-    if (pending.parentNode !== box || standalone?.popup.closed) return;
+    if (pending.parentNode !== box || standalone?.popup.closed) return false;
+    if (embedded && diff?.path !== entry.path) {
+      pending.textContent = t('changes.revert.reason.peerChanged');
+      return false;
+    }
     pending.remove();
     paintInto(box, diff, entry, standalone, sessionId, still);
+    return true;
   }
 
   function paintInto(box, diffData, entry, standalone, sessionId, still) {
@@ -927,7 +984,6 @@ export function createArtifactChangesDomain({
     loadChanges: quiet => (quiet ? changes.follow() : changes.load()),   // quiet：一轮结束时的重读，开着的预览不动
     renderChanges: changes.render,
     openChangeDiff: diffs.open,
-    confirmChange: changes.confirmRollbackEntry,
     refreshLocalizedArtifactChanges,
     renderArtifactsGallery: quiet => (quiet ? gallery.renew() : gallery.refresh()),
     artifactsView,

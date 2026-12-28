@@ -18,9 +18,8 @@ const RESULTS = ['artifacts', 'changes'];           // the pages of the right si
 let acts = null, live = null, begin = () => {};   // begin: another thread in the same task (the steward does it, js/steward-board.js)
 
 // state: the thread that is open. results: what it has made. The others are what a menu of the thread can do; they are those of the page of today. app.js hands them over once.
-let sideTools;
-export function bindSide(tools) { sideTools = tools; }
-export function bindTalk(own) { acts = { ...own, ...sideTools }; live?.paint(); }
+export function bindTalk(own) { acts = own; live?.paint(); }
+export const SIDE_DRAWER = '(width < 1120px)';
 // js/thread-head.js: the thread or what is known about it has changed. row: its line in the list on the left, or null.
 export function paintTalk(row = null, another = null) { if (another) begin = another; live?.paint(row); }
 // js/chat-stream-runtime.js: in the new look the way to stop stands beside the way to send and never takes its place. false: the page of today, one button for both.
@@ -126,7 +125,7 @@ export function furnishTalk(moves) {
   const process = word('lookProcessBtn', 'look.side.process', 'look-word look-side'), result = make('button', 'look-word look-side', { type: 'button', id: 'lookResultBtn' }), shut = word('lookShutBtn', 'look.side.shut');
   const sides = own(add(make('div', 'look-sides', { id: 'lookSides' }, process, result, shut), shell, pane)), tabs = pane.querySelector('.tool-tabs');
   for (const node of [process, result]) node.setAttribute('aria-controls', 'toolPane');
-  const narrow = globalThis.matchMedia?.('(width < 1120px)');
+  const narrow = globalThis.matchMedia?.(SIDE_DRAWER);
   const open = () => (narrow?.matches ? shell.classList.contains('tools-open') : !shell.classList.contains('tools-collapsed'));
   const page = () => tabs.querySelector('button.active')?.dataset.tab || '', half = () => (RESULTS.includes(page()) ? 'result' : 'process');
   const side = furnishSide(moves, { pane, session, open, half, acts: () => acts, paint: () => paintSides() });
@@ -149,9 +148,6 @@ export function furnishTalk(moves) {
     const wide = `${sides.lastElementChild.hidden ? result.offsetLeft + result.offsetWidth : 0}px`; if (!on) measured('--look-sides', wide);   // so much of the line they take
     const stop = doc.querySelector('.app-topbar #railStopAllBtn'); if (stop) measured('--look-stop', `${stop.offsetWidth}px`);
   };
-  // Shut, as long as nobody has ever said whether it should be open (js/navigation-controls.js keeps what was said).
-  const said = () => { try { return globalThis.localStorage?.getItem('wcw.toolsCollapsed') ?? null; } catch { return null; } };
-  if (said() === null && !shell.classList.contains('tools-collapsed')) { shell.classList.add('tools-collapsed'); later(() => { if (said() === null) shell.classList.remove('tools-collapsed'); }); }
   const look = new MutationObserver(paintSides); look.observe(shell, { attributes: true, attributeFilter: ['class'] }); look.observe(tabs, { attributes: true, attributeFilter: ['class'], subtree: true });
   const sizes = globalThis.ResizeObserver ? new ResizeObserver(paintSides) : null; for (const node of [process, result, doc.querySelector('#railStopAllBtn')]) if (node) sizes?.observe(node);
   later(() => { look.disconnect(); sizes?.disconnect(); delete shell.dataset.half; for (const name of ['--look-sides', '--look-stop']) frame.style.removeProperty(name); if (!frame.getAttribute('style')) frame.removeAttribute('style'); });

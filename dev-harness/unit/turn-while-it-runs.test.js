@@ -338,7 +338,7 @@ test('a turn that runs elsewhere, seen as snapshots: the same cards without resu
   assert.deepEqual(domain.sideSnapshot(), { toolCalls: now.liveTail.tools, truncated: true });
   assert.deepEqual([$('.live-turn-body').textContent, $('.live-turn-narrative').hidden, $('.live-turn-tool').textContent.includes('file_read')], ['…说到<b>一半', true, true], 'an engine that sends no segments: its words, the beginning is missing');
   await seen({ liveTurn: step('running', { truncated: true }) });
-  assert.deepEqual(domain.sideSnapshot(), now.liveTurn);
+  assert.deepEqual(domain.sideSnapshot(), { ...now.liveTurn, turnSeq: head.turnSeq });
   assert.deepEqual([$('.live-turn-body').hidden, $('.live-turn-narrative').hidden, $('.live-turn-truncated').textContent], [true, false, t('chat.liveTurn.truncated')]);
   const card = $('.tool-card'), arg = row => row.querySelector('.tc-arg').textContent, stored = two.rowOf({ role: 'assistant', segments: step('done').segments, toolCalls: [{ id: 'a', name: 'file_read', input: { path: long }, result: 'ok' }] }); card.open = true;
   assert.equal(card.querySelector('.tc-status').textContent, t('status.running'));

@@ -38,13 +38,16 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     ok(first.wide.length === 3 && first.wide.every(px => px >= 190) && first.level === 1 && first.title === '首页用哪一版大图？' && first.hint === zh['look.ask.onePicture'], 'A2 three pictures side by side, 190 pixels and wider, under the question');
     ok(first.says === zh['look.ask.own'], 'A3 the box says that it answers, too');
     await click('.look-asked [data-focus="larger"]'); await sleep(200); await shot('larger');
-    const large = await piece(`const all = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect().width); return { all: all.map(Math.round), take: document.querySelectorAll('.look-larger .look-even').length }`);
+    const large = await piece(`const pics = [...document.querySelectorAll('.look-larger .look-pic')].map(one => one.getBoundingClientRect());
+      return { all: pics.map(r => Math.round(r.width)), take: document.querySelectorAll('.look-larger .look-even').length,
+        row: innerWidth === 1440 && pics.every((r, i) => r.top === pics[0].top && r.left >= (i ? pics[i - 1].right : 0) && r.right <= innerWidth) }`);
     ok(large.all.length === 3 && large.all.every(px => px > first.wide[0] * 1.8) && large.take === 3, `A4 larger, each with its own word to take it (${JSON.stringify(large)})`);
-    const beside = await piece(`return document.querySelector('.look-three .modal').getBoundingClientRect().left >= piece.getBoundingClientRect().right`);
-    await piece(`document.querySelector('.look-three [data-focus="expand"]').focus(); return true`); await fx.enter();
-    ok(beside && await piece(`return document.querySelector('.look-three.is-wide .modal').offsetWidth > 700`), 'A4b the three pictures fit beside the talk and can be enlarged again');
-    await fx.escape();
-    ok(await piece(`return !!document.querySelector('.look-three:not(.is-wide)') && document.activeElement.dataset.focus === 'expand'`) && (await pending()).length === 1, 'A4c Escape first returns to the side without choosing');
+    ok(large.all.length === 3 && large.row, 'A4a at 1440 the three enlarged pictures fit side by side');
+    await fx.resize(375, 780); await shot('larger-375');
+    ok(await piece(`const body = document.querySelector('.look-larger .modal-body'), pics = [...body.querySelectorAll('figure')].map(node => node.getBoundingClientRect());
+      return pics.length === 3 && body.scrollWidth <= body.clientWidth && pics.every((r, i) => r.width > 0 && r.left >= 0 && r.right <= innerWidth && (!i || r.top >= pics[i - 1].bottom))`),
+      'A4b at 375 the three enlarged pictures and captions stack without horizontal scrolling');
+    await fx.resize(1440, 900);
     await fx.escape(); ok(await until(`!document.querySelector('.look-larger')`) && (await pending()).length === 1, 'A5 Esc shuts the pictures and answers nothing');
     await piece(`$('promptInput').focus(); return 1`); await key('ArrowUp', 38); const up = await piece(`return document.activeElement.dataset.focus`); await key('ArrowRight', 39); const right = await piece(`return document.activeElement.dataset.focus`);
     await sleep(700); ok(up === 'choice0' && right === 'choice1' && await piece(`return getComputedStyle(piece.querySelectorAll('.look-choice-text > b')[1], '::after').content !== '""'`), `A6 from the empty box upwards to the choices, sideways among them, and there they have figures (${up}, ${right})`);

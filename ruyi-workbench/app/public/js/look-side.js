@@ -12,14 +12,16 @@ export function sideSteps(message) {
   const used = new Set(tools.map(step => step.toolCallId).filter(Boolean));
   return [...tools, ...calls.filter(call => !used.has(call.id))].map(step => {
     const call = byId.get(step.toolCallId) || step;
+    const status = step.status || call.status || '';
     return { name: step.name || call.name, file: fileBasename(call.input?.path || call.input?.file_path || ''),
-      status: call.isError ? 'error' : step.status || call.status || '' };
+      status: call.isError && status !== 'cancelled' ? 'error' : status };
   });
 }
 
 function course(session, turn, snapshot) {
   const live = turn?.live;
-  const last = session?.messages?.findLast(msg => msg?.role === 'assistant');
+  const tail = !turn && !snapshot && session?.messages?.findLast(msg => msg?.role === 'assistant' || msg?.role === 'user');
+  const last = tail?.role === 'assistant' ? tail : null;
   const running = Boolean(turn || snapshot);
   // Live cards also cover calls without a trace id. A following window can have just the server snapshot.
   const message = !running ? last : snapshot || (live?.steps?.all?.length
@@ -67,9 +69,11 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   set(pane, 'aria-labelledby', 'lookProcessBtn');
   later(() => { clearInterval(timer); book.destroy(); delete pane.dataset.sideView; });
   const live = () => acts()?.activeTurns.get(session()?.id);
+  let wasRunning = false;
   function steps(updateLinks = false) {
     const turn = live();
     const { steps, helpers: crew, running, durationMs, costUsd, truncated } = course(session(), turn, !turn && acts().sideSnapshot?.());
+    wasRunning = running;
     const note = helperSummary(crew);
     if (updateLinks || note !== helpers) { helpers = note; links(); }
     const seconds = Number.isFinite(durationMs) && durationMs >= 0 ? Math.floor(durationMs / 1000) : null;
@@ -91,8 +95,9 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     if (steps.length >= 100) list.style.setProperty('--step-width', (String(steps.length).length + 1) + 'ch');
     for (const step of steps) {
       const label = acts().humanizeToolName(step.name);
-      const state = { error: 'audit.bit.failed', cancelled: 'narrative.status.cancelled', running: 'rail.group.running' }[step.status];
-      list.append(make('li', step.status === 'running' ? 'is-running' : '', {}, [label, step.file, state && t(state)].filter(Boolean).join(' ')));
+      const status = !running && step.status === 'running' ? 'cancelled' : step.status;
+      const state = { error: 'audit.bit.failed', cancelled: 'narrative.status.cancelled', running: 'rail.group.running' }[status];
+      list.append(make('li', status === 'running' ? 'is-running' : '', {}, [label, step.file, state && t(state)].filter(Boolean).join(' ')));
     }
     history.replaceChildren();
     history.append(make('div', 'look-sum', {}, make('strong', '', {}, summary), elapsed));
@@ -103,10 +108,9 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     const focus = facts.contains(doc.activeElement) && doc.activeElement.dataset.page;
     facts.replaceChildren();
     const folder = session()?.cwd || acts().state.config?.defaultWorkspace;
-    const n = number ?? tally(session());
     for (const [tab, key, value] of [
       ...(helpers ? [['agent-runs', 'look.side.helpers', helpers]] : []),
-      ['files', 'look.side.folder', [fileBasename(folder || ''), n && tCount('changes.fileCount', n)].filter(Boolean).join(' · ')],
+      ['files', 'look.side.folder', fileBasename(folder || '') || folder],
       ['memory', 'look.side.memory', t('memory.toolbox.title')],
       ['audit', 'look.side.record', t('look.side.recordHint')],
       ...(!helpers ? [['agent-runs', 'workflow.shortTitle']] : []), ['usage', 'tool.usage'],
@@ -132,6 +136,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   });
   function refresh(event) {
     number = undefined;
+    book.invalidate();
     if (shown === 'result') book.load(true, event?.detail?.quiet);
     if (shown === 'process') steps(true);
     paint();
@@ -139,10 +144,10 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
   listen(doc, 'ruyi:side-refresh', refresh);
   listen(doc, 'ruyi:side-restored', event => {
     if (event.detail !== session()?.id) return;
-    book.invalidate();
     refresh();
   });
   listen(globalThis, 'focus', () => {
+    book.invalidate();
     if (shown === 'result' && session() && !doc.hidden && pane.getClientRects().length) book.load(true, true);
   });
   listen(doc, 'ruyi:thread-shown', paint);
@@ -153,7 +158,7 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
     opener = null;
   };
   function tally(talk) {
-    return talk && acts() ? sideFiles(acts().pathKey, talk, acts().results(talk)).length : 0;
+    return talk && acts() ? sideFiles(talk, acts().results(talk)).length : 0;
   }
   function draw(on, which) {
     const talk = session(), page = on && acts() ? mode || which : '';
@@ -172,12 +177,14 @@ export function furnishSide(moves, { pane, session, open, half, acts, paint }) {
       if (page === 'process') {
         signature = null;
         steps(true);
-        timer = setInterval(steps, 1000);
+        timer = setInterval(() => {
+          if (!doc.hidden && (wasRunning || live() || acts().sideSnapshot?.()) && pane.getClientRects().length) steps();
+        }, 1000);
       }
       if (page === 'tool') back.textContent = t('look.side.back');
     } else if (updated && page === 'result') book.load(false, true);
     else if (updated && page === 'process') steps(true);
-    return number ?? tally(talk);
+    return number ??= tally(talk);
   }
   return { show, paint: draw, returnFocus, running: book.running };
 }

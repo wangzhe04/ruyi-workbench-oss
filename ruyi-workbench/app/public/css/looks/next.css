@@ -511,6 +511,7 @@
 /* the pictures, large */
 :root[data-look="next"] .look-larger .modal-foot:empty { display: none; }
 :root[data-look="next"] .look-larger .modal { width: min(960px, calc(100vw - 32px)); }
+:root[data-look="next"] .look-larger .modal:has(.look-large-one:nth-child(3):last-child) { width: min(1280px, calc(100vw - 40px)); }
 :root[data-look="next"] .look-large { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 24px; }
 :root[data-look="next"] .look-large-one { margin: 0; }
 :root[data-look="next"] .look-large-one > figcaption { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
@@ -520,15 +521,7 @@
 :root[data-look="next"] :is(.look-larger, .look-enlarged) .modal-head h3 { min-width: 0; overflow-wrap: anywhere; }
 :root[data-look="next"] .look-enlarged .modal { width: min(960px, 100%); }
 :root[data-look="next"] .look-enlarged .modal-foot:empty { display: none; }
-:root[data-look="next"] .look-three .modal-foot { display: none; }
-@media (min-width: 1120px) {
-  :root[data-look="next"] .look-three:not(.is-wide) { padding: 0; place-items: stretch end; background: transparent; }
-  :root[data-look="next"] .look-three:not(.is-wide) .modal { width: var(--picture-width); max-height: 100vh; background: var(--look-side); border-radius: 0; border-left: 1px solid var(--line); box-shadow: none; }
-  :root[data-look="next"] .look-three:not(.is-wide) .modal-body { flex: 1; padding: 12px 8px; }
-  :root[data-look="next"] .look-three:not(.is-wide) .look-large { grid-template-columns: minmax(0, 1fr); }
-  :root[data-look="next"] .look-three .modal-foot { display: flex; justify-content: flex-end; }
-  :root[data-look="next"] .look-three :is(.look-choice-text, .look-large-one) { min-width: 0; overflow-wrap: anywhere; }
-}
+:root[data-look="next"] .look-larger :is(.look-choice-text, .look-large-one) { min-width: 0; overflow-wrap: anywhere; }
 
 /* ==== 6e the line that knocks for other threads: 36 px of the 48 above the box, 12 of air below it (js/look-knock.js). The name gives way before the question does. ==== */
 :root[data-look="next"] .look-knock { position: relative; order: 9; display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; font-size: var(--fs-sm); line-height: 22px; animation: look-come var(--dur-2) var(--ease); }
@@ -795,6 +788,7 @@
 :root[data-look="next"] .look-preview button { min-height: 32px; white-space: normal; }
 :root[data-look="next"] .look-enlarged .look-preview { max-width: 820px; margin: auto; font-size: var(--fs-base); }
 :root[data-look="next"] .look-actions { display: flex; flex-wrap: wrap; margin: 8px -8px 0; align-items: center; }
+:root[data-look="next"] .look-actions > .muted { padding: 0 8px; }
 :root[data-look="next"] .look-legend { width: 100%; padding: 0 8px; margin: 0 0 4px; font-size: var(--look-fs-note); line-height: 20px; color: var(--ink-2); }
 :root[data-look="next"] .look-actions .look-word { padding: 0 8px; min-height: 32px; white-space: normal; }
 :root[data-look="next"] .look-actions .look-primary { color: var(--accent); }

@@ -16,13 +16,15 @@ function sample() {
   talk.messages.push({ role: 'assistant', toolCalls, usage: { durationMs: 130000, costUsd: 0.04 },
     turnSummary: { turnSeq: 2, filesChanged, artifacts: [filesChanged[0]] } });
   const entries = filesChanged.slice(1).map(file => ({ ...file, turnSeq: 2, currentBytes: 12 }));
+  entries.unshift({ ...entries[1], entrySeq: 0 });
   const original = window.fetch;
   window.fetch = (input, init) => {
     const url = new URL(input.url || input, location.href);
     const reply = data => Promise.resolve(Response.json({ ok: true, ...data }));
     if (url.pathname === '/api/sessions/' + encodeURIComponent(talk.id) && url.searchParams.get('view') === 'transcript') return reply({ session: talk });
     if (url.pathname === '/api/checkpoints') return reply({ entries });
-    if (url.pathname === '/api/checkpoints/diff') return reply({ isText: true, before: 'before', after: 'after' });
+    if (url.pathname === '/api/checkpoints/diff') return reply({ isText: true, path: entries[0].path,
+      before: url.searchParams.get('entrySeq') === '0' && !url.searchParams.has('review') ? 'before' : 'intermediate', after: 'after' });
     if (url.pathname === '/api/file/preview') return reply({ kind: 'text', content: 'Page A\fPage B' });
     if (url.pathname === '/api/file/office') {
       if (url.searchParams.get('path')?.endsWith('.docx')) return reply({ kind: 'office', blocks: [
@@ -60,16 +62,9 @@ function geometry() {
   return { header, clear, wrong, colours, width: pane.width, gap: pane.left - talk.right };
 }
 
-// This branch also runs without the Office reader. Feed the same DOM contract to the stylesheet in that case.
 function scrollSheet() {
   const preview = document.getElementById('lookPreview');
-  const rendered = Boolean(preview.querySelector('.fp-office'));
-  if (!rendered) {
-    preview.innerHTML = '<div class="file-preview-head fp-office-head"><span class="fp-name">sheet.xlsx</span>' +
-      '<span class="fp-office-note">Only text and tables are shown. Formatting may differ.</span></div>' +
-      '<div class="fp-body-wrap"><div class="fp-office"><table><tr><td>First</td><td style="min-width:1900px">Last</td></tr></table>' +
-      '<p class="muted">35 more</p><button type="button">50 more</button></div></div>';
-  }
+  if (!preview?.querySelector('.fp-office table')) return { rendered: false };
   const wrap = preview.querySelector('.fp-body-wrap'), note = preview.querySelector('.fp-office-note');
   wrap.scrollLeft = 10000;
   wrap.scrollTop = wrap.scrollHeight;
@@ -78,7 +73,7 @@ function scrollSheet() {
     const item = wrap.querySelector(selector)?.getBoundingClientRect();
     return item && Math.abs(item.left - r.left) <= 2 && item.right <= r.right + 1;
   });
-  return { pinned, left: wrap.scrollLeft, width: note.offsetWidth, height: note.offsetHeight, rendered };
+  return { pinned, left: wrap.scrollLeft, width: note.offsetWidth, height: note.offsetHeight, rendered: true };
 }
 
 (async () => {
@@ -104,7 +99,7 @@ function scrollSheet() {
       await fx.evaluate("import('/js/i18n.js').then(m => m.setLocale('" + language + "')).then(() => true)");
       for (const theme of ['light', 'dark']) {
         await fx.evaluate("document.documentElement.dataset.theme = '" + theme + "'");
-        for (const width of [1440, 1180, 1120, 900, 375]) {
+        for (const width of [1440, 1280, 1180, 1120, 900, 375]) {
           await fx.resize(width, width === 375 ? 812 : 900);
           const id = [language, theme, width].join(' ');
           const before = await position();
@@ -132,6 +127,8 @@ function scrollSheet() {
             ok(await wait("document.activeElement.matches('.look-more')"), 'Escape closes only the menu');
             await enter('.look-file:last-child');
             ok(await wait("document.querySelector('.cdiff-line.del') && document.querySelector('.cdiff-line.add') && !!document.querySelector('.look-legend')"), 'Inline comparison of saved changes');
+            ok(await read(() => document.querySelector('#lookPreview .cdiff-line.del').textContent.includes('before')),
+              'The preview compares the file with its contents before both edits');
             ok(await read(() => document.querySelector('.look-file[aria-current] .look-delta')?.textContent === document.querySelector('.cdiff-delta').textContent),
               'The selected file reports the line counts from its comparison');
             await enter('[data-action="changes.revert"]');
@@ -143,7 +140,7 @@ function scrollSheet() {
             await enter('.look-file[title$="sheet.xlsx"]');
             await wait("document.querySelector('#lookPreview[aria-busy=false]') !== null");
             const sheet = await read(scrollSheet);
-            ok((sheet.rendered || !words['file.office.note']) && sheet.pinned && sheet.left > 100 && sheet.width >= 240 && sheet.height > 0,
+            ok(sheet.rendered && sheet.pinned && sheet.left > 100 && sheet.width >= 240 && sheet.height > 0,
               id + ' wide sheet controls, first column and note ' + JSON.stringify(sheet));
           }
           await enter('.look-file[title$="report.txt"]');
@@ -216,15 +213,26 @@ function scrollSheet() {
     await enter('#lookResultBtn');
     await wait("document.querySelector('.look-file[aria-current]')?.title.endsWith(' 99.txt')");
     ok(await visible(), 'Returning to Results brings the selected file back into view');
-    if (en['file.office.note']) {
-      await enter('.look-file[title$="report.docx"]');
-      ok(await wait("!!document.querySelector('.look-preview.is-document .fp-office table')"), 'Word text and a table share a single preview');
-      ok(await read(() => {
-        const heading = document.querySelector('.look-preview .fp-office h1'), text = heading.nextElementSibling;
-        return parseFloat(getComputedStyle(heading).fontSize) > parseFloat(getComputedStyle(text).fontSize) &&
-          heading.getBoundingClientRect().right <= innerWidth && text.scrollWidth <= text.clientWidth;
-      }), 'Document title and body fit the phone width');
-    }
+    await enter('.look-file[title$="report.docx"]');
+    ok(await wait("!!document.querySelector('.look-preview.is-document .fp-office table')"), 'Word text and a table share a single preview');
+    ok(await read(() => {
+      const heading = document.querySelector('.look-preview .fp-office h1'), text = heading.nextElementSibling;
+      return parseFloat(getComputedStyle(heading).fontSize) > parseFloat(getComputedStyle(text).fontSize) &&
+        heading.getBoundingClientRect().right <= innerWidth && text.scrollWidth <= text.clientWidth;
+    }), 'Document title and body fit the phone width');
+    await fx.escape();
+    await fx.resize(1440, 900);
+    await enter('#lookResultBtn');
+    await enter('#rightResizeHandle'); await enter('#rightResizeHandle');
+    ok(await wait("!!document.querySelector('.app-shell.tools-fullscreen')"), 'The keyboard can enlarge the panel');
+    await fx.resize(900, 760);
+    await wait("document.getElementById('lookShutBtn').hidden");
+    await enter('#lookResultBtn');
+    ok(await read(() => {
+      const pane = document.getElementById('toolPane').getBoundingClientRect();
+      return !document.querySelector('.tools-fullscreen') && pane.right <= innerWidth &&
+        pane.left === document.querySelector('.chat-pane').getBoundingClientRect().left;
+    }), 'A desktop fullscreen panel becomes a drawer within the narrow window');
     await fx.escape();
     ok(!fx.exceptions.length, 'No browser errors ' + fx.exceptions.slice(0, 3).join(' | '));
   } catch (error) { t.fail('fatal ' + (error.stack || error)); }
