@@ -40,7 +40,17 @@ const { ok } = t, q = JSON.stringify;
 
     /* ═════ B ═════ */
     void fx.request('POST', '/api/chat/say', { sessionId: b.id, message: '订房二', whenIdle: 'run' }); await until(`document.querySelector('.look-knock')?.textContent.includes('订房服务') ? 1 : null`); await rest(); await press('.look-knock [data-focus^="do:"]'); await until(`document.querySelector('.look-card textarea') ? 1 : null`); await rest(); await shot('card');
-    ok((await ev(`document.querySelector('.look-card').innerText`)).includes(server.url), 'B1 the card says who gets the answer'); await press('.look-card .ask-direct-decline'); ok(await until(`document.querySelector('.look-card') ? null : 1`) && await eventually(() => sent().length === 2) && q(sent()[1]) === q({ action: 'decline' }), 'B2 "do not answer" is a plain no'); await channel(b.id, 'turn');
+    ok((await ev(`document.querySelector('.look-card').innerText`)).includes(server.url), 'B1 the card says who gets the answer');
+    await fill('.look-card textarea', 'draft');
+    ok(await ev(`import('/js/i18n.js').then(async ({ setLocale, t }) => {
+      const card = document.querySelector('.look-card');
+      await setLocale('en-US');
+      return card.isConnected && card.querySelector('textarea').value === 'draft'
+        && card.querySelector('.ask-direct-decline').textContent === t('ask.direct.decline')
+        && card.querySelector('[data-focus="submit"]').textContent === t('ask.submit');
+    })`), 'B1a changing language keeps the draft and translates both answers');
+    await ev(`import('/js/i18n.js').then(m => m.setLocale('zh-CN'))`); await rest();
+    await press('.look-card .ask-direct-decline'); ok(await until(`document.querySelector('.look-card') ? null : 1`) && await eventually(() => sent().length === 2) && q(sent()[1]) === q({ action: 'decline' }), 'B2 "do not answer" is a plain no'); await channel(b.id, 'turn');
 
     /* ═════ C ═════ */
     await type(at.bench, '订房填表'); await send(at.bench); await until(`document.querySelector('.look-asking .ask-pick-row') ? 1 : null`); await rest(); await shot('controls');

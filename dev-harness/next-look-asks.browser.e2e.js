@@ -43,6 +43,11 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
         row: innerWidth === 1440 && pics.every((r, i) => r.top === pics[0].top && r.left >= (i ? pics[i - 1].right : 0) && r.right <= innerWidth) }`);
     ok(large.all.length === 3 && large.all.every(px => px > first.wide[0] * 1.8) && large.take === 3, `A4 larger, each with its own word to take it (${JSON.stringify(large)})`);
     ok(large.all.length === 3 && large.row, 'A4a at 1440 the three enlarged pictures fit side by side');
+    await fx.resize(375, 780); await shot('larger-375');
+    ok(await piece(`const body = document.querySelector('.look-larger .modal-body'), pics = [...body.querySelectorAll('figure')].map(node => node.getBoundingClientRect());
+      return pics.length === 3 && body.scrollWidth <= body.clientWidth && pics.every((r, i) => r.width > 0 && r.left >= 0 && r.right <= innerWidth && (!i || r.top >= pics[i - 1].bottom))`),
+      'A4b at 375 the three enlarged pictures and captions stack without horizontal scrolling');
+    await fx.resize(1440, 900);
     await fx.escape(); ok(await until(`!document.querySelector('.look-larger')`) && (await pending()).length === 1, 'A5 Esc shuts the pictures and answers nothing');
     await piece(`$('promptInput').focus(); return 1`); await key('ArrowUp', 38); const up = await piece(`return document.activeElement.dataset.focus`); await key('ArrowRight', 39); const right = await piece(`return document.activeElement.dataset.focus`);
     await sleep(700); ok(up === 'choice0' && right === 'choice1' && await piece(`return getComputedStyle(piece.querySelectorAll('.look-choice-text > b')[1], '::after').content !== '""'`), `A6 from the empty box upwards to the choices, sideways among them, and there they have figures (${up}, ${right})`);
@@ -82,7 +87,7 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
     await goTo(SCAN, '删'); const names = await piece(`return { title: piece.querySelector('.look-asked-title').textContent, seen: piece.querySelectorAll('.look-names > span').length, cut: piece.querySelectorAll('.look-names > span')[1].textContent, red: Boolean(piece.querySelector('.look-asked-lost')), note: piece.querySelector('.look-asked-note').textContent }`);
     ok(await piece(`return /其他文件.*无法撤销/.test(piece.querySelector('[data-focus="thread"]').parentElement.textContent)`), 'C6a the thread grant warns about other files and irreversible changes');
     ok(names.title === `要删掉「扫描件」里的 ${SCANS.length} 个文件` && names.seen === 6 && /…/.test(names.cut) && names.cut.endsWith('盖章版）.pdf') && !names.red && names.note === zh['look.ask.kept'], `C7 the names, six at first; a long one keeps its end; what the program keeps is not red (${JSON.stringify(names)})`);
-    ok(await piece(`const fold = piece.querySelector('.look-asked-lasting'); return !fold.open && fold.firstChild.textContent === '以后不用再问…' && !fold.querySelector('input:checked')`), 'C7b automatic permissions start folded and unchecked');
+    ok(await piece(`const fold = piece.querySelector('details.look-asked-lasting'); return fold && !fold.open && fold.firstChild.textContent === ${JSON.stringify(zh['look.ask.lasting'])} && !fold.querySelector('input:checked')`), 'C7b automatic permissions start folded and unchecked');
     await click('.look-asked [data-focus="lasting"]'); await sleep(700);
     const scopes = await piece('const tick = name => piece.querySelector("[data-focus=" + name + "]"); tick("always").click(); const both = tick("thread").checked && tick("always").checked; return both && piece.querySelector(".look-asked-lasting").open');
     await sleep(700);
@@ -171,7 +176,14 @@ const BOX = { wide: ['own', 'ownOnly', 'pick', 'above', 'insteadBox', 'insteadFi
   let v = null;
   try {
     v = await openAskingThreads({ ok, prefix: 'ruyi-next-look-late-', config: { permissionTimeoutMs: 9 * 1000, questionTimeoutMs: 9 * 1000 }, threads: [SCAN, SALES] });
-    await v.fx.setLens('classic'); await v.goTo(SCAN, '删大'); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^还剩 \d 秒。超时拒绝，暂停可延长。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
+    await v.fx.setLens('classic'); await v.press(SALES); await v.shown(SALES); await v.fx.resize(375, 780);
+    v.run(SCAN, '删大'); await v.until(`document.querySelector('.look-knock-left')?.textContent`, 60);
+    ok(await v.piece(`const line = document.querySelector('.look-knock'), timer = line.querySelector('.look-knock-left')?.getBoundingClientRect();
+      return timer && ['.act', '.look-knock-shut'].every(selector => {
+        const button = line.querySelector(selector), r = button.getBoundingClientRect();
+        return r.height >= 32 && r.left >= timer.right && r.right <= innerWidth && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === button;
+      })`), 'E7a at 375 the countdown leaves both Answer and Close reachable');
+    await v.fx.resize(1440, 900); await v.goTo(SCAN); const says = await v.until(`/秒/.test(piece?.querySelector('.look-asked-hold').textContent) && piece.querySelector('.look-asked-hold').textContent`, 100); ok(/^还剩 \d 秒。超时拒绝，暂停可延长。$/.test(says), `E7 it says how long it still waits, and what comes then (${says})`);
     ok(await v.until(`!piece`, 400) && fs.existsSync(path.join(v.dirs[SCAN], LARGE)), 'E8 nobody answered: that was a no, and the file is there');
     ok(v.fx.exceptions.length === 0, 'E9 no error on the page');
   } catch (error) { t.fail('fatal: ' + (error && error.stack || error)); }

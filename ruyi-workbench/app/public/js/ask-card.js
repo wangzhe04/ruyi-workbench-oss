@@ -136,7 +136,7 @@ export function createAskCard(own) {
     }
   }
 
-  // A form of a connected service, or a question with a control: the fields are those of the page of today, one button sends all of it. It is drawn once, for its fields hold what was filled in.
+  // A form keeps its fields between ticks. A language change restores the draft and any pending confirmation.
   function form(item, at, node) {
     const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
     if (from) body.append(askIntro(from, own.engine()));
@@ -148,24 +148,34 @@ export function createAskCard(own) {
     const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
     const saved = own.drafts.get(item.id);
     for (const state of states) { if (saved?.[state.questionId]) state.restore(saved[state.questionId]); state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); }); }
+    const values = () => states.map(state => state.answer());
+    if (m.sending) one.begin();
+    function showWarning() {
+      if (!m.warning) return;
+      const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
+      if (!same()) { m.warning = null; return; }
+      if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
+      press.changed();
+      guard(body.querySelector('.ask-direct-protected button'), 'confirm');
+      body.addEventListener('input', () => { m.warning = null; }, { once: true });
+    }
     async function send(more = {}) {
-      const answers = more.declined ? [] : states.map(state => state.answer());   // what was filled in halfway does not leave with a no
+      const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
       if (m.sending || !one.begin()) return;
-      m.sending = true;
+      m.sending = true; m.warning = null;
       try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
       catch (error) {
+        if (memory.get(item.id) !== m) return;
         m.sending = false;
-        const confirm = () => { if (JSON.stringify(states.map(state => state.answer())) === JSON.stringify(answers)) void send({ confirmed: true }); };
-        if (protectedNotice(body, error, confirm)) {
-          press.changed();
-          guard(body.querySelector('.ask-direct-protected button'), 'confirm');
-        } else toast(failed(item, error), 'err');
-        one.failed(); sync();
+        if (apiErrorInfo(error).code === 'question.value_protected') m.warning = { error, answers };
+        else toast(failed(item, error), 'err');
+        if (body.isConnected) { one.failed(); sync(); showWarning(); }
+        else { m.retry = (m.retry || 0) + 1; own.changed(); }
       }
     }
     press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
     foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
-    node.append(body, foot); sync();
+    node.append(body, foot); sync(); showWarning();
   }
 
   /* ───── a request for permission ───── */
@@ -223,8 +233,8 @@ export function createAskCard(own) {
     pair.lastChild.onkeydown = notByEnter;
     does.append(pair, hold); node.append(does);
     if (consentLasts(item.payload)) {
-      const lasting = el('details', 'look-asked-lasting');
-      const summary = el('summary', '', say(m.always ? 'lastingAll' : m.thread ? 'lastingHere' : 'lasting'));
+      const lasting = el('details', 'look-asked-lasting'), tool = own.toolName(item.payload.toolName);
+      const summary = el('summary', '', say(m.always ? 'lastingAll' : m.thread ? 'lastingHere' : 'lasting', { tool }));
       summary.dataset.focus = 'lasting';
       lasting.append(summary);
       lasting.open = Boolean(m.expanded);
@@ -247,7 +257,6 @@ export function createAskCard(own) {
         };
         line.append(box, el('span', '', words)); return line;
       };
-      const tool = own.toolName(item.payload.toolName);
       lasting.append(tick('thread', say('thread', { tool }))); if (own.canAlways(item)) lasting.append(tick('always', say('always', { tool })));
       if (item.payload.job) lasting.append(el('span', 'look-asked-hint', t('permission.motion.lasting')));
       node.append(lasting);
@@ -261,7 +270,7 @@ export function createAskCard(own) {
   }
   const factsOf = (item, at) => {
     const m = mind(item), of = [getLocale(), item.id, m.sending, m.taken];
-    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id];
+    if (item.type === 'question') return isPlain(questionsOf(item.payload)) ? [...of, m.at, item.deadlineAt > 0, at === 'talk' && own.needsField?.(item)] : [getLocale(), item.id, m.retry];
     return [...of, m.all, m.raw, m.thread, m.always, item.deadlineAt > 0, own.peers(item).map(one => one.id), wordsOf(item)];
   };
   // node: what this function gave last time, or null. It is touched only when something in it has changed; the keyboard stays where it was.
@@ -269,6 +278,9 @@ export function createAskCard(own) {
     const facts = JSON.stringify(factsOf(item, at));
     if (node && drawn.get(node) === facts) { tick(node, item); return node; }
     const fresh = node || el('section', 'look-asked'), active = document.activeElement, focus = fresh.contains(active) ? active.dataset.focus || '' : '', spot = focus === 'own' ? [active.selectionStart, active.selectionEnd] : null, scrolled = fresh.querySelector('.look-names')?.scrollTop || 0;
+    // The browser updates open before it dispatches toggle.
+    const lasting = fresh.querySelector('.look-asked-lasting');
+    if (lasting) mind(item).expanded = lasting.open;
     drawn.set(fresh, facts); Object.assign(fresh.dataset, { at, id: item.id, kind: item.type }); fresh.setAttribute('role', 'group'); fresh.tabIndex = -1; fresh.replaceChildren(); fresh.classList.toggle('is-permit', item.type !== 'question');
     if (item.type !== 'question') request(item, at, mind(item), fresh); else if (isPlain(questionsOf(item.payload))) question(item, at, mind(item), fresh); else form(item, at, fresh);
     if (scrolled && fresh.querySelector('.look-names')) fresh.querySelector('.look-names').scrollTop = scrolled;

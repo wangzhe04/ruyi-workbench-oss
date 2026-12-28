@@ -172,13 +172,13 @@ test('"do not ask again" is offered where the program takes it, and goes with th
 test('clearing the thread grant clears the wider grant too', async () => {
   const c = await card(permission()), boxes = () => c.all('.look-asked-lasting input');
   const fold = () => c.on('details.look-asked-lasting');
-  assert.equal(fold().open, false);
+  assert.equal(fold()?.open, false, 'automatic permissions start folded');
   fold().open = true; fold().ontoggle();
   boxes()[1].checked = true; boxes()[1].onchange();
   assert.ok(boxes()[0].checked);
   assert.equal(fold().open, true);
   fold().open = false; fold().ontoggle();
-  assert.equal(c.on('summary').textContent, zh['look.ask.lastingAll']);
+  assert.equal(c.on('summary').textContent, '所有对话自动允许「file_delete」…');
   assert.ok(boxes().every(box => box.checked));
   fold().open = true; fold().ontoggle();
   boxes()[0].checked = false; boxes()[0].onchange();
@@ -186,6 +186,21 @@ test('clearing the thread grant clears the wider grant too', async () => {
   assert.equal(c.on('summary').textContent, zh['look.ask.lasting']);
   later(700); await c.press(c.on('[data-answer="yes"]'));
   assert.deepEqual(c.did[1], ['lasting', { thread: false, always: false }]);
+});
+
+test('a redraw before the details toggle event keeps the visible permission choices', async () => {
+  const c = await card(permission()), fold = () => c.on('.look-asked-lasting');
+  fold().open = true;
+  await c.press(c.on('[data-focus="raw"]'));
+  assert.ok(fold().open);
+  const box = c.on('[data-focus="thread"]');
+  box.checked = true; box.onchange();
+  fold().open = false;
+  await c.press(c.on('[data-focus="raw"]'));
+  assert.equal(fold().open, false);
+  assert.equal(c.on('summary').textContent, '本对话自动允许「file_delete」…');
+  later(700); await c.press(c.on('[data-answer="no"]'));
+  assert.deepEqual(c.did.map(one => one[0]), ['deny', 'answered']);
 });
 
 test('thread consent explains the scope beyond the preview in both languages', async () => {
@@ -239,6 +254,32 @@ test('a second press cannot confirm a protected form as the warning appears', as
   const confirm = c.on('.ask-direct-protected button');
   await c.press(confirm); assert.equal(calls.length, 1);
   later(700); await c.press(confirm); assert.equal(calls[1].confirmed, true);
+});
+
+test('switching languages keeps an in-flight form and its confirmation on the visible card', async context => {
+  const { setLocale } = await page.load('i18n.js');
+  context.after(() => setLocale('zh-CN'));
+  const item = question([{ question: 'Entry?', from: { name: 'Example', says: 'Entry?' } }]);
+  const pending = Promise.withResolvers(), calls = [];
+  const c = await card(item, { api: (url, opts) => {
+    calls.push(JSON.parse(opts.body));
+    return calls.length === 1 ? pending.promise : { ok: true, delivered: true };
+  } });
+  const change = async locale => { await setLocale(locale); c.cards.draw(c.node(), item, 'talk'); };
+  const submit = () => c.on('[data-focus="submit"]'), confirm = () => c.on('.ask-direct-protected button');
+  const field = c.on('textarea'); field.value = 'sample'; page.fire(field, 'input');
+  later(700); await c.press(submit()); await change('en-US');
+  assert.equal(c.on('textarea').value, 'sample');
+  assert.equal(submit().textContent, en['ask.sending']);
+  assert.ok(submit().disabled && c.on('.ask-direct-decline').disabled);
+  pending.reject({ code: 'question.value_protected', params: { kinds: ['EMAIL'] } }); await tick();
+  assert.equal(confirm()?.textContent, en['ask.direct.sendAnyway']);
+  await change('zh-CN');
+  assert.equal(confirm()?.textContent, zh['ask.direct.sendAnyway']);
+  await c.press(confirm()); assert.equal(calls.length, 1);
+  later(700); await c.press(confirm());
+  assert.equal(calls[1].confirmed, true);
+  assert.deepEqual(calls[1].answers, calls[0].answers);
 });
 
 test('a later question can reuse the same path for a different picture', async () => {
@@ -306,7 +347,15 @@ test('where it stands: what the open thread asks in the talk, one after the othe
   assert.equal(dialog.querySelector('.look-card-from').lastChild.textContent, en['look.side.shut']);
   assert.equal(dialog.querySelector('[data-answer="no"]').textContent, en['look.ask.no.delete']);
   assert.equal(dialog.querySelector('summary').textContent, en['look.ask.lasting']);
+  const fold = dialog.querySelector('details'), option = dialog.querySelector('[data-focus="thread"]');
+  fold.open = true; fold.ontoggle();
+  option.checked = true; option.onchange();
+  assert.equal(dialog.querySelector('summary').textContent, 'Auto-allow “file_delete” in this thread…');
   await setLocale('zh-CN');
+  assert.ok(dialog.querySelector('details').open);
+  assert.equal(dialog.querySelector('summary').textContent, '本对话自动允许「file_delete」…');
+  assert.equal(dialog.querySelector('[data-focus="thread"]').checked, true);
+  assert.equal(dialog.querySelector('[data-focus="always"]'), null);
   assert.equal(above.querySelector('.look-card'), dialog);
   assert.equal(dialog.querySelector('.look-card-from').lastChild.textContent, zh['look.side.shut']);
   later(700); assert.equal(seats.escape(), true); assert.equal(seats.escape(), false); assert.deepEqual(settled, [], 'Esc answers nothing'); assert.equal(page.document.activeElement.id, 'promptInput');
