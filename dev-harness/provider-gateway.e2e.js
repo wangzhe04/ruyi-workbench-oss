@@ -45,7 +45,9 @@ function gateway(rule) {
         // What fetch adds itself is its own matter; every other line counts, with its spelling and its place.
         const own = rows.filter(row => !/^(?:host|connection|accept|accept-language|sec-fetch-mode|user-agent|accept-encoding|content-length): /i.test(row));
         const request = { line, own, body, json: (() => { try { return JSON.parse(body); } catch { return null; } })() }; seen.push(request);
-        const { status = 200, headers = {}, text = '' } = rule(request) || { status: 404 }, bytes = Buffer.from(text);
+        const reply = rule(request, socket);
+        if (reply?.hold) continue;
+        const { status = 200, headers = {}, text = '' } = reply || { status: 404 }, bytes = Buffer.from(text);
         socket.write(`HTTP/1.1 ${status} X\r\ncontent-type: application/json\r\n${Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('')}content-length: ${bytes.length}\r\n\r\n`); socket.write(bytes);
       }
     });
@@ -57,10 +59,10 @@ const streamed = { headers: { 'content-type': 'text/event-stream' }, text: `data
 const answer = request => (request.json?.stream ? { ...streamed } : pong(request));
 
 let port = 0, token = '', child = null;
-function call(method, route, body) {
+function call(method, route, body, signal) {
   return new Promise((resolve, reject) => {
     const raw = body === undefined ? '' : JSON.stringify(body);
-    const req = http.request({ host: '127.0.0.1', port, path: route, method, timeout: 60000, headers: { 'x-wcw-token': token, ...(raw ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(raw) } : {}) } }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: route, method, signal, timeout: 60000, headers: { 'x-wcw-token': token, ...(raw ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(raw) } : {}) } }, res => {
       let text = ''; res.on('data', part => { text += part; }); res.on('end', () => { let json = null; try { json = JSON.parse(text); } catch { /* a page or a stream */ } resolve({ status: res.statusCode, json, text }); });
     });
     req.on('error', reject); req.on('timeout', () => req.destroy(new Error('timeout'))); if (raw) req.write(raw); req.end();
@@ -145,6 +147,22 @@ const base = (id, extra) => ({ id, label: id, type: 'openai-compat', apiStyle: '
     const g6 = await listen(request => (request.own.includes('api-key: ' + KEY) ? answer(request) : { status: 401, text: '{"error":"missing api-key header"}' }));
     const six = base('w6', { baseUrl: g6.url + '/v1' }), w6 = await test(six);
     ok(w6?.code === 'provider.test_key_place' && w6.others >= 1 && w6.others <= 6, 'W6 the reply says that it saw no key: the page can offer another way (' + JSON.stringify([w6?.code, w6?.others]) + ')');
+    const missing = await test({ ...six, model: '', models: [] }, { single: true });
+    ok(missing?.code === 'provider.test_needs_model' && !missing.others, 'W6 a model is needed before trying other headers');
+    for (const otherPlaces of [false, true]) {
+      const controller = new AbortController();
+      let closed;
+      const paused = await listen((request, socket) => {
+        closed = new Promise(resolve => socket.once('close', () => resolve(true)));
+        controller.abort();
+        return { hold: true };
+      });
+      const provider = base('paused', { baseUrl: paused.url + '/v1' });
+      const cancelled = await call('POST', '/api/provider/test', { provider, single: true, otherPlaces }, controller.signal)
+        .catch(error => error.name === 'AbortError');
+      ok(cancelled === true && await Promise.race([closed, sleep(3000)]) && paused.seen.length === 1,
+        'W6 cancellation closes the pending ' + (otherPlaces ? 'alternative header request' : 'model list request'));
+    }
     await save([shown, two, five, six]); g6.seen.length = 0;
     const found = await test(await saved('w6'), { otherPlaces: true });
     ok(found?.ok === true && found.auth === 'api-key' && found.remembered === true && g6.seen.length === found.asked && found.asked <= 6, 'W6 another way is found at the same address (' + JSON.stringify(found) + ')');

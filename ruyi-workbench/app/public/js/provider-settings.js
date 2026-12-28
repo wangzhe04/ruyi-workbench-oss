@@ -830,10 +830,9 @@ async function saveConfigPartial(patch, drawn = {}) {
     // Provider 重填一次密钥」。所以同一句话再写进设置页的状态行（常驻到下一次保存），并且按稳定码
     // 分支、不匹配中文。服务端已经给了完整人话，前端不另造第二份文案（也就不新增 i18n 键）。
     const info = apiErrorInfo(e);
-    if (info.code === 'config.masked_secret_vector_changed') {
-      const bar = $('settingsStatus');
-      if (bar) bar.textContent = info.message;
-    }
+    if (patch.addFirstProvider && info.code === 'config.conflict') throw e;
+    const bar = info.code === 'config.masked_secret_vector_changed' ? $('settingsStatus') : null;
+    if (bar) bar.textContent = info.message;
     toast(t("toast.saveFail", { p1: info.code === 'provider.connection_invalid' ? String(info.params?.label || '') + ' ' + problemsText(info.params?.problems) : apiErrText(e) }), 'err');
     return false;
   } finally {
@@ -2201,12 +2200,10 @@ function removeProvider(id) {
   markProvidersDirty();
   if (!syncProvidersDraft(pendingProviders, true)) renderProviders();
 }
-function providerCard(p, idx) {
-  const card = el('div', 'prov-card');
-  const head = el('div', 'prov-head');
+function providerCard(p, idx, first = null) {
+  const card = el('div', 'prov-card'), head = el('div', 'prov-head');
   const labelIn = el('input', 'prov-label'); labelIn.value = p.label || ''; labelIn.placeholder = t('provider.displayNamePlaceholder'); labelIn.oninput = () => { p.label = labelIn.value; };
-  const idTag = el('span', 'prov-id', p.id);
-  const modChip = el('span', 'prov-modct', tCount('provider.modelCount', providerModels(p).length));
+  const idTag = el('span', 'prov-id', p.id), modChip = el('span', 'prov-modct', tCount('provider.modelCount', providerModels(p).length));
   const testBtn = el('button', 'file-label', t('provider.testConnection')); testBtn.type = 'button'; testBtn.onclick = () => testProvider(p.id, testBtn);
   const delBtn = el('button', 'file-label prov-del', t('common.delete')); delBtn.type = 'button';
   // A6: deleting a provider also drops its API key — confirm so a misclick can't silently lose it.
@@ -2418,7 +2415,7 @@ function providerCard(p, idx) {
   const eye = el('button', 'prov-key-eye', '👁'); eye.type = 'button'; eye.title = t('provider.toggleApiKeyVisibility');
   eye.onclick = () => { const show = ki.type === 'password'; ki.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
   keyWrap.append(ki, eye); kb.append(keyWrap);
-  conn = connectionParts({ p, addressInput: bi, keyInput: ki, changed: markProvidersDirty }); connections.set(p, conn);
+  conn = connectionParts({ p, addressInput: bi, keyInput: ki, changed: first || markProvidersDirty, manual: !!first }); connections.set(p, conn);
   b2.append(bi, conn.exact, conn.real, conn.general, styleLbl, urlNote);
   if (keyOptional) kb.append(el('p', 'field-help muted prov-key-optional', t('provider.apiKeyOptionalHint')));
   const mb = el('div', 'field-block'); mb.append(el('label', '', t('provider.model')));
@@ -2473,7 +2470,7 @@ function providerCard(p, idx) {
   mediaLabel.append(mediaModel);
   mediaBox.append(mediaLabel, mediaGrid, el('p', 'field-help muted', t('provider.media.help')));
   refreshMediaModels();
-  bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
+  if (!first) bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
     refreshMediaModels();
     modChip.textContent = tCount('provider.modelCount', providerModels(p).length);
     if (document.activeElement === modelListI) return;   // 光标在里面就不换字，对照用的清单也不换：不然没见过的新模型在离开时会被当成「被删掉的」
@@ -2529,6 +2526,7 @@ function providerCard(p, idx) {
     listBaseline = providerModels(p).map(m => m.id);
   };
   modelListB.append(modelListI, el('p', 'field-help muted', t('provider.manualModelsHint')));
+  if (first) return { labelIn, bi, ki, keyWrap, conn, styleLbl, urlNote, anthropicBox, modelListB };
 
   // v1.0.2 (G5b): 上下文窗口手动覆盖(留空=自动检测)。其下小字显示当前生效值(仅当前激活 provider 有,取
   // /api/status.contextWindowResolved),source 人话映射。空串保存时删该字段(providerCard 写 p.contextWindow)。
@@ -2620,7 +2618,7 @@ function providerCard(p, idx) {
     const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
     const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
     for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
+    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
   for (const row of [...initialModelPrices, ...openModelPrices]) appendModelPriceRow(row);
@@ -3009,7 +3007,7 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     openPermPopover,
     refreshModels,
     refreshStatus,
-    renderProviders,
+    renderProviders, firstProviderFields: (p, changed) => providerCard(p, null, changed),
     focusProviderKey,
     renderStatusLine, renderStartNotice,
     saveConfigPartial, settingsRead,

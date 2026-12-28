@@ -13,10 +13,10 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const modelsUrl = wire.modelsUrl(provider);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
   const headers = wire.requestHeaders(provider);
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const signal = opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal;
   try {
-    const res = await providerFetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
+    const res = await providerFetch(modelsUrl, { headers, signal });
     if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), status: res?.status, ...(opts.reply ? { reply: providerScrubSecrets(await res.text().catch(() => ''), provider) } : {}), models: [] };
     // 200 却不是 JSON(/models 被 SPA 兜底页 / 反代的登录页 / 空体顶掉):这不是「连接失败」,是「这个端点没有模型清单」。
     // 带 notAList 交给「测试连接」当缺清单处理(改用补全试探);超时中止(AbortError)照旧往外抛给下面的 catch。
@@ -54,13 +54,13 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     catch { /* non-URL base was already rejected above */ }
     const wantedModel = String(opts && opts.contextModel || '').trim();
     const extra = wantedModel && !models.some(m => m.id === wantedModel) ? { id: wantedModel } : null;
-    if (ollamaOrigin) {
+    if (ollamaOrigin && !signal.aborted) {
       const targets = wantedModel ? [extra || models.find(m => m.id === wantedModel)].filter(m => m && !m.contextLength)
         : models.filter(m => !m.contextLength).slice(0, 32);
       const loaded = new Map();
       if (targets.length) {
         try {
-          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal });
           const running = ps && ps.ok ? await ps.json() : null;
           for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
             const n = Number(row && row.context_length);
@@ -69,12 +69,12 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         } catch { /* older Ollama without /api/ps context_length, or not native Ollama */ }
       }
       const loadedWindow = id => loaded.get(id) || loaded.get(id + ':latest') || (id.endsWith(':latest') ? loaded.get(id.slice(0, -7)) : undefined);
-      await Promise.all(targets.map(async m => {
+      if (!signal.aborted) await Promise.all(targets.map(async m => {
         const running = loadedWindow(m.id);
         if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
           const shown = await providerFetch(ollamaOrigin + '/api/show', {
-            method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
+            method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal,
           });
           if (!shown || !shown.ok) return;
           const detail = await shown.json(); ModelSight.noteList(provider, m.id, ModelSight.listed(detail));
@@ -105,16 +105,15 @@ function providerFailureCause(error) {
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
 // 内网网关也没有 /models)时,用填好的模型发一次最小的非流式补全来确认地址、密钥与模型都对。用短补全的编码(400 token、
 // 尽量关思考),失败时回 'HTTP <status>: <正文开头>' 供调用方分类。Never throws.
-async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
+async function probeProviderCompletion(provider, model, timeoutMs = 15000, withSample = false, signal) {
   const wire = providerWireProtocol(provider);
   const url = wire.completionUrl(provider);
   if (!url || typeof fetch !== 'function') return { ok: false, error: url ? 'fetch unavailable' : 'no base URL' };
   const body = wire.encodeQuick({ model, messages: [{ role: 'user', content: 'ping' }], plain: true, provider });
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const headers = wire.requestHeaders(provider, { model });
-    const res = await providerModelPostOnce({ url, headers, body, signal: ctrl ? ctrl.signal : undefined });
+    const res = await providerModelPostOnce({ url, headers, body, signal: signal ? AbortSignal.any([ctrl.signal, signal]) : ctrl.signal });
     const raw = await res.text().catch(() => '');
     // 报文原样回给界面之前,先把本次请求带出去的凭据按字面抹掉再截断(先截会把横跨 300 字边界的 key 切成认不出的半截)。
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
@@ -123,7 +122,8 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
-    return { ok: true, answered: Boolean(said) };
+    const sample = withSample && decoded?.text && redact(providerScrubSecrets(decoded.text, provider)).replace(/\s+/g, ' ').trim().slice(0, 120);
+    return { ok: true, answered: Boolean(said), ...(sample ? { sample } : {}) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e) };
   } finally { if (timer) clearTimeout(timer); }

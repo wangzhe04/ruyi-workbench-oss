@@ -6921,7 +6921,7 @@
   ,"provider.testError.notFound": "端点地址可能不对（{{detail}}）。"
   ,"provider.testError.modelRejected": "模型名可能不对：请确认「模型」里填的是这家服务商的模型名（{{detail}}）"
   ,"provider.testError.unreachable": "连不上端点：检查网络与 Base URL，内网端点确认可达（{{detail}}）"
-  ,"provider.testError.needsModel": "这个端点不提供模型清单：请先在「模型」里填上这家服务商的模型名，再测试连接。"
+  ,"provider.testError.needsModel": "没能获取模型清单。请在「模型」里填上模型名，再测试连接。"
   ,"provider.testError.failed": "连接失败（{{detail}}）"
   ,"provider.testError.wrongProtocol": "协议选错了：这个地址用「{{working}}」能通，用「{{current}}」不行。请在上面把协议改成「{{working}}」再保存。"
   ,"provider.testError.noCredit": "账户余额不足或额度用尽：请到服务商那里充值或提高额度（{{detail}}）"
@@ -9254,5 +9254,49 @@
   "look.settings.find": "找一项，比如深色、备份、快捷键",
   "look.settings.none": "没找到这一项。试试别的词，或打开全部选项。",
   "look.settings.matches.one": "找到 {{count}} 项",
-  "look.settings.matches.other": "找到 {{count}} 项"
+  "look.settings.matches.other": "找到 {{count}} 项",
+  "look.first.title": "先接一个 AI 服务，我才能干活",
+  "look.first.hint": "把服务网站或公司给你的那几行整段贴进来，密钥、网址和模型我自己认。",
+  "look.first.paste": "AI 服务的接入信息",
+  "look.first.example": "贴在这里，大概长这样：\nhttps://...\nsk-...",
+  "look.first.connect": "接上",
+  "look.first.target": "点「接上」会把请求和所用的密钥发给 {{host}}。",
+  "look.first.insecure": "{{host}} 使用 HTTP，传输途中密钥等信息可能被看到。",
+  "look.first.mismatch": "这个密钥像是另一家服务的。请确认可以发给 {{host}}。",
+  "look.first.moved": "地址变了。请确认这些信息可以发给 {{host}}。",
+  "look.first.confirm": "仍要接上",
+  "look.first.confirmSave": "仍要保存",
+  "look.first.company": "公司或自定义服务",
+  "look.first.local": "用这台电脑上的模型",
+  "look.first.cost": "点「接上」后，我会问模型一句，答上来才算好。密钥保存在这台电脑上，服务可能收费。",
+  "look.first.save": "先存着",
+  "look.first.preview": "看实际请求地址",
+  "look.first.back": "还是贴一段",
+  "look.first.more": "更多服务设置",
+  "look.first.findModel": "不知道就空着，我去问它",
+  "look.first.checking": "正在核对设置…",
+  "look.first.review": "有些内容没认出来。请核对下面几项，补齐后再接。",
+  "look.first.address": "没认出可用的网址。请填服务的完整地址，密钥单独填。",
+  "look.first.keyEmpty": "没认出密钥。它一般是 sk- 开头的一长串。可以再贴一次，也可以自己填。",
+  "look.first.model": "没认出模型名。请核对服务给的名称。",
+  "look.first.rejected": "它不认这个密钥。请核对密钥和放密钥的位置。",
+  "look.first.failed": "没能接上。请检查网址和网络，再试一次。",
+  "look.first.slow": "模型还没答完。可以等一会儿再试。",
+  "look.first.silent": "没有收到模型的回答。请核对网址和模型名。",
+  "look.first.changed": "服务清单已变更，请在设置中核对。",
+  "look.first.notSaved": "没能保存。请核对设置再试。",
+  "look.first.connected": "接上了",
+  "look.first.empty": "请贴入接入信息，或选择下面的接入方式。",
+  "look.first.help": "不知道去哪儿拿密钥？",
+  "look.first.getKey": "在服务网站的控制台里找到「API 密钥」，新建一个密钥。用公司服务时，可以向 IT 索取地址、模型名和接入说明。请勿转发密钥。",
+  "look.first.untested": "还没答过话",
+  "look.first.unused": "这几项我没用上",
+  "look.first.ready": "可以用了。",
+  "look.first.keyTail": "密钥尾号 {{tail}}",
+  "look.first.reply": "问它「ping」，它答「{{reply}}」。",
+  "look.first.answered": "模型回应了「ping」。",
+  "look.first.saved": "存好了",
+  "look.first.unverified": "还没确认模型能回答。可以在设置里测试连接。",
+  "look.first.begin": "开始用",
+  "look.first.manage": "去设置里看看"
 }

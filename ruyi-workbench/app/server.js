@@ -67262,6 +67262,11 @@ async function applyConfigPatch(rawBody, options = {}) {
   delete body.providerConnections;   // how config.json holds providers[].connection (01w), not a setting of its own
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
+  const first = body.addFirstProvider === true && Array.isArray(body.providers) && body.providers.length === 1 && sanitizeProvider(body.providers[0]);
+  if (Object.hasOwn(body, 'addFirstProvider') && body.addFirstProvider !== false && (!stewardChatCapableProvider(first) || first.id !== body.providers[0].id)) {
+    throw Object.assign(new Error('addFirstProvider requires one chat service'), { apiCode: 'config.first_provider_intent_invalid', statusCode: 400 });
+  }
+  delete body.addFirstProvider;
   // providerChange = { id, fields }:「只改这一家的这几个字段」(推理强度、默认模型、删模型行、加语音模型)。页面原来为此把手里的整张
   // providers 送回来,而那张表可能是旧的 —— 别的窗口刚加的一家会连同密钥一起没了;同一窗口接连改两下,后一下也会盖掉前一下。
   // 现在清单在下面的写锁里取现值来拼。只认这五个字段(都不是密钥、不是地址),它是请求级信号,不落盘。
@@ -67292,9 +67297,12 @@ async function applyConfigPatch(rawBody, options = {}) {
   const by = options.by, patched = await mutateConfig(async (current) => {
     // 设置回执的撤销与提议使用同一写锁比对现值，不能以锁外快照覆盖用户后来改的值。
     const expected = options.expected ? unmaskSecrets(options.expected, current) : null;
-    if (expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
-      throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
+    const existing = current.providers || [];
+    if (first && existing.some(p => stewardChatCapableProvider(p) || p.id === first.id)
+      || expected && Object.keys(expected).some(key => JSON.stringify(current[key]) !== JSON.stringify(expected[key]))) {
+      throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', apiCode: 'config.conflict', statusCode: 409 });
     }
+    if (first) body.providers = [...existing, ...body.providers];
     const merged = { ...current, ...body, ...chosenModelIn(body, current), lastThreadEffort: current.lastThreadEffort }; settleClaudeCode(body, merged);
     if (Object(body.stewardAutoActions) === body.stewardAutoActions) merged.stewardAutoActions = { ...current.stewardAutoActions, ...body.stewardAutoActions };   // one switch at a time; a whole list says all of them
     if (change) {
@@ -68327,10 +68335,10 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
   const modelsUrl = wire.modelsUrl(provider);
   if (!modelsUrl || typeof fetch !== 'function') return { ok: false, error: modelsUrl ? 'fetch unavailable' : 'no base URL', models: [] };
   const headers = wire.requestHeaders(provider);
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const signal = opts.signal ? AbortSignal.any([ctrl.signal, opts.signal]) : ctrl.signal;
   try {
-    const res = await providerFetch(modelsUrl, { headers, signal: ctrl ? ctrl.signal : undefined });
+    const res = await providerFetch(modelsUrl, { headers, signal });
     if (!res || !res.ok) return { ok: false, error: 'HTTP ' + (res ? res.status : '?'), status: res?.status, ...(opts.reply ? { reply: providerScrubSecrets(await res.text().catch(() => ''), provider) } : {}), models: [] };
     // 200 却不是 JSON(/models 被 SPA 兜底页 / 反代的登录页 / 空体顶掉):这不是「连接失败」,是「这个端点没有模型清单」。
     // 带 notAList 交给「测试连接」当缺清单处理(改用补全试探);超时中止(AbortError)照旧往外抛给下面的 catch。
@@ -68368,13 +68376,13 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
     catch { /* non-URL base was already rejected above */ }
     const wantedModel = String(opts && opts.contextModel || '').trim();
     const extra = wantedModel && !models.some(m => m.id === wantedModel) ? { id: wantedModel } : null;
-    if (ollamaOrigin) {
+    if (ollamaOrigin && !signal.aborted) {
       const targets = wantedModel ? [extra || models.find(m => m.id === wantedModel)].filter(m => m && !m.contextLength)
         : models.filter(m => !m.contextLength).slice(0, 32);
       const loaded = new Map();
       if (targets.length) {
         try {
-          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal: ctrl ? ctrl.signal : undefined });
+          const ps = await providerFetch(ollamaOrigin + '/api/ps', { headers, signal });
           const running = ps && ps.ok ? await ps.json() : null;
           for (const row of (running && Array.isArray(running.models) ? running.models : [])) {
             const n = Number(row && row.context_length);
@@ -68383,12 +68391,12 @@ async function fetchOpenAiModels(provider, timeoutMs = 4000, opts = {}) {
         } catch { /* older Ollama without /api/ps context_length, or not native Ollama */ }
       }
       const loadedWindow = id => loaded.get(id) || loaded.get(id + ':latest') || (id.endsWith(':latest') ? loaded.get(id.slice(0, -7)) : undefined);
-      await Promise.all(targets.map(async m => {
+      if (!signal.aborted) await Promise.all(targets.map(async m => {
         const running = loadedWindow(m.id);
         if (running) { m.contextLength = running; kinds.set(m.id, 'runtime'); return; }
         try {
           const shown = await providerFetch(ollamaOrigin + '/api/show', {
-            method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal: ctrl ? ctrl.signal : undefined,
+            method: 'POST', headers, body: JSON.stringify({ model: m.id }), signal,
           });
           if (!shown || !shown.ok) return;
           const detail = await shown.json(); ModelSight.noteList(provider, m.id, ModelSight.listed(detail));
@@ -68419,16 +68427,15 @@ function providerFailureCause(error) {
 // 「测试连接」的第二条路:端点不提供模型清单(多数 Anthropic 兼容网关的 /anthropic/v1/models 是 404,一些 OpenAI 兼容
 // 内网网关也没有 /models)时,用填好的模型发一次最小的非流式补全来确认地址、密钥与模型都对。用短补全的编码(400 token、
 // 尽量关思考),失败时回 'HTTP <status>: <正文开头>' 供调用方分类。Never throws.
-async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
+async function probeProviderCompletion(provider, model, timeoutMs = 15000, withSample = false, signal) {
   const wire = providerWireProtocol(provider);
   const url = wire.completionUrl(provider);
   if (!url || typeof fetch !== 'function') return { ok: false, error: url ? 'fetch unavailable' : 'no base URL' };
   const body = wire.encodeQuick({ model, messages: [{ role: 'user', content: 'ping' }], plain: true, provider });
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const headers = wire.requestHeaders(provider, { model });
-    const res = await providerModelPostOnce({ url, headers, body, signal: ctrl ? ctrl.signal : undefined });
+    const res = await providerModelPostOnce({ url, headers, body, signal: signal ? AbortSignal.any([ctrl.signal, signal]) : ctrl.signal });
     const raw = await res.text().catch(() => '');
     // 报文原样回给界面之前,先把本次请求带出去的凭据按字面抹掉再截断(先截会把横跨 300 字边界的 key 切成认不出的半截)。
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP ' + res.status + (raw ? ': ' + providerScrubSecrets(raw, provider).replace(/\s+/g, ' ').slice(0, 300) : '') };
@@ -68437,7 +68444,8 @@ async function probeProviderCompletion(provider, model, timeoutMs = 15000) {
     if (decoded && decoded.failed) return { ok: false, error: String(decoded.failureText || 'provider error').slice(0, 300) };
     // answered:真有模型答了(有字、有思考、有工具调用,或报了输出用量)。200 的网页、空壳 JSON 只说明有人应门 —— 引导的最后一页据它才说「都配好了」。
     const said = decoded && (String(decoded.text || '').trim() || String(decoded.reasoning || '').trim() || (decoded.toolCalls || []).length || Number((wire.normalizeUsage(decoded.usage) || {}).completion_tokens) > 0);
-    return { ok: true, answered: Boolean(said) };
+    const sample = withSample && decoded?.text && redact(providerScrubSecrets(decoded.text, provider)).replace(/\s+/g, ' ').trim().slice(0, 120);
+    return { ok: true, answered: Boolean(said), ...(sample ? { sample } : {}) };
   } catch (e) {
     return { ok: false, error: (e && e.name === 'AbortError') ? 'timeout' : ((e && e.message) || 'fetch failed'), ...providerFailureCause(e) };
   } finally { if (timer) clearTimeout(timer); }
@@ -133561,6 +133569,7 @@ const ProviderCheck = (() => {
     if (via && /Proxy response \(\d{3}\)/.test(cause)) return proxied('provider.test_proxy_refused', '代理 ' + via + ' 没有放行这次请求(' + detail + ')');
     if (providerOutOfCredit(e)) return say('provider.test_no_credit', '账户余额不足或额度用尽(' + detail + '):请充值或提高额度', { errorClass: 'provider_no_credit' });
     if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) {
+      if (others && !model && !service.models?.[0]?.id) return say('provider.test_needs_model', '请先填写模型名再测试');
       return hasKey && NOT_SEEN.test(e + ' ' + request.reply) ? say('provider.test_key_place', '它要的可能不是这种给法(' + detail + '):密钥可能要放在别的请求头里', { others })
         : say('provider.test_unauthorized', '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限', { others });
     }
@@ -133588,11 +133597,13 @@ const ProviderCheck = (() => {
 
   // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
   // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
-  async function test(service, single = false) {
-    let probe = await fetchOpenAiModels(service, 6000, { reply: true });
+  async function test(service, single = false, sample = false, signal, completionOnly = false) {
+    const selected = completionOnly && single && service.model;
+    let probe = selected ? { ok: true, models: [] } : await fetchOpenAiModels(service, 6000, { reply: true, signal });
+    if (signal?.aborted) return;
     // The list decides nothing where its address is of our making (an exact address), or where it leads away while the model is known: the question to the model does.
     const exact = service.connection?.exact === true || (probe.code === 'provider.redirected' && Boolean(service.model || service.models?.[0]?.id));
-    const modelsMissing = (!probe.ok && (exact || probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
+    const modelsMissing = probe.ok ? !selected && !probe.models?.length : exact || probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || ''));
     const apiStyle = normalizeProviderApiStyle(service.apiStyle);
     const model = String(service.model || (modelsMissing && service.models && service.models[0] && service.models[0].id) || '').trim();
     if (modelsMissing && !model) return misconfigured('provider.test_needs_model', '这个端点不提供模型清单:请先填写模型名再测试', { apiStyle, models: [] });
@@ -133602,13 +133613,14 @@ const ProviderCheck = (() => {
     if (speech && probe.ok) return { ok: true, models: probe.models || [], model, apiStyle };
     if (!speech && (modelsMissing || (probe.ok && model))) {
       const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
-      const reach = await probeProviderCompletion(service, model, 15000);
-      if (reach.ok) return { ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle };
+      const reach = await probeProviderCompletion(service, model, 15000, sample, signal);
+      if (signal?.aborted) return;
+      if (reach.ok) return { ok: true, ...listed, probe: 'completion', answered: reach.answered === true, model, apiStyle, ...(sample && reach.sample ? { sample: reach.sample } : {}) };
       // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
       if (!modelsMissing && reach.error === 'timeout') return { ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true };
       // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
       const others = !single && /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
-      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...service, apiStyle: style }, model, 8000)));
+      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...service, apiStyle: style }, model, 8000, false, signal)));
       const workingApiStyle = others.find((style, i) => answers[i].ok);
       if (workingApiStyle) return misconfigured('provider.test_wrong_protocol', '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议', { apiStyle, workingApiStyle, model, models: listed.models });
       probe = { ...reach, ok: false, reply: String(reach.error || '').replace(/^HTTP \d{3}(?:: )?/, ''), models: listed.models, probe: 'completion', model };
@@ -133624,14 +133636,16 @@ const ProviderCheck = (() => {
     return [{ auth: 'bearer' }, { auth: 'x-api-key' }, { auth: 'api-key' }, { auth: 'header', authHeader: 'Authorization' }, { auth: 'header', authHeader: 'Token' },
       ...(Object.keys(service.extraHeaders || {}).length ? [{ auth: 'none' }] : [])].filter(place => at(place) !== now).slice(0, OTHER_PLACES_MAX);
   }
-  async function tryOtherPlaces(service, usesSavedKey) {
+  async function tryOtherPlaces(service, usesSavedKey, sample, signal) {
     const model = String(service.model || service.models?.[0]?.id || '').trim();
     if (!model) return misconfigured('provider.test_needs_model', '请先填写模型名再测试', { models: [] });
     let asked = 0, reach = null;
     for (const place of otherPlaces(service)) {
+      if (signal.aborted) return;
       asked++;
-      reach = await probeProviderCompletion({ ...service, connection: { ...service.connection, authHeader: undefined, ...place } }, model, OTHER_PLACE_MS);
-      if (reach.ok) return { ok: true, ...place, asked, model, answered: reach.answered === true, remembered: usesSavedKey && await remember(service, place) };
+      reach = await probeProviderCompletion({ ...service, connection: { ...service.connection, authHeader: undefined, ...place } }, model, OTHER_PLACE_MS, sample, signal);
+      if (signal.aborted) return;
+      if (reach.ok) return { ok: true, ...place, asked, model, answered: reach.answered === true, ...(sample && reach.sample ? { sample: reach.sample } : {}), remembered: usesSavedKey && await remember(service, place) };
       if (!reach.status) break;   // nobody answers there: more questions would say nothing
     }
     return misconfigured('provider.test_no_place', '换了 ' + asked + ' 种给法,它都不认', { asked, models: [], ...(reach ? { request: requestReport(service, { ...reach, probe: 'completion', reply: String(reach.error || '').replace(/^HTTP \d{3}(?:: )?/, '') }, model) } : {}) });
@@ -133664,8 +133678,13 @@ const ProviderCheck = (() => {
   async function handleProviderCheckApiRoutes(req, res, pathname) {
     if (req.method === 'POST' && pathname === '/api/provider/test') {
       // Test a provider's base URL + key. Body: { provider } (saved or draft) or a bare provider; otherPlaces: true tries other places for the key.
+      const closed = new AbortController(), { signal } = closed;
+      res.once('close', () => { if (!res.writableFinished) closed.abort(); });
       const body = await readJsonBody(req), { service, usesSavedKey, refused } = await serviceOf((body && body.provider) || body);
-      send(res, json(refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey) : await test(service, body.single === true))));
+      if (res.destroyed || signal.aborted) return true;
+      const result = refused || (body.otherPlaces === true ? await tryOtherPlaces(service, usesSavedKey, body.sample === true, signal)
+        : await test(service, body.single === true, body.sample === true, signal, body.completionOnly === true));
+      if (!signal.aborted) send(res, json(result));
       return true;
     }
     if (req.method === 'POST' && pathname === '/api/provider/address') {

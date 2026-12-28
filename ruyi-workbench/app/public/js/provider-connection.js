@@ -111,7 +111,7 @@ function pairEditor(kind, p, changed) {
   }
   if (!rows.length) rows.push({ name: '', value: '', secret: true });
   paint();
-  return { box, problems: list => { fromServer = list.filter(problem => problem.field === kind); mark(); } };
+  return { box, invalid: () => own().some(Boolean), problems: list => { fromServer = list.filter(problem => problem.field === kind); mark(); } };
 }
 
 function backupEditor(p, changed) {
@@ -165,9 +165,10 @@ const openRows = new Map();   // service id -> open rows; kept while the cards a
 export function forgetConnectionRows(id) { openRows.delete(id); }
 
 // The parts of one card. addressInput is the Base URL field of the card, keyInput its key field; changed() lights the save bar.
-export function connectionParts({ p, addressInput, keyInput, changed = () => {} }) {
+export function connectionParts({ p, addressInput, keyInput, changed = () => {}, manual = false }) {
   const real = el('p', 'field-help prov-real'), said = el('code'), general = el('p', 'field-help prov-conn-bad'), exact = el('label', 'check prov-exact'), check = el('input'), rows = el('div', 'prov-conn');
-  const open = openRows.get(p.id) || new Set(); openRows.set(p.id, open);
+  const open = manual ? new Set() : openRows.get(p.id) || new Set();
+  if (!manual) openRows.set(p.id, open);
   let asked = 0, timer = null, wrong = [];
   real.append(t('provider.connection.asks'), said); real.hidden = true; real.setAttribute('aria-live', 'polite');
   check.type = 'checkbox'; check.dataset.provField = 'exact'; check.checked = isExact(p); exact.append(check, ' ' + t('provider.connection.exact'));
@@ -184,12 +185,13 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     drawn = Object.keys(EDITORS).map(id => {
       const row = el('div', 'prov-conn-row'), head = el('button', 'prov-conn-head'), value = el('span', 'prov-conn-value'), act = el('span', 'prov-conn-act'), body = el('div', 'prov-conn-body');
       row.dataset.conn = id; head.type = 'button'; head.append(el('span', 'prov-conn-name', t('provider.connection.field.' + id)), value, act);
-      const one = { id, editor: null };
+      const previous = manual && drawn.find(item => item.id === id)?.one.editor;
+      const one = { id, editor: previous?.invalid?.() ? previous : null };
       one.say = () => { value.textContent = SUMMARIES[id](); };
       one.show = () => {
         const isOpen = open.has(id); head.setAttribute('aria-expanded', String(isOpen)); act.textContent = t(isOpen ? 'provider.connection.close' : 'provider.connection.change'); body.hidden = !isOpen;
-        if (isOpen && !one.editor) { one.editor = EDITORS[id](p, touched); body.replaceChildren(one.editor.box); one.editor.problems(wrong); }
-        if (!isOpen) { one.editor = null; body.replaceChildren(); }
+        if (isOpen) { one.editor ||= EDITORS[id](p, touched); body.replaceChildren(one.editor.box); one.editor.problems(wrong); }
+        else if (!manual || !one.editor?.invalid?.()) { one.editor = null; body.replaceChildren(); }
       };
       head.onclick = () => { if (open.has(id)) open.delete(id); else open.add(id); one.show(); };
       row.append(head, body); one.say(); one.show();
@@ -201,10 +203,10 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
   function touched() { drawn.forEach(({ one }) => one.say()); keySwitch(); changed(); ask(); }
   // The answer of the server for the draft as it is: the address and what is wrong. A later question makes an earlier answer void
   // (undefined); null = no answer.
-  async function askNow() {
+  async function askNow(signal) {
     const mine = ++asked; clearTimeout(timer);
     if (!String(p.baseUrl || '').trim()) { real.hidden = true; return null; }
-    const answer = await api('/api/provider/address', { method: 'POST', body: JSON.stringify({ provider: p }) }).catch(() => null);
+    const answer = await api('/api/provider/address', { method: 'POST', body: JSON.stringify({ provider: p }), signal }).catch(() => null);
     if (mine !== asked) return undefined;
     if (!answer?.address) return null;
     said.textContent = answer.address; real.hidden = false; check.checked = answer.exact === true;
@@ -213,13 +215,16 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     for (const { id, one } of drawn) { if (wrong.some(problem => problem.field === id || id === 'place' && problem.field === 'authHeader') && !open.has(id)) { open.add(id); one.show(); } one.editor?.problems(wrong); }
     return answer;
   }
-  const ask = () => { clearTimeout(timer); timer = setTimeout(() => void askNow(), 250); };
+  const ask = () => {
+    if (manual) { ++asked; real.hidden = true; return; }
+    clearTimeout(timer); timer = setTimeout(() => void askNow(), 250);
+  };
   // The address was left: parameters typed behind the '?' move into their row. When something else was asked in between, the draft
   // has changed: ask once more, however slow the server is.
   let left = 0;
   async function addressLeft() {
     const typed = String(p.baseUrl || '');
-    if (!typed.includes('?')) { ask(); return; }
+    if (manual || !typed.includes('?')) { ask(); return; }
     const mine = ++left; let answer;
     do answer = await askNow(); while (answer === undefined && mine === left && p.baseUrl === typed);
     if (!answer || mine !== left || p.baseUrl !== typed || answer.baseUrl === typed || answer.baseUrl.includes(MASK)) return;
@@ -227,8 +232,14 @@ export function connectionParts({ p, addressInput, keyInput, changed = () => {} 
     open.add('query'); draw(); changed(); toast(t('provider.connection.taken'));
   }
   draw(); general.hidden = true; keyInput.addEventListener('input', () => { if (String(p.apiKey || '').length > 400) ask(); });
-  whenSeen(rows, () => void askNow());
-  return { real, exact, rows, general, ask, addressLeft, redraw: () => { check.checked = isExact(p); draw(); ask(); } };
+  if (!manual) whenSeen(rows, () => void askNow());
+  function invalid() {
+    const bad = drawn.find(({ one }) => one.editor?.invalid?.());
+    if (bad) { open.add(bad.id); bad.one.show(); }
+    return !!bad;
+  }
+  return { real, exact, rows, general, ask, askNow, addressLeft, invalid,
+    redraw: () => { check.checked = isExact(p); draw(); ask(); } };
 }
 
 // ── A failed test ──
@@ -240,7 +251,7 @@ export function reportText(payload, sentence) {
     line('reply', [status || '', reply || cause || t('provider.report.nothing')].filter(Boolean).join(' '))].join('\n');
 }
 // The next steps beside the sentence. again() tests once more, tryPlaces() asks with other places for the key.
-export function failureActions({ payload, sentence, p, again, tryPlaces, useExact }) {
+export function failureActions({ payload, sentence, p, again, tryPlaces, useExact, showReport = false }) {
   const out = [], button = (key, run, params) => { const node = el('button', 'btn-sm', t(key, params)); node.type = 'button'; node.onclick = () => run(node); out.push(node); return node; };
   if (payload.code === 'provider.test_not_found' && payload.canBeExact && !isExact(p)) button('provider.fix.exact', () => { useExact(); again(); }).dataset.fix = 'exact';
   if (Number(payload.others) > 0) button('provider.fix.otherPlace', node => { node.disabled = true; tryPlaces(); }, { count: Number(payload.others) }).dataset.fix = 'place';
@@ -249,6 +260,7 @@ export function failureActions({ payload, sentence, p, again, tryPlaces, useExac
   const copy = el('button', 'btn-sm', t('provider.report.copy')); copy.type = 'button';
   copy.onclick = async () => { try { await navigator.clipboard.writeText(box.textContent); toast(t('common.copied')); } catch { toast(t('toast.copyFail'), 'err'); } };
   report.append(box, el('p', 'field-help muted', t('provider.report.note')), copy);
+  if (showReport) { report.hidden = false; copy.textContent = t('provider.report.show'); return [...out, report]; }
   const show = button('provider.report.show', () => { report.hidden = !report.hidden; show.setAttribute('aria-expanded', String(!report.hidden)); }); show.setAttribute('aria-expanded', 'false'); show.dataset.fix = 'report';
   return [...out, report];
 }
