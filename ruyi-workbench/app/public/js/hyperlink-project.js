@@ -18,7 +18,7 @@ import { workTitle } from './work-names.js';
 const rich={motion:()=>import('./hyperlink-motion.js')};
 const loaded=new Map();
 const briefs=new Map();
-async function panelOf(id) {
+export async function panelOf(id) {
   if (!Object.hasOwn(rich,id)) return general.panel;
   if (!loaded.has(id)) loaded.set(id,rich[id]().then(m=>m.panel,error=>{ loaded.delete(id); throw error; }));
   return loaded.get(id);
@@ -152,7 +152,12 @@ async function showRecord(pane,wanted,signal,row,{query,current,shell,draft,refr
   }
 }
 
-export function mountProject(frame,{run,history=false}={}) {
+function initialView(shell,run,piece) {
+  if (!run || refRun(piece?.ref)!==run) return shell.refresh;
+  return piece.profile==='motion' ? ()=>shell.openClip(piece.ref,piece.sha256) : ()=>shell.openFile(piece.profile,piece.ref,run);
+}
+
+export function mountProject(frame,{run,history=false,piece}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
   stage.setAttribute('aria-live','off');
@@ -563,5 +568,5 @@ export function mountProject(frame,{run,history=false}={}) {
   const needsCheck=row=>row.awaitingVerification || general.isPending(row);
   // Opened for one work: where it lies comes first, then the list around it.
   const wanted=filterRun || focusRun;
-  (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(refresh);
+  (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(initialView(shell,filterRun,piece));
 }

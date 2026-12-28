@@ -12,6 +12,10 @@ import { delivery, sameFiles } from './words-in-flight.js';
 import { changesFrom, steerAttachmentKey, turnToolAnchorId } from './turn-narrative.js';
 import { stepFrom } from './turn-pieces.js';
 import { getLocale } from './i18n.js';
+import { workReference } from './work-reference.js';
+
+// 这句话正在发给眼前这条线程：若同时有一条新线程在建，它不该跟过去（composer-drafts.js）。
+function announceComposerTaken() { try { document.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 没有文档事件的宿主 */ } }
 
 const toolCardKey = evt => JSON.stringify([evt.subagentId || '', evt.id]);
 function rememberToolCard(live, evt, card) {
@@ -783,8 +787,6 @@ export function createChatStreamRuntime(deps = {}) {
     const btn = $('sendBtn');
     if (btn && document.activeElement === btn) { const input = $('promptInput'); if (input && typeof input.focus === 'function') input.focus(); }
   }
-  // 这句话正在发给眼前这条线程：若同时有一条新线程在建，它不该跟过去（composer-drafts.js）。
-  function announceComposerTaken() { try { document.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 没有文档事件的宿主 */ } }
   function clearSentComposerDraft(value, text) {
     const input = $('promptInput');
     input.dispatchEvent(new CustomEvent('ruyi:composer-sent', { bubbles: true, detail: { text } }));
@@ -848,6 +850,7 @@ export function createChatStreamRuntime(deps = {}) {
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
+    const workRef = workReference.read(turnSessionId, composerDraft);
     if (composerDraft != null) clearSentComposerDraft(composerDraft, message);   // 接着写的字留在框里
 
     const box = $('messages');
@@ -894,7 +897,7 @@ export function createChatStreamRuntime(deps = {}) {
     const release = holdLine();   // 它自己的那条连接（long-connections.js）：到收尾才还
     let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
     try {
-      const said = await sayToThread({ sessionId: turnSessionId, message, sendId, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
+      const said = await sayToThread({ sessionId: turnSessionId, message, workRef, sendId, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
@@ -1107,7 +1110,7 @@ export function createChatStreamRuntime(deps = {}) {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
       Object.assign(press, { turn: activeTurns.get(sessionId), text, typed: rawText, files: sentAttachments, observed: new Set() });
-      const r = await sayToThread({ sessionId, message: text, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
+      const r = await sayToThread({ sessionId, message: text, workRef: workReference.read(sessionId, composerDraft), mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
       const receipt = acceptSteerReceipt(press, r, ownQueued);
       if (receipt.queued && composerDraft != null && !Array.isArray(options.attachments)) words.queued?.(sessionId, r.queueId, sentAttachments);

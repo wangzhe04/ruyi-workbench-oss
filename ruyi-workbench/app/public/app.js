@@ -1175,6 +1175,7 @@ function bindEvents() {
       if (open.length) { const top = open[open.length - 1]; if (top.__cancel) top.__cancel(); else if (top.id) closeModal(top.id); else top.classList.add('hidden'); }
       // 展开着的「等你处理」小窗先收起；提问／权限窗口刚被 Esc 收走的那一秒里再来一下，也不是「停止」。
       else if (escapePrompt()) { /* 用掉了 */ }
+      else if (isNextLook() && $('lookWorkBack')?.getClientRects().length) $('lookWorkBack').click();
       else if (exitRightFullscreen()) { /* 已退出全屏 */ }
       else if (isNextLook() && $('lookShutBtn')?.getClientRects().length) $('lookShutBtn').click();
       else if (document.querySelector('.app-shell').classList.contains('tools-open')) closeToolDrawer();   // A5: narrow-screen tool drawer

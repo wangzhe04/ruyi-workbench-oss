@@ -5742,6 +5742,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      messageMeta: typeof body.stillThere === 'function' && body.workNote ? { workNote: body.workNote } : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,

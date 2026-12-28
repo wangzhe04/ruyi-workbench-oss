@@ -2788,11 +2788,11 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
         try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
         catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
       }
-      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
+      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments) + (text.workNote || '');
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)' + (text.workNote || '');
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }

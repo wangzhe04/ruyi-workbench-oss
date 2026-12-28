@@ -50,6 +50,7 @@ export function mountDelivery(host,item,ctx) {
   });
   ask.dataset.draft='delivery';
   tools.append(download);
+  if (ctx.downloadOnly) { host.append(tools,status); return; }
   // The same take for Blender, Godot, Unreal: with body, props and clean curves in one file.
   if (refRun(glb?.ref) && digest(glb.sha256) && !(glb.bytes>maxArtifactBytes)) {
     const model=button(text(cast?'downloadSceneGlb':'downloadGlb'),async()=>{

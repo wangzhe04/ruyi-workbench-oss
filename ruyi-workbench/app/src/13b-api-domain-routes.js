@@ -467,7 +467,7 @@ async function steerSessionCore(input) {
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if (attachments.length && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
-    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : ''));
+    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : '') + (o.workNote || ''));
     if (VisualPipeline.hasImageAttachment(attachments)) {
       const parts = await VisualPipeline.buildUserContentParts(envelope.message.content[0].text, attachments);
       envelope.message.content = parts.map(part => part.type === 'image_url'
@@ -494,7 +494,7 @@ async function steerSessionCore(input) {
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
   const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
-  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
+  reg.steerQueue.push({ steerId, text, mode, ...(o.workNote ? { workNote: o.workNote } : {}), ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c

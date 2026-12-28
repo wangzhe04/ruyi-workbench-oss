@@ -40,7 +40,7 @@ export function workbenchThread() {
 }
 
 // `run` opens the results of one job. `history` opens its record instead. Without a thread it is the one open in the workbench.
-export function openHyperLinkProject({run,history=false,thread=workbenchThread()}={}) {
+export function openHyperLinkProject({run,history=false,thread=workbenchThread(),piece}={}) {
   active?.close();
   const sessionId=thread?.id;
   if (!sessionId) { toast(t('hl.needSession'),'warn'); return null; }
@@ -69,7 +69,7 @@ export function openHyperLinkProject({run,history=false,thread=workbenchThread()
       if (done) return;
       body.removeAttribute('aria-busy');
       body.replaceChildren();
-      mountProject(frame,{run,history});
+      mountProject(frame,{run,history,piece});
     } catch {
       if (done) return;
       const note=el('div','hl-empty'), text=el('p','hl-sub',t('hl.openFailed')), again=el('button','primary',t('hl.retry'));

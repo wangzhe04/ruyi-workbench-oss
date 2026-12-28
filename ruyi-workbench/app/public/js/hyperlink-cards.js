@@ -213,7 +213,7 @@ function fileFace(row) {
 
 // ---- save, show in the folder, hand to the agent --------------------------------------------------------------------------
 
-function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
+export function fileActions(row,{sessionId,signal,current,query,draft,taken,downloadOnly}) {
   const box=el('div','hl-stack'), tools=el('div','hl-tools'), status=el('div','hl-stack');
   status.setAttribute('role','status');
   const alive=()=>!signal.aborted && box.isConnected && current();
@@ -239,6 +239,7 @@ function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
   },'primary');
   save.dataset.download='file';
   if (row.bytes>maxArtifactBytes) save.disabled=true;
+  if (downloadOnly) { tools.append(save); box.append(tools,status); return box; }
   const where=button(text('file.where'),async()=>{
     where.disabled=true;
     try {

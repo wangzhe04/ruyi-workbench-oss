@@ -23375,6 +23375,7 @@ function stewardAssignmentReceipt(session, seq) {
 }
 
 function buildDeliveryRevisionPrompt(meta) {
+  if (typeof meta?.workNote === 'string') return meta.workNote;
   const ref = meta && meta.revisionOf;
   if (!ref || !Number.isSafeInteger(ref.turnSeq) || ref.turnSeq <= 0 || typeof ref.sessionId !== 'string') return '';
   return '\n\n[交付修订来源 / Delivery revision source]\n' + JSON.stringify({ sessionId: ref.sessionId, turnSeq: ref.turnSeq,
@@ -45974,6 +45975,16 @@ Object.assign(RuyiHyperLink, (() => {
     return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
       offset,total:media.length});
   }
+  function threadShelf(page,shelf,open,id) {
+    const own=new Set(shelf.work.series().filter(v=>v.thread===id).map(v=>v.row.run));
+    const status=HyperLinkShelf.underWay(page,row=>own.has(row.run),{of:open.of,visible:open.visible,...shelf});
+    for (const item of [...status.making||[],...status.failed||[]]) {
+      const component=open.get(item.profile);
+      item.able=!!component?.entry && !component.limited && !component.away;
+      item.canStop=item.able && !!item.jobId && offered(component).includes(component.module.cancelTool);
+    }
+    return {ok:true,series:shelf.series().filter(v=>v.here),...status};
+  }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -45981,10 +45992,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (!select && args.action==='capabilities') return capabilities(args,open,config);
     if (!select && args.action==='modules') return modules(open);
     // An action that only one module has. A named profile decides, otherwise the first module that has it.
-    const special = (action, profile) => {
-      for (const row of open.rows.values()) if (row.module.actions && Object.hasOwn(row.module.actions,action) && (!profile || row.module.id===profile)) return row;
-      return null;
-    };
+    const special = (action, profile) => [...open.rows.values()].find(({module}) =>
+      module.actions && Object.hasOwn(module.actions,action) && (!profile || module.id===profile)) || null;
     if (!select && args.action==='studio' && ctx.recheckProject) return special('studio').module.actions.studio({args,ctx,config,row:special('studio')});
     try {
       const dir = await project(ctx);
@@ -46042,6 +46051,7 @@ Object.assign(RuyiHyperLink, (() => {
       const planner=()=>createHyperLinkPlanner({dir,read:known,jobRun,visible,lookup,ctx,of});
       if (!select && ['plan','plans'].includes(args.action)) return counted(await planner().inspect(args));
       if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef))) {
+        if (page && ctx.series && args.threadOnly===true) return threadShelf(page,await book(),open,ctx.session.id);
         const profile=args.action==='library'?args.profile:(await lookup(parseRef(args.ref)?.[1]))?.profile;
         const own=special('library',profile), named=open.get(profile);
         if (args.action==='library' && profile!==undefined && !named) return problem('not_found','No component with this profile is enabled here.');
@@ -71110,11 +71120,11 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
         try { await VisualMediaHooks.words?.(attachments, session, reg.signal); }
         catch (error) { if (!reg.signal?.aborted) throw error; }   // Stop cancels OCR, the queued attachment is still valid.
       }
-      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
+      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments) + (text.workNote || '');
       content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
         ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
     } catch (error) {
-      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      failedAttachmentIds = attachments.map(file => file?.id); attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)' + (text.workNote || '');
       logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
       try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
     }
@@ -85212,6 +85222,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      messageMeta: typeof body.stillThere === 'function' && body.workNote ? { workNote: body.workNote } : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,
@@ -109393,7 +109404,7 @@ async function steerSessionCore(input) {
     if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if (attachments.length && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
-    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : ''));
+    const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : '') + (o.workNote || ''));
     if (VisualPipeline.hasImageAttachment(attachments)) {
       const parts = await VisualPipeline.buildUserContentParts(envelope.message.content[0].text, attachments);
       envelope.message.content = parts.map(part => part.type === 'image_url'
@@ -109420,7 +109431,7 @@ async function steerSessionCore(input) {
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
   if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
   const queueId = attachments.length ? crypto.randomBytes(12).toString('hex') : undefined;
-  reg.steerQueue.push({ steerId, text, mode, ...(attachments.length ? { attachments, queueId } : {}) });
+  reg.steerQueue.push({ steerId, text, mode, ...(o.workNote ? { workNote: o.workNote } : {}), ...(attachments.length ? { attachments, queueId } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
   logEvent({ kind: 'intervention', source: 'steer', sessionId }); // 29c
@@ -126129,7 +126140,7 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files } : {}) });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files, workNote: o.workNote } : {}) });
     if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
     if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
@@ -126751,6 +126762,11 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   if (!sid) return send(res, apiSessionIdInvalid());
   if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  // Only the new utterance carries this label. A name is quoted data, including when it came from a file.
+  const w = body.workRef;
+  const workNote = w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
+    [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
+    ? '\n\n[Work reference] ' + JSON.stringify({ work: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref }) : '';
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
@@ -126762,7 +126778,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
   async function stream() {
     stewardLaunchingTurns.add(sid);
-    try { keepJsonBody(req, { ...body, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
+    try { keepJsonBody(req, { ...body, workNote, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
@@ -126773,7 +126789,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, workNote, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
   // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:

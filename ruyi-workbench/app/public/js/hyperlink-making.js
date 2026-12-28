@@ -9,9 +9,9 @@ import { stateLine } from './hyperlink-cards.js';
 import { workTitle } from './work-names.js';
 import { againDraft, canRepeat, causeText, whyDraft } from './work-causes.js';
 
-const nameOf=row=>workTitle(row.work) || opName(row);
+export const nameOf=row=>workTitle(row.work) || opName(row);
 const sign=kind=>{ const s=el('span','hl-sign'); s.dataset.sign=kind; s.setAttribute('aria-hidden','true'); return s; };
-function howFar(row) {
+export function howFar(row) {
   if (row.kind==='waiting') return t('hl.making.waiting');
   if (row.kind==='unasked') return t('hl.making.unasked');
   if (row.queue || row.state==='cancelling') return stateLine(row);

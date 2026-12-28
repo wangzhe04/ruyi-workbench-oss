@@ -95,10 +95,37 @@ export function resultBook({ make, button, acts, session, detail, count }) {
   let seq = 0, selected = '', enlarged = null, files = [], owner = '', table = '', deferred = false;
   let busyOwner, currentUndo, currentPreview, lastSelection, checking = false, remote = false, revision = 0;
   const renewed = new WeakMap();
+  let works, life, folder, fileCount = 0;
+  function loadWorks(id, cwd) {
+    if (life && folder === cwd) { works?.refresh(); return; }
+    life?.abort();
+    works = null;
+    folder = cwd;
+    if (!id) return;
+    life = new AbortController();
+    const { signal } = life;
+    const current = () => !signal.aborted && owner === id && session()?.id === id && session()?.cwd === cwd;
+    const query = async (action, params, stop) => {
+      if (!current()) throw new DOMException('', 'AbortError');
+      const data = await acts().api('/api/hyperlink/project', { method: 'POST', signal: stop, cache: 'no-store',
+        body: JSON.stringify({ ...params, action, sessionId: id }) });
+      if (!data?.ok) throw Object.assign(Error(), { detail: data });
+      return data;
+    };
+    import('./look-works.js').then(({ mountWorks }) => {
+      if (!current()) return;
+      works = mountWorks({ host, make, button, sessionId: id, current, query, signal,
+        report: n => count(fileCount + n), running: () => busyOwner === id || acts().activeTurns.has(id) });
+      works.files(fileCount);
+      works.refresh();
+    }).catch(error => { if (current()) acts().sorry(error); });
+  }
   const locked = () => checking || remote || busyOwner === owner || acts().activeTurns.has(owner) || Boolean(acts().sideSnapshot?.());
   function running(on) {
     if (on && busyOwner !== session()?.id) ++revision;
+    const wasRunning = busyOwner === owner;
     busyOwner = on ? session()?.id : null;
+    if (wasRunning !== (busyOwner === owner)) works?.refresh();
     updateRestore();
   }
   function updateRestore() {
@@ -111,6 +138,9 @@ export function resultBook({ make, button, acts, session, detail, count }) {
   resize?.observe(list);
   function clear() {
     ++seq;
+    life?.abort();
+    works = life = null;
+    fileCount = 0;
     if (selected) lastSelection = { owner, selected };
     if (popoverAnchor() === more) closePopover();
     deferred = checking = remote = false;
@@ -139,6 +169,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     }
     if (owner !== id) selected = lastSelection && lastSelection.owner === id ? lastSelection.selected : '';
     owner = id;
+    loadWorks(id, session()?.cwd);
     const still = () => mine === seq && session()?.id === id;
     const source = session();
     const cached = renewed.get(source), last = source?.messages?.at(-1);
@@ -161,7 +192,8 @@ export function resultBook({ make, button, acts, session, detail, count }) {
     checking = false;
     if (id && !Array.isArray(journal?.entries)) failed = true;
     const rows = sideFiles(talk, groups, failed ? [] : journal?.entries || []);
-    count(rows.length);
+    fileCount = rows.length;
+    if (works) works.files(fileCount); else count(fileCount);
     const next = JSON.stringify([id, failed, rows]);
     const preview = desk.firstElementChild;
     if (quiet && next === table && !preview?.querySelector('.cdiff-head, .cdiff-note')) {
@@ -171,7 +203,7 @@ export function resultBook({ make, button, acts, session, detail, count }) {
       return;
     }
     table = next;
-    const focus = document.activeElement, inside = host.contains(focus), scroll = list.scrollTop;
+    const focus = document.activeElement, inside = list.contains(focus) || desk.contains(focus) || foot.contains(focus), scroll = list.scrollTop;
     const focusedPath = files.find(file => file.line === focus)?.key;
     const action = focus?.dataset?.action, reading = desk.contains(focus), top = desk.scrollTop;
     files = rows;
