@@ -112,7 +112,7 @@ async function stewardAwayReport(away, config) {
   const heldCut = async row => row.state === 'done' && Boolean(await StewardHooks.holdOf?.(row.sessionId).catch(() => null)) && Boolean((await stewardUnfinishedFacts(row.sessionId))?.dangling);
   const lines = [...known.values()].filter(row => threads.has(row.sessionId) || under(row)).map(row => ({ row, counts: threads.get(row.sessionId) || { rounds: 0, failed: 0 } }));
   report.threads = await Promise.all(lines.slice(0, STEWARD_AWAY_THREADS).map(async ({ row, counts }) => ({
-    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...(await heldCut(row) ? { state: 'stopped', heldCut: true } : { state: row.digest.awaitingReview ? 'review' : row.state }), updatedAt: row.updatedAt, ...counts,
+    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...(await heldCut(row) ? { state: 'stopped', heldCut: true, turnSeq: Number(row.relatedHead.turnSeq) || 0 } : { state: row.digest.awaitingReview ? 'review' : row.state }), updatedAt: row.updatedAt, ...counts,
     said: String(await PrivacyGateway.displayText(row.sessionId, stewardSanitizeText(row.digest.lastSay), { json: true }).catch(() => '')).trim().slice(0, STEWARD_AWAY_SAID),
   })));
   report.threadsMore = Math.max(0, lines.length - STEWARD_AWAY_THREADS);

@@ -53,6 +53,7 @@ export function createAskSeats(own) {
   const feed = $('stewardFeed'), frame = $('appFrame');
   const sliding = globalThis.matchMedia?.('(min-width: 1000px) and (max-width: 1180px)');
   const columnId = () => sliding?.matches && !frame?.classList.contains('side-open') ? '' : own.column();
+  const visible = node => node?.isConnected && !node.closest('[inert]') && node.checkVisibility({ visibilityProperty: true });
   let pendingFrame = false;
   function refreshVisible() {
     if (!pendingFrame && isNextLook() && steward()) {
@@ -201,7 +202,7 @@ export function createAskSeats(own) {
   function beat() {
     if (!list.some(item => item.type === 'question' && item.deadlineAt > 0)) { clearInterval(heart); heart = null; return; }
     if (!isNextLook()) return;   // the window of the page of today does it itself
-    for (const id of new Set([talk, card, beside, ...(steward() ? welcome.visible().map(s => s.card) : [])].filter(one => one?.isConnected).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
+    for (const id of new Set([talk, card, beside, ...(steward() ? welcome.visible().map(s => s.card) : [])].filter(visible).map(one => (one === talk ? talk.firstChild : one).dataset.id))) {
       const item = byId(id); if (!item || item.type !== 'question' || !(item.deadlineAt > 0) || !(own.attending() || cards.begun(id) || item.sessionId === here() && $('promptInput').value.trim())) continue;
       own.api('/api/question/heartbeat', { method: 'POST', body: JSON.stringify({ sessionId: item.sessionId, questionId: id }) }).then(got => { const next = Number(got?.deadlineAt) || 0; if (next > 0) item.deadlineAt = next; }).catch(() => {});
     }
@@ -249,7 +250,7 @@ export function createAskSeats(own) {
   };
   // Esc belongs to what lies on top: the list behind the number first, then the card, then everything below (the steward's column has an Esc of its own).
   doc.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden]), .steward-chip-menu:not([hidden])')) return;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || !visible(card) || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden]), .steward-chip-menu:not([hidden])')) return;
     event.preventDefault(); event.stopImmediatePropagation(); close(true);
   }, true);
   // From the empty box upwards to the answers.
@@ -262,7 +263,7 @@ export function createAskSeats(own) {
     if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.key?.toLowerCase() !== 'j' || event.isComposing || event.defaultPrevented) return;
     if (!isNextLook() || !steward() || opened || doc.querySelector('.modal-backdrop:not(.hidden), .popover, .look-menu:not([hidden]), .look-queue:not([hidden])')) return;
     const name = feed?.querySelector('.look-return-wait:not(.past) .look-return-name');
-    if (!name || name.closest('[inert]') || !name.checkVisibility({ visibilityProperty: true })) return;
+    if (!visible(name)) return;
     event.preventDefault(); name.focus();
   });
   globalThis.addEventListener('i18n:change', () => { if (isNextLook()) repaint(); });
@@ -286,9 +287,9 @@ export function createAskSeats(own) {
       if (seat) { seat.scrollIntoView({ block: 'nearest' }); seat.focus({ preventScroll: true }); return; }
       opened = item.id; repaint(); card?.focus({ preventScroll: true });
     },
-    escape() { if (!opened) return false; close(true); return true; },
+    escape() { if (!visible(card)) return false; close(true); return true; },
     // What stands in front of the person now; the column says so itself (js/interaction-prompts.js viewingCandidates).
-    viewing: () => [...(talk?.isConnected && $('messages').checkVisibility() ? [here()] : []), ...(card ? [card.dataset.thread] : []), ...(steward() ? welcome.visible().map(s => s.row.sessionId) : [])],
-    forget, inShort: cards.inShort,
+    viewing: () => [...(visible(talk) ? [here()] : []), ...(visible(card) ? [card.dataset.thread] : []), ...(steward() ? welcome.visible().map(s => s.row.sessionId) : [])],
+    reported: welcome.reported, forget, inShort: cards.inShort,
   });
 }

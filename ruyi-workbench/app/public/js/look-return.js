@@ -57,7 +57,7 @@ const count = n => getLocale() === 'zh-CN' && n <= 10 ? say('numbers').split(' '
 
 function greeting(wait, over, incomplete) {
   const n = mark => over.filter(row => row.mark === mark && !row.review).length;
-  const running = n('run') + n('queue');
+  const running = n('run');
   const parts = [[wait, wait === 1 ? 'one' : 'wait'], [n('fail'), 'fail'], [n('done'), 'done']].filter(([k]) => k);
   return [t('stewardShell.chat.greeting') + (getLocale() === 'en-US' ? ' ' : ''), ...(parts.length ? parts.map(([k, key], i) => say(key, { n: count(k) }) + (i < parts.length - 1 ? t('look.knock.comma') : say('end')))
     : [incomplete ? '' : running ? say('run', { n: count(running) }) : over.length ? '' : say('clear')])];
@@ -78,6 +78,7 @@ export function rowChoice(item, cards) {
   const plain = isPlain(all), pics = plain && inPictures(question);
   const words = cards.inShort(item);
   const quick = plain && modeOfQuestion(question) === 'single' && options.length <= 2 && options.every(one => !one.image && [...one.label].length <= 8)
+    && (options.length === 1 || options[0].label !== options[1].label)
     && [...words].length <= 26 && !String(item.payload.context || '').trim();
   return { quick, pics, words, full: !plain, nth: plain && all.length > 1 ? t('look.ask.nth', { n: at + 1, all: all.length }) : '',
     fold: pics ? say('pictures', { n: options.length }) : t('look.knock.answer') };
@@ -186,7 +187,9 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
     const rail = new Map(all.map(row => [row.sessionId, row]));
     for (const outcome of outcomes) {
       const { row, one } = outcome, live = rail.get(row.sessionId);
-      const current = live?.word && !row.heldCut && !(live.since < Date.parse(row.updatedAt));
+      // A held, interrupted turn can appear done on the rail until another turn actually starts.
+      const current = live?.word && !(live.since < Date.parse(row.updatedAt)) &&
+        (!row.heldCut || live.turn > row.turnSeq || ['run', 'queue', 'wait'].includes(live.state));
       const mark = current ? live.state : row.mark, key = current ? live.word : row.word;
       const word = t(key), name = current && live.name || nameOf(row);
       const said = current ? live.says || (mark === row.mark ? row.said : '') : row.said;
@@ -290,7 +293,8 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       } else if (slot.card) { slot.card.remove(); slot.card = null; }
     }
     const waiting = slots.filter(s => !s.past).length + outcomes.filter(one => one.mark === 'wait').length;
-    const parts = greeting(waiting, outcomes, page.visit.away?.unread?.includes('threads'));
+    // A later request knocks outside this report. Don't say everything is clear while it waits.
+    const parts = greeting(waiting, outcomes, list.length || all.some(row => row.mark === 'wait') || page.visit.away?.unread?.includes('threads'));
     if (page.title.textContent !== parts.join('')) {
       const height = page.title.getBoundingClientRect().height;
       if (page.title.childElementCount && height) page.title.style.minHeight = height + 'px';
@@ -306,6 +310,7 @@ export function createReturnSeat({ cards, redraw, rows, waitTime, settled, selec
       if (slot) settle(slot, receipt);
     },
     visible,
+    reported: () => active() ? slots.filter(s => s.row.id && !s.past && !s.item).map(s => s.row.id) : [],
     cards: () => active() ? slots.flatMap(slot => slot.card ? [slot.card] : []) : [],
   };
 }

@@ -67,13 +67,6 @@ function furnish() {
 
   /* a window as narrow as a phone */
   const opener = add(make('button', 'look-word look-open', { type: 'button', id: 'railOpenBtn', 'data-i18n': 'rail.open', 'aria-controls': 'sidebar', 'aria-expanded': 'false' }), $('appTopbar').querySelector('.tb-left'));
-  const lens = () => {
-    opener.setAttribute('data-i18n', doc.documentElement.dataset.shellMode === 'steward' ? 'shell.lens.classic' : 'rail.open');
-    applyTranslations(opener);
-  };
-  const view = new MutationObserver(lens);
-  view.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
-  later(() => view.disconnect()); lens();
   const main = $('appViews'), sheet = open => {
     if (frame.classList.contains('rail-open') === open) return;
     const inside = rail.contains(doc.activeElement);

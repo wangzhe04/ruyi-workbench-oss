@@ -392,10 +392,12 @@ export function createPromptQueue({
     lastReconcileAt = now();
     try {
       const missing = new Set(items.keys());   // Live prompts arriving during the fetch are outside this snapshot.
-      const { pending, complete } = await readPending(api, seats?.on());
+      const all = seats?.on(), reported = new Set(all ? seats.reported?.() : []);
+      const { pending, complete } = await readPending(api, all);
       for (const iv of pending) {
+        const id = String(iv?.id || '');
+        reported.delete(id);
         if (!iv || (iv.type !== 'permission' && iv.type !== 'question')) continue;
-        const id = String(iv.id || '');
         if (!id) continue;
         missing.delete(id);
         const current = items.get(id);
@@ -411,6 +413,8 @@ export function createPromptQueue({
         if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
       }
       if (!complete) return;
+      // A visit can see a request that ended in another window before the first queue read.
+      for (const id of reported) if (!items.has(id) && !settled.has(id)) settle(id);
       for (const id of missing) {
         const item = items.get(id);
         if (!item || now() - item.addedAt < RECONCILE_GRACE_MS) continue;

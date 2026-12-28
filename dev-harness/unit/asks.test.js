@@ -251,6 +251,28 @@ test('enlarged multiple choice pictures keep all selections until explicit submi
   assert.deepEqual(said[0][1].answers[0].answer, ['a', 'b']);
 });
 
+test('the report and drawer share the sending state and discard confirmations after edits', async () => {
+  const item = question([{ question: 'Entry?', from: { name: 'Example', says: 'Entry?' } }]);
+  const pending = Promise.withResolvers(), calls = [];
+  const c = await card(item, { api: (url, opts) => { calls.push(JSON.parse(opts.body)); return pending.promise; } });
+  const row = c.cards.draw(null, item, 'row'), side = c.cards.draw(null, item, 'side');
+  page.document.body.append(row, side);
+  page.type(row.querySelector('textarea'), 'sample');
+  const submit = node => node.querySelector('[data-focus="submit"]');
+  assert.equal(side.querySelector('textarea').value, 'sample');
+  later(700); await c.press(submit(row));
+  assert.ok(submit(side).disabled && side.querySelector('.ask-direct-decline').disabled);
+  pending.reject({ code: 'question.value_protected', params: { kinds: ['EMAIL'] } }); await tick();
+  assert.ok(!submit(side).disabled && !side.querySelector('.ask-direct-decline').disabled);
+  const confirm = row.querySelector('.ask-direct-protected button');
+  assert.ok(confirm);
+  page.type(side.querySelector('textarea'), 'changed');
+  assert.equal(row.querySelector('textarea').value, 'changed');
+  assert.equal(row.querySelector('.ask-direct-protected'), null);
+  later(700); await c.press(confirm);
+  assert.equal(calls.length, 1);
+});
+
 test('a second press cannot confirm a protected form as the warning appears', async () => {
   const calls = [], item = question([{ question: 'Name?', from: { name: 'Example', says: 'Name?' } }]);
   const c = await card(item, { api: async (url, opts) => {
@@ -328,6 +350,14 @@ test('a later question can reuse the same path for a different picture', async (
   const item = question([{ question: 'Which?', options }]), c = await card(item, { api: async url => { previews.push(url); return {}; } });
   c.cards.forget(item.id); later(700); c.cards.draw(null, question(item.payload.questions), 'talk');
   assert.equal(previews.length, 4);
+});
+
+test('a question with only a header uses the header of the current step in the report', async () => {
+  const item = question([{ header: 'First', options: ['A'] }, { header: 'Second', options: ['B'] }]);
+  const c = await card(item);
+  await c.cards.take(item, 'A');
+  assert.equal(c.cards.step(item), 1);
+  assert.equal(c.cards.inShort(item), 'Second');
 });
 
 test('one press answers a question; the second one stands in the same place, and a hurried press does not reach it', async () => {

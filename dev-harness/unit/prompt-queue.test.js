@@ -78,6 +78,26 @@ it('the new look waits for every page before removing a prompt missing from the 
   assert.ok(queue.has('other') && queue.has('late'), 'an incomplete index can add a request but cannot close one');
 });
 
+it('a complete read retires visit entries answered before the queue saw them', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let degraded = true, finish;
+  const api = async url => url.includes('cursor=last') ? new Promise(resolve => { finish = resolve; })
+    : { pending: [], index: { degraded: { active: degraded } }, nextCursor: 'last' };
+  const seats = { on: () => true, paint() {}, viewing: () => [], reported: () => ['answered', 'plan', 'late'] };
+  const queue = createPromptQueue({ api, doc: fakeDoc, seats });
+  const last = { pending: [{ id: 'plan', type: 'plan', sessionId: 's' }] };
+  let reading = queue.reconcile();
+  await Promise.resolve(); finish(last); await reading;
+  assert.ok(!queue.isSettled('answered'));
+  degraded = false; reading = queue.reconcile(); await Promise.resolve();
+  queue.offer(perm('late', 's'));
+  finish(last); await reading;
+  assert.ok(queue.isSettled('answered'));
+  assert.ok(!queue.isSettled('plan'));
+  assert.ok(queue.has('late'));
+});
+
 it('a slow final page cannot settle a live question offered during reconciliation', async context => {
   const { createPromptQueue } = await load();
   context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });

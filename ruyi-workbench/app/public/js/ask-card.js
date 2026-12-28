@@ -174,12 +174,16 @@ export function createAskCard(own) {
     const restore = () => {
       const saved = own.drafts.get(item.id);
       for (const state of states) if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
+      if (m.sending !== one.sending) { if (m.sending) one.begin(); else one.failed(); }
+      if (!m.warning) body.querySelector('.ask-direct-protected')?.remove();
       sync();
     };
     drafts.set(node, restore);
-    for (const state of states) state.listen(() => { sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); edited(node); });
+    for (const state of states) state.listen(() => {
+      m.warning = null; body.querySelector('.ask-direct-protected')?.remove();
+      sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); edited(node);
+    });
     const values = () => states.map(state => state.answer());
-    if (m.sending) one.begin();
     function showWarning() {
       if (!m.warning) return;
       const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
@@ -187,13 +191,12 @@ export function createAskCard(own) {
       if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
       press.changed();
       guard(body.querySelector('.ask-direct-protected button'), 'confirm');
-      body.addEventListener('input', () => { m.warning = null; }, { once: true });
     }
     async function send(more = {}) {
       const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
       if (m.sending || !one.begin()) return;
       m.sending = true; m.warning = null;
-      body.querySelector('.ask-direct-protected')?.remove();
+      body.querySelector('.ask-direct-protected')?.remove(); edited(node);
       try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
       catch (error) {
         const { code } = apiErrorInfo(error);
@@ -204,7 +207,7 @@ export function createAskCard(own) {
         m.sending = false;
         if (code === 'question.value_protected') m.warning = { error, answers };
         else toast(failed(item, error), 'err');
-        if (body.isConnected) { one.failed(); sync(); showWarning(); }
+        if (body.isConnected) { one.failed(); sync(); showWarning(); edited(node); }
         else { m.retry = (m.retry || 0) + 1; own.changed(); }
       }
     }
@@ -374,7 +377,14 @@ export function createAskCard(own) {
     return last ? say('toldYes', { name: own.title(item) }) : '';
   }
   // The short form, for one line: what is asked, and whether it can be brought back.
-  const inShort = item => { if (item.type === 'question') { const all = questionsOf(item.payload); return String(all[Math.min(mind(item).at, all.length - 1)]?.question || all[0]?.header || ''); } const w = wordsOf(item); return w.lostShort ? say('shortLost', { what: w.title, lost: w.lostShort }) : w.title; };
+  const inShort = item => {
+    if (item.type === 'question') {
+      const all = questionsOf(item.payload), now = all[Math.min(mind(item).at, all.length - 1)];
+      return String(now?.question || now?.header || '');
+    }
+    const w = wordsOf(item);
+    return w.lostShort ? say('shortLost', { what: w.title, lost: w.lostShort }) : w.title;
+  };
   function checkPictures() { if (large && !large.choices.isConnected) { large.close(); press.changed(); } }
   return Object.freeze({ draw, cut, forget, inShort, wordsOf, take, checkPictures, uncover: press.changed, step: item => mind(item).at, extended: item => mind(item).thread, begun: id => { const m = memory.get(id); return Boolean(m && (m.at || m.text || m.chosen.size)) || own.drafts.has(id); } });
 }

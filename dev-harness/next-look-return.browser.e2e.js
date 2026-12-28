@@ -76,7 +76,11 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
         }
         const from = line(SCAN) + ' .look-return-name';
         if (width === 375) {
-          ok(await piece(`return $('railOpenBtn').textContent === ${JSON.stringify(words['shell.lens.classic'])}`), 'The workbench opens from the phone header');
+          await press('#railOpenBtn');
+          ok(await until(`$('railOpenBtn').textContent === ${JSON.stringify(words['rail.open'])} && $('railOpenBtn').getAttribute('aria-expanded') === 'true' &&
+            $('sidebar').querySelector('[data-lens="classic"]').textContent.trim() === ${JSON.stringify(words['shell.lens.classic'])} && $('appViews').inert`), 'Tasks opens the list with the workbench switch');
+          await fx.escape();
+          ok(await until(`!$('appViews').inert && document.activeElement === $('railOpenBtn')`), 'Escape returns to Tasks');
           await press(from);
           ok(await w.shown(SCAN) && await until(`document.documentElement.dataset.shellMode === 'classic' && piece?.querySelectorAll('.look-names > span').length === 6`), 'The phone opens the requested thread and full preview in the workbench');
           await fx.setLens('steward');
@@ -109,6 +113,10 @@ const HOME = '首页大图定稿', DUTY = '元旦值班表', SCAN = '清掉两�
       'The selected picture stays marked after delivery');
     ok(await piece(`return document.activeElement.matches('${line(SCAN)} .look-return-name') && !document.querySelector('${line(HOME)} .look-choice:not(:disabled)')`) &&
       place === await positions() && (await w.pending()).length === 1, 'The next name receives focus and the pictures cannot answer again');
+    const requestId = await piece(`return document.querySelector('${line(SCAN)}').dataset.id`);
+    await fx.request('POST', '/api/permission/decision', { requestId, behavior: 'deny' });
+    ok(await until(`document.querySelector('${line(SCAN)}.past .look-return-line')?.textContent === ${JSON.stringify(en['promptQueue.row.settled'])}`)
+      && !(await w.pending()).length, 'A decision from elsewhere closes the request without claiming a local reply');
     await fx.evaluate(`import('/js/look.js').then(m => m.applyLook(false))`);
     ok(await until(`!document.querySelector('.look-return, .look-steward-name') && $('stewardHeader').contains($('stewardNewConversation')) && !!$('stewardFeed').querySelector('.steward-msg > .steward-away')`), 'Original controls and report return with the switch off');
     ok(!fx.exceptions.length, 'No page error ' + JSON.stringify(fx.exceptions));

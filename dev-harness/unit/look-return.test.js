@@ -33,11 +33,19 @@ test('one place per intervention, then outcomes with failures first, then active
 test('only short choices and a plain read can be answered at the end of the line', () => {
   const quick = item => report.rowChoice(item, cards).quick;
   assert.ok(quick(question('a', ['One', 'Two'])));
+  assert.ok(!quick(question('same', [{ label: 'Keep', description: 'Original' }, { label: 'Keep', description: 'New copy' }])));
   for (const item of [question('b', ['One', 'Two'], { multiSelect: true }), question('c', ['One', 'Two', 'Three']),
     question('d', ['This answer needs more room']), question('e', [{ label: 'See', image: 'one.png' }]), question('f', [])]) assert.ok(!quick(item));
   const read = (path, extra) => quick({ id: 'read', type: 'permission', payload: { toolName: 'Read', tier: 'read', input: { file_path: path }, ...extra } });
   assert.ok(read('note.txt'));
   assert.ok(!read('folder/note.txt') && !read('note.txt', { carriesData: true }) && !read('note.txt', { tier: 'exec' }));
+});
+
+test('visit deadlines order urgent rows before the first read of the queue', () => {
+  const now = Date.now();
+  const visit = { pending: ['old', 'urgent'].map((id, i) => ({ ...pending(question(id, [])),
+    requestedAt: new Date(now - 30000 + i * 1000).toISOString(), deadlineAt: i ? now + 15000 : 0 })) };
+  assert.deepEqual(report.returnGroups(visit, [], [], now)[0].map(row => row.id), ['urgent', 'old']);
 });
 
 test('report and drawer share an answer draft but can show different lengths of a file list', () => {
@@ -109,11 +117,33 @@ function show(visit, list = [], rows = []) {
 
 const photos = () => question('picture', [{ id: 'a', label: 'A', image: 'a.png' }, { id: 'b', label: 'B', image: 'b.png' }]);
 
+test('new requests knock without changing the report order or getting an all-clear', async () => {
+  await i18n.setLocale('en-US');
+  const first = question('first', ['Yes', 'No']), next = { ...first, id: 'next' };
+  const { row, heading, refresh } = show({ pending: [pending(first)] }, [first]);
+  const before = row.querySelector('.look-return-wait');
+  refresh([next]);
+  assert.ok(before.classList.contains('past'));
+  assert.equal(row.querySelectorAll('.look-return-wait').length, 1);
+  assert.equal(heading().trim(), 'Welcome back.');
+  refresh([]);
+  assert.match(heading(), /Nothing needs you/);
+});
+
+test('a request missing from the queue stays identifiable until a complete read', () => {
+  const plan = { sessionId: 's', interventionId: 'plan', type: 'plan', title: 'Review' };
+  const { seat } = show({ pending: [plan] });
+  assert.deepEqual(seat.reported(), ['plan']);
+});
+
 test('an empty return and a running turn that ends before the next visit', async () => {
   await i18n.setLocale('en-US');
   const empty = show({});
   assert.equal(empty.heading(), 'Welcome back. Nothing needs you.');
   assert.equal(empty.row.querySelectorAll('.look-return-group').length, 0);
+  const queued = show({ threads: [thread('queued', 'running')] }, [], [{ sessionId: 'queued', state: 'queue', word: 'rail.word.queue' }]);
+  assert.doesNotMatch(queued.heading(), /still running/);
+  assert.equal(queued.row.querySelector('.look-return-line').textContent, i18n.t('rail.word.queue'));
   const running = show({ threads: [thread('now', 'running')] });
   assert.match(running.heading(), /1 still running/);
   const button = running.row.querySelector('.look-return-one');
@@ -128,6 +158,20 @@ test('an empty return and a running turn that ends before the next visit', async
   running.refresh([], [{ sessionId: 'now', state: 'done', word: 'rail.word.done', says: 'All done' }]);
   assert.match(running.heading(), /1 done/);
   assert.equal(button.querySelector('.look-return-line').textContent, 'All done');
+});
+
+test('a stopped turn stays stopped until the thread actually resumes', () => {
+  const time = Date.now(), held = { ...thread('held', 'stopped'), heldCut: true, turnSeq: 4, updatedAt: new Date(time).toISOString() };
+  const rail = { sessionId: 'held', state: 'done', word: 'rail.word.done', turn: 4, since: time };
+  const { row, refresh } = show({ away: { threads: [held] } }, [], [rail]);
+  const one = row.querySelector('.look-return-one');
+  assert.equal(one.querySelector('.look-return-line').textContent, i18n.t('rail.word.stopped'));
+  refresh([], [{ ...rail, since: time + 1 }]);
+  assert.equal(one.dataset.mark, '', 'a metadata update cannot finish the interrupted turn');
+  refresh([], [{ ...rail, since: time + 2, state: 'run', word: 'rail.word.run' }]);
+  assert.equal(one.dataset.mark, 'run');
+  refresh([], [{ ...rail, since: time + 3, turn: 5 }]);
+  assert.equal(one.dataset.mark, 'done');
 });
 
 test('one hundred rows stay ordered through a remote answer and a new request', async () => {
@@ -197,11 +241,20 @@ test('a long report suppresses duplicate notifications without marking offscreen
     page.fire(doc, 'ruyi:thread-shown');
   }, true);
   assert.deepEqual(seats.viewing(), ['a']);
+  assert.deepEqual(seats.reported(), []);
   assert.ok(above.querySelector('.look-knock').classList.contains('is-empty'));
   page.fire(doc.getElementById('stewardComposerInput'), 'keydown', { key: 'j', ctrlKey: true });
   assert.equal(doc.activeElement, row.querySelector('.look-return-name'));
   seats.paint([...items, question('new', ['A'])]);
   assert.equal(above.querySelector('.look-knock-name').textContent, 'new');
+  seats.open(question('new', ['A']));
+  assert.ok(seats.viewing().includes('new'));
+  for (const node of [above, feed]) node.setAttribute('inert', '');
+  assert.deepEqual(seats.viewing(), []);
+  page.fire(doc, 'keydown', { key: 'Escape' });
+  assert.ok(above.querySelector('.look-card'), 'a covered card cannot take Escape from the drawer');
+  for (const node of [above, feed]) node.removeAttribute('inert');
+  assert.ok(seats.escape());
   row.querySelector('[data-id="c"] .look-return-name').click();
   assert.equal(doc.querySelector('.look-asking .look-asked').dataset.id, 'c');
   state.currentSession = { id: 'a' }; page.fire(doc, 'ruyi:thread-shown');

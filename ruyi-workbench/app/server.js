@@ -118778,6 +118778,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   const interventionId = String(args.interventionId || '');
   const action = String(args.action || '');
   if (!missionId || !interventionId || !action) return stewardFail('invalid_request', 'missionId, interventionId and action are required');
+  if (args.payload?.action !== undefined && args.payload.action !== action) return stewardFail('payload_invalid', 'payload.action');
   if (!probe) stewardNoteDecideAttempt(interventionId);
   const head = await stewardReadSessionHead(missionId);
   if (!head || !head.id) return stewardFail('not_found', 'mission or intervention not found');
@@ -119030,7 +119031,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 13d 的干预路由,不经这里,updatedInput 照旧可用。
   const rawPayload = (args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload)) ? args.payload : {};
   const ignoredPayloadKeys = type === 'permission' ? ['updatedInput', 'scope'].filter(key => Object.prototype.hasOwnProperty.call(rawPayload, key)) : [];
-  const decisionPayload = { action, ...rawPayload, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
+  const decisionPayload = { ...rawPayload, action, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
   for (const key of ignoredPayloadKeys) delete decisionPayload[key];
   const result = await decideIntervention({
     missionId,
@@ -125493,11 +125494,12 @@ async function stewardPendingList() {
     for (const iv of (Array.isArray(slice.interventions) ? slice.interventions : [])) {
       if (!iv || iv.status !== 'pending') continue;
       if (out.length >= STEWARD_PENDING_LIST_MAX) return out;
+      const live = (iv.type === 'question' ? pendingQuestions : iv.type === 'permission' ? pendingPermissions : null)?.get(String(iv.id));
       out.push({
         sessionId: sid,
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
-        requestedAt: iv.requestedAt, deadlineAt: iv.deadlineAt,
+        requestedAt: iv.requestedAt, deadlineAt: live?.sessionId === sid ? live.deadlineAt || 0 : 0,
         type: String(iv.type || ''),
         title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),
@@ -128574,7 +128576,7 @@ async function stewardAwayReport(away, config) {
   const heldCut = async row => row.state === 'done' && Boolean(await StewardHooks.holdOf?.(row.sessionId).catch(() => null)) && Boolean((await stewardUnfinishedFacts(row.sessionId))?.dangling);
   const lines = [...known.values()].filter(row => threads.has(row.sessionId) || under(row)).map(row => ({ row, counts: threads.get(row.sessionId) || { rounds: 0, failed: 0 } }));
   report.threads = await Promise.all(lines.slice(0, STEWARD_AWAY_THREADS).map(async ({ row, counts }) => ({
-    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...(await heldCut(row) ? { state: 'stopped', heldCut: true } : { state: row.digest.awaitingReview ? 'review' : row.state }), updatedAt: row.updatedAt, ...counts,
+    sessionId: row.sessionId, title: await titleOf(row.sessionId), ...(await heldCut(row) ? { state: 'stopped', heldCut: true, turnSeq: Number(row.relatedHead.turnSeq) || 0 } : { state: row.digest.awaitingReview ? 'review' : row.state }), updatedAt: row.updatedAt, ...counts,
     said: String(await PrivacyGateway.displayText(row.sessionId, stewardSanitizeText(row.digest.lastSay), { json: true }).catch(() => '')).trim().slice(0, STEWARD_AWAY_SAID),
   })));
   report.threadsMore = Math.max(0, lines.length - STEWARD_AWAY_THREADS);

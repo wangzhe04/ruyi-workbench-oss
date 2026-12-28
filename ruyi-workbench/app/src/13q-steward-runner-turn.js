@@ -1200,11 +1200,12 @@ async function stewardPendingList() {
     for (const iv of (Array.isArray(slice.interventions) ? slice.interventions : [])) {
       if (!iv || iv.status !== 'pending') continue;
       if (out.length >= STEWARD_PENDING_LIST_MAX) return out;
+      const live = (iv.type === 'question' ? pendingQuestions : iv.type === 'permission' ? pendingPermissions : null)?.get(String(iv.id));
       out.push({
         sessionId: sid,
         missionId: String(slice.missionId || sid),
         interventionId: String(iv.id || ''),
-        requestedAt: iv.requestedAt, deadlineAt: iv.deadlineAt,
+        requestedAt: iv.requestedAt, deadlineAt: live?.sessionId === sid ? live.deadlineAt || 0 : 0,
         type: String(iv.type || ''),
         title: await stewardDisplayTitleOf(sid),
         summary: stewardPendingOneLine(iv),
