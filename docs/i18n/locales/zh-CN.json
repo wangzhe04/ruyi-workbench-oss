@@ -9130,7 +9130,7 @@
   ,"look.ask.thread": "本页自动允许这个对话中符合条件的其他「{{tool}}」请求，可能涉及其他文件，也可能造成无法撤销的更改。刷新、停止或收紧权限后失效。"
   ,"look.ask.always": "保存「{{tool}}」的允许规则，适用于所有对话"
   ,"look.ask.insteadBox": "或者说怎么改"
-  ,"look.ask.insteadFiles": "或者说怎么改，比如：先挪到一个文件夹里"
+  ,"look.ask.insteadFiles": "或者说怎么改，比如「先移到文件夹」"
   ,"look.ask.insteadFirst": "还没发送。再发一次就会选「{{no}}」，并把这句话作为理由。要同意，请点「{{yes}}」。"
   ,"look.ask.instead": "不同意这一步。{{words}}"
   ,"look.ask.told": "{{name}}：答了「{{answer}}」"
