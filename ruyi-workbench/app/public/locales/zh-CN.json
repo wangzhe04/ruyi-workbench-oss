@@ -8702,6 +8702,8 @@
   ,"look.answer.changed.other": "改了 {{count}} 个"
   ,"look.answer.commands.one": "跑过 1 条命令，那个撤不回"
   ,"look.answer.commands.other": "跑过 {{count}} 条命令，这些撤不回"
+  ,"look.answer.created": "新做的"
+  ,"look.answer.undoRecorded": "撤销有留底的改动"
   ,"look.answer.undo": "全部撤销"
   ,"look.side.result": "成果"
   ,"look.side.results": "成果 {{n}}"

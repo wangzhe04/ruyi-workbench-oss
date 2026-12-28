@@ -202,6 +202,9 @@
 :root[data-look="next"] .messages :is(.look-progress, .turn-activity) > .rail-mark { position: absolute; left: -20px; width: 16px; height: 16px; background: none; animation: none; }
 :root[data-look="next"] .look-progress .look-word { display: flex; align-items: center; margin-left: -8px; min-height: 32px; padding: 0 8px; gap: 4px; font-size: var(--look-fs-note); color: var(--muted); }
 :root[data-look="next"] .look-progress [aria-expanded="false"] svg { transform: rotate(-90deg); }
+:root[data-look="next"] .messages .look-running { display: flex; align-items: center; min-width: 0; min-height: 32px; padding: 0 8px; margin-left: -8px; gap: 4px; font-size: inherit; }
+:root[data-look="next"] .messages .look-running > svg { flex: none; transform: rotate(-90deg); }
+:root[data-look="next"] .messages .look-running > .ta-text { max-width: none; }
 :root[data-look="next"] .messages .turn-activity .ta-parts { margin-left: auto; flex: none; }
 :root[data-look="next"] .messages .turn-activity .ta-parts::after { content: attr(data-elapsed); }
 :root[data-look="next"] .messages .turn-activity .ta-part { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
@@ -223,6 +226,7 @@
 :root[data-look="next"] .md table { display: table; width: 100%; border: 0; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); border-radius: 0; background: none; border-collapse: collapse; }
 :root[data-look="next"] .md:has(> table) { overflow: auto; }   /* a very wide one can be moved sideways */
 :root[data-look="next"] .md :is(th, td) { overflow-wrap: break-word; border: 0; background: none; padding: 4px 0; line-height: 27px; text-align: right; }
+:root[data-look="next"] .messages .md :is(th, td) { overflow-wrap: anywhere; }
 :root[data-look="next"] .md :is(th, td):first-child { text-align: left; }
 :root[data-look="next"] .messages .md tr:has(> :nth-child(4):last-child) > :not(:first-child) { width: 26%; }
 :root[data-look="next"] .md :is(th, td) + :is(th, td) { padding-left: 16px; }
@@ -234,7 +238,8 @@
 /* Results at the end of the answer. The journal remains the only source of actions. */
 :root[data-look="next"] .messages .turn-summary { display: flex; flex-direction: column; margin-top: 20px; background: none; border: 0; overflow: visible; container-type: normal; }
 :root[data-look="next"] .messages .turn-summary-head { order: 2; padding: 2px 4px 2px 0; min-height: 44px; justify-content: flex-start; gap: 8px; border: 0; flex-wrap: wrap; color: var(--ink-2); font-size: var(--look-fs-note); }
-:root[data-look="next"] .messages .turn-summary-head:has(.look-more) > .ts-toggle { display: none; }
+:root[data-look="next"] .messages .turn-summary-head:has(.look-more) > .ts-toggle[aria-expanded="true"] { display: none; }
+:root[data-look="next"] .messages .ts-toggle[aria-expanded="false"] { min-height: 32px; }
 :root[data-look="next"] .messages .turn-summary-head .msg-actions { margin-block: 0; }
 :root[data-look="next"] .messages .turn-summary-head .look-command { flex: 1 1 96px; }
 :root[data-look="next"] .messages .turn-summary-body:not([hidden]) { padding: 0; gap: 8px; }
@@ -254,14 +259,19 @@
 :root[data-look="next"] .look-filename > span { overflow: hidden; text-overflow: ellipsis; }
 :root[data-look="next"] .look-filename > span:last-child { flex: none; max-width: 64%; direction: rtl; }
 :root[data-look="next"] .look-files .look-filename:hover { color: var(--accent); text-decoration: underline; }
-:root[data-look="next"] .look-files .reverted .look-filename { color: var(--ink-2); text-decoration: line-through; }
+:root[data-look="next"] .look-files .reverted .look-filename { color: var(--ink-2); font-weight: 400; text-decoration: line-through; }
 :root[data-look="next"] .look-files .ts-path { display: none; }
 :root[data-look="next"] .look-files .turn-summary-file .ts-op { grid-area: 2 / 2; padding: 0; color: var(--ink-2); background: none; font-size: var(--look-fs-note); }
 :root[data-look="next"] .look-files .turn-summary-file.reverted .ts-op { opacity: 1; }
+:root[data-look="next"] .look-files .turn-summary-file.reverted .look-ext { opacity: .45; }
 :root[data-look="next"] .look-files .ts-file-actions { grid-area: 1 / 3 / 3 / 4; min-width: 0; max-width: 260px; flex-wrap: wrap; }
 :root[data-look="next"] .look-files .ts-file-actions:has(.muted) { grid-column: 2 / -1; grid-row: 3; justify-content: start; }
 :root[data-look="next"] .look-made .ts-file-actions { grid-area: 3 / 2; }
 @container frame (min-width: 761px) {
+  :root[data-look="next"] .look-made .turn-summary-file:only-child { grid-template-columns: 76px minmax(0, 1fr) auto; grid-template-rows: auto auto; align-content: center; }
+  :root[data-look="next"] .look-made .turn-summary-file:only-child .look-ext { grid-row: 1 / 3; }
+  :root[data-look="next"] .look-made .turn-summary-file:only-child:not(:has(.muted)) .ts-file-actions { grid-area: 1 / 3 / 3 / 4; }
+  :root[data-look="next"] .messages .look-rows .turn-summary-file .ts-file-action, :root[data-look="next"] .messages .look-made .turn-summary-file:only-child .ts-file-action { min-height: 36px; }
   :root[data-look="next"] .look-rows .turn-summary-file:not(:has(.muted)) { grid-template-columns: 40px minmax(0, max-content) minmax(max-content, 1fr) auto; }
   :root[data-look="next"] .look-rows .turn-summary-file:not(:has(.muted)) .ts-op { grid-area: 1 / 3; white-space: nowrap; }
   :root[data-look="next"] .look-rows .turn-summary-file:not(:has(.muted)) .ts-file-actions { grid-column: 4; }
@@ -270,6 +280,8 @@
 :root[data-look="next"] .look-files .ts-action-label { display: inline; }
 :root[data-look="next"] .messages .turn-summary :is(.ts-file-action, .ts-undo, .ts-undo-all, .ts-diff) { padding: 0 10px; border-radius: var(--r-sm); border: 0; background: none; color: var(--ink); font-size: var(--fs-sm); width: auto; height: auto; min-height: 32px; line-height: 20px; white-space: normal; }
 :root[data-look="next"] .messages .turn-summary :is(.ts-undo, .ts-undo-all, .ts-diff) { font-size: var(--look-fs-note); color: var(--ink-2); }
+:root[data-look="next"] .messages .look-files .ts-file-actions > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+:root[data-look="next"] .messages .look-files .ts-file-actions > .muted { flex: 1 1 100%; padding: 0; min-height: 0; white-space: normal; }
 :root[data-look="next"] .messages .turn-summary :is(.ts-file-action, button.ts-undo, button.ts-undo-all, .ts-diff):hover { background: var(--look-on); }
 :root[data-look="next"] .look-files > :first-child > .turn-summary-file:first-child [data-mode="open"] { background: var(--accent); color: var(--accent-ink); min-width: 52px; }
 :root[data-look="next"] .look-files > :first-child > .turn-summary-file:first-child [data-mode="open"]:hover { background: var(--accent-hover); }
@@ -277,14 +289,22 @@
 :root[data-look="next"] .look-files .look-file-details:not([hidden]) { grid-row: 4; }
 :root[data-look="next"] .look-files .look-file-details > span { display: block; }
 :root[data-look="next"] .look-files .look-changes > summary { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 4px 18px 4px 16px; cursor: pointer; font-size: var(--fs-sm); }
-:root[data-look="next"] .look-files .look-changes > summary > span:first-of-type { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-:root[data-look="next"] .look-files .look-changes > summary > span:last-child { color: var(--ink); }
+:root[data-look="next"] .look-files .look-changes > summary > span { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+:root[data-look="next"] .look-files .look-changes:not([open]) > summary > svg { transform: rotate(-90deg); }
+:root[data-look="next"] .look-change-group { position: relative; }
+:root[data-look="next"] .look-files .look-changes:not([open]):has(+ button:not([hidden])) > summary { padding-right: calc(10em + 12px); }
+:root[data-look="next"]:lang(zh) .look-files .look-changes:not([open]):has(+ button:not([hidden])) > summary { padding-right: calc(6em + 12px); }
+:root[data-look="next"] .look-files .look-changes[open] + .look-first-diff, :root[data-look="next"] .look-first-diff[hidden] { display: none; }
+:root[data-look="next"] .look-files .look-first-diff { position: absolute; top: 4px; right: 8px; max-width: 10em; color: var(--ink); }
+:root[data-look="next"] .look-files > :first-child > .look-first-diff { background: var(--accent); color: var(--accent-ink); }
 :root[data-look="next"] .look-files .look-changes > summary:hover { background: var(--look-hover); }
-:root[data-look="next"] .look-files > * + .look-changes, :root[data-look="next"] .look-changes[open] > summary { border-top: 1px solid var(--line); }
+:root[data-look="next"] .look-files > * + .look-change-group { border-top: 1px solid var(--line); }
+:root[data-look="next"] .look-changes[open] > summary { border-bottom: 1px solid var(--line); }
 @container frame (max-width: 760px) {
   :root[data-look="next"] .messages { padding-inline: 16px; scrollbar-width: none; scroll-padding-top: 46px; }
   :root[data-look="next"] .messages > .message { width: calc(100% - 16px); margin-left: 8px; }
-  :root[data-look="next"] .messages :is(.look-progress, .turn-activity), :root[data-look="next"] .look-progress .look-word { min-height: 40px; }
+  :root[data-look="next"] .messages :is(.look-progress, .turn-activity, .look-running), :root[data-look="next"] .look-progress .look-word { min-height: 40px; }
+  :root[data-look="next"] .messages .turn-activity .ta-parts::after { content: none; }
   :root[data-look="next"] .messages .look-lead { font-size: var(--look-fs-mobile-lead); line-height: 29px; }
   :root[data-look="next"] .messages .md > * + * { margin-top: 16px; }
   :root[data-look="next"] .messages .md th { font-size: var(--fs-xs); white-space: nowrap; }
@@ -297,13 +317,14 @@
   :root[data-look="next"] .look-files .turn-summary-file { grid-template-rows: auto auto; }
   :root[data-look="next"] .look-made .turn-summary-file + .turn-summary-file { border-top: 1px solid var(--line); }
   :root[data-look="next"] .look-made .look-ext { grid-row: 1 / 3; min-height: 60px; }
-  :root[data-look="next"] .look-files .ts-file-actions { grid-area: 1 / 3 / 3 / 4; max-width: 96px; }
+  :root[data-look="next"] .look-files .ts-file-actions { grid-area: 1 / 3 / 3 / 4; max-width: 116px; }
   :root[data-look="next"] .look-files .ts-file-actions:has(.muted) { max-width: none; }
   :root[data-look="next"] .messages .turn-summary :is(.ts-file-action, .ts-undo) { min-height: 32px; padding-inline: 8px; }
   :root[data-look="next"] .messages .turn-summary [data-mode="open"] { min-height: 40px; }
   :root[data-look="next"] .look-files .look-changes > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; min-height: 60px; }
   :root[data-look="next"] .look-files .look-changes > summary > span:first-of-type { grid-row: 2; font-size: var(--fs-xs); }
-  :root[data-look="next"] .look-files .look-changes > summary > span:last-child { grid-area: 1 / 2 / 3 / 3; }
+  :root[data-look="next"] .look-files .look-changes > summary > svg { grid-area: 1 / 2 / 3 / 3; }
+  :root[data-look="next"] .look-files .look-first-diff { top: 10px; min-height: 40px; }
   :root[data-look="next"] .messages .turn-summary-head { font-size: var(--fs-xs); }
 }
 

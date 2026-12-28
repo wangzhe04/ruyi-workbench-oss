@@ -42,7 +42,7 @@ import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 import { createThreadCopies } from './thread-copies.js';
 import { folderNoteLine, undoLimits } from './folder-wait.js';
-import { openAnswer, presentTranscript, rememberSummary } from './look-answers.js';
+import { openAnswer, presentTranscript, rememberSummary, refreshSummary } from './look-answers.js';
 import { createThreadOpening, roundsHeld } from './thread-opening.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -189,6 +189,23 @@ function missionRest(mission) {
   const { budget = {}, spent = {}, stall = {} } = mission, done = Number(spent.autoTurns) || 0;
   if (done >= budget.maxAutoTurns || budget.maxTokens > 0 && spent.tokens >= budget.maxTokens) return t('mission.paused.budget', { done, max: budget.maxAutoTurns });
   return stall.sameCount >= 3 ? t('mission.paused.stuck', { count: stall.sameCount }) : t('mission.waitingConfirmation');
+}
+
+function setSummaryButtonLabel(button, label) {
+  const caption = button.querySelector('.ts-action-label');
+  if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label', label); }
+  else button.textContent = label;
+}
+function beginRollback(button) {
+  if (!button) return () => {};
+  const retry = button.textContent, accessible = button.getAttribute('aria-label');
+  button.disabled = true;
+  setSummaryButtonLabel(button, t('changes.reverting'));
+  return () => {
+    button.disabled = false;
+    setSummaryButtonLabel(button, retry);
+    if (accessible) button.setAttribute('aria-label', accessible);
+  };
 }
 
 export function createSessionExperienceDomain({
@@ -677,9 +694,7 @@ async function submitGrant(ev) {
 }
 
 /* ---------------- v0.8-S3: 「本轮变更」turn-summary card ---------------- */
-// Renders message.turnSummary (static) or a live turn_summary event: a low-key card listing files changed
-// (path + op) and a command count. When nothing changed AND no commands ran, shows the reassurance line
-// 「本次未改动任何文件」(C5/C6 seed). Returns a DOM node.
+// Both stored messages and live turn_summary events use this card.
 // 撤销一个文件时按它这一轮的 op 选确认说法：新建 → 撤销＝删除；删除 → 撤销＝找回；其余 → 恢复到改动前。
 function revertConfirmName(op, unclear) { return unclear ? 'revertFileUnclear' : op === 'create' ? 'revertFileCreate' : op === 'delete' ? 'revertFileDelete' : 'revertFileModify'; }
 // Remember only explicit choices for this domain's session/turn cards, not a global preference.
@@ -867,7 +882,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
   if (list) card.append(list);
   if (!onlyWorks) card.append(body);
-  return rememberSummary(card, commands);
+  return rememberSummary(card, commands, turnSummaryExpanded.has(choiceKey));
 }
 function summaryFileButton(className,label,glyph) {
   const button = el('button',className);
@@ -876,11 +891,6 @@ function summaryFileButton(className,label,glyph) {
   image.classList.add('ts-action-icon');
   button.append(image,el('span','ts-action-label',label));
   return button;
-}
-function setSummaryButtonLabel(button,label) {
-  const caption = button.querySelector('.ts-action-label');
-  if (caption) { caption.textContent = label; button.title = label; button.setAttribute('aria-label',label); }
-  else button.textContent = label;
 }
 function appendSummaryFileActions(actions, fullPath, sessionId) {
   for (const [mode, label] of [['open', t('file.open')], ['select', t('file.reveal')]]) {
@@ -1051,6 +1061,7 @@ function markSummaryRowsReverted(card, reverted) {
   }
   const all = card.querySelector('button.ts-undo-all');
   if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t('changes.revert.done')));
+  refreshSummary(card);
 }
 function revertFailureReason(reason) {
   if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
@@ -1062,18 +1073,17 @@ function revertFailureReason(reason) {
 async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
   const sid = sessionId || (btn && btn.closest ? btn.closest('.turn-summary')?.dataset.sessionId : '') || state.currentSession?.id;
   if (!sid) { toast(t('error.generic.description'), 'err'); return; }
-  if (btn) { btn.disabled = true; setSummaryButtonLabel(btn,t('changes.reverting')); }
+  const reset = beginRollback(btn);
   try {
     const payload = { sessionId: sid, turnSeq };
     if (entrySeq !== undefined) payload.entrySeq = entrySeq;
     const r = await api('/api/checkpoints/rollback', { method: 'POST', body: JSON.stringify(payload) });
     if (!r || !r.ok) {
-      if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
+      reset();
       toast(t('changes.revert.failed', { reason: apiErrText(r && r.error) || (r && r.failed && r.failed.length ? revertFailureReason(r.failed[0].reason) : t('common.unknown')) }), 'err');
       return;
     }
-    // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
-    // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
+    // A successful request can include failed entries. Only mark the paths actually reverted.
     const failed = Array.isArray(r.failed) ? r.failed : [];
     const n = (r.reverted || []).length; toastKeptCopies(r.reverted);
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
@@ -1085,7 +1095,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     }
     toast(t('changes.reverted', { label: `${label}${n ? ` (${tCount('changes.fileCount', n)})` : ''}` }), 'ok');
   } catch (e) {
-    if (btn) { btn.disabled = false; setSummaryButtonLabel(btn,entrySeq === undefined ? t('changes.revertTurn') : t('changes.revert')); }
+    reset();
     toast(t('changes.revert.failed', { reason: apiErrText(e) }), 'err');
   }
 }

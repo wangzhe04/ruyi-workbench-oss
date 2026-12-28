@@ -8,7 +8,7 @@ import { createMoves } from './look-moves.js';
 import { formatElapsedMs } from './turn-activity.js';
 
 // Work only on the transcript. The drawer, search and read-only views use the same renderer.
-let box = null;
+let box = null, runningBar = null;
 const dressed = new WeakMap();
 const operations = new WeakMap();
 let serial = 0;
@@ -53,12 +53,8 @@ function processLine(main, moves, interrupted) {
     line.append(mark('run'), t('status.running'));
     return;
   }
-  const parts = [];
-  for (const host of [main, main.querySelector(':scope > .turn-narrative')]) {
-    if (host) for (const child of host.children) {
-      if (child.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record')) parts.push(child);
-    }
-  }
+  const parts = [...main.children].flatMap(node => node.matches('.turn-narrative') ? [...node.children] : [node])
+    .filter(node => node.matches('.thinking, .tool-group, .tool-card, .narrative-process-group, .turn-record'));
   if (!parts.length) return;
   const n = parts.reduce((count, part) => count + (part.matches('.tool-card') ? 1 : part.querySelectorAll('.tool-card').length), 0);
   const failed = parts.reduce((count, part) => count + part.querySelectorAll('.tc-status.err').length, 0);
@@ -87,7 +83,14 @@ function processLine(main, moves, interrupted) {
     for (const part of parts) part.dataset.lookStep = expanded ? 'open' : 'closed';
   };
   show(open);
-  button.onclick = () => show(button.getAttribute('aria-expanded') !== 'true');
+  button.onclick = () => {
+    const expand = button.getAttribute('aria-expanded') !== 'true';
+    show(expand);
+    // A sticky heading can be a whole screen below the steps it reveals.
+    const delta = (expand ? parts[0] : main).getBoundingClientRect().top - box.getBoundingClientRect().top;
+    const offset = expand ? line.offsetHeight : 0;
+    if (delta < offset || expand && delta >= box.clientHeight) box.scrollTop += delta - offset;
+  };
   moves.listen(main, 'keydown', event => {
     if (event.key !== 'Escape' || event.isComposing || popoverAnchor() || button.getAttribute('aria-expanded') !== 'true') return;
     if (event.target !== button && !event.target.closest('[data-look-step]')) return;
@@ -152,34 +155,38 @@ function actions(main, bar, moves) {
 }
 
 // Keep the journal's rows, including its decisions about opening, diffing and reverting.
-export function rememberSummary(card, commands) {
-  operations.set(card, commands);
+export function rememberSummary(card, commands, chosen) {
+  operations.set(card, { commands, chosen });
   return card;
 }
 
-function presentFiles(card, bar, moves, commands) {
+export function refreshSummary(card) {
+  operations.get(card)?.refresh?.();
+}
+
+function presentFiles(card, bar, moves, state = {}) {
+  const { commands } = state;
   const head = card.querySelector('.turn-summary-head'), body = card.querySelector('.turn-summary-body');
   if (!body) return; // works alone
   const rows = [...body.querySelectorAll('.turn-summary-file')];
   const made = [], changed = [];
   for (const row of rows) (['create', 'unknown'].includes(row.dataset.op) ? made : changed).push(row);
   const toggle = head.querySelector('.ts-toggle');
-  if (body.hidden && rows.length) {
+  if (body.hidden && rows.length && !state.chosen) {
     body.hidden = false;
     card.classList.remove('is-collapsed');
     toggle.setAttribute('aria-expanded', 'true');
     toggle.title = t('changes.collapse');
     // A deliberate click in More belongs to both looks.
-    let touched = false;
-    moves.listen(toggle, 'click', () => { touched = true; });
     moves.later(() => {
-      if (touched) return;
+      if (state.chosen) return;
       body.hidden = true;
       card.classList.add('is-collapsed');
       toggle.setAttribute('aria-expanded', 'false');
       toggle.title = t('changes.expand');
     });
   }
+  moves.listen(toggle, 'click', () => { state.chosen = true; });
   if (bar) {
     moves.move(bar, head, head.firstChild);
     moves.move(head, card); // Keep keyboard order in step with the files and their footer.
@@ -199,8 +206,10 @@ function presentFiles(card, bar, moves, commands) {
     anchor?.focus({ preventScroll: true });
   });
   if (undo && !undo.disabled && undo.textContent === t('changes.revertTurn')) {
-    const original = undo.textContent, shorter = t('look.answer.undo');
-    moves.set(undo, 'title', original);
+    const limited = rows.some(row => !row.classList.contains('reverted') && !row.querySelector('button.ts-undo'))
+      || body.querySelector('.turn-summary-warn:not([hidden])');
+    const original = undo.textContent, shorter = t(limited ? 'look.answer.undoRecorded' : 'look.answer.undo');
+    moves.set(undo, 'title', limited ? shorter : original);
     undo.textContent = shorter;
     moves.later(() => { if (undo.textContent === shorter) undo.textContent = original; });
   }
@@ -218,12 +227,29 @@ function presentFiles(card, bar, moves, commands) {
     for (const row of made) moves.move(row, grid);
   }
   if (changed.length) {
-    const list = el('details', 'look-changes'), title = el('summary');
-    title.append(el('strong', '', tCount('look.answer.changed', changed.length)),
-      el('span', '', changed.map(nameOf).join(t('common.listSeparator'))), el('span', '', t('changes.viewDiff')));
+    const group = el('div', 'look-change-group'), list = el('details', 'look-changes'), title = el('summary');
+    const names = el('span'), action = el('button', 'look-word look-first-diff', t('changes.viewDiff'));
+    action.type = 'button';
+    title.append(el('strong', '', tCount('look.answer.changed', changed.length)), names, icon('caret', 12));
     list.append(title);
-    tray.append(list);
+    group.append(list, action);
+    tray.append(group);
     for (const row of changed) moves.move(row, list);
+    // Use the same diff and checkpoint as the row. A reverted row loses its button in place.
+    state.refresh = () => {
+      const remaining = changed.filter(row => !row.classList.contains('reverted'));
+      const diff = list.querySelector('button.ts-diff');
+      names.textContent = remaining.length ? remaining.map(nameOf).join(t('common.listSeparator')) : t('changes.revert.done');
+      names.title = names.textContent;
+      action.hidden = !diff;
+      if (diff) {
+        action.title = t('changes.viewDiff') + ' · ' + diff.closest('.turn-summary-file').dataset.path;
+        action.setAttribute('aria-label', action.title);
+      }
+    };
+    state.refresh();
+    moves.later(() => { delete state.refresh; });
+    action.onclick = () => list.querySelector('button.ts-diff')?.click();
     moves.listen(list, 'keydown', event => {
       if (!list.open || event.key !== 'Escape' || event.isComposing || popoverAnchor()) return;
       event.preventDefault(); event.stopPropagation(); list.open = false; title.focus({ preventScroll: true });
@@ -234,11 +260,15 @@ function presentFiles(card, bar, moves, commands) {
     const op = row.querySelector('.ts-op'), buttons = row.querySelector('.ts-file-actions');
     const ext = name.match(/^.+\.([^.\\/]{1,10})$/)?.[1];
     if (ext) moves.add(el('span', 'look-ext', ext), row, op).setAttribute('aria-hidden', 'true');
-    if (op.classList.contains('unknown')) {
+    if (op.classList.contains('create')) {
+      const was = op.textContent;
+      op.textContent = t('look.answer.created');
+      moves.later(() => { op.textContent = was; });
+    } else if (op.classList.contains('unknown')) {
       const was = op.textContent;
       if (was !== t('common.unknown')) { op.textContent = t('tool.artifacts'); moves.later(() => { op.textContent = was; }); }
     }
-    const display = counts.get(name.toLowerCase()) > 1 ? row.querySelector('.ts-path').textContent : name;
+    const display = counts.get(name.toLowerCase()) > 1 ? row.querySelector('.ts-path').textContent : name || path;
     const title = moves.add(el('button', 'look-filename'), row, op);
     const chars = Array.from(display), tail = Math.min(12, Math.max(ext ? ext.length + 1 : 0, chars.length >> 1));
     const end = el('span');
@@ -276,12 +306,13 @@ function presentFiles(card, bar, moves, commands) {
 }
 
 // Run before measuring the transcript, and once on settlement for a streamed row.
-export function presentMessage(row, interrupted = false) {
+export function presentMessage(row, interrupted = false, scroll) {
   if (!box || !row?.matches('.message')) return;
   const main = row.querySelector(':scope > .msg-main');
   if (!main) return;
   const bar = main.querySelector(':scope > .msg-actions, :scope > .turn-summary > .turn-summary-head > .msg-actions');
   if (dressed.get(main)?.bar === bar) return;
+  scroll?.keepPlace();
   dressed.get(main)?.back();
   const moves = createMoves();
   dressed.set(main, { bar, back: moves.back });
@@ -297,19 +328,33 @@ export function presentMessage(row, interrupted = false) {
   if (bar) actions(main, bar, moves);
   if (row.matches('.assistant')) {
     processLine(main, moves, interrupted);
-    if (!main.querySelector('.state-pending, .state-paused, .msg-error, .error-card')) leadSentence(main, moves);
+    if (!interrupted && !main.querySelector('.state-pending, .state-paused, .msg-error, .error-card')) leadSentence(main, moves);
     const card = main.querySelector(':scope > .turn-summary');
     if (card) presentFiles(card, bar, moves, operations.get(card));
   }
+  scroll?.maybeScrollToBottom();
 }
 
 // The activity bar owns the clock, waits, folder actions and notices. Move it as a whole.
 export function placeActivity(bar, main, snapshot, view) {
   if (!box) return;
-  const active = snapshot.turnActive && main?.isConnected;
-  const parent = active ? main : document.querySelector('.look-above');
+  const active = snapshot.turnActive && main && box.contains(main);
+  runningBar = active ? bar : null;
+  const parent = active ? main : document.querySelector('.look-above:not(#stewardAbove)');
   if (parent && bar.parentNode !== parent) parent.prepend(bar);
   const dot = bar.querySelector('.ta-dot');
+  const text = bar.querySelector('.ta-text'), link = bar.querySelector('.look-running');
+  const process = active && !view?.folder && document.getElementById('lookProcessBtn');
+  if (link && !process) link.replaceWith(text);
+  if (text && process && !link) {
+    const go = el('button', 'look-word look-running');
+    go.type = 'button';
+    go.title = t('look.side.process');
+    go.setAttribute('aria-controls', 'toolPane');
+    go.onclick = () => process.click();
+    text.before(go);
+    go.append(text, icon('caret', 12));
+  }
   if (!active) {
     dot.classList.remove('rail-mark'); delete dot.dataset.mark;
     bar.removeAttribute('title');
@@ -345,6 +390,8 @@ export function openAnswer(messages, release) {
 // Wait for the transcript to restore open steps and focus, but finish before it restores scroll.
 export function presentTranscript(messages) {
   if (!box || box !== messages) return;
+  // A thread switch removes the live row before the activity renderer looks up its one shared bar.
+  if (runningBar && !box.contains(runningBar)) placeActivity(runningBar, null, {});
   for (const row of box.children) {
     if (!row.dataset.turnOf || row.dataset.live || row.querySelector(':scope > .msg-main > .msg-actions')) presentMessage(row);
   }
@@ -362,8 +409,7 @@ export function furnishAnswers(moves) {
   observer.observe(box, { childList: true });
   moves.later(() => {
     observer.disconnect();
-    const bar = box.querySelector('#turnActivityBar');
-    if (bar) placeActivity(bar, null, {});
+    if (runningBar) placeActivity(runningBar, null, {});
     for (const main of box.querySelectorAll('.msg-main')) { dressed.get(main)?.back(); dressed.delete(main); }
     box = null;
   });

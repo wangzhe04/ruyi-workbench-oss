@@ -8702,6 +8702,8 @@
   ,"look.answer.changed.other": "{{count}} files changed"
   ,"look.answer.commands.one": "1 command ran and can’t be undone"
   ,"look.answer.commands.other": "{{count}} commands ran and can’t be undone"
+  ,"look.answer.created": "New"
+  ,"look.answer.undoRecorded": "Undo recorded changes"
   ,"look.answer.undo": "Undo all"
   ,"look.side.result": "Results"
   ,"look.side.results": "Results {{n}}"

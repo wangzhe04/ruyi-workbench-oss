@@ -10,7 +10,9 @@ const { en, zh } = require('./lib/next-look-page');
 const t = createRunner('NEXT LOOK ANSWERS BROWSER'), { ok } = t;
 const ids = {}, files = ['report.md', 'totals.txt', 'regional-quarterly-sales-and-revenue-comparison-notes.md', 'index.txt', 'catalog.md'];
 const table = '| Area | Last | Now | Change |\n|---|---|---|---|\n' + '| East | 412 | 455 | +10.4% |\n'.repeat(6);
-let work;
+let work, finishLive, finishPeer;
+const liveGate = new Promise(resolve => { finishLive = resolve; });
+const peerGate = new Promise(resolve => { finishPeer = resolve; });
 async function prepare(fx) {
   work = fx.work;
   for (const key of ['pair', 'rows', 'live']) {
@@ -23,13 +25,17 @@ async function prepare(fx) {
 }
 async function provider(ctx) {
   const last = ctx.messages.findLastIndex(m => m.role === 'user');
+  if (JSON.stringify(ctx.messages[last]?.content || '').includes('from-elsewhere')) {
+    ctx.text('Checking the report.'); await peerGate;
+    ctx.text(' Nothing changed.'); ctx.stop(); return;
+  }
   const key = /make-(pair|rows|live)/.exec(JSON.stringify(ctx.messages[last]?.content))?.[1];
   if (!key) { ctx.text('OK'); ctx.stop(); return; }
   const n = ctx.messages.slice(last).filter(m => m.role === 'tool').length;
   if (n < ({ pair: 2, rows: 5, live: 1 })[key]) {
     return ctx.toolCall('file_write', { path: path.join(work, key, files[n]), content: 'After ' + n + '\n' }, 'write_' + n);
   }
-  if (key === 'live') await sleep(1800);
+  if (key === 'live') await liveGate;
   ctx.text('The report is ready. Sales rose by 0.4%.\n\n' + table + '\n\n' + 'Review the figures.\n\n'.repeat(key === 'rows' ? 14 : 1));
   ctx.stop();
 }
@@ -112,7 +118,19 @@ function measure() {
       }
     }
 
+    ok(await ev(`(() => {
+      const name = document.querySelector('#messages .look-rows .look-filename[title$="notes.md"]');
+      const file = name.closest('.turn-summary-file'), end = name.lastElementChild;
+      const action = document.querySelector('#messages .look-first-diff');
+      return name.firstElementChild.scrollWidth > name.firstElementChild.clientWidth && end.textContent.endsWith('notes.md')
+        && end.getBoundingClientRect().right <= file.querySelector('.ts-file-actions').getBoundingClientRect().left
+        && !action.hidden && action.getAttribute('aria-label') === document.querySelector('.look-changes .ts-diff').getAttribute('aria-label');
+    })()`), 'D a narrow row keeps the filename ending and the first available comparison');
     await enter('#messages .look-changes summary');
+    ok(await ev(`[...document.querySelectorAll('#messages .look-changes .ts-file-actions button')].every(button => {
+      const r = button.getBoundingClientRect();
+      return r.width > 0 && r.left >= 0 && r.right <= innerWidth && button.scrollWidth <= button.clientWidth + 1;
+    })`), 'E narrow change commands stay on screen');
     await enter('#messages .look-changes .look-filename');
     await fx.escape();
     ok(await ev("document.activeElement.matches('.look-changes .look-filename[aria-expanded=false]') && document.querySelector('.look-changes').open"), 'E Escape leaves the list open');
@@ -132,15 +150,43 @@ function measure() {
     await enter('.confirm-panel [data-confirm=ok]');
     await wait("!!document.querySelector('.look-made .reverted')");
     ok(await ev("!document.querySelector('.look-made .reverted .ts-file-action, .look-made .reverted button.ts-undo, .look-made .reverted .ts-diff')"), 'H a reverted creation has no stale actions');
+    await visit('rows');
+    await enter('#messages .look-changes summary');
+    await enter('#messages .look-changes button.ts-undo');
+    await wait("!!document.querySelector('.confirm-panel [data-confirm=ok]')");
+    await enter('.confirm-panel [data-confirm=ok]');
+    await wait("!!document.querySelector('.look-changes .reverted')");
+    ok(await ev("document.querySelector('.look-first-diff').getAttribute('aria-label') === document.querySelector('.look-changes .ts-diff').getAttribute('aria-label')"), 'H the comparison follows the available change');
+    await enter('#messages button.ts-undo-all');
+    await wait("!!document.querySelector('.confirm-panel [data-confirm=ok]')");
+    await enter('.confirm-panel [data-confirm=ok]');
+    await wait("document.querySelectorAll('.look-files .reverted').length === 5");
+    ok(await ev("document.querySelector('.look-first-diff').hidden && !document.querySelector('.look-files button.ts-undo, .look-files .ts-diff')"), 'H no comparison or undo remains after undoing everything');
 
+    await fx.resize(375, 812);
     await visit('live');
+    ok(await ev("!document.querySelector('#messages .look-progress, #messages .look-files')"), 'I an empty thread has no stale results');
     await ev("document.getElementById('promptInput').focus(), true");
     await fx.cdp.send('Input.insertText', { text: 'make-live' }); await fx.enter();
     await wait("!!document.querySelector('#messages .turn-activity:not(.hidden) .ta-parts[data-elapsed]')");
+    await wait("!!document.querySelector('#messages .live-turn .tool-card')");
+    await visit('pair');
+    ok(await ev("!document.querySelector('#messages .turn-activity') && !!document.querySelector('#messages .look-files')"), 'I the running line belongs to its own thread');
+    await visit('live');
+    await wait("!!document.querySelector('#messages .live-turn .look-running')");
+    ok(await ev("document.querySelectorAll('#turnActivityBar').length === 1 && document.querySelectorAll('#messages .tool-card').length === 1"), 'I one clock and one step after replay');
+    finishLive();
     await wait("!window.state.streaming && !!document.querySelector('#messages .look-lead')");
     ok(await ev("document.querySelectorAll('#messages .look-progress').length === 1 && !document.querySelector('#messages .turn-activity') && !!document.querySelector('.look-made .look-ext')"), 'I the clock gives way to the finished steps');
+    const peer = fx.request('POST', '/api/chat/stream', { sessionId: ids.live, message: 'from-elsewhere', cwd: path.join(work, 'live') }, 60000);
+    try {
+      await wait("document.querySelector('#messages .assistant:last-child[data-turn-of]')?.textContent.includes('Checking the report.')");
+      ok(await ev("document.querySelectorAll('#messages .turn-activity:not(.hidden), #messages [data-live] .look-progress').length === 1 && !document.querySelector('#messages button.ts-undo').getClientRects().length"), 'I a turn from a second client suspends undo');
+    } finally { finishPeer(); await peer; }
+    await wait("!window.state.streaming && !document.querySelector('#messages .live-turn') && document.querySelector('#messages button.ts-undo')?.getClientRects().length");
+    ok(await ev("document.querySelectorAll('#messages .look-files').length === 1"), 'I following another client leaves one set of results');
     ok(fx.exceptions.length === 0, 'J no page errors ' + fx.exceptions.slice(0, 3).join(' '));
   } catch (error) { t.fail(error.stack || String(error)); }
-  finally { if (fx) await fx.close({ keepRoot: t.failures > 0 }); }
+  finally { finishLive(); finishPeer(); if (fx) await fx.close({ keepRoot: t.failures > 0 }); }
   t.done({ exit: true });
 })();
