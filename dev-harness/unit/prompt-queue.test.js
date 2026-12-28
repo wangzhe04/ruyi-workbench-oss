@@ -98,6 +98,25 @@ it('a complete read retires visit entries answered before the queue saw them', a
   assert.ok(queue.has('late'));
 });
 
+it('undeliverable requests leave both the report and the live queue after a complete read', async context => {
+  const { createPromptQueue } = await load();
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const pending = ['question', 'permission', 'plan'].map(type => ({ id: type, sessionId: 's', type, deliverable: false }));
+  const seats = { on: () => true, paint() {}, viewing: () => [], reported: () => ['question', 'plan', 'late'] };
+  let active = true;
+  const queue = createPromptQueue({ api: async () => ({ pending, index: { degraded: { active } } }), seats, doc: fakeDoc });
+  queue.offer(perm('permission', 's'));
+  await queue.reconcile();
+  assert.ok(queue.has('permission') && !queue.isSettled('question'));
+  active = false;
+  const reading = queue.reconcile();
+  queue.offer(perm('late', 's'));
+  pending.push({ id: 'late', sessionId: 's', type: 'permission', deliverable: false });
+  await reading;
+  for (const id of ['question', 'permission', 'plan']) assert.ok(queue.isSettled(id), id);
+  assert.deepEqual(queue.list().map(item => item.id), ['late'], 'an older read cannot retire a new live prompt');
+});
+
 it('a slow final page cannot settle a live question offered during reconciliation', async context => {
   const { createPromptQueue } = await load();
   context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });

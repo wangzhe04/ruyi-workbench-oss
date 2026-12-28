@@ -26,7 +26,7 @@ const DIFFERENCES = {
   presence: '没人在场时不放宽权限 —— unit/steward-exempt.test.js',
   steps: '分步任务按顺序执行,失败处停下 —— steward-multistep.e2e.js',
   // 会话头上允许不同的格子,和它为什么不同。
-  head: { id: '编号', missionId: '建的时候等于自己的编号', title: '名字', cwd: '文件夹', createdAt: '时间', updatedAt: '时间', savedAt: '时间', writeSeq: '第几次落盘', messages: '另外比', stewardLastTurn: '时间',
+  head: { id: '编号', missionId: '建的时候等于自己的编号', title: '名字', cwd: '文件夹', createdAt: '时间', updatedAt: '时间', savedAt: '时间', writeSeq: '第几次落盘', bodyCommit: '这次落盘的随机编号', messages: '另外比', stewardLastTurn: '时间',
     origin: '谁开的', createdBy: '谁开的', launchedBy: '收件箱管不管它', kind: '任务还是随口一问', titleSource: '名字是谁起的', brief: '委托书', engineRoute: 'engine:开的那一刻就定下端点' },
 };
 
