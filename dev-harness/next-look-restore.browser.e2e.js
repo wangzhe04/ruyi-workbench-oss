@@ -22,9 +22,10 @@ async function provider(ctx) {
   const last = ctx.messages.findLastIndex(m => m.role === 'user');
   const request = JSON.stringify(ctx.messages[last]?.content || '');
   const stop = /stop-(process|result|closed)/.exec(request)?.[1];
-  const files = stop ? [stop + '.txt'] : request.includes('prepare-files') ? ['report.md', 'notes.md', 'totals.txt', 'remote.md']
-    : request.includes('compare-file') ? ['notes.md'] : [];
+  const files = stop ? [stop + '.txt'] : request.includes('prepare-files') ? ['report.md', 'notes.md', 'totals.txt', 'remote.md'] : [];
   const step = ctx.messages.slice(last).filter(m => m.role === 'tool').length;
+  // Restore changed notes.md since the last write. Match the restored text before editing it.
+  if (!step && request.includes('compare-file')) return ctx.toolCall('file_edit', { path: file('notes.md'), oldText: 'Original', newText: 'Changed' }, 'edit_notes');
   if (step < files.length) return ctx.toolCall('file_write', { path: file(files[step]), content: 'Changed\n' }, 'write_' + step);
   if (stop) {
     ctx.text('Waiting after ' + stop);
