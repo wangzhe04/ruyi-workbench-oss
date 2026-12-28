@@ -47,6 +47,8 @@ const DYNAMIC_ID_ALLOW = new Set([
   'bootFailureHost',   // 128f-①: js/boot-failure.js:renderBootFailure 只在启动真失败时才 el('div','boot-failure-host') 后 box.id='bootFailureHost',
                        // 挂成 body 的直接孩子(外框之上的浮层,两个视角都看得见);平时不存在,故不进静态 index.html
   'wbSteerInput',      // app.js:renderSteerBar 里 el('input',...) 后 input.id='wbSteerInput' 动态建;keepSteer/focus 守护(既有遗漏,第27波回归补登)
+  'railOpenBtn',       // look-places.js makes it in the new look: opens the list of tasks in a narrow window
+  'lookProcessBtn',    // look-talk.js makes it in the new look: the course of the work, on the right side
   'stewardAbove',      // look-places.js makes it in the new look: the place above the steward's box for questions and permissions (ask-seats.js)
   'lookShutBtn',       // look-talk.js creates the side panel close button for Esc.
   'threadNameBtn',     // look-talk.js creates the thread menu button that regains focus on narrow screens.

@@ -56,6 +56,62 @@ export async function sendAnswer(api, { sessionId, id }, answers, more = {}) {
 }
 export const answerFailed = (error, say) => (error?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t('toast.answerFail', { p1: say(error) }));
 
+// A form keeps its fields between ticks. A language change restores the draft and any pending confirmation.
+// kit: what the card shares with it. It stands apart from the card, which has enough to do with questions and requests.
+function drawForm({ own, head, button, mind, press, byPress, drafts, edited, memory, failed }, item, at, node) {
+  const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
+  if (from) body.append(askIntro(from, own.engine()));
+  const states = all.map((one, i) => { const drawn = drawQuestion(one, i, item.id + at); body.append(drawn.block); return drawn; });
+  const m = mind(item), submit = button('look-even', t('ask.submit'), 'submit'), decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [];
+  const one = oneAnswer(submit, decline), hint = el('span', 'look-asked-hint'), foot = el('div', 'look-asked-links');
+  const guard = (control, key) => { press.watch(control, item.id + key); control.onclick = byPress(item, key, control.onclick); };
+  if (from) guard(decline[0], 'decline');
+  const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
+  const restore = () => {
+    const saved = own.drafts.get(item.id);
+    for (const state of states) if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
+    if (m.sending !== one.sending) { if (m.sending) one.begin(); else one.failed(); }
+    if (!m.warning) body.querySelector('.ask-direct-protected')?.remove();
+    sync();
+  };
+  drafts.set(node, restore);
+  for (const state of states) state.listen(() => {
+    m.warning = null; body.querySelector('.ask-direct-protected')?.remove();
+    sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); edited(node);
+  });
+  const values = () => states.map(state => state.answer());
+  function showWarning() {
+    if (!m.warning) return;
+    const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
+    if (!same()) { m.warning = null; return; }
+    if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
+    press.changed();
+    guard(body.querySelector('.ask-direct-protected button'), 'confirm');
+  }
+  async function send(more = {}) {
+    const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
+    if (m.sending || !one.begin()) return;
+    m.sending = true; m.warning = null;
+    body.querySelector('.ask-direct-protected')?.remove(); edited(node);
+    try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
+    catch (error) {
+      const { code } = apiErrorInfo(error);
+      if (memory.get(item.id) !== m) {
+        if (code === 'question.not_pending') toast(t('error.api.questionNotPending'), 'err');
+        return;
+      }
+      m.sending = false;
+      if (code === 'question.value_protected') m.warning = { error, answers };
+      else toast(failed(item, error), 'err');
+      if (body.isConnected) { one.failed(); sync(); showWarning(); edited(node); }
+      else { m.retry = (m.retry || 0) + 1; own.changed(); }
+    }
+  }
+  press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
+  foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
+  node.append(body, foot); restore(); showWarning();
+}
+
 // own: api · describe(item) · toolName(name) · folder(item) · nobodyElse(item) · engine() · drafts (Map) · decide(item, behavior, extra) → 'told' | 'gone' | '' · lasting(item, { thread, always })
 //      canAlways(item) · peers(item) → [item] · answered(item, { said, no, left, gone }) · changed({ stepped, opened }) · errorText(error)
 export function createAskCard(own) {
@@ -188,60 +244,7 @@ export function createAskCard(own) {
     });
   }
 
-  // A form keeps its fields between ticks. A language change restores the draft and any pending confirmation.
-  function form(item, at, node) {
-    const all = questionsOf(item.payload), from = askedBy(all), body = el('div', 'look-form'); head(node, from ? t('ask.direct.title', { name: from.name }) : String(all[0].question || all[0].header || ''), '');
-    if (from) body.append(askIntro(from, own.engine()));
-    const states = all.map((one, i) => { const drawn = drawQuestion(one, i, item.id + at); body.append(drawn.block); return drawn; });
-    const m = mind(item), submit = button('look-even', t('ask.submit'), 'submit'), decline = from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : [];
-    const one = oneAnswer(submit, decline), hint = el('span', 'look-asked-hint'), foot = el('div', 'look-asked-links');
-    const guard = (control, key) => { press.watch(control, item.id + key); control.onclick = byPress(item, key, control.onclick); };
-    if (from) guard(decline[0], 'decline');
-    const sync = () => { let ready = states.length > 0; for (const state of states) ready = state.sync() && ready; submit.disabled = one.sending || !ready; hint.textContent = t(ready ? 'ask.ready' : 'ask.answerAll'); };
-    const restore = () => {
-      const saved = own.drafts.get(item.id);
-      for (const state of states) if (saved?.[state.questionId]) state.restore(saved[state.questionId]);
-      if (m.sending !== one.sending) { if (m.sending) one.begin(); else one.failed(); }
-      if (!m.warning) body.querySelector('.ask-direct-protected')?.remove();
-      sync();
-    };
-    drafts.set(node, restore);
-    for (const state of states) state.listen(() => {
-      m.warning = null; body.querySelector('.ask-direct-protected')?.remove();
-      sync(); own.drafts.set(item.id, Object.fromEntries(states.map(each => [each.questionId, each.draft()]))); edited(node);
-    });
-    const values = () => states.map(state => state.answer());
-    function showWarning() {
-      if (!m.warning) return;
-      const { error, answers } = m.warning, same = () => JSON.stringify(values()) === JSON.stringify(answers);
-      if (!same()) { m.warning = null; return; }
-      if (!protectedNotice(body, error, () => { if (same()) void send({ confirmed: true }); })) return;
-      press.changed();
-      guard(body.querySelector('.ask-direct-protected button'), 'confirm');
-    }
-    async function send(more = {}) {
-      const answers = more.declined ? [] : values();   // what was filled in halfway does not leave with a no
-      if (m.sending || !one.begin()) return;
-      m.sending = true; m.warning = null;
-      body.querySelector('.ask-direct-protected')?.remove(); edited(node);
-      try { await sendAnswer(own.api, item, answers, more); own.answered(item, { left: more.declined === true }); }
-      catch (error) {
-        const { code } = apiErrorInfo(error);
-        if (memory.get(item.id) !== m) {
-          if (code === 'question.not_pending') toast(t('error.api.questionNotPending'), 'err');
-          return;
-        }
-        m.sending = false;
-        if (code === 'question.value_protected') m.warning = { error, answers };
-        else toast(failed(item, error), 'err');
-        if (body.isConnected) { one.failed(); sync(); showWarning(); edited(node); }
-        else { m.retry = (m.retry || 0) + 1; own.changed(); }
-      }
-    }
-    press.watch(submit, item.id + 'submit'); submit.onclick = byPress(item, 'submit', () => { if (!submit.disabled) void send(); });
-    foot.append(submit, ...decline, hint); if (item.deadlineAt > 0) { const left = el('span', 'look-asked-left'); left.dataset.left = 'question'; foot.append(left); }
-    node.append(body, foot); restore(); showWarning();
-  }
+  const form = (item, at, node) => drawForm({ own, head, button, mind, press, byPress, drafts, edited, memory, failed }, item, at, node);
 
   /* ───── a request for permission ───── */
   const wordsOf = item => requestWords(item.payload, { t, view: own.describe(item) || {}, humanizeToolName: own.toolName, nobodyElse: own.nobodyElse(item), threadFolder: own.folder(item) });
