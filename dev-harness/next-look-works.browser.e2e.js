@@ -64,13 +64,16 @@ function measure() {
         ok(await wait(grid),tag + ' only this thread, one button per work');
         const view = await evaluate('(' + measure + ')()');
         const min = Math.min(...view.colours.map(([fg,bg]) => contrast(fg,bg,{},bg)));
-        ok(view.clear && view.columns === 3 && !view.wrong.length && min >= 4.5 && (width !== 1440 || view.width === 420),
+        ok(view.clear && view.columns === 3 && !view.wrong.length && min >= 4.5 && (width !== 1440 || view.width === 392),
           tag + ' three across, readable and reachable ' + q({ ...view, colours: min }));
         ok(await evaluate("document.querySelector('.look-work-chosen').innerText.includes(" + q(words['hl.versions.chosen']) +
           ") && document.querySelector('.look-work-grid > :last-child').innerText.includes('46%') && document.querySelector('.look-work-failed').innerText.includes(" +
           q(words['hl.making.again']) + ")"), tag + ' chosen, progress and retry');
         if (width >= 1120) ok(await position() === before,tag + ' conversation stays put');
         if (width === 1440 && locale === 'zh-CN' && theme === 'light') {
+          await fx.resize(1496,900);
+          ok(await evaluate("document.getElementById('toolPane').getBoundingClientRect().width===420"),'full shelf beside the centered conversation');
+          await fx.resize(width,900);
           ok(await wait("document.querySelector('.look-work-face img')?.naturalWidth>0 && !document.querySelector('.look-works canvas')"),'static poster');
           ok(await wait("document.querySelectorAll('.look-work-wave').length===2"),'short audio has waveforms without starting playback');
           const choose = value => evaluate("(()=>{const list=document.querySelector('.look-work-filter');list.value=" + q(value) + ";list.dispatchEvent(new Event('change'));return true})()");

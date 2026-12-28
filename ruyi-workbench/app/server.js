@@ -45985,9 +45985,10 @@ Object.assign(RuyiHyperLink, (() => {
       item.able=!!component?.entry && !component.limited && !component.away;
       item.canStop=item.able && canStopJob(item,component);
     }
-    const motion=open.get('motion'), series=shelf.series().filter(v=>v.here);
+    for (const {module,entry,identity,limited} of open.rows.values()) if (module.startFlag) status[module.startFlag]=!!entry && !!identity && !limited;
+    const series=shelf.series().filter(v=>v.here);
     for (const item of series) if (open.get(item.profile)?.limited) item.limited=true;
-    return {ok:true,series,canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
+    return {ok:true,series,...status};
   }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
@@ -47894,7 +47895,7 @@ const RuyiMotionModule=core=>{
 
   const motion={
     id:'motion',component:'kimodo',kind:'mcp',name:'Motion Engine',noun:'engine',panel:'motion',halves:['tasks','files'],graded:true,rowsAsStored:true,batches:true,
-    tools,suffixes:['/masters'],
+    tools,suffixes:['/masters'],startFlag:'canStartMotion',
     roles:[{role:'master',type:'motion.clip'},{role:'preview',type:'video'},{role:'preview',type:'image'},{role:'proxy',type:'motion.proxy'},
       {role:'view',type:'motion.view'},{role:'export',type:'glb'},{role:'export',type:'unreal.bundle'},{role:'export',type:'blender'},{role:'metadata',type:'motion.audition'},{role:'metadata',type:'editor.report'}],
     types:{'motion.clip':'model','motion.scene':'data','sound.report':'data','motion.view':'data',glb:'model','motion.proxy':'data','motion.audition':'data','motion.sampled':'model','motion.analysis':'data','unreal.bundle':'model',blender:'model','editor.report':'data'},

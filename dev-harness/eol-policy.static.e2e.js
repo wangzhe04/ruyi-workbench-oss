@@ -20,7 +20,7 @@ for (const ext of ['cmd', 'bat', 'ps1']) {
 }
 
 function parseEolLine(line) {
-  const match = /^i\/(?<index>\S+)\s+w\/(?<worktree>\S+)\s+attr\/(?<attr>\S+)(?:\s+eol=(?<eol>\S+))?\s+(?<file>.+)$/.exec(line);
+  const match = /^i\/(?<index>\S+)\s+w\/(?<worktree>\S+)\s+attr\/(?<attr>\S+)(?:\s+eol=(?<eol>\S+))? *\t(?<file>.+)$/s.exec(line);
   return match ? { index: match.groups.index, worktree: match.groups.worktree, attr: match.groups.attr, eol: match.groups.eol || '', file: match.groups.file } : null;
 }
 function byteEolKind(buffer) {
@@ -37,8 +37,8 @@ function byteEolKind(buffer) {
   return 'mixed';
 }
 
-const rows = childProcess.execFileSync('git', ['ls-files', '--eol'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-  .split(/\r?\n/).filter(Boolean).map(parseEolLine).filter(Boolean);
+const rows = childProcess.execFileSync('git', ['ls-files', '--eol', '-z'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
+  .split('\0').filter(Boolean).map(parseEolLine).filter(Boolean);
 const violations = [];
 let checked = 0;
 for (const row of rows) {

@@ -756,7 +756,7 @@ const RuyiMotionModule=core=>{
 
   const motion={
     id:'motion',component:'kimodo',kind:'mcp',name:'Motion Engine',noun:'engine',panel:'motion',halves:['tasks','files'],graded:true,rowsAsStored:true,batches:true,
-    tools,suffixes:['/masters'],
+    tools,suffixes:['/masters'],startFlag:'canStartMotion',
     roles:[{role:'master',type:'motion.clip'},{role:'preview',type:'video'},{role:'preview',type:'image'},{role:'proxy',type:'motion.proxy'},
       {role:'view',type:'motion.view'},{role:'export',type:'glb'},{role:'export',type:'unreal.bundle'},{role:'export',type:'blender'},{role:'metadata',type:'motion.audition'},{role:'metadata',type:'editor.report'}],
     types:{'motion.clip':'model','motion.scene':'data','sound.report':'data','motion.view':'data',glb:'model','motion.proxy':'data','motion.audition':'data','motion.sampled':'model','motion.analysis':'data','unreal.bundle':'model',blender:'model','editor.report':'data'},

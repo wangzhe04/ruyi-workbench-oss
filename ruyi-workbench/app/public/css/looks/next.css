@@ -969,7 +969,7 @@
 }
 /* The lane reserves the same width before the shelf opens. Keep the wider setting and the resize handle. */
 @container frame (min-width: 1440px) {
-  :root[data-look="next"][data-shell-mode="classic"] .app-body:not(:has(.rp-wide, .right-resizing)) { --side-w: 420px; }
+  :root[data-look="next"][data-shell-mode="classic"] .app-body:not(:has(.rp-wide, .right-resizing)) { --side-w: min(420px, calc(var(--beside) - 24px)); }
 }
 :root[data-look="next"] .look-book.has-works > :is(.look-index, .look-desk),
 :root[data-look="next"] .look-book.has-works .look-actions > :not(.look-side-more),

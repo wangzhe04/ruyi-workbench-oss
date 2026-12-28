@@ -88,12 +88,13 @@ export function mountWorks({ host, make, button, sessionId, current, query, repo
     modal = openHyperLinkProject(options);
     if (!modal) return;
     page?.abort();
-    modal.onClose(() => {
+    // Let the dialog return focus before replacing its trigger. A draft can also take focus.
+    modal.onClose(() => queueMicrotask(() => {
       modal = null;
       if (!alive()) return;
-      render(origin);
+      render(shelf.contains(document.activeElement) ? origin : undefined);
       refresh();
-    });
+    }));
   }
   function waiting(row) {
     const name = nameOf(row), card = make('div','look-work-job',{ 'data-run': row.run });

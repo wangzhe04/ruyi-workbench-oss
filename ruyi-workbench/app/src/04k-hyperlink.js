@@ -985,9 +985,10 @@ Object.assign(RuyiHyperLink, (() => {
       item.able=!!component?.entry && !component.limited && !component.away;
       item.canStop=item.able && canStopJob(item,component);
     }
-    const motion=open.get('motion'), series=shelf.series().filter(v=>v.here);
+    for (const {module,entry,identity,limited} of open.rows.values()) if (module.startFlag) status[module.startFlag]=!!entry && !!identity && !limited;
+    const series=shelf.series().filter(v=>v.here);
     for (const item of series) if (open.get(item.profile)?.limited) item.limited=true;
-    return {ok:true,series,canStartMotion:!!motion?.entry && !!motion.identity && !motion.limited,...status};
+    return {ok:true,series,...status};
   }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
