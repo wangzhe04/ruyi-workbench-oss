@@ -15,7 +15,7 @@ const app = path.join(repo, 'ruyi-workbench/app'), src = path.join(app, 'src');
 const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json')));
 const names = ['createSession', 'saveSession', 'loadSession', 'paths',
   'journalDir', 'journalReadIndex', 'journalReadIndexForWrite', 'journalWriteIndex', 'journalRecord', 'journalRecordMany', 'journalDropEntries', 'journalGc',
-  'journalBytesImage', 'journalConfirmAfterImages',
+  'journalBytesImage', 'journalConfirmAfterImages', 'markTurnSummaryReverted',
   'journalReadBefore', 'journalGzipStore', 'journalJsonStore', 'journalRollback', 'journalRevertLogRead', 'journalRevertLogRecord', 'journalRevertNoticesPeek',
   'journalRevertNoticesAck', 'journalRevertLogPrune', 'writeHistorySnapshot', 'rehydrateObservation', 'materializeCheckpointEditorDiff', 'rewindSession',
   'journalWriteChains', 'journalRevertChains', 'sessionWriteChains', 'flushSessionIndex', 'journalTrimProtectedSnapshots',
@@ -33,6 +33,32 @@ function load() {
 }
 const api = load(), workError = error => String(error && error.code || '').startsWith('work_data');
 async function session(title) { return api.createSession({ title, cwd: workspace }); }
+test('The saved summary follows the final rollback of each path in its recorded folder', async () => {
+  const s = await session('Replacement'), cwd = path.join(workspace, 'original');
+  const files = ['notes.md', 'created.md', 'remaining.md', 'replacement.md'].map((name, entrySeq) => ({
+    path: path.join(cwd, name), entrySeq, op: ['modify', 'create', 'delete', 'modify'][entrySeq], revertible: true,
+  }));
+  const artifacts = [{ path: files[0].path }, { path: 'created.md' }];
+  const alias = { path: 'remaining.md', op: 'modify', revertible: false };
+  s.turnSeq = 1;
+  s.messages = [{ role: 'assistant', content: 'Done', turnSeq: 1, turnSummary: { turnSeq: 1, cwd, filesChanged: [alias, ...files], artifacts } }];
+  await api.saveSession(s);
+  await api.markTurnSummaryReverted(s.id, 1, [
+    { path: files[0].path, op: 'create' }, { path: files[0].path, op: 'delete' }, files[1],
+    { path: files[2].path, op: 'delete', partial: true, remainingEntrySeq: 0 },
+    { path: files[3].path, op: 'create', partial: true, remainingEntrySeq: 1 },
+  ]);
+  const summary = (await api.loadSession(s.id)).messages[0].turnSummary;
+  assert.deepEqual(summary.filesChanged.map(f => [f.reverted, f.entrySeq, f.op]), [
+    [undefined, undefined, 'modify'], [true, 0, 'modify'], [true, 1, 'create'], [undefined, 0, 'modify'], [undefined, 1, 'delete'],
+  ]);
+  assert.deepEqual(summary.artifacts.map(f => Boolean(f.reverted)), [false, true]);
+  await api.markTurnSummaryReverted(s.id, 1, [
+    { path: files[3].path, op: 'modify', entrySeq: 0, partial: true, remainingEntrySeq: 1 },
+  ]);
+  const restored = (await api.loadSession(s.id)).messages[0].turnSummary.filesChanged.at(-1);
+  assert.deepEqual([restored.entrySeq, restored.op], [1, 'modify']);
+});
 async function recordFileChange(id,turn,tool,file,before,after) {
   if (fs.existsSync(file)) assert.deepEqual(fs.readFileSync(file), Buffer.from(before)); // Preserve the previous turn's file version.
   else fs.writeFileSync(file,before);

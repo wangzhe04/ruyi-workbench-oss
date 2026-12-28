@@ -241,6 +241,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
     eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
   }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
+  if (name === 'thread.rollback') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, { sessionId: data.sessionId }); return; }
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   // steward.turn: a round of the steward himself has begun or is over.

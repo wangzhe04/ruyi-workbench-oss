@@ -618,6 +618,42 @@ const page = (more = {}) => {
 };
 const mouse = { detail: 1 }, keyboard = { detail: 0 };
 
+for (const stopped of [true, false]) test((stopped ? 'Stop' : 'Stream failure') + ' leaves the redraw to the live-session read', async () => {
+  const read = deferred(), seen = [];
+  const fx = page({ api: url => url === '/api/stop' ? Promise.resolve(fx.receipt) : read.promise,
+    turnCut: (id, turn) => seen.push([id, turn.landed, turn.ended, fx.runtime.activeTurns.has(id)]),
+    refreshToolPane: () => seen.push('early refresh') });
+  await fx.begin('save the report');
+  fx.runtime.activeTurns.get('A').initialTurnSeq = 1;
+  fx.state.currentSession.messages.push({ role: 'assistant', turnSeq: 1 });
+  await fx.say({ type: 'tool_use', id: 'w', name: 'file_write', input: { path: 'report.md' } });
+  if (stopped) { await fx.runtime.stopTurn(); assert.equal(fx.streams[0].signal.aborted, true); }
+  const error = Object.assign(Error('stream interrupted'), { name: stopped ? 'AbortError' : 'TypeError' });
+  await fx.end(Promise.reject(error));
+  assert.deepEqual(seen, [['A', true, false, false]]);
+  read.resolve({ session: { id: 'A', messages: [{ role: 'assistant', turnSeq: 2, turnSummary: {
+    turnSeq: 2, filesChanged: [{ path: 'report.md', op: 'create' }] } }] } });
+  await tick();
+  assert.equal(fx.state.currentSession.messages.at(-1).turnSeq, 2);
+  assert.deepEqual(seen, [['A', true, false, false]]);
+  assert.equal(fx.renders, 0);
+});
+
+for (const reopen of [true, false]) test('A late read after Stop ignores ' +
+  (reopen ? 'a newly opened copy of the same thread' : 'a reply for a different thread'), async () => {
+  const read = deferred(), seen = [];
+  const fx = page({ api: () => read.promise, refreshToolPane: () => seen.push(fx.state.currentSession) });
+  await fx.begin('save the report');
+  await fx.say({ type: 'assistant_delta', text: 'starting' });
+  await fx.end(Promise.reject(Object.assign(Error('aborted'), { name: 'AbortError' })));
+  if (reopen) { fx.choose('B'); fx.choose('A'); }
+  const held = fx.state.currentSession;
+  read.resolve({ session: { id: reopen ? 'A' : 'B', messages: [{ role: 'assistant', turnSeq: 1 }] } });
+  await tick();
+  assert.equal(fx.state.currentSession, held);
+  assert.deepEqual(seen, []);
+});
+
 test('the final read of a superseded turn cannot replace the next session frame', async () => {
   const first = deferred(), reading = deferred();
   const fx = page({ api: () => { reading.resolve(); return first.promise; } });

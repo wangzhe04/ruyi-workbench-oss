@@ -936,17 +936,15 @@ export function createChatStreamRuntime(deps = {}) {
       else if (stopped && !unanswered) { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
       else if (!unanswered) { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
       finalizeLive(live);
-      // 失败/中止路径没有成功路径的回合末重取 —— 单独拉一次,把重取回来的会话装回 state(与成功路径同口径,不重画):中止/断流时服务端已经落了半截回答,修前 state 里没有它,
-      // 之后任何一次 renderCurrentSession(固定、改名、加载更早……)都会把屏上那段回答抹掉,直到重新打开会话。
-      // 只在「还停在这条会话、而且没有新回合接着跑」时装 —— 新回合的状态由它自己的流维护。
+      // Keep the saved text for a redraw. The live-session read owns the transition out of Stop.
       const held = state.currentSession?.id === turnSessionId ? state.currentSession : null;   // 期间换上了更新的一份,这一发就不盖它
-      fetchSessionAfterTurn(api, turnSessionId, held)
-        .then(s => {
-          words.seen(turnSessionId, s); if (s && s.session && held && state.currentSession === held && !activeTurns.has(turnSessionId)) {
-            state.currentSession = s.session; state.resumable = s.resumable || null;
-            noteDisplayTitle(turnSessionId, s.displayTitle);
-          }
-        }).catch(() => {});
+      fetchSessionAfterTurn(api, turnSessionId, held).then(s => {
+        words.seen(turnSessionId, s);
+        if (s?.session?.id === turnSessionId && held && state.currentSession === held && !activeTurns.has(turnSessionId)) {
+          state.currentSession = s.session; state.resumable = s.resumable || null;
+          noteDisplayTitle(turnSessionId, s.displayTitle);
+        }
+      }).catch(() => {});
       if (!turnState.landed && !err.status && !err.said) void unsent.unanswered(!stopped ? '' : unanswered ? 'now' : 'told');   // 流断在它落进线程之前：也问线程
     } finally {
       // 只收拾【自己这一回合】:回合末 await(重取会话、刷新列表)期间用户可能已经发出下一句 —— 插话被服务端回

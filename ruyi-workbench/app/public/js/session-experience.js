@@ -31,7 +31,7 @@ import {
   turnIsStored, visibleSessionMessageEntries,
   weightedMessageTailStart,
 } from './turn-narrative.js';
-import { ARTIFACT_KIND_ICON, isTextishPath, absolute, summaryPath, summaryPathKey, summarySources, refreshPartialUndo } from './artifact-changes.js';
+import { ARTIFACT_KIND_ICON, isTextishPath, absolute, hasEntry, summaryChanges, summaryPath, summaryPathKey, summarySources, remainingOperation, sessionAfterRollback } from './artifact-changes.js';
 import { confirmDanger, revertTurnOptions } from './confirm-panel.js';
 import { closePopover } from './popover.js';
 import { namedProviderId, turnErrorView } from './turn-error.js';
@@ -209,6 +209,54 @@ function confirmTurnUndo(files, limited, t) {
     confirm.listItems = [...(confirm.listItems || []), ...limited.map(f => t('changes.revert.editOnly', { files: f.path }))];
   }
   return confirm;
+}
+
+// 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
+function markSummaryRowsReverted(card, { reverted = [], failed = [] }, revealArtifact) {
+  if (!card) return;
+  const key = file => summaryPathKey(file,card.dataset.workspace);
+  const paths = new Map(reverted.map(x => [key(x.path), x]));
+  const partial = new Set(failed.filter(x => x.partial).map(x => key(x.path)));
+  const preview = card.querySelector('.ts-diff-preview');
+  if (preview && (partial.has(key(preview.dataset.path)) || paths.has(key(preview.dataset.path)))) preview.remove();
+  for (const warning of card.querySelectorAll('.turn-summary-warn')) {
+    if (partial.has(key(warning.dataset.editOnly))) warning.textContent = t('changes.revert.editOnlyDone', { files: warning.dataset.editOnly });
+  }
+  for (const row of card.querySelectorAll('.turn-summary-file')) {
+    if (partial.has(key(row.dataset.path))) {
+      row.querySelector('.ts-diff')?.remove();
+      row.querySelector('button.ts-undo')?.replaceWith(el('span', 'ts-undo done', t('changes.revert.partialDone')));
+      continue;
+    }
+    const result = paths.get(key(row.dataset.path));
+    if (!result) continue;
+    const actions = row.querySelector('.ts-file-actions');
+    if (result.partial) {
+      const op = remainingOperation(row.dataset.op, result);
+      if (op !== row.dataset.op) {
+        row.dataset.op = op;
+        row.querySelector('.ts-op').replaceWith(el('span', 'ts-op ' + op, t(op === 'delete' ? 'changes.delete' : 'changes.modify')));
+        if (op === 'delete') for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
+        else appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId, revealArtifact);
+      }
+      continue;
+    }
+    row.classList.add('reverted');
+    row.querySelector('.ts-diff')?.remove();
+    if (row.dataset.op === 'create') {
+      for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
+    } else if (row.dataset.op === 'delete' && actions && !actions.querySelector('.ts-file-action')) {
+      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId, revealArtifact);
+    }
+    const undo = row.querySelector('button.ts-undo');
+    if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.lastDone')));
+  }
+  const all = card.querySelector('button.ts-undo-all');
+  if (all && !all.disabled && !card.querySelector('button.ts-undo')) {
+    const incomplete = failed.length || card.querySelector('.turn-summary-file:not(.reverted) .ts-undo');
+    all.replaceWith(el('span', 'ts-undo-all done', t(incomplete ? 'changes.revert.partialDone' : 'changes.revert.summaryDone')));
+  }
+  refreshSummary(card);
 }
 
 export function createSessionExperienceDomain({
@@ -710,22 +758,12 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const { workspace, sourcePath } = summarySources(s, toolCalls);
   const displayWorkspace = workspace || (sessionId === state.currentSession?.id ? state.currentSession?.cwd : '');
   const workspacePrefix = absolute(displayWorkspace) ? summaryPathKey(displayWorkspace).replace(/\/+$/,'') + '/' : '';
-  const changes = Array.isArray(s.filesChanged) ? s.filesChanged : [];
   const artifacts = Array.isArray(s.artifacts) ? s.artifacts : [];
   const pathKey = value => summaryPathKey(sourcePath(value));
-  const hasEntry = file => (typeof file.entrySeq === 'number' || /^\d+$/.test(file.entrySeq)) &&
-    Number.isSafeInteger(Number(file.entrySeq)) && Number(file.entrySeq) >= 0;
-  const fileRows = new Map();
-  for (const file of changes) {
-    if (!file?.path) continue;
-    const key = pathKey(file.path), previous = fileRows.get(key);
-    // Old rows can contain both a relative tool input and an absolute receipt.
-    // Keep the checkpoint's displayed/action path and the most recent entry.
-    if (!previous || (!hasEntry(previous) && (hasEntry(file) || absolute(file.path) || !absolute(previous.path))) ||
-        (hasEntry(file) && Number(file.entrySeq) >= Number(previous.entrySeq))) {
-      const creation = file.editOnly && file.op === 'create' && file.lastOp !== 'modify' && !file.partlyReverted;
-      fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
-    }
+  const fileRows = summaryChanges(s.filesChanged, sourcePath);
+  for (const [key, file] of fileRows) {
+    const creation = file.editOnly && file.op === 'create' && file.lastOp !== 'modify' && !file.partlyReverted;
+    fileRows.set(key, { ...file, path: sourcePath(file.path), ...(creation && { editOnly: false, revertible: true }) });
   }
   for (const artifact of artifacts) {
     if (!artifact || !artifact.path || artifact.reverted) continue;
@@ -747,7 +785,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
   const limited = files.filter(f => f.editOnly && !f.partlyReverted);
   const hasRevertible = files.some(f => (f.revertible || f.editOnly && !f.partlyReverted) && !f.unclear && !f.reverted && absolute(f.path));
-  const partial = files.some(f => f.partlyReverted);
+  const partial = files.some(f => f.partlyReverted) || files.some(f => f.reverted) && files.some(f => !f.reverted && f.revertible === false);
   const allReverted = files.every(f => !f.revertible || f.reverted) && files.some(f => f.reverted);
   const card = el('div', 'turn-summary');
   const head = el('div', 'turn-summary-head');
@@ -834,7 +872,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       const currentEntry = () => {
         const messages = state.currentSession?.id === sessionId && state.currentSession.messages;
         const summary = messages && messages.findLast(m => Number(m?.turnSummary?.turnSeq) === turnSeq)?.turnSummary;
-        const entries = (summary?.filesChanged || []).filter(file => file?.path === f.path && hasEntry(file));
+        const entries = (summary?.filesChanged || []).filter(file => file?.path && hasEntry(file) && pathKey(file.path) === pathKey(f.path));
         return entries.length ? Math.max(...entries.map(file => Number(file.entrySeq))) : Number(f.entrySeq);
       };
       if (openChangeDiff && isTextishPath(f.path)) {
@@ -843,14 +881,14 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
           let preview = body.querySelector('.ts-diff-preview');
           if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
           preview.dataset.path = f.path;
-          openChangeDiff({ ...f, turnSeq, entrySeq: currentEntry() }, sessionId, preview, undefined, false, markSummaryRowsReverted.bind(null, card));
+          openChangeDiff({ ...f, op: row.dataset.op, turnSeq, entrySeq: currentEntry() }, sessionId, preview);
         };
         actions.append(diff);
       }
       const undo = summaryFileButton('ts-undo',t(f.editOnly ? 'changes.revert.edits' : 'changes.revert'),'rewind');
       undo.onclick = async () => {
         const entry = currentEntry(), confirm = f.editOnly ? confirmEditOnly(f.path)
-          : { name: revertConfirmName(op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } };
+          : { name: revertConfirmName(row.dataset.op, f.unclear), bodyParams: { path: fileBasename(f.path || '') } };
         if (await confirmDanger(confirm)) rollbackTurn(turnSeq, entry, undo, f.path || '', sessionId);
       };
       actions.append(undo);
@@ -1007,38 +1045,17 @@ function cliMissingCard(name = '') {
   return card;
 }
 
-// 撤掉的那几行就地改成「已撤销」；这张卡上再没有可撤的文件时，「撤销整轮」也收起。
-function markSummaryRowsReverted(card, reverted = [], failed = []) {
-  if (!card) return;
-  const key = file => summaryPathKey(file,card.dataset.workspace);
-  const paths = new Set(reverted.filter(x => !x.partial).map(x => key(x.path)));
-  const partial = new Set(failed.filter(x => x.partial).map(x => key(x.path)));
-  const preview = card.querySelector('.ts-diff-preview');
-  if (preview && (partial.has(key(preview.dataset.path)) || reverted.some(x => key(x.path) === key(preview.dataset.path)))) preview.remove();
-  for (const warning of card.querySelectorAll('.turn-summary-warn')) {
-    if (partial.has(key(warning.dataset.editOnly))) warning.textContent = t('changes.revert.editOnlyDone', { files: warning.dataset.editOnly });
+// The comparison or confirmation can outlive its original card.
+function onRollback(sessionId, turnSeq, result) {
+  const current = state.currentSession?.id === sessionId;
+  if (current) state.currentSession = sessionAfterRollback(state.currentSession, turnSeq, result);
+  for (const card of document.querySelectorAll('#messages .turn-summary')) {
+    if (card.dataset.sessionId === sessionId && card.dataset.turnSeq === String(turnSeq))
+      markSummaryRowsReverted(card, result, revealArtifact);
   }
-  for (const row of card.querySelectorAll('.turn-summary-file')) {
-    if (partial.has(key(row.dataset.path))) {
-      row.querySelector('.ts-diff')?.remove();
-      row.querySelector('button.ts-undo')?.replaceWith(el('span', 'ts-undo done', t('changes.revert.partialDone')));
-      continue;
-    }
-    if (!paths.has(key(row.dataset.path))) continue;
-    row.classList.add('reverted');
-    row.querySelector('.ts-diff')?.remove();
-    const actions = row.querySelector('.ts-file-actions');
-    if (row.dataset.op === 'create') {
-      for (const button of row.querySelectorAll('.ts-file-action')) button.remove();
-    } else if (row.dataset.op === 'delete' && actions && !actions.querySelector('.ts-file-action')) {
-      appendSummaryFileActions(actions, row.dataset.path, card.dataset.sessionId, revealArtifact);
-    }
-    const undo = row.querySelector('button.ts-undo');
-    if (undo) undo.replaceWith(el('span', 'ts-undo done', t('changes.revert.lastDone')));
+  if (current) {
+    try { refreshToolPane(); } catch { /* The rollback has already succeeded. */ }
   }
-  const all = card.querySelector('button.ts-undo-all');
-  if (all && !all.disabled && !card.querySelector('button.ts-undo')) all.replaceWith(el('span', 'ts-undo-all done', t(partial.size ? 'changes.revert.partialDone' : 'changes.revert.summaryDone')));
-  refreshSummary(card);
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
 // becomes 「已撤销」+ disabled; on failure a toast surfaces the error. Uses api() (carries the UI token).
@@ -1064,13 +1081,9 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // A successful request can include failed entries. Only mark the paths actually reverted.
     const failed = Array.isArray(r.failed) ? r.failed : [], reverted = r.reverted || [];
     const n = restoredFileCount(reverted, failed); toastKeptCopies(reverted);
-    refreshPartialUndo(sid, reverted);
-    const card = btn?.closest?.('.turn-summary') || [...document.querySelectorAll('#messages .turn-summary')].find(node =>
-      node.dataset.sessionId === sid && node.dataset.turnSeq === String(turnSeq));
-    markSummaryRowsReverted(card, reverted, failed);
     if (reverted.some(row => row.partial && Number.isSafeInteger(row.remainingEntrySeq))) reset();
     else if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
-    try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
+    onRollback(sid, turnSeq, { reverted, failed });
     if (failed.length) {
       if (!n && failed.every(row => row.partial)) { toast(undoRecoveryMessage(failed), 'err'); return; }
       toast(tCount('changes.revert.partial', n, { reverted: n, failed: restoredFileCount(failed), reason: undoRecoveryMessage(failed) || revertFailureReason(failed[0].reason) }), 'err');
@@ -1360,6 +1373,7 @@ let liveTurnPushAgain = false;
 
 let sessionExecutionReadSeq = 0;
 let sessionExecutionNeedsRefresh = false;
+let rollbackPendingId = '';
 function captureLiveTurn(sessionId, res, executionRead) {
   if (executionRead !== sessionExecutionReadSeq || !res || res.session?.id !== sessionId) return;
   state.sessionExecution = { sessionId, execution: Object.hasOwn(res, 'execution') && validExecutionSnapshot(res.execution) ? res.execution : undefined };
@@ -1440,6 +1454,13 @@ function bindLiveEventStream() {
   eventStream.on('presence.ack', () => {
     if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
+  // Undo in another window changes an existing answer without advancing the turn.
+  eventStream.on('thread.rollback', async data => {
+    if (state.openingThread) await threadOpening.waiting();
+    if (!data?.sessionId || data.sessionId !== state.currentSession?.id) return;
+    rollbackPendingId = data.sessionId;
+    return reloadCurrentSessionAfterAway();
+  });
   // 别处起的回合（管家、另一个页面）收尾后有了待确认的记忆候选：开着这条线程就画出来。自己的回合还没收完时不抢，流收完会取。
   eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
@@ -1494,22 +1515,23 @@ function bindLiveEventStream() {
 // 切回工作台时重读当前会话（只在离开期间真的来过它的推送时才走到这里）。自己的流在跑就不动：那一张正在实时画。
 async function reloadCurrentSessionAfterAway() {
   if (sessionOpenPending === sessionOpenSeq) { sessionOpenRefreshPending = true; return false; }
-  const id = String(state.currentSession?.id || '');
+  const held = state.currentSession, id = String(held?.id || '');
   if (!id || activeTurns.has(id) || state.streaming) return false;
   const executionRead = ++sessionExecutionReadSeq;
   let res = null;
   try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
-  if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || activeTurns.has(id) || state.streaming) return false;
+  if (executionRead !== sessionExecutionReadSeq || !res?.ok || res.session?.id !== id || state.currentSession !== held || activeTurns.has(id) || state.streaming) return false;
   state.currentSession = res.session;
+  rollbackPendingId = '';
   rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
   rememberMessagesStamp(res.session.messages, res.messagesStamp);
   state.resumable = res.resumable || null;
   captureLiveTurn(id, res, executionRead);
   liveTurnCardEls = null;
+  try { refreshToolPane(); } catch { /* 页签重读失败不该把中栏打回去 */ }
   renderCurrentSession();
   renderResumeBanner();
   syncLivePolling();
-  try { refreshToolPane(); } catch { /* 页签重读失败不该把中栏打回去 */ }
   return true;
 }
 bindLiveEventStream(); document.addEventListener('ruyi:talk-missed', event => void pushLiveTurn(event.detail?.id, true));
@@ -1535,11 +1557,13 @@ async function refreshLiveTurn(missed = false) {
   try { res = await (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=live`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id) { syncLivePolling(); return; }
   const wasLive = liveTurnRuns(), wasThere = liveTurnVisible();
+  // This read can supersede a rollback transcript even when the turn number stays the same.
+  const refreshSide = rollbackPendingId === id || cutTurns.pending(id);
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
   captureLiveTurn(id, res, executionRead);
   if (liveTurnRuns()) {
     if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
-  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || cutTurns.pending(id) || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
+  } else if (!liveTurnEnding() && (wasLive || wasThere && !liveTurnVisible() || refreshSide || missed && roundsHeld(res.session, res.resumable) > roundsHeld(state.currentSession, state.resumable)) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1549,6 +1573,10 @@ async function refreshLiveTurn(missed = false) {
     state.currentSession = res.session; rememberMessagesStamp(res.session.messages, res.messagesStamp);
     rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
+    if (refreshSide) {
+      rollbackPendingId = '';
+      try { refreshToolPane(true); } catch { /* Keep the saved answer visible if a tab fails. */ }
+    }
     liveTurnCardEls = null; cutTurns.read(state.currentSession);
     renderCurrentSession(); if (missed) renderSessions({ refresh: false });   // the list looks whether it has been seen now
     renderResumeBanner();
@@ -2157,7 +2185,7 @@ function buildEmptyCTA() {
     sessionSearchSnapshot, // 121-K4：左栏搜索读它（113b 的结果快照）
     scheduleSessionSearch, // 113b
     revokeAllAutonomyGrants,
-    rollbackTurn,
+    rollbackTurn, onRollback,
     stopMission,
     submitGrant,
     syncLivePolling, // 117m-A5: 在途回合气泡的唯一开关表入口

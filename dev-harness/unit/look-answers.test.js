@@ -622,9 +622,11 @@ test('Reviewed restore follows partial checkpoints, then advances to the next ch
   const previous = state.currentSession;
   context.after(() => { state.currentSession = previous; });
   state.currentSession = { id: 'review', messages: [{ turnSummary }] };
-  const { openChangeDiff } = (await load('artifact-changes.js')).createArtifactChangesDomain();
+  const { openChangeDiff } = (await load('artifact-changes.js')).createArtifactChangesDomain({
+    onRollback: (...args) => onRollback(...args),
+  });
   let pending;
-  const { turnSummaryCard } = (await load('session-experience.js')).createSessionExperienceDomain({
+  const { turnSummaryCard, onRollback } = (await load('session-experience.js')).createSessionExperienceDomain({
     openChangeDiff: (...args) => { pending = openChangeDiff(...args); },
   });
   const card = turnSummaryCard(turnSummary, 'review');
@@ -668,6 +670,67 @@ test('Undo completed elsewhere reloads only the thread that is still open', asyn
     assert.deepEqual(calls.map(call => call.method), ['POST', 'POST', 'GET']);
     assert.equal(calls.at(-1).url, '/api/sessions/one?view=transcript');
   } finally { state.currentSession = previous; }
+});
+
+test('A rollback in another window refreshes an idle thread and ignores a superseded read', async context => {
+  const listeners = new Map(), reads = [], activeTurns = new Map();
+  const { load } = installPage({ api: () => new Promise(resolve => reads.push(resolve)) });
+  const { state } = await load('state.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const previous = state.currentSession;
+  context.after(() => { state.currentSession = previous; });
+  state.currentSession = { id: 'here', messages: [] };
+  createSessionExperienceDomain({ activeTurns, eventStream: { on: (name, fn) => listeners.set(name, fn) } });
+  const changed = listeners.get('thread.rollback');
+  assert.equal(typeof changed, 'function');
+  await changed({ sessionId: 'elsewhere' });
+  activeTurns.set('here', {});
+  await changed({ sessionId: 'here' });
+  assert.equal(reads.length, 0);
+  activeTurns.clear();
+  const reading = changed({ sessionId: 'here' });
+  assert.equal(reads.length, 1);
+  const newer = state.currentSession = { id: 'here', messages: [{ turnSeq: 3 }] };
+  reads[0]({ ok: true, session: { id: 'here', messages: [] } });
+  await reading;
+  assert.equal(state.currentSession, newer);
+});
+
+test('An idle thread update superseding a rollback read still refreshes the card and Results once', async context => {
+  const listeners = new Map(), reads = [], counts = [];
+  const { load, add, wait } = installPage({ api: url => url.includes('/api/sessions/')
+    ? new Promise(resolve => reads.push(resolve)) : { ok: true, grants: [] } });
+  const { state } = await load('state.js');
+  const { sideFiles } = await load('look-results.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const previous = state.currentSession, box = add('div', 'messages');
+  context.after(() => { state.currentSession = previous; });
+  const thread = reverted => ({ id: 'idle', turnSeq: 1, messages: [{ role: 'assistant', content: 'Saved', turnSummary: {
+    turnSeq: 1, filesChanged: [{ path: 'C:/work/a.md', op: 'create', entrySeq: 0, revertible: true, reverted }],
+  } }] });
+  state.currentSession = thread(false);
+  const domain = createSessionExperienceDomain({
+    eventStream: { on: (name, fn) => listeners.set(name, fn) },
+    refreshToolPane: () => counts.push(sideFiles(state.currentSession, []).length),
+    renderStaticMessage: message => domain.turnSummaryCard(message.turnSummary, 'idle'),
+  });
+  box.append(domain.turnSummaryCard(state.currentSession.messages[0].turnSummary, 'idle'));
+  assert.ok(box.querySelector('button.ts-undo'));
+  const event = { sessionId: 'idle' };
+  const rollback = listeners.get('thread.rollback')(event);
+  listeners.get('thread.state')(event);
+  assert.equal(reads.length, 2);
+  reads[1]({ ok: true, session: thread(true) });
+  await wait();
+  reads[0]({ ok: true, session: thread(true) });
+  await rollback;
+  assert.deepEqual(counts, [0]);
+  assert.ok(box.querySelector('.turn-summary-file.reverted'));
+  assert.equal(box.querySelector('button.ts-undo'), null);
+  listeners.get('thread.state')(event);
+  reads[2]({ ok: true, session: thread(true) });
+  await wait();
+  assert.deepEqual(counts, [0]);
 });
 
 test('A file list folded before changing looks stays folded', async () => {
@@ -732,6 +795,50 @@ test('After a partial undo the comparison and retry use the remaining checkpoint
     assert.equal(card.querySelector('button.ts-undo, .ts-diff-preview'), null);
     assert.equal(compare.hidden, true);
   } finally { moves.back(); state.currentSession = previous; }
+});
+
+test('A partial restore keeps the comparison on the recorded path, including entry zero', async context => {
+  const { add, load } = installPage();
+  const { state } = await load('state.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const previous = state.currentSession;
+  context.after(() => { state.currentSession = previous; });
+  const entries = [], domain = createSessionExperienceDomain({ openChangeDiff: file => entries.push(file.entrySeq) });
+  const summary = { turnSeq: 4, cwd: 'C:/Reports', filesChanged: [
+    { path: 'a.md', op: 'modify', revertible: true, entrySeq: 2 },
+    { path: 'other/a.md', op: 'modify', revertible: true, entrySeq: 3 },
+  ] };
+  state.currentSession = { id: 'one', messages: [{ role: 'assistant', turnSummary: summary }] };
+  const card = domain.turnSummaryCard(summary, 'one');
+  add('div', 'messages').append(card);
+  domain.onRollback('one', 4, { reverted: [{ path: 'C:/reports/A.md', partial: true, remainingEntrySeq: 0 }] });
+  for (const button of card.querySelectorAll('.ts-diff')) button.click();
+  assert.deepEqual(entries, [0, 3]);
+});
+
+test('A restored deletion exposes the remaining edit and a skipped file keeps the undo partial', async context => {
+  const { add, load } = installPage();
+  const { state } = await load('state.js');
+  const { t } = await load('i18n.js');
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const previous = state.currentSession, opened = [];
+  context.after(() => { state.currentSession = previous; });
+  const domain = createSessionExperienceDomain({ openChangeDiff: file => opened.push([file.op, file.entrySeq]) });
+  const gone = { path: 'C:/Reports/gone.md', op: 'delete', revertible: true, entrySeq: 1 };
+  const skipped = { path: 'C:/Reports/large.txt', op: 'modify', revertible: false };
+  const summary = { turnSeq: 4, filesChanged: [gone, skipped] };
+  state.currentSession = { id: 'one', messages: [{ role: 'assistant', turnSummary: summary }] };
+  const mount = () => domain.turnSummaryCard(state.currentSession.messages[0].turnSummary, 'one');
+  const card = mount();
+  add('div', 'messages').append(card);
+  domain.onRollback('one', 4, { reverted: [{ ...gone, partial: true, remainingEntrySeq: 0 }] });
+  for (const view of [card, mount()]) {
+    assert.ok(view.querySelector('.turn-summary-file').querySelector('[data-mode="open"]'));
+    view.querySelector('.ts-diff').click();
+  }
+  assert.deepEqual(opened, [['modify', 0], ['modify', 0]]);
+  domain.onRollback('one', 4, { reverted: [{ ...gone, op: 'modify', entrySeq: 0 }], failed: [skipped] });
+  for (const view of [card, mount()]) assert.equal(view.querySelector('.ts-undo-all').textContent, t('changes.revert.partialDone'));
 });
 
 test('Empty results, a hundred long names and explicit file folding stay local to the turn', async () => {

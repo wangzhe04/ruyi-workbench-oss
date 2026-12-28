@@ -109209,9 +109209,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
 // 照实画「已撤销」，不再给一枚点了也撤不动的「撤销」、也不再给一个已经被删掉的新建文件的「打开」。
 // 旁路写入：失败不影响撤销本身（文件已经回滚、索引已经移除），最坏是卡片仍可点、点了回「没有可撤销的改动」。
 async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
-  const list = (Array.isArray(reverted) ? reverted : []).filter(r => r && r.path);
-  const revertedPaths = new Map(list.map(r => [path.resolve(String(r.path)), r]));
-  const removedPaths = new Set(list.filter(r => !r.partial && r.op === 'create').map(r => path.resolve(String(r.path))));   // 撤掉的是「新建」→ 文件已删，产物 chip 不再给「打开」
+  // Entries unwind in reverse order. Only the final rollback determines whether the file still exists.
+  const revertedPaths = new Map(reverted.filter(r => r?.path).map(r => [workspaceBaselinePathKey(r.path), r]));
   if (!revertedPaths.size || !Number.isFinite(turnSeq)) return;
   const at = nowIso();
   await mutateSession(sessionId, fresh => {
@@ -109219,16 +109218,22 @@ async function markTurnSummaryReverted(sessionId, turnSeq, reverted) {
     for (const m of (Array.isArray(fresh.messages) ? fresh.messages : [])) {
       const ts = m && m.role === 'assistant' && m.turnSummary;
       if (!ts || Number(ts.turnSeq) !== turnSeq) continue;
+      const cwd = typeof ts.cwd === 'string' && path.isAbsolute(ts.cwd) ? ts.cwd : '';
+      const match = f => !f?.reverted && typeof f?.path === 'string' && (cwd || path.isAbsolute(f.path)) && revertedPaths.get(workspaceBaselinePathKey(path.resolve(cwd, f.path)));
       for (const f of (Array.isArray(ts.filesChanged) ? ts.filesChanged : [])) {
-        const row = f?.path && !f.reverted && revertedPaths.get(path.resolve(String(f.path)));
-        if (!row) continue;
+        const row = match(f);
+        if (!row || f.partlyReverted || row.partial && f.entrySeq == null) continue;
         if (row.partial && f.editOnly && row.remainingEntrySeq == null) { f.partlyReverted = true; delete f.entrySeq; }
-        else if (row.partial) f.entrySeq = row.remainingEntrySeq;
-        else { f.reverted = true; f.revertedAt = at; }
+        else if (row.partial) {
+          f.entrySeq = row.remainingEntrySeq;
+          if (f.op === 'delete' && (row.op === 'delete' || row.op === 'modify')) f.op = 'modify';
+          else if (f.op === 'modify' && row.op === 'create') f.op = 'delete';
+        } else { f.reverted = true; f.revertedAt = at; }
         touched = true;
       }
       for (const a of (Array.isArray(ts.artifacts) ? ts.artifacts : [])) {
-        if (a && a.path && !a.reverted && removedPaths.has(path.resolve(String(a.path)))) { a.reverted = true; touched = true; }
+        const row = match(a);
+        if (row?.op === 'create' && !row.partial) { a.reverted = true; touched = true; }
       }
     }
     return touched ? {} : { abort: true };
@@ -109306,6 +109311,7 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
       // C4:记下「用户撤销了哪回合的什么」—— checkpoint_list 据此标 reverted,下一个 provider 回合起跑时 09 把它写成一行告知
       // 追加到那条 user 消息(见 02 journalRevertLogRecord 头注)。旁路写,失败只是模型少收到一句告知。
       await journalRevertLogRecord(sessionId, rollback.reverted).catch(() => {});
+      RUYI_EVENTS.emit('thread.rollback', { sessionId });
       ActivityHooks.record('you', 'files_back', { sessionId, files: rollback.reverted?.length, failed: rollback.failed?.length });
     }
     return send(res, json(rollback));
@@ -129196,6 +129202,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
     eventStreamPublish(name, { rights: eventStreamRights(lastGoodConfig), efforts }); return;
   }
   if (name === 'thread.choices') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, data); return; }   // 02 tellThreadChoices
+  if (name === 'thread.rollback') { if (!eventStreamIsStewardSession(data.sessionId)) eventStreamPublish(name, { sessionId: data.sessionId }); return; }
   if (name === 'desktop.hands') { eventStreamPublish(name, data); return; }   // 13by: the stop key was pressed, or the person allowed it again
   if (name === 'thread.consent_ended') { eventStreamPublish(name, { sessionId: String(data.sessionId || ''), mark: String(data.mark || '') }); return; }   // 02d:「不再问我」到此为止;sessionId 空 = 所有线程
   // steward.turn: a round of the steward himself has begun or is over.

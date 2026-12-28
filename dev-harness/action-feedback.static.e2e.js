@@ -52,7 +52,9 @@ const app = read('app.js');
 // D1 中栏「本轮变更」卡上的撤销 → 右栏页签重读(变更那一页开着的话,刚撤掉的那几处当场消失)
 {
   const body = enclosingBody(experience, "'/api/checkpoints/rollback'", FN);
-  ok(after(body, "'/api/checkpoints/rollback'", 'refreshToolPane()') && after(body, "classList.add('done')", 'refreshToolPane()'),
+  const sync = functionBlock(experience, 'onRollback');
+  ok(after(body, "'/api/checkpoints/rollback'", 'onRollback(sid,') && after(body, "classList.add('done')", 'onRollback(sid,')
+    && after(sync, 'sessionAfterRollback(', 'refreshToolPane()') && after(sync, 'markSummaryRowsReverted(', 'refreshToolPane()'),
     'D1 撤销成功之后(按钮已经标成「已撤销」)右栏页签重读');
 }
 // D2 回溯 → 右栏页签重读(回溯连文件一起退的话「变更」页签要跟上)。2026-10:回读/刷新搬进独立的
@@ -97,7 +99,8 @@ const app = read('app.js');
     'D6 一键应用成功之后「MCP 运维」重读;组合根把 settings-operations 那一份注入 provider-settings');
 }
 // D7 组合根把右栏页签重读注入给中栏两处(撤销在 session-experience、回溯在 chat-render-primitives)
-ok((app.match(/refreshToolPane: \(\) => refreshToolPane\(\),   \/\/ 128f-⑫/g) || []).length === 2, 'D7 组合根把 refreshToolPane 注入给撤销与回溯两处');
+ok(app.includes('refreshToolPane: () => refreshToolPane(),   // 128f-⑫') &&
+  app.includes('refreshToolPane: quiet => refreshToolPane(quiet),   // 128f-⑫'), 'D7 组合根把 refreshToolPane 注入给撤销与回溯两处');
 // F2 焦点栏里「停止」→ 左栏头上的仲裁数(排队 N)重读:排队中的回合被停一帧线程推送都没有
 {
   const body = functionBlock(drawer, 'stopThread');
