@@ -134,12 +134,13 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
   }
 
   // The three short lists are views of the real select elements. Their own change handlers perform
-  // validation, saving, theme application and language changes, including the system choice.
+  // validation, saving, theme application and language changes (theme keeps its system choice).
   function choices(key, id, configKey) {
     const wrap = el('div', 'look-settings-choice'), label = el('span'), group = el('div', 'look-seg');
     group.setAttribute('role', 'group'); wrap.append(label, group); expanded.detail.append(wrap);
     for (const option of $(id).options) {
       const value = option.value;
+      if (configKey === 'locale' && value === 'auto') continue;
       const pick = button('', () => {
         const field = $(id);
         if (field.disabled || (!field.hasAttribute('aria-busy') && state.config?.[configKey] === value)) return;
@@ -149,11 +150,11 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     }
     expanded.refresh.push(() => {
       write(label, t(key)); group.setAttribute('aria-label', t(key));
+      const current = configKey === 'locale' && (!state.config?.locale || state.config.locale === 'auto') ? getLocale() : state.config?.[configKey];
       for (const pick of group.children) {
         const option = [...$(id).options].find(item => item.value === pick.dataset.value);
-        write(pick, configKey === 'theme' && option.value === 'system' ? t('look.settings.system')
-          : configKey === 'locale' && option.value === 'auto' ? t('look.settings.systemLanguage') : option.textContent);
-        pick.setAttribute('aria-pressed', String(state.config?.[configKey] === option.value));
+        write(pick, configKey === 'theme' && option.value === 'system' ? t('look.settings.system') : option.textContent);
+        pick.setAttribute('aria-pressed', String(current === option.value));
         pick.disabled = option.disabled || $(id).disabled;
       }
     });
@@ -193,7 +194,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     write(back, t('look.settings.back')); write(all, t('look.settings.all'));
     search.placeholder = t('look.settings.find'); search.setAttribute('aria-label', search.placeholder);
     const notification = $('notifyStatus').dataset.summary;
-    const info = settingsLines(state.config, state.status, { t, tCount, notification,
+    const info = settingsLines(state.config, state.status, { t, tCount, getLocale, notification,
       stopped: $('cfgStewardStopBtn').dataset.stopped === 'true', backup: t($('dataBackupSettings').dataset.summary || 'common.loading') });
     for (const row of rows.values()) { write(row.name, t(row.key)); write(row.value, info[row.id]); }
     for (const refresh of expanded?.refresh || []) refresh();
@@ -205,7 +206,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     if (!query) return;
     for (const row of rows.values()) {
       const titles = [row.name.textContent];
-      if (row.id === 'appearance') titles.push(t('look.settings.system'), t('look.settings.systemLanguage'));
+      if (row.id === 'appearance') titles.push(t('look.settings.system'));
       if (!titles.some(title => title.toLowerCase().includes(query.toLowerCase()))) continue;
       results.append(button(row.name.textContent, () => { clear(); row.open.focus(); unfold(row); }));
     }
@@ -237,7 +238,7 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
       (next || search).focus();
     }
   });
-  listen(modal, 'keydown', event => {
+  const stepBack = event => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
         [...document.querySelectorAll('.modal-backdrop:not(.hidden)')].at(-1) !== modal) return;
     if (closeQuestion()) { /* the question got it */ }
@@ -246,21 +247,28 @@ export function openLookSettings(modal, state, switchTab, onWritten, refresh) {
     else if (expanded) { expanded.open.focus(); fold(); }
     else return;
     event.preventDefault(); event.stopPropagation();
-  });
+  };
+  listen(modal, 'keydown', stepBack);
+  // After a click on plain text the keyboard belongs to the page, not to the dialog.
+  listen(document, 'keydown', event => { if (!modal.contains(event.target)) stepBack(event); });
+  function refreshResults() {
+    if (!isNextLook() || !overview() || !search.value.trim()) return;
+    const active = [...results.children].indexOf(document.activeElement);
+    const before = [...results.children].map(node => node.textContent).join('\0');
+    find();
+    if (active < 0) return;
+    const after = [...results.children].map(node => node.textContent).join('\0');
+    (after === before && results.children[active] || search).focus();
+  }
+  const repaint = () => { paint(); refreshResults(); };
   listen(modal, 'settings:panels', panels);
   listen(document, CONFIG_CHANGED_EVENT, event => {
     const lang = state.config?.locale;
     if (event.detail?.source === 'status' && lang && lang !== 'auto' && lang !== getLocale()) void setLocale(lang);
-    paint();
+    repaint();
   });
-  listen(window, 'i18n:change', () => {
-    paint();
-    if (!search.value) return;
-    const reading = results.contains(document.activeElement);
-    find();
-    if (reading) search.focus();
-  });
-  const observer = new MutationObserver(paint);
+  listen(window, 'i18n:change', repaint);
+  const observer = new MutationObserver(repaint);
   observer.observe($('notifyStatus'), { attributeFilter: ['data-summary'] });
   observer.observe($('dataBackupSettings'), { attributeFilter: ['data-summary'] });
   observer.observe($('cfgStewardStopBtn'), { attributeFilter: ['data-stopped'] });
