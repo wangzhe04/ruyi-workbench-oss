@@ -14,7 +14,7 @@ const src = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 const projectionSource = functionBlock(fs.readFileSync(path.join(src, '06i-steward-core.js'), 'utf8'), 'stewardForeignProjection');
 const inboxSource = fs.readFileSync(path.join(src, '13i-steward-inbox.js'), 'utf8');
 const configSource = fs.readFileSync(path.join(src, '01-config.js'), 'utf8');
-const atomicSource = configSource.slice(configSource.indexOf('async function atomicWriteJson('), configSource.indexOf('async function readFileTail('));
+const atomicSource = ['atomicWriteJson', 'readFileTail', 'readPlainTail'].map(name => functionBlock(configSource, name)).join('\n');
 const opsSource = fs.readFileSync(path.join(src, '13l-steward-ops.js'), 'utf8');
 const toolSource = opsSource.slice(opsSource.indexOf('async function stewardImplInboxRead('), opsSource.indexOf('// 7) steward_usage'));
 const NOW = Date.now(), DAY = 86400000;
@@ -98,6 +98,17 @@ test('整理和追加共用写链,重写前后的新通知都不丢;一小时内
   assert.deepEqual(h.read().map(r => r.inboxSeq), [2, 3, 4]);
   h.context.fsp.open = async () => { throw new Error('must not rescan'); };
   await h.stewardMaintainInbox(NOW + 1);
+});
+
+test('整理期间文件追加了新通知，保留原文件和新通知', async t => {
+  const h = harness(t, [row(1, 60), row(2)]), parse = h.context.safeJsonParse;
+  h.context.safeJsonParse = (...args) => {
+    h.context.safeJsonParse = parse;
+    fs.appendFileSync(h.file, JSON.stringify(row(3)) + '\n');
+    return parse(...args);
+  };
+  await assert.rejects(h.stewardMaintainInbox(NOW), { code: 'work_data_journal.source_changed' });
+  assert.deepEqual(h.read().map(r => r.inboxSeq), [1, 2, 3]);
 });
 
 test('读失败、坏行或原子替换失败都保留原文件;整理故障也有节流', async t => {

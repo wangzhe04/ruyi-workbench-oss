@@ -394,7 +394,7 @@ async function main(){
     app.killAllMcpClients();
     await fake?.close();
     if (path.basename(root).startsWith('ruyi-rlink-') && path.dirname(root)===parent) {
-      fs.rmSync(root,{recursive:true,force:true,maxRetries:8,retryDelay:250});
+      await fs.promises.rm(root,{recursive:true,force:true,maxRetries:12,retryDelay:250});   // the sync form holds up this process, which still lets go of files
     }
   }
 }

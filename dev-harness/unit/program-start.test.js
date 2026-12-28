@@ -542,6 +542,7 @@ const STARTS = {
   '13bp-data-backup-host.js': { node: 'the Node of the package' },
   '13bz-computer-awake.js': { executable: LOOKED_UP },
   '13c-overlay-routes.js': { "programToStart('powershell.exe'": LOOKED_UP },
+  '14-main.js': { "programToStart('powershell.exe'": LOOKED_UP },
   // Started through a name of their own:
   '06hb-semantic-runtime.js': { 'settings.command': 'the Node of the package', powershell: SYSTEM_POWERSHELL },
   '11f-motion-reference.js': { 'run.command': 'components: a registration without an absolute path is refused' },

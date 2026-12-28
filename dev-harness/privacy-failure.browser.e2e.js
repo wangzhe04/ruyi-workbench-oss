@@ -127,7 +127,7 @@ async function selectCardAction(fx,label,keyboard=false){
         prepare:async f=>{
           const marker=path.join(f.work,'unexpected-cli-business.txt'),fakeCli=path.join(f.work,'synthetic-cli.cmd');
           fs.writeFileSync(fakeCli,'@echo off\r\nif "%~1"=="--version" (echo synthetic-cli & exit /b 0)\r\necho business>>"'+marker+'"\r\nexit /b 1\r\n');
-          await f.request('POST','/api/config',{claudePath:fakeCli,asrStreamProviderId:'toolbox-p0-stream',asrStreamModel:'fake-stream-model',
+          await f.request('POST','/api/config',{claudePath:fakeCli,useClaudeCode:true,asrStreamProviderId:'toolbox-p0-stream',asrStreamModel:'fake-stream-model',
             providers:[{id:'fake',label:'Fake',type:'openai-compat',baseUrl:'http://127.0.0.1:'+f.providerPort,
               apiKey:'browser-fixture-auth-only',model:'fake-model',models:[{id:'fake-model',label:'Fake'}],vision:true}]});
           fs.writeFileSync(path.join(f.work,'p0-source.json'),JSON.stringify({password:null,email:secret}));

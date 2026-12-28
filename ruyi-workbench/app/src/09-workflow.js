@@ -191,7 +191,7 @@ function planFailedNodeRetry(run, args, config, session) {
 }
 const pendingAgentNodeRetries = new Set();
 // 被重启打断的运行:做完的节点和断点都还在,主线程自己就能接着跑,不必整组重派。用户暂停、停止的不在此列。
-async function resumeAgentRunByModel({ sessionId, runId, getPermissionMode, origin }) {
+async function resumeAgentRunByModel({ sessionId, runId, getPermissionMode, origin, signal }) {
   if (safeSessionId(runId) !== runId || !runId) return retryNodeProblem('invalid_resume', '续跑需要 runId。');
   if (pendingAgentNodeRetries.has(runId) || activeAgentRuns.has(runId) || resumeInFlight.has(runId)) return retryNodeProblem('run_busy', '这个运行正在跑,不用续。');
   const run = (await readAgentRunRecord(sessionId, runId))?.run, session = await loadSession(sessionId), config = await readConfig();
@@ -203,7 +203,7 @@ async function resumeAgentRunByModel({ sessionId, runId, getPermissionMode, orig
   const mode = AGENT_ROLE_MODE_RANK[turn] <= AGENT_ROLE_MODE_RANK[own] ? turn : own;
   if (!modelMayRunNodes(mode, (run.nodes || []).filter(n => n.status !== 'succeeded' && !n.wait))) return retryNodeProblem('needs_user', '当前权限档下,这个运行要由用户在「班组」里点继续。');
   if (origin?.owner?.authority) await revalidateSessionExecutionPermission(sessionId, origin.owner);
-  return launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume', byModel: true });
+  return launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume', byModel: true, admissionSignal: signal, expectedRun: run });
 }
 async function retryFailedAgentNode(args) {
   const { sessionId, runId, nodeId, signal, onEvent, origin } = args;
@@ -235,7 +235,7 @@ async function retryFailedAgentNode(args) {
     return result.ok ? { ...result, nodeId, background: true, remaining: plan.failure.remaining - 1, ...(moved.notes ? { notes: moved.notes } : {}) } : result;
   } finally { pendingAgentNodeRetries.delete(runId); }
 }
-async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
+async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, admissionSignal = parentCtrl?.signal, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup, startedBy = 'assistant' }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
   let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
@@ -301,8 +301,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     // 否则沿用崩溃前 waitStartedAt 会把宕机时长算进去,resume 即被误判超时。full-retry 已把 waiting 转 queued,不受影响。
     for (const n of nodes) if (n.status === 'waiting') n.waitStartedAt = nowIso();
     for (const n of nodes) if (reset.has(n.id) && n.isolation && (n.isolation.status === 'ready' || await SubWorkspaceHooks.holdsWork(n.isolation))) return { ok: false, reason: 'pending_isolation', error: pendingIsolationText(n), startedCount: 0 };
+    if (admissionSignal?.aborted) return retryNodeProblem('stopped', '已停止。');
     if (retryPlan) {
-      if (retryPlan.signal?.aborted) return retryNodeProblem('stopped', '重试已取消。');
       if (retryPlan.owner) assertSessionExecutionOwner(run.sessionId, retryPlan.owner);
       const { from, to, nodeId, attempt, taskAmend } = retryPlan.scope;
       const n = nodes.find(item => item.id === nodeId);
@@ -370,6 +370,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     delete run.resumeTier; delete run.resumeTierReasons;
     delete run.pendingReview;
     // 25.3: 恢复入事件日志(带被重排的节点集,崩溃取证的关键锚点)。
+    if (admissionSignal?.aborted) return retryNodeProblem('stopped', '已停止。');
     appendAgentRunEvent(run, { type: 'run_resumed', data: { reset: [...reset], retryNodeId: retryNodeId || '' } });
     } finally {
       // 46e:分支出口(含 pendingIsolation 早退/异常)统一释放在飞标记。出口到下方 activeAgentRuns.set
@@ -481,7 +482,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const runtime = {
     run, admitPoolNode, poolDecisionBudget, registeredAgentTools: new Map(), permissionWaits: new Map(), ctrl: localCtrl, paused: false, stopRequested: false, resumeWaiters: [],
     steerQueues: new Map(), autoSteerQueues: new Map(), mailQueues: new Map(), nodeControls: new Map(),
-    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false,
+    closing: false, poolGraceUntil: 0, poolGraceArmed: true, inPoolGrace: false, onEvent,
   };
   // 暂停等待的唯一入口。判定与入队在同一个同步段里:resume / stop 若落在调用方 await saveAgentRun 的窗口里,
   // 它们已经把 paused 清掉、把(当时还空的)等待队列清空了 —— 这里再入队就永远没人叫醒(丢唤醒)。
@@ -490,6 +491,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const waitForResume = () => new Promise(resolve => {
     if (!runtime.paused || runtime.stopRequested || runAborted()) { resolve(); return; }
     runtime.resumeWaiters.push(resolve);
+    try { runtime.onPaused?.(); } catch { /* stream gone */ }
   });
   if (localCtrl && localCtrl.signal && typeof localCtrl.signal.addEventListener === 'function') {
     localCtrl.signal.addEventListener('abort', () => { for (const wake of runtime.resumeWaiters.splice(0)) { try { wake(); } catch { /* ignore */ } } }, { once: true });
@@ -506,6 +508,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // workflow owner. Keep the last source/policy/target fence before registration;
   // inherited background work must not keep the parent admission context alive.
   if (!existingRun && dispatch) dispatchFence = await dispatch.prepare(parentSession.id);
+  // Background work belongs to the turn until registration. Foreground work stays linked through parentCtrl.
+  if (!existingRun && admissionSignal?.aborted) return retryNodeProblem('stopped', '已停止。');
   // 角色库/路由预检里的 await 期间线程可能被删除。复检与注册在同一同步段,删除必能看见并停止已注册的 run。
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0, runId };
   if (dispatch) dispatch.assert(dispatchFence);
@@ -521,6 +525,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   onEvent({ type: 'agent_workflow', state: 'start', id: runId, nodeCount: nodes.length, concurrency: run.concurrency });
   let startedCount = 0;
   const terminal = workflowNodeIsTerminal;
+  // A result under repair can already say succeeded. Only the final verdict sets completedAt.
+  const progress = () => ({ completedNodes: nodes.filter(n => n.completedAt && terminal(n)).length, totalNodes: nodes.length });
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
     const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
@@ -579,7 +585,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (nodes.some(n => n && n.status === 'waiting_resource')) { runtime.lastActivityAt = Date.now(); return; }
     const executing = nodes.filter(n => n && n.status === 'running');
     if (executing.length && executing.every(n => runtime.permissionWaits.has(n.id))) { runtime.lastActivityAt = Date.now(); return; }
-    if (Date.now() - runtime.lastActivityAt > idleLimitMs) {
+    if (AwakeTime.since(runtime.lastActivityAt) > idleLimitMs) {
       idleAborted = true; run.idleAborted = true;
       onEvent({ type: 'stderr', text: `[watchdog] agent workflow idle >${Math.round(idleLimitMs / 1000)}s — aborting` });
       if (localCtrl) localCtrl.abort();
@@ -616,13 +622,11 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (now - lastWorkflowHeartbeatAt >= heartbeatMs) {
       lastWorkflowHeartbeatAt = now;
       const active = nodes.filter(n => n && ['running', 'waiting_resource'].includes(n.status));
-      const finished = nodes.filter(terminal).length;
       try {
         onEvent({
-          type: 'agent_workflow', state: 'heartbeat', id: runId,
+          type: 'agent_workflow', state: 'heartbeat', id: runId, ...progress(),
           elapsedMs: now - Date.parse(run.createdAt || now),
           activeNodes: active.map(n => ({ id: n.id, status: n.status, elapsedMs: n.modelStartedAt ? Math.max(0, now - Date.parse(n.modelStartedAt)) : 0 })),
-          completedNodes: finished, totalNodes: nodes.length,
         });
       } catch { /* a disconnected observer must never crash the workflow */ }
     }
@@ -637,7 +641,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         if (!nctrl || nctrl.signal.aborted || runtime.permissionWaits.has(node.id)) continue;
         const lastAct = Number(node.lastActivityAt) || 0;
         if (lastAct <= 0) continue; // A3-fix: 节点时钟尚未设置(节点 running 后、runNode 内初始化完成前的 await 间隙),跳过不判 idle —— 避免 now-0(epoch)巨大误杀新派发节点
-        if (now - lastAct > nodeIdleLimitMs) {
+        if (AwakeTime.since(lastAct) > nodeIdleLimitMs) {
           node.idleAborted = true;
           try { nctrl.abort('node_idle_timeout'); } catch { /* already aborted — treat as aborted */ }
           recordAgentNodeProgress(run, node, { type: 'subagent_idle_aborted', text: `节点空闲超时(>${Math.round(nodeIdleLimitMs / 1000)}s 无进展),已中止该节点` });
@@ -849,6 +853,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   //  ③ 重排节点防双派发(旧 flight 尾部落盘未完时其 status 已是 queued)+ finally 删除带身份守卫,
   //    否则旧 flight 的 finally 会删掉新 flight 的登记,并发槽泄漏 + 二次误诊。
   const inFlight = new Map();   // nodeId -> 在飞 promise(已各自 .catch,race 永不抛)
+  const reviews = [];
   const resourcePool = createWorkflowResourcePool(run.concurrency);
   runtime.wakeScheduler = resourcePool.wake;
   // Wake on settlement, parking, resumed leases or accepted pool tasks.
@@ -857,6 +862,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   // 第28e波:可中断 sleep(复刻 pool-grace 8769-8775)—— 只剩 waiting 节点无在飞时,给循环一个定时 tick(避免 busy-spin),
   // 且可被 Stop/父 abort 立即打断(保证停止响应)。waitPollMs:取当前 waiting 节点 pollMs 的最小值(clamp 500..60000)。
   const abortableSleep = ms => new Promise(resolve => {
+    if (runAborted()) return resolve();
     let t = null;
     const onAbort = () => { if (t) clearTimeout(t); resolve(); };
     t = setTimeout(() => { try { if (localCtrl && localCtrl.signal) localCtrl.signal.removeEventListener('abort', onAbort); } catch {} resolve(); }, Math.max(200, ms));
@@ -881,6 +887,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (run.status === 'paused') { run.status = 'running'; runtime.lastActivityAt = Date.now(); await saveAgentRun(run).catch(() => {}); } // v1.x (B1-fix): resume resets the idle clock so a long pause does not make the very next watchdog tick false-fire
     if (runtime.stopRequested || (localCtrl && localCtrl.signal && localCtrl.signal.aborted)) {
       while (inFlight.size) await raceInFlight();   // 第26波: ctrl 已 abort,在飞节点快速收敛;drain 后再统一取消
+      if (reviews.length) await Promise.all(reviews);
       // 不是「停止这个 run」(stopRequested)也不是看门狗(idleAborted)—— 那就是父回合被停 / 断线把它一起中止了。
       // 只有确有未成功的节点才算「被停止打断」:全部节点都已成功 / 跳过 / 被质量门驳回时,run 照常按 succeeded 收尾。
       if (!runtime.stopRequested && !idleAborted && nodes.some(n => n.status !== 'succeeded' && n.status !== 'skipped' && n.status !== 'rejected')) parentStopped = true;
@@ -901,18 +908,18 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           const settle = (status, err, detail, errClass) => {
             node.status = status; node.completedAt = nowIso();
             if (status === 'failed') { node.error = err; node.errorClass = errClass || 'wait_failed'; } else { node.result = detail || ('等待条件已满足: ' + (w.mode || '')); delete node.errorClass; deriveNodeOutputs(node); }
-            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode });
+            onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status, waitMode: w.mode, ...progress() });
             appendAgentRunEvent(run, { type: 'node_settled', nodeId: node.id, attemptId: node.attempts, data: { status, errorClass: node.errorClass || '', waitMode: w.mode } });
             if (terminal(node)) dropNodeMail(node.id);
           };
-          // 超时判定每轮都跑(墙钟,不受节流影响)。
-          if (Date.now() - started > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
+          // 定时等待只看经过的时长。即使唤醒晚了,也应交给 evalWaitCondition 判定。
+          if (w.mode !== 'timer' && (typeof AwakeTime === 'undefined' ? Date.now() - started : AwakeTime.since(started)) > (Number(w.timeoutMs) || 300000)) { settle('failed', `等待条件超时(>${Math.round((Number(w.timeoutMs) || 300000) / 1000)}秒未满足)`, null, 'wait_timeout'); return; }
           // 对抗轮 P3:per-node pollMs 节流 —— 条件探测频率与循环唤醒解耦(否则与活跃/循环节点共调度时 url 会被超频外呼)。
           // 首次(lastWaitPollAt 未设)立即探;之后每 pollMs 一次,不论循环被别的节点唤醒多频繁。
-          if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000)) return;
+          if (Date.now() - (Number(node.lastWaitPollAt) || 0) < (Number(w.pollMs) || 2000) && w.mode !== 'timer') return;
           node.lastWaitPollAt = Date.now();
           let r; try { r = await evalWaitCondition(node, { session: parentSession, config, cwd: waitCwd }); } catch { r = { done: false, failed: false }; }
-          if (node.status !== 'waiting') return; // 期间被 stop/pause 改动 → 让位
+          if (node.status !== 'waiting' || runAborted()) return; // 期间被 stop/pause 改动 → 让位
           if (r.failed) settle('failed', '等待条件失败: ' + (r.detail || ''));
           else if (r.done) settle('succeeded', null, '等待条件已满足: ' + (r.detail || w.mode));
         };
@@ -923,6 +930,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         else await pollAll;
         runtime.lastActivityAt = Date.now(); // 轮询即进展
         await saveAgentRun(run).catch(() => {});
+        if (runAborted() || runtime.paused) continue;
       }
     }
     // 团队模式 v2 (A2): 收尾竞态防线——全节点终态时,若 manual 策略下任务池还有 proposed 项且宽限窗未用过,延迟收尾
@@ -953,17 +961,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (nodes.some(n => !terminal(n))) break; // 审批物化了新节点 → 去调度
             // 团队模式 v2 (P3-3): abort 监听器每轮注册且从不清理会在 60s 窗内累积 ~300 个 once 监听。正常 200ms tick 走
             // setTimeout 回调时主动 removeEventListener;abort 触发时 { once:true } 自会摘除并清 timeout —— 两路都不泄漏。
-            await new Promise(resolve => {
-              let t = null;
-              const onAbort = () => { if (t) clearTimeout(t); resolve(); };
-              t = setTimeout(() => { try { if (localCtrl && localCtrl.signal) localCtrl.signal.removeEventListener('abort', onAbort); } catch {} resolve(); }, 200);
-              if (t && t.unref) t.unref();
-              if (localCtrl && localCtrl.signal) localCtrl.signal.addEventListener('abort', onAbort, { once: true });
-            });
+            await abortableSleep(200);
           }
           runtime.inPoolGrace = false; runtime.poolGraceUntil = 0; run.poolGraceUntil = 0;
         }
       } catch { runtime.inPoolGrace = false; runtime.poolGraceUntil = 0; try { run.poolGraceUntil = 0; } catch {} }
+      if (reviews.length) await Promise.all(reviews.splice(0));
+      if (runtime.stopRequested || runAborted()) continue;
       if (nodes.some(n => !terminal(n))) { run.status = 'running'; runtime.lastActivityAt = Date.now(); await saveAgentRun(run).catch(() => {}); continue; }
       break;
     }
@@ -982,13 +986,13 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'blocked'; node.error = `被失败的前序节点阻塞: ${blockers.join(', ')}`; node.errorClass = 'blocked'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: blocked 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, blockers, ...progress() });
     }
     for (const { id } of step.toSkip) {
       const node = nodes.find(n => n.id === id); if (!node) continue;
       node.status = 'skipped'; node.skipReason = '条件不满足'; node.completedAt = nowIso();
       dropNodeMail(node.id); // P3-1: skipped 节点批外转移,清扫其滞留邮件
-      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition });
+      onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: 'skipped', condition: node.condition, ...progress() });
     }
     // 第28e波:武装就绪的 wait_for 节点 —— queued→waiting,记 waitStartedAt。【零副作用】:不 attempts+1、不进 runNode、不占 inFlight。
     for (const id of (step.toArm || [])) {
@@ -998,13 +1002,15 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       appendAgentRunEvent(run, { type: 'node_wait', nodeId: node.id, data: { mode: node.wait && node.wait.mode } });
     }
     if ((step.toArm || []).length) await saveAgentRun(run).catch(() => {});
+    if (runAborted() || runtime.paused) continue;
     // 第26波: per-node 执行体(原批次 Promise.all 的 map 回调,逐字未动)—— 由下方连续派发器调用。
-    // R5(16-r5-replan-ledger.md §3.3): 模型 review 角色生成 changes —— 异步 fire-and-forget,绝不阻塞节点收尾。
+    // R5(16-r5-replan-ledger.md §3.3): 模型 review 角色生成 changes —— 与节点并行,工作流收尾时等它结束。
     // spawn 只读(toolTier='read')reviewer 子代理分析失败原因,输出 changes JSON;逐条过 validateReplanPatch 机器校验,
     // 只保留合法项回填 patch.changes。失败/超时/非法输出静默降级为空 changes(approve 时仍会 replan_changes_pending 诚实拒绝)。
     const fillReplanChanges = async (failedNode, patch) => {
       try {
-        const subProvider = providerForNode(failedNode);
+        if (runtime.stopRequested || runAborted()) return;
+        const rctrl = { signal: AbortSignal.any([localCtrl.signal, AbortSignal.timeout(60000)]) };
         const graph = nodes.map(n => n.id + '[' + n.status + (n.roleId ? '/' + n.roleId : '') + ']').join(', ');
         const reviewTask = '你是重规划审查员。工作流节点执行失败,请分析失败原因并给出可执行的重规划变更建议。\n' +
           '失败节点 id=' + failedNode.id + ' task=' + String(failedNode.task || '').slice(0, 800) + '\n' +
@@ -1015,38 +1021,31 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           '  add_node: 补一个节点(继承触发节点引擎/只读 tier),字段 {op:"add_node", target:<新节点id>, to:<任务描述>, from:[依赖节点id], reason:<为什么>}\n' +
           '输出必须是严格 JSON(无 Markdown 围栏): {"changes":[ ... ]}。没有可行建议时输出 {"changes":[]}。';
         const reviewSchema = { type: 'object', required: ['changes'], properties: { changes: { type: 'array', maxItems: 8, items: { type: 'object', required: ['op'], properties: { op: { type: 'string', enum: ['change_tier', 'add_node'] }, target: { type: 'string' }, to: { type: 'string' }, from: { type: 'array', items: { type: 'string' } }, reason: { type: 'string' } } } } } };
-        const rctrl = typeof AbortController === 'function' ? new AbortController() : null;
-        const timer = rctrl ? setTimeout(() => { try { rctrl.abort('replan_review_timeout'); } catch {} }, 60000) : null;
         const sub = await runSubAgent({
-          parentSession, provider: subProvider, config, engine: failedNode.engine || 'openai',
+          parentSession, provider: providerForNode(failedNode), config, engine: failedNode.engine || 'openai',
           task: reviewTask, displayTask: '重规划审查 ' + failedNode.id, agentKey: failedNode.id + '-replan-review',
-          toolTier: 'read', maxIters: 12, model: failedNode.model, onEvent: () => {}, subagentId: makeId('sub'), depth: 1,
-          ctrl: rctrl || undefined, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
+          toolTier: 'read', maxIters: 12, model: failedNode.model, subagentId: makeId('sub'), depth: 1, runId,
+          onEvent: evt => { if (evt?.type === 'subagent_usage') accumulateRunUsage(run, evt); },
+          ctrl: rctrl, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
           outputSchema: reviewSchema,
         });
-        if (timer) clearTimeout(timer);
-        if (!sub || !sub.ok) return; // 失败/超时 -> 静默降级
+        if (rctrl.signal.aborted || !sub || !sub.ok) return; // 失败/超时 -> 静默降级
         const parsed = parseStructuredAgentOutput(sub.result);
         if (!parsed.ok || !parsed.value || !Array.isArray(parsed.value.changes)) return;
-        const valid = [];
-        for (const c of parsed.value.changes.slice(0, 8)) {
-          if (!c || typeof c !== 'object') continue;
-          const probe = { ...patch, changes: [c] };
-          if (validateReplanPatch(run, probe).ok) valid.push(c);
-        }
-        if (valid.length) {
-          // A detached review may finish after a retry was admitted. Never overwrite its new snapshot.
-          if (activeAgentRuns.get(runId) !== runtime) {
-            const latest = await readAgentRunSnapshot(run.sessionId, runId);
-            if (!latest || latest.resumedAt !== run.resumedAt || activeAgentRuns.has(runId) || resumeInFlight.has(runId) || pendingAgentNodeRetries.has(runId)) return;
-          }
+        const valid = parsed.value.changes.slice(0, 8).filter(c => c && typeof c === 'object' && validateReplanPatch(run, { ...patch, changes: [c] }).ok);
+        if (valid.length && patch.status === 'pending' && activeAgentRuns.get(runId) === runtime) {
           patch.changes = valid;
           patch.changesGeneratedAt = nowIso();
           patch.changesSource = 'review';
           await saveAgentRun(run).catch(() => {});
           onEvent({ type: 'agent_workflow', state: 'replan_changes_filled', id: runId, nodeId: failedNode.id, patchId: patch.id, count: valid.length });
         }
-      } catch { /* 静默降级:生成失败不阻断,approve 仍诚实拒绝空 changes */ }
+      } finally {
+        if (runAborted() && patch.status === 'pending' && !patch.changes.length) {
+          patch.status = 'rejected'; patch.decidedAt = nowIso();
+          settleIntervention(run.sessionId, patch.id, 'rejected', { type: 'replan', runId, decidedBy: 'auto' });
+        }
+      }
     };
     const runNode = async (node, resourceSlot) => {
       const depNodes = node.dependsOn.map(dep => nodes.find(n => n.id === dep)).filter(Boolean);
@@ -1098,6 +1097,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
       let runHelper = null;
+      if (runAborted()) return;
       try {
         // Deterministic quality nodes never call a model, so their results are reproducible.
         if (node.gate && node.gate.mode === 'vote') {
@@ -1246,7 +1246,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             // v1.5 (Judge JSON 修复 · §2): 解析加固仍失败时，仅对 provider 引擎(openai)节点发一次(bounded=1)无
             // 工具修复补全再走同一管线。Claude 引擎节点不做(单发 -p 进程成本高，且解析加固通常已足够)。修复成功
             // → 节点照常过门；仍失败 → 维持现有失败路径。修复调用/记账全程防御式，异常不影响主流程。
-            if (!parsed.ok && (node.engine || 'openai') === 'openai' && subProvider) {
+            if (!parsed.ok && !runAborted() && (node.engine || 'openai') === 'openai' && subProvider) {
               // signal:回合/run 级取消(用户按停、断线、看门狗中止整个 run)也管这一发 —— 否则 run 已经停了,
               // 修复补全还会挂到 60 s 超时才回来。这里刻意用 localCtrl 而不是 nodeCtrl:上面 finally 已把
               // nodeControls 注销、node 状态也已落定,node 级看门狗不再中止这个节点的控制器;run 级控制器仍活着。
@@ -1330,7 +1330,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
-          onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: node.id, reason: 'degraded_review' });
+          runtime.onPaused ||= () => onEvent({ type: 'agent_workflow', state: 'run_paused', id: runId, nodeId: run.pendingReview.nodeId, reason: 'degraded_review' });
         }
         // accept: no-op(保持 succeeded + degraded/warning 元数据;下游注入已标注「· 降级」诚实可见)。
       }
@@ -1368,19 +1368,19 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         node.completedAt = nowIso();
         // 25.4: 干净成功后清理续点与中断标记(它们只服务于中断恢复;保留白占 run JSON 体积)。失败保留以备续跑。
         if (node.status === 'succeeded') { delete node.continuation; delete node.interruptedAttempt; delete node.rlinkPendingJobs; }
-        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
+        onEvent({ type: 'agent_workflow', state: 'node_end', id: runId, nodeId: node.id, status: node.status, ...progress(), confidence: node.confidence, ...(node.error ? { error: String(node.error).slice(0, AGENT_ENVELOPE_ERROR_MAX) } : {}) });
         // R5(16-r5-replan-ledger.md §3.2): 节点终态失败/拒绝且声明 replan 时,生成可审查的 pending 重规划提案。
         // 仅记录触发上下文(trigger)与待补充的空 changes,不自动应用(审批/应用/回滚是后续 §3.3)。零迁移:
         // 未声明 replan 的节点不生成,行为与现状逐字节一致。
-        if (node.replan === true && terminal(node) && (node.status === 'failed' || node.status === 'rejected')) {
+        if (node.replan === true && !runtime.stopRequested && !runAborted() && terminal(node) && (node.status === 'failed' || node.status === 'rejected')) {
           const rpType = node.status === 'rejected' ? 'gate_rejected' : ((node.errorClass === 'no_progress' || node.errorClass === 'idle_timeout' || node.errorClass === 'semantic_stall') ? 'stall' : 'node_failed');
           const rp = proposeReplanPatch(run, { type: rpType, nodeId: node.id, errorClass: node.errorClass || '', detail: String(node.error || '').slice(0, 300) }, []);
           if (rp.ok) {
             onEvent({ type: 'agent_workflow', state: 'replan_proposed', id: runId, nodeId: node.id, patchId: rp.patch.id });
             // R5 第三步: pending patch 旁路注册 Intervention(type 'replan') 进入审批队列。approve→apply / reject→标 rejected。
             registerIntervention(run.sessionId, 'replan', rp.patch.id, { runId: run.id, nodeId: node.id, triggerType: rpType, summary: '节点 ' + node.id + ' ' + (rpType === 'gate_rejected' ? '质量门未通过' : '执行失败') + ',生成重规划提案待审' });
-            // R5 第四步: 异步 spawn 只读 review 子代理填充 changes(fire-and-forget,失败静默降级为空)。
-            void fillReplanChanges(node, rp.patch).catch(() => {});
+            // R5 第四步: 异步 spawn 只读 review 子代理填充 changes(失败静默降级为空)。
+            reviews.push(fillReplanChanges(node, rp.patch).catch(() => {}));
           }
         }
       }
@@ -1398,7 +1398,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       const resourceSlot = resourcePool.admit();
       if (!resourceSlot) break;
       runtime.registeredAgentTools.delete(node.id); // Each attempt must register its own actual tool set.
-      delete node.noProgressAborted;
+      delete node.noProgressAborted; delete node.idleAborted;
       node.toolNoProgressCount = 0; // Separate from node.noProgressCount across workflow loop iterations.
       delete node.mailboxClosedReason; node.status = 'running'; node.attempts += 1; node.startedAt = nowIso(); delete node.toolEvidence;
       delete node.modelStartedAt; delete node.wrapUpRequestedAt; delete node.wrapUpDeadlineAt; delete node.wrapUpForcedAt; delete node.wrapUpForcedReason;
@@ -1427,7 +1427,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // 仍空(reducer 决策与此处应用间无 await 改变 inFlight,双保险)。同步型节点在派发器 save await 期间 settle
       // 清空 inFlight,只看 inFlight.size 会把刚解锁的下游误诊成环(对抗轮 P1-1,确定性复现)。
       for (const node of nodes) if (!terminal(node)) { node.status = 'failed'; node.error = '依赖图存在环或无法解锁'; node.errorClass = 'dependency_cycle'; node.completedAt = nowIso(); }
-      break;
+      continue; // Drain any review through the same terminal path.
     }
     // 第28e波:循环 tick —— 有在飞则等其一 settle;只剩 waiting 节点时用可中断 sleep(pollMs)定时唤醒重 poll(避免 busy-spin,
     // 且 Stop/abort 立即打断)。二者并存则 race(谁先来先醒)。都没有(全终态)则由上方收尾分支处理,不到这里。
@@ -1475,7 +1475,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   appendAgentRunEvent(run, { type: 'run_end', data: { status: run.status, failed: failed.length } }); // 25.3(先增 seq 再终稿落盘)
   await flushAgentRunEvents(run.id);   // run_end 先落,终稿后落:看到终态的读者一定也看得到 run_end
   await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命 —— 终稿写失败时结果仍应回给调用方(onComplete/回合),磁盘状态由降级横幅兜底
-  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, succeeded: nodes.length - failed.length, failed: failed.length });
+  onEvent({ type: 'agent_workflow', state: 'end', id: runId, status: run.status, ...crewCounts(nodes) });
   if (typeof onComplete === 'function') await onComplete(run).catch(() => {});
   } finally { agentWorkspace.release(); clearInterval(idleWatchdog); clearInterval(workflowControlTimer); if (progressSaveTimer) { clearTimeout(progressSaveTimer); progressSaveTimer = null; } activeAgentRuns.delete(runId); agentRunSaveFailures.delete(runId); }   // 对抗轮修: 失败计数随 run 生命周期清理(防 Map 泄漏)
   return {
@@ -1637,7 +1637,7 @@ function moveRunToService(run, provider) {
 // Is it a removed service that the run cannot go on for? (Otherwise: no service at all.)
 const runServiceRemoved = (run, config) => (Array.isArray(run.nodes) ? run.nodes : []).some(node => node.engine !== 'claude' && !node.wait && node.status !== 'succeeded'
   && (node.providerId || run.providerId) && !resolveProvider(config, node.providerId || run.providerId));
-async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel, by }) {
+async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel, by, admissionSignal, expectedRun }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-resume')) return WorkDataMaintenanceHooks.run('agent-resume', () => launchPersistedAgentRun(...arguments));
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行' };
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
@@ -1645,6 +1645,8 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   try { run = await readAgentRunSnapshot(sessionId, runId); }
   catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; run = null; }
   if (!run) return { ok: false, error: 'agent run not found' };
+  if (expectedRun && (run.status !== expectedRun.status || run.eventSeq !== expectedRun.eventSeq || run.cancelledByRewind))
+    return retryNodeProblem('stale_attempt', '运行或服务商设置已变化，请重新确认。');
   if (run.kind === 'thread_relay') return { ok: false, error: 'thread_relay.contract_not_executable' };
   if (run.kind === 'existing_thread_relay') ThreadRelayHooks.admit(run, relayAdmission);
   await syncRunEventSeq(run, { unpack: true });   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
@@ -1667,7 +1669,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     retryPlan = planFailedNodeRetry(run, retryRequest.args, config, parentSession);
     if (!retryPlan.ok) return retryPlan;
     if (retryRequest.fingerprint !== retryPlan.fingerprint) return retryNodeProblem('stale_attempt', '运行或服务商设置已变化，请重新确认。');
-    retryPlan.signal = retryRequest.args.signal;
+    admissionSignal = retryRequest.args.signal;
     retryPlan.byModel = !!retryRequest.args.origin;
     retryPlan.owner = retryRequest.args.origin?.owner;
   }
@@ -1680,7 +1682,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     return n.providerId ? !resolveProvider(config, n.providerId) : !provider;
   });
   if (missingRoute && run.kind !== 'existing_thread_relay' && runServiceRemoved(run, config)) return { ok: false, reason: 'service_gone', error: { code: 'agent_run.service_gone', params: {}, message: '这个班组用的模型服务已经从设置里删掉了。给这条对话选一个 AI 服务，再点「恢复未完成节点」' } };
-  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的 Provider，无法恢复工作流（该运行含 OpenAI 引擎节点）' };
+  if (missingRoute && run.kind !== 'existing_thread_relay') return { ok: false, error: '当前没有可用的服务商，无法恢复工作流（里面有要服务商来做的步骤）' };
   if (moved && !retryPlan) moveRunToService(run, provider);
   const onEvent = () => {}; // management UI polls persisted state; no chat stream is required
   // 回「已受理」之前先等到这次运行登记进 activeAgentRuns(或者它在登记前就退出了)。修前是发起就回:runAgentWorkflow
@@ -1698,7 +1700,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   const liveMode = agentRoleParentMode(threadPermissionModeNow(parentSession, config));
   const retryMode = retryPlan?.scope.permissionMode || run.retryScope?.permissionMode;
   const finished = runAgentWorkflow({
-    parentSession, provider, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan, startedBy: byModel ? 'assistant' : by || 'ruyi',
+    parentSession, provider, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan, admissionSignal, startedBy: byModel ? 'assistant' : by || 'ruyi',
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
       // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
@@ -1951,6 +1953,65 @@ async function endUnprepared({ session, reg, executionOwner, onEvent, provider, 
       error: (getPromptPack(config?.locale) === PROMPT_EN ? 'Something went wrong while this turn was being prepared. Nothing has been sent to the model yet: ' : '这一轮在准备时出了错，还没有发给模型：') + why }),
   });
 }
+// A local model list can override the name. Check the selected endpoint before building the attachment prompt.
+async function prepareTurnPictures(provider, model, candidates, attachments, session, signal) {
+  if (!VisualPipeline.hasImageAttachment(attachments)) return;
+  const target = candidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id));
+  await refreshLocalContextProbe(target?.provider || provider, model);
+  const { vision, visionBy } = ModelSight.see(provider, model, target?.chatUrl);
+  Object.assign(provider, { vision, visionBy });
+  if (!vision || ModelSight.unproven(provider)) await VisualMediaHooks.words?.(attachments, session, signal);
+}
+// On admission (10): what comes next there knows whether the folder is silent (02 folderSilent).
+function askTurnFolder(cwd, config, owner) {
+  owner.folderWait = { member: ThreadWorkspace.pending(owner.sessionId) };
+  return folderAnswers(normalizeCwd(cwd, config.defaultWorkspace), owner.signal, owner.folderWait);
+}
+// A CLI can write without tool leases. Check again after queuing, before attribution and the undo scan.
+async function claimCliFolder(cwd, config, owner) {
+  const dir = normalizeCwd(cwd, config.defaultWorkspace), check = {};
+  const answered = await folderAnswers(dir, owner.signal, check);
+  let physical = answered && check.probe.physical;
+  if (answered && check.probe.missing) {   // The CLI can create a folder below an existing junction.
+    const root = await answerInTime(resolveContainmentPath(dir), null);
+    if (root?.resolved) physical = root.path;
+  }
+  assertSessionExecutionOwner(owner.sessionId, owner);
+  if (!physical || owner.claimFolder?.(physical) === false) throw Error(doctorLocaleCatalog(config.locale)['error.code.cliFolderUnavailable'] || 'workspace_file_busy');
+}
+// Recheck after queuing. An empty projectDir skips project context until the next turn. Tools can recover during this turn.
+async function prepareTurnFolder(session, cwd, config, owner) {
+  const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
+  const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
+  const wait = owner?.folderWait || {};
+  const pending = wait.member && wait.key === workspaceBaselinePathKey(workingDir) ? wait.member : ThreadWorkspace.pending(session.id);
+  if (owner) delete owner.folderWait;   // a later round has its own allowance
+  const wasSilent = folderSilent(workingDir), answers = await folderAnswers(workingDir, owner?.signal, wait);
+  assertSessionExecutionOwner(session.id, owner);   // it may have been stopped meanwhile
+  const claim = physical => owner?.claimFolder?.(physical) !== false;
+  const verified = answers && (wait.probe?.physical ? claim(wait.probe.physical) : !wasSilent);
+  const workspaceMember = verified && ThreadWorkspace.membership(session, workingDir);
+  if (!verified || pending && workspaceMember !== pending) {
+    // No synchronous membership check on a silent drive. Keep its receipts, but withhold notices and folder work until verified.
+    let ready = false;
+    const recover = async signal => {
+      if (ready) return true;
+      const check = {};
+      if (!await folderAnswers(workingDir, signal, check) || !check.probe?.physical || !claim(check.probe.physical)) return false;
+      ready = ThreadWorkspace.membership(session, workingDir) === pending;
+      return ready;
+    };
+    const silent = !answers && session.kind !== 'steward', pack = getPromptPack(config.locale);
+    const reason = verified ? 'turn.folderGroupChanged' : wait.probe?.physical ? 'turn.folderBusy' : 'turn.folderUnverified';
+    const folderNotice = session.kind === 'steward' ? null : silent ? pack.slowFolder : pack.skippedFolder(doctorLocaleCatalog(config.locale)[reason]);
+    return { workingDir, workspaceScope, projectDir: '', silent, folderNotice, inGit: true, workspaceMember: pending, recover };
+  }
+  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
+  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
+  const gitAbove = async at => !!await fsp.stat(path.join(at, '.git')).catch(() => null) || at !== path.dirname(at) && gitAbove(path.dirname(at));
+  const inGit = await answerInTime(gitAbove(workingDir), true);
+  return { workingDir, workspaceScope, projectDir: workingDir, inGit, workspaceMember };
+}
 // Keep the live session available to skill edits and steering until this turn ends.
 function createProviderTurnRegistration({ session, config, provider, activeTraceId, onEvent, visionHistoryBudget, turnSegments }) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -1959,7 +2020,7 @@ function createProviderTurnRegistration({ session, config, provider, activeTrace
     session,
     interactive: false, onEvent, kind: 'openai', traceId: activeTraceId, abort: () => { try { if (ctrl) ctrl.abort(); } catch { /* ignore */ } },
     permissionMode: String(config.permissionMode || ''),
-    steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
+    steerQueue: [], pendingPictures: new WeakSet([session.providerHistory.at(-1)]), get vision() { return provider.vision === true; }, get readWords() { return ModelSight.unproven(provider); }, signal: ctrl?.signal, visionHistoryBudget,
     interruptToolWait: null,
     questionContext: '',
     // The live view and the saved answer share the same ordered segments.
@@ -2003,17 +2064,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     idle: false,       // v0.8-S6: distinguish a watchdog (idle-timeout) abort from a user Stop for errorClass
     looped: false, steered: false, planRejected: false, planNote: '' };
   config = config || await readConfig();
-  const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
-  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
-  // On a share that does not answer nobody waits for that: after two seconds nothing is said about Git.
-  const gitAbove = async dir => !!await fsp.stat(path.join(dir, '.git')).catch(() => null) || dir !== path.dirname(dir) && gitAbove(path.dirname(dir));
-  const inGit = await answerInTime(gitAbove(workingDir), true);
-  const workspaceMember = await ThreadWorkspace.membership(session, workingDir);
-  const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
+  const { workingDir, projectDir, folderNotice, inGit, workspaceMember, workspaceScope, recover } = await prepareTurnFolder(session, cwd, config, executionOwner);
   let agentWorkspace, parentFiles, workspaceFiles;
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -2023,7 +2077,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const base = stripUrlUserinfo(maskUrlQueryCredentials(wire.endpointBase(provider)));
   const chatUrl = wire.completionUrl(provider);
   // Where this request goes. lastUrl: the address that answered last. triedUrl: 最近一发真正打到的端点,「不支持工具」记在它名下。
-  const route = { provider, lastUrl: chatUrl, triedUrl: chatUrl };
+  const route = { provider, lastUrl: chatUrl, triedUrl: chatUrl, get pictures() { return pictures; } };
   const model = String(provider.model || (provider.models && provider.models[0] && provider.models[0].id) || '').trim();
   const execution = Object.freeze(buildModelExecutionFacts(provider, model, session.kind === 'steward' ? 'steward' : 'main'));
   const plannedTurnSeq = (Number(session.turnSeq) || 0) + 1;
@@ -2033,10 +2087,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   onEvent = TurnParts.createTurnEvents({ said, activeTraceId, usage, turnSegments, downstreamEvent, current: () => liveTailReg });
   const failoverCandidates = TurnParts.turnEndpoints(provider, wire);
 
+  await prepareTurnPictures(provider, model, failoverCandidates, attachments, session, executionOwner?.signal);
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 回合中途的存盘都带回合代数闸(02 saveSession 的 dropIfTurnSuperseded):本回合若已被同会话更新的回合顶替
   // (卡在不理会中止的工具里、新回合先跑完),这份旧对象的存盘静默丢掉,不把新回合的消息与历史盖回去。
   const turnSaveOpts = { dropIfTurnSuperseded: true, writer: 'openai-turn', executionOwner };
-  const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
+  const input = TurnParts.createTurnInput({ session, config, provider, message, fullPrompt: folderNotice ? fullPrompt + '\n\n' + folderNotice.model : fullPrompt, messageMeta, attachments, driverAuto, workingDir, executionOwner, plannedTurnSeq, activeTraceId });
   try { input.reverts(await journalRevertNoticesPeek(session.id)); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; }
   const { visionOn, visionHistoryBudget, historyPrompt, revertNoticeSeqs, withImages } = input.history();
   let retiredImages = input.append(withImages, withImages ? await VisualPipeline.buildUserContentParts(historyPrompt, attachments) : historyPrompt);
@@ -2084,7 +2140,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
 
-  const prep = TurnParts.prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir, message, fullPrompt, attachments, onEvent });
+  const prep = TurnParts.prepareTurnTools({ session, config, provider, model, base, apiStyle, wire, workingDir: projectDir, message, fullPrompt, attachments, onEvent: projectDir ? onEvent : () => {} });
   const initialCaps = await prep.capsPending;
   const enabledSkillEntries = await prep.skills(initialCaps);
   const agentRoles = await prep.agentRolesPending;
@@ -2099,10 +2155,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // Kept OUT of providerHistory on purpose — Responses wants web_search_call echoed as-is (server restores
   // the results), NOT paired as function_call_output. Accumulated across tool-loop iterations this turn.
   const serverToolItems = [];
-  const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
+  const prompt = await TurnParts.createTurnPrompt({ session, config, provider, model, wire, workingDir, projectDir, inGit, ctrl, executionOwner, onEvent, message, messageMeta, attachments, promptTaskContext, isStewardTurn, planMode, agentTeam,
     caps, agentRoles, bridgedRoute, toolLoading, initialTools, enabledSkillEntries, skillSelectionKey, skillSelectionAtLoad, resourceUsage, projectMemoryPending: prep.projectMemoryPending, playbooksPending: prep.playbooksPending, buildModelHint });
   const recallOffered = !isStewardTurn && ownTools.some(t => t.function?.name === 'observation_recall');
-  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, visionOn, freezeRoute, routeScope, serverToolItems,
+  const request = TurnParts.createTurnRequest({ session, config, provider, model, wire, traceId: activeTraceId, route, prompt, toolLoading, freezeRoute, routeScope, serverToolItems,
     scratchpadOffered: !isStewardTurn && ownTools.some(t => t && t.function && t.function.name === 'scratchpad_write'), media: () => preparedToolMedia });
   await request.refreshNotes('turn_start');
   const headers = wire.requestHeaders(provider, { model }); // 每个 failover 候选端点都带这同一份
@@ -2124,7 +2180,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
 
   // WCW_TURN_IDLE_MS is a test seam; normalized config remains the production source of truth.
   const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
-  const watchdog = TurnParts.watchTurnIdle(session, reg, end, idleLimitMs, onEvent);
+  // watchTurnIdle subtracts lastEventAt from wall time. Exclude sleep only for that check and keep the live pause flags.
+  const watchdog = TurnParts.watchTurnIdle(session, Object.create(reg, { lastEventAt: { get: () => Date.now() - AwakeTime.since(reg.lastEventAt) } }), end, idleLimitMs, onEvent);
 
   // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
@@ -2154,19 +2211,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
   };
   const turnGroup = `turn:${session.id}:${session.turnSeq}`;
-  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs }), { touch } = waits;
+  const waits = TurnParts.createToolWaits({ session, config, executionOwner, ctrl, reg, onEvent, workingDir, turnGroup, idleLimitMs, recover }), { touch } = waits;
+  const pictures = ModelSightHooks.sending({ service: provider, model, session, pending: reg.pendingPictures, history: () => session.providerHistory,
+    media: preparedToolMedia, url: () => route.triedUrl, tools: () => toolLoading.current(), touch, signal: ctrl?.signal, locale: config.locale });
   // Nested agents emit their own progress stream while the parent tool call is awaiting completion.  Forwarding
   // through this wrapper makes every genuine child/workflow event count as parent-turn activity.  A child that
   // emits nothing is still stopped by the existing watchdog, so this does not turn the timeout into an unlimited
   // lease or weaken the user's Stop action (all layers continue to share `ctrl`).
   const onNestedEvent = evt => { touch(); onEvent(evt); };
-  const { allowRound, allowRequest, markToolProgress } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
+  const { allowRound, allowRequest, markToolProgress, budgetNotice } = TurnParts.createTurnBudget({ session, config, message, driverAuto, agentTeam, activeTraceId, usage, onEvent, notice });
   const tellToolsUnavailable = unclear => {
     if (!unclear && noToolsToldRoutes.has(routeScope)) return;
     if (!unclear) noToolsToldRoutes.add(routeScope);
     if (noToolsToldRoutes.size > 500) noToolsToldRoutes.delete(noToolsToldRoutes.values().next().value);
     notice(toolsUnavailableNotice(config && config.locale, unclear));
   };
+  if (folderNotice) { said.text += folderNotice.person; onEvent({ type: 'assistant_delta', text: folderNotice.person }); }
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -2188,22 +2248,22 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const isProviderPlanMode = planMode; // stable snapshot for the gate (config isn't mutated, but read once)
   const gate = TurnParts.createToolGate({ session, config, reg, bridgedRoute });
   const helpers = TurnParts.createTurnHelpers({ session, config, provider, model, executionOwner, ctrl, reg, agentRoles, bridgedRoute, delegationPlan, toolCalls, resourceUsage, turnGroup, isStewardTurn, isProviderPlanMode,
-    planApproved: () => planApproved, effectivePermissionModeNow: gate.modeNow, onEvent, onNestedEvent, touch });
+    planApproved: () => planApproved, effectivePermissionModeNow: gate.modeNow, onEvent, onNestedEvent, touch, recover });
 
   // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const folderNews = folderNewsOfTurn(session, () => ThreadWorkspace.hear(session, workingDir)), recordSteersAtHardStop = async save => {
+  const folderNews = folderNewsOfTurn(session, () => projectDir ? ThreadWorkspace.hear(session, workingDir) : null), recordSteersAtHardStop = async save => {
     const n = await drainSteerQueue(reg, session, onEvent, save);
     if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
   const { runGatedCall } = TurnParts.createGatedCall({ session, config, provider, execution, executionOwner, ctrl, reg, workingDir, driverAuto, delegationPlan, isStewardTurn, isProviderPlanMode, bridgedRoute, allTools, turnGroup, turnSaveOpts, skillPageOwner,
-    gate, waits, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool: catalog.promoteProxiedNativeTool });
-  const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
+    gate, waits, recover, preparedToolMedia, said, planApproved: () => planApproved, files: () => workspaceFiles, onEvent, promoteProxiedNativeTool: catalog.promoteProxiedNativeTool });
+  const { askModel } = TurnParts.createTurnSender({ session, provider, wire, headers, failoverCandidates, ctrl, reg, workspaceMember: projectDir ? workspaceMember : null, workspaceScope, folderNews, preparedToolMedia, prompt, route, said, usage, statistics,
     files: () => parentFiles, onEvent, touch, separateNextIterationText });
 
   arguments[0].brokeOff = null;
   try {
-    agentWorkspace = joinAgentWorkspace(session, await realpathForContainment(workingDir));
+    agentWorkspace = joinAgentWorkspace(session, projectDir ? await realpathForContainment(workingDir) : workingDir);
     parentFiles = agentWorkspace.files('parent');
     workspaceFiles = parentWorkspaceReceipts(parentFiles, ThreadWorkspace.fileReceipts(workspaceMember), workspaceScope);
     // Only the trusted first launch carries this plan. Later messages/boot never reconstruct it from
@@ -2374,6 +2434,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             touch();
             iter--; continue; // L2 失败但 L1 有斩获,试最后一次
           }
+          if (pictures.retryOverflow(call)) { skipAutoCompactOnce = true; iter--; continue; }
           onEvent({ type: 'stderr', text: '[provider] ' + reason + '且自动压缩无果(无可蒸发内容,摘要调用失败)' }); // P2-4:零成果不虚报
         }
         end.ok = false; end.error = call.httpError; break;
@@ -2405,7 +2466,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // Any modifying/execution/delegation batch is refused with paired tool results. When the final plan arrives,
       // we push the plan text to history,
       // emit a `plan` event, and await the UI decision. Approve → unlock tools for THIS turn (closure flag)
-      // and continue; reject → finish the turn with a 「计划已被拒绝」 note (errorClass:'plan_rejected').
+      // and continue; otherwise the decision stays on the plan card.
       if (planPhase) {
         planPhase = false;
         if (looksLikePlan(call.text) && !(call.toolCalls && call.toolCalls.length)) {
@@ -2413,14 +2474,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // post-approval continuation, then pause for the decision.
           if (call.text) session.providerHistory.push({ role: 'assistant', content: call.text, ...replayFields(call) });
           await saveSession(session, turnSaveOpts);
+          if (reg.state !== 'running' || ctrl?.signal.aborted) { end.aborted = true; end.ok = false; break; }
           touch(); // feed the idle watchdog at the pause boundary (the plan's own permissionTimeoutMs governs the wait)
-          let decision;
-          reg.planPending = true;
-          try { decision = await requestPlanApproval(session.id, call.text, onEvent, config.permissionTimeoutMs); }
+          let decision; reg.planPending = true;
+          try { decision = await requestPlanApproval(session.id, call.text, onEvent, config.permissionTimeoutMs, { signal: ctrl?.signal }); }
           finally { reg.planPending = false; reg.lastEventAt = Date.now(); } // 等待审批不算空闲:决定落定后看门狗从此刻重新计时
           // A stop/abort during the pause settles the promise as reject via clearPendingPlans → reg.state
           // will already be non-running; treat that as an aborted turn (not a plan_rejected result).
-          if (reg.state !== 'running') { end.aborted = true; end.ok = false; break; }
+          if (reg.state !== 'running' || ctrl?.signal.aborted) { end.aborted = true; end.ok = false; break; }
           if (decision && decision.decision === 'approve') {
             planApproved = true;
             const note = String((decision.note || '')).trim();
@@ -2433,11 +2494,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (note) onEvent({ type: 'plan_note', text: note });
             await saveSession(session, turnSaveOpts);
             continue; // resume the loop; the gate now allows edit/exec tools this turn (planApproved)
-          } else {
-            end.planRejected = true;
-            end.planNote = String((decision && decision.note) || '').trim();
-            break; // reject → fall out to turn finish (assistant note + plan_rejected below)
           }
+          end.planRejected = decision?.expired ? 'expired' : 'rejected'; end.planNote = String(decision?.note || '').trim();
+          break;
         }
         routeCalls(call);
         const discoveryBatch = planDiscoveryToolBatchAllowed(call.toolCalls, bridgedRoute, config);
@@ -2593,7 +2652,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (stoppedMeanwhile()) break;
             continue; // agent orchestration done — skip generic tool dispatch
           }
-          ({ result: resultObj, args } = await runGatedCall(tc, args, { textReadMax, contextWindow, early }));
+          // Check the folder before the permission prompt resolves a write target, ahead of the tool lease.
+          if (recover && !isStewardTurn && !delegationPlan && writePathTargets(tc.name, args, WRITE_PATH_ARGS).length
+              && gate.allows(nativeToolTier(tc.name), tc.name, args) === 'ask' && !await recover(ctrl.signal)) {
+            resultObj = { ok: false, code: 'workspace_file_busy', error: 'workspace_file_busy' };
+          } else ({ result: resultObj, args } = await runGatedCall(tc, args, { textReadMax, contextWindow, early }));
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
           remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
@@ -2607,10 +2670,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
             // 历史/hook/指纹仍用完整 resultObj。小结果原样返回(同一引用)。
             shown: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }),
-            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, visionOn ? undefined : 'no-vision') : resultObj,
+            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, provider.vision ? undefined : 'no-vision') : resultObj,
             sizes: [textReadMax, contextWindow],
           });
-          if (visionOn && imgs.length) {
+          if (provider.vision && imgs.length) {
             const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
             pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
           }
@@ -2633,14 +2696,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // note + image_url part(s). Enforce the retained payload budget once as
         // the new batch is appended. Unsent images stay protected. Skipped when
         // aborted (a partial/broken batch must not gain a trailing user message that could dangle).
-        if (!end.aborted && !end.steered && pendingToolImages.length) {
-          const imageBatchStart = session.providerHistory.length;
-          for (const pim of pendingToolImages) {
-            session.providerHistory.push({ role: 'user', content: pim.parts });
-            onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
-          }
-          retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
-        }
+        if (!end.aborted && !end.steered && pendingToolImages.length)
+          retiredImages = pictures.appendToolImages(pendingToolImages, visionHistoryBudget, onEvent);
         await preparedToolMedia.finishBatch(!end.aborted && !end.looped && !end.steered);
         if (end.aborted) break;
         if (end.looped) break;       // v0.8-S7: repeated-call guard tripped → end the turn (self-contained note below)
@@ -2739,7 +2796,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else agentWorkspace?.release();
     clearInterval(watchdog);
     SharedResources.release(turnGroup);
-    await preparedToolMedia.close().catch(error => {
+    pictures.restore(); await preparedToolMedia.close().catch(error => {
       if (end.ok && !end.aborted) { end.ok = false; end.error = error.message; end.failure = { code: error.code }; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: session.id, code: error.code }); } catch { /* preserve turn outcome */ }
     });
@@ -2753,15 +2810,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     end.incomplete = providerTurnIncompleteReason({ loopAborted: true });   // 护栏停下的回合没有最终答复,不是「正常收尾」
   }
 
-  // v0.9-S5 (真流程 plan mode): the user REJECTED the plan → the turn ends here having run NO tool. Append a
-  // 「计划已被拒绝。」 note (+ the reject note, if any) to the assistant message and to history so the model
-  // sees why on the next turn. This is a NORMAL completion (not aborted); errorClass:'plan_rejected' below.
+  // Copy and readable exports use the plain answer. Only the card announces the decision.
   if (end.planRejected) {
-    let note = '\n\n计划已被拒绝。';
-    if (end.planNote) note += ' ' + end.planNote;
-    said.text += note; onEvent({ type: 'assistant_delta', text: note });
-    // Keep history coherent: record the rejection so a follow-up turn has context.
-    session.providerHistory.push({ role: 'user', content: '[计划被拒绝]' + (end.planNote ? ' ' + end.planNote : '') });
+    const label = end.planRejected === 'expired' ? '[计划已过期]' : '[计划被拒绝]', note = end.planRejected === 'rejected' && end.planNote;
+    said.text += '\n\n' + (doctorLocaleCatalog(config.locale)['plan.result.' + end.planRejected] || label) + (note ? '\n' + note : '');
+    session.providerHistory.push({ role: 'user', content: label + (note ? ' ' + note : '') });
   }
 
   const wasStopped = reg.state !== 'running' || end.aborted;
@@ -2791,7 +2844,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ? '交办未完成，以下必用资源未核验：' + resourceGap + '。这项工作交给了子代理执行，子代理直接调用的资源（如 Claude CLI 节点）不计入使用记录；为免重复产生副作用，未要求再次调用。请查看子代理结果后确认。'
       : '交办未完成，缺少成功使用记录：' + resourceGap + '。请核对工具可用性和权限。';
   }
-  const errorClass = TurnParts.turnErrorClass(end);
+  const errorClass = end.planRejected === 'expired' ? 'plan_expired' : TurnParts.turnErrorClass(end);
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');
@@ -2799,7 +2852,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     clearPendingPlans(session.id, 'turn ended'); // v0.9-S5: settle any lingering plan promise (defensive)
   }
 
-  const finalText = said.text.trim();
+  const finalText = said.text.trim(), declined = /^Anthropic refusal\b/.test(end.error) && session.providerHistory.findLast(row => row?.role === 'user');
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
@@ -2815,7 +2868,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
-    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, ...budgetNotice }, source: 'provider:' + provider.id,
     // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
     // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
     text: finalText, summaryText: said.last, failureSaysAll: resourceFailure, thinking: said.thinking.trim(), toolCalls, usage: usageObj,
@@ -2829,7 +2882,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
+    ownTodos: true, ownHistory: true, declined, heard: said.last || said.thinking.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger: usage.ledgerRow(),
     logRows: statistics.totalsRow(wasStopped ? 'stopped' : (end.ok ? 'completed' : 'error'), routeChange()),
   });
 }

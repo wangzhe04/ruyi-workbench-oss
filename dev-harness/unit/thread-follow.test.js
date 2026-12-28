@@ -88,10 +88,10 @@ test('a turn that was overtaken: its readers end, its late words go nowhere, the
 
 // Neither in the thread nor in an event, so whoever comes later has to be told.
 test('the first line names the sentences that were added and are not read yet', async () => {
-  const id = 'sess_00000000000000f9', tell = run(id, 'r1'), reg = { steerQueue: ['only text', { text: 'with a file', mode: 'queue', attachments: [{ id: 'f1', name: 'a.txt', path: 'C:/secret/a.txt', textPreview: 'inside' }] }] };
+  const id = 'sess_00000000000000f9', tell = run(id, 'r1'), reg = { steerQueue: ['only text', { steerId: 'one', text: 'with a file', queueId: 'q1', mode: 'queue', attachments: [{ id: 'f1', name: 'a.txt', path: 'C:/secret/a.txt', textPreview: 'inside' }] }] };
   tell({ type: 'assistant_delta', text: 'x' }); s.activeChildren.set(id, reg);
   try {
-    const first = follow(id); await first.first; assert.deepEqual(first.lines[0].waiting, [{ text: 'only text', files: [] }, { text: 'with a file', files: [{ id: 'f1', name: 'a.txt' }] }], 'names only');
+    const first = follow(id); await first.first; assert.deepEqual(first.lines[0].waiting, [{ text: 'only text', files: [] }, { steerId: 'one', text: 'with a file', queueId: 'q1', files: [{ id: 'f1', name: 'a.txt' }] }], 'queue ID and file names without file contents');
     reg.steerQueue.length = 0; const second = follow(id); await second.first; assert.deepEqual(second.lines[0].waiting, []); first.leave(); second.leave();
   } finally { s.activeChildren.delete(id); end(id); }
 });

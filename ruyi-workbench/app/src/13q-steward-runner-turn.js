@@ -930,24 +930,7 @@ function stewardVisitFileName(at) {
   return String(at || nowIso()).replace(/[:.]/g, '-') + '.json';
 }
 
-function stewardVisitStore(file) {
-  const name = path.basename(String(file || ''));
-  const identity = process.platform === 'win32' ? name.toLowerCase() : name;
-  return WorkDataStore.createText({
-    file: () => file,
-    purpose: 'memory', schema: STEWARD_VISIT_SCHEMA, scopeId: STEWARD_SESSION_ID,
-    recordId: 'visit:' + crypto.createHash('sha256').update(identity, 'utf8').digest('hex'),
-    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
-    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
-    enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true),
-    writeJson: atomicWriteJson,
-    validateSealedText: text => {
-      const raw = JSON.parse(text);
-      return Boolean(raw && typeof raw === 'object' && !Array.isArray(raw) && raw.schema === STEWARD_VISIT_SCHEMA
-        && raw.sessionId === STEWARD_SESSION_ID && Array.isArray(raw.messages));
-    },
-  });
-}
+const stewardVisitStore = file => WorkDataStore.createText({ file: () => file, passReadError: true, writeJson: atomicWriteJson });
 
 async function stewardUnusedVisitFile(baseFile) {
   for (let collision = 0; ; collision++) {
@@ -957,7 +940,7 @@ async function stewardUnusedVisitFile(baseFile) {
       if (error && error.code === 'ENOENT') return file;
       throw error; // unreadable ciphertext or an occupied/unreadable path is never permission to overwrite
     }
-    // Existing plaintext or an authenticated archive remains untouched. The process-wide archive
+    // An existing archive remains untouched. The process-wide archive
     // chain prevents a second local archiver from claiming the same missing path before it persists.
   }
 }
@@ -1008,7 +991,6 @@ async function stewardTalkRow(id) {
     return { id, from: said[0].at || at, to: said.at(-1).at || at, words: (await stewardTalkShown(first)).trim().slice(0, 120) };
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;   // 归档没成、刚被收回
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;   // 整库锁着:不是这一段坏了
     return { id, from: at, to: at, words: '', unreadable: true };
   }
 }
@@ -1040,7 +1022,7 @@ async function stewardTalkOpen(id) {
     said = await stewardTalkRead(id);
   } catch (error) {
     if (error && error.code === 'ENOENT') return stewardFail('steward.talk_not_found', 'this earlier conversation is not there any more');
-    if (String((error && error.code) || '').startsWith('work_data_key')) throw error;
+    if (String((error && error.code) || '').startsWith('work_data')) throw error;   // 密文:那句话说得出怎么办
     return stewardFail('steward.talk_unreadable', 'this earlier conversation cannot be read');
   }
   let start = said.length, chars = 0;
@@ -1534,7 +1516,7 @@ async function stewardRelayDeliver(input) {
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person ? { steerId: body.steerId, mode: body.mode, queueId: body.queueId } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';

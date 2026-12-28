@@ -115,6 +115,7 @@ export function createAskSeats(own) {
     if (card?.dataset.id !== item.id) {
       card?.remove(); card = el('section', 'look-card'); card.dataset.id = item.id; card.tabIndex = -1; card.setAttribute('role', 'dialog');
       const from = el('div', 'look-card-from'), go = el('button', 'look-word look-card-go'), shut = el('button', 'look-word', t('look.side.shut')), arrow = icon('caret', 12);
+      shut.dataset.i18n = 'look.side.shut';
       go.type = shut.type = 'button'; go.append(el('span', '')); if (arrow) go.append(arrow); go.onclick = () => { const id = card.dataset.thread; close(false); own.open(id); }; shut.onclick = () => close(true); from.append(go, shut); card.append(from);
       card.onkeydown = event => { if (event.target === card) card.lastChild.onkeydown?.({ ...pressed(event), target: card.lastChild }); };
     }
@@ -264,6 +265,7 @@ export function createAskSeats(own) {
     if (!name || name.closest('[inert]') || !name.checkVisibility({ visibilityProperty: true })) return;
     event.preventDefault(); name.focus();
   });
+  globalThis.addEventListener('i18n:change', () => { if (isNextLook()) repaint(); });
   if (globalThis.MutationObserver) {
     new MutationObserver(() => repaint()).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
     const box = $('messages'), column = $('stewardDrawer');

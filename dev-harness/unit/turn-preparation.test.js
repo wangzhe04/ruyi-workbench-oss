@@ -181,7 +181,7 @@ test('catalogue reads the replacement history and publishes schema changes after
     'search', 'result', ['file_read'], 'tool_retrieval_ranked', 'shadow']);
 });
 
-test('the first blocked request preserves the exact assistant delta and mission event in both locales', () => {
+test('the first blocked request records the estimate and mission event without an assistant delta in both locales', () => {
   for (const locale of ['zh-CN', 'en-US']) {
     const session = { id: 'sess_large', turnSeq: 1, mission: { autoMode: 'until-done' } }, events = [];
     const config = { locale, runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 };
@@ -189,10 +189,10 @@ test('the first blocked request preserves the exact assistant delta and mission 
       notice: text => events.push(text), onEvent: e => events.push(e) });
     assert.equal(budget.allowRequest(101), false);
     assert.deepEqual(events, [
-      '\n\n[预算保护:本回合 token 预算 60 已用尽(已用 0,下一调用估算 101),已停止新增模型调用。历史与进度完整保留;可调高 budgetGuardTurnTokensV1 或直接发消息继续。]',
       { type: 'budget_guard', state: 'tripped', axis: 'turn_tokens', spent: 0, reserveEstimate: 101, budget: 60 },
       { type: 'mission', mission: session.mission, state: 'budget_guard_paused', reason: '回合 token 预算保护触发,已暂停自动推进,等待你的指示' },
     ]);
+    assert.deepEqual(events[0], { type: 'budget_guard', ...budget.budgetNotice.budgetGuard });
   }
 });
 
@@ -208,9 +208,10 @@ test('budget warns once, counts the next request and pauses the current mission 
   assert.equal(budget.allowRequest(20), true);
   assert.equal(budget.allowRequest(20), true);
   assert.equal(budget.allowRequest(21), false);
-  assert.match(notes[0], /预算 100 已用尽\(已用 80,下一调用估算 21\)/);
+  assert.deepEqual(notes, []);
+  assert.deepEqual(budget.budgetNotice.budgetGuard, { state: 'tripped', axis: 'turn_tokens', spent: 80, reserveEstimate: 21, budget: 100 });
   assert.equal(session.mission.autoMode, 'supervised');
-  assert.deepEqual(trace, ['extended', 'warning', 'budget_guard_warn', 'note', 'tripped', 'budget_guard_trip', ['ledger', 3, 21], 'budget_guard_paused']);
+  assert.deepEqual(trace, ['extended', 'warning', 'budget_guard_warn', 'tripped', 'budget_guard_trip', ['ledger', 3, 21], 'budget_guard_paused']);
 });
 
 test('the audit counts UTF-8 bytes, skips routed calls, updates in place and evicts the oldest entry', () => {

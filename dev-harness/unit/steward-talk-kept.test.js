@@ -43,7 +43,7 @@ async function world(server = {}) {
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
       : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
     '/api/steward/reset': () => page.reset,
-    '/api/session/rewind': () => ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
+    '/api/session/rewind': () => page.rewind || ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
   };
   page.api = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : null, [route, query] = url.split('?');
@@ -316,6 +316,13 @@ test('without words and files a look at the workbench still lets go of the threa
   await pick('Weekly');
   leave(); await back();
   assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+});
+
+test('a partially restored file is not announced as undone', async () => {
+  await pick('Weekly'); await say('shorten paragraph 2');
+  page.rewind = { ok: true, filesReverted: [{ path: 'a' }], filesNotRestored: ['a'] };
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.ok(page.feed.textContent.includes(t('stewardShell.chat.undoIncomplete')));
 });
 
 test('undo gives the words and the files back, for another thread', async () => {

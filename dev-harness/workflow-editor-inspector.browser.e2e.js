@@ -32,7 +32,7 @@ const { ok } = t;
 (async () => {
   let fx = null;
   try {
-    fx = await startBrowserFixture({ ok, prefix: 'ruyi-wf-inspector-' });
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-wf-inspector-', config: { useClaudeCode: true } });   // W1b: three engines for who uses Claude Code
     // W6b 的夹具：同一个 id 各存一份个人与项目副本（合并库里项目副本遮住个人副本）。先于打开编辑器，编辑器打开时会重读库。
     const shadowWf = { id: 'wf-shadow', title: '遮挡探针', description: '', nodes: [{ id: 's1', task: '占位任务', role: 'rolle-weg' }] };
     // 存的时候项目里还有这个角色,之后它的文件不在了(或正被别的程序占着)。
@@ -54,7 +54,7 @@ const { ok } = t;
     })()`);
     ok(opened === 1 && fx.exceptions.length === before,
       `W1 打开编辑器：检查器画出任务框、零未捕获异常（异常 ${JSON.stringify(fx.exceptions.slice(before))}）`);
-    ok(Array.isArray(w1.engineLabels) && w1.engineLabels.includes('OpenAI Provider') && w1.engineLabels.length === 3 && w1.engineLabels[0].length > 0,
+    ok(Array.isArray(w1.engineLabels) && w1.engineLabels.includes('AI 服务') && w1.engineLabels.includes('Claude Code') && w1.engineLabels.length === 3 && w1.engineLabels[0].length > 0,
       `W1b 引擎下拉三项、第一项是本地化的「自动」文案（实测 ${JSON.stringify(w1.engineLabels)}）`);
 
     // 点另一张节点卡（与用户点卡片同一条 pointerdown 路径）。换选时 flushInspector 会重画图、被点的那张卡

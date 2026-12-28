@@ -13,6 +13,7 @@ const button = id => { const node = page.el('button'); node.id = id; node.click 
 let page, box, send, fresh, drafts, start, sent, said, opened, seq, coming, making;
 before(async () => { page = await answerPage(); });
 beforeEach(async () => {
+  drafts?.save();   // the test before may have typed something that is written a moment later: into the storage of this one
   page.document.heard = []; localStorage.removeItem('wcw.drafts'); localStorage.removeItem('wcw.draft');
   box = Object.defineProperty(page.el('textarea'), 'isConnected', { value: true }); box.id = 'promptInput'; send = button('sendBtn'); fresh = button('newSessionBtn');
   page.document.readyState = 'interactive'; page.document.getElementById = id => ({ promptInput: box, sendBtn: send })[id] || null; page.document.querySelectorAll = () => [send, fresh];

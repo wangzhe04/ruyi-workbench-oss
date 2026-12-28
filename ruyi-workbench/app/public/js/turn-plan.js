@@ -3,7 +3,8 @@
 // who proposed it. Buttons are on it only while it waits. Once it is decided one line is left. The words lie in a <details>, which the
 // mouse, the keyboard and a screen reader open.
 import { createWordsWriter } from './turn-words.js';
-import { markedIn, ownCard } from './turn-folds.js';
+import { markedIn } from './turn-folds.js';
+import { ownCard } from './turn-row.js';
 import { planEndedWithTurn } from './turn-narrative.js';
 
 export function createStatePill({ el, t }) {
@@ -29,13 +30,18 @@ export function createStatePill({ el, t }) {
 // How a plan stands. Nobody decided it and its turn is over: it is void, and nobody turned it down.
 const standing = (status, note, over = false) => (status === 'rejected' && planEndedWithTurn(note) || status === 'pending' && over ? 'cancelled' : String(status || 'pending'));
 
+// What a card says is known before it is drawn (turn-row.js `madeFrom`).
+const planFrom = (plan, status, said, by) => ['plan', plan.planId, status, by, said || '', plan.markdown || ''].join(' ');
+const nameOf = who => who?.providerLabel || who?.agentCliLabel || '';
+export const planSays = (plan, who, over) => (plan.readOnly === true ? undefined : planFrom(plan, standing(plan.status, plan.note, over), plan.note, nameOf(who)));
+
 export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
   const writeWords = createWordsWriter({ renderMarkdown, highlightIn }), statePill = createStatePill({ el, t });
   // who: the message of the plan, or what is known of its engine while the turn runs. over: its turn has ended. bind(body, words): where
   // the words are stored, for the charts in them. answer(decision, remark): what the buttons do; without it there are none. grown(): the
   // card has become higher.
   return function planCard(plan, { who = {}, over = false, bind = () => {}, answer = null, grown = () => {} } = {}) {
-    const kimi = plan.readOnly === true && plan.source === 'kimi-acp', by = who.providerLabel || who.agentCliLabel || '';   // kimi: to be read only, left in old threads by Kimi Code
+    const kimi = plan.readOnly === true && plan.source === 'kimi-acp', by = nameOf(who);   // kimi: to be read only, left in old threads by Kimi Code
     const card = el('div', `plan-card narrative-plan${kimi ? ' kimi-plan-snapshot' : ''}`), text = el('details', 'plan-card-text'), head = el('summary', 'plan-card-head'), body = el('div', 'plan-card-body');
     const words = String(plan.markdown || ''); let pill = el('span'), remark = null, buttons = null;
     card.dataset.planId = String(plan.planId || '');
@@ -45,7 +51,7 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
     text.append(head, body); card.append(text); ownCard(text, 'plan:' + card.dataset.planId);
 
     function show(status, said = '') {
-      const waits = status === 'pending', fresh = statePill(status), asks = buttons?.contains(document.activeElement);
+      const waits = status === 'pending', fresh = statePill(status), asks = buttons?.contains(document.activeElement); card.madeFrom = planFrom(plan, status, said, by);
       pill.replaceWith(fresh); pill = fresh; card.dataset.status = status;
       card.classList.toggle('decided', !waits && !kimi); card.classList.toggle('plan-expired', status === 'cancelled');
       // Whoever has marked words in it or stands in it with the keyboard reads on.
@@ -60,11 +66,19 @@ export function createPlanCard({ el, t, renderMarkdown, highlightIn }) {
     function ask() {
       const host = el('div', 'plan-card-ask'), foot = el('div', 'plan-card-foot'); let asked = false;
       const button = (cls, key, run) => { const node = el('button', cls, t(key)); node.type = 'button'; node.onclick = run; return node; };
-      const say = (decision, words = () => '') => async () => { if (asked) return; asked = true; try { await answer(decision, words()); } finally { asked = false; } };
+      const max = 2000;   // Keep oversized pastes intact so the last instruction can be reviewed.
+      const say = (decision, words = () => '') => async () => {
+        if (asked) return;
+        const field = host.querySelector('textarea');
+        if (decision === 'approve' && field?.value.length > max) { field.focus(); return; }
+        asked = true; try { await answer(decision, words()); } finally { asked = false; }
+      };
       function amend() {
         if (host.querySelector('textarea')) return;
         const box = el('div', 'plan-card-note'), field = el('textarea'); field.rows = 2; field.placeholder = t('plan.card.notePlaceholder'); field.setAttribute('aria-label', field.placeholder);
-        box.append(field, button('primary', 'plan.card.approveWithNote', say('approve', () => field.value.trim()))); foot.before(box); field.focus(); grown();
+        const limit = el('span', 'field-help', t('plan.card.noteLimit', { count: max })); limit.hidden = true;
+        field.oninput = () => { limit.hidden = field.value.length < 1900; field.setAttribute('aria-invalid', String(field.value.length > max)); };
+        box.append(field, limit, button('primary', 'plan.card.approveWithNote', say('approve', () => field.value.trim()))); foot.before(box); field.focus(); grown();
       }
       foot.append(button('primary', 'plan.card.approve', say('approve')), button('ghost', 'plan.card.amend', amend), button('danger', 'plan.card.reject', say('reject')));
       host.append(foot);
@@ -90,17 +104,17 @@ export function createLivePlans({ planCard, t, toast, apiErrText, decidePlan, se
   function handlePlanEvent(evt, host, live) {
     const planId = String(evt.planId || ''), markdown = String(evt.markdown || '');
     if (planId && [...host.querySelectorAll('.plan-card')].some(card => card.dataset.planId === planId)) return;   // the same news once more
-    sealLiveTextSegment(live, markdown);   // it has come as words before: they are not shown twice
     const plan = planCard({ planId, markdown, status: 'pending' }, { who: live.who, grown: maybeScrollToBottom, answer: async (decision, remark) => {
       const told = await decidePlan(planId, decision, remark);
       if (told?.ok) settle(planId, decision === 'approve' ? 'approved' : 'rejected', remark); else if (told) toast(apiErrText(told.error) || t('plan.expired'), '');
     } });
+    sealLiveTextSegment(live, markdown, plan.body);
     for (const [id, other] of waiting) if (!other.card.isConnected) waiting.delete(id);   // of a thread that was left: it is drawn again there
-    waiting.set(planId, plan); live.sealed?.push({ bubble: plan.body, text: markdown, plan: true });
+    waiting.set(planId, plan);
     host.append(plan.card); setComposerHint(t('plan.awaitingApproval')); maybeScrollToBottom();
   }
   // The turn in `root` was stopped or has failed: what still waits there is void, and nobody can press anything any more.
   function expirePendingPlanCards(root) { for (const [id, plan] of [...waiting]) if (root.contains(plan.card)) settle(id, 'cancelled'); }
-  function resolveClassicPlanIntervention({ interventionId, action, feedback = '' }) { settle(String(interventionId), standing(action === 'approve' ? 'approved' : 'rejected', feedback), feedback); }
+  function resolveClassicPlanIntervention({ interventionId, action, feedback = '' }) { settle(String(interventionId), action === 'cancelled' ? 'cancelled' : standing(action === 'approve' ? 'approved' : 'rejected', feedback), feedback); }
   return { handlePlanEvent, expirePendingPlanCards, resolveClassicPlanIntervention };
 }

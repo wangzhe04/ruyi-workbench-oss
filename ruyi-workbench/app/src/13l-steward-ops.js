@@ -751,8 +751,8 @@ async function stewardImplRunAction(args, ctx, config) {
     }
   }
   // 116-3 P0-4:第六道闸。放在 mayAct 之后、真正下发命令之前 —— 权限档允许不代表这条班组
-  // 「重启后自动跑起来」是安全的(那是 run 快照自己的分级,与线程权限档正交)。
-  if (action === 'resume') {
+  // 「重启后自动跑起来」是安全的(那是 run 快照自己的分级,与线程权限档正交)。用户自己按的那一下就是确认:修前照样挡下,叫他去设置里确认,那里却没有可确认的。
+  if (action === 'resume' && !manual) {
     const resumeTier = await stewardRunResumeTier(sessionId, runId, config, manual);
     if (resumeTier !== 'auto_resumable' && resumeTier !== 'missing') {
       return stewardFail('propose_required', `这条班组重启后被判为「${stewardSanitizeText(resumeTier || '未知')}」,自动续跑不安全;把它作为提议交给用户按,不要重试`, {
@@ -870,6 +870,15 @@ function stewardTextGroundedInQuote(text, quote) {
 }
 
 // 15) steward_memory_write
+// 生效条满了没有。满了而里面有过期的,先丢掉过期最久的那一条:修前过期的也算数,用上几个月就再也记不进新的。
+function stewardMemoryFull(store) {
+  const active = store.entries.filter(e => e.state === 'active');
+  if (active.length < STEWARD_MEMORY_LIMITS.maxEntries) return false;
+  let oldest;
+  for (const entry of active) if (memoryIsExpired(entry) && (!oldest || entry.expiresAt < oldest.expiresAt)) oldest = entry;
+  if (oldest) store.entries.splice(store.entries.indexOf(oldest), 1);
+  return !oldest;
+}
 async function stewardImplMemoryWrite(args, ctx, config) {
   if (args.basis != null && !['user', 'activity'].includes(args.basis)) return stewardFail('invalid_request', 'basis must be user or activity');
   const activity = args.basis === 'activity';
@@ -946,7 +955,7 @@ async function stewardImplMemoryWrite(args, ctx, config) {
     // 128h-J12:复活会让生效条数 +1,所以它和「新写一条」一样要过容量闸(合并不加条数,不过)。
     // 漏这一条的话,库满之后复活就成了绕过上限的后门。
     // 2026-10 起这一支真的够得到:读库改成生效条与被否决条各自封顶(13j),200 条生效之外的否决条不再挤掉生效条。
-    if (revive && store.entries.filter(e => e.state === 'active').length >= STEWARD_MEMORY_LIMITS.maxEntries) {
+    if (revive && stewardMemoryFull(store)) {
       return { persist: false, result: stewardFail('capacity_exceeded', `steward memory is full (${STEWARD_MEMORY_LIMITS.maxEntries} active entries); veto something before writing more`) };
     }
     const at = nowIso();
@@ -990,8 +999,7 @@ async function stewardImplMemoryWrite(args, ctx, config) {
       stewardAppendDecision({ tool: 'steward_memory_write', pressed: ctx?.userPressed, args: { kind, chars: text.length, merged: true, ...(revived ? { supersedesVetoed: existing.id } : {}) }, targetSessionId: String(sourceRef.sessionId || ''), permissionMode: '', mayAct: 'auto', undoRef, basis: { memoryIds: [existing.id] } });
       return { persist: true, result: { ok: true, id: existing.id, merged: true, ...(revived ? { revived: true } : {}), undoRef } };
     }
-    const activeCount = store.entries.filter(e => e.state === 'active').length;
-    if (activeCount >= STEWARD_MEMORY_LIMITS.maxEntries) {
+    if (stewardMemoryFull(store)) {
       return { persist: false, result: stewardFail('capacity_exceeded', `steward memory is full (${STEWARD_MEMORY_LIMITS.maxEntries} active entries); veto something before writing more`) };
     }
     const entry = {
@@ -1664,7 +1672,7 @@ async function stewardImplNotify(args, ctx, config) {
 // 只描述可证明的时机。未列出的参数不承诺即时改变在途回合；相关功能下次读取配置时使用。
 function stewardSettingScope(key) {
   if (key === 'permissionMode') return { scope: 'defaults', effective: 'next_step' };   // 跟着默认走的线程,正在跑的也一样(02d)
-  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
+  if (['activeProvider', 'agentCliType', 'model', 'newThreadEngine', 'useClaudeCode'].includes(key)) return { scope: 'new_threads', effective: 'new_threads' };
   if (['stewardProviderId', 'stewardModel'].includes(key)) return { scope: 'steward', effective: 'next_turn' };
   if (key === 'turnIdleTimeoutMs') return { scope: 'application', effective: 'next_turn' };
   if (['questionTimeoutMs', 'permissionTimeoutMs'].includes(key)) return { scope: 'application', effective: 'next_wait', note: '读取新配置后创建的等待使用；已有等待不重新计时，在途回合可能沿用原配置。' };

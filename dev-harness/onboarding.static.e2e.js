@@ -319,6 +319,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     const api = async (url, init) => {
       const body = init && init.body ? JSON.parse(init.body) : null;
       calls.push({ url, body });
+      if (url === '/api/status') return { config: state.config };
       if (url === '/api/config') {
         // W6：照服务端 applyConfigPatch 那道门（116-3 B1）—— 切「全自动」缺 confirm:true 就 409 permission.confirm_required。
         // 修前这个桩一律放行，于是「向导选智能自动必然 409」这件事在这一层永远看不见（缺陷②）。
@@ -552,10 +553,11 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   const pool = [{ id: 'local', baseUrl: 'http://127.0.0.1:11434/v1' }, { id: 'local-3', baseUrl: 'http://127.0.0.1:8911/v1/' }, { id: 'localhost-x', baseUrl: 'http://127.0.0.1:8911/v1' }];
   ok(mod.reusableProviderFor(pool, 'local', 'HTTP://127.0.0.1:8911/v1') === pool[1]
+    && mod.reusableProviderFor(pool, 'local', 'http://127.0.0.1:8911/V1') === null
     && mod.reusableProviderFor(pool, 'local', 'http://127.0.0.1:9999/v1') === null
     && mod.reusableProviderFor(pool, 'openai', 'http://127.0.0.1:11434/v1') === null
     && mod.reusableProviderFor(pool, '', 'http://127.0.0.1:11434/v1') === null,
-  'D28d 复用判据：同谱系（id 或 id-N，不含 localhost-x 这种前缀撞名）＋同地址（忽略末尾斜杠与大小写）');
+  'D28d 复用判据：同谱系（id 或 id-N，不含 localhost-x 这种前缀撞名）＋同地址（忽略末尾斜杠、协议和主机名的大小写）');
 
   // 失败路径:服务端人话 + 「怎么办」
   const host4 = makeHost({ testResult: { ok: false, error: { code: 'api.request_failed', params: {}, message: '密钥无效或无权限(HTTP 401)' }, errorClass: 'provider_misconfigured' } });
