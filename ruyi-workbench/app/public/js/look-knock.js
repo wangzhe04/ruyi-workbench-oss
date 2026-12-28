@@ -73,7 +73,7 @@ export function createKnock({ on, place, answer, open, redraw, focusComposer, un
   function shut(one) { if (one.card) actCard(one.key, 'close'); else away.add(one.soon ? one.key + ':soon' : one.key); redraw(); focusComposer(); }
   const words = (cls, text) => { const node = el('span', cls, text); node.title = text; return node; };
   // The name gives way before the question does, but seven signs of it stay (a Latin letter is half a sign wide).
-  const named = text => { const node = words('look-knock-name', text), wide = [...text].reduce((sum, one) => sum + (one.charCodeAt(0) < 256 ? .5 : 1), .1); node.style.minWidth = `${Math.min(7, wide).toFixed(1)}em`; return node; };
+  const named = text => { const node = words('look-knock-name', text), wide = [...text].reduce((sum, one) => sum + (one.charCodeAt(0) < 256 ? .5 : 1), .1); node.style.minWidth = `min(100%, ${Math.min(7, wide).toFixed(1)}em)`; return node; };
 
   function openList(anchor) {
     press.changed();
