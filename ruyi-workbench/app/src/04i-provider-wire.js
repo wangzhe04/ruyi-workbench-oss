@@ -398,7 +398,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     over: () => Boolean(finishReason),
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt.usage) lastUsage = evt.usage;
+      if (evt.usage) lastUsage = joinUsage(lastUsage, evt.usage);
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
       const error = chatReplyError(evt);
@@ -451,6 +451,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       return out;
     },
   };
+}
+
+// 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
+function joinUsage(was, now) {
+  const hit = ProviderWireHooks.cachedInputTokensFromUsage(now, null) == null ? ProviderWireHooks.cachedInputTokensFromUsage(was, null) : null;
+  return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 
 // ── responses(OpenAI Responses API,DeepSeek /responses)───────────────────────────────────────────────
@@ -647,7 +653,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
+      if (evt && evt.usage) lastUsage = joinUsage(lastUsage, evt.usage); // some events carry usage directly
       const t = evt && evt.type;
       // 思考项的开合不算输出:它一到就算「已开始」的话,之后只有心跳的长思考会被空闲看门狗在 10 分钟时掐掉(见 07 heartbeatUntil)。
       if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item && evt.item.type !== 'reasoning'
@@ -812,12 +818,12 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id)
               || pending.some(e => identifies(e, item, output_index)))) decoder.feed({ type: 'response.output_item.done', item, output_index });
         }
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
         return true;
       }
       if (t === 'response.incomplete') { // truncated (e.g. max_output_tokens;incomplete_details.reason 为 content_filter 时单列)
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesIncompleteFinishReason(evt.response && evt.response.incomplete_details && evt.response.incomplete_details.reason);
         return true;
       }
@@ -828,7 +834,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return true;
       }
       if (t === 'response.failed') {
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         // Terminal failure — surface the error detail to the caller's existing httpError path(文本规则见 responsesFailedText)。
         responsesFailedError = responsesFailedText(evt.response, emitted);
         finishReason = 'error';

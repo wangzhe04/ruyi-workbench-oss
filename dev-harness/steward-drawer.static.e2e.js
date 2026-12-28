@@ -608,10 +608,14 @@ ok(/if \(row\.asksYou && typeof row\.asksYou === 'object' && String\(row\.asksYo
 ok(/const ASK_HEAD_KEYS = Object\.freeze\(\{[\s\S]{0,400}permission: 'stewardShell\.drawer\.asksYouPermission',[\s\S]{0,120}plan: 'stewardShell\.drawer\.asksYouApprove',[\s\S]{0,80}pool: 'stewardShell\.drawer\.asksYouApprove',/.test(drawer)
   && /head\.textContent = t\(ASK_HEAD_KEYS\[kind\] \|\| ASK_HEAD_KEYS\.soft\);/.test(drawer),
   'J10 卡片标题按【哪一类在等你】说话（它在问你／它等你放行／等你批），不是写死一句');
-ok(/if \(meta && kind === 'permission'\) \{/.test(drawer)
-  && /t\('stewardShell\.drawer\.askScope', \{/.test(drawer)
-  && /t\(ask\.revertible === true \? 'stewardShell\.drawer\.askRevertible' : 'stewardShell\.drawer\.askIrreversible'\)/.test(drawer),
-  'J10b permission 卡多两行「这一步要动什么」＋可撤销徽章；徽章只认 revertible 这一个落盘事实（有就说有，没有就说无法自动撤销，不编第三种）');
+const askMeta = functionBlock(drawerCode, 'appendAskMeta');
+ok(/if \(meta && kind === 'permission'\) \{\s*appendAskMeta\(/.test(drawerCode)
+  && askMeta.includes("t('stewardShell.drawer.askScope', {")
+  && askMeta.includes('warning = !view?.title && view?.warning')
+  && askMeta.includes('kept = ask.revertible === true && !warning')
+  && askMeta.includes("warning || t(kept ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible')")
+  && askMeta.includes("badge.dataset.revertible = kept ? '1' : '0'"),
+  'J10b permission 卡标明操作范围，文件或外发警告优先于撤销徽章，只有明确可撤销且没有这类警告才标为可撤销');
 ok(/if \(answer\) answer\.hidden = kind === 'permission' \|\| kind === 'plan' \|\| kind === 'pool' \|\| kind === 'question' && !questionTakesWords\(pendingForThread\);/.test(drawer)
   && html.includes('id="stewardDrawerAskAnswer"') && html.includes('id="stewardDrawerAskMeta"'),
   'J10c permission／plan／pool 是按一下的事：自由输入整块隐藏（别让人以为要打完字才算数），只能选的题也一样，两个新锚点静态写在 index.html 里');

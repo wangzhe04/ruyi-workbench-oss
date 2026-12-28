@@ -1958,6 +1958,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    fileImpact: permission?.fileImpact,
     ...(permission?.canPersist === false ? { canPersist: false } : {}),
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,

@@ -43,11 +43,12 @@ test('one place decides the words: title, sentence, facts and the words for the 
   }
 });
 
-test('without job nothing is different', async () => {
+test('a command has a file uncertainty note and no motion fields', async () => {
   const { describePermission } = await page.load('permission-summary.js');
   const { t } = await tools('zh-CN');
   const view = describePermission({ toolName: 'powershell_run', tier: 'exec', input: { command: 'dir' } }, { t });
-  assert.deepEqual(Object.keys(view).sort(), ['complete', 'folder', 'note', 'text']);
+  assert.deepEqual(Object.keys(view).sort(), ['brief', 'complete', 'folder', 'note', 'text']);
+  assert.equal(view.brief, t('look.ask.blind'));
   assert.equal(view.complete, true);
 });
 

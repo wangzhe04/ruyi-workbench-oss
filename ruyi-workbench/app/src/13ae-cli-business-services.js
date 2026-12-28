@@ -411,7 +411,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.

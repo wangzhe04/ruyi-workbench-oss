@@ -990,9 +990,11 @@ function cachedInputTokensFromUsage(usage, missing = 0) {
   if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
-    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
-    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  // 有的中转站另外补一格写着 0 的占位:哪一格报了命中就用哪一格。
+  const said = [usage.prompt_tokens_details?.cached_tokens, usage.input_tokens_details?.cached_tokens,
+    usage.prompt_tokens_details?.cache_read_input_tokens, usage.input_tokens_details?.cache_read_input_tokens,
+    usage.cache_read_input_tokens, usage.cached_tokens, usage.prompt_cache_hit_tokens].filter(v => v != null);
+  const raw = said.find(v => Number(v) > 0) ?? said[0];
   if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
@@ -1017,7 +1019,7 @@ function computeProviderCost(provider, inTok, outTok, cachedInTok = 0, model = '
   const resolved = override ? {
     inputPerM: override.inputPerM == null ? pricing.inputPerM : override.inputPerM,
     outputPerM: override.outputPerM == null ? pricing.outputPerM : override.outputPerM,
-    cachedInputPerM: override.cachedInputPerM == null ? (pricing.cachedInputPerM == null ? pricing.inputPerM : pricing.cachedInputPerM) : override.cachedInputPerM,
+    cachedInputPerM: override.cachedInputPerM ?? pricing.cachedInputPerM ?? override.inputPerM ?? pricing.inputPerM,   // 都没填缓存价:按这个模型自己的输入价
     currency: pricing.currency,
   } : pricing;
   return computeCostFromPricing(resolved, inTok, outTok, cachedInTok);
@@ -35110,7 +35112,7 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
     over: () => Boolean(finishReason),
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt.usage) lastUsage = evt.usage;
+      if (evt.usage) lastUsage = joinUsage(lastUsage, evt.usage);
       // 流内错误帧(上游中途失败时网关/代理常这样收尾,有的还跟一个 [DONE]):终止流,交给调用方的 httpError 路径。
       // 修前它被当成普通帧忽略,半截回答被当作成功落盘。
       const error = chatReplyError(evt);
@@ -35163,6 +35165,12 @@ function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
       return out;
     },
   };
+}
+
+// 有的中转站在中途那一帧报了缓存命中,最后一帧只剩总数。最后一帧说了算(0 也算),它没提的命中数留着;不然整发都按原价记账。
+function joinUsage(was, now) {
+  const hit = ProviderWireHooks.cachedInputTokensFromUsage(now, null) == null ? ProviderWireHooks.cachedInputTokensFromUsage(was, null) : null;
+  return hit == null ? now : { ...now, prompt_tokens_details: { ...now.prompt_tokens_details, cached_tokens: hit } };
 }
 
 // ── responses(OpenAI Responses API,DeepSeek /responses)───────────────────────────────────────────────
@@ -35359,7 +35367,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   const decoder = {
     feed(evt) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
-      if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
+      if (evt && evt.usage) lastUsage = joinUsage(lastUsage, evt.usage); // some events carry usage directly
       const t = evt && evt.type;
       // 思考项的开合不算输出:它一到就算「已开始」的话,之后只有心跳的长思考会被空闲看门狗在 10 分钟时掐掉(见 07 heartbeatUntil)。
       if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item && evt.item.type !== 'reasoning'
@@ -35524,12 +35532,12 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
           if (item?.type === 'reasoning' || item?.type === 'function_call' && (!streamed || slotForItem(item.id, item.call_id)
               || pending.some(e => identifies(e, item, output_index)))) decoder.feed({ type: 'response.output_item.done', item, output_index });
         }
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesFailedError ? 'error' : refused ? 'content_filter' : 'stop';
         return true;
       }
       if (t === 'response.incomplete') { // truncated (e.g. max_output_tokens;incomplete_details.reason 为 content_filter 时单列)
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         finishReason = responsesIncompleteFinishReason(evt.response && evt.response.incomplete_details && evt.response.incomplete_details.reason);
         return true;
       }
@@ -35540,7 +35548,7 @@ function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
         return true;
       }
       if (t === 'response.failed') {
-        if (evt.response && evt.response.usage) lastUsage = evt.response.usage;
+        if (evt.response && evt.response.usage) lastUsage = joinUsage(lastUsage, evt.response.usage);
         // Terminal failure — surface the error detail to the caller's existing httpError path(文本规则见 responsesFailedText)。
         responsesFailedError = responsesFailedText(evt.response, emitted);
         finishReason = 'error';
@@ -67947,6 +67955,9 @@ function refusedServersText(refused, bridgedRoute, locale) {
 //           more (skills that were switched off, a mode that ended) have no subject.
 //   event   belongs to its message, like the result of a memory check. Later ones add to it. It leaves when its scope
 //           (the selection it was made for) is another one, when its sources changed, or after its turn if once is set.
+// Another service or model takes some notes elsewhere (Claude has the rules in its system prompt) or not at all (a model that sees no pictures).
+// What the rows carried for the one before waits on them under its name (meta.turnNotesOf) and is put back when the user returns to it:
+// its provider still knows the conversation as it was, and a first message that has changed is read again with everything behind it.
 // The history row keeps ids only. Memory excerpts stay in memory, never in the session file. The other texts (policies,
 // states) are saved with the session (02 setSessionPrefixCache): without them the first message after a restart was sent without its old notes,
 // and the provider read the whole session again at full price. After a restart unknown texts are left out.
@@ -67999,7 +68010,8 @@ function keptTurnNotesText(sessionId, history, counted, now = []) {
 // Returns rows with their notes, and stores the ids of the notes that belong to the row at index `at`.
 // valid(note) is a last synchronous check. append(rows, text) puts a text behind the last user row of rows
 // (10 appendPromptToLastUserMessage).
-function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append }) {
+// route: whom this request goes to. was: whom the last one went to.
+function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, valid, append, route, was }) {
   const now = new Map(notes.filter(Boolean).map(n => [n.id, n]));
   let texts = turnNoteTexts.get(sessionId);
   if (!texts) texts = new Map();
@@ -68029,9 +68041,15 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
     // A note that was taken out must not come back at its old place.
     if (row && JSON.stringify(turnNoteIds(row)) !== JSON.stringify(ids)) row.meta = { ...(row.meta || {}), turnNotes: ids };
   };
+  const moved = paired && !!route && !!was && route !== was;
+  const comeBack = row => {
+    const ids = turnNoteIds(row), of = row?.meta?.turnNotesOf || {}, back = of[route] || ids;
+    if (ids.length || of[route]) row.meta = { ...row.meta, turnNotesOf: Object.fromEntries([[was, ids], ...Object.entries(of).filter(([key]) => key !== was && key !== route)].slice(0, 6)) };
+    return back.filter(id => !seen.has(id) || known(id)?.subject || known(id)?.event);   // a rule that stands further up again is not said twice
+  };
   let lastScoped = '';
   for (let i = 0; i < view.length && i < at; i += 1) {
-    const live = turnNoteIds(paired ? history[i] : view[i]).filter(known);
+    const live = (moved ? comeBack(history[i]) : turnNoteIds(paired ? history[i] : view[i])).filter(known);
     for (const id of live) { seen.add(id); if (known(id).scope) lastScoped = id; }
     attach(i, live); store(i, live);
   }
@@ -68081,6 +68099,138 @@ function showFolderNews(view, history) {
   if (view.length !== history.length) return view;
   return view.map((message, i) => folderNewsOf(history[i]).reduce((row, text) => typeof row?.content === 'string' ? { ...row, content: row.content + '\n\n' + text }
     : Array.isArray(row?.content) ? { ...row, content: [...row.content, { type: 'text', text }] } : row, message));
+}
+
+// Display facts only. For a connector the names are arguments, never a reason to probe the local disk.
+PermissionWaitHooks.namedFiles = permissionNamedFiles;
+PermissionWaitHooks.fileReview = permissionFileReview;
+function permissionNamedFiles(name, input, reasons) {
+  const args = input || {}, bare = stewardExemptBareName(name);
+  const command = ['powershell_run', 'script_run', 'shell_start', 'shell_send', 'Bash', 'PowerShell'].includes(bare);
+  const send = reasons.exemptCategories?.includes('outbound_send') || /^(?:send|upload|post|publish)(?:_|$)/i.test(bare) && bare !== 'send_to_agent';
+  const cli = CLI_WRITE_TOOLS.includes(name), deleting = stewardExemptStructuredDelete(name);
+  const spec = Object.hasOwn(BRIDGED_WRITE_PATH_ARGS, bare) && BRIDGED_WRITE_PATH_ARGS[bare];
+  if (!send && !cli && !deleting && !spec) return {};
+  const keys = command ? [] : send ? ['attachments', 'attachment', 'files', 'file_paths', 'filePaths', 'file', 'file_path', 'filePath', 'paths', 'path']
+    : cli ? [name === 'NotebookEdit' ? 'notebook_path' : 'file_path']
+    : spec && !deleting ? (spec.multi || [spec]).map(place => place.field) : ['file_path', 'paths', 'path', 'files'];
+  const names = new Set(); let partial = false, length = 0;
+  for (const key of keys) {
+    if (args[key] == null) continue;
+    const values = Array.isArray(args[key]) ? args[key] : [args[key]];
+    if (values.length > 100) partial = true;
+    for (const v of values.slice(0, 100)) {
+      const p = typeof v === 'string' ? v : v?.path || v?.file_path || v?.filePath;
+      if (typeof p !== 'string' || p.length > 1024 || !p.trim() || (length += p.length) > 32768 || names.size >= 100) partial = true;
+      else names.add(p);
+    }
+  }
+  return { fileImpact: { kind: send ? 'send' : 'named', paths: [...names], partial: partial || !names.size } };
+}
+
+// Share the checkpoint inspection for individual files. A folder needs a walk, never a promise
+// about recovery. A slow read can outlive the deadline but cannot add to the returned snapshot.
+async function permissionFileReview(name, input, ctx, undo, bridge, reviewed) {
+  const args = input || {}, deleting = name === 'file_delete', moving = name === 'file_move', copying = name === 'file_copy';
+  const tree = !bridge && args.recursive && (deleting || moving || copying);
+  const output = !bridge && (name === 'acceptance_report' ? args.path : name === 'desktop_screenshot' && args.outputPath);
+  const count = !bridge && (output || deleting || (moving || copying) && args.overwrite || ['file_write', 'file_edit', 'archive_zip', 'http_download'].includes(name));
+  const track = count || !bridge && moving;
+  const kind = deleting ? 'delete' : 'overwrite', found = new Map(), stamps = new Map();
+  let stopped = false, timer, bytes = 0, entries = 0, length = 0, skipped = false, newest = 0;
+  const budget = 240, end = performance.now() + budget;
+  const check = () => { if (stopped || ctx.stopped?.() || performance.now() >= end) throw new Error('stopped'); };
+  const record = (file, raw, stat, source) => {
+    check();
+    const key = samePathKey(file);
+    stamps.set(key, stat);
+    if (!count || !stat && !deleting && name !== 'file_edit') return;
+    if (source && stat?.isFile() && WriteBoundaryHooks.sameFileKind(source.file, file, source.stat, stat)) return;
+    if (!stat?.isFile() || found.has(key)) { skipped = true; return; }
+    if ((length += raw.length) > 32768 || found.size >= 256) throw new Error('incomplete');
+    found.set(key, raw); bytes += stat.size; newest = Math.max(newest, stat.mtimeMs);
+  };
+  const inspect = async (file, write, missing = false) => {
+    check();
+    const guard = await guardFileToolPath(file, ctx, { tool: name, write, whole: write && !missing });
+    if (!guard.ok || await outsideThreadFolder(guard.absPath || file, ctx.workingDir || ctx.session?.cwd)) throw new Error('outside');
+    check();
+    const stat = await privacyLocalIo(file, false, () => fsp.lstat(file)).catch(error => { if (!missing || error.code !== 'ENOENT') throw error; return null; });
+    if (stat?.isSymbolicLink()) throw new Error('link');
+    return { file, stat, guarded: guard.absPath || file };
+  };
+  let moveSource; // Move targets arrive in source/destination pairs. Copies only supply the destination.
+  function recordTarget(file, raw, stat, index, guarded) {
+    check();
+    if (!track) return;
+    const from = moving && index % 2 === 0;
+    if (deleting && args.paths || from && args.items) file = WriteBoundaryHooks.batchSource(file, guarded, stat);
+    if (from) { moveSource = { file, stat }; stamps.set(samePathKey(file), stat); return; }
+    if (copying && stat) return recordCopy(file, raw, stat, index);
+    record(file, raw, stat, moveSource);
+  }
+  async function recordCopy(file, raw, stat, index) {
+    const from = await WriteBoundaryHooks.resolveReadPath((args.items?.[index] || args).from, ctx);
+    const same = from.toLowerCase() === file.toLowerCase();
+    record(file, raw, stat, same && (from === file ? { file, stat } : await inspect(from, false)));
+  }
+  async function walk(from, to, raw, depth) {
+    if (++entries > 1000 || depth > 32) throw new Error('limit');
+    const source = await inspect(from, !copying), stat = source.stat, dest = to && (await inspect(to, true, true)).stat;
+    if (!depth) from = WriteBoundaryHooks.batchSource(from, source.guarded, stat);
+    if (!copying) stamps.set(samePathKey(from), stat);
+    if (stat.isFile()) return record(to || from, raw, to ? dest : stat, to && source);
+    if (!stat.isDirectory() || dest && !dest.isDirectory()) throw new Error('unsupported');
+    check();
+    const dir = await privacyLocalIo(from, false, () => fsp.opendir(from));
+    for await (const entry of dir) {
+      check();
+      await walk(path.join(from, entry.name), to && path.join(to, entry.name), path.join(raw, entry.name), depth + 1);
+    }
+  }
+  const run = async () => {
+    check();
+    if (output) {
+      if (typeof output !== 'string') throw new Error('path');
+      const file = await WriteBoundaryHooks.resolvePath(output, ctx);
+      record(file, output, (await inspect(file, true, true)).stat);
+      return false;
+    }
+    if (track && (deleting || moving || copying)) {
+      const list = deleting ? args.paths : args.items;
+      const valid = p => typeof p === 'string' && p.trim();
+      if (list && (!Array.isArray(list) || !list.length || list.length > 100 || deleting && args.path)) throw new Error('batch');
+      if (!(list || [deleting ? args.path : args]).every(p => deleting ? valid(p) : valid(p?.from) && valid(p.to))) throw new Error('path');
+    }
+    if (name === 'http_download' && /[\\/]$/.test(args.dest)) throw new Error('unknown name');
+    if (!tree) return undo({ check, record: recordTarget });
+    if (!track) return false;
+    const roots = deleting ? args.paths || [args.path] : args.items || [args];
+    for (const root of roots) {
+      check();
+      const raw = deleting ? root : root?.to;
+      const from = await (copying ? WriteBoundaryHooks.resolveReadPath : WriteBoundaryHooks.resolvePath)(deleting ? raw : root.from, ctx);
+      await walk(from, deleting ? null : await WriteBoundaryHooks.resolvePath(raw, ctx), raw, 0);
+    }
+    return false;
+  };
+  let canUndo = false, partial = true;
+  try {
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, budget); });
+    const result = await Promise.race([run(), timeout]);
+    partial = skipped || result === undefined;
+    canUndo = result === true;
+  } catch { /* only report the files already verified */ }
+  finally { stopped = true; clearTimeout(timer); }
+  // Only the execution of this exact call gets the stamps. They never enter the event or the registry.
+  if (reviewed && track && !partial) reviewed.files = stamps;
+  const fileImpact = count && (deleting || found.size || partial) ? { kind, paths: [...found.values()], bytes, partial }
+    : name === 'archive_unzip' && args.overwrite && args.list !== true ? { kind, paths: [], partial: true } : null;
+  if (deleting && fileImpact && !partial && newest > 0) {
+    const last = new Date(newest);
+    if (last.setFullYear(last.getFullYear() + 2) <= Date.now()) fileImpact.unmodifiedTwoYears = true;
+  }
+  return { canUndo: canUndo && !fileImpact?.partial, ...(fileImpact ? { fileImpact } : {}) };
 }
 
 // 原生 Ollama 的判据(既有口径:服务商 id / 名称带 ollama,或地址端口是 Ollama 默认的 11434)。只有它有 /api/ps、/api/show
@@ -68447,7 +68597,10 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
+    // requirement unmet → drop. But not from a conversation that has the tool (opts.held): a probe that says offline, or nothing yet after a start,
+    // would change the tools in front of everything, and the provider reads the whole conversation again, twice. The tool says itself that it is offline.
+    if (caps && !toolRequirementsMet(t.name, caps, config).met
+      && !(opts?.held?.has(t.name) && toolRequirementsMet(t.name, { ...caps, gitCli: true, network: { online: true } }, config).met)) continue;
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、
@@ -70169,30 +70322,44 @@ function toolIsRevertible(toolName) {
 // the former content only up to JOURNAL_MAX_BEFORE_BYTES, so look at the files the call will replace, remove or move away.
 // Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
 // A no costs nothing: the change card still offers the undo when there turns out to be one.
-const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
-async function toolCallCanUndo(toolName, input, ctx) {
+async function toolCallCanUndo(toolName, input, ctx, review) {
   const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
   if (!toolIsRevertible(name)) return false;
   const native = REVERTIBLE_TOOLS.has(name);
-  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  const batchOnly = (name === 'file_move' || name === 'file_copy') && Array.isArray(args.items);
+  const targets = native ? writeTargetsOfCall(name, args, batchOnly ? [] : ASK_PATH_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
   // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
   const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
-  if (targets.length < places) return false;
+  if (targets.length < places) { if (review && native) throw new Error('missing target'); return false; }
   // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
   const look = async file => {
     const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
     if (!guard.ok) throw new Error('outside');
-    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    review?.check();
+    const target = native ? file : guard.absPath || file;
+    const stat = await privacyLocalIo(target, false, () => fsp.lstat(target)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+    return { stat, guarded: guard.absPath || file };
   };
   try {
-    for (const target of targets) {
-      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
-      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
-      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    let kept = true, beforeBytes = 0;
+    for (let at = 0; at < targets.length; at += 8) {
+      review?.check();
+      const batch = await Promise.allSettled(targets.slice(at, at + 8).map(async target => {
+        const file = native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target;
+        review?.check();
+        return { file, target, ...await look(file) };
+      }));
+      for (const [offset, result] of batch.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        const { file, target, stat, guarded } = result.value;
+        if (review) await review.record(file, target, stat, at + offset, guarded);
+        if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;
+        if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES || (beforeBytes += stat.size) > JOURNAL_GLOBAL_MAX_BYTES) kept = false;
+      }
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
-    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
-  } catch { return false; }
+    return kept && (native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source)).stat?.isFile() === true);
+  } catch (error) { if (review) throw error; return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -70240,7 +70407,8 @@ function permissionOwnFolder(bridge) {
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 12e runGatedCall 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
-  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
+  const reasons = permissionExemptCategories(name, tier, input), target = permissionDisplayTarget(name, input) || { name, input };
+  return { ...reasons, ...PermissionWaitHooks.namedFiles(target.name, target.input, reasons), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -70262,6 +70430,7 @@ RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode
 RUYI_EVENTS.subscribe(name => { if (name === 'config.written') for (const id of new Set([...pendingPermissions.values()].map(entry => entry.sessionId))) setImmediate(settlePromptsAfterModeChange, id); });   // 跟着全局默认的线程同理
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
+  if (origin?.stopped?.()) return Promise.resolve({ behavior: 'deny', message: 'stopped' });
   const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
@@ -70270,6 +70439,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), consentMark: threadConsentMark(sessionId), ...(alwaysAsk ? { alwaysAsk: true } : {}), ...(job ? { job } : {}) };
+    if (origin?.fileImpact) facts.fileImpact = origin.fileImpact;
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -70292,7 +70462,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk, job, fileImpact: facts.fileImpact,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     if (pause && pause.enabled) {
@@ -70366,11 +70536,11 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
       if (before && facts?.digest === before.digest) return { args, agreed: before };
       if (stopped()) return { decision: { behavior: 'deny', message: 'stopped' } };   // the turn ended meanwhile: nobody would answer any more
       if (!before && bridge && allowed(args)) return { args, agreed: { how: 'mode', ...(facts ? { digest: facts.digest } : {}) } };
-      const decision = await ask(args, { bridge, job: facts?.job });
+      const reviewed = {}, decision = await ask(args, { bridge, job: facts?.job }, reviewed);
       if (!decision || decision.behavior !== 'allow') return { decision };
       // Without a card the journal does not say that there was one.
       const how = decision.how && decision.how !== 'card' ? decision.how : facts ? 'card' : '', agreed = { ...(how ? { how } : {}), ...(facts ? { digest: facts.digest } : {}) }, edited = decision.updatedInput;
-      if (!edited || typeof edited !== 'object') return { args, agreed };
+      if (!edited || typeof edited !== 'object' || reviewed.files && require('node:util').isDeepStrictEqual(edited, args)) return { args, agreed: { ...agreed, ...reviewed } };
       args = change(args, edited);
       if (!facts) return { args, agreed };   // without a card the arguments themselves were what was shown and edited
       before = agreed;
@@ -70381,7 +70551,6 @@ async function askAboutCall(args, { target, ctx, ask, change, stopped = () => fa
 // itself gets when it goes out. gateNow(args): what the permission mode says at this moment. put(args, origin) asks the question, and calls
 // origin() for what belongs to it: a helper says first that somebody is waiting.
 function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf, gateNow, stopped, put }) {
-  const { session, config, workingDir } = ctx;
   return {
     ctx, stopped,
     allowed: given => gateNow(given) === 'allow',
@@ -70390,12 +70559,15 @@ function callQuestion({ name, bridge, ctx, configNow = () => ctx.config, routeOf
       return { bridge: routeOf(inner.name), input: inner.input };
     },
     change: (given, edited) => typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(given, edited, name) : edited,
-    ask: (given, facts) => put(given, async () => ({
-      ...facts,
-      alwaysAsk: !bridge && await nativeWriteAlwaysAsks(name, given, { session, config: configNow(), workingDir }),
-      canUndo: await toolCallCanUndo(name, given, { session, config, workingDir }),
-      stillAsks: () => gateNow(given) !== 'allow',   // 128f-⑪
-    })),
+    ask: (given, facts, reviewed) => put(given, async () => {
+      const target = unwrapToolInvokeCall({ name, input: given });
+      const scope = { ...ctx, config: configNow(), stopped };
+      const inspect = review => name !== target.name && !REVERTIBLE_TOOLS.has(target.name) ? false : toolCallCanUndo(target.name, target.input, scope, review);
+      const alwaysAsk = !bridge && await nativeWriteAlwaysAsks(name, given, scope);
+      const files = await PermissionWaitHooks.fileReview(target.name, target.input, scope, inspect, facts.bridge || bridge, reviewed);
+      return { ...facts, stopped, alwaysAsk, ...files, canUndo: name === target.name && files.canUndo,
+        stillAsks: () => gateNow(given) !== 'allow' };
+    }),
   };
 }
 // What the model hears when the call does not go out. Nothing when it does.
@@ -70492,7 +70664,7 @@ function failoverBackupRefused(id, call) { return /^HTTP 4(?:01|03|04|29)\b/.tes
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
-Object.assign(ProviderWireHooks, { makeId, redact, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
+Object.assign(ProviderWireHooks, { makeId, redact, cachedInputTokensFromUsage, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
 // 21-E3: 已执行动作的参数历史双视图 —— 纯函数(可 e2e 直测)。execution/audit view 保留完整 rawArgs
 // (session.actionAudit + providerHistory 原消息),provider model view 投影为紧凑 envelope。
@@ -82565,7 +82737,7 @@ function recordCompactUsage(session, provider, sc, attribution) {
       outTok = uOut > 0 ? uOut : Math.round(estimateContentTokens(sc.summary || ''));
       estimated = (uIn <= 0 || uOut <= 0);
     } else { inTok = Number(sc.promptTokensEst) || 0; outTok = Math.round(estimateContentTokens(sc.summary || '')); estimated = true; }
-    const cachedInTok = estimated ? 0 : Math.min(inTok, cachedInputTokensFromUsage(u));
+    const cachedInTok = uIn > 0 ? Math.min(inTok, cachedInputTokensFromUsage(u)) : 0;   // 输出数是估的,不妨碍命中数是真的
     const ledgerModel = sc.model || provider.model || '';
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
     appendUsageLedger({
@@ -84278,9 +84450,8 @@ async function runSessionTurn(input) {
   const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
   const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
     permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
-  withLiveChoices(session);   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-  const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
+  const live = withLiveChoices(session), routeSource = routeOverride ? { ...live, engineRoute: routeOverride } : live;   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里
@@ -96228,6 +96399,9 @@ async function resolveFileToolPath(raw, ctx) {
   return path.resolve(await resolveFileToolRoot({}, ctx), s);
 }
 WriteBoundaryHooks.resolvePath = resolveFileToolPath;   // 03 的写边界预检(弹窗之前)与 handler 同一条解析链,见 03 preflightWriteBoundary
+WriteBoundaryHooks.resolveReadPath = resolveReadPath;
+WriteBoundaryHooks.sameFileKind = fileMoveSameFileKind;
+WriteBoundaryHooks.batchSource = fileBatchSource;
 function fileToolNotFound(p, raw) {
   const rel = raw != null && !path.isAbsolute(String(raw));
   return { ok: false, code: 'not_found', error: '文件不存在', path: p,
@@ -96340,6 +96514,11 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
 // 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
 const fileToolStamp = st => st && [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join('/');
+// A prompt can stay open while a file changes. A missing destination was reviewed as null.
+function fileReviewConflict(ctx, file, stat) {
+  const files = ctx?.agreed?.files;
+  if (files && fileToolStamp(files.get(samePathKey(file))) !== fileToolStamp(stat)) return { ok: false, code: 'workspace_file_changed', error: 'workspace_file_changed' };
+}
 function fileToolChanged() { throw Object.assign(Error('workspace_file_changed'), { code: 'workspace_file_changed' }); }
 async function checkFileOriginal(file, stat, bytes) {
   if (Buffer.isBuffer(bytes) && !journalImagesMatch(await journalCurrentFileImage(await realpathForContainment(file)), journalBytesImage(bytes))) fileToolChanged();
@@ -96529,6 +96708,13 @@ function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null,
   return out;
 }
 
+// Review uses the guarded path. Execution also checks that the on-disk spelling still agrees.
+function fileBatchSource(from, realFrom, stat, spelled = realFrom) {
+  if (stat?.isSymbolicLink()) return from;
+  const key = samePathKey(spelled);
+  return key === samePathKey(from) || /~\d/.test(from) && key === samePathKey(realFrom) ? spelled : from;
+}
+
 // file_move / file_copy 的「源与目标是不是同一个文件」判定(纯函数,便于单测;不碰盘):
 //   'identical' = 解析后路径逐字相同;
 //   'case-only' = 只有大小写不同、且 stat 显示是同一个文件(同 dev + 非零 ino)—— 大小写不敏感文件系统(NTFS / macOS 默认)上的改名;
@@ -96613,6 +96799,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (st.isSymbolicLink()) fail('symlink_refused', 'Directory/batch operations do not follow symlinks: ' + from);
     const dest = to ? await privacyLocalIo(to, false, () => fsp.lstat(to)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; }) : null;
     if (dest?.isSymbolicLink()) fail('symlink_refused', 'Destination is a symlink: ' + to);
+    if (operation !== 'file_copy' && fileReviewConflict(ctx, from, st) || to && st.isFile() && fileReviewConflict(ctx, to, dest)) fileToolChanged();
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
       if (operation !== 'file_copy' && (inside(realFrom, workspace) || second && inside(realFrom, second) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
@@ -96633,8 +96820,8 @@ async function fileToolBatch(operation, args, ctx) {
       const realFrom = await check(from, operation !== 'file_copy'), spelled = await privacyLocalIo(from, false, () => fsp.realpath(from)).catch(() => from);
       // 记账用盘上的真名:写成 LONGFO~1 或换了大小写的,撤销时照抄就会建出一个叫那个名字的文件夹。
       // 点名的那一项本身是链接时一个字不换:真名是链接背后的地方,换过去删的就是那里的真东西(下面 visit 见到链接就拒)。
-      const isLink = !!(await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(() => null))?.isSymbolicLink();
-      if (!isLink && (samePathKey(spelled) === samePathKey(from) || /~\d/.test(from) && samePathKey(spelled) === samePathKey(realFrom))) from = spelled;
+      const stat = await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(() => null);
+      from = fileBatchSource(from, realFrom, stat, spelled);
       const realTo = to && await check(to, true);
       const endpoints = [{ at: realFrom, source: true }, ...(realTo ? [{ at: realTo }] : [])];
       if (realTo && (inside(realFrom, realTo) || inside(realTo, realFrom))) fail('overlapping_paths', 'Source and destination must not overlap.');
@@ -97217,6 +97404,7 @@ const FILE_TOOL_HANDLERS = {
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+        const conflict = fileReviewConflict(ctx, p, st); if (conflict) return conflict;
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
         // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
         const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
@@ -97349,6 +97537,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, p); if (f) return f;
           throw e;
         }
+        const conflict = fileReviewConflict(ctx, p, stBefore); if (conflict) return conflict;
         let rawBytes;
         if (!(stBefore.isFile() && stBefore.size > FILE_EDIT_MAX_BYTES)) {
           try { rawBytes = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
@@ -97478,6 +97667,7 @@ const FILE_TOOL_HANDLERS = {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
+        const conflict = fileReviewConflict(ctx, p, st); if (conflict) return conflict;
         if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
         // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
         if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
@@ -97539,6 +97729,7 @@ const FILE_TOOL_HANDLERS = {
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+        const conflict = fileReviewConflict(ctx, from, fromSt) || fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -97664,6 +97855,7 @@ const FILE_TOOL_HANDLERS = {
       if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+        const conflict = fileReviewConflict(ctx, to, toSt); if (conflict) return conflict;
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
@@ -97964,6 +98156,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
       const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      const conflict = fileReviewConflict(ctx, dest, destSt); if (conflict) return conflict;
       const destExists = !!destSt;
       const refused = destExists && await fileOverwriteRefusal(ctx, dest, destSt.size);
       if (refused) return refused;
@@ -98598,6 +98791,10 @@ const DESKTOP_TOOL_HANDLERS = {
         const gShot = await guardFileToolPath(outPathRaw, ctx, { tool: 'desktop_screenshot', write: true });
         if (!gShot.ok) return { ok: false, error: gShot.error, code: gShot.code, path: outPathRaw };
         outPath = gShot.absPath;
+        if (ctx?.agreed?.files) {
+          const stat = await privacyLocalIo(outPathRaw, false, () => fsp.lstat(outPathRaw)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; });
+          const conflict = fileReviewConflict(ctx, outPathRaw, stat); if (conflict) return conflict;
+        }
       }
       const monitor = args.monitor == null ? '' : String(args.monitor).replace(/\s/g, '').toLowerCase();
       if (!/^(?:|all|-?\d{1,6},-?\d{1,6})$/.test(monitor)) return { ok: false, code: 'invalid_args', error: "monitor 只能是 'all',或那块屏幕上的一个点 'x,y'(桌面坐标);这里不认屏幕序号", hint: "要看刚才点过的地方,就给那一下的坐标,如 monitor:'2700,500';省略 monitor 就截主屏;答复里的 monitors 列出每块屏幕的位置" };
@@ -98747,6 +98944,7 @@ const NETWORK_TOOL_HANDLERS = {
       let exists = false, before = null, jctx = null, jr = null;
       try {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const conflict = fileReviewConflict(ctx, pathForJournal, st2); if (conflict) return conflict;
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
         const refused = exists && await fileOverwriteRefusal(ctx, dest, st2.size);
@@ -102413,9 +102611,9 @@ function createTurnRequest({ session, turnEffort, config, provider, model, wire,
         // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
         // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
         notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
-        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage });
+        valid: n => !n.sources || memoryValid(n.sources.entries), append: appendPromptToLastUserMessage, route: freezeRoute, was: session.prefixCache.notesRoute });
       msgs.splice(1, limit, ...rows.slice(0, limit));
-      if (!summary) saveTurnNotes(session);
+      if (!summary) { saveTurnNotes(session); session.prefixCache.notesRoute = freezeRoute; }
     } else if (turnVolatile && useVolatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
@@ -104015,7 +104213,8 @@ function prepareTurnTools({ session, config, provider, model, base, apiStyle, wi
     const bridgedPending = isStewardTurn ? null : startEarly(collectBridgedToolsForTurn(config));
     // 桌面覆盖为 null 时跟随全局 allowDesktopTools。管家工具包没有桌面工具，草稿本仅供普通主回合使用。
     const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
-    const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+    const held = new Set([session.toolSchemaNames, ...(Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.map(row => row?.names) : [])].flatMap(sanitizeToolSchemaNames));
+    const ownTools = buildOpenAiTools(config, caps, { held, skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
     return { caps, enabledSkillEntries, resourceUsage, resourcePlan, bridgedPending, skillPageOwner, ownTools, bridged: { tools: [], route: {} } };
   }
   function complete({ caps, enabledSkillEntries, resourceUsage, resourcePlan, skillPageOwner, ownTools, bridged }) {
@@ -111996,6 +112195,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    fileImpact: permission?.fileImpact,
     ...(permission?.canPersist === false ? { canPersist: false } : {}),
     ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), consentMark: threadConsentMark(sessionId), ...(permission?.ownFolder === true ? { ownFolder: true } : {}), ...(permission?.carriesData === true ? { carriesData: true } : {}), ...(permission?.alwaysAsk === true ? { alwaysAsk: true } : {}), ...(permission?.job ? { job: permission.job } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
@@ -135701,7 +135901,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     let decision = await PermissionWaitHooks.wait(sessionId, new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, canPersist: facts.canPersist, carriesData: facts.carriesData === true, alwaysAsk, fileImpact: facts.fileImpact };
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
         // Registry cleanup belongs to the intervention command core, not to a stale CLI grant.

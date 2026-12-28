@@ -1,5 +1,5 @@
 'use strict';
-import { describePermission, permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, permissionReasons, clipText } from './permission-summary.js';
+import { describePermission, permissionPlainSummary, permissionPreviewText, isCommandTool, permissionTierMeta, clipText } from './permission-summary.js';
 import { el } from './util.js';
 import { buildModal } from './modal.js';
 import { askedBy, namedQuestion } from './direct-question.js';
@@ -9,6 +9,7 @@ import { apiErrorSentence } from './api-error-i18n.js';
 import { EVENT_STREAM_ROW_EVENTS } from './event-stream.js';
 import { isNextLook } from './look.js';
 import { requestWords } from './ask-words.js';
+import { appendFileList, showFileArguments } from './permission-files.js';
 
 const CACHE_KEY = 'ruyi.steward.decisions.v1';
 const MAX_ROWS = 500;
@@ -41,7 +42,24 @@ function paintJobDecision(headline, risk, current, { t, humanizeToolName }) {
     ...(job.words.length ? [el('pre', 'steward-decision-context', job.words.join('\n'))] : []));
   return true;
 }
+function paintPermissionDecision(headline, risk, current, { t, humanizeToolName }) {
+  const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true, threadFolder: current.cwd };
+  const display = current.displayTarget || { name: current.toolName, input: current.input };
+  const view = describePermission(current, opts), tier = permissionTierMeta(current.tier, t);
+  headline.textContent = view.text;
+  const kept = current.revertible && !view.warning;
+  risk.replaceChildren(...(opts.ownFolder ? [] : [el('span', 'perm-tier ' + tier.cls, tier.label)]),
+    el('span', 'steward-decision-category', view.note),
+    ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (kept ? 'yes' : 'no'), view.warning || t(kept ? 'permission.revertible' : 'permission.notRevertible'))]));
+  const plain = permissionPlainSummary(display.name, display.input, opts);
+  if (plain) risk.append(el('p', 'perm-plain', plain.text));
+  if (view.brief) risk.append(el('p', 'perm-plain', view.brief));
+  appendFileList(risk, view, t);
+  if (view.folder) risk.append(el('p', 'perm-folder', view.folder));
+  if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) })));
+}
 function appendDetails(tech, iv) {
+  if (iv.type === 'permission' && !iv.job && !onCard(iv)) tech.open = showFileArguments(iv);
   const sent = iv.type === 'permission' ? iv.job?.sent : null;   // 动作任务给最终发出去的参数
   const details = sent ? (typeof sent === 'string' ? sent : JSON.stringify(sent, null, 2)) : iv.detailsText;
   if (details) tech.append(el('pre', 'steward-decision-context', details));
@@ -194,18 +212,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
         return;
       }
       if (paintJobDecision(headline, risk, current, { t, humanizeToolName })) return;
-      const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true };
-      const display = current.displayTarget || { name: current.toolName, input: current.input };
-      headline.textContent = permissionHeadline(display.name, display.input, opts);
-      const tier = permissionTierMeta(current.tier, t);
-      risk.replaceChildren(...(opts.ownFolder ? [] : [el('span', 'perm-tier ' + tier.cls, tier.label)]),
-        el('span', 'steward-decision-category', permissionReasons(current, t)),
-        ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'))]));
-      const plain = permissionPlainSummary(display.name, display.input, opts);
-      if (plain) risk.append(el('p', 'perm-plain', plain.text));
-      const folder = opts.ownFolder ? '' : permissionFolder(display.name, display.input, current.cwd || '');
-      if (folder) risk.append(el('p', 'perm-folder', t('permission.plain.folder', { folder })));
-      if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) })));
+      paintPermissionDecision(headline, risk, current, { t, humanizeToolName });
     };
     r.describe();
     summary.append(copy('span', 'steward-decision-type', 'decisions.type.' + (iv.choose || iv.type)), headline, source);

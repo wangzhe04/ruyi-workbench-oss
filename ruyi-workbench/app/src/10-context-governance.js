@@ -3339,7 +3339,7 @@ function recordCompactUsage(session, provider, sc, attribution) {
       outTok = uOut > 0 ? uOut : Math.round(estimateContentTokens(sc.summary || ''));
       estimated = (uIn <= 0 || uOut <= 0);
     } else { inTok = Number(sc.promptTokensEst) || 0; outTok = Math.round(estimateContentTokens(sc.summary || '')); estimated = true; }
-    const cachedInTok = estimated ? 0 : Math.min(inTok, cachedInputTokensFromUsage(u));
+    const cachedInTok = uIn > 0 ? Math.min(inTok, cachedInputTokensFromUsage(u)) : 0;   // 输出数是估的,不妨碍命中数是真的
     const ledgerModel = sc.model || provider.model || '';
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, ledgerModel);
     appendUsageLedger({
@@ -5052,9 +5052,8 @@ async function runSessionTurn(input) {
   const requestPermissionMode = permissionModeFrom(body.permissionMode), runBasis = permissionModeBasisOf(session.permissionMode);
   const permissionConfig = { ...storedConfig, permissionMode: resolvePermissionMode({ request: requestPermissionMode, session, config: storedConfig }),
     permissionModeBasis: runBasis, ...(requestPermissionMode ? { permissionModeFromRequest: true } : {}) };
-  withLiveChoices(session);   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   const routeOverride = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
-  const routeSource = routeOverride ? { ...session, engineRoute: routeOverride } : session;
+  const live = withLiveChoices(session), routeSource = routeOverride ? { ...live, engineRoute: routeOverride } : live;   // chosen a moment ago and not in the file yet: the service on the screen answers, not the one before
   let config = configForSessionEngineRoute(permissionConfig, routeSource);
   // 123-N2 写入点②(实现在 02 的 rememberLastUsedEngineRoute,那里有完整头注):用户【自己】发起
   // 的这一回合实际跑在哪个引擎上,就是他「上一次用的」。记的是【解析后的实际路由】而不是请求体里
