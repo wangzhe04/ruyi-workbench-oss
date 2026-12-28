@@ -83,6 +83,28 @@ function picture(row,url) {
   thumb.dataset.drawn='true';
 }
 const kindOf=(work,live)=>live?.main?.kind || (work.component==='motion'?'motion':'file');
+// Only a short recording on screen gets a player. The ordinary Open button stays available.
+async function listenHere(row,live,sessionId,thread) {
+  const [{shortSound,audioPlayer},{artifactBlob}]=await Promise.all([import('./hyperlink-cards.js'),import('./hyperlink-files.js')]);
+  const main=live.main;
+  if (!shortSound(main) || !row.isConnected || !row.closest('.messages .turn-summary')) return;
+  let life;
+  const watch=new IntersectionObserver(async entries=>{
+    if (!row.isConnected || thread()?.id!==sessionId) { life?.abort(); watch.disconnect(); return; }
+    if (!entries.at(-1).isIntersecting) { life?.abort(); life=null; return; }
+    if (life) return;
+    life=new AbortController();
+    const {signal}=life;
+    try {
+      const blob=await artifactBlob(sessionId,main,AbortSignal.any([signal,AbortSignal.timeout(10000)]),'audio');
+      if (signal.aborted || !row.isConnected || thread()?.id!==sessionId) return;
+      const {node}=audioPlayer(blob,{...main,work:live.work},signal);
+      signal.addEventListener('abort',()=>node.remove(),{once:true});
+      row.prepend(node);
+    } catch { if (!signal.aborted) watch.disconnect(); }
+  });
+  watch.observe(row);
+}
 function paint(list) {
   const {works,thread,delivered}=lists.get(list), document_=list.ownerDocument, make=(tag,cls,text)=>{ const node=document_.createElement(tag); node.className=cls; node.textContent=text; return node; };
   const sessionId=thread()?.id;
@@ -90,6 +112,7 @@ function paint(list) {
   list.replaceChildren(...works.map(work=>{
     const live=cached(sessionId,work,delivered), shown=live?{...work,state:states.includes(live.state)?live.state:work.state,...(live.quality_gate?{verdict:live.quality_gate}:{})}:work;
     const row=make('li','turn-work',''), name=workTitle(live?.work) || workName(work), open=make('button','turn-work-open',t('works.open')), thumb=make('span','turn-work-thumb',''), words=make('span','turn-work-words','');
+    const next=document_.documentElement.dataset.look==='next' && !!thread()?.draft;
     row.dataset.run=work.run;
     row.dataset.state=shown.state;
     if (shown.verdict==='fail') row.dataset.verdict='fail';
@@ -107,11 +130,21 @@ function paint(list) {
     if (note) words.append(make('span','turn-work-note',note));
     words.append(make('span','turn-work-state',['failed','unknown','invalid'].includes(shown.state) && live?causeText(live):workState(shown,!!delivered || !!live)));
     row.append(thumb,words);
+    if (next && live?.main?.kind==='audio' && !live.limited) void listenHere(row,live,sessionId,thread).catch(()=>{});
+    if (next && live?.state==='running' && live.progress>0 && live.progress<=1)
+      words.lastElementChild.textContent=t('hl.making.working_of',{part:Math.round(live.progress*100)+'%'});
+    if (next && live?.canStop && live.state==='running') {
+      const stop=make('button','turn-work-open',t('look.work.stop'));
+      stop.type='button';
+      stop.setAttribute('aria-label',t('look.work.askStop',{name}));
+      stop.onclick=()=>thread()?.draft?.(t('look.work.stopDraft',{name,job:live.jobId}),{job:true})?.focus?.();
+      row.append(stop);
+    }
     if (live && canRepeat(live) && !live.limited && thread()?.draft) {
       const again=make('button','turn-work-open turn-work-again',t('hl.making.again'));
       again.type='button';
       again.setAttribute('aria-label',t('hl.making.again_named',{name}));
-      again.onclick=()=>{ const field=thread()?.draft?.(againDraft(live,name)); field?.focus?.(); };
+      again.onclick=()=>thread()?.draft?.(againDraft(live,name),{job:true})?.focus?.();
       row.append(again);
     }
     row.append(open);
@@ -137,7 +170,7 @@ async function refresh(list) {
   // Drawn anew only where nobody is at work in it. The focus stays on its row.
   const at=list.contains(document.activeElement)?document.activeElement.closest('.turn-work')?.dataset.run:'';
   paint(list);
-  if (at) list.querySelector(`[data-run="${at}"] .turn-work-open:not(.turn-work-again)`)?.focus({preventScroll:true});
+  if (at) list.querySelector(`[data-run="${at}"] [aria-haspopup="dialog"]`)?.focus({preventScroll:true});
   const life=new AbortController();
   for (const live of lives) {
     if (!list.isConnected) { life.abort(); return; }

@@ -129,7 +129,7 @@ function sessionEnvelopeLiveParts(id) {
     : null;
   // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
   const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
-    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')),
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), work: said.meta?.workRef, files: (said.attachments || []).map(file => String(file?.name || '')),
       ...(said.attachments?.length ? { fileIds: said.attachments.map(file => String(file?.id || '')) } : {}) })) } : null;
   return { live, liveTail, liveTurn, relay, accepted, sendId: waiting?.sendId, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
@@ -168,7 +168,7 @@ const composerDraftStore = DurableJsonStore.create({
     const rows = Object.entries(entries || {}).filter(([id, row]) => (id === '@box' || safeSessionId(id) !== null)
       && Number.isSafeInteger(row?.at) && typeof row.text === 'string' && row.text.length <= 100000);
     rows.sort((a, b) => a[1].at - b[1].at);
-    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text }]) => [id, { at, text }])) };
+    return { schema: 1, entries: Object.fromEntries(rows.slice(-81).map(([id, { at, text, work }]) => [id, { at, text, work: threadWork(work) }])) };
   },
 });
 async function composerDrafts({ changes, root }) {

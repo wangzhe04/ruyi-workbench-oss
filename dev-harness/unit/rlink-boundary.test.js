@@ -4973,7 +4973,10 @@ test('case-distinct workspaces keep separate histories; a folded pre-release key
   const enabled = spawnSync('fsutil', ['file', 'setCaseSensitiveInfo', cs, 'enable'], { encoding: 'utf8', windowsHide: true });
   if (enabled.status !== 0) { t.skip('per-directory case sensitivity is unavailable here'); return; }
   const upper = path.join(cs, 'App'), lower = path.join(cs, 'app');
-  fs.mkdirSync(upper); fs.mkdirSync(lower);
+  fs.mkdirSync(upper);
+  // fsutil ends with 0 even when Windows refuses the change: only the folder itself tells whether it holds.
+  if (fs.existsSync(lower)) { t.skip('per-directory case sensitivity is unavailable here'); return; }
+  fs.mkdirSync(lower);
   assert.notEqual(fs.realpathSync.native(upper), fs.realpathSync.native(lower));
   assert.equal((await registerIn(upper)).ok, true);
   assert.equal(await total(upper), 1);

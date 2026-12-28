@@ -117,9 +117,14 @@ function closeUp(opened) { // the group around the moving middle
   return {tall,wide:away+.55};
 }
 
+function pixelSize(w,h,quality) {
+  const dense=Math.min(2,window.devicePixelRatio || 1)*quality, cap=Math.min(1,Math.sqrt(3.2e6/(w*h*dense*dense)));
+  return [Math.max(1,Math.round(w*dense*cap)),Math.max(1,Math.round(h*dense*cap))];
+}
+
 // takes: [{scene,label}] (up to three). marks: more places worth a look, in frames of the take: [{frame,end,kind,label}].
 // Returns null when this browser cannot draw, so the caller can show the film.
-export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,difference,autoplay=true,label=''}) {
+export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,onPose,difference,autoplay=true,label=''}) {
   if (!canDraw() || !takes?.length) return null;
   const root=el('div','ms'), view=el('div','ms-view'), names=el('div','ms-names'), life=new AbortController(), listen={signal:life.signal};
   let drawing=null;
@@ -526,9 +531,9 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,d
   function draw() {
     const w=view.clientWidth, h=view.clientHeight;
     if (!w || !h) return;
-    const dense=Math.min(2,window.devicePixelRatio || 1)*quality, cap=Math.min(1,Math.sqrt(3.2e6/(w*h*dense*dense)));
-    const width=Math.max(1,Math.round(w*dense*cap)), height=Math.max(1,Math.round(h*dense*cap)), panes=pictures(width,height);
+    const [width,height]=pixelSize(w,h,quality), panes=pictures(width,height);
     if (renderer.draw(width,height,panes)) placeNames(panes,width,height);
+    onPose?.(playing ? null : panes[0],source(time),view);
   }
   function tick(at) {
     raf=0;

@@ -5362,6 +5362,12 @@ async function createSession({ title, cwd, origin, engineRoute, threadEffort, id
   return session;
 }
 
+function threadWork(w) {
+  return w === null ? null : w && typeof w.ref === 'string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(w.ref) &&
+    [w.number, w.version].every(n => Number.isSafeInteger(n) && n > 0) && typeof w.name === 'string' && w.name.length <= 128
+    ? { number: w.number, name: w.name.replace(/[<>\u0000-\u001f\u2028\u2029]/g, ' '), version: w.version, ref: w.ref } : undefined;
+}
+
 // ThreadHooks.turnEvent(session, runId, event)   回合的每个事件(10 的 emit);ThreadHooks.follow(req, res) 从中途看一个正在跑的回合。都由 13bs 填。
 // ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。

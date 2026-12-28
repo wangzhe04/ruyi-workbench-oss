@@ -112,6 +112,7 @@ describe('B 助手的一句话', () => {
 });
 
 describe('D 每条线程自己的草稿', () => {
+  const fly = (drafts, text, seq, attachments = []) => drafts.fly('A', drafts.sending('A', { text, attachments }), seq);
   function make(createComposerDrafts, seed = {}, tab = new Map()) {
     const doc = new EventTarget(), input = new EventTarget(), store = new Map(Object.entries(seed));
     input.value = '';
@@ -138,7 +139,7 @@ describe('D 每条线程自己的草稿', () => {
     f.go('NEW'); assert.equal(f.input.value, '');
     f.go('A'); assert.equal(f.input.value, '写给 A 的半句', '起了新线程，A 的草稿还在');
     f.go('B');
-    f.input.dispatchEvent(new Event('ruyi:composer-sent')); f.input.value = '';   // 发送：先通知、再直接清空（chat-stream-runtime clearSentComposerDraft）
+    f.drafts.gone('B', f.drafts.sending('B', f.drafts.snapshot('B')));
     await Promise.resolve();
     f.go('A'); f.go('B'); assert.equal(f.input.value, '', '发出去的不再回来');
     f.type('第一句'); f.input.dispatchEvent(new Event('ruyi:composer-sent')); f.input.value = '第一句，接着写的';
@@ -160,7 +161,7 @@ describe('D 每条线程自己的草稿', () => {
     f.go('A'); assert.equal(f.input.value, '改主意了', '字留在原来那条');
     f.creating(); f.type(''); f.created('N3');
     f.go('A'); assert.equal(f.input.value, '改主意了', '建好之前清空输入框，不清掉旧线程的草稿');
-    f.creating(); f.type('改成这句发出去'); f.input.dispatchEvent(new Event('ruyi:composer-sent')); f.input.value = '';
+    f.creating(); f.type('改成这句发出去'); f.taken(); f.drafts.gone('A', f.drafts.sending('A', f.drafts.snapshot('A')));
     await Promise.resolve();
     f.created('N4'); f.go('A'); assert.equal(f.input.value, '', '期间发出去的，不再变回旧线程的草稿');
   });
@@ -184,16 +185,16 @@ describe('D 每条线程自己的草稿', () => {
     const f = make(createComposerDrafts), { drafts } = f;
     f.go('A'); f.type('第一句');
     f.go('B'); f.type('写给 B 的');
-    drafts.gone('A', '第一句'); assert.deepEqual([drafts.draftOf('A'), f.input.value], ['', '写给 B 的'], '人在 B，A 的那句到了');
+    drafts.gone('A', drafts.sending('A', { text: '第一句' })); assert.deepEqual([drafts.draftOf('A'), f.input.value], ['', '写给 B 的'], '人在 B，A 的那句到了');
     drafts.back('A', '第一句'); assert.deepEqual([drafts.draftOf('A'), f.input.value], ['第一句', '写给 B 的'], '人在 B，A 的那句没递出去');
     drafts.back('B', '先发的'); assert.equal(f.input.value, '先发的\n写给 B 的', '没递出去的排在后来写的前面');
-    drafts.gone('B', '先发的'); assert.equal(f.input.value, '写给 B 的');
+    drafts.gone('B', drafts.sending('B', { text: '先发的' })); assert.equal(f.input.value, '写给 B 的');
     f.type('好的'); drafts.back('B', '好'); assert.equal(f.input.value, '好\n好的', '后来写的恰好也以它开头：两份都在');
-    drafts.gone('B', '不是这句'); assert.equal(f.input.value, '好\n好的', '草稿里没有那句：不动');
+    drafts.gone('B', { text: '不是这句' }); assert.equal(f.input.value, '好\n好的', '草稿里没有那句：不动');
     f.input.value = '模板写进来的'; assert.equal(drafts.draftOf('B'), '模板写进来的', '直接写进框里的字没有 input 事件，也算数');
     const long = '长'.repeat(120000);
     f.go('A'); f.type(long); f.go('B'); assert.deepEqual([drafts.draftOf('A').length, JSON.parse(f.store.get('wcw.drafts')).A.length], [120000, 100000], '手上是整的，盘上只有前一段');
-    drafts.gone('A', long); assert.equal(drafts.draftOf('A'), '');
+    drafts.gone('A', drafts.sending('A', { text: long })); assert.equal(drafts.draftOf('A'), '');
   });
   it('正在新建线程时，旧线程的话回来或到了，都不跟去新线程', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
@@ -224,8 +225,8 @@ describe('D 每条线程自己的草稿', () => {
     f.go('A'); f.compose(true); f.type('zai'); drafts.back('A', '没递出去的');
     assert.equal(f.input.value, 'zai', '拼到一半，不动'); f.type('再说'); f.compose(false); await Promise.resolve();
     assert.equal(f.input.value, '没递出去的\n再说');
-    f.type('好'); drafts.sending('A', '好'); f.type(''); f.type('好几处还要改'); drafts.gone('A', '好'); assert.equal(f.input.value, '好几处还要改');
-    f.type('好'); drafts.sending('A', '好'); f.type('好，再补半句'); drafts.gone('A', '好'); assert.equal(f.input.value, '，再补半句');
+    f.type('好'); const first = drafts.sending('A', drafts.snapshot('A')); f.type(''); f.type('好几处还要改'); drafts.gone('A', first); assert.equal(f.input.value, '好几处还要改');
+    f.type('好'); const second = drafts.sending('A', drafts.snapshot('A')); f.type('好，再补半句'); drafts.gone('A', second); assert.equal(f.input.value, '，再补半句');
   });
   it('组字的那个框没等到收尾就不在了：不会一直等下去；没等建好又按一次「新建」：字仍是写给新线程的', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
@@ -241,9 +242,9 @@ describe('D 每条线程自己的草稿', () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
     const tab = new Map(), f = make(createComposerDrafts, {}, tab), { drafts } = f, stored = key => JSON.parse(f.store.get(key) || '{}').A, file = { id: 'f1', name: '表.xlsx', path: 'C:/x', previewUrl: 'blob:1' };
     const reload = (box = '') => { const next = make(createComposerDrafts, { ...Object.fromEntries(f.store), ...(box ? { 'wcw.draft': box } : {}) }, tab); next.input.value = box; return next; };
-    f.go('A'); f.type('第一句'); f.input.value = ''; const first = drafts.fly('A', '第一句', 4, [file]);
+    f.go('A'); f.type('第一句'); f.input.value = ''; const first = fly(drafts, '第一句', 4, [file]);
     assert.deepEqual([f.input.value, drafts.draftOf('A'), stored('wcw.drafts'), stored('wcw.flight').map(row => [row.text, row.seq, row.files])], ['', '', undefined, [['第一句', 4, [{ id: 'f1', name: '表.xlsx', path: 'C:/x' }]]]], '另一扇窗看到的草稿当场就空了');
-    f.type('接着写的'); f.input.value = ''; const second = drafts.fly('A', '接着写的', 4); f.type('第三句'); assert.deepEqual([stored('wcw.drafts'), stored('wcw.flight').length], ['第三句', 2]);
+    f.type('接着写的'); f.input.value = ''; const second = fly(drafts, '接着写的', 4); f.type('第三句'); assert.deepEqual([stored('wcw.drafts'), stored('wcw.flight').length], ['第三句', 2]);
     assert.deepEqual(drafts.seen('A', idle), []); assert.equal(f.input.value, '第三句', '这一页自己还在等回话：别的读取不来插手');
     // 这时刷新，开机恢复的框里只有第三句；读到线程之前框里先是它。
     let page = reload('第三句'); page.page.id = 'A'; page.drafts.seen('A', { ...idle, relay: { channel: 'queued' } }); page.go('A'); assert.equal(page.input.value, '第三句', '线程还在忙：不下结论');
@@ -259,9 +260,9 @@ describe('D 每条线程自己的草稿', () => {
     // 这一页自己：到了就放手；流完了却没见到它，下一次读到线程时回来；自己放回去的不会再来一遍。
     drafts.landed('A', first); assert.equal(drafts.loose('A', second), true); assert.deepEqual(drafts.seen('A', idle), ['接着写的']); assert.deepEqual([f.input.value, f.store.has('wcw.flight')], ['接着写的\n第三句', false]);
     assert.equal(drafts.back('A', '接着写的', second), false, '已经由读取放回去的，不再来一遍'); assert.equal(f.input.value, '接着写的\n第三句');
-    const fourth = drafts.fly('A', '第四句', 4); assert.equal(drafts.back('A', '第四句', fourth), true); drafts.seen('A', idle); assert.equal(f.input.value, '第四句\n接着写的\n第三句');
+    const fourth = fly(drafts, '第四句', 4); assert.equal(drafts.back('A', '第四句', fourth), true); drafts.seen('A', idle); assert.equal(f.input.value, '第四句\n接着写的\n第三句');
     // 同一句话说了两遍，都没有定论：各是各的，各回来一次。
-    f.type(''); const twice = [drafts.fly('A', '再来', 4), drafts.fly('A', '再来', 4)]; twice.forEach(key => drafts.loose('A', key)); assert.deepEqual(drafts.seen('A', idle), ['再来', '再来']); assert.equal(f.store.has('wcw.flight'), false);
+    f.type(''); const twice = [fly(drafts, '再来', 4), fly(drafts, '再来', 4)]; twice.forEach(key => drafts.loose('A', key)); assert.deepEqual(drafts.seen('A', idle), ['再来', '再来']); assert.equal(f.store.has('wcw.flight'), false);
   });
   it('两扇窗开着同一条线程：这一扇发出去的那句，另一扇的框里也没有了，人在哪一扇都一样', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js'), heard = [], before = globalThis.addEventListener; globalThis.addEventListener = (name, tell) => { if (name === 'storage') heard.push(tell); };
@@ -270,39 +271,39 @@ describe('D 每条线程自己的草稿', () => {
       const open = () => { const at = heard.length, doc = Object.assign(new EventTarget(), { hasFocus: () => doc.focus === true }), input = Object.assign(new EventTarget(), { value: '' });
         const drafts = createComposerDrafts({ input, currentId: () => 'A', documentRef: doc, later: queueMicrotask, pause: 0, storage: shared(() => heard[at]), tabStorage: null }); doc.dispatchEvent(new Event('ruyi:thread-shown')); return { doc, input, drafts }; };
       const one = open(), two = open(); one.doc.focus = true; one.input.value = '发出去的那句'; one.input.dispatchEvent(new Event('input')); assert.equal(two.input.value, '发出去的那句', '对照：没发之前两边是同一份');
-      one.input.value = ''; const key = one.drafts.fly('A', '发出去的那句', 0); assert.equal(two.input.value, '');
+      one.input.value = ''; const key = fly(one.drafts, '发出去的那句', 0); assert.equal(two.input.value, '');
       one.doc.focus = false; two.doc.focus = true; one.drafts.landed('A', key); two.drafts.seen('A', { session: { messages: [{ role: 'user', content: '发出去的那句', turnSeq: 1 }] }, resumable: {} });
       assert.deepEqual([two.input.value, one.input.value, store.size], ['', '', 0]);
     } finally { if (before) globalThis.addEventListener = before; else delete globalThis.addEventListener; }
   });
   it('只有附件的那句也一样；同一页里回来的是原来的附件（带预览）', async () => {
     const { createWordsInFlight } = await js('words-in-flight.js'); const store = new Map(), kept = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }, file = { name: 'a.png', previewUrl: 'blob:1', protectedImage: { policyStamp: 'the rules' }, imageBasePreview: { url: 'blob:2' }, imageManualMaskRequired: true };
-    const words = createWordsInFlight({ storage: kept, tabStorage: null }); let key = words.leave('A', '', 1, [file]); assert.deepEqual(JSON.parse(store.get('wcw.flight')).A[0].files, [{ name: 'a.png', imageManualMaskRequired: true }], '预览的地址、保护规则的副本不进本机存储');
+    const words = createWordsInFlight({ storage: kept, tabStorage: null }); let key = words.leave('A', { text: '', attachments: [file] }, 1); assert.deepEqual(JSON.parse(store.get('wcw.flight')).A[0].files, [{ name: 'a.png', imageManualMaskRequired: true }], '预览的地址、保护规则的副本不进本机存储');
     const said = files => ({ session: { messages: [{ role: 'user', content: '别的话', turnSeq: 2, attachments: files }] }, resumable: {} });
-    words.loose('A', key); assert.equal(words.seen('A', said([])).back[0].files[0], file, '后来的别的话不算它到了'); words.leave('A', '', 1, [file]); assert.deepEqual([words.seen('A', said([{ name: 'a.png' }])).back, store.size], [[], 0]);
-    const mine = { id: 'f1', name: 'image.png' }, other = { id: 'f2', name: 'image.png' }; key = words.leave('A', '', 1, [mine]); words.loose('A', key);
+    words.loose('A', key); assert.equal(words.seen('A', said([])).back[0].files[0], file, '后来的别的话不算它到了'); words.leave('A', { text: '', attachments: [file] }, 1); assert.deepEqual([words.seen('A', said([{ name: 'a.png' }])).back, store.size], [[], 0]);
+    const mine = { id: 'f1', name: 'image.png' }, other = { id: 'f2', name: 'image.png' }; key = words.leave('A', { text: '', attachments: [mine] }, 1); words.loose('A', key);
     assert.equal(words.seen('A', said([other])).back[0]?.files[0], mine, '另一扇窗贴的图也叫 image.png：不是这一张，它回到框里');
-    const mixed = words.leave('A', '别的话', 1, [mine]); words.loose('A', mixed);
+    const mixed = words.leave('A', { text: '别的话', attachments: [mine] }, 1); words.loose('A', mixed);
     assert.equal(words.seen('A', said([other])).back[0]?.files[0], mine, '文字相同也要核对附件编号');
-    const pair = words.leave('A', '', 1, [mine, other]); words.loose('A', pair);
+    const pair = words.leave('A', { text: '', attachments: [mine, other] }, 1); words.loose('A', pair);
     assert.deepEqual(words.seen('A', said([mine])).back[0]?.files, [mine, other], '只对上一个附件还不够');
-    const plain = words.leave('A', '别的话', 1); words.loose('A', plain);
+    const plain = words.leave('A', { text: '别的话' }, 1); words.loose('A', plain);
     assert.deepEqual(words.seen('A', said(null)).back, [], '纯文字可以没有附件列表');
-    const part = words.leave('A', '好', 1, []); words.loose('A', part);
+    const part = words.leave('A', { text: '好', attachments: [] }, 1); words.loose('A', part);
     assert.equal(words.seen('A', { session: { messages: [{ role: 'user', content: '好的，跑一下测试', turnSeq: 2 }] }, resumable: {} }).back[0]?.text, '好', '别处说的话里有这一个字：不是这一句');
   });
   it('另一个标签页在路上的话，半分钟之内不去动它，过后自己再看一次', async () => {
     const { createWordsInFlight } = await js('words-in-flight.js');
     const store = new Map(), kept = map => ({ getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) }); let time = 1000;
     const make = () => createWordsInFlight({ storage: kept(store), tabStorage: kept(new Map()), now: () => time }), one = make(), two = make(), texts = (words, answer = idle) => words.seen('A', answer).back.map(row => row.text);
-    one.leave('A', '第一页说的', 0); assert.deepEqual(two.seen('A', idle), { back: [], again: 30000 }); time += 31000; assert.deepEqual(texts(two), ['第一页说的']); assert.deepEqual(texts(two), []);
-    const taken = one.leave('A', '另一扇窗放回去的', 0); time += 31000; assert.deepEqual(texts(two), ['另一扇窗放回去的']); assert.equal(one.landed('A', taken), false, '已经了结：这一扇不再放一遍');
-    store.set('wcw.flight', '{坏的'); assert.deepEqual(texts(two), []); two.leave('A', '照样能记', 0); assert.equal(JSON.parse(store.get('wcw.flight')).A.length, 1);
-    const none = createWordsInFlight({ storage: null, tabStorage: null }); none.loose('A', none.leave('A', 'x', 0)); assert.deepEqual(texts(none), ['x'], '本机存不了：这一页里照样不丢');
+    one.leave('A', { text: '第一页说的' }, 0); assert.deepEqual(two.seen('A', idle), { back: [], again: 30000 }); time += 31000; assert.deepEqual(texts(two), ['第一页说的']); assert.deepEqual(texts(two), []);
+    const taken = one.leave('A', { text: '另一扇窗放回去的' }, 0); time += 31000; assert.deepEqual(texts(two), ['另一扇窗放回去的']); assert.equal(one.landed('A', taken), false, '已经了结：这一扇不再放一遍');
+    store.set('wcw.flight', '{坏的'); assert.deepEqual(texts(two), []); two.leave('A', { text: '照样能记' }, 0); assert.equal(JSON.parse(store.get('wcw.flight')).A.length, 1);
+    const none = createWordsInFlight({ storage: null, tabStorage: null }); none.loose('A', none.leave('A', { text: 'x' }, 0)); assert.deepEqual(texts(none), ['x'], '本机存不了：这一页里照样不丢');
   });
   it('眼前的线程被删了：写给它的半句不带进下一条，之后接着写的才归接下来打开的那一条', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js'), f = make(createComposerDrafts), gone = id => { f.page.id = ''; f.doc.dispatchEvent(Object.assign(new Event('ruyi:thread-gone'), { detail: { id } })); };
-    f.go('B'); f.type('给 B 的'); f.go('A'); f.type('给 A 的半句'); f.drafts.loose('A', f.drafts.fly('A', '没有定论的', 0)); gone('A');
+    f.go('B'); f.type('给 B 的'); f.go('A'); f.type('给 A 的半句'); f.drafts.loose('A', fly(f.drafts, '没有定论的', 0)); gone('A');
     assert.deepEqual([JSON.parse(f.store.get('wcw.drafts')), f.store.has('wcw.flight')], [{ B: '给 B 的' }, false], '它的草稿和没有定论的话都跟着走');
     f.go('B'); assert.equal(f.input.value, '给 B 的'); f.go('C'); f.type('给 C 的半句'); gone('C'); f.creating(); f.created('N'); assert.equal(f.input.value, '', '新线程是空的');
     f.go('D'); f.type('半句'); gone('D'); f.type('删了以后写的'); f.go('B'); assert.equal(f.input.value, '给 B 的\n删了以后写的'); gone('X'); assert.equal(f.input.value, '给 B 的\n删了以后写的', '删的是别的线程：不动');

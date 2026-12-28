@@ -975,6 +975,21 @@ Object.assign(RuyiHyperLink, (() => {
     return counted({ok:true,schema,cached:true,items:media.sort((a,b)=>b.updated-a.updated || a.ref.localeCompare(b.ref)).slice(offset,offset+20),
       offset,total:media.length});
   }
+  const canStopJob=(row,component)=>!!row.jobId && HyperLinkThreads.pending.includes(row.state) && row.state!=='cancelling' && !component.limited &&
+    !!connected(component)?.some(tool=>tool.name===component.module.cancelTool && mcpToolAllowed(component.entry,tool.name));
+  function threadShelf(page,shelf,open,id) {
+    const own=new Set(shelf.work.series().filter(v=>v.thread===id).map(v=>v.row.run));
+    const status=HyperLinkShelf.underWay(page,row=>own.has(row.run),{of:open.of,visible:open.visible,...shelf});
+    for (const item of [...status.making||[],...status.failed||[]]) {
+      const component=open.get(item.profile);
+      item.able=!!component?.entry && !component.limited && !component.away;
+      item.canStop=item.able && canStopJob(item,component);
+    }
+    for (const {module,entry,identity,limited} of open.rows.values()) if (module.startFlag) status[module.startFlag]=!!entry && !!identity && !limited;
+    const series=shelf.series().filter(v=>v.here);
+    for (const item of series) if (open.get(item.profile)?.limited) item.limited=true;
+    return {ok:true,series,...status};
+  }
   async function inspect(args, ctx, config, select = false) {
     if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
@@ -982,10 +997,8 @@ Object.assign(RuyiHyperLink, (() => {
     if (!select && args.action==='capabilities') return capabilities(args,open,config);
     if (!select && args.action==='modules') return modules(open);
     // An action that only one module has. A named profile decides, otherwise the first module that has it.
-    const special = (action, profile) => {
-      for (const row of open.rows.values()) if (row.module.actions && Object.hasOwn(row.module.actions,action) && (!profile || row.module.id===profile)) return row;
-      return null;
-    };
+    const special = (action, profile) => [...open.rows.values()].find(({module}) =>
+      module.actions && Object.hasOwn(module.actions,action) && (!profile || module.id===profile)) || null;
     if (!select && args.action==='studio' && ctx.recheckProject) return special('studio').module.actions.studio({args,ctx,config,row:special('studio')});
     try {
       const dir = await project(ctx);
@@ -1043,6 +1056,7 @@ Object.assign(RuyiHyperLink, (() => {
       const planner=()=>createHyperLinkPlanner({dir,read:known,jobRun,visible,lookup,ctx,of});
       if (!select && ['plan','plans'].includes(args.action)) return counted(await planner().inspect(args));
       if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef))) {
+        if (page && ctx.series && args.threadOnly===true) return threadShelf(page,await book(),open,ctx.session.id);
         const profile=args.action==='library'?args.profile:(await lookup(parseRef(args.ref)?.[1]))?.profile;
         const own=special('library',profile), named=open.get(profile);
         if (args.action==='library' && profile!==undefined && !named) return problem('not_found','No component with this profile is enabled here.');
@@ -1350,7 +1364,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (args.records) { if (work) record.work=work; continue; }
         const cover=main && await HyperLinkShelf.picture(dir,main.sha256,args.style,face), {limited}=open.get(row.profile);
         works.push({run,jobId:row.jobId,profile:row.profile,operation:row.operation,state:HyperLinkThreads.pending.includes(row.state)?'running':row.state,progress:row.progress,cause:row.cause,reason:row.reason,quality_gate:row.quality_gate,...(limited?{limited}:{}),
-          ...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
+          ...(canStopJob(row,open.get(row.profile))?{canStop:true}:{}),...(work?{work}:{}),...(main?{main:{ref:main.ref,sha256:main.sha256,bytes:main.bytes,type:main.type,kind:kindOf(of(row.profile),main),durationMs:main.durationMs??row.timeline?.durationMs}}:{}),...(cover?{cover}:{})});
       }
       return args.records?null:{ok:true,schema,works,total:works.length};
     }

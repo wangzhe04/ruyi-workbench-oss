@@ -80,9 +80,18 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       // S1 空闲
       let before = (await idle(id)).turnSeq;
       ok(q(note('tell', shape(await say(id, '在吗', 'tell')))) === q([200, 'turn', 'not started']) && (await read(id)).session.turnSeq === before, `S1 ${who} tell:只说它空着,没有开跑`);
-      const streamed = await say(id, '第一句', 'stream');
+      const workRef = { ref: 'rlink:' + (who === 'user' ? 'a' : 'b').repeat(32) + ':1', number: 3, version: 2, name: '挥手' };
+      const streamed = await say(id, '第一句', 'stream', { workRef });
       ok(q(note('stream', shape(streamed))) === q([200, 'stream']) && streamed.events.some(e => e.type === 'result') && texts(await idle(id)).includes('第一句'), `S1 ${who} stream:这一发就是那一回合的流(got ${q(streamed.events.map(e => e.type))})`);
-      const ran = await say(id, '第二句', 'run'), after = await until(async () => { const s = await idle(id); return texts(s).includes('第二句') && s.messages.at(-1).role === 'assistant' ? s : null; });
+      const other = { ...workRef, ref:workRef.ref.slice(0,-1) + '3', version:3 };
+      const ran = await say(id, '第二句', 'run', { workRef:other }), after = await until(async () => { const s = await idle(id); return texts(s).includes('第二句') && s.messages.at(-1).role === 'assistant' ? s : null; });
+      const turns = fake.requests.filter(r => JSON.stringify(r.messages).includes(workRef.ref));
+      const rows = r => r?.messages.filter(m => JSON.stringify(m.content || '').includes(workRef.ref)) || [];
+      const original = rows(turns[0])[0], repeated = rows(turns.at(-1));
+      ok(turns.at(-1)?.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes(other.ref) && JSON.stringify(m.content).includes('第二句')) &&
+        after?.messages.some(m => m.content === '第二句' && m.meta?.workRef?.ref === other.ref), 'A background turn keeps its own work reference for retry');
+      ok(turns.length >= 2 && original?.role === 'user' && JSON.stringify(original.content).includes('第一句') && JSON.stringify(original.content).includes('挥手') &&
+        repeated.length === 1 && JSON.stringify(original) === JSON.stringify(repeated[0]), 'The work belongs to one user message, unchanged when the next message follows');
       ok(q(note('run', shape(ran))) === q([200, 'turn']) && ran.json.started !== false && Boolean(after), `S1 ${who} run:回「开跑了」,回合自己跑完(got ${q(ran.json)})`);
       // 更新之后还开着的 3.1 网页:右栏往老地址发,从不说空着时怎么办。
       const old = await call('POST', '/api/steward/relay', { sessionId: id, message: '旧网页说的话' });
@@ -104,12 +113,12 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       const queuedIds = [];
       let queueId;
       for (const [i, door] of ['stream', 'run', 'tell'].entries()) {
-        const steered = await say(id, `插一句${i}`, door, i === 1 ? { attachments: [file] } : {});
+        const steered = await say(id, `插一句${i}`, door, i === 1 ? { attachments: [file], workRef: { ...workRef, ref: workRef.ref.slice(0,-1) + '2' } } : {});
         queuedIds.push(steered.json?.steerId);
         if (i === 1) queueId = steered.json?.queueId;
         ok(q(note('busy ' + door, shape(steered))) === q([200, 'steer']) && steered.json.queued === i + 1, `S2 ${who} 在跑时写 ${door}:插进这一回合(got ${q(steered.json)})`);
       }
-      const duplicate = await say(id, '插一句1', 'tell', { attachments: [file] });
+      const duplicate = await say(id, '插一句1', 'tell', { attachments: [file], workRef:null });
       const follow = await fetch(base + '/api/chat/follow?sessionId=' + id, { headers: { 'x-wcw-token': token } });
       let more = 4, full;
       do full = await say(id, '再插' + more, 'run'); while (full.status === 200 && ++more < 60);
@@ -121,9 +130,15 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       held.get(slow)(); const drained = await running;
       const waiting = JSON.parse((await follow.text()).split('\n')[0]).waiting.filter(row => row.text === '插一句1');
       ok(duplicate.json?.queueId && duplicate.json.queueId !== queueId && q(waiting.map(row => row.queueId)) === q([queueId, duplicate.json.queueId]), 'S2 重回线程时，两句相同的带附件插话各自保留排队编号');
+      ok(waiting[0]?.work?.ref === workRef.ref.slice(0,-1) + '2' && waiting[1]?.work === null, 'Equal queued words keep the version and explicit removal in the follow snapshot');
       const echoed = drained.events.filter(event => event.type === 'steered');
       ok(queuedIds.every((steerId, i) => steerId && echoed[i]?.steerId === steerId), 'S2 delivery echoes carry the queue receipt IDs in order');
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
+      ok(steeredRows.some(m => m.queueId === duplicate.json.queueId && m.meta?.workRef === null), 'A withdrawn reference stays absent in the transcript');
+      const steeredRef = workRef.ref.slice(0,-1) + '2';
+      ok(steeredRows.some(m => m.content === '插一句1' && m.meta?.workRef?.ref === steeredRef), 'A saved steer keeps its version for replay');
+      ok(fake.requests.some(r => r.messages.some(m => m.role === 'user' && JSON.stringify(m.content).includes(steeredRef) && JSON.stringify(m.content).includes('插一句1'))),
+        'A queued message can refer to a version alongside its attachment');
       ok(queueId && drained.events.some(e => e.type === 'steered' && e.text === '插一句1' && e.queueId === queueId) &&
         steeredRows.some(m => m.content === '插一句1' && m.queueId === queueId), `S2 ${who} 带附件的排队回执、注入事件和线程记录可按编号核对`);
       ok(worked.messages.some(m => m.role === 'user' && m.content === slow && m.sendId === 'stream1'), `S2 ${who} 回合结束后仍能核对发送编号`);

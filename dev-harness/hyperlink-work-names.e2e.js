@@ -136,6 +136,21 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const lost = await round(mine, '翻个跟头', 'lost', { end: { error: 'secret words of the request in C:\\Users\\me' } }), told = await round(mine, '吃饭', 'told', { end: { error: 'x', cause: { code: 'disk_full', value: 3, unit: 'MB', more: 'no' } } });
     const going = await round(mine, '最后做一个两个人握手', 'going', { end: null, work: { name: '握手' } });   // it holds the card, so it comes last
     const shelf = await library(), failed = run => shelf.failed?.find(f => f.run === run);
+    const beside = { action: 'library', series: true, threadOnly: true, limit: 1 };
+    const local = await library(beside), elsewhere = await ask(other, beside);
+    ok(local.canStartMotion === true, 'The thread with motion enabled can start from a sample');
+    const stoppable = async () => (await ask(mine, { action:'works', runs:[going.run] })).works?.[0]?.canStop;
+    ok(!local.making?.[0]?.canStop && !await stoppable(), 'No stop request without a cancellation tool');
+    client.tools.push({ name:'kimodo_cancel' });
+    ok((await library(beside)).making?.[0]?.canStop && await stoppable(), 'Both views can request cancellation for this job');
+    client.dead = true;
+    ok(!await stoppable(), 'A disconnected component cannot stop a job');
+    delete client.dead;
+    client.tools.pop();
+    ok(local.series?.some(v => v.ref === item.ref) && local.series.every(v => v.here) &&
+      local.making?.some(v => v.run === going.run) && local.failed?.some(v => v.run === card.run) &&
+      elsewhere.series?.some(v => v.ref.includes(theirs.run)) && !elsewhere.series.some(v => v.ref === item.ref) &&
+      !elsewhere.making?.length && !elsewhere.failed?.length, 'One folder, separate finished, running and failed works beside each thread');
     ok(shelf.making?.length === 1 && shelf.making[0].run === going.run && shelf.making[0].work?.name === '握手' && shelf.making[0].kind === 'running' && shelf.unfinished?.running === 1, `D1 the work in progress stands there by its name (got ${JSON.stringify(shelf.making)})`);
     ok(shelf.failed?.length === 4 && failed(card.run)?.work.name === '倒立' && JSON.stringify(failed(card.run).cause) === '{"code":"gpu_memory","value":1800,"limit":2560,"unit":"MiB"}', `D2 a failure stands there with its cause and numbers (got ${JSON.stringify(failed(card.run))})`);
     ok(failed(ladder.run).cause?.code === 'quality_rejected' && failed(ladder.run).cause.value === 4, 'D3 how often it was tried is known');
@@ -167,6 +182,7 @@ const jobOf = key => short('ruyi.hyperlink.v1/motion/' + key), keyOf = label => 
     const total = (await library()).total;
     fs.rmSync(registration); app.invalidateToolboxCache();
     const without = await library(), table = (await ask(mine, { action: 'modules' })).modules.find(m => m.id === 'motion');
+    ok((await library(beside)).canStartMotion === false, 'No motion samples when only the records remain');
     ok(without.total === total && without.away === true && without.items.find(i => i.run === wave.run)?.work.name === '招手，打招呼：欢迎！' && table.available === false && table.away === true, `E3 the engine was removed: all works and names are there (got ${without.total}/${total} ${without.away})`);
     ok(Object.keys((await ask(mine, { action: 'covers', refs: [item.ref] })).covers).length === 1, 'E4 and their pictures');
     const card2 = without.items.find(i => i.run === wave.run);

@@ -4,6 +4,63 @@ const assert = require('node:assert/strict');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+test('starting an idle turn or retrying a steer keeps the reference from the original press', async () => {
+  for (const steering of [false,true]) {
+    const fx = fixture(), before = { ref:'a' }, after = { ref:'b' };
+    if (!steering) fx.choose('A');
+    fx.workReference.read = () => before;
+    fx.preflight = deferred();
+    const sending = fx.send('this one');
+    await tick();
+    fx.workReference.read = () => after;
+    if (steering) fx.response.resolve({ ok:true, channel:'turn', started:false });
+    fx.preflight.resolve();
+    await tick();
+    const [stream] = fx.streams;
+    assert.equal(stream.body.workRef,before);
+    assert.equal(fx.rows[0].meta?.workRef,before,'the message actions can restore the reference before reload');
+    stream.reject(Object.assign(Error('refused'),{ status:409 }));
+    await sending;
+  }
+});
+
+for (const order of [[1,2],[2,1]]) test('distinct version steers both survive idle replies in order ' + order, async () => {
+  const fx = fixture(), replies = [null,deferred(),deferred()], idle = { channel:'turn', started:false };
+  fx.preflight = deferred();
+  const send = version => {
+    fx.workReference.read = () => ({ ref:'version-' + version });
+    fx.response = replies[version];
+    return fx.send('slower');
+  };
+  const one = send(1);
+  await tick();
+  const two = send(2);
+  await send(2);
+  await tick();
+  assert.deepEqual(fx.calls.map(c => c.body.workRef.ref),['version-1','version-2']);
+  replies[order[0]].resolve(idle);
+  await tick();
+  await send(order[0]);
+  assert.equal(fx.calls.length,2,'a repeated press during turn preparation stays suppressed');
+  replies[order[1]].resolve(idle);
+  await tick();
+  fx.response = deferred();
+  fx.preflight.resolve();
+  await tick();
+  assert.equal(fx.streams.length,1);
+  assert.equal(fx.streams[0].body.workRef.ref,'version-' + order[0]);
+  const next = fx.calls[2]?.body;
+  assert.equal(next?.workRef.ref,'version-' + order[1]);
+  assert.equal(next.message,'slower');
+  assert.equal(next.whenIdle,'tell');
+  fx.response.resolve({ channel:'steer', queued:1, steerId:'next' });
+  await tick();
+  assert.equal(fx.nodes.promptInput.value,'');
+  assert.equal(fx.runtime.steerPendingList[0]?.steerId,'next');
+  fx.streams[0].reject(Object.assign(Error('refused'),{ status:409 }));
+  await Promise.all([one,two]);
+});
+
 // What a person sends is what stood there when Enter was pressed.
 test('Enter while the new thread is being made: only the words of that moment go out, what was typed or added later stays and the page says so', async () => {
   const old = { id: 'old', name: 'old.pdf' }, late = { id: 'late', name: 'late.pdf' };
@@ -402,7 +459,7 @@ test('Stop leaves an identical send with a different ID alone and keeps our flig
 test('a live send ID and a stored send ID distinguish identical words on reload', async () => {
   const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
   const words = createWordsInFlight({ storage: null, tabStorage: null });
-  const key = words.leave('A', 'yes', 0); words.loose('A', key);
+  const key = words.leave('A', { text: 'yes' }, 0); words.loose('A', key);
   const other = { role: 'user', content: 'yes', turnSeq: 1 }, session = { turnSeq: 1, messages: [other] };
   words.seen('A', { session, sendId: 'elsewhere', resumable: { live: true } });
   assert.ok(words.open('A'));
@@ -410,7 +467,7 @@ test('a live send ID and a stored send ID distinguish identical words on reload'
   assert.ok(words.open('A'));
   other.sendId = 'elsewhere';
   assert.deepEqual(words.seen('A', { session }).back, [{ text: 'yes', files: [] }]);
-  const mine = words.leave('A', 'yes', 0); words.loose('A', mine);
+  const mine = words.leave('A', { text: 'yes' }, 0); words.loose('A', mine);
   session.messages.push({ ...other, turnSeq: 2, sendId: mine });
   assert.deepEqual(words.seen('A', { session }).back, []);
 });
@@ -432,7 +489,7 @@ test('an acknowledged queue entry returns unreadable files once on injection or 
     const load = () => createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
       cameBack: (...args) => returned.push(args) });
     const drafts = load(); drafts.show();
-    const fx = page({ words: { ...drafts, gone(id, text, files) { drafts.gone(id, text); fx.state.attachments = fx.state.attachments.filter(file => !files.includes(file)); } } });
+    const fx = page({ words: { ...drafts, gone(id, draft) { drafts.gone(id, draft); fx.state.attachments = fx.state.attachments.filter(file => !draft.attachments.includes(file)); } } });
     await fx.begin('start'); await fx.say({ type: 'assistant_delta', text: 'working' });
     const text = 'only once', image = { id: 'pic', name: 'protected.png' }, queueId = 'entry1';
     fx.state.attachments = [image]; await fx.add(text, { ok: true, channel: 'steer', queued: 1, queueId });
@@ -455,7 +512,7 @@ test('successful and withdrawn queue entries release the recovery record without
   const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
   const flight = createWordsInFlight({ storage: null, tabStorage: null });
   const image = { id: 'pic', name: 'picture.png' };
-  for (const queueId of ['sent', 'cancelled']) flight.leave('A', '', 0, [image], queueId);
+  for (const queueId of ['sent', 'cancelled']) flight.leave('A', { text: '', attachments: [image] }, 0, queueId);
   same(flight.seen('A', { type: 'steered', queueId: 'sent', attachments: [image] }).back, []);
   assert.equal(flight.open('A'), true);
   flight.landed('A', 'cancelled');
@@ -473,18 +530,18 @@ test('a queued instruction with an expired attachment returns only the file afte
   const { createWordsInFlight } = await import('../../ruyi-workbench/app/public/js/words-in-flight.js');
   const data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k) };
   const load = () => createWordsInFlight({ storage, tabStorage: storage });
-  load().leave('A', text, 0, [image]);
+  load().leave('A', { text, attachments: [image] }, 0);
   const restored = load().seen('A', { session }).back;
   assert.deepEqual(restored.map(row => [row.text, row.files]), [['', [image]]]);
   assert.equal(load().open('A'), false);
-  load().leave('A', text, 0, [{ ...image, id: 'other' }]);
+  load().leave('A', { text, attachments: [{ ...image, id: 'other' }] }, 0);
   assert.equal(load().seen('A', { session }).back[0].text, text);
   const { createComposerDrafts } = await import('../../ruyi-workbench/app/public/js/composer-drafts.js');
   const returned = [], input = Object.assign(new EventTarget(), { value: '' });
   const drafts = createComposerDrafts({ input, documentRef: new EventTarget(), currentId: () => 'A', storage, tabStorage: storage,
     cameBack: (...args) => returned.push(args) });
   drafts.show();
-  const fx = fixture({ words: { ...drafts, back: (id, text, files, key) => drafts.back(id, text, key) } });
+  const fx = fixture({ words: drafts });
   fx.choose('A'); fx.state.attachments = [image];
   const pending = fx.send(text); await tick(); fx.stored = session.messages;
   fx.streams[0].reject(new TypeError('lost')); await pending; await tick();

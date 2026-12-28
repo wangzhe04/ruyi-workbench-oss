@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { $, autoGrow, el, toast } from './util.js';
 import { t } from './i18n.js';
 import { buildModal } from './modal.js';
+import { draftsOf } from './composer-drafts.js';
 
 let shell=null, active=null;
 export function prefetchHyperLink() {
@@ -15,6 +16,12 @@ export function warmHyperLink(entry) {
   if (!entry) return;
   entry.addEventListener('pointerenter',early,{once:true});
   entry.addEventListener('focus',early,{once:true});
+}
+
+function hasWorkDraft(drafts, id) {
+  const { text, attachments, work } = drafts.snapshot(id);
+  if (!text.trim() && !attachments.length) return false;
+  return Boolean(drafts.capture(id, text, attachments).work || work);
 }
 
 // The window belongs to one thread: {id, cwd, draft, stamp?}. It asks the server with this id and never looks which thread
@@ -29,18 +36,23 @@ export function workbenchThread() {
   const now=()=>state.currentSession, folder=()=>now()?.cwd || state.config?.defaultWorkspace || '';
   return {id:session.id,cwd:folder(),
     stamp:()=>JSON.stringify([now()?.id,folder(),now()?.mcpServers,now()?.permissionMode,state.config?.permissionMode]),
-    draft(value) {
+    draft(value,{job=false,workRef}={}) {
       const input=$('promptInput');
       if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
-      input.value+=(input.value?'\n':'')+value;
-      input.dispatchEvent(new Event('input',{bubbles:true}));
+      const text=input.value+(input.value?'\n':'')+value, drafts=draftsOf(input);
+      if (job && drafts && hasWorkDraft(drafts, session.id)) {
+        toast(t('look.work.finishEdit'),'warn');
+        return input;
+      }
+      if (drafts && (job || workRef)) drafts.write(session.id,{ text, work:job ? null : workRef, attachments:[] });
+      else { input.value=text; input.dispatchEvent(new Event('input',{bubbles:true})); }
       autoGrow(input);
       return input;
     }};
 }
 
 // `run` opens the results of one job. `history` opens its record instead. Without a thread it is the one open in the workbench.
-export function openHyperLinkProject({run,history=false,thread=workbenchThread()}={}) {
+export function openHyperLinkProject({run,history=false,thread=workbenchThread(),piece}={}) {
   active?.close();
   const sessionId=thread?.id;
   if (!sessionId) { toast(t('hl.needSession'),'warn'); return null; }
@@ -69,7 +81,7 @@ export function openHyperLinkProject({run,history=false,thread=workbenchThread()
       if (done) return;
       body.removeAttribute('aria-busy');
       body.replaceChildren();
-      mountProject(frame,{run,history});
+      mountProject(frame,{run,history,piece});
     } catch {
       if (done) return;
       const note=el('div','hl-empty'), text=el('p','hl-sub',t('hl.openFailed')), again=el('button','primary',t('hl.retry'));

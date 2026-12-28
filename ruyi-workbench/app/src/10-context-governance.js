@@ -5189,7 +5189,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), sendId: body.sendId, meta: body.messageMeta?.workRef !== undefined ? body.messageMeta : undefined, attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -5261,7 +5261,7 @@ async function runSessionTurn(input) {
     }
     for (const words of overtaken) {
       if (session.messages.some(m => m.role === 'user' && m.content === words.content && String(m.createdAt || '') >= words.createdAt)) continue;
-      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
+      session.messages.push({ role: 'user', content: words.content, sendId: words.sendId, meta: words.meta, attachments: words.attachments || [], turnSeq: (Number(session.turnSeq) || 0) + 1, createdAt: words.createdAt, overtaken: true });
     }
     // perf(前端长会话):经典壳(只有 source 'http' 这条流有它在读)把这一份会话当作回合收尾时增量取的底子 ——
     // messagesStamp 是 02 sessionMessagesStamp 对【这一刻】messages 的前缀戳,与下面这次同步序列化是同一拍
@@ -5742,6 +5742,7 @@ async function streamChat(req, res) {
       sessionId: body.sessionId,
       title: body.title,
       message: body.message,
+      messageMeta: typeof body.stillThere === 'function' && body.workRef !== undefined ? { workRef: body.workRef } : undefined,
       sendId: typeof body.sendId === 'string' && /^[a-z0-9]{1,32}$/.test(body.sendId) ? body.sendId : undefined,
       attachments: body.attachments || [],
       cwd: body.cwd,

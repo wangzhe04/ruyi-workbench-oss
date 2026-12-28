@@ -25,7 +25,8 @@ export function mountDelivery(host,item,ctx) {
     download.disabled=true;
     status.replaceChildren(note(text('verifyMaster')));
     try {
-      const blob=await masterBlob(ctx.sessionId,item,ctx.signal), filename=called('npz',item.candidate || 'clip');
+      const read=ctx.downloadOnly?AbortSignal.any([ctx.signal,AbortSignal.timeout(60000)]):ctx.signal;
+      const blob=await masterBlob(ctx.sessionId,item,read), filename=called('npz',item.candidate || 'clip');
       if (!active()) return;
       saveBlob(blob,filename);
       ctx.taken?.(filename);
@@ -50,6 +51,7 @@ export function mountDelivery(host,item,ctx) {
   });
   ask.dataset.draft='delivery';
   tools.append(download);
+  if (ctx.downloadOnly) { host.append(tools,status); return; }
   // The same take for Blender, Godot, Unreal: with body, props and clean curves in one file.
   if (refRun(glb?.ref) && digest(glb.sha256) && !(glb.bytes>maxArtifactBytes)) {
     const model=button(text(cast?'downloadSceneGlb':'downloadGlb'),async()=>{

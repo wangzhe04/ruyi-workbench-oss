@@ -335,6 +335,23 @@ test('the line of labels does not repeat the title, and another conversation is 
 
 globalThis.IntersectionObserver = class { constructor(fn) { this.fn = fn; } observe() { setTimeout(() => this.fn([{ isIntersecting: true }]), 0); } disconnect() {} };
 
+test('conversation progress and a job-specific stop draft only for a cancellable job', async () => {
+  const { worksList } = await page.load('turn-works.js'), written = [];
+  const jobs = ['8','9'].map(c => ({ run:run(c), component:'motion', state:'running' }));
+  answers.works = () => ({ ok:true,works:jobs.map((job,i) => ({ ...job,progress:.46,jobId:'task-'+i,canStop:i===0 })) });
+  document.documentElement.dataset.look = 'next';
+  try {
+    const list = worksList(jobs,{ thread:() => ({ id:'progress',draft:text => { written.push(text); } }) });
+    page.add('div').append(list);
+    await settle();
+    assert.match(list.firstChild.textContent,/46%/);
+    assert.equal(list.firstChild.querySelectorAll('button').length,2);
+    assert.equal(list.lastElementChild.querySelectorAll('button').length,1);
+    list.firstChild.querySelector('button').click();
+    assert.match(written[0],/task-0/);
+  } finally { delete document.documentElement.dataset.look; }
+});
+
 test('the card in the conversation: the name of now, the state of now, the kept picture, and "try again"', async () => {
   const { worksList } = await page.load('turn-works.js'), written = [];
   answers.works = body => ({ ok: true, works: body.runs.map((r, i) => i ? { run: r, jobId: 'j', profile: 'motion', state: 'failed', cause: { code: 'gpu_busy' }, work: { name: '后空翻' } }

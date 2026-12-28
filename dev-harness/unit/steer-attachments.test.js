@@ -30,9 +30,31 @@ function backend(t, kind = 'openai') {
     functionBlock(read('07-autonomy.js'), 'steerQueueFull') + '\n' + functionBlock(read('01-config.js'), 'buildUserEnvelope') + '\n' + steering + '\n' +
     functionBlock(read('07-autonomy.js'), 'drainSteerQueue') + '\n' + functionBlock(read('02c-turn-segments.js'), 'createTurnSegmentBuilder'), c);
   reg.onEvent = event => events.push(event);
-  reg.buildSteerAttachmentPrompt = c.buildAttachmentPrompt;
+  vm.runInContext(functionBlock(bridge, 'buildDeliveryRevisionPrompt') + '\n' + functionBlock(read('05b-cli-turn-prep.js'), 'unheardWords'), c);
+  reg.buildSteerAttachmentPrompt = (files, meta) => c.buildAttachmentPrompt(files) + c.buildDeliveryRevisionPrompt(meta);
   return { c, reg, session, regs, attachment, events, writes };
 }
+
+test('a work reference survives a stop or an unreadable attachment without rewriting the words', async t => {
+  const workRef = { ref:'rlink:' + 'c'.repeat(32) + ':2', name:'Wave', number:3, version:2 };
+  for (const kind of ['openai','claude']) {
+    const h = backend(t,kind);
+    await h.c.steerSessionCore({ sessionId:h.session.id, text:'Slower', workRef, attachments:[h.attachment] });
+    if (kind === 'openai') {
+      h.reg.recordings = { attachments() { throw Error('expired'); } };
+      await h.c.drainSteerQueue(h.reg,h.session,h.reg.onEvent);
+      assert.deepEqual([...h.session.messages[0].failedAttachmentIds],['image1']);
+    }
+    const row = h.session.messages[0], prompt = h.writes[0]?.message.content[0].text || h.session.providerHistory[0].content;
+    assert.equal(row.content,'Slower');
+    assert.equal(row.meta?.workRef?.ref,workRef.ref);
+    assert.equal(prompt.split(workRef.ref).length,2);
+    assert.equal(h.c.buildDeliveryRevisionPrompt({ ...row.meta, imported:true }),'');
+    row.unheard = true;
+    assert.ok(h.c.unheardWords(h.session,false).text.includes(workRef.ref));
+    assert.equal(h.c.unheardWords(h.session,true).text,'');
+  }
+});
 
 test('each queued send has a separate ID in its receipt, queue and echo', async t => {
   const h = backend(t), ids = [];

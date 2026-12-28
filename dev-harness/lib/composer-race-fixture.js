@@ -44,9 +44,16 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     Date: class extends Date { static now() { return Date.now() + fx.ahead; } },   // fx.ahead: so much later it is for the page
     AbortController, TextDecoder, setTimeout, clearTimeout, setInterval: (...args) => setInterval(...args).unref(), clearInterval, performance, requestAnimationFrame: run => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
   };
-  const { createChatStreamRuntime: create } = pageModules(context, { './attachment-tray.js': imageBindings(state, imageApi) })('chat-stream-runtime.js');
+  const load = pageModules(context, { './attachment-tray.js': imageBindings(state, imageApi) });
+  const { createChatStreamRuntime: create } = load('chat-stream-runtime.js');
   const fx = { document: context.document, state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], loosened: [], seen: [], returned: [], renders: 0, ahead: 0, gone: [], back: [], offered: [], free: true, stored: [], busy: {}, receipt: { ok: true, stopped: true }, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
+  fx.workReference = { read: () => undefined };
+  function consume(id, draft) {
+    if (state.currentSession?.id !== id) return;
+    if (nodes.promptInput.value.trim() === draft.text) { nodes.promptInput.value = ''; store.delete('wcw.draft'); }
+    state.attachments = state.attachments.filter(file => !draft.attachments.includes(file));
+  }
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),
@@ -57,7 +64,17 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
       if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
-    words: { begun: () => 5, wordsAhead: () => fx.wordsAhead || '', fly: (...args) => { fx.flown.push(args); return args[1] || 'only files'; }, landed: (...args) => fx.landed.push(args), loose: (id, key) => { fx.loosened.push([id, key]); return Boolean(key); }, seen: (...args) => { fx.seen.push(args); return fx.returned; }, sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (id, text, files) => fx.back.push([id, text, files]), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
+    words: {
+      capture: (id, text, attachments) => ({ text:text.trim(), attachments, work:fx.workReference.read(id,text) }),
+      begun: () => 5, wordsAhead: () => fx.wordsAhead || '',
+      fly(id, draft, seq) { fx.flown.push([id, draft.text, seq, draft.attachments]); consume(id, draft); return draft.text || 'only files'; },
+      landed: (...args) => fx.landed.push(args), loose: (id, key) => { fx.loosened.push([id, key]); return Boolean(key); },
+      seen: (...args) => { fx.seen.push(args); return fx.returned; },
+      sending: (...args) => fx.sending.push(args),
+      gone(id, draft) { fx.gone.push([id, draft.text, draft.attachments]); consume(id, draft); },
+      back: (id, draft) => fx.back.push([id, draft.text, draft.attachments]),
+      offer(id, draft) { fx.offered.push([id, draft.text, draft.attachments]); return fx.free; },
+    },
     waitForSkillSelection, readNdjsonStream,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,

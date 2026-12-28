@@ -14,6 +14,7 @@
 // Leaving never stops a turn. One thread at a time, only while somebody can see it, and only if a connection is free
 // (long-connections.js). An opening that takes too long is given up: the snapshots stand back only for a moment.
 import { readNdjsonStream } from './net.js';
+import { sharedWork } from './work-reference.js';
 import { steerAttachmentKey } from './turn-narrative.js';
 
 const TRIES = 2, OPEN_MS = 2500, NOT_AGAIN_MS = 5000, TOO_SLOW_MS = 30000;
@@ -99,7 +100,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       if (!got?.session || activeTurns.has(id)) return false;
       take(got); stored = Number(got.session.turnSeq) >= turn.initialTurnSeq + 1;
       const waits = stored ? [] : got.accepted || [];   // they wait there and are drawn here until they stand in the thread
-      if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) }, id);
+      if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', meta: { workRef: sharedWork(waits) }, content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) }, id);
       if (turn.optimisticUserRow) turn.optimisticUserRow.turnSeq = turn.initialTurnSeq + 1;
       const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);

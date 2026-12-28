@@ -59,9 +59,13 @@ function furnishBox({ later, make, named, word, add, move, set, listen }, own) {
   later(() => { input.setAttribute('data-i18n-attr', says); applyTranslations(input); });
   let begun = false, running = false, order = () => {};
   listen(doc, 'ruyi:asks', () => words());
+  listen(doc, 'ruyi:work-box', () => words());
+  const drawer = globalThis.matchMedia?.(SIDE_DRAWER);
+  if (drawer) listen(drawer,'change',() => words());
   listen(stop, 'click', () => { input.focus({ preventScroll: true }); order(); });
   const words = () => {
-    const key = `placeholder:${questions.box() || (running ? 'look.box.midway' : begun ? 'look.box.more' : 'chat.placeholder')}`;   // box(): the thread asks something, and the box answers it
+    const work = doc.querySelector('.app-shell.tools-open .look-book.has-works')?.dataset.workBox;
+    const key = `placeholder:${questions.box() || (running ? 'look.box.midway' : work || (begun ? 'look.box.more' : 'chat.placeholder'))}`;
     if (input.getAttribute('data-i18n-attr') !== key) { input.setAttribute('data-i18n-attr', key); }
     const text = t(key.slice(12)); if (input.placeholder !== text) input.placeholder = text;
   };

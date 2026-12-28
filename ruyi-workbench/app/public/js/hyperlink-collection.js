@@ -10,7 +10,11 @@ const words=(key,values)=>text('versions.'+key,values);
 const version=v=>words('one',{n:v.version});
 const chosen=v=>v.group.chosen===v;
 const label=v=>version(v)+(chosen(v)?' · '+words('chosen'):'');
-const change=v=>plain(v.work?.change) || plain(v.work?.said,160);
+export const change=v=>plain(v.work?.change) || plain(v.work?.said,160);
+export const editionTitle=(v,row)=>v.group.name || plain(row?.name,40) || (row?opName(row):text('task'));
+export const editionRow=(v,row)=>({...row,work:{...row.work,name:v.group.name,n:1,edition:words('file',{n:v.version})}});
+export const fileEdition=(query,v,row,edition)=>query('select',{track:'library',ref:row.ref,run:row.run,digest:row.digest,
+  expectedRevision:row.catalog.revision,expectedFiling:v.filing,work:{edition:{...edition,number:v.group.number,version:v.version}}});
 const pageSize=24;
 
 async function drawPictures(pics,s,group,{panel,shell,end,id},cached) {
@@ -78,13 +82,10 @@ export async function mountCollection(section,ctx) {
     host.classList.toggle('hl-open-work',detail);
     return child;
   }
-  const title=v=>v.group.name || plain(cached.get(v)?.name,40) || (cached.has(v)?opName(cached.get(v)):text('task'));
+  const title=v=>editionTitle(v,cached.get(v));
   const number=v=>words('number',{n:v.group.number});
   const caption=v=>number(v)+' '+title(v);
-  const rowOf=v=>{
-    const row=cached.get(v);
-    return {...row,work:{...row.work,name:v.group.name,n:1,edition:words('file',{n:v.version})}};
-  };
+  const rowOf=v=>editionRow(v,cached.get(v));
   async function load(items,s) {
     const missing=[...new Set(items)].filter(v=>!cached.has(v));
     while (missing.length) {
@@ -191,8 +192,7 @@ export async function mountCollection(section,ctx) {
     const row=cached.get(v);
     waiting.add(v.group);
     try {
-      await query('select',{track:'library',ref:row.ref,run:row.run,digest:row.digest,expectedRevision:row.catalog.revision,expectedFiling:v.filing,
-        work:{edition:{...edition,number:v.group.number,version:v.version}}});
+      await fileEdition(query,v,row,edition);
       if (signal.aborted || !current()) return;
       if (s.aborted && active) { changed=true; return; }
       if (active?.group===v.group) activate(v.ref);
@@ -217,6 +217,10 @@ export async function mountCollection(section,ctx) {
     try {
       await load(group.versions,s);
       if (!alive(s)) return;
+      if (shell.compareRef===v.ref) {
+        shell.compareRef=null;
+        if (group.versions.length>1) return compare(compareSet(group,v));
+      }
       if (group.versions.length>1) top.append(control('compare',()=>compare(compareSet(group,v))));
       const row=rowOf(v), split=el('div','hl-work-body'), pane=el('div','hl-pane'), story=el('aside','hl-story');
       host.append(split);

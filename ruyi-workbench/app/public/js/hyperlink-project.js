@@ -18,7 +18,7 @@ import { workTitle } from './work-names.js';
 const rich={motion:()=>import('./hyperlink-motion.js')};
 const loaded=new Map();
 const briefs=new Map();
-async function panelOf(id) {
+export async function panelOf(id) {
   if (!Object.hasOwn(rich,id)) return general.panel;
   if (!loaded.has(id)) loaded.set(id,rich[id]().then(m=>m.panel,error=>{ loaded.delete(id); throw error; }));
   return loaded.get(id);
@@ -152,7 +152,12 @@ async function showRecord(pane,wanted,signal,row,{query,current,shell,draft,refr
   }
 }
 
-export function mountProject(frame,{run,history=false}={}) {
+function initialView(shell,run,piece) {
+  if (!run || refRun(piece?.ref)!==run) return shell.refresh;
+  return piece.profile==='motion' ? ()=>shell.openClip(piece.ref,piece.sha256) : ()=>shell.openFile(piece.profile,piece.ref,run);
+}
+
+export function mountProject(frame,{run,history=false,piece}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
   stage.setAttribute('aria-live','off');
@@ -228,7 +233,7 @@ export function mountProject(frame,{run,history=false}={}) {
   if (history) filterRun='';
   let activeRef='', seek='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
-    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory,
+    sessionId, query, current, draft, openClip, openTrack, openPlans, openFile, openRun, record, showTab, refresh, newDetail, root, pinned:null, take:null, pickedFrame:null, memory, compareRef:piece?.compare && piece.ref,
     say:value=>{ message.textContent=value; }, away:()=>home.away(), renaming:()=>({renames:!home.elsewhere(),say:shell.say,changed:row=>renew(row)}), entryOf:ref=>entries.get(ref), moduleOf:id=>offered.get(id) || {id,name:id},
     get filtered() { return !filterRun && !!(filters.favorite || filters.query); }
   };
@@ -563,5 +568,5 @@ export function mountProject(frame,{run,history=false}={}) {
   const needsCheck=row=>row.awaitingVerification || general.isPending(row);
   // Opened for one work: where it lies comes first, then the list around it.
   const wanted=filterRun || focusRun;
-  (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(refresh);
+  (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(initialView(shell,filterRun,piece));
 }

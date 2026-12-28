@@ -1,21 +1,21 @@
 'use strict';
 
-// composer-drafts.js — 每条线程记着自己没发出去的话。
-// 修前全程只有一份草稿：在 A 里写了一半去看 B，那半句跟着人过去，回车就发进了 B。
-// 规矩：
-//   · 换到哪条线程，输入框里就是那条线程自己的草稿；换走时把手上的留在原处；
-//   · 还没有任何线程时写的话，归第一条打开的线程（开机恢复的那份也走这里）；
-//   · 发出去的那一刻就忘掉；手动清空也算忘掉。新线程不会把上一条的话带过去，也不会弄丢它；
-//   · 按了「新建」、新线程还没建好时接着打的字，是写给新线程的：跟着进去，旧线程留着按下那一刻的话（附件同此）。
-//   · 点了另一条线程、它还没读出来时接着打的字，归刚点的那条：线程头已经写着它的名字（thread-opening.js）。盘上也分开记：这时刷新，各回各的。
-//     框里那时还是上一条的话：整段换掉或清空了，之后写的也归刚点的那条，上一条的话给它留着；只改了几个字，就还是上一条的。
-//   · 管家右栏的输入框用的是同一份（steward-thread-composer.js，经 write）：那边写了一半，这边接着写。
-//   · 发出去、线程里还没有的那句不是草稿：它记在 words-in-flight.js，线程说没有它时才回到这里。
-//   · 打字时只有【写到盘上】晚一点：手停下 pause 毫秒才写，一直不停手也最多晚 longest 毫秒；离开输入框、换线程、发送、关窗当场写。
-//     内存里的这一份从不晚。整扇窗的那一份（wcw.draft，开机恢复用）同此。
-// 只存文字，只在本机。原来的两个键照写，工作台另存一份，换端口也能接着写。
+// Each thread owns its words and decision. The tray owns live uploads and previews.
+// Disk copies omit the tray. In-flight records keep the uploaded files as well.
+import { createWordsInFlight, sameFiles } from './words-in-flight.js';
+import { sharedWork, workFor } from './work-reference.js';
+import { workLine } from './look-work-line.js';
 
-import { createWordsInFlight } from './words-in-flight.js';
+const record = (text = '', work, attachments = []) => ({ text, attachments, work });
+const unpack = row => typeof row === 'string' ? record(row) : record(row?.text, row?.work);
+function saveDrafts(storage, all, shorten = (_, text) => text) {
+  const rows = Object.entries(all).filter(([, row]) => row.text).map(([id, row]) => {
+    const text = shorten(id, row.text);
+    return [id, row.work === undefined ? text : { text, work: row.work }];
+  });
+  if (rows.length) storage?.setItem(KEY, JSON.stringify(Object.fromEntries(rows))); else storage?.removeItem(KEY);
+}
+const same = (a, b) => a?.text === b?.text && (a?.work?.ref ?? a?.work) === (b?.work?.ref ?? b?.work);
 
 const KEY = 'wcw.drafts';
 const SENT = 'wcw.draftSent';
@@ -36,7 +36,10 @@ function readDrafts(raw) {
   try {
     const saved = JSON.parse(raw || '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-      for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
+      for (const [id, value] of Object.entries(saved)) {
+        const row = unpack(value);
+        if (typeof row.text === 'string' && row.text) drafts[id] = row;
+      }
     }
   } catch { /* 本机存储不可用 */ }
   return drafts;
@@ -56,19 +59,19 @@ function openingDraft(storage, drafts) {
   let full, restored = false;
   try {
     const saved = JSON.parse(storage?.getItem(key) || 'null');
-    if (typeof saved?.text === 'string' && saved.text.length > MAX_CHARS && drafts[saved.id] === prefix(saved.text)) {
-      drafts[saved.id] = saved.text;
+    if (typeof saved?.text === 'string' && saved.text.length > MAX_CHARS && drafts[saved.id]?.text === prefix(saved.text)) {
+      drafts[saved.id].text = saved.text;
       full = saved;
       restored = true;
     } else if (saved) storage.removeItem(key);
   } catch { /* 仍可用分线程的副本 */ }
   return (all, owner, to) => {
     try {
-      if (to && all[to]?.length > MAX_CHARS) {
+      if (to && all[to]?.text.length > MAX_CHARS) {
         restored = false;
-        full = { id: to, text: all[to] };
+        full = { id: to, text: all[to].text };
         storage?.setItem(key, JSON.stringify(full));
-      } else if (full && (!restored || owner === full.id || all[full.id] !== full.text)) {
+      } else if (full && (!restored || owner === full.id || all[full.id]?.text !== full.text)) {
         storage?.removeItem(key);
         full = null;
       }
@@ -95,23 +98,24 @@ async function pullDraftCopy(api, { storage, tabStorage, drafts, boot, pendingNe
     if (reset) { drafts = {}; boot = ''; openingDraft(tabStorage, drafts); saveNewDraft(tabStorage, '', ''); }
     else { drafts = readDrafts(storage?.getItem(KEY)); boot = storage?.getItem('wcw.draft') || ''; }
     // 读副本的这段时间，另一扇窗可能又存了字。文字和时间都从本机重读。
-    const stamps = oldRoot === root ? draftTimes(storage) : {}, local = { ...drafts, '@box': boot }, missing = {};
+    const stamps = oldRoot === root ? draftTimes(storage) : {}, local = { ...drafts, '@box': record(boot) }, missing = {};
     let clock = 0;
-    for (const [id, text] of Object.entries(local)) if (text && !Object.hasOwn(entries, id)) missing[id] = text;
+    for (const [id, row] of Object.entries(local)) if (row.text && !Object.hasOwn(entries, id)) missing[id] = row;
     for (const [id, row] of Object.entries(entries)) {
       clock = Math.max(clock, row.at, Number(stamps[id]) || 0);
-      if (stamps[id] >= row.at && (local[id] || '') !== row.text) {
-        if (prefix(local[id] || '') !== row.text) missing[id] = local[id] || '';
+      if (stamps[id] >= row.at) {
+        const here = local[id] || record();
+        if (!same(record(prefix(here.text), here.work), row)) missing[id] = here;
         continue;
       }
       stamps[id] = row.at;
       if (id === '@box') boot = row.text;
-      else if (row.text) drafts[id] = row.text;
+      else if (row.text) drafts[id] = unpack(row);
       else delete drafts[id];
     }
     storage?.setItem('wcw.draftRoot', root);
     if (boot) storage?.setItem('wcw.draft', boot); else storage?.removeItem('wcw.draft');
-    if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY);
+    saveDrafts(storage, drafts);
     rememberDraftTimes(storage, stamps);
     return { root, clock, drafts, boot, pendingNew: reset ? '' : pendingNew, saveOpening: openingDraft(tabStorage, drafts), missing };
   } catch { /* 服务暂时不可用：保留本机草稿 */ return null; }
@@ -122,7 +126,7 @@ function createDraftMirror(api, storage, prefix, root, from = 0) {
   return words => {
     let stamps = draftTimes(storage);
     clock = Math.max(Date.now(), clock + 1, ...Object.values(stamps).map(at => at + 1));
-    const changes = Object.fromEntries(Object.entries(words).map(([id, text]) => [id, { at: clock, text: prefix(text) }]));
+    const changes = Object.fromEntries(Object.entries(words).map(([id, { text, work }]) => [id, { at: clock, text: prefix(text), work }]));
     for (const id of Object.keys(words)) stamps[id] = clock;
     rememberDraftTimes(storage, stamps);
     const body = JSON.stringify({ root, changes });
@@ -146,7 +150,7 @@ function wordsAhead(creating, input) {
 }
 // 打开第一条线程时框里已经有字：开机恢复的（boot），也许人又改过、接着写过。
 function joinedDraft(drafts, boot, id, box, keepers) {
-  const own = String(drafts[id] || '');
+  const own = drafts[id]?.text || '';
   if (boot.length > MAX_CHARS && own === prefix(boot)) return box;
   if (boot && own.endsWith(boot)) return own.slice(0, -boot.length) + box;
   if (boot && box.startsWith(boot) && keepers(boot).some(other => other !== id)) { const typed = box.slice(boot.length).replace(/^\n/, ''); return own + (own && typed ? '\n' : '') + typed; }
@@ -168,8 +172,8 @@ function createSettled(documentRef, later) {
 }
 
 // 听写用（composer-voice.js）：话说给哪条线程，在开口那一刻就定了，字到的时候人可能已经去了别处。不分线程的框（管家）没有这一份。
-const byBox = new WeakMap();
-export const draftsOf = box => byBox.get(box) || null;
+const composer = Symbol('composer');
+export const draftsOf = box => box?.[composer] || null;
 
 export function createComposerDrafts({
   input,
@@ -178,6 +182,7 @@ export function createComposerDrafts({
   tabStorage = globalThis.sessionStorage,
   documentRef = globalThis.document,
   later = run => setTimeout(run, 0),
+  filesOf = () => [], filesBack = () => {}, filesGone = () => {},
   cameBack = () => {},      // (id, files)：一句没有人收下的话回到了草稿里，它的附件归调用方放回去
   lookAgain = () => {},     // (id)：过一会儿再读一次这条线程
   tooLong = () => {},       // 这份草稿盘上只存得下前一段：每份说一次
@@ -203,8 +208,11 @@ export function createComposerDrafts({
   const making = () => owner && forNew(owner) && !creating.to;
   const ownerText = ahead => making() || ahead || creating?.replaced ? creating.text : String(input.value || '');
   // 在飞的那句：它是否还原样摆在草稿开头。被改短、换成别的字之后，到了也不从新写的字里裁。
-  const flying = new Map();
-  function touch(id, text) { const sent = flying.get(id); if (sent && !String(text || '').trimStart().startsWith(sent)) flying.set(id, ''); }
+  const flying = new Map(), refusals = createRefusals();
+  function touch(id, text) {
+    const sent = flying.get(id);
+    if (sent && !text.trimStart().startsWith(sent.draft.text.trim())) sent.edited = true;
+  }
   // 每条线程这一份是什么时候动笔的：线程问了话，动笔在它之前的那句不是写给它的（thread-say.js begun）。上次留下的算很久以前。
   const started = new Map(Object.keys(drafts).map(id => [id, 0]));
   // 从线程里还回来的那句（handBack）：还回来之后草稿是什么样（now）、之前是什么样（was）、带来哪几个附件（files）。草稿一变就不作数。
@@ -220,15 +228,18 @@ export function createComposerDrafts({
       }
       if (event.key !== KEY) return;
       const before = drafts; drafts = readDrafts(event.newValue);
-      const echoAhead = to && creating.savedAhead && drafts[to] === creating.savedAhead;
+      const echoAhead = to && creating.savedAhead && drafts[to]?.text === creating.savedAhead;
       for (const id of echoAhead ? [...unsaved, to] : unsaved) if (before[id]) drafts[id] = before[id]; else delete drafts[id];
-      if (to && creating.savedAhead && !echoAhead) reconcileOpening(creating, drafts[to]);
+      if (to && creating.savedAhead && !echoAhead) reconcileOpening(creating, drafts[to]?.text);
       if (to) creating.sent = '';
-      for (const [id, text] of Object.entries(before)) if (text.length > MAX_CHARS && drafts[id] === prefix(text)) drafts[id] = text;
-      const now = String(drafts[owner] || '');
-      if (documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000)) return;   // 框空着、也不是刚发出去：没人收下的那句由另一扇窗放回来，这边要看得见
-      if (owner && !creating && now !== String(before[owner] || '') && input.value === String(before[owner] || '')) { echo = true; try { put(now); } finally { echo = false; } }
-      for (const id of new Set([...Object.keys(before), ...Object.keys(drafts)])) if (before[id] !== drafts[id]) for (const tell of watchers) tell(id);
+      for (const [id, { text }] of Object.entries(before)) if (text.length > MAX_CHARS && drafts[id]?.text === prefix(text)) drafts[id].text = text;
+      const now = drafts[owner]?.text || '';
+      const focused = documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000);
+      if (focused && owner && input.value) drafts[owner] = before[owner] || record(input.value);
+      for (const id of flying.keys()) if (!same(before[id], drafts[id])) flying.delete(id);
+      if (focused) return;
+      if (owner && !creating && !same(drafts[owner], before[owner]) && input.value === (before[owner]?.text || '')) { echo = true; try { put(now); } finally { echo = false; } }
+      for (const id of new Set([...Object.keys(before), ...Object.keys(drafts)])) if (!same(before[id], drafts[id])) for (const tell of watchers) tell(id);
     });
   } catch { /* 没有窗口的宿主 */ }
 
@@ -251,13 +262,13 @@ export function createComposerDrafts({
     clearTimeout(saving); saving = null;
     if (!sameDraftFolder(storage, draftRoot)) return;
     const ahead = wordsAhead(creating, input);
-    const all = ahead ? { ...drafts, [creating.to]: joinTo(creating.to, ahead, creating.shared) } : drafts;
+    const all = ahead ? { ...drafts, [creating.to]: record(joinTo(creating.to, ahead, creating.shared), drafts[creating.to]?.work) } : drafts;
     const boxChanged = boxUnsaved && !held;
     const box = left && input.value === left ? '' : ownerText(ahead);
     if (mirror && (boxChanged || unsaved.size)) {
-      const words = Object.fromEntries([...unsaved].map(id => [id, all[id] || '']));
-      if (unsaved.size && (ahead || creating?.savedAhead)) words[creating.to] = all[creating.to] || '';
-      if (boxChanged) words['@box'] = box;
+      const words = Object.fromEntries([...unsaved].map(id => [id, all[id] || record()]));
+      if (unsaved.size && (ahead || creating?.savedAhead)) words[creating.to] = all[creating.to] || record();
+      if (boxChanged) words['@box'] = record(box);
       void mirror(words);
     }
     if (boxChanged) {
@@ -269,12 +280,12 @@ export function createComposerDrafts({
     if (!unsaved.size) return;
     unsaved.clear();
     try {
-      if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all, (id, text) => (typeof text === 'string' ? onDiskDraft(id, text, long, tooLong) : text))); else storage?.removeItem(KEY);
+      saveDrafts(storage, all, (id, text) => onDiskDraft(id, text, long, tooLong));
       saveOpening(all, owner, ahead && creating.to);
       if (creating?.to) {
-        creating.savedAhead = ahead ? prefix(all[creating.to]) : null;
+        creating.savedAhead = ahead ? prefix(all[creating.to].text) : null;
         // 超过分线程上限的尾巴没发给别的窗口，不能跟着清掉。
-        const missing = ahead ? all[creating.to].length - creating.savedAhead.length : 0;
+        const missing = ahead ? all[creating.to].text.length - creating.savedAhead.length : 0;
         creating.published = ahead.slice(0, Math.max(0, ahead.length - missing));
       }
     } catch { /* 本机存不下就只在这一页里记着 */ }
@@ -284,14 +295,15 @@ export function createComposerDrafts({
     if (saving) clearTimeout(saving); else since = Date.now();
     saving = setTimeout(save, Math.max(0, Math.min(pause, since + longest - Date.now())));
   }
-  function keep(id, text, typing = false) {
+  function keep(id, text, typing = false, { work } = drafts[id] || {}) {
     if (!id) return;
     delete drafts[id];                       // 重新放到最后：超出上限时先丢最久没动过的
     const value = String(text || '');
-    if (handed.get(id)?.now !== value) handed.delete(id);
-    if (value.trim()) drafts[id] = value;
-    if (!value.trim()) { started.delete(id); long.delete(id); } else if (!started.has(id)) started.set(id, Date.now());
-    const ids = Object.keys(drafts);
+    const row = record(value.trim() ? value : '', work);
+    if (!same(handed.get(id)?.now, row)) handed.delete(id);
+    if (row.text || work !== undefined) drafts[id] = row;
+    if (!row.text) { started.delete(id); long.delete(id); } else if (!started.has(id)) started.set(id, Date.now());
+    const ids = Object.keys(drafts).filter(key => drafts[key].text);
     for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) { delete drafts[old]; unsaved.add(old); }
     unsaved.add(id);
     if (typing) saveSoon(); else save();
@@ -300,7 +312,8 @@ export function createComposerDrafts({
 
   // 框里的字由程序换掉：input 事件把高度、发送钮、开机恢复的那一份一起对上，也把草稿记下。
   let placing = false;
-  function put(text, typing = false) {
+  function put(text, typing = false, row = drafts[owner]) {
+    if (row) drafts[owner] = row;
     input.value = text;
     if (creating) Object.assign(creating, { text, first: text, typed: false, replaced: false, begun: undefined });
     placing = true;
@@ -322,7 +335,7 @@ export function createComposerDrafts({
     return () => !opening?.uncertain;
   }
   function joinTo(id, words, shared) {
-    const own = String(drafts[id] || '');
+    const own = drafts[id]?.text || '';
     if (shared && words.startsWith(shared)) return own + words.slice(shared.length);
     return own + (own ? '\n' : '') + words;
   }
@@ -361,11 +374,17 @@ export function createComposerDrafts({
       }
     }
     if (held) keep(from, held);
-    const next = id ? String(drafts[id] || '') : '';
-    if (next !== box) put(next);
+    const next = drafts[id]?.text || '';
+    if (next !== box || !same(drafts[from], drafts[id])) put(next);
   }
 
+  function beforeInput(id, box) {
+    if (!box.value || box.selectionStart !== 0 || box.selectionEnd !== box.value.length) return;
+    if (drafts[id]?.work) drafts[id].work = undefined;
+    flying.delete(id);
+  }
   input.addEventListener('beforeinput', () => {
+    if (!placing && !creating) beforeInput(owner,input);
     if (placing || !creating?.first || creating.replaced || !input.value) return;
     // 按词删除也可能清空输入框。撤销时认的是删除前的字，可能已经改过。
     creating.beforeReplace = input.value;
@@ -381,24 +400,19 @@ export function createComposerDrafts({
         creating.typed = !placing;
         creating.begun = ahead ? creating.begun ?? Date.now() : undefined;
       } else touch(owner, input.value);
-      keep(owner, ownerText(ahead), true);
+      keep(owner, ownerText(ahead), true, !placing && !creating && !input.value ? {} : drafts[owner]);
     }
-    if (!placing) saveSoon();
+    if (!placing) {
+      saveSoon();
+      if (!creating && !input.value && refusals.has(owner)) retry(owner);
+    }
   });
   input.addEventListener('blur', save);
   documentRef.addEventListener('visibilitychange', save);   // 切走、最小化、关窗；下面那两件是关窗时没有这一件的宿主
   try { for (const name of ['pagehide', 'beforeunload']) globalThis.addEventListener?.(name, save); } catch { /* 没有窗口的宿主 */ }
-  // 发送之后输入框是被直接清空的，没有 input 事件；在飞时继续写的那几个字仍然算草稿。
-  input.addEventListener('ruyi:composer-sent', () => {
-    const id = owner;
-    boxUnsaved = true;
-    if (making()) saveNew('');
-    if (creating) Object.assign(creating, { text: '', first: '', typed: false, replaced: false });
-    later(() => { keep(id, id === owner ? input.value : ''); save(); });
-  });
   const mark = () => { const text = String(input.value || ''); creating = { owner, text, first: text, typed: false }; };
   // 一条线程被删了：它的草稿、还没有定论的话跟着走。它若正在眼前，框里此刻的字（left）是写给它的，不带进下一条；人在这之后又接着写，才归接下来打开的那一条。
-  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); boxUnsaved = true; } flight.drop(id); keep(id, ''); });
+  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); boxUnsaved = true; } flight.drop(id); flying.delete(id); refusals.delete(id); keep(id, '', false, {}); });
   documentRef.addEventListener('ruyi:thread-opening', event => {
     leaveAhead();
     const to = String(event.detail?.id || '');
@@ -418,52 +432,43 @@ export function createComposerDrafts({
   documentRef.addEventListener('ruyi:thread-not-created', settled(() => { if (!creating) return; boxUnsaved = true; const text = rejoin(); if (text === input.value) keep(owner, text); else put(text); }));
 
   // 此刻正摆在这个输入框里的那条，以框里的字为准：模板、引用直接写进框里，没有 input 事件。
-  const draftOf = id => String((id && forNew(id) ? creating.text : id && id === owner ? input.value : drafts[String(id || '')]) || '');
-  // 别处（管家右栏）写了这条线程的草稿；它此刻正摆在这个输入框里，就跟着换。先换框里的：看着这份草稿的人（onChange）来问时，读到的就是新的。
-  // typing：右栏那个框里正在打字，盘上那一份和这边一样晚一点写。
-  function write(id, text, typing = false) {
-    if (!id) return;
-    touch(id, text);
-    if (forNew(id)) { creating.text = String(text || ''); keep(id, text, typing); return; }   // 框里已经是写给新线程的字了
-    if (id !== owner || input.value === text) keep(id, text, typing); else put(text, typing);
+  const draftOf = id => String((id && forNew(id) ? creating.text : id && id === owner ? input.value : drafts[String(id || '')]?.text) || '');
+  const snapshot = (id, attachments = filesOf(id).slice()) => record(draftOf(id), drafts[id]?.work, attachments);
+  let index;
+  function catalogue(id, byRef) {
+    index = { id, byRef };
+    const pinned = drafts[id]?.work, text = draftOf(id);
+    if (pinned) keep(id,text,true,{ work:resolve(id,text).work || pinned });
   }
-  // 发给一条线程的话，都按线程记，不看屏幕上此刻是谁：
-  //   sending  在路上，字还摆在框里（插话、右栏）。
-  //   fly      在路上，字已经从框里拿走（工作台起一回合）。landed = 线程里有了；loose = 这一页不等了，也不知道到了没有；
-  //            seen = 读到了线程，由它说了算，回的是回到框里的那几句（words-in-flight.js）。
-  //   gone     到了：从那条线程的草稿里拿掉；它后面接着写的字留着。
-  //   back     没有递给任何人：放回那条线程的草稿，排在后来写的字前面。
-  function sending(id, text) { flying.set(String(id || ''), String(text || '').trim()); }
-  const gone = settled((id, text) => {
-    const sent = String(text || '').trim(), rest = draftOf(id).trimStart(), whole = !flying.has(id) || flying.get(id) === sent;
-    flying.delete(id);
-    if (!id || !sent || !whole) return;
-    // 先通知正在打开这条线程的窗口，通知不留在本机。
-    try { storage?.setItem(SENT, JSON.stringify([id, sent])); storage?.removeItem(SENT); } catch { /* 留给另一页确认 */ }
-    if (rest.startsWith(sent)) write(id, rest.slice(sent.length).trimStart());
-  });
-  const inFront = settled((id, text) => {
-    const words = String(text || '').trim(), now = draftOf(id);
-    flying.delete(id);
-    if (id && words) { write(id, words + (now.trim() ? '\n' + now : '')); started.set(id, 0); }   // 它是从前写的，不是此刻动笔
-  });
-  // 「回溯到此处」「编辑重发」把发过的一句连附件还给它的线程，人在不在那条线程都一样。上次还回来的原样没动过，就换成这一句：一步步往回退，
-  // 不攒成一摞；自己写的那些留着。草稿开头已经是它（还回来之后又接着改的），不再放一遍。place(gone)：附件归调用方放，gone 是上次带来、该先拿走的。
-  const handBack = settled((id, text, files, place) => {
-    const last = handed.get(id), same = last?.now === draftOf(id);
-    if (same) write(id, last.was);
-    const was = draftOf(id);
-    if (!was.trimStart().startsWith(String(text || '').trim())) inFront(id, text);
-    handed.set(id, { was, now: draftOf(id), files });
-    place(same ? last.files : []);
-  });
-  // key = 它从 fly 得来的编号。已经由别的一次读取放回去、或者已经到了的，不再来一遍。
-  function back(id, text, key) { if (key && !flight.landed(id, key)) return false; inFront(id, text); return true; }
-  function fly(id, text, seq, files = []) {
-    const words = String(text || '').trim();
-    if (!id || !words && !files.length) return '';
-    const key = flight.leave(id, words, seq, files); gone(id, words); flownAt = Date.now();
-    keep(id, draftOf(id));   // 盘上那一份当场也不留它：这时刷新，它只从 words-in-flight.js 回来，不会成了两遍
+  function resolve(id, text, shelf, pinned = drafts[id]?.work) {
+    return workFor(text, { ...shelf, pinned, removed:pinned === null, byRef:index?.id === id ? index.byRef : undefined });
+  }
+  function capture(id, text, attachments, source = line) {
+    const pin = drafts[id]?.work;
+    return record(text.trim(), pin === null ? null : source?.read(id,text) ?? (pin && resolve(id,text).work), attachments);
+  }
+  function choose(id, work) {
+    if (!same(drafts[id], record(draftOf(id), work))) flying.delete(id);
+    keep(id, draftOf(id), false, { work });
+  }
+  function write(id, value, typing = false) {
+    if (!id) return;
+    const row = typeof value === 'string' ? record(value, value ? drafts[id]?.work : undefined) : value;
+    const { text } = row;
+    touch(id, text);
+    if (forNew(id)) creating.text = text;
+    if (holds(id) && (input.value !== text || !same(drafts[id], row))) put(text, typing, row);
+    else keep(id, text, typing, row);
+  }
+
+  const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
+  const { retry, ...receipts } = draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
+    draftOf, snapshot, write, choose, holds });
+  function fly(id, draft, seq) {
+    if (!id || !draft.text && !draft.attachments.length) return '';
+    const key = flight.leave(id, draft, seq);
+    receipts.gone(id, draft); flownAt = Date.now();
+    keep(id, draftOf(id));
     return key;
   }
   const landed = (id, key) => flight.landed(id, key);
@@ -475,13 +480,13 @@ export function createComposerDrafts({
     timer?.unref?.(); looks.set(id, timer);
   }
   function loose(id, key) { const known = Boolean(key) && flight.loose(id, key); if (known) lookLater(id, 10000); return known; }
-  function queued(id, queueId, files) {
-    if (queueId && files.length) { flight.leave(id, '', 0, files, queueId); lookLater(id, 10000); }
+  function queued(id, queueId, { attachments, work }) {
+    if (queueId && attachments.length) { flight.leave(id, record('', work, attachments), 0, queueId); lookLater(id, 10000); }
   }
   function seen(id, answer) {
     if (id === String(currentId() || '') && id !== owner) { afterShow.push(() => seen(id, answer)); return []; }
     const { back: rows, again } = flight.seen(id, answer);
-    for (const row of rows.slice().reverse()) if (!row.partial) inFront(id, row.text);
+    for (const row of rows.slice().reverse()) receipts.back(id, row.partial ? row : record(row.text, row.work, row.files));
     if (rows.length) cameBack(id, rows.flatMap(row => row.files), rows.every(row => row.partial));
     if (again) lookLater(id, again + 200);
     return rows.filter(row => !row.partial).map(row => row.text);
@@ -490,12 +495,133 @@ export function createComposerDrafts({
   // 这一份是什么时候动笔的；没有草稿就是此刻。
   const begun = id => (started.has(id) ? started.get(id) : draftOf(id).trim() ? 0 : Date.now());
 
-  // 此刻起说的话归谁（'' = 归接下来打开的那一条）；框里此刻是不是这条线程自己的草稿。
-  const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
   // 哪几条线程存着的草稿以这段字收尾。
-  const keepers = text => Object.entries(drafts).filter(([, kept]) => kept.endsWith(text) || text.length > MAX_CHARS && kept === prefix(text)).map(([id]) => id);
+  const keepers = text => Object.entries(drafts).filter(([, { text: kept }]) => kept.endsWith(text) || text.length > MAX_CHARS && kept === prefix(text)).map(([id]) => id);
   const takeBox = () => { held = false; save(); };
-  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, wordsAhead: () => wordsAhead(creating, input), checkAhead, sending, fly, landed, loose, queued, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
-  byBox.set(input, own);
+  const line = input.closest?.('.composer') && workLine(input,speaksFor,{ resolve, choose, onChange: tell => watchers.add(tell) });
+  const own = Object.freeze({ keepers, takeBox, restore, show, write, save, wordsAhead: () => wordsAhead(creating, input), checkAhead, capture, snapshot, choose, resolve, beforeInput, catalogue, line, ...receipts, fly, landed, loose, queued, seen, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  input[composer] = own;
   return own;
+}
+
+// Reserve one waiting refusal at press time. An equal send already in flight
+// cannot consume a later refusal, and a draft from the stack is already out of it.
+function createRefusals() {
+  const threads = new Map();
+  const matches = (a, b) => same(a, b) && sameFiles(a.attachments, b.attachments);
+  function add(id, draft) {
+    if (!threads.has(id)) threads.set(id, { waiting: [] });
+    threads.get(id).waiting.push({ draft });
+  }
+  function take(id) {
+    const group = threads.get(id), at = group?.waiting.findLastIndex(row => !row.retry);
+    if (!group || at < 0) return;
+    const [{ draft }] = group.waiting.splice(at, 1);
+    if (!group.waiting.length) threads.delete(id);
+    else group.shown = draft;
+    return draft;
+  }
+  function reserve(id, draft) {
+    const group = threads.get(id);
+    if (!group) return;
+    const shown = group.shown;
+    group.shown = undefined;
+    if (shown && matches(shown, draft)) return;
+    const row = group.waiting.findLast(row => !row.retry && matches(row.draft, draft));
+    if (row) row.retry = draft;
+  }
+  function finish(id, draft, { cancelled, shown } = {}) {
+    const group = threads.get(id);
+    if (!group) return;
+    // A refused retry left in the box still represents the same copy.
+    if (shown) group.shown = draft;
+    const at = group.waiting.findIndex(row => row.retry === draft);
+    if (at < 0) return;
+    if (cancelled) group.waiting[at].retry = undefined;
+    else group.waiting.splice(at, 1);
+    if (!group.waiting.length) threads.delete(id);
+  }
+  return { add, take, reserve, finish, has:id => threads.has(id), delete:id => threads.delete(id) };
+}
+
+// Each receipt consumes its files. Only the current send may cut a prefix from the box.
+function draftReceipts({ input, storage, flying, refusals, handed, started, settled, flight, filesBack, filesGone,
+  draftOf, snapshot, write, choose, holds }) {
+  function sending(id, draft) {
+    refusals.reserve(id, draft);
+    flying.set(id, { draft });
+    return draft;
+  }
+  const owns = (id, draft) => flying.get(id)?.draft === draft;
+  function free(id) {
+    const was = snapshot(id);
+    return !flying.has(id) && !was.text && !was.attachments.length && was.work === undefined;
+  }
+  // Keep overlapping refusals separate. Offer the most recent one when the box is free.
+  const retry = settled(id => {
+    if (!free(id)) return;
+    const draft = refusals.take(id);
+    if (!draft) return;
+    write(id,record(draft.text,draft.work));
+    filesBack(id,draft.attachments,{ refused:true });
+    started.set(id,0);
+  });
+  function release(id, draft, refused = false, superseded = false) {
+    const current = flying.get(id), mine = owns(id, draft);
+    refusals.finish(id, draft, { cancelled: !refused, shown: mine && refused });
+    if (!mine) {
+      if (!refused || !current && !superseded) return;
+      refusals.add(id, draft);
+      if (!current) retry(id);
+      return;
+    }
+    flying.delete(id);
+    if (!refused) return;
+    if (draft.work && !current.edited && draftOf(id).trim() === draft.text) choose(id,draft.work);
+    // A different send can still have a receipt coming for these same objects.
+    if (draft.attachments.length) {
+      filesGone(id,draft.attachments);
+      filesBack(id,draft.attachments,{ refused:true });
+    }
+  }
+  const gone = settled((id, draft, remove = filesGone) => {
+    refusals.finish(id, draft);
+    if (id && draft.attachments) remove(id, draft.attachments);
+    if (!id || !owns(id, draft)) return;
+    const sent = draft.text.trim(), rest = draftOf(id).trimStart(), current = flying.get(id);
+    flying.delete(id);
+    if (current.edited || !rest.startsWith(sent)) return choose(id,undefined);
+    try { storage?.setItem(SENT, JSON.stringify([id, sent])); storage?.removeItem(SENT); } catch { /* 留给另一页确认 */ }
+    write(id, record(rest.slice(sent.length).trimStart()));
+    if (refusals.has(id)) retry(id);
+  });
+  function prepend(id, row, replace = false) {
+    const was = snapshot(id), text = row.text.trim(), joined = was.text.trim() && !replace;
+    const work = was.text.trim() || was.attachments.length && was.work !== undefined ? sharedWork([row, was]) : row.work;
+    flying.delete(id);
+    write(id, record(!text || replace ? was.text : text + (joined ? '\n' + was.text : ''), work));
+    filesBack(id, row.attachments);
+    started.set(id, 0);
+  }
+  const failedFiles = settled((id, { files, work }) => {
+    if (work !== undefined && free(id)) choose(id,work);
+    filesBack(id,files);
+  });
+  const handBack = settled((id, row) => {
+    const last = handed.get(id);
+    if (last && same(last.now, snapshot(id))) { filesGone(id, last.attachments); write(id, last.was); }
+    const was = snapshot(id);
+    prepend(id, row, !!row.text.trim() && was.text.trimStart().startsWith(row.text.trim()));
+    handed.set(id, { was, now: snapshot(id), attachments: row.attachments });
+    if (holds(id)) input.focus?.();
+  });
+  const inFront = settled(prepend);
+  function back(id, draft, key) {
+    if (key && !flight.landed(id, key)) return false;
+    if (id && draft.partial) failedFiles(id,draft);
+    else if (id) inFront(id, typeof draft === 'string' ? record(draft) : draft);
+    return true;
+  }
+  const offer = (id, draft) => !draftOf(id).trim() && back(id, draft);
+  return { sending, owns, release, retry, pending:id => flying.has(id), gone, back, offer, handBack };
 }

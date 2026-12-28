@@ -29,7 +29,7 @@ export const validFile=row=>runId(row?.run) && refRun(row.ref)===row.run && dige
 
 // Called by the name of the work or of the file. Without one it is called by its kind, and by its place when one job made several.
 const titleOf=row=>{ const at=Number(/:(\d{1,3})$/.exec(row.ref || '')?.[1] || 0); return workTitle(row.work) || plain(row.name) || text('kind.'+kindOf(row))+(at?' '+(at+1):''); };
-const sizeOf=row=>[positive(row.durationMs)?lasts(row.durationMs):positive(row.frames) && positive(row.fps)?lasts(row.frames/row.fps*1000):'',
+export const sizeOf=row=>[positive(row.durationMs)?lasts(row.durationMs):positive(row.frames) && positive(row.fps)?lasts(row.frames/row.fps*1000):'',
   positive(row.width) && positive(row.height)?row.width+' × '+row.height:'',positive(row.bytes)?fmtBytes(row.bytes):''].filter(Boolean).join(' · ');
 const failedChecks=row=>rows(row.checks,24).filter(c=>['failed','invalid'].includes(c?.status)).map(c=>({code:plain(c.name),status:'failed',text:plain(c.reason,300) || text('checkFailed',{name:plain(c.name)})}));
 const failedOf=row=>failedChecks(row).map(c=>c.text);
@@ -92,7 +92,22 @@ export function stateBox(row,{draft,tool}={}) {
 
 // ---- look at and listen to a file --------------------------------------------------------------------------------------
 
-function audioPlayer(blob,row,signal) {
+export const shortSound=row=>kindOf(row)==='audio' && row.durationMs>0 && row.durationMs<=15000 && row.bytes>0 && row.bytes<=1e6;
+export async function audioPeaks(blob,signal,n) {
+  const decoded=await new OfflineAudioContext(1,1,16000).decodeAudioData(await blob.arrayBuffer());
+  if (signal.aborted) return null;
+  const data=decoded.getChannelData(0), peaks=new Float32Array(Math.min(n,data.length));
+  let most=.05;
+  for (let i=0;i<peaks.length;i++) {
+    const end=Math.floor((i+1)*data.length/peaks.length);
+    for (let k=Math.floor(i*data.length/peaks.length);k<end;k+=2) peaks[i]=Math.max(peaks[i],Math.abs(data[k]));
+    most=Math.max(most,peaks[i]);
+  }
+  for (let i=0;i<peaks.length;i++) peaks[i]/=most;
+  return peaks;
+}
+
+export function audioPlayer(blob,row,signal) {
   const box=el('div','hl-audio'), sound=el('audio'), wave=el('canvas','hl-wave'), area=el('div','hl-wave-box'), at=el('input'), clock=el('span','hl-position'), url=URL.createObjectURL(blob);
   sound.preload='metadata';
   sound.src=url;
@@ -140,13 +155,9 @@ function audioPlayer(blob,row,signal) {
   signal.addEventListener('abort',()=>{ watch.disconnect(); cancelAnimationFrame(loop); },{once:true});
   face();
   // The picture of the sound is an extra. A file the browser can play but not unpack keeps a plain slider.
-  blob.arrayBuffer().then(data=>new OfflineAudioContext(1,1,16000).decodeAudioData(data)).then(decoded=>{
-    if (signal.aborted) return;
-    const data=decoded.getChannelData(0), n=1200, size=Math.max(1,Math.floor(data.length/n));
-    peaks=new Float32Array(Math.min(n,data.length));
-    let most=.05;
-    for (let i=0;i<peaks.length;i++) { let v=0; for (let k=i*size;k<(i+1)*size && k<data.length;k+=2) v=Math.max(v,Math.abs(data[k])); peaks[i]=v; most=Math.max(most,v); }
-    for (let i=0;i<peaks.length;i++) peaks[i]/=most;
+  audioPeaks(blob,signal,1200).then(values=>{
+    if (!values) return;
+    peaks=values;
     paint();
   }).catch(()=>{ wave.hidden=true; area.classList.add('hl-plain'); });
   return {node:box,media:sound};
@@ -172,7 +183,8 @@ async function viewer(host,row,ctx) {
   }
   host.replaceChildren(progress(text('file.loading')));
   try {
-    const blob=await artifactBlob(sessionId,row,signal,kind==='text'?'master':kind);
+    const read=ctx.downloadOnly?AbortSignal.any([signal,AbortSignal.timeout(30000)]):signal;
+    const blob=await artifactBlob(sessionId,row,read,kind==='text'?'master':kind);
     if (!alive()) return null;
     if (kind==='text') {
       const words=(await blob.text()).replace(/^\uFEFF/,''), cut=words.length>40000, view=el('pre','hl-text',words.slice(0,40000));
@@ -213,7 +225,7 @@ function fileFace(row) {
 
 // ---- save, show in the folder, hand to the agent --------------------------------------------------------------------------
 
-function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
+export function fileActions(row,{sessionId,signal,current,query,draft,taken,downloadOnly}) {
   const box=el('div','hl-stack'), tools=el('div','hl-tools'), status=el('div','hl-stack');
   status.setAttribute('role','status');
   const alive=()=>!signal.aborted && box.isConnected && current();
@@ -223,7 +235,8 @@ function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
     try {
       const info=await query('file',{ref:row.ref},signal).catch(()=>null);
       if (asr && !recording(row,info)) { if (alive()) status.replaceChildren(note(text('file.noSound'))); return; }
-      const blob=await masterBlob(sessionId,asr?info:row,signal);
+      const read=downloadOnly?AbortSignal.any([signal,AbortSignal.timeout(60000)]):signal;
+      const blob=await masterBlob(sessionId,asr?info:row,read);
       if (!alive()) return;
       const own=plain(info?.name,120).replace(/[\\/:*?"<>|]+/g,'_'), fallback='Ruyi-'+row.run.slice(0,8);
       const ext=extensionOf(own), base=ext?own.slice(0,-ext.length-1):own;
@@ -239,6 +252,7 @@ function fileActions(row,{sessionId,signal,current,query,draft,taken}) {
   },'primary');
   save.dataset.download='file';
   if (row.bytes>maxArtifactBytes) save.disabled=true;
+  if (downloadOnly) { tools.append(save); box.append(tools,status); return box; }
   const where=button(text('file.where'),async()=>{
     where.disabled=true;
     try {

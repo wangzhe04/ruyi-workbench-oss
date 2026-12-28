@@ -261,7 +261,7 @@ test('a draft saved elsewhere while B opens survives the save of A, with any loc
 
 test('a refusal while B opens is restored in A even after an immediate reload', async () => {
   const f = await draftBox(); f.go('A'); type(f.input, 'only A');
-  const fx = require('../lib/composer-race-fixture').fixture({ words: { ...f.drafts, back: (id, text, files, key) => f.drafts.back(id, text, key) } });
+  const fx = require('../lib/composer-race-fixture').fixture({ words: f.drafts });
   fx.choose('A'); const pending = fx.send(f.input.value); await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.input.value, ''); f.say('ruyi:thread-opening', { id: 'B' });
   fx.streams[0].reject(Object.assign(new Error('refused'), { status: 409 })); await pending;
@@ -350,7 +350,7 @@ test('a very long paste survives reload and the thread copy ends at a character 
   f.go('B'); f.go('A'); assert.ok(f.input.value === text, 'whole after another thread');
   f.go('B'); f.elsewhere({ A: f.disk().A, B: 'other' }); f.go('A'); assert.ok(f.input.value === text, 'whole after another window has written');
   type(f.input, text + '!'); f.drafts.save(); assert.equal(told, 1);
-  f.drafts.sending('A', text + '!'); f.drafts.gone('A', text + '!'); assert.deepEqual([f.input.value, f.disk()], ['', { B: 'other' }]);
+  f.drafts.gone('A', f.drafts.sending('A', f.drafts.snapshot('A'))); assert.deepEqual([f.input.value, f.disk()], ['', { B: 'other' }]);
   type(f.input, text); f.drafts.save(); assert.equal(told, 2, 'the next one is another draft');
   const after = await reload(f); after.go('A'); assert.ok(after.input.value === text, 'after a reload: once');
   const other = await reload(f); other.go('B'); assert.equal(other.input.value, 'other');

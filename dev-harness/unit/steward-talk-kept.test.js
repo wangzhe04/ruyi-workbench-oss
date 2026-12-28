@@ -1048,6 +1048,7 @@ test('the open report targets the confirmed priority thread', async context => {
   const label = primary().textContent;
   primary().click(); await tick();
   const sent = page.calls.find(([url]) => url === '/api/steward/act')[1].act;
+  assert.equal(sent.sessionTitle, 'Budget');
   assert.deepEqual([label, sent.sessionId, ...page.opened], [t('stewardShell.chat.openFocus', { title: 'Budget' }), 'sess_B', 'sess_B']);
   page.press(t('stewardShell.chat.gotIt'), details); await tick();
   const receipt = details.querySelector('.steward-receipt');

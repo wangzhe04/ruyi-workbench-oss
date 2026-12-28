@@ -73,6 +73,6 @@ async function tellWords(session, rows, told = true) {
 // 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
 function unheardWords(session, slashCommand) {
   const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
-  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}\n\n`).join('') };
+  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}${buildDeliveryRevisionPrompt(row.meta)}\n\n`).join('') };
 }
 

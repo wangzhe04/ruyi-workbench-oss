@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 203,
-    "providedSymbols": 6233,
-    "requiredSymbols": 6414,
+    "providedSymbols": 6234,
+    "requiredSymbols": 6418,
     "edges": 1444,
     "forwardEdges": 66,
     "duplicateProvides": 0,
@@ -2461,6 +2461,7 @@
         "stopMissionAgentRuns",
         "storesInFolder",
         "tellThreadChoices",
+        "threadWork",
         "toolImageSessionTag",
         "toolResultReachedTarget",
         "transitionInterventionState",
@@ -7775,6 +7776,13 @@
           ]
         },
         {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildDeliveryRevisionPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "10-context-governance.js",
           "symbol": "agentConversationContextMeta",
           "kinds": [
@@ -8386,8 +8394,7 @@
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
           "kinds": [
-            "call",
-            "read"
+            "call"
           ]
         },
         {
@@ -13429,6 +13436,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildDeliveryRevisionPrompt",
           "kinds": [
             "call"
           ]
@@ -30230,6 +30244,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "transitionInterventionState",
           "kinds": [
             "call"
@@ -39462,6 +39483,13 @@
           "symbol": "ThreadHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "threadWork",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -56058,7 +56086,8 @@
       "from": "05b-cli-turn-prep.js",
       "to": "03-bridge-guard.js",
       "symbols": [
-        "buildAttachmentPrompt"
+        "buildAttachmentPrompt",
+        "buildDeliveryRevisionPrompt"
       ],
       "direction": "backward"
     },
@@ -57162,6 +57191,7 @@
         "SecondFolderHooks",
         "WriteBoundaryHooks",
         "buildAttachmentPrompt",
+        "buildDeliveryRevisionPrompt",
         "existsExecutableAsync",
         "guardFileToolPath",
         "guardWorkspacePath",
@@ -63553,7 +63583,8 @@
         "readSessionHeadResilient",
         "refuseHeldSession",
         "saveTurnFinalSession",
-        "sessionAutoTitle"
+        "sessionAutoTitle",
+        "threadWork"
       ],
       "direction": "backward"
     },
@@ -65047,6 +65078,7 @@
         "sessionSaveIsTombstoned",
         "sessionTextPrefix",
         "sessionTitleOverrides",
+        "threadWork",
         "transitionInterventionState",
         "updateSessionMeta",
         "withLiveChoices",

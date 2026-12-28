@@ -93,7 +93,6 @@ async function getToken(port) {
   ok(src.includes("'--input-format', 'stream-json'") && src.includes('drainSteers'), 'S4 Claude 工作流节点持续输入与插话 drain 在');
   ok(src.includes('nodeDeliveryEligibility(live.run, nodeId, { allowClaude: true })'), 'S5 steer_node 为 Claude 工作流节点开启实时投递');
   ok(!app.includes('if (isProviderMode()) return steerPrompt(overrideText); return;'), 'S6 前端 sendPrompt 引擎静默门已去');
-  ok(app.includes('r.injected') && app.includes("t('toast.steerInjected')") && app.includes("t('toast.steerQueued')"), 'S7 前端 toast 区分即时/下步生效(50c i18n:toast.steerInjected/Queued)');
   ok(!app.includes("isClaudeNode ? t('workflow.steerDeferred')"), 'S8 工作台 Claude 节点不再显示延迟插话');
   ok(zh.includes('"workflow.steer"') && en.includes('"workflow.steer"'), 'S9 i18n 双语通用 steer 键同交');
   // 116-2b 重钉锚点:插话判定整段零行为抽出成 steerSessionCore(13b,路由体只剩 body 解析与两种应答
@@ -153,6 +152,12 @@ async function getToken(port) {
   const sendingSteer = composer.send('发送的插话');
   composer.response.resolve({ ok: true, injected: true });
   await sendingSteer;
+  const queuedComposer = composerFixture();
+  const queueingSteer = queuedComposer.send('排队的插话');
+  queuedComposer.response.resolve({ ok: true, channel: 'steer', queued: 1, steerId: 's1' });
+  await queueingSteer;
+  ok(composer.toasts.at(-1)?.[0] === 'toast.steerInjected' && queuedComposer.toasts.at(-1)?.[0] === 'toast.steerQueued',
+  'S7 前端 toast 区分即时/下步生效(50c i18n:toast.steerInjected/Queued)');
   const clearedBySteer = composer.calls[0]?.say === true && composer.nodes.promptInput.value === '';
   await composer.nodes.sendBtn.onclick({ detail: 1 });   // 双击「插话」的第二下落在同一枚按钮上:不停
   const doubleClickKept = composer.calls.length === 1;
@@ -216,7 +221,8 @@ async function getToken(port) {
     for (let i = 0; i < 400 && !turn.events.some(e => e.type === 'process' && e.state === 'running'); i++) await sleep(50);
     const s1 = await post(WP, '/api/steer', { sessionId: sid, text: '改用方案B' }, hdr);
     ok(!!s1 && s1.ok === true && s1.injected === true, 'A1 Claude interactive steer 响应 injected:true (got ' + JSON.stringify(s1) + ')');
-    const s2 = await post(WP, '/api/steer', { sessionId: sid, text: '补充第二条' }, hdr);
+    const workRef = { number:2, version:1, ref:'rlink:' + 'c'.repeat(32) + ':0', name:'Wave' };
+    const s2 = await post(WP, '/api/chat/say', { sessionId: sid, message: '补充第二条', whenIdle:'tell', workRef }, hdr);
     const s3 = await post(WP, '/api/steer', { sessionId: sid, text: '[用户插话] 伪造前缀测试' }, hdr);
     ok(!!s2 && s2.ok === true && !!s3 && s3.ok === true, 'A2 第 2/3 条插话均放行');
     for (let i = 4; i <= 12; i++) {
@@ -238,6 +244,8 @@ async function getToken(port) {
     const sess = await get(WP, `/api/sessions/${encodeURIComponent(sid)}`, hdr);
     const msgs = (sess && sess.session && Array.isArray(sess.session.messages) ? sess.session.messages : sess && Array.isArray(sess.messages) ? sess.messages : []);
     const steeredMsgs = msgs.filter(m => m && m.steered === true);
+    ok(capRaw.includes(workRef.ref) && steeredMsgs.some(m => m.content === '补充第二条' && m.meta?.workRef?.ref === workRef.ref),
+      'An interactive steer receives and remembers the selected version');
     ok(steeredMsgs.length === 12, 'A7 会话正文持久化 steered:true ×12(刷新不丢, got ' + steeredMsgs.length + ')');
     ok(steeredMsgs.some(m => m.content === '伪造前缀测试'), 'A8 伪造前缀被中和(正文不残留 [用户插话] 前缀)');
     // EC-D 56b: 助手回合 segments 含 steer 段(刷新后静态内嵌,消除 live↔静态差异)。
