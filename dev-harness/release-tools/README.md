@@ -37,7 +37,8 @@
 
 步骤在 `STEPS-3.5.0.md`，文件名都带 `350`；PR 正文草稿是 `pr-3.5.0.md`，说明里的检查一节在 `notes/v3.5.0.checks*.md`。
 2026-12-28 真跑过的：`build350.ps1`、`build-both350.sh`、`trial-search350.sh`、`chain350.sh <P> check`、`same-search350.cjs`。
-**没有真跑过的**：两轮验收（`accept350*.ps1`）、`fill350.py`、`decision350.cjs`、`public350.ps1`、`body350.py`，第一次用时逐条看输出。
+2026-12-29 试演过两轮验收和两个负载冒烟（第一轮走 `chain350.sh`，因为电脑忙没过；第二轮直接调用同一个验收程序，全过）。
+**没有真跑过的**：`accept350b.ps1` 本身、`fill350.py`、`decision350.cjs`、`public350.ps1`、`body350.py`，第一次用时逐条看输出。
 
 `lanes/` 是在一台电脑上并排跑全部测试的几个脚本，不停别人的程序，红的会自动再跑一次：
 
