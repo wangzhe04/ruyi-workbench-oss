@@ -31,6 +31,14 @@ test('one place per intervention, then outcomes with failures first, then active
   assert.deepEqual(running.map(row => row.mark), ['run', 'queue']);
 });
 
+test('a request that was closed here does not wait again under another row, a newer one in its thread does', () => {
+  const at = '2026-12-28T10:00:00.000Z', since = Date.parse(at);
+  const visit = { pending: [{ interventionId: 'p', sessionId: 's', type: 'permission', requestedAt: at }], away: { threads: [{ sessionId: 's', state: 'needs_you', title: 'S', updatedAt: at }] } };
+  const receipts = [{ id: 'p', sessionId: 's' }], ids = rail => report.returnGroups(visit, [], rail, since, receipts)[0].map(row => row.id);
+  assert.deepEqual(ids([]), ['p']);
+  assert.deepEqual(ids([{ sessionId: 's', state: 'wait', mark: 'wait', since: since + 1000, name: 'S' }]), ['', 'p']);
+});
+
 test('only short choices and a plain read can be answered at the end of the line', () => {
   const quick = item => report.rowChoice(item, cards).quick;
   assert.ok(quick(question('a', ['One', 'Two'])));

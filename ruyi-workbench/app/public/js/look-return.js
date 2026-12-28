@@ -19,9 +19,10 @@ function currentRail(row, live) {
 export function returnGroups(visit, list, rows, now = Date.now(), receipts = []) {
   const live = new Map(list.map(item => [item.id, item])), rail = new Map(rows.map(row => [row.sessionId, row]));
   const pending = [], included = new Set(receipts.map(row => row.id));
-  const answered = new Map(receipts.map(row => [row.sessionId, null]));
+  const answered = new Map(receipts.map(row => [row.sessionId, null])), closed = new Set();   // closed: what the visit says of these threads is about a request that has its receipt
   const add = row => {
     const id = row?.interventionId, item = live.get(id);
+    if (receipts.some(one => one.id === id)) closed.add(row.sessionId);
     if (!id || !row.sessionId || included.has(id) || item && item.sessionId !== row.sessionId) return;
     included.add(id);
     pending.push({ ...row, id, requestedAt: Date.parse(row.requestedAt) || item?.requestedAt || now, deadlineAt: promptDeadline(item?.deadlineAt || row.deadlineAt, now) });
@@ -50,6 +51,7 @@ export function returnGroups(visit, list, rows, now = Date.now(), receipts = [])
       ['review', 'done'].includes(row.state) ? 'done' : null;
     if (mark === null) continue;
     if (mark === 'wait') {
+      if (closed.has(row.sessionId) && one?.state !== 'wait') continue;
       pending.push({ ...row, id: '', summary: one?.says, requestedAt: Date.parse(row.updatedAt) || one?.since || now });
       continue;
     }
